@@ -13,7 +13,7 @@ export const META = {
     name: "Tank Combat",
     category: "arcade",
     catLabel: "Arcade",
-    desc: "Duel artileri tank arcade: pilih tank, lengkungkan peluru, dan taklukkan wave acak tanpa akhir.",
+    desc: "Duel artileri tank arcade: pilih tank, lengkungkan peluru, dan taklukkan 100 level campaign terkurasi lalu endless 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 27h30l4 7H5z"/><path d="M14 27v-6h12v6"/><path d="M23 21l9-7"/><circle cx="13" cy="39" r="3"/><circle cx="23" cy="39" r="3"/><circle cx="33" cy="39" r="3"/><path d="M9 35h30" opacity=".55"/></svg>',
     bg: ["#f59e0b", "#0f172a"],
     bestKey: "tankCombatBest",
@@ -102,7 +102,7 @@ const TANKS = {
     mbt: { label: "Tank Tempur (MBT)", hp: 140, armor: 8, fuel: 80, dmg: 28, rng: 640, vs: 440, g: 1, salvo: 1, score: 250, col: "#f87171", trait: "Baja tebal, damage stabil" },
     rocket: { label: "Peluncur Roket", hp: 75, armor: 3, fuel: 100, dmg: 15, rng: 720, vs: 400, g: 0.5, salvo: 2, score: 250, col: "#c084fc", trait: "Salvo 2 roket, lintasan datar" },
     artillery: { label: "Artileri", hp: 80, armor: 3, fuel: 60, dmg: 48, rng: 760, vs: 480, g: 0.55, salvo: 1, score: 300, col: "#38bdf8", trait: "Jarak jauh, damage brutal, lambat" },
-    bunker: { label: "Bunker Komando", hp: 300, armor: 6, fuel: 0, dmg: 26, rng: 1300, vs: 560, g: 1, salvo: 1, score: 600, col: "#94a3b8", trait: "Bos wave", boss: true },
+    bunker: { label: "Bunker Komando", hp: 300, armor: 6, fuel: 0, dmg: 26, rng: 1300, vs: 560, g: 1, salvo: 1, score: 600, col: "#94a3b8", trait: "Bos campaign", boss: true },
 };
 const PICKABLE = ["light", "medium", "mortar", "mbt", "rocket", "artillery"];
 const POOLS = {
@@ -113,6 +113,183 @@ const POOLS = {
     5: ["medium", "mbt", "rocket"],
 };
 const ALL_FOES = ["light", "medium", "mortar", "mbt", "rocket", "artillery"];
+
+/* ============================================================
+   CAMPAIGN · 100 level handcrafted, endless generator 101+
+   ------------------------------------------------------------
+   Bentuk baris LEVELS (data statis di file game ini):
+     name    nama misi
+     terrain seed medan/scenery (deterministik)
+     target  target misi: "eliminate" = habiskan semua musuh
+     mix     komposisi gelombang musuh (urutan kiri → kanan)
+     mods    modifier dalam persen (100 = normal):
+             hp/dmg = stat tank pemain, ehp/edmg = stat musuh
+   Satu baris = satu wave mission. Level 101+ memakai genWave()
+   dengan seed tetap per nomor level, jadi selalu bisa diulang.
+   ============================================================ */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "tankCombatCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_KEYS = ["tankCombatBest"];
+
+const E = (t, elite) => ({ t, elite: elite ? 1 : 0 });
+const LV = (name, terrain, mods, ...mix) => ({ name, terrain, target: "eliminate", mods, mix });
+
+const LEVELS = [
+    /* 1-10 · Latihan pangkalan */
+    LV("Kontak Pertama", 101, { hp: 105, dmg: 105, ehp: 85, edmg: 85 }, E("light")),
+    LV("Dua Sasaran", 102, { hp: 105, dmg: 105, ehp: 85, edmg: 85 }, E("light"), E("light")),
+    LV("Garis Depan", 103, { hp: 106, dmg: 106, ehp: 88, edmg: 86 }, E("light"), E("medium")),
+    LV("Si Lincah", 104, { hp: 106, dmg: 106, ehp: 88, edmg: 86 }, E("light"), E("light")),
+    LV("Meriam Pertama", 105, { hp: 107, dmg: 107, ehp: 90, edmg: 88 }, E("medium"), E("light")),
+    LV("Mortir Bukit", 106, { hp: 107, dmg: 107, ehp: 90, edmg: 88 }, E("mortar"), E("light")),
+    LV("Berlapis", 107, { hp: 108, dmg: 108, ehp: 92, edmg: 90 }, E("medium"), E("medium")),
+    LV("Penembak Jitu", 108, { hp: 108, dmg: 108, ehp: 92, edmg: 90 }, E("light", 1)),
+    LV("Tiga Arah", 109, { hp: 109, dmg: 109, ehp: 94, edmg: 90 }, E("light"), E("medium"), E("light")),
+    LV("Ujian Pertama", 110, { hp: 110, dmg: 110, ehp: 95, edmg: 92 }, E("medium"), E("mortar")),
+    /* 11-20 · Skadron baja */
+    LV("Roket Ringan", 111, { hp: 110, dmg: 110, ehp: 95, edmg: 90 }, E("rocket"), E("light")),
+    LV("Baja Tebal", 112, { hp: 111, dmg: 110, ehp: 96, edmg: 92 }, E("mbt"), E("medium")),
+    LV("Dua Mortir", 113, { hp: 111, dmg: 111, ehp: 96, edmg: 92 }, E("mortar"), E("mortar")),
+    LV("Garis Bertahan", 114, { hp: 112, dmg: 111, ehp: 98, edmg: 94 }, E("medium"), E("medium"), E("medium")),
+    LV("Elite Pertama", 115, { hp: 112, dmg: 112, ehp: 98, edmg: 94 }, E("light", 1), E("medium")),
+    LV("Artileri", 116, { hp: 113, dmg: 112, ehp: 100, edmg: 95 }, E("artillery"), E("light")),
+    LV("Hujan Roket", 117, { hp: 113, dmg: 113, ehp: 100, edmg: 95 }, E("rocket"), E("rocket"), E("medium")),
+    LV("Benteng Kecil", 118, { hp: 114, dmg: 113, ehp: 101, edmg: 96 }, E("mbt"), E("mortar"), E("light")),
+    LV("Salvo", 119, { hp: 114, dmg: 114, ehp: 102, edmg: 96 }, E("rocket", 1), E("medium")),
+    LV("Bos Mini", 120, { hp: 115, dmg: 114, ehp: 102, edmg: 96 }, E("bunker"), E("medium")),
+    /* 21-30 · Lembah tembak */
+    LV("Tiga Menara", 121, { hp: 115, dmg: 115, ehp: 102, edmg: 96 }, E("medium"), E("mortar"), E("light")),
+    LV("Peluru Berat", 122, { hp: 116, dmg: 115, ehp: 104, edmg: 98 }, E("artillery"), E("mbt")),
+    LV("Elite Ganda", 123, { hp: 116, dmg: 116, ehp: 104, edmg: 98 }, E("medium", 1), E("rocket", 1)),
+    LV("Garis Api", 124, { hp: 117, dmg: 116, ehp: 105, edmg: 98 }, E("light"), E("rocket"), E("mortar")),
+    LV("Mortir Jauh", 125, { hp: 117, dmg: 117, ehp: 106, edmg: 99 }, E("mortar", 1), E("medium")),
+    LV("Tank Tempur", 126, { hp: 118, dmg: 117, ehp: 106, edmg: 100 }, E("mbt"), E("mbt"), E("light")),
+    LV("Roket Salvo", 127, { hp: 118, dmg: 118, ehp: 107, edmg: 100 }, E("rocket"), E("rocket"), E("rocket")),
+    LV("Artileri Berat", 128, { hp: 119, dmg: 118, ehp: 108, edmg: 100 }, E("artillery"), E("artillery")),
+    LV("Pengepungan", 129, { hp: 119, dmg: 119, ehp: 108, edmg: 101 }, E("medium"), E("mortar"), E("mbt"), E("light")),
+    LV("Bos Bunker II", 130, { hp: 120, dmg: 119, ehp: 108, edmg: 101 }, E("bunker"), E("rocket"), E("medium")),
+    /* 31-40 · Baja dan asap */
+    LV("Lembah Baja", 131, { hp: 120, dmg: 119, ehp: 108, edmg: 100 }, E("mbt"), E("mbt"), E("mortar")),
+    LV("Elite Mortir", 132, { hp: 120, dmg: 120, ehp: 109, edmg: 101 }, E("mortar", 1), E("medium", 1)),
+    LV("Tiga Artileri", 133, { hp: 121, dmg: 120, ehp: 110, edmg: 101 }, E("artillery"), E("artillery"), E("artillery")),
+    LV("Roket Elite", 134, { hp: 121, dmg: 121, ehp: 110, edmg: 102 }, E("rocket", 1), E("rocket")),
+    LV("Garis Panjang", 135, { hp: 122, dmg: 121, ehp: 110, edmg: 102 }, E("light"), E("medium"), E("mbt"), E("rocket")),
+    LV("Bunker Mortir", 136, { hp: 122, dmg: 122, ehp: 111, edmg: 102 }, E("bunker"), E("mortar"), E("light")),
+    LV("Tempur Elite", 137, { hp: 123, dmg: 122, ehp: 112, edmg: 103 }, E("mbt", 1), E("medium")),
+    LV("Hujan Peluru", 138, { hp: 123, dmg: 123, ehp: 112, edmg: 103 }, E("rocket"), E("rocket"), E("rocket"), E("rocket")),
+    LV("Artileri Elite", 139, { hp: 124, dmg: 123, ehp: 113, edmg: 104 }, E("artillery", 1), E("mbt")),
+    LV("Bos Bunker III", 140, { hp: 124, dmg: 124, ehp: 113, edmg: 104 }, E("bunker"), E("artillery"), E("rocket")),
+    /* 41-50 · Garis tengah */
+    LV("Skuadron Ringan", 141, { hp: 125, dmg: 124, ehp: 113, edmg: 103 }, E("light", 1), E("light", 1), E("light")),
+    LV("Garis Mortir", 142, { hp: 125, dmg: 125, ehp: 114, edmg: 104 }, E("mortar"), E("mortar"), E("mortar")),
+    LV("Baja Berlapis", 143, { hp: 126, dmg: 125, ehp: 114, edmg: 104 }, E("mbt"), E("mbt"), E("mbt")),
+    LV("Roket Bertubi", 144, { hp: 126, dmg: 126, ehp: 115, edmg: 105 }, E("rocket"), E("rocket"), E("rocket"), E("rocket")),
+    LV("Artileri Ganda", 145, { hp: 127, dmg: 126, ehp: 115, edmg: 105 }, E("artillery", 1), E("artillery")),
+    LV("Campuran", 146, { hp: 127, dmg: 127, ehp: 116, edmg: 105 }, E("medium"), E("rocket"), E("mbt"), E("mortar")),
+    LV("Bos Bunker IV", 147, { hp: 128, dmg: 127, ehp: 116, edmg: 106 }, E("bunker"), E("mbt"), E("rocket"), E("light")),
+    LV("Elite Berat", 148, { hp: 128, dmg: 128, ehp: 117, edmg: 106 }, E("mbt", 1), E("artillery", 1)),
+    LV("Garis Pertahanan", 149, { hp: 129, dmg: 128, ehp: 117, edmg: 106 }, E("mortar"), E("medium"), E("mbt"), E("artillery")),
+    LV("Setengah Jalan", 150, { hp: 130, dmg: 129, ehp: 118, edmg: 107 }, E("bunker"), E("artillery"), E("mortar"), E("rocket")),
+    /* 51-60 · Zona merah */
+    LV("Lembah Roket", 151, { hp: 130, dmg: 129, ehp: 118, edmg: 106 }, E("rocket", 1), E("rocket"), E("rocket", 1)),
+    LV("Baja Kembar", 152, { hp: 130, dmg: 130, ehp: 118, edmg: 107 }, E("mbt", 1), E("mbt", 1)),
+    LV("Mortir Jitu", 153, { hp: 131, dmg: 130, ehp: 119, edmg: 107 }, E("mortar", 1), E("mortar", 1), E("light")),
+    LV("Artileri Panjang", 154, { hp: 131, dmg: 131, ehp: 119, edmg: 108 }, E("artillery"), E("artillery"), E("artillery")),
+    LV("Tembok Depan", 155, { hp: 132, dmg: 131, ehp: 120, edmg: 108 }, E("medium"), E("medium"), E("medium"), E("medium")),
+    LV("Bos Bunker V", 156, { hp: 132, dmg: 132, ehp: 120, edmg: 108 }, E("bunker"), E("artillery"), E("mbt"), E("rocket")),
+    LV("Roket Salvo Elite", 157, { hp: 133, dmg: 132, ehp: 121, edmg: 109 }, E("rocket", 1), E("rocket", 1), E("rocket")),
+    LV("Batalyon Tempur", 158, { hp: 133, dmg: 133, ehp: 121, edmg: 109 }, E("mbt"), E("mbt"), E("mbt")),
+    LV("Artileri Mortir", 159, { hp: 134, dmg: 133, ehp: 122, edmg: 110 }, E("artillery"), E("mortar"), E("artillery")),
+    LV("Bos Baja", 160, { hp: 134, dmg: 134, ehp: 122, edmg: 110 }, E("bunker"), E("mbt", 1), E("rocket")),
+    /* 61-70 · Badai baja */
+    LV("Hujan Baja", 161, { hp: 135, dmg: 134, ehp: 122, edmg: 109 }, E("mbt"), E("mbt"), E("mbt"), E("mbt")),
+    LV("Hujan Mortir", 162, { hp: 135, dmg: 135, ehp: 123, edmg: 110 }, E("mortar", 1), E("mortar", 1), E("mortar")),
+    LV("Badai Roket", 163, { hp: 136, dmg: 135, ehp: 123, edmg: 110 }, E("rocket"), E("rocket"), E("rocket"), E("rocket")),
+    LV("Artileri Gila", 164, { hp: 136, dmg: 136, ehp: 124, edmg: 111 }, E("artillery", 1), E("artillery"), E("artillery")),
+    LV("Campuran Elite", 165, { hp: 137, dmg: 136, ehp: 124, edmg: 111 }, E("medium", 1), E("rocket", 1), E("mbt")),
+    LV("Bos Bunker VI", 166, { hp: 137, dmg: 137, ehp: 125, edmg: 111 }, E("bunker"), E("artillery"), E("artillery"), E("mortar")),
+    LV("Barisan Baja", 167, { hp: 138, dmg: 137, ehp: 125, edmg: 112 }, E("light"), E("medium"), E("rocket"), E("mbt"), E("artillery")),
+    LV("Baja Elite", 168, { hp: 138, dmg: 138, ehp: 126, edmg: 112 }, E("mbt", 1), E("mbt", 1)),
+    LV("Mortir Artileri", 169, { hp: 139, dmg: 138, ehp: 126, edmg: 112 }, E("mortar"), E("artillery"), E("mortar"), E("artillery")),
+    LV("Bos Tengah", 170, { hp: 139, dmg: 139, ehp: 127, edmg: 113 }, E("bunker"), E("mbt"), E("artillery"), E("rocket")),
+    /* 71-80 · Neraka meriam */
+    LV("Skuadron Roket", 171, { hp: 140, dmg: 139, ehp: 126, edmg: 112 }, E("rocket", 1), E("rocket"), E("rocket", 1), E("rocket")),
+    LV("Baja Raksasa", 172, { hp: 140, dmg: 140, ehp: 127, edmg: 113 }, E("mbt", 1), E("mbt"), E("mbt", 1)),
+    LV("Mortir Berat", 173, { hp: 141, dmg: 140, ehp: 127, edmg: 113 }, E("mortar"), E("mortar", 1), E("mortar"), E("mortar")),
+    LV("Artileri Maut", 174, { hp: 141, dmg: 141, ehp: 128, edmg: 114 }, E("artillery", 1), E("artillery", 1), E("artillery")),
+    LV("Garis Campuran", 175, { hp: 142, dmg: 141, ehp: 128, edmg: 114 }, E("medium", 1), E("mortar"), E("mbt"), E("rocket"), E("artillery")),
+    LV("Bos Bunker VII", 176, { hp: 142, dmg: 142, ehp: 129, edmg: 114 }, E("bunker"), E("rocket", 1), E("mbt"), E("artillery")),
+    LV("Roket Hujan", 177, { hp: 143, dmg: 142, ehp: 129, edmg: 115 }, E("rocket"), E("rocket"), E("rocket"), E("rocket"), E("rocket")),
+    LV("Kembar Maut", 178, { hp: 143, dmg: 143, ehp: 130, edmg: 115 }, E("mbt", 1), E("artillery", 1)),
+    LV("Mortir Presisi", 179, { hp: 144, dmg: 143, ehp: 130, edmg: 115 }, E("mortar", 1), E("mortar", 1), E("mortar", 1)),
+    LV("Bos Artileri", 180, { hp: 144, dmg: 144, ehp: 131, edmg: 116 }, E("bunker"), E("artillery", 1), E("artillery"), E("artillery")),
+    /* 81-90 · Zona akhir */
+    LV("Neraka Roket", 181, { hp: 145, dmg: 144, ehp: 130, edmg: 114 }, E("rocket", 1), E("rocket", 1), E("rocket"), E("rocket", 1)),
+    LV("Baja Maksimal", 182, { hp: 145, dmg: 145, ehp: 131, edmg: 115 }, E("mbt", 1), E("mbt", 1), E("mbt", 1)),
+    LV("Mortir Gila", 183, { hp: 146, dmg: 145, ehp: 131, edmg: 115 }, E("mortar"), E("mortar"), E("mortar"), E("mortar", 1)),
+    LV("Artileri Neraka", 184, { hp: 146, dmg: 146, ehp: 132, edmg: 116 }, E("artillery", 1), E("artillery", 1), E("artillery"), E("artillery")),
+    LV("Garis Terakhir", 185, { hp: 147, dmg: 146, ehp: 132, edmg: 116 }, E("light", 1), E("medium"), E("mortar"), E("mbt"), E("rocket"), E("artillery")),
+    LV("Bos Bunker VIII", 186, { hp: 147, dmg: 147, ehp: 133, edmg: 116 }, E("bunker"), E("artillery", 1), E("mbt", 1), E("rocket"), E("mortar")),
+    LV("Roket Maut", 187, { hp: 148, dmg: 147, ehp: 133, edmg: 117 }, E("rocket", 1), E("rocket", 1), E("rocket", 1)),
+    LV("Baja Maut", 188, { hp: 148, dmg: 148, ehp: 134, edmg: 117 }, E("mbt", 1), E("mbt", 1), E("mortar", 1)),
+    LV("Duet Meriam", 189, { hp: 149, dmg: 148, ehp: 134, edmg: 117 }, E("artillery"), E("mortar"), E("artillery"), E("mortar")),
+    LV("Bos Baja II", 190, { hp: 149, dmg: 149, ehp: 135, edmg: 118 }, E("bunker"), E("mbt", 1), E("artillery", 1), E("rocket")),
+    /* 91-100 · Gerbang terakhir */
+    LV("Skuadron Akhir", 191, { hp: 150, dmg: 149, ehp: 134, edmg: 116 }, E("light", 1), E("medium", 1), E("rocket"), E("mbt"), E("artillery"), E("mortar")),
+    LV("Baja Akhir", 192, { hp: 150, dmg: 150, ehp: 135, edmg: 117 }, E("mbt", 1), E("mbt", 1), E("mbt", 1), E("mbt")),
+    LV("Mortir Akhir", 193, { hp: 151, dmg: 150, ehp: 135, edmg: 117 }, E("mortar", 1), E("mortar"), E("mortar", 1), E("mortar")),
+    LV("Artileri Akhir", 194, { hp: 151, dmg: 151, ehp: 136, edmg: 118 }, E("artillery", 1), E("artillery"), E("artillery", 1), E("artillery")),
+    LV("Roket Akhir", 195, { hp: 152, dmg: 151, ehp: 136, edmg: 118 }, E("rocket", 1), E("rocket"), E("rocket", 1), E("rocket"), E("rocket")),
+    LV("Bos Bunker IX", 196, { hp: 152, dmg: 152, ehp: 137, edmg: 118 }, E("bunker"), E("artillery", 1), E("mbt", 1), E("rocket"), E("mortar")),
+    LV("Campuran Akhir", 197, { hp: 153, dmg: 152, ehp: 137, edmg: 119 }, E("medium", 1), E("mortar"), E("mbt"), E("rocket"), E("artillery"), E("light")),
+    LV("Elite Akhir", 198, { hp: 153, dmg: 153, ehp: 138, edmg: 119 }, E("mbt", 1), E("artillery", 1), E("mortar", 1), E("rocket", 1)),
+    LV("Gerbang Terakhir", 199, { hp: 155, dmg: 154, ehp: 139, edmg: 120 }, E("bunker"), E("mbt", 1), E("artillery", 1), E("rocket"), E("mortar")),
+    LV("Bos Agung", 200, { hp: 160, dmg: 155, ehp: 140, edmg: 120 }, E("bunker"), E("artillery", 1), E("mbt", 1), E("mortar", 1), E("rocket"), E("light")),
+];
+
+function modVal(mods, key) {
+    const v = mods ? mods[key] : undefined;
+    return typeof v === "number" && isFinite(v) && v > 0 ? v / 100 : 1;
+}
+function planForLevel(level) {
+    const n = Math.max(1, Math.round(num(level, 1)));
+    if (n <= CAMPAIGN_TOTAL) {
+        const L = LEVELS[n - 1];
+        return { levelNum: n, name: L.name, terrain: L.terrain, mix: L.mix, target: L.target, mods: L.mods || {}, endless: false };
+    }
+    return {
+        levelNum: n, name: "Endless " + (n - CAMPAIGN_TOTAL), target: "eliminate", mods: {}, mix: null,
+        terrain: (n * 2654435761) >>> 0, endless: true,
+    };
+}
+function playerStats(veh, n, mods) {
+    const s = TANKS[veh];
+    const hpScale = Math.min(1.9, 1 + (n - 1) * 0.05) * modVal(mods, "hp");
+    const dmgScale = Math.min(2.2, 1 + (n - 1) * 0.06) * modVal(mods, "dmg");
+    return { hp: Math.round(s.hp * P_HP * hpScale), dmg: s.dmg * P_DMG * dmgScale };
+}
+function freshProgress() { return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestScore: 0, bestLevel: 0, clears: 0 }; }
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_TOTAL + 9999, Math.floor(Number(raw.unlocked)) || 1)),
+                bestScore: Math.max(0, Math.floor(Number(raw.bestScore)) || 0),
+                bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel)) || 0),
+                clears: Math.max(0, Math.floor(Number(raw.clears)) || 0),
+            };
+        }
+    } catch (err) { /* storage blocked or corrupt save */ }
+    /* Progres random/wave lama dibuang, bukan dipakai ulang diam-diam. */
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (err) { /* ignore */ }
+    return freshProgress();
+}
+function saveProgress(p) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ ...p, schema: CAMPAIGN_SCHEMA })); } catch (err) { /* ignore */ }
+}
 
 function rng(seed) {
     let a = seed >>> 0;
@@ -208,44 +385,31 @@ function findSolution(face, veh, tx, ty, tr, zone) {
     }
     return null;
 }
-/* Generator wave acak yang DIJAMIN bisa diselesaikan:
-   1) setiap musuh punya solusi tembakan nyata dari zona pemain (diverifikasi lewat simulasi balistik),
-   2) rasio "tembakan dibutuhkan vs putaran bertahan" >= 1.25 (musuh dikurangi/dilemahkan bila perlu),
-   3) komposisi musuh selalu bervariasi (tipe berbeda) bila jumlah > 1. */
-function genWave(n, veh, seed) {
-    const r = rng(seed >>> 0);
-    const ps = TANKS[veh];
-    const pHp = Math.round(ps.hp * P_HP * Math.min(1.9, 1 + (n - 1) * 0.05));
-    const pDmg = ps.dmg * P_DMG * Math.min(2.2, 1 + (n - 1) * 0.06);
-    const boss = n >= 5 && n % 5 === 0;
-    const pool = (POOLS[n] || ALL_FOES).slice();
-    let count = boss ? 2 : Math.min(3, 1 + Math.floor((n - 1) / 2));
-    count = Math.min(count, pool.length);
-    for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(r() * (i + 1));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-    let types = pool.slice(0, count);
-    if (boss) types = ["bunker", pool[0] === "bunker" ? "mbt" : pool[0]];
-    const hpMul = Math.min(2.6, 1 + (n - 1) * 0.07);
-    const dmgMul = Math.min(1.8, 1 + (n - 1) * 0.035);
-    const enemies = [];
-    for (let i = 0; i < types.length; i++) {
-        const t = types[i];
-        const s = TANKS[t];
-        const elite = t !== "bunker" && r() < Math.min(0.35, 0.03 * n);
-        const baseHp = s.hp * (t === "bunker" ? 1 : E_HP);
-        const hp = Math.max(8, Math.round(baseHp * hpMul * (elite ? 1.6 : 1)));
-        const dmg = Math.max(3, Math.round(s.dmg * E_DMG * dmgMul * (elite ? 1.25 : 1)));
-        const x = t === "bunker" ? 1290 : clamp(860 + i * 150 + r() * 60, 845, 1305);
-        enemies.push({ type: t, x, hp, maxHp: hp, dmg, elite, aim: 0.7 });
-    }
+/* Musuh handcrafted ditempatkan kiri→kanan; bunker selalu di garis belakang. */
+function placeMix(mix) {
+    const list = Array.isArray(mix) ? mix : [];
+    const boss = list.some((e) => e.t === "bunker");
+    const m = list.filter((e) => e.t !== "bunker").length;
+    const span = boss ? 290 : 410;
+    const step = m > 1 ? span / (m - 1) : 0;
+    let i = 0;
+    return list.map((e) => {
+        const x = e.t === "bunker" ? 1290 : Math.round(880 + (i++) * step);
+        return { ...e, x };
+    });
+}
+/* Setiap musuh harus punya solusi tembakan nyata dari zona pemain. */
+function ensureReachable(enemies, veh) {
     for (const e of enemies) {
         const ty = e.type === "bunker" ? GROUND - 30 : GROUND - 24;
         const tr = e.type === "bunker" ? 48 : 24;
         let k = 0;
         while (!findSolution(1, veh, e.x, ty, tr, ZONE[0]) && e.x > 845 && k < 20) { e.x -= 35; k++; }
     }
+}
+/* Rasio "tembakan dibutuhkan vs putaran bertahan" >= 1.25;
+   musuh terkuat dikurangi / dilemahkan bila perlu. */
+function ensureMargin(enemies, ps, pHp, pDmg) {
     const margin = () => {
         let need = 0, worst = 1;
         for (const e of enemies) {
@@ -269,13 +433,67 @@ function genWave(n, veh, seed) {
         }
         mm = margin(); fixes++;
     }
-    return { enemies, info: { need: mm.need, margin: Math.round(mm.m * 100) / 100, boss } };
+    return { need: mm.need, margin: Math.round(mm.m * 100) / 100, boss: enemies.some((e) => e.type === "bunker") };
+}
+/* Level 1-100 dari LEVELS (handcrafted), 101+ dari genWave endless. */
+function buildEnemies(plan, n, veh) {
+    if (plan.endless || !Array.isArray(plan.mix)) return genWave(n, veh, plan.terrain);
+    const ps = TANKS[veh], st = playerStats(veh, n, plan.mods);
+    const hpMul = Math.min(2.6, 1 + (n - 1) * 0.07) * modVal(plan.mods, "ehp");
+    const dmgMul = Math.min(1.8, 1 + (n - 1) * 0.035) * modVal(plan.mods, "edmg");
+    const enemies = placeMix(plan.mix).map((e) => {
+        const s = TANKS[e.t], elite = !!e.elite;
+        const baseHp = s.hp * (e.t === "bunker" ? 1 : E_HP);
+        const hp = Math.max(8, Math.round(baseHp * hpMul * (elite ? 1.6 : 1)));
+        const dmg = Math.max(3, Math.round(s.dmg * E_DMG * dmgMul * (elite ? 1.25 : 1)));
+        return { type: e.t, x: e.x, hp, maxHp: hp, dmg, elite, aim: 0.7 };
+    });
+    ensureReachable(enemies, veh);
+    return { enemies, info: ensureMargin(enemies, ps, st.hp, st.dmg) };
+}
+/* Generator wave acak yang DIJAMIN bisa diselesaikan:
+   1) setiap musuh punya solusi tembakan nyata dari zona pemain (diverifikasi lewat simulasi balistik),
+   2) rasio "tembakan dibutuhkan vs putaran bertahan" >= 1.25 (musuh dikurangi/dilemahkan bila perlu),
+   3) komposisi musuh selalu bervariasi (tipe berbeda) bila jumlah > 1. */
+function genWave(n, veh, seed) {
+    const r = rng(seed >>> 0);
+    const ps = TANKS[veh];
+    const st = playerStats(veh, n, null);
+    const pHp = st.hp, pDmg = st.dmg;
+    const boss = n >= 5 && n % 5 === 0;
+    const pool = (POOLS[n] || ALL_FOES).slice();
+    let count = boss ? 2 : Math.min(3, 1 + Math.floor((n - 1) / 2));
+    count = Math.min(count, pool.length);
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(r() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    let types = pool.slice(0, count);
+    if (boss) types = ["bunker", pool[0] === "bunker" ? "mbt" : pool[0]];
+    const hpMul = Math.min(2.6, 1 + (n - 1) * 0.07);
+    const dmgMul = Math.min(1.8, 1 + (n - 1) * 0.035);
+    const enemies = [];
+    for (let i = 0; i < types.length; i++) {
+        const t = types[i];
+        const s = TANKS[t];
+        const elite = t !== "bunker" && r() < Math.min(0.35, 0.03 * n);
+        const baseHp = s.hp * (t === "bunker" ? 1 : E_HP);
+        const hp = Math.max(8, Math.round(baseHp * hpMul * (elite ? 1.6 : 1)));
+        const dmg = Math.max(3, Math.round(s.dmg * E_DMG * dmgMul * (elite ? 1.25 : 1)));
+        const x = t === "bunker" ? 1290 : clamp(860 + i * 150 + r() * 60, 845, 1305);
+        enemies.push({ type: t, x, hp, maxHp: hp, dmg, elite, aim: 0.7 });
+    }
+    ensureReachable(enemies, veh);
+    const info = ensureMargin(enemies, ps, pHp, pDmg);
+    info.boss = boss;
+    return { enemies, info };
 }
 
 export const PURE = {
     VIEW_W, VIEW_H, WORLD_W, GROUND, GRAV, ZONE, START_X, TANKS, PICKABLE,
     rng, clamp, effDamage, aimClamp, minRange, bandOf, makeProjs,
     solveAngle, solveIter, simulateShot, findSolution, genWave,
+    CAMPAIGN_TOTAL, LEVELS, planForLevel, playerStats, buildEnemies, modVal, placeMix, ensureReachable, ensureMargin,
 };
 
 /* =============================================================
@@ -290,8 +508,8 @@ export function mount(root, context = {}) {
     let state = null;
     ensureGameStyle(META.id, GAME_CSS);
 
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    const campaign = loadProgress();
+    let best = campaign.bestScore;
     let helpSeen = true;
     try { helpSeen = localStorage.getItem("tankCombatHelpSeen") === "1"; } catch (e) { helpSeen = true; }
     const firstHelp = !helpSeen;
@@ -310,7 +528,7 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="tcx-chip status"><i data-dot></i><span data-status>Siap</span></span>' },
-        { raw: '<span class="tcx-chip"><span data-hud="wlabel">Wave</span></span>' },
+        { raw: '<span class="tcx-chip"><span data-hud="wlabel">Level</span></span>' },
         { raw: '<span class="tcx-chip"><span data-hud="veh">—</span> <i class="tcx-bar"><i data-bar="hp"></i></i></span>' },
         { raw: '<span class="tcx-chip">BB <i class="tcx-bar sm"><i class="fuel" data-bar="fuel"></i></i></span>' },
         { raw: '<span class="tcx-chip" data-hud="timechip">⏱ <b data-hud="time">∞</b></span>' },
@@ -339,7 +557,7 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "closehelp",
           sections: [
             { title: "Aturan Giliran", items: [
-              "Koin dilempar tiap wave/partai: siapa jalan duluan itu acak.",
+              "Koin dilempar tiap level/partai: siapa jalan duluan itu acak.",
               "Tiap giliran kamu boleh bergerak (dibatasi bahan bakar / BB), membidik bebas, lalu satu tembakan mengakhiri giliran.",
               "Tombol Lewati mengakhiri giliran tanpa menembak (untuk pindah posisi).",
               "Multiplayer: giliran dibatasi 45 detik, posisi kiri/kanan diacak saat partai dimulai.",
@@ -351,8 +569,8 @@ export function mount(root, context = {}) {
               "Tahan tombol ◀ ▶ untuk bergerak, ▲ ▼ untuk sudut, drag di arena untuk membidik cepat, lalu tekan TEMBAK.",
               "Perhatikan garis putus-putus: itu awal lintasan pelurumu. Gravitasi menariknya turun.",
               "Tiap tank punya jarak efektif minimum & maksimum — mortir harus mendekat, artileri menjaga jarak.",
-              "Musuh bervariasi, plus bos bunker tiap wave ke-5. Yang bertanda ★ adalah elite (lebih keras, skor ×2).",
-              "Wave dibuat generator acak yang memverifikasi solusi tembakan — selalu bisa diselesaikan.",
+              "Kampanye: 100 level handcrafted dengan komposisi musuh, medan, dan modifier terkurasi. Bos bunker muncul di level bos. Yang bertanda ★ adalah elite (lebih keras, skor ×2).",
+              "Setelah level 100, endless 101+ memakai generator wave tervalidasi: setiap musuh selalu punya solusi tembakan.",
               "Cheat hanya tersedia melawan bot, dan skor ber-cheat tidak disimpan ke rekor.",
             ] },
           ],
@@ -370,15 +588,15 @@ export function mount(root, context = {}) {
           ],
           cardActions: [
             { key: "cheat", value: "heal", label: "Isi Darah Penuh" },
-            { key: "cheat", value: "skip", label: "Lewati Wave" },
+            { key: "cheat", value: "skip", label: "Lewati Level" },
             { key: "cheat", value: "score", label: "+500 Skor" },
           ],
           note: "Khusus vs bot",
         },
         clear: {
-          title: "Wave selesai!",
+          title: "Level selesai!",
           body: '<p class="sub" data-clearmsg></p>',
-          primary: "Wave berikutnya", primaryAction: "next",
+          primary: "Level berikutnya", primaryAction: "next",
         },
         over: {
           title: '<span data-overtitle>—</span>',
@@ -531,10 +749,18 @@ export function mount(root, context = {}) {
         toastTimer = afterRaw(3000, () => { toastEl.hidden = true; });
     }
     function saveBest() {
-        if (!online && state && !state.cheatsUsed && state.score > best) {
-            best = state.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
-        }
+        if (online || !state || state.cheatsUsed) return;
+        if (state.score > campaign.bestScore) { campaign.bestScore = state.score; saveProgress(campaign); }
+        if (campaign.bestScore > best) best = campaign.bestScore;
+        /* Kartu game di platform membaca bestKey; isi dengan rekor campaign baru. */
+        try { localStorage.setItem(META.bestKey, String(campaign.bestScore)); } catch (e) { }
+    }
+    function saveClear() {
+        if (online || !state || state.cheatsUsed) return;
+        campaign.unlocked = Math.max(campaign.unlocked, Math.min(CAMPAIGN_TOTAL + 9999, state.wave + 1));
+        campaign.bestLevel = Math.max(campaign.bestLevel, state.wave);
+        campaign.clears++;
+        saveProgress(campaign);
     }
 
     /* ---------- overlay toggles ---------- */
@@ -564,7 +790,7 @@ export function mount(root, context = {}) {
     /* ---------- state & networking (template) ---------- */
     function initialState() {
         return {
-            v: 1, phase: "pick", wave: 1, score: 0, waveStartScore: 0, cheatsUsed: false,
+            v: 1, phase: "pick", wave: 1, levelName: "", endless: false, score: 0, waveStartScore: 0, cheatsUsed: false,
             picks: [null, null], sides: online ? null : { host: 0, guest: 1 },
             tanks: [null, null], enemies: [], activeEnemy: 0,
             turn: 0, firstSide: 0, turnStartX: 0, turnEndsAt: 0, turnNo: 0,
@@ -655,23 +881,25 @@ export function mount(root, context = {}) {
     function startRun() {
         state.tanks[0] = mkTank(state.picks[0], 0, 1);
         state.score = 0; state.wins = [0, 0];
-        startWave(1);
+        startWave(campaign.unlocked || 1);
     }
     function startWave(n) {
         epoch++; clearTimers();
+        const plan = planForLevel(n);
         state.wave = n; state.waveStartScore = state.score;
-        const t = state.tanks[0], s = TANKS[t.veh];
-        t.hp = t.maxHp = Math.round(s.hp * P_HP * Math.min(1.9, 1 + (n - 1) * 0.05));
-        t.dmg = s.dmg * P_DMG * Math.min(2.2, 1 + (n - 1) * 0.06);
+        state.levelName = plan.name; state.endless = plan.endless;
+        const t = state.tanks[0];
+        const st = playerStats(t.veh, n, plan.mods);
+        t.hp = t.maxHp = st.hp;
+        t.dmg = st.dmg;
         t.x = START_X[0]; t.aim = 0.6;
-        const seed = (Math.random() * 1e9) | 0;
-        const g = genWave(n, t.veh, seed);
-        state.enemies = g.enemies; state.waveInfo = g.info; state.scenery = seed;
+        const g = buildEnemies(plan, n, t.veh);
+        state.enemies = g.enemies; state.waveInfo = g.info; state.scenery = plan.terrain;
         state.activeEnemy = 0; state.shot = null; state.fx = null; state.winner = null;
         state.firstSide = Math.random() < 0.5 ? 0 : 1;
         state.turn = state.firstSide; state.turnNo++;
         state.phase = "rollout";
-        setMsg("Wave " + n + " — roll out dari pangkalan!", "info");
+        setMsg((plan.endless ? "Endless " + (n - CAMPAIGN_TOTAL) : "Level " + n + " · " + plan.name) + " — roll out dari pangkalan!", "info");
         publish();
         after(2450, () => {
             if (state.phase !== "rollout") return;
@@ -883,8 +1111,9 @@ export function mount(root, context = {}) {
             if (state.enemies.every((e) => e.hp <= 0)) {
                 state.phase = "clear";
                 const bonus = 100 + state.wave * 25;
-                state.score += bonus; state.waveInfo.bonus = bonus; saveBest();
-                setMsg("✦ Wave " + state.wave + " selesai! Bonus " + bonus + ".", "good");
+                state.score += bonus; state.waveInfo.bonus = bonus;
+                saveClear(); saveBest();
+                setMsg("✦ " + (state.endless ? "Endless " + (state.wave - CAMPAIGN_TOTAL) : "Level " + state.wave) + " selesai! Bonus " + bonus + ".", "good");
                 publish(); return;
             }
         } else {
@@ -1121,7 +1350,7 @@ export function mount(root, context = {}) {
         let u = "";
         if (st && st.phase === "rollout") {
             const op = Math.sin(prog * Math.PI);
-            u += '<text x="320" y="150" fill="#e5e7eb" font-size="34" font-weight="800" text-anchor="middle" letter-spacing="6" opacity="' + op.toFixed(2) + '">' + (online ? "DUEL" : "WAVE " + st.wave) + '</text>';
+            u += '<text x="320" y="150" fill="#e5e7eb" font-size="34" font-weight="800" text-anchor="middle" letter-spacing="6" opacity="' + op.toFixed(2) + '">' + (online ? "DUEL" : st.endless ? "ENDLESS " + (st.wave - CAMPAIGN_TOTAL) : "LEVEL " + st.wave) + '</text>';
             u += '<text x="320" y="176" fill="#8b98a9" font-size="11" text-anchor="middle" letter-spacing="3" opacity="' + op.toFixed(2) + '">ROLL OUT…</text>';
         }
         if (flashT > 0) {
@@ -1175,7 +1404,9 @@ export function mount(root, context = {}) {
             dispEnAim = state.enemies.map((e, i) => (dispEnAim[i] != null ? dispEnAim[i] : e.aim));
         }
         const mt = myTank();
-        hud.wlabel.textContent = online ? "Menang" : "Wave";
+        hud.wlabel.textContent = online ? "Menang"
+            : state.endless ? "Endless " + (state.wave - CAMPAIGN_TOTAL)
+                : "Level " + state.wave + "/" + CAMPAIGN_TOTAL;
         hud.wave.textContent = String(online ? state.wins[mySide() == null ? 0 : mySide()] + "–" + state.wins[mySide() === 0 ? 1 : 0] : state.wave);
         hud.score.textContent = String(state.score);
         hud.best.textContent = String(best);
@@ -1195,7 +1426,7 @@ export function mount(root, context = {}) {
         else if (state.phase === "battle") {
             if (myTurn()) setStatus("Giliranmu — bidik & tembak!", "#4ade80");
             else setStatus(online ? "Giliran lawan…" : "Bot membidik…", "#f59e0b");
-        } else if (state.phase === "clear") setStatus("Wave selesai!", "#4ade80");
+        } else if (state.phase === "clear") setStatus("Level selesai!", "#4ade80");
         else setStatus(online ? "Partai selesai" : "Tankmu hancur", online ? "#4ade80" : "#f87171");
         ovPick.hidden = state.phase !== "pick" || helpOpen || cheatOpen || paused;
         ovClear.hidden = state.phase !== "clear" || helpOpen || cheatOpen || paused;
@@ -1241,7 +1472,7 @@ export function mount(root, context = {}) {
             beginBtn.disabled = !state.picks[myActor];
             pickWait.textContent = online
                 ? ("Kamu " + (state.picks[myActor] ? "✓" : "…") + " · Lawan " + (state.picks[1 - myActor] ? "✓" : "…") + " — mulai otomatis saat keduanya siap")
-                : "";
+                : ("Kampanye · Level " + (campaign.unlocked || 1) + (campaign.unlocked > CAMPAIGN_TOTAL ? " (Endless)" : "") + " siap dimainkan");
         }
         if (cheatOpen && !online) {
             const stateOf = { god: cheats.god, onehit: cheats.oneHit, aim: cheats.fullAim, slow: cheats.slow };
@@ -1254,7 +1485,9 @@ export function mount(root, context = {}) {
         }
         if (state.phase === "clear") {
             const inf = state.waveInfo || {};
-            $('[data-clearmsg]').textContent = "Bonus +" + (inf.bonus || 0) + ". Tank diperbaiki penuh. Estimasi tembakan yang dibutuhkan tadi: " + (inf.need || "?") + " (margin aman ×" + (inf.margin || "?") + "). Wave berikutnya: komposisi musuh baru yang lebih keras.";
+            const next = state.wave + 1;
+            const nextTxt = next <= CAMPAIGN_TOTAL ? "Level " + next + " · " + LEVELS[next - 1].name : "Endless " + (next - CAMPAIGN_TOTAL);
+            $('[data-clearmsg]').textContent = "Bonus +" + (inf.bonus || 0) + ". Tank diperbaiki penuh. Estimasi tembakan: " + (inf.need || "?") + " (margin ×" + (inf.margin || "?") + "). Berikutnya: " + nextTxt + ".";
         }
         if (state.phase === "over") {
             const title = $("[data-overtitle]"), msg = $("[data-overmsg]"), btns = $("[data-overbtns]");
@@ -1267,8 +1500,8 @@ export function mount(root, context = {}) {
             } else {
                 title.textContent = "💥 Tankmu hancur";
                 title.style.color = "#f87171";
-                msg.textContent = "Wave " + state.wave + " · Skor " + state.score + " · Rekor " + best + (state.cheatsUsed ? " (cheat aktif — skor tidak masuk rekor)" : "") + ". Coba lagi, atau mulai run baru dari wave 1.";
-                btns.innerHTML = '<button class="tcx-btn" type="button" data-act="newrun">Run baru</button><span class="tcx-spacer"></span><button class="tcx-btn acc" type="button" data-act="retry">Ulangi wave ↺</button>';
+                msg.textContent = "Level " + state.wave + (state.endless ? " (Endless)" : "") + " · Skor " + state.score + " · Rekor " + best + (state.cheatsUsed ? " (cheat aktif — skor tidak masuk rekor)" : "") + ". Coba lagi, atau mulai run baru dari level " + (campaign.unlocked || 1) + ".";
+                btns.innerHTML = '<button class="tcx-btn" type="button" data-act="newrun">Run baru</button><span class="tcx-spacer"></span><button class="tcx-btn acc" type="button" data-act="retry">Ulangi level ↺</button>';
             }
         }
     }

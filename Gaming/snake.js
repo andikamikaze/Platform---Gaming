@@ -97,11 +97,220 @@ export const META = {
     name: "Snake",
     category: "arcade",
     catLabel: "Arcade",
-    desc: "Eat, grow and outlast your rival on randomly generated arenas. Solo, vs bot or 1v1 multiplayer.",
+    desc: "Eat, grow and outlast your rival across 100 handcrafted campaign arenas, then endless 101+. Solo, vs bot or 1v1 multiplayer.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 36h11V23h13v13h9"/><circle cx="7" cy="36" r="3.5" fill="currentColor" stroke="none"/><circle cx="42" cy="36" r="4.5" fill="currentColor" stroke="none"/></svg>',
     bg: ["#d1fae5", "#6ee7b7"],
     bestKey: "snakeBest",
 };
+
+/* ================= campaign: 100 handcrafted levels, endless 101+ =================
+   Satu level = satu arena terkurasi + target makanan/skor + modifier.
+   arena.layout memilih keluarga obstacle (open/pillars/cross/ring/lanes/scatter/
+   maze/wrap), arena.seed membuat layout deterministik lewat generator yang sudah
+   flood-fill-verified (semua sel bebas terhubung, makanan selalu reachable).
+   target.food = jumlah makanan yang harus dimakan; panjang kemenangan =
+   START_LEN + food. target.score = skor acuan (10 per makanan, 20 saat "double").
+   mods: rush (percepatan lebih cepat), steady (kecepatan tetap), wrap (tepi
+   arena melingkar), double (makanan bernilai 20). */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "snakeCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_PROGRESS_KEYS = ["snakeBest"]; // progres lama (pra-kampanye) di-reset sekali
+const ENDLESS_MAPS = ["open", "pillars", "cross", "ring", "lanes", "scatter", "maze", "wrap"];
+
+function clearLegacyProgress() {
+    try {
+        if (localStorage.getItem(CAMPAIGN_KEY)) return; // campaign already owns progress
+        for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k);
+    } catch (e) { /* storage blocked */ }
+}
+
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+            return {
+                schemaVersion: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(9999, raw.unlocked | 0 || 1)),
+                bestLevel: Math.max(0, Math.min(9999, raw.bestLevel | 0)),
+                bestScore: Math.max(0, raw.bestScore | 0),
+            };
+        }
+    } catch (e) { /* storage blocked / corrupt */ }
+    return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schemaVersion: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.min(9999, c.unlocked | 0 || 1)),
+            bestLevel: Math.max(0, Math.min(9999, c.bestLevel | 0)),
+            bestScore: Math.max(0, c.bestScore | 0),
+        }));
+    } catch (e) { /* storage blocked */ }
+}
+
+const lv = (name, size, layout, seed, food, speed = "normal", mods = []) => ({
+    name,
+    arena: { size, layout, seed },
+    target: { food, score: food * (mods.includes("double") ? 20 : 10) },
+    speed,
+    mods: mods.slice(),
+});
+
+const LEVELS = [
+    /* Tier 1 (1-10) · Warm-up Yard: compact, chill, satu mekanik baru per level. */
+    lv("First Bite", "compact", "open", 101, 6, "chill"),
+    lv("Corner Turn", "compact", "open", 102, 6, "chill"),
+    lv("Pillar Path", "compact", "pillars", 103, 7, "chill"),
+    lv("Twin Blocks", "compact", "pillars", 104, 7, "chill"),
+    lv("Crossroads", "compact", "cross", 105, 7, "chill"),
+    lv("Ring Walk", "compact", "ring", 106, 8, "chill"),
+    lv("Narrow Lanes", "compact", "lanes", 107, 8, "chill"),
+    lv("Rubble Run", "compact", "scatter", 108, 8, "chill"),
+    lv("First Portal", "compact", "wrap", 109, 8, "chill"),
+    lv("Maze Gate", "compact", "maze", 110, 9, "chill"),
+
+    /* Tier 2 (11-20) · Compact mastery: target naik, kecepatan mulai normal. */
+    lv("Open Stretch", "compact", "open", 211, 8, "chill"),
+    lv("Pillar Garden", "compact", "pillars", 212, 9, "chill"),
+    lv("Cross Traffic", "compact", "cross", 213, 9, "chill"),
+    lv("Ring Road", "compact", "ring", 214, 9, "normal"),
+    lv("Lane Change", "compact", "lanes", 215, 9, "normal"),
+    lv("Rubble Field", "compact", "scatter", 216, 9, "normal"),
+    lv("Portal Hop", "compact", "wrap", 217, 10, "normal"),
+    lv("Maze Dash", "compact", "maze", 218, 10, "normal"),
+    lv("Mixed Bag", "compact", "scatter", 219, 10, "normal"),
+    lv("Halfway Hut", "compact", "pillars", 220, 10, "normal"),
+
+    /* Tier 3 (21-30) · Classic arenas: ruang lebih luas, target 10-12. */
+    lv("Wide Open", "classic", "open", 321, 10, "normal", ["wrap"]),
+    lv("Stone Pillars", "classic", "pillars", 322, 10, "normal"),
+    lv("Four Corners", "classic", "cross", 323, 11, "normal"),
+    lv("Big Ring", "classic", "ring", 324, 11, "normal"),
+    lv("Fast Lanes", "classic", "lanes", 325, 11, "normal"),
+    lv("Debris Field", "classic", "scatter", 326, 11, "normal"),
+    lv("Warp Gate", "classic", "wrap", 327, 12, "normal"),
+    lv("Labyrinth", "classic", "maze", 328, 12, "normal"),
+    lv("Tight Fit", "classic", "pillars", 329, 12, "normal", ["steady"]),
+    lv("Midway Maze", "classic", "maze", 330, 12, "normal", ["rush"]),
+
+    /* Tier 4 (31-40) · Tekanan mulai: modifier steady/rush bergantian. */
+    lv("Open Season", "classic", "open", 431, 12, "normal"),
+    lv("Pillar Hall", "classic", "pillars", 432, 12, "normal", ["steady"]),
+    lv("Cross Cut", "classic", "cross", 433, 13, "normal"),
+    lv("Ring Chase", "classic", "ring", 434, 13, "normal", ["rush"]),
+    lv("Lane Split", "classic", "lanes", 435, 13, "normal"),
+    lv("Scatterbrain", "classic", "scatter", 436, 13, "normal"),
+    lv("Portal Loop", "classic", "wrap", 437, 13, "normal", ["rush"]),
+    lv("Maze Runner", "classic", "maze", 438, 14, "normal"),
+    lv("Pillar Panic", "classic", "pillars", 439, 14, "normal", ["rush"]),
+    lv("Forty Winks", "classic", "open", 440, 14, "normal", ["steady", "double"]),
+
+    /* Tier 5 (41-50) · Classic lanjut: swift muncul, target 14-16. */
+    lv("Open Road", "classic", "open", 541, 14, "normal"),
+    lv("Pillar Storm", "classic", "pillars", 542, 14, "normal"),
+    lv("Crossfire", "classic", "cross", 543, 15, "normal", ["rush"]),
+    lv("Ring of Fire", "classic", "ring", 544, 15, "normal"),
+    lv("Lane Runner", "classic", "lanes", 545, 15, "normal", ["steady"]),
+    lv("Rubble Trouble", "classic", "scatter", 546, 15, "normal"),
+    lv("Portal Dash", "classic", "wrap", 547, 15, "swift"),
+    lv("Labyrinth Run", "classic", "maze", 548, 16, "normal"),
+    lv("Pillar Maze", "classic", "pillars", 549, 16, "normal"),
+    lv("Half Century", "classic", "maze", 550, 16, "normal", ["rush", "double"]),
+
+    /* Tier 6 (51-60) · Menuju grand: target 16-18, arena makin padat. */
+    lv("Open Plains", "classic", "open", 651, 16, "normal"),
+    lv("Pillar City", "classic", "pillars", 652, 16, "normal"),
+    lv("Cross Roads", "classic", "cross", 653, 17, "normal"),
+    lv("Ring Leader", "classic", "ring", 654, 17, "normal", ["rush"]),
+    lv("Lane Fever", "classic", "lanes", 655, 17, "normal"),
+    lv("Scatter Shot", "classic", "scatter", 656, 17, "normal", ["steady"]),
+    lv("Portal Storm", "classic", "wrap", 657, 17, "swift"),
+    lv("Deep Maze", "classic", "maze", 658, 18, "normal"),
+    lv("Pillar Fort", "classic", "pillars", 659, 18, "normal", ["rush"]),
+    lv("Sixty Seconds", "classic", "open", 660, 18, "normal", ["steady", "double"]),
+
+    /* Tier 7 (61-70) · Grand arenas: ruang besar, target 18-20. */
+    lv("Grand Opening", "grand", "open", 761, 18, "normal"),
+    lv("Grand Pillars", "grand", "pillars", 762, 18, "normal"),
+    lv("Grand Cross", "grand", "cross", 763, 19, "normal"),
+    lv("Grand Ring", "grand", "ring", 764, 19, "normal", ["rush"]),
+    lv("Grand Lanes", "grand", "lanes", 765, 19, "normal"),
+    lv("Grand Rubble", "grand", "scatter", 766, 19, "normal"),
+    lv("Grand Portal", "grand", "wrap", 767, 19, "swift"),
+    lv("Grand Maze", "grand", "maze", 768, 20, "normal"),
+    lv("Grand Pillars II", "grand", "pillars", 769, 20, "normal", ["rush"]),
+    lv("Seventy Stars", "grand", "open", 770, 20, "normal", ["steady", "double"]),
+
+    /* Tier 8 (71-80) · Grand + swift: target 20-22. */
+    lv("Open Horizon", "grand", "open", 871, 20, "normal"),
+    lv("Pillar Forest", "grand", "pillars", 872, 20, "normal"),
+    lv("Cross Country", "grand", "cross", 873, 21, "normal"),
+    lv("Ring Master", "grand", "ring", 874, 21, "swift"),
+    lv("Lane Highway", "grand", "lanes", 875, 21, "normal"),
+    lv("Rubble World", "grand", "scatter", 876, 21, "normal", ["rush"]),
+    lv("Portal King", "grand", "wrap", 877, 22, "swift"),
+    lv("Maze Master", "grand", "maze", 878, 22, "normal"),
+    lv("Pillar Peak", "grand", "pillars", 879, 22, "normal", ["rush"]),
+    lv("Eighty Eight", "grand", "open", 880, 22, "swift", ["steady", "double"]),
+
+    /* Tier 9 (81-90) · Grand swift: eksekusi presisi, target 22-24. */
+    lv("Open Speedway", "grand", "open", 981, 22, "swift"),
+    lv("Pillar Rush", "grand", "pillars", 982, 22, "swift", ["rush"]),
+    lv("Cross Speed", "grand", "cross", 983, 23, "swift"),
+    lv("Ring Speed", "grand", "ring", 984, 23, "swift"),
+    lv("Lane Speed", "grand", "lanes", 985, 23, "swift"),
+    lv("Rubble Speed", "grand", "scatter", 986, 23, "swift", ["rush"]),
+    lv("Portal Speed", "grand", "wrap", 987, 24, "swift"),
+    lv("Maze Speed", "grand", "maze", 988, 24, "swift"),
+    lv("Pillar Finale", "grand", "pillars", 989, 24, "swift", ["rush"]),
+    lv("Ninety Nine", "grand", "open", 990, 24, "swift", ["steady", "double"]),
+
+    /* Tier 10 (91-100) · Final: target 24-28, semua mekanik bercampur. */
+    lv("Last Open", "grand", "open", 1091, 24, "swift", ["rush"]),
+    lv("Last Pillars", "grand", "pillars", 1092, 24, "swift"),
+    lv("Last Cross", "grand", "cross", 1093, 25, "swift", ["rush"]),
+    lv("Last Ring", "grand", "ring", 1094, 25, "swift"),
+    lv("Last Lanes", "grand", "lanes", 1095, 25, "swift", ["steady"]),
+    lv("Last Rubble", "grand", "scatter", 1096, 25, "swift", ["rush"]),
+    lv("Last Portal", "grand", "wrap", 1097, 26, "swift"),
+    lv("Last Maze", "grand", "maze", 1098, 26, "swift"),
+    lv("Snake Master", "grand", "pillars", 1099, 26, "swift", ["rush"]),
+    lv("Century Snake", "grand", "maze", 1100, 28, "swift", ["rush", "double"]),
+];
+
+/* Endless 101+: difficulty never drops below the level-100 finale. */
+function endlessLevelDef(levelNum) {
+    const n = Math.max(CAMPAIGN_TOTAL + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_TOTAL;
+    const map = ENDLESS_MAPS[(tier - 1) % ENDLESS_MAPS.length];
+    const mods = [];
+    if (tier % 3 === 0) mods.push("rush");
+    else if (tier % 7 === 0) mods.push("steady");
+    if (tier % 5 === 0) mods.push("double");
+    if (tier % 9 === 0 && (map === "open" || map === "wrap")) mods.push("wrap");
+    const food = Math.min(45, 28 + Math.floor(tier / 2));
+    return {
+        name: "Endless " + tier,
+        arena: {
+            size: tier % 4 === 0 ? "classic" : "grand",
+            layout: map,
+            seed: ((n * 2654435761) ^ 0x9e3779b9) >>> 0,
+        },
+        target: { food, score: food * (mods.includes("double") ? 20 : 10) },
+        speed: "swift",
+        mods,
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, Math.min(9999, levelNum | 0 || 1));
+    if (n <= CAMPAIGN_TOTAL) return LEVELS[n - 1];
+    return endlessLevelDef(n);
+}
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -150,7 +359,10 @@ export function mount(root, context = {}) {
     let pausedFrom = null; // "play" | "count" — modal auto-pause origin
     let pending = null; // guest optimistic direction indicator
     let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* storage blocked */ }
+    clearLegacyProgress();
+    let campaign = loadCampaign();
+    let levelNum = campaign.unlocked || 1;
+    best = campaign.bestScore || 0;
     try {
         if (localStorage.getItem("snakeHelpSeen") !== "1") {
             helpOpen = true;
@@ -158,6 +370,7 @@ export function mount(root, context = {}) {
         }
     } catch (e) { /* storage blocked */ }
     let queues = [[], []]; // authoritative input buffers (host / local only)
+    let foodRng = null; // seeded food placement for campaign determinism
     const cache = { seed: -1, size: 0, walls: new Set() };
     let wallSeed = -1;
     let ovSig = "";
@@ -414,22 +627,37 @@ export function mount(root, context = {}) {
     /* ---------- match setup ---------- */
     function newMatch(phase = "menu") {
         clearTimer("tick"); clearTimer("count");
-        const G = SIZES[settings.size] || 27;
-        const seed = (Math.random() * 0x7fffffff) | 0;
+        const cfg = local ? getLevelDef(levelNum) : null;
+        const G = SIZES[cfg ? cfg.arena.size : settings.size] || 27;
+        const seed = cfg ? (cfg.arena.seed >>> 0) : ((Math.random() * 0x7fffffff) | 0);
         const rng = mulberry32(seed);
         const two = online || settings.mode === "bot";
-        const swap = rng() < 0.5; // randomizes WHICH player (P1/P2, color) you are
-        let order = rng() < 0.5 ? [0, 1] : [1, 0]; // randomizes WHO moves first
-        let sides;
-        if (two) {
-            const pair = rng() < 0.5 ? [0, 1] : [2, 3];
-            sides = rng() < 0.5 ? pair : [pair[1], pair[0]]; // random spawn sides
+        let swap, order, sides;
+        if (cfg) {
+            // Arena deterministik per level. Sisi spawn ikut level, tetapi sisi
+            // mana yang kamu dapat dan siapa jalan dulu tetap diacak tiap attempt.
+            swap = Math.random() < 0.5;
+            order = Math.random() < 0.5 ? [0, 1] : [1, 0];
+            const s0 = (seed >>> 3) & 3;
+            if (two) {
+                const pair = ((seed >>> 5) & 1) ? [0, 1] : [2, 3];
+                sides = ((seed >>> 7) & 1) ? pair : [pair[1], pair[0]];
+            } else {
+                sides = [s0, s0];
+            }
         } else {
-            const s0 = (rng() * 4) | 0;
-            sides = [s0, s0];
+            swap = rng() < 0.5; // randomizes WHICH player (P1/P2, color) you are
+            order = rng() < 0.5 ? [0, 1] : [1, 0]; // randomizes WHO moves first
+            if (two) {
+                const pair = rng() < 0.5 ? [0, 1] : [2, 3];
+                sides = rng() < 0.5 ? pair : [pair[1], pair[0]]; // random spawn sides
+            } else {
+                const s0 = (rng() * 4) | 0;
+                sides = [s0, s0];
+            }
         }
         const spawns = sides.map((sd) => spawnFor(G, sd));
-        const arena = generateArena(G, settings.map, rng, two ? spawns : [spawns[0]]);
+        const arena = generateArena(G, cfg ? cfg.arena.layout : settings.map, rng, two ? spawns : [spawns[0]]);
         const snakes = [[], []], dirs = ["R", "L"], alive = [false, false];
         for (let s = 0; s < (two ? 2 : 1); s++) {
             const sp = spawns[s], dv = DIRV[sp.d], arr = [];
@@ -437,17 +665,26 @@ export function mount(root, context = {}) {
             snakes[s] = arr; dirs[s] = sp.d; alive[s] = true;
         }
         if (!two) { const meFirst = slotOf(myProtocol, swap); order = [meFirst, 1 - meFirst]; }
+        const mods = cfg ? cfg.mods.slice() : [];
+        const targetLen = cfg ? START_LEN + cfg.target.food : (two ? TARGET_DUEL : TARGET_SOLO);
         state = {
             v: 1, phase, size: G, seed,
-            walls: arena.walls, wrap: arena.wrap, mapName: arena.name,
+            walls: arena.walls, wrap: arena.wrap || mods.includes("wrap"), mapName: arena.name,
             snakes, dirs, alive, scores: [0, 0], food: -1,
             order, swap, sides,
             twoPlayers: two, bot: local && settings.mode === "bot",
-            target: two ? TARGET_DUEL : TARGET_SOLO,
-            speedKey: settings.speed, tick: 0, count: 3, winner: null, end: null,
+            target: targetLen,
+            foodGoal: cfg ? cfg.target.food : targetLen - START_LEN,
+            scoreTarget: cfg ? cfg.target.score : 0,
+            mods,
+            levelNum: cfg ? levelNum : null,
+            levelName: cfg ? cfg.name : "",
+            endless: cfg ? levelNum > CAMPAIGN_TOTAL : false,
+            speedKey: cfg ? cfg.speed : settings.speed, tick: 0, count: 3, winner: null, end: null,
         };
         queues = [[], []];
         pending = null;
+        foodRng = cfg ? mulberry32((seed ^ 0x51ed270b) >>> 0) : null;
         usedCheats = local && anyCheat();
         ensureCache();
         state.food = spawnFood();
@@ -459,7 +696,8 @@ export function mount(root, context = {}) {
         for (const sn of state.snakes) for (const c of sn) occ.add(c);
         const free = [];
         for (let i = 0; i < G * G; i++) if (!occ.has(i)) free.push(i);
-        return free.length ? free[(Math.random() * free.length) | 0] : -1;
+        const r = foodRng ? foodRng() : Math.random();
+        return free.length ? free[(r * free.length) | 0] : -1;
     }
 
     /* ---------- rules engine (authoritative side only) ---------- */
@@ -584,10 +822,14 @@ export function mount(root, context = {}) {
         clearTimer("tick"); clearTimer("count");
         if (local && !usedCheats) {
             const sc = state.scores[mySlot()];
-            if (sc > best) {
-                best = sc;
-                try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
+            if (state.levelNum && state.winner === mySlot()) {
+                campaign.unlocked = Math.max(campaign.unlocked || 1, Math.min(9999, state.levelNum + 1));
+                campaign.bestLevel = Math.max(campaign.bestLevel || 0, state.levelNum);
             }
+            if (sc > campaign.bestScore) campaign.bestScore = sc;
+            saveCampaign(campaign);
+            best = campaign.bestScore;
+            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
         }
     }
 
@@ -611,7 +853,8 @@ export function mount(root, context = {}) {
             const res = canStep(s, state.dirs[s], rivalWillMove(s, k), isGhost(s));
             if (res.die) { state.alive[s] = false; deathCause[s] = res.die; continue; }
             state.snakes[s].unshift(res.ni);
-            const pts = local && cheats.double && s === mySlot() ? 20 : 10;
+            const basePts = state.mods && state.mods.includes("double") ? 20 : 10;
+            const pts = local && cheats.double && s === mySlot() ? basePts * 2 : basePts;
             if (res.eat) {
                 state.scores[s] += pts;
                 state.food = spawnFood();
@@ -651,7 +894,11 @@ export function mount(root, context = {}) {
         const base = SPEEDS[state.speedKey] || 240;
         const players = state.twoPlayers ? 2 : 1;
         const eaten = state.snakes[0].length + state.snakes[1].length - START_LEN * players;
-        let ms = Math.max(base * 0.62, base - eaten * 1.5); // gentle speed-up, never the old blur
+        const mods = state.mods || [];
+        const ramp = mods.includes("rush") ? 3 : 1.5;
+        const floor = mods.includes("rush") ? 0.5 : 0.62;
+        let ms = Math.max(base * floor, base - eaten * ramp); // gentle speed-up, never the old blur
+        if (mods.includes("steady")) ms = base; // precision levels: constant pace
         if (local && cheats.slow) ms *= 1.8;
         return Math.round(ms);
     }
@@ -724,6 +971,13 @@ export function mount(root, context = {}) {
             startCountdown();
             return;
         }
+        if (a.t === "next") {
+            if (!local || state.phase !== "over" || state.winner !== mySlot()) return;
+            levelNum = Math.min(9999, (state.levelNum || levelNum) + 1);
+            newMatch();
+            startCountdown();
+            return;
+        }
         if (a.t === "start") {
             if (actor !== 0 || state.phase !== "menu") return;
             startCountdown();
@@ -789,21 +1043,42 @@ export function mount(root, context = {}) {
     function menuHTML() {
         let fields = "";
         if (isHost) {
-            if (local) fields += selHTML("mode", "Mode", [["solo", "Solo"], ["bot", "VS Bot"]], settings.mode);
-            if (local && settings.mode === "bot") fields += selHTML("bot", "Bot skill", [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]], settings.bot);
-            fields += selHTML("map", "Arena", [["random", "Random (surprise me)"], ...MAP_IDS.map((m) => [m, MAP_NAMES[m]])], settings.map);
-            fields += selHTML("size", "Size", [["compact", "21 × 21"], ["classic", "27 × 27"], ["grand", "33 × 33"]], settings.size);
-            fields += selHTML("speed", "Speed", [["chill", "Chill"], ["normal", "Normal"], ["swift", "Swift"]], settings.speed);
+            if (local) {
+                fields += selHTML("mode", "Mode", [["solo", "Solo"], ["bot", "VS Bot"]], settings.mode);
+                if (settings.mode === "bot") fields += selHTML("bot", "Bot skill", [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]], settings.bot);
+            } else {
+                fields += selHTML("map", "Arena", [["random", "Random (surprise me)"], ...MAP_IDS.map((m) => [m, MAP_NAMES[m]])], settings.map);
+                fields += selHTML("size", "Size", [["compact", "21 × 21"], ["classic", "27 × 27"], ["grand", "33 × 33"]], settings.size);
+                fields += selHTML("speed", "Speed", [["chill", "Chill"], ["normal", "Normal"], ["swift", "Swift"]], settings.speed);
+            }
         }
         const setup = isHost
             ? `<div class="snk-grid">${fields}</div>`
             : `<div class="snk-howto">Arena <b>${state.mapName} · ${state.size}×${state.size}</b> · Speed <b>${state.speedKey}</b> · Race to <b>${state.target}</b>.<br>The host controls the match settings.</div>`;
-        const goal = state.twoPlayers
-            ? `First to length ${state.target} — or the last snake alive — wins.`
-            : `Reach length ${state.target} to win.`;
+        const cfg = local ? getLevelDef(levelNum) : null;
+        const campaignTitle = cfg
+            ? (levelNum > CAMPAIGN_TOTAL ? `Endless ${levelNum - CAMPAIGN_TOTAL}` : `Level ${levelNum} / ${CAMPAIGN_TOTAL} · ${cfg.name}`)
+            : "";
+        const campaignBox = cfg ? `<div class="snk-howto"><b>${campaignTitle}</b>
+        <ul>
+          <li>Arena: ${MAP_NAMES[cfg.arena.layout] || cfg.arena.layout} · ${SIZES[cfg.arena.size]}×${SIZES[cfg.arena.size]}</li>
+          <li>Goal: ${cfg.target.food} food (length ${START_LEN + cfg.target.food}) · score target ${cfg.target.score}</li>
+          <li>Pace: ${cfg.speed}${cfg.mods.length ? ` · ${cfg.mods.join(" + ")}` : ""}</li>
+        </ul></div>` : "";
+        const goal = state.levelNum
+            ? (state.twoPlayers
+                ? `First to length ${state.target} (${state.foodGoal} food) — or the last snake alive — wins.`
+                : `Eat ${state.foodGoal} food to reach length ${state.target} and win.`)
+            : (state.twoPlayers
+                ? `First to length ${state.target} — or the last snake alive — wins.`
+                : `Reach length ${state.target} to win.`);
+        const fair = cfg
+            ? "Campaign arena is fixed: the spawn side belongs to the level, players swap sides randomly, and the first move is re-rolled each attempt. The first mover gets a one-cell head start."
+            : "Fair start: spawn sides, player colors and who moves first are re-randomized every match. The first mover gets a one-cell head start.";
         const body = `
-      <p class="snk-sub">${state.twoPlayers ? (state.bot ? "Duel the bot" : "1v1 duel") : "Solo run"} on a fresh, always-solvable arena. Eat food to grow; avoid walls, blocks and tails.</p>
+      <p class="snk-sub">${state.twoPlayers ? (state.bot ? "Duel the bot" : "1v1 duel") : "Solo run"} on a ${cfg ? "handcrafted" : "fresh"}, always-solvable arena. Eat food to grow; avoid walls, blocks and tails.</p>
       ${setup}
+      ${campaignBox}
       <div class="snk-howto"><b>Quick start</b>
         <ul>
           <li>Steer with <kbd>WASD</kbd> / arrows, the pad, swipes, or by clicking the board.</li>
@@ -812,7 +1087,7 @@ export function mount(root, context = {}) {
         </ul>
         <button class="snk-link" type="button" data-act="help">Full guide →</button>
       </div>
-      <p class="snk-fair">Fair start: spawn sides, player colors and who moves first are re-randomized every match. The first mover gets a one-cell head start.</p>`;
+      <p class="snk-fair">${fair}</p>`;
         const foot = isHost
             ? `<span class="snk-note">H help · C cheats · P pause</span><button class="snk-btn primary" type="button" data-act="start">Start game</button>`
             : `<span class="snk-note">Waiting for the host…</span>`;
@@ -822,7 +1097,7 @@ export function mount(root, context = {}) {
         const my = mySlot();
         const body = `<div class="snk-count">${state.count}</div>
       <p class="snk-sub">You are Player ${my + 1} (${my === 0 ? "green" : "amber"}) · spawning on the ${SIDES[state.sides[my]]} side.<br>${state.order[0] === my ? "You move first." : `${rivalName()} moves first.`}</p>`;
-        return card("Get ready", `Length ${state.target}`, body, "");
+        return card("Get ready", state.levelNum ? `${state.foodGoal} food` : `Length ${state.target}`, body, "");
     }
     function pausedHTML() {
         const body = `<p class="snk-sub">Take a breath. ${online ? "Both players are paused." : ""}</p>`;
@@ -838,20 +1113,43 @@ export function mount(root, context = {}) {
         const win = state.winner === my;
         let stats = `You: ${state.scores[my]} pts · length ${state.snakes[my].length}`;
         if (state.twoPlayers) stats += ` — ${rivalName()}: ${state.scores[rs]} pts · length ${state.snakes[rs].length}`;
+        if (local && state.levelNum) stats += ` · Target ${state.scoreTarget} pts`;
         if (local) stats += ` — Best: ${best}`;
-        if (local && usedCheats) stats += ` (cheats used, best not saved)`;
+        if (local && usedCheats) stats += ` (cheats used, progress not saved)`;
+        const campaignLine = local && state.levelNum
+            ? `<p class="snk-stats">${win
+                ? (state.endless
+                    ? `Endless ${state.levelNum - CAMPAIGN_TOTAL} cleared · Next: Endless ${state.levelNum + 1 - CAMPAIGN_TOTAL}`
+                    : state.levelNum + 1 > CAMPAIGN_TOTAL
+                        ? `Level ${state.levelNum} cleared · Endless 1 unlocked`
+                        : `Level ${state.levelNum} cleared · Next: Level ${state.levelNum + 1}`)
+                : (state.endless
+                    ? `Endless ${state.levelNum - CAMPAIGN_TOTAL} · ${state.mapName} · Try again`
+                    : `Level ${state.levelNum} / ${CAMPAIGN_TOTAL} · ${state.levelName} · Try again`)}</p>`
+            : "";
         const body = `<p class="snk-sub ${win ? "snk-win" : state.winner === -1 ? "" : "snk-lose"}">${endText(state.end)}</p>
-      <p class="snk-stats">${stats}</p>`;
+      <p class="snk-stats">${stats}</p>
+      ${campaignLine}`;
+        const primary = local && state.levelNum && win
+            ? `<button class="snk-btn primary" type="button" data-act="next">${state.levelNum + 1 > CAMPAIGN_TOTAL ? "Next endless" : "Next level"}</button>`
+            : `<button class="snk-btn primary" type="button" data-act="restart">Play again</button>`;
+        const replay = local && state.levelNum && win
+            ? `<button class="snk-btn" type="button" data-act="restart">Replay</button>`
+            : "";
         const foot = `<span class="snk-note">R to restart</span><span class="snk-btnrow">
-        <button class="snk-btn primary" type="button" data-act="restart">Play again</button>
+        ${primary}
+        ${replay}
         ${isHost ? `<button class="snk-btn" type="button" data-act="menu">Settings</button>` : ""}
       </span>`;
         return card(overTitle(), local ? "Local" : "Online", body, foot);
     }
     function helpHTML() {
+        const fairText = local
+            ? "Campaign arenas are fixed. The spawn side belongs to the level, but you and the rival swap sides randomly and the first move is re-rolled each attempt. The first mover gets a one-cell head start."
+            : "Every match re-rolls spawn sides, which player you are (P1 green / P2 amber) and who moves first. The first mover gets a one-cell head start.";
         const body = `<div class="snk-help">
       <h4>Goal</h4>
-      <p>Solo: grow to length ${TARGET_SOLO}. Duel (bot or multiplayer): first to length ${TARGET_DUEL}, or be the last snake alive. If both crash together, the longer snake wins.</p>
+      <p>Solo: eat the level's food target to win. Duel (bot or multiplayer): first to the target length, or be the last snake alive. If both crash together, the longer snake wins.</p>
       <h4>Controls — desktop</h4>
       <ul>
         <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to steer.</li>
@@ -865,16 +1163,16 @@ export function mount(root, context = {}) {
       </ul>
       <h4>Rules</h4>
       <ul>
-        <li>Each food is worth 10 points and grows you by one cell.</li>
+        <li>Each food is worth 10 points (20 with the double modifier) and grows you by one cell.</li>
         <li>Walls, arena blocks and any snake body (including your own) are deadly.</li>
         <li>You cannot reverse 180°. Up to two turns are buffered, so quick combos work.</li>
-        <li>The snake speeds up gently as it eats — never beyond a readable pace.</li>
+        <li>The snake speeds up gently as it eats — never beyond a readable pace. Steady levels keep a constant pace; rush levels accelerate sooner.</li>
       </ul>
       <h4>Arenas</h4>
-      <p>Eight layout families (Open Field, Pillars, Crossroads, The Ring, Lanes, Rubble, Labyrinth, Portal Field) are generated randomly at three sizes. Every arena is flood-fill verified: all open cells stay connected, so the food is always reachable and the level is always completable. Portal Field has no walls — edges wrap around.</p>
+      <p>Campaign levels 1-100 use handcrafted arena setups across eight layout families (Open Field, Pillars, Crossroads, The Ring, Lanes, Rubble, Labyrinth, Portal Field) at three sizes; endless 101+ keeps generating them. Every arena is flood-fill verified: all open cells stay connected, so the food is always reachable and the level is always completable. Portal Field has no walls — edges wrap around; the wrap modifier adds wrapping to other arenas.</p>
       <h4>Fair start</h4>
-      <p>Every match re-rolls your spawn side, which player you are (P1 green / P2 amber) and who moves first. The first mover gets a one-cell head start.</p>
-      ${local ? `<h4>Cheats</h4><p>Press <kbd>C</kbd> or the wrench button. Cheats work in local play only and disable Best-score saving for that run.</p>` : `<p><b>Note:</b> in multiplayer the match keeps running while this guide is open. Cheats are disabled online.</p>`}
+      <p>${fairText}</p>
+      ${local ? `<h4>Cheats</h4><p>Press <kbd>C</kbd> or the wrench button. Cheats work in local play only and disable Best-score saving and level unlocks for that run.</p>` : `<p><b>Note:</b> in multiplayer the match keeps running while this guide is open. Cheats are disabled online.</p>`}
     </div>`;
         const foot = `<span class="snk-note">Press H to reopen this guide</span><button class="snk-btn primary" type="button" data-act="close">Got it</button>`;
         return card("How to play", local ? "Solo / Bot" : "Online", body, foot);
@@ -885,7 +1183,7 @@ export function mount(root, context = {}) {
         ).join("");
         const body = `<p class="snk-sub">Toggle helpers to make the game easier. Local play only.</p>
       <div style="text-align:left">${rows}</div>
-      <p class="snk-note">Using any cheat disables Best-score saving for the current run.</p>`;
+      <p class="snk-note">Using any cheat disables Best-score saving and level unlocks for the current run.</p>`;
         const foot = `<span class="snk-note">Press C to close</span><button class="snk-btn primary" type="button" data-act="close">Close</button>`;
         return card("Cheats", "Local", body, foot);
     }
@@ -920,8 +1218,8 @@ export function mount(root, context = {}) {
         }
         chipBest.hidden = !local;
         hudBest.textContent = best;
-        hudMap.textContent = `${state.mapName} ${state.size}×${state.size}`;
-        hudGoal.textContent = `Length ${state.target}`;
+        hudMap.textContent = state.levelNum ? `Lv ${state.levelNum} · ${state.mapName}` : `${state.mapName} ${state.size}×${state.size}`;
+        hudGoal.textContent = state.levelNum ? `${state.foodGoal} food` : `Length ${state.target}`;
         swYou.style.background = my === 0 ? "#10b981" : "#f59e0b";
         swRival.style.background = my === 0 ? "#f59e0b" : "#10b981";
         const ncheat = Object.values(cheats).filter(Boolean).length;
@@ -998,7 +1296,7 @@ export function mount(root, context = {}) {
 
         // overlay: rebuild only when its signature changes (keeps selects usable)
         const sig = [state.phase, helpOpen, cheatsOpen, state.count, state.winner, state.seed, state.size, state.mapName,
-        state.speedKey, state.target, state.twoPlayers, state.bot, my,
+        state.speedKey, state.target, state.twoPlayers, state.bot, my, state.levelNum, state.endless, levelNum,
         settings.mode, settings.map, settings.size, settings.speed, settings.bot, online, isHost].join("|");
         if (sig !== ovSig) { ovSig = sig; ov.innerHTML = overlayHTML(); }
         ov.hidden = !(helpOpen || cheatsOpen || state.phase === "menu" || state.phase === "count" || state.phase === "paused" || state.phase === "over");
@@ -1074,6 +1372,7 @@ export function mount(root, context = {}) {
         if (!state) return;
         if (act === "start") submitAction({ t: "start" });
         else if (act === "restart") { closeModal(); submitAction({ t: "restart" }); }
+        else if (act === "next") { closeModal(); submitAction({ t: "next" }); }
         else if (act === "pause") { if (helpOpen || cheatsOpen) closeModal(); else submitAction({ t: "pause" }); }
         else if (act === "menu") submitAction({ t: "menu" });
     }

@@ -7,7 +7,9 @@
 
   STICKMAN SHOOTER — duel tembak stickman real-time 2D side-scrolling.
   - vs Bot (mode "ai") atau vs Pemain (mode "room", host-authoritative).
-  - Arena dibuat generator acak yang DIJAMIN bisa diselesaikan:
+  - Kampanye: 100 level handcrafted di LEVELS + endless 101+ dari generator arena.
+    Progres disimpan di stickmanShooterCampaignV1; key lama di-reset sekali.
+  - Arena online/endless dibuat generator acak yang DIJAMIN bisa diselesaikan:
       * semua peti maksimum setinggi 88px, lompatan pemain mencapai 112px
       * jendela udara di atas peti tinggi (89px) > lebar peti + badan (72px)
       * jarak antar peti >= 64px (pemain muat berdiri), area spawn bebas 250px
@@ -78,9 +80,255 @@ function genArena(seed) {
     return { seed: seed, crates: crates };
 }
 
-function mkPlayer(seat) {
+/* ================= campaign: 100 level handcrafted + endless 101+ ================= */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "stickmanShooterCampaignV1";
+const LEGACY_KEYS = ["stickmanShooterBest"]; // progres pra-kampanye di-reset sekali
+
+function seedForLevel(n) { return (Math.imul(n | 0, 2654435761) ^ 0x9e3779b9) >>> 0; }
+
+/* Arena level handcrafted: baris [x, lebar, tinggi]. Normalisasi menjaga
+   invarian yang sama dengan generator: peti <= 88px (lompatan 112px),
+   celah >= 64px, dan zona spawn kiri/kanan tetap bebas. */
+function arenaFromSpec(spec, id) {
+    const crates = [];
+    for (const row of spec) {
+        const h = row[2] >= 70 ? 88 : 44;
+        const w = clamp(Math.round(row[1]), 36, 110);
+        let x = clamp(Math.round(row[0]), 400, 1600 - w);
+        if (crates.length) x = Math.max(x, crates[crates.length - 1].x + crates[crates.length - 1].w + 64);
+        if (x + w > 1600) break;
+        crates.push({ x: x, w: w, h: h, hp: h === 88 ? 60 : 40, max: h === 88 ? 60 : 40 });
+    }
+    return { seed: seedForLevel(id), crates: crates };
+}
+
+/* Satu baris LEVELS = satu duel terkurasi.
+   enemy = [error bidik (rad), cooldown tembak (dtk), pengali kecepatan,
+            peluang menghindar, jeda reaksi awal].
+   target = ronde yang harus dimenangkan + waktu per ronde (detik). */
+function lv(id, name, arenaSpec, enemySpec, wins, time, hp, mods) {
     return {
-        x: SPAWN[seat], y: GROUND, vx: 0, vy: 0, hp: 100,
+        id: id, name: name,
+        arena: arenaFromSpec(arenaSpec, id),
+        enemy: { err: enemySpec[0], cd: enemySpec[1], spd: enemySpec[2], dodge: enemySpec[3], react: enemySpec[4] },
+        target: { wins: wins, time: time },
+        playerHp: hp || 100,
+        mods: mods || [],
+    };
+}
+
+const LEVELS = [
+    /* Tier 1 · 1-10: orientasi duel, bot pelan, arena lapang. */
+    lv(1, "Duel Pembuka", [[620, 64, 44]], [0.300, 0.500, 0.86, 0.004, 0.90], 1, 60),
+    lv(2, "Tembok Pertama", [[560, 56, 44], [1080, 72, 44]], [0.285, 0.480, 0.87, 0.006, 0.86], 1, 60),
+    lv(3, "Kolom Ganda", [[520, 64, 44], [980, 88, 88]], [0.270, 0.460, 0.88, 0.008, 0.82], 1, 60),
+    lv(4, "Lompatan Awal", [[600, 72, 44], [1120, 56, 44]], [0.255, 0.450, 0.89, 0.010, 0.78], 1, 60),
+    lv(5, "Peti Tinggi", [[480, 56, 88], [1040, 64, 44]], [0.245, 0.440, 0.90, 0.012, 0.74], 1, 60),
+    lv(6, "Jarak Aman", [[560, 64, 44], [1240, 80, 44]], [0.235, 0.430, 0.91, 0.014, 0.70], 1, 60),
+    lv(7, "Tiga Tiang", [[520, 72, 44], [940, 56, 88], [1360, 64, 44]], [0.225, 0.420, 0.92, 0.016, 0.66], 1, 60),
+    lv(8, "Menara Kecil", [[600, 56, 88], [1140, 72, 44]], [0.215, 0.410, 0.93, 0.018, 0.62], 1, 60),
+    lv(9, "Arena Segitiga", [[460, 64, 44], [880, 80, 88], [1320, 56, 44]], [0.205, 0.400, 0.94, 0.020, 0.58], 1, 60),
+    lv(10, "Bos Halaman", [[520, 72, 44], [1000, 64, 44], [1420, 80, 88]], [0.195, 0.390, 0.95, 0.022, 0.54], 1, 60, 100, ["botFirst"]),
+
+    /* Tier 2 · 11-20: dua sampai tiga peti, bot mulai mengejar. */
+    lv(11, "Rapat Kiri", [[480, 64, 44], [960, 72, 44]], [0.190, 0.385, 0.955, 0.023, 0.53], 1, 59),
+    lv(12, "Rapat Kanan", [[540, 56, 88], [1080, 64, 44]], [0.185, 0.380, 0.96, 0.024, 0.52], 1, 59),
+    lv(13, "Gerbang Tengah", [[440, 72, 44], [900, 56, 88], [1320, 64, 44]], [0.180, 0.375, 0.965, 0.025, 0.51], 1, 59),
+    lv(14, "Dua Menara", [[560, 64, 44], [1040, 80, 44], [1400, 56, 88]], [0.175, 0.370, 0.97, 0.026, 0.50], 1, 58),
+    lv(15, "Celah Sempit", [[500, 80, 88], [980, 64, 44]], [0.170, 0.365, 0.975, 0.027, 0.49], 1, 58),
+    lv(16, "Benteng Kecil", [[460, 56, 44], [860, 72, 88], [1280, 64, 44]], [0.166, 0.360, 0.98, 0.028, 0.48], 1, 58),
+    lv(17, "Silang Peti", [[560, 64, 44], [1000, 56, 44], [1360, 72, 88]], [0.162, 0.355, 0.985, 0.029, 0.47], 1, 58),
+    lv(18, "Zona Aman", [[520, 72, 88], [1040, 64, 44], [1420, 56, 44]], [0.158, 0.350, 0.99, 0.030, 0.46], 1, 57),
+    lv(19, "Tiga Jalur", [[420, 64, 44], [840, 80, 88], [1240, 56, 44]], [0.154, 0.345, 0.995, 0.031, 0.45], 1, 57),
+    lv(20, "Bos Kota", [[540, 56, 88], [960, 72, 44], [1340, 64, 88]], [0.150, 0.340, 1.00, 0.032, 0.44], 1, 57, 100, ["toughCrates"]),
+
+    /* Tier 3 · 21-30: target dua ronde, arena tiga peti. */
+    lv(21, "Ronde Kedua", [[420, 64, 44], [820, 72, 88], [1220, 56, 44]], [0.148, 0.335, 1.005, 0.033, 0.43], 2, 57),
+    lv(22, "Tekanan", [[480, 56, 88], [900, 64, 44], [1320, 72, 88]], [0.146, 0.330, 1.01, 0.034, 0.42], 2, 57),
+    lv(23, "Lorong", [[400, 72, 44], [800, 56, 88], [1200, 64, 44]], [0.144, 0.328, 1.012, 0.035, 0.41], 2, 56),
+    lv(24, "Pulau Tengah", [[520, 64, 44], [940, 80, 44], [1360, 56, 88]], [0.142, 0.326, 1.014, 0.036, 0.40], 2, 56),
+    lv(25, "Kubu Kiri", [[440, 56, 88], [860, 72, 44], [1280, 64, 88]], [0.140, 0.324, 1.016, 0.037, 0.39], 2, 56),
+    lv(26, "Kubu Kanan", [[500, 80, 44], [920, 56, 88], [1340, 72, 44]], [0.138, 0.322, 1.018, 0.038, 0.385], 2, 55),
+    lv(27, "Dua Tingkat", [[400, 64, 88], [820, 72, 44], [1240, 56, 88]], [0.136, 0.320, 1.02, 0.039, 0.38], 2, 55),
+    lv(28, "Jebakan", [[460, 72, 44], [900, 64, 88], [1320, 80, 44]], [0.134, 0.318, 1.022, 0.040, 0.375], 2, 55),
+    lv(29, "Arena Emas", [[520, 56, 88], [960, 72, 44], [1400, 64, 88]], [0.132, 0.316, 1.024, 0.041, 0.37], 2, 54),
+    lv(30, "Bos Tembok", [[400, 64, 44], [820, 80, 88], [1280, 72, 44]], [0.130, 0.314, 1.026, 0.042, 0.365], 2, 54, 100, ["botFirst"]),
+
+    /* Tier 4 · 31-40: tiga sampai empat peti, margin makin rapat. */
+    lv(31, "Baja Ringan", [[400, 64, 44], [840, 56, 88], [1260, 72, 44]], [0.128, 0.312, 1.028, 0.043, 0.36], 2, 54),
+    lv(32, "Lompat Ganda", [[460, 72, 88], [920, 64, 44], [1340, 56, 88]], [0.126, 0.310, 1.03, 0.044, 0.355], 2, 54),
+    lv(33, "Sisi Miring", [[400, 56, 44], [800, 72, 88], [1220, 64, 44], [1480, 80, 88]], [0.124, 0.308, 1.032, 0.045, 0.35], 2, 53),
+    lv(34, "Kantong", [[520, 64, 88], [960, 72, 44], [1360, 56, 88]], [0.122, 0.306, 1.034, 0.046, 0.345], 2, 53),
+    lv(35, "Gerbang Baja", [[420, 80, 44], [880, 56, 88], [1300, 64, 44]], [0.120, 0.304, 1.036, 0.047, 0.34], 2, 53, 100, ["toughCrates"]),
+    lv(36, "Hujan Peluru", [[480, 56, 88], [900, 72, 44], [1320, 64, 88]], [0.118, 0.302, 1.038, 0.048, 0.335], 2, 52),
+    lv(37, "Pilar Ganda", [[400, 72, 44], [820, 64, 88], [1240, 72, 44], [1500, 56, 44]], [0.116, 0.300, 1.04, 0.049, 0.33], 2, 52),
+    lv(38, "Ruang Sempit", [[440, 64, 88], [860, 72, 44], [1280, 56, 88]], [0.114, 0.298, 1.042, 0.050, 0.325], 2, 52),
+    lv(39, "Tembok Tinggi", [[500, 72, 44], [940, 64, 88], [1340, 80, 44]], [0.112, 0.296, 1.044, 0.051, 0.32], 2, 51),
+    lv(40, "Bos Ronde", [[400, 56, 88], [800, 72, 44], [1200, 64, 88], [1460, 72, 44]], [0.110, 0.294, 1.046, 0.052, 0.315], 2, 51, 100, ["toughCrates"]),
+
+    /* Tier 5 · 41-50: empat peti, HP pemain mulai dikurangi. */
+    lv(41, "Benteng Tengah", [[400, 64, 44], [780, 56, 88], [1180, 72, 44], [1500, 64, 88]], [0.109, 0.292, 1.048, 0.053, 0.31], 2, 51),
+    lv(42, "Sayap Kiri", [[440, 72, 88], [860, 64, 44], [1260, 56, 88], [1520, 64, 44]], [0.108, 0.290, 1.05, 0.054, 0.305], 2, 50),
+    lv(43, "Sayap Kanan", [[400, 56, 44], [800, 72, 88], [1200, 64, 44], [1480, 72, 88]], [0.107, 0.288, 1.052, 0.055, 0.30], 2, 50),
+    lv(44, "Dua Pulau", [[460, 64, 88], [900, 72, 44], [1300, 56, 88], [1540, 56, 44]], [0.106, 0.286, 1.054, 0.056, 0.295], 2, 50),
+    lv(45, "Celah Tengah", [[400, 72, 44], [820, 56, 88], [1220, 72, 44], [1500, 64, 88]], [0.105, 0.284, 1.056, 0.057, 0.29], 2, 49),
+    lv(46, "Tekanan Tinggi", [[520, 64, 88], [960, 72, 44], [1360, 56, 88]], [0.104, 0.282, 1.058, 0.058, 0.285], 2, 49, 95),
+    lv(47, "Kubu Baja", [[420, 56, 44], [840, 64, 88], [1240, 72, 44], [1500, 56, 88]], [0.103, 0.280, 1.06, 0.059, 0.28], 2, 49, 95),
+    lv(48, "Arena Sempit", [[480, 72, 88], [920, 56, 44], [1300, 64, 88], [1540, 56, 44]], [0.102, 0.278, 1.062, 0.060, 0.275], 2, 48, 95),
+    lv(49, "Garis Akhir", [[400, 64, 44], [820, 72, 88], [1240, 56, 44], [1480, 72, 88]], [0.101, 0.276, 1.064, 0.061, 0.27], 2, 48, 95),
+    lv(50, "Juara Setengah", [[400, 56, 88], [760, 64, 44], [1160, 72, 88], [1460, 64, 44]], [0.100, 0.274, 1.066, 0.062, 0.265], 2, 48, 95, ["botFirst", "toughCrates"]),
+
+    /* Tier 6 · 51-60: target tiga ronde dimulai. */
+    lv(51, "Ronde Ketiga", [[400, 64, 44], [800, 56, 88], [1200, 72, 44], [1490, 64, 88]], [0.099, 0.272, 1.068, 0.063, 0.26], 3, 48, 95),
+    lv(52, "Tiga Menara", [[460, 72, 88], [880, 64, 44], [1280, 56, 88], [1520, 72, 44]], [0.098, 0.270, 1.07, 0.064, 0.255], 3, 48, 95),
+    lv(53, "Labirin", [[420, 56, 44], [820, 72, 88], [1220, 64, 44], [1500, 56, 88]], [0.097, 0.268, 1.072, 0.065, 0.25], 3, 47, 95),
+    lv(54, "Kubu Ganda", [[400, 64, 88], [800, 72, 44], [1200, 56, 88], [1470, 64, 44]], [0.096, 0.266, 1.074, 0.066, 0.245], 3, 47, 95),
+    lv(55, "Zona Merah", [[480, 56, 44], [900, 64, 88], [1300, 72, 44], [1540, 56, 88]], [0.095, 0.264, 1.076, 0.067, 0.24], 3, 47, 95, ["botFirst"]),
+    lv(56, "Tembok Panjang", [[440, 72, 88], [860, 56, 44], [1240, 64, 88], [1520, 72, 44]], [0.094, 0.262, 1.078, 0.068, 0.235], 3, 46, 95),
+    lv(57, "Pulau Kecil", [[400, 64, 44], [820, 72, 88], [1220, 56, 44], [1500, 64, 88]], [0.093, 0.260, 1.08, 0.069, 0.23], 3, 46, 95),
+    lv(58, "Serangan Balik", [[520, 56, 88], [960, 64, 44], [1340, 72, 88]], [0.092, 0.258, 1.082, 0.070, 0.225], 3, 46, 95),
+    lv(59, "Pilar Emas", [[460, 64, 44], [880, 72, 88], [1280, 56, 44], [1540, 64, 88]], [0.091, 0.256, 1.084, 0.071, 0.22], 3, 45, 95),
+    lv(60, "Bos Liga", [[400, 56, 44], [620, 64, 88], [880, 56, 44], [1120, 72, 88], [1360, 64, 44]], [0.090, 0.254, 1.086, 0.072, 0.215], 3, 45, 95, ["noInitiative"]),
+
+    /* Tier 7 · 61-70: lima peti, bot makin presisi. */
+    lv(61, "Baja Hitam", [[420, 64, 88], [680, 56, 44], [940, 72, 88], [1200, 64, 44], [1460, 56, 88]], [0.089, 0.252, 1.088, 0.073, 0.21], 3, 45, 90),
+    lv(62, "Lorong Sempit", [[400, 72, 44], [640, 56, 88], [900, 64, 44], [1140, 72, 88], [1400, 56, 44]], [0.088, 0.250, 1.09, 0.074, 0.205], 3, 44, 90),
+    lv(63, "Dua Gerbang", [[460, 56, 88], [720, 64, 44], [980, 56, 88], [1240, 72, 44], [1500, 64, 88]], [0.087, 0.248, 1.092, 0.075, 0.20], 3, 44, 90),
+    lv(64, "Kubu Silang", [[400, 64, 44], [660, 72, 88], [920, 56, 44], [1180, 64, 88], [1440, 72, 44]], [0.086, 0.246, 1.094, 0.076, 0.198], 3, 44, 90),
+    lv(65, "Tekanan II", [[440, 56, 88], [700, 64, 44], [960, 72, 88], [1220, 56, 44], [1480, 64, 88]], [0.085, 0.244, 1.096, 0.077, 0.196], 3, 43, 90, ["toughCrates"]),
+    lv(66, "Menara Kembar", [[400, 72, 88], [680, 56, 44], [940, 64, 88], [1200, 72, 44], [1460, 56, 88]], [0.084, 0.242, 1.098, 0.078, 0.194], 3, 43, 90),
+    lv(67, "Ruang Bebas", [[420, 64, 44], [680, 72, 88], [960, 56, 44], [1220, 64, 88], [1480, 72, 44]], [0.083, 0.240, 1.10, 0.079, 0.192], 3, 43, 90),
+    lv(68, "Jebakan Ganda", [[460, 56, 88], [740, 64, 44], [1000, 72, 88], [1280, 56, 44], [1540, 64, 44]], [0.082, 0.238, 1.102, 0.080, 0.190], 3, 42, 90),
+    lv(69, "Arena Baja", [[400, 64, 44], [660, 72, 88], [940, 56, 44], [1200, 64, 88], [1460, 72, 44]], [0.081, 0.236, 1.104, 0.081, 0.188], 3, 42, 90),
+    lv(70, "Bos Distrik", [[400, 56, 88], [660, 64, 44], [920, 72, 88], [1200, 56, 44], [1460, 64, 88]], [0.080, 0.234, 1.106, 0.082, 0.186], 3, 42, 90, ["botFirst", "toughCrates"]),
+
+    /* Tier 8 · 71-80: enam peti mulai muncul. */
+    lv(71, "Zona Gelap", [[420, 64, 44], [700, 56, 88], [980, 64, 44], [1240, 72, 88], [1500, 56, 44]], [0.079, 0.232, 1.108, 0.083, 0.184], 3, 42, 90),
+    lv(72, "Pilar Rapat", [[440, 56, 44], [700, 64, 88], [980, 56, 44], [1240, 64, 88], [1500, 72, 44]], [0.078, 0.230, 1.11, 0.084, 0.182], 3, 41, 90),
+    lv(73, "Jalur Sempit", [[400, 64, 88], [680, 72, 44], [960, 56, 88], [1220, 64, 44], [1480, 72, 88]], [0.077, 0.228, 1.112, 0.085, 0.180], 3, 41, 90),
+    lv(74, "Benteng Akhir", [[420, 56, 44], [680, 64, 88], [960, 72, 44], [1240, 56, 88], [1500, 64, 44]], [0.076, 0.226, 1.114, 0.086, 0.178], 3, 41, 90),
+    lv(75, "Hujan Baja", [[400, 72, 44], [660, 56, 88], [920, 64, 44], [1180, 72, 88], [1440, 56, 44]], [0.075, 0.224, 1.116, 0.087, 0.176], 3, 41, 90, ["noInitiative"]),
+    lv(76, "Kubu Tengah", [[440, 64, 88], [720, 56, 44], [980, 72, 88], [1260, 64, 44], [1520, 56, 88]], [0.074, 0.222, 1.118, 0.088, 0.174], 3, 40, 90),
+    lv(77, "Celah Kecil", [[420, 64, 88], [700, 56, 44], [960, 72, 88], [1240, 64, 44], [1500, 56, 44]], [0.073, 0.220, 1.12, 0.088, 0.172], 3, 40, 90),
+    lv(78, "Tembok Raksasa", [[400, 56, 44], [620, 64, 88], [880, 56, 44], [1120, 72, 88], [1380, 64, 44], [1540, 56, 88]], [0.072, 0.218, 1.122, 0.089, 0.170], 3, 40, 90),
+    lv(79, "Arena Emas II", [[420, 64, 88], [700, 56, 44], [960, 72, 88], [1240, 64, 44], [1500, 56, 44]], [0.071, 0.216, 1.124, 0.089, 0.168], 3, 40, 90),
+    lv(80, "Bos Wilayah", [[400, 56, 44], [620, 64, 88], [880, 56, 44], [1120, 72, 88], [1380, 64, 44], [1540, 56, 88]], [0.070, 0.214, 1.126, 0.090, 0.166], 3, 40, 90, ["toughCrates"]),
+
+    /* Tier 9 · 81-90: arena padat, HP pemain 85. */
+    lv(81, "Ninety", [[400, 56, 44], [620, 64, 88], [880, 56, 44], [1120, 72, 88], [1380, 64, 44], [1540, 56, 88]], [0.069, 0.212, 1.128, 0.090, 0.164], 3, 40, 85),
+    lv(82, "Baja Merah", [[420, 64, 88], [700, 56, 44], [960, 72, 88], [1240, 64, 44], [1500, 56, 88]], [0.068, 0.210, 1.13, 0.090, 0.162], 3, 40, 85),
+    lv(83, "Lorong Maut", [[400, 56, 88], [620, 64, 44], [860, 56, 88], [1100, 72, 44], [1360, 64, 88], [1540, 56, 44]], [0.067, 0.208, 1.132, 0.090, 0.160], 3, 40, 85),
+    lv(84, "Kubu Tiga", [[420, 64, 44], [680, 56, 88], [920, 64, 44], [1180, 72, 88], [1440, 56, 44], [1560, 40, 88]], [0.066, 0.206, 1.134, 0.090, 0.158], 3, 40, 85),
+    lv(85, "Tekanan III", [[420, 64, 88], [700, 56, 44], [960, 72, 88], [1220, 56, 44], [1400, 64, 88], [1560, 40, 44]], [0.065, 0.204, 1.136, 0.090, 0.156], 3, 40, 85, ["botFirst"]),
+    lv(86, "Menara Tiga", [[400, 72, 44], [660, 56, 88], [920, 64, 44], [1180, 72, 88], [1440, 56, 44], [1560, 40, 88]], [0.064, 0.202, 1.138, 0.090, 0.154], 3, 40, 85),
+    lv(87, "Zona Sempit", [[400, 64, 44], [600, 56, 88], [840, 64, 44], [1080, 72, 88], [1340, 56, 44], [1520, 64, 88]], [0.063, 0.201, 1.14, 0.090, 0.152], 3, 40, 85),
+    lv(88, "Jebakan Baja", [[440, 72, 88], [760, 56, 44], [1020, 64, 88], [1280, 72, 44], [1540, 56, 88]], [0.062, 0.200, 1.142, 0.090, 0.150], 3, 40, 85),
+    lv(89, "Arena Final", [[420, 64, 44], [700, 56, 88], [960, 64, 44], [1220, 72, 88], [1480, 56, 44]], [0.061, 0.199, 1.144, 0.090, 0.148], 3, 40, 85),
+    lv(90, "Bos Sembilan", [[400, 56, 88], [620, 64, 44], [880, 56, 88], [1120, 72, 44], [1380, 64, 88], [1540, 56, 44]], [0.060, 0.198, 1.146, 0.090, 0.146], 3, 40, 85, ["noInitiative", "toughCrates"]),
+
+    /* Tier 10 · 91-100: final padat, HP pemain 80 di lima level terakhir. */
+    lv(91, "Gerbang Akhir", [[400, 56, 44], [620, 64, 88], [880, 56, 44], [1120, 72, 88], [1380, 64, 44], [1540, 56, 88]], [0.059, 0.197, 1.148, 0.090, 0.144], 3, 40, 85),
+    lv(92, "Duel Terakhir", [[420, 64, 88], [700, 56, 44], [960, 72, 88], [1220, 56, 44], [1400, 64, 88], [1560, 40, 44]], [0.058, 0.196, 1.15, 0.090, 0.142], 3, 40, 85),
+    lv(93, "Baja Putih", [[400, 72, 44], [660, 56, 88], [920, 64, 44], [1180, 72, 88], [1440, 56, 44], [1560, 40, 88]], [0.057, 0.195, 1.152, 0.090, 0.140], 3, 40, 85),
+    lv(94, "Kubu Raksasa", [[400, 48, 44], [520, 56, 88], [660, 48, 44], [800, 64, 88], [960, 48, 44], [1120, 64, 88], [1280, 56, 44]], [0.056, 0.194, 1.154, 0.090, 0.138], 3, 40, 85),
+    lv(95, "Tanpa Ampun", [[400, 56, 88], [540, 48, 44], [680, 64, 88], [840, 48, 44], [980, 64, 88], [1140, 48, 44], [1280, 56, 88]], [0.055, 0.193, 1.156, 0.090, 0.136], 3, 40, 85, ["botFirst", "toughCrates"]),
+    lv(96, "Pilar Terakhir", [[420, 48, 44], [540, 56, 88], [700, 48, 44], [820, 64, 88], [980, 48, 44], [1100, 64, 88], [1260, 56, 44]], [0.054, 0.192, 1.158, 0.090, 0.134], 3, 40, 80),
+    lv(97, "Zona Finis", [[400, 64, 88], [560, 48, 44], [700, 56, 88], [860, 48, 44], [1000, 64, 88], [1160, 48, 44], [1300, 56, 88]], [0.053, 0.191, 1.16, 0.090, 0.132], 3, 40, 80),
+    lv(98, "Legenda", [[440, 48, 44], [560, 56, 88], [720, 48, 44], [840, 64, 88], [1000, 48, 44], [1120, 64, 88], [1280, 56, 44]], [0.052, 0.190, 1.162, 0.090, 0.130], 3, 40, 80),
+    lv(99, "Juara 99", [[400, 56, 44], [540, 64, 88], [700, 48, 44], [840, 56, 88], [980, 64, 44], [1120, 48, 88], [1260, 56, 44]], [0.051, 0.189, 1.164, 0.090, 0.128], 3, 40, 80),
+    lv(100, "Sang Juara 100", [[400, 48, 88], [520, 56, 44], [660, 48, 88], [780, 64, 44], [920, 48, 88], [1040, 64, 44], [1180, 56, 88]], [0.050, 0.188, 1.166, 0.090, 0.126], 3, 40, 80, ["botFirst", "toughCrates", "noInitiative"]),
+];
+
+/* Arena kampanye dipakai ulang tiap ronde; clone supaya peti yang hancur pulih. */
+function arenaForLevel(def) {
+    const a = { seed: def.arena.seed, crates: def.arena.crates.map(function (c) { return { x: c.x, w: c.w, h: c.h, hp: c.hp, max: c.max }; }) };
+    if ((def.mods || []).indexOf("toughCrates") >= 0) for (const c of a.crates) { c.hp = c.max = Math.round(c.max * 1.5); }
+    return a;
+}
+
+/* Profil bot endless 101+: naik pelan lalu dibatasi agar tetap adil. */
+function endlessEnemy(k) {
+    const pressure = Math.min(1, (Math.max(1, k) - 1) / 60);
+    return {
+        err: Math.max(0.05, 0.055 - pressure * 0.005),
+        cd: Math.max(0.20, 0.210 - pressure * 0.010),
+        spd: Math.min(1.35, 1.16 + pressure * 0.14),
+        dodge: 0.09,
+        react: Math.max(0.15, 0.16 - pressure * 0.01),
+    };
+}
+function enemyForLevel(n) {
+    const num = Math.max(1, n | 0);
+    return num <= CAMPAIGN_TOTAL ? LEVELS[num - 1].enemy : endlessEnemy(num - CAMPAIGN_TOTAL);
+}
+
+/* Endless 101+: arena dari generator adil yang sudah ada, seed deterministik
+   dari nomor level. */
+function generateEndlessLevel(n) {
+    const num = Math.max(CAMPAIGN_TOTAL + 1, n | 0);
+    const k = num - CAMPAIGN_TOTAL;
+    const mods = [];
+    if (k % 5 === 0) mods.push("toughCrates");
+    if (k % 7 === 0) mods.push("botFirst");
+    if (k % 11 === 0) mods.push("noInitiative");
+    return {
+        id: num, name: "Endless " + k, endless: true,
+        arena: genArena(seedForLevel(num)),
+        enemy: endlessEnemy(k),
+        target: { wins: WIN_TARGET, time: Math.max(35, 40 - Math.floor((k - 1) / 25)) },
+        playerHp: 100,
+        mods: mods,
+    };
+}
+
+function levelDef(n) {
+    const num = Math.max(1, n | 0);
+    return num <= CAMPAIGN_TOTAL ? LEVELS[num - 1] : generateEndlessLevel(num);
+}
+function levelLabel(n) {
+    if (!n) return "Bebas";
+    return n > CAMPAIGN_TOTAL ? n + "+" : n + "/" + CAMPAIGN_TOTAL;
+}
+
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: clamp(raw.unlocked | 0 || 1, 1, 99999),
+                bestLevel: Math.max(0, raw.bestLevel | 0),
+                bestScore: Math.max(0, raw.bestScore | 0),
+            };
+        }
+    } catch (e) { /* storage tidak tersedia */ }
+    // Key lama sengaja diabaikan: progres acak pra-kampanye tidak boleh bocor.
+    return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: clamp(c.unlocked | 0 || 1, 1, 99999),
+            bestLevel: Math.max(0, c.bestLevel | 0),
+            bestScore: Math.max(0, c.bestScore | 0),
+        }));
+    } catch (e) { /* storage tidak tersedia */ }
+}
+/* Sekali saja: buang progres pra-kampanye supaya tidak bocor ke level 1-100. */
+function migrateLegacyProgress() {
+    try {
+        if (localStorage.getItem(CAMPAIGN_KEY)) return;
+        for (const key of LEGACY_KEYS) localStorage.removeItem(key);
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 }));
+    } catch (e) { /* storage tidak tersedia */ }
+}
+
+function mkPlayer(seat, hp = 100) {
+    return {
+        x: SPAWN[seat], y: GROUND, vx: 0, vy: 0, hp: hp,
         aim: seat === 0 ? 0 : Math.PI, face: seat === 0 ? 1 : -1,
         cd: 0, recoil: 0, hurt: 0, walk: 0,
         onGround: true, coy: 0, jBuf: 0, jPrev: false,
@@ -92,33 +340,61 @@ function pushEv(st, ev) {
     st.ev.push(ev);
     if (st.ev.length > 24) st.ev.shift();
 }
-function newMatch(seatMap) {
-    const seed = (Math.random() * 1e9) | 0;
+function newMatch(seatMap, levelNum = 0) {
+    const def = levelNum > 0 ? levelDef(levelNum) : null;
+    const seed = def ? def.arena.seed : (Math.random() * 1e9) | 0;
     return {
         matchId: seed + "-" + ((Math.random() * 1e6) | 0),
         phase: "lobby", round: 0, wins: [0, 0], score: [0, 0],
-        seatMap: seatMap, first: 0, t: 0, initT: 0, roundT: ROUND_TIME, tGlobal: 0,
-        seed: seed, arena: genArena(seed),
-        players: [mkPlayer(0), mkPlayer(1)],
+        seatMap: seatMap, first: 0, t: 0, initT: 0, roundT: def ? def.target.time : ROUND_TIME, tGlobal: 0,
+        seed: seed, arena: def ? arenaForLevel(def) : genArena(seed),
+        players: [mkPlayer(0, def ? def.playerHp : 100), mkPlayer(1)],
         bullets: [], bId: 0, ev: [], evId: 0,
         bot: { t: 0, strafe: 1, band: 340, react: 0 },
+        level: def ? def.id : 0,
+        winTarget: def ? def.target.wins : WIN_TARGET,
+        roundTime: def ? def.target.time : ROUND_TIME,
+        playerHp: def ? def.playerHp : 100,
+        mods: def ? def.mods.slice() : [],
     };
 }
 function beginRound(st, n) {
     st.round = n;
-    st.seed = (Math.random() * 1e9) | 0;
-    st.arena = genArena(st.seed);
-    st.players = [mkPlayer(0), mkPlayer(1)];
+    if (st.level > 0) {
+        /* Kampanye: arena handcrafted (atau hasil generator 101+) dipakai ulang
+           tiap ronde; peti yang hancur pulih karena arena di-clone. */
+        const def = levelDef(st.level);
+        st.seed = def.arena.seed;
+        st.arena = arenaForLevel(def);
+        st.players = [mkPlayer(0, st.playerHp || 100), mkPlayer(1)];
+        st.first = n === 1 && (st.mods || []).indexOf("botFirst") >= 0 ? 1 : (Math.random() < 0.5 ? 0 : 1);
+    } else {
+        st.seed = (Math.random() * 1e9) | 0;
+        st.arena = genArena(st.seed);
+        st.players = [mkPlayer(0), mkPlayer(1)];
+        st.first = Math.random() < 0.5 ? 0 : 1;       // undian siapa yang jalan duluan
+    }
     st.bullets = [];
-    st.first = Math.random() < 0.5 ? 0 : 1;       // undian siapa yang jalan duluan
     st.phase = "countdown"; st.t = 2.4;
-    st.initT = 0; st.roundT = ROUND_TIME;
+    st.initT = 0; st.roundT = st.roundTime || ROUND_TIME;
     st.bot.react = 0;
     pushEv(st, { k: "round", n: n });
 }
-/* Kesulitan bot naik perlahan tiap ronde; sudah dituning agar kasual-friendly. */
-function diffFor(round) {
+/* Kesulitan bot naik perlahan tiap ronde; level kampanye menentukan basisnya. */
+function diffFor(round, levelNum = 0) {
     const r = Math.max(1, round);
+    const base = levelNum > 0 ? enemyForLevel(levelNum) : null;
+    if (base) {
+        return {
+            err: Math.max(0.05, base.err - 0.004 * (r - 1)),
+            cd: Math.max(0.20, base.cd - 0.006 * (r - 1)),
+            spd: Math.min(1.35, base.spd + 0.02 * (r - 1)),
+            lead: 0.30,
+            dodge: Math.min(0.09, base.dodge + 0.004 * (r - 1)),
+            range: 600,
+            react: Math.max(0.15, base.react - 0.02 * (r - 1)),
+        };
+    }
     return {
         err: Math.max(0.07, 0.19 - 0.010 * (r - 1)),   // error bidikan bot (rad)
         cd: Math.max(0.22, 0.33 - 0.010 * (r - 1)),    // cooldown tembak bot
@@ -328,9 +604,11 @@ function stepSim(st, ins, dt, env) {
         st.t -= dt;
         for (const p of st.players) settle(st, p, dt);
         if (st.t <= 0) {
-            st.phase = "play"; st.initT = INIT_TIME; st.roundT = ROUND_TIME;
+            st.phase = "play";
+            st.initT = (st.mods || []).indexOf("noInitiative") >= 0 ? 0 : INIT_TIME;
+            st.roundT = st.roundTime || ROUND_TIME;
             st.bot.react = env.diff.react;
-            pushEv(st, { k: "first", seat: st.first });
+            if (st.initT > 0) pushEv(st, { k: "first", seat: st.first });
         }
         return;
     }
@@ -339,7 +617,7 @@ function stepSim(st, ins, dt, env) {
         for (const p of st.players) settle(st, p, dt);
         stepBullets(st, dt, env, false);
         if (st.t <= 0) {
-            if (st.wins[0] >= WIN_TARGET || st.wins[1] >= WIN_TARGET) {
+            if (st.wins[0] >= (st.winTarget || WIN_TARGET) || st.wins[1] >= (st.winTarget || WIN_TARGET)) {
                 st.phase = "matchEnd";
                 pushEv(st, { k: "match", seat: st.wins[0] > st.wins[1] ? 0 : 1 });
             } else beginRound(st, st.round + 1);
@@ -454,9 +732,13 @@ export function mount(root, context = {}) {
     const uid = Math.random().toString(36).slice(2, 8);
 
     const cheats = { god: false, rapid: false, oneshot: false, speed: false, slowbot: false, aimbot: false, trigger: false };
+    let cheatUsed = false;
     let guestIn = Object.assign({}, EMPTY_IN);
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    migrateLegacyProgress();
+    const campaign = loadCampaign();
+    let currentLevel = campaign.unlocked;
+    let best = campaign.bestScore || 0;
+    try { best = Math.max(best, parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0); } catch (e) { }
 
     /* ---------- state klien (efek, kamera, jaringan) ---------- */
     let cam = 0, shake = 0, hurtFlash = 0, cloudT = 0;
@@ -484,6 +766,7 @@ export function mount(root, context = {}) {
     function setText(el, txt) { if (el && el.__t !== txt) { el.__t = txt; el.textContent = txt; } }
     function localSeat() { const st = state || net.snap; return st ? st.seatMap[playerIndex] : playerIndex; }
     function canStart() { return !online || room.isHost; }
+    function cheatsActive() { return Object.keys(cheats).some(function (k) { return cheats[k]; }); }
     function nameOf(seat) {
         if (!online) return seat === 0 ? (playerName || "Kamu") : "Bot";
         const st = state || net.snap;
@@ -516,10 +799,12 @@ export function mount(root, context = {}) {
             if (p && p.catch) p.catch(console.warn);
         } catch (err) { console.warn(err); }
     }
-    function startMatch() {
+    function startMatch(levelNum) {
+        if (!online) currentLevel = Math.max(1, (levelNum | 0) || currentLevel || 1);
+        cheatUsed = false;
         // posisi pemain diacak saat multiplayer (host bisa kiri atau kanan)
         const seatMap = online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1];
-        state = newMatch(seatMap);
+        state = newMatch(seatMap, online ? 0 : currentLevel);
         matchSeen = state.matchId;
         beginRound(state, 1);
         resetClientFx();
@@ -527,7 +812,8 @@ export function mount(root, context = {}) {
     }
     function cheatCmd(cmd) {
         if (!state || state.phase !== "play") return;
-        const env = { vsBot: true, cheats: cheats, diff: diffFor(state.round) };
+        cheatUsed = true;
+        const env = { vsBot: true, cheats: cheats, diff: diffFor(state.round, state.level || 0) };
         if (cmd === "heal") {
             state.players[0].hp = 100;
             pushEv(state, { k: "heal", x: state.players[0].x, y: state.players[0].y - 40 });
@@ -557,6 +843,11 @@ export function mount(root, context = {}) {
         s.score = s.score || [0, 0];
         s.seatMap = s.seatMap || [0, 1];
         s.arena.crates = s.arena.crates || [];
+        s.winTarget = s.winTarget || WIN_TARGET;
+        s.roundTime = s.roundTime || ROUND_TIME;
+        s.level = s.level || 0;
+        s.mods = s.mods || [];
+        s.playerHp = s.playerHp || 100;
         const isNew = s.matchId !== matchSeen;
         const newRound = s.round !== net.round;
         net.snap = s; net.at = performance.now(); net.round = s.round;
@@ -709,7 +1000,7 @@ export function mount(root, context = {}) {
       overlays: {
         lobby: {
           title: "Stickman Shooter",
-          body: '<p class="ss-ovsub" data-lobbyinfo></p><div class="ss-quick"><span>Bidik otomatis</span><span>Peti = tameng</span><span>Undian jalan duluan</span><span>Menang 3 ronde</span></div><p class="ss-best">Skor terbaik: <b data-best>0</b></p><p class="ss-wait" data-wait hidden>Menunggu host memulai…</p>',
+          body: '<p class="ss-ovsub" data-lobbyinfo></p><div class="ss-quick"><span>Bidik otomatis</span><span>Peti = tameng</span><span>Kampanye 100 level</span><span>Endless 101+</span></div><p class="ss-best">Level terbaik: <b data-bestlevel>0</b> · Skor terbaik: <b data-best>0</b></p><p class="ss-wait" data-wait hidden>Menunggu host memulai…</p>',
           primary: "Mulai duel", primaryAction: "start",
         },
         end: {
@@ -722,7 +1013,9 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Tujuan", items: [
-              "Habiskan 100 HP lawan. Pertama menang 3 ronde jadi juara. Waktu ronde 60 detik — jika habis, HP terbanyak menang.",
+              "Habiskan 100 HP lawan dan menangkan ronde sesuai target level (1-3 ronde).",
+              "Kampanye 100 level handcrafted; setelah itu endless 101+ dengan arena generator.",
+              "Waktu ronde terbatas — jika habis, HP terbanyak menang; seri berarti ronde diulang.",
             ] },
             { title: "Kontrol", items: [
               '<span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> atau arrows · Lompat: <span class="gui-kbd">W</span>/<span class="gui-kbd">↑</span> · Tembak: tahan <span class="gui-kbd">Spasi</span> atau klik/tahan di arena.',
@@ -733,8 +1026,9 @@ export function mount(root, context = {}) {
             { title: "Aturan", items: [
               "Peti: menahan peluru dan bisa hancur. Lompati peti tinggi lalu tembak dari udara.",
               "Giliran awal: tiap ronde diundi acak siapa yang boleh bergerak duluan selama 1,3 detik.",
+              "Kampanye: menang membuka level berikutnya; progres tersimpan otomatis.",
               "Multiplayer: posisi kiri/kanan diacak saat pertandingan dimulai.",
-              "Cheat: tombol Cheats (atau C) saat latihan vs Bot; nonaktif di multiplayer.",
+              "Cheat: tombol Cheats (atau C) saat latihan vs Bot; nonaktif di multiplayer dan tidak menyimpan progres kampanye.",
             ] },
           ],
           note: "Tekan H untuk membuka panduan",
@@ -756,7 +1050,7 @@ export function mount(root, context = {}) {
             { key: "cheatcmd", value: "heal", label: "Pulihkan HP" },
             { key: "cheatcmd", value: "win", label: "Menangkan ronde" },
           ],
-          note: "Khusus latihan vs Bot",
+          note: "Khusus latihan vs Bot · progres kampanye tidak disimpan saat cheat aktif",
         },
         pause: {
           title: "Paused",
@@ -811,7 +1105,7 @@ export function mount(root, context = {}) {
         pips: [q('[data-pips="0"]'), q('[data-pips="1"]')],
         score: [q('[data-score="0"]'), q('[data-score="1"]')],
         lobbyinfo: q("[data-lobbyinfo]"), wait: q("[data-wait]"), wait2: q("[data-wait2]"),
-        best: q("[data-best]"), bestHud: q("[data-hudbest] b"), endtitle: q("[data-endtitle]"), endinfo: q("[data-endinfo]"), endbest: q("[data-endbest]"),
+        best: q("[data-best]"), bestLevel: q("[data-bestlevel]"), bestHud: q("[data-hudbest] b"), endtitle: q("[data-endtitle]"), endinfo: q("[data-endinfo]"), endbest: q("[data-endbest]"),
         startBtn: q('[data-act="start"]'), rematchBtn: q('[data-act="rematch"]'),
     };
     const SEAT_FILL = ["#2563eb", "#e11d48"];
@@ -1014,15 +1308,16 @@ export function mount(root, context = {}) {
             if (hud.hp[slot].__w !== w) { hud.hp[slot].__w = w; hud.hp[slot].style.width = w; }
             hud.hp[slot].classList.toggle("low", hp < 30 && hp > 0);
             const wins = view.wins[seat];
-            if (hud.pips[slot].__v !== wins) {
+            if (hud.pips[slot].__v !== wins || hud.pips[slot].__n !== (view.winTarget || WIN_TARGET)) {
                 hud.pips[slot].__v = wins;
+                hud.pips[slot].__n = view.winTarget || WIN_TARGET;
                 let ph = "";
-                for (let i = 0; i < WIN_TARGET; i++) ph += '<i class="' + (i < wins ? "on" : "") + '"></i>';
+                for (let i = 0; i < hud.pips[slot].__n; i++) ph += '<i class="' + (i < wins ? "on" : "") + '"></i>';
                 hud.pips[slot].innerHTML = ph;
             }
             setText(hud.score[slot], String(view.score[seat]));
         }
-        setText(hud.levelHud, String(Math.max(1, view.round)));
+        setText(hud.levelHud, view.level ? levelLabel(view.level) : String(Math.max(1, view.round)));
         setText(hud.scoreHud, String(view.score[meSeat] || 0));
         const tsec = Math.max(0, Math.ceil(view.roundT));
         setText(hud.timer, String(tsec));
@@ -1038,13 +1333,16 @@ export function mount(root, context = {}) {
         setText(hud.status, status);
     }
     function refreshLobby() {
+        const def = online ? null : levelDef(currentLevel);
         setText(hud.lobbyinfo, online
             ? "Duel online vs " + nameOf(1 - localSeat()) + ". Posisi kiri/kanan diacak saat mulai. Menang 3 ronde untuk juara."
-            : "Latihan vs Bot. Arena dibuat acak tiap ronde dan selalu bisa diselesaikan. Menang 3 ronde untuk juara.");
+            : "Kampanye Level " + levelLabel(currentLevel) + " · " + def.name + " · menang " + def.target.wins + " ronde · " + def.target.time + " detik/ronde vs Bot.");
+        if (hud.startBtn) hud.startBtn.textContent = online ? "Mulai duel" : (currentLevel > CAMPAIGN_TOTAL ? "Mulai Endless " + (currentLevel - CAMPAIGN_TOTAL) : "Mulai Level " + currentLevel);
         hud.startBtn.hidden = !canStart();
         hud.wait.hidden = canStart();
         if (!canStart()) setText(hud.wait, net.snap ? "Menunggu host memulai…" : "Menghubungkan ke host…");
         setText(hud.best, String(best));
+        setText(hud.bestLevel, String(campaign.bestLevel));
         setText(hud.bestHud, String(best));
     }
     function syncPhase(view) {
@@ -1052,13 +1350,30 @@ export function mount(root, context = {}) {
         lastPhase = view.phase;
         if (view.phase === "lobby") refreshLobby();
         if (view.phase === "countdown" && view.round === 1) {
-            showBanner("Kamu: " + SEAT_NAME[localSeat()] + " · start dari " + (localSeat() === 0 ? "kiri" : "kanan"));
+            if (view.level) showBanner("Level " + levelLabel(view.level) + " · " + levelDef(view.level).name);
+            else showBanner("Kamu: " + SEAT_NAME[localSeat()] + " · start dari " + (localSeat() === 0 ? "kiri" : "kanan"));
         }
         if (view.phase === "matchEnd") {
             const meSeat = localSeat();
             const winner = view.wins[0] > view.wins[1] ? 0 : 1;
-            setText(hud.endtitle, winner === meSeat ? "🏆 Kamu menang!" : "💀 Kamu kalah");
-            setText(hud.endinfo, nameOf(0) + " " + view.score[0] + " — " + view.score[1] + " " + nameOf(1) + " · Menang ronde " + view.wins[0] + "–" + view.wins[1]);
+            const won = winner === meSeat;
+            const lvl = view.level || 0;
+            const def = lvl > 0 ? levelDef(lvl) : null;
+            const cheated = cheatsActive() || cheatUsed;
+            const canNext = Boolean(def && won && !cheated);
+            if (def) {
+                setText(hud.endtitle, won ? "🏆 Level " + levelLabel(lvl) + " selesai!" : "💀 Level " + levelLabel(lvl) + " gagal");
+                setText(hud.endinfo, def.name + " · Ronde " + view.wins[0] + "–" + view.wins[1] + (won ? " · target tercapai" : " · coba lagi"));
+                hud.rematchBtn.textContent = canNext
+                    ? (lvl === CAMPAIGN_TOTAL ? "Mulai Endless 101" : "Lanjut Level " + (lvl + 1))
+                    : (won ? "Ulangi level" : "Coba lagi");
+                hud.rematchBtn.dataset.act = canNext ? "next" : "rematch";
+            } else {
+                setText(hud.endtitle, won ? "🏆 Kamu menang!" : "💀 Kamu kalah");
+                setText(hud.endinfo, nameOf(0) + " " + view.score[0] + " — " + view.score[1] + " " + nameOf(1) + " · Menang ronde " + view.wins[0] + "–" + view.wins[1]);
+                hud.rematchBtn.textContent = "Main lagi";
+                hud.rematchBtn.dataset.act = "rematch";
+            }
             hud.rematchBtn.hidden = !canStart();
             hud.wait2.hidden = canStart();
             if (bestSavedMatch !== matchSeen) {
@@ -1066,8 +1381,25 @@ export function mount(root, context = {}) {
                 const sc = view.score[meSeat];
                 let rec = false;
                 if (sc > best) { best = sc; rec = true; try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { } }
-                setText(hud.endbest, "Skor terbaik: " + best + (rec ? " · Rekor baru! 🎉" : ""));
+                if (canNext) {
+                    campaign.unlocked = Math.max(campaign.unlocked, Math.min(99999, lvl + 1));
+                    campaign.bestLevel = Math.max(campaign.bestLevel, lvl);
+                    if (sc > campaign.bestScore) campaign.bestScore = sc;
+                    saveCampaign(campaign);
+                } else if (!cheated && sc > campaign.bestScore) {
+                    campaign.bestScore = sc;
+                    saveCampaign(campaign);
+                }
+                if (def) {
+                    const note = won
+                        ? (canNext ? "Level terbuka: " + levelLabel(campaign.unlocked) + "." : "Cheat aktif: progres tidak disimpan.")
+                        : "Level belum terbuka — coba lagi.";
+                    setText(hud.endbest, note + " Skor terbaik: " + best + (rec ? " · Rekor baru! 🎉" : ""));
+                } else {
+                    setText(hud.endbest, "Skor terbaik: " + best + (rec ? " · Rekor baru! 🎉" : ""));
+                }
                 setText(hud.best, String(best));
+                setText(hud.bestLevel, String(campaign.bestLevel));
                 setText(hud.bestHud, String(best));
             }
         }
@@ -1252,6 +1584,10 @@ export function mount(root, context = {}) {
         const act = e.target.closest("[data-act]");
         if (!act) return;
         if (act.dataset.act === "start" || act.dataset.act === "rematch") submitAction({ type: "start" });
+        else if (act.dataset.act === "next") {
+            const v = state || net.snap;
+            startMatch(((v && v.level) || currentLevel) + 1);
+        }
     }
     function handleChange(e) {
         const c = e.target.closest("[data-cheat]");
@@ -1259,6 +1595,7 @@ export function mount(root, context = {}) {
             const k = c.dataset.cheat;
             if (k in cheats) {
                 cheats[k] = !cheats[k];
+                if (cheats[k]) cheatUsed = true;
                 c.classList.toggle("on", cheats[k]);
                 const em = c.querySelector("em");
                 if (em) em.textContent = cheats[k] ? "ON" : "OFF";
@@ -1296,7 +1633,7 @@ export function mount(root, context = {}) {
         if (state && isHostSide && !frozen) {
             acc += dt;
             let n = 0;
-            const env = { vsBot: !online, cheats: cheats, diff: diffFor(state.round) };
+            const env = { vsBot: !online, cheats: cheats, diff: diffFor(state.round, state.level || 0) };
             while (acc >= STEP && n < 5) {
                 stepSim(state, [composeLocal(now), guestIn], STEP, env);
                 acc -= STEP; n++;
@@ -1337,7 +1674,7 @@ export function mount(root, context = {}) {
             if (typeof u2 === "function") unsubs.push(u2);
         }
     } else {
-        state = newMatch([0, 1]);
+        state = newMatch([0, 1], currentLevel);
         matchSeen = state.matchId;
     }
     refreshLobby();
@@ -1369,3 +1706,9 @@ export function mount(root, context = {}) {
         },
     };
 }
+
+/* Exported for headless validation of the campaign data. */
+export const _test = {
+    LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, levelDef, levelLabel, generateEndlessLevel,
+    arenaForLevel, diffFor, enemyForLevel, seedForLevel, newMatch, beginRound, stepSim,
+};

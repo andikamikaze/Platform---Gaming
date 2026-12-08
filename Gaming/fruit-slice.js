@@ -25,6 +25,7 @@ const GAME_CSS = `
 .fs-pop{font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;paint-order:stroke;stroke:#0b1220;stroke-width:3px;pointer-events:none}
 .fs-bump{animation:fs-bump .2s ease-out}
 @keyframes fs-bump{0%{transform:scale(1)}50%{transform:scale(1.25)}100%{transform:scale(1)}}
+.fs-target{font-variant-numeric:tabular-nums}
 @media (max-width:640px){
   .fs-app.game-fill>.fs-board[data-board]{flex:0 0 auto;width:100%;aspect-ratio:560/520;min-height:320px}
   .fs-app.game-fill>.fs-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px)}
@@ -63,6 +64,226 @@ export function mount(root, context = {}) {
         orange: { skin: "#f59e0b", flesh: "#fde68a", leaf: "#16a34a", r: 18 },
         melon: { skin: "#22c55e", flesh: "#bbf7d0", leaf: "#15803d", r: 26 },
     };
+    const FRUIT_BY_KIND = Object.fromEntries(FRUITS.map((f) => [f.kind, f]));
+
+    /* ---------------- campaign levels (100 handcrafted) ---------------- */
+    /* Shape (Action): wave/spawn params, enemy mix/hazards, target.
+       [name, target, interval, jitter, burstMin, burstMax, bombChance, bombDelay, speed, pool, lives]
+       pool codes: a=apple, o=orange, m=melon */
+    const LEVEL_DATA = [
+        /* 1-10: Tutorial — no bombs, slow, single fruit, learn slicing */
+        ["First Slice",      60,  1.50, 0.40, 1, 1, 0.00, 999, 0.92, "aaaa",    3],
+        ["Apple Basket",     80,  1.45, 0.40, 1, 1, 0.00, 999, 0.93, "aaaao",   3],
+        ["Citrus Hello",    100,  1.40, 0.38, 1, 1, 0.00, 999, 0.94, "aaao",    3],
+        ["Mixed Bowl",      120,  1.38, 0.38, 1, 1, 0.00, 999, 0.95, "aaaoo",   3],
+        ["Melon Intro",     130,  1.35, 0.36, 1, 1, 0.00, 999, 0.95, "aaom",    3],
+        ["Steady Hands",    150,  1.32, 0.36, 1, 1, 0.00, 999, 0.96, "aaoom",   3],
+        ["Bigger Bites",    160,  1.30, 0.35, 1, 1, 0.00, 999, 0.97, "aaomm",   3],
+        ["Fruit Salad",     170,  1.28, 0.35, 1, 1, 0.00, 999, 0.98, "aaoom",   3],
+        ["Quick Toss",      180,  1.24, 0.34, 1, 1, 0.00, 999, 1.00, "aooom",   3],
+        ["Warm Up Done",    200,  1.20, 0.34, 1, 1, 0.00, 999, 1.00, "aaoom",   3],
+        /* 11-20: Easy — bombs introduced gently, targets rise */
+        ["First Bomb",      200,  1.25, 0.36, 1, 1, 0.05,  10, 1.00, "aaoom",   3],
+        ["Watch Out",       220,  1.22, 0.36, 1, 1, 0.06,   8, 1.00, "aaoom",   3],
+        ["Safe Slice",      230,  1.20, 0.35, 1, 1, 0.07,   8, 1.01, "aooom",   3],
+        ["Melon Patch",     240,  1.20, 0.35, 1, 1, 0.07,   7, 1.01, "aommm",   3],
+        ["Double Chance",   250,  1.18, 0.35, 1, 2, 0.08,   7, 1.02, "aaoom",   3],
+        ["Orange Grove",    260,  1.16, 0.34, 1, 2, 0.08,   7, 1.02, "aoooo",   3],
+        ["Apple Rush",      270,  1.15, 0.34, 1, 2, 0.09,   6, 1.02, "aaaaom",  3],
+        ["Bomb Lesson",     280,  1.14, 0.34, 1, 2, 0.10,   6, 1.03, "aaoom",   3],
+        ["Combo Time",      290,  1.12, 0.33, 1, 2, 0.10,   6, 1.03, "aaoomm",  3],
+        ["Market Day",      300,  1.10, 0.33, 1, 2, 0.10,   5, 1.04, "aaoom",   3],
+        /* 21-30: Easy-medium — more bombs, faster rhythm */
+        ["Busy Stand",      320,  1.10, 0.34, 1, 2, 0.11,   6, 1.04, "aaomm",   3],
+        ["Spicy Bombs",     330,  1.08, 0.34, 1, 2, 0.13,   5, 1.04, "aaoom",   3],
+        ["Melon Madness",   340,  1.08, 0.33, 1, 2, 0.11,   6, 1.05, "aommmm",  3],
+        ["Quick Hands",     350,  1.06, 0.33, 1, 2, 0.12,   5, 1.06, "aaoom",   3],
+        ["Two at Once",     360,  1.10, 0.35, 2, 2, 0.10,   6, 1.04, "aaom",    3],
+        ["Citrus Storm",    370,  1.05, 0.32, 1, 2, 0.12,   5, 1.06, "aoooom",  3],
+        ["Risky Slice",     380,  1.04, 0.32, 1, 2, 0.14,   4, 1.06, "aaoom",   3],
+        ["Fruit Frenzy",    390,  1.02, 0.32, 1, 2, 0.12,   5, 1.07, "aaoomm",  3],
+        ["Bomb Dodger",     400,  1.05, 0.34, 1, 2, 0.16,   4, 1.05, "aaaoom",  3],
+        ["Halfway Warm",    420,  1.00, 0.32, 1, 2, 0.13,   4, 1.07, "aaoom",   3],
+        /* 31-40: Medium — regular bursts, solid pressure */
+        ["Triple Treat",    430,  1.05, 0.34, 1, 3, 0.12,   5, 1.06, "aaoomm",  3],
+        ["Apple Avalanche", 440,  1.00, 0.32, 1, 2, 0.13,   4, 1.08, "aaaaaom", 3],
+        ["Orange Burst",    450,  1.00, 0.32, 1, 2, 0.13,   4, 1.08, "aooooom", 3],
+        ["Melon Mayhem",    460,  1.00, 0.32, 1, 2, 0.13,   4, 1.08, "aommmmm", 3],
+        ["Steady Storm",    470,  0.98, 0.32, 1, 2, 0.14,   4, 1.09, "aaoom",   3],
+        ["Bomb Garden",     480,  1.02, 0.34, 1, 2, 0.18,   3, 1.07, "aaoomm",  3],
+        ["Fast Toss",       490,  0.96, 0.30, 1, 2, 0.13,   4, 1.10, "aaoom",   3],
+        ["Combo Builder",   500,  0.98, 0.32, 2, 2, 0.12,   5, 1.08, "aaoomm",  3],
+        ["Mixed Pressure",  510,  0.96, 0.30, 1, 2, 0.14,   4, 1.10, "aoaomm",  3],
+        ["Kitchen Heat",    530,  0.95, 0.30, 1, 3, 0.14,   4, 1.10, "aaoom",   3],
+        /* 41-50: Medium+ — faster, more bombs, tighter */
+        ["Slicing Spree",   540,  0.94, 0.30, 1, 2, 0.15,   4, 1.11, "aaoomm",  3],
+        ["Danger Close",    550,  0.96, 0.32, 1, 2, 0.18,   3, 1.10, "aaoom",   3],
+        ["Melon Flight",    560,  0.94, 0.30, 1, 2, 0.14,   4, 1.12, "aommmm",  3],
+        ["Narrow Miss",     570,  0.93, 0.30, 1, 2, 0.16,   3, 1.12, "aaoom",   3],
+        ["Burst Mode",      580,  1.00, 0.34, 2, 3, 0.14,   4, 1.10, "aaomm",   3],
+        ["Citrus Rush",     590,  0.92, 0.30, 1, 2, 0.15,   4, 1.12, "aoooom",  3],
+        ["Apple Storm",     600,  0.92, 0.30, 1, 2, 0.15,   4, 1.12, "aaaaom",  3],
+        ["Bomb Squad",      610,  0.95, 0.32, 1, 2, 0.20,   3, 1.10, "aaooomm", 3],
+        ["Sharp Focus",     620,  0.90, 0.28, 1, 2, 0.15,   3, 1.13, "aaoom",   3],
+        ["Midpoint Peak",   650,  0.90, 0.30, 1, 3, 0.16,   3, 1.13, "aaoomm",  3],
+        /* 51-60: Hard — high speed, frequent bursts */
+        ["Hot Kitchen",     660,  0.90, 0.30, 1, 2, 0.16,   3, 1.14, "aaoom",   3],
+        ["Melon Rain",      670,  0.92, 0.30, 1, 3, 0.15,   4, 1.13, "aommmm",  3],
+        ["Bomb Rain",       680,  0.95, 0.32, 1, 2, 0.22,   2, 1.12, "aaooom",  3],
+        ["Speed Slice",     690,  0.86, 0.28, 1, 2, 0.15,   3, 1.16, "aaoom",   3],
+        ["Double Trouble",  700,  0.94, 0.32, 2, 3, 0.16,   3, 1.12, "aaomm",   3],
+        ["Citrus Blaze",    710,  0.88, 0.28, 1, 2, 0.16,   3, 1.15, "aoooomm", 3],
+        ["Apple Blaze",     720,  0.88, 0.28, 1, 2, 0.16,   3, 1.15, "aaaaoom", 3],
+        ["Tight Window",    730,  0.86, 0.28, 1, 2, 0.17,   3, 1.16, "aaoom",   3],
+        ["Heavy Burst",     740,  0.92, 0.30, 2, 3, 0.16,   3, 1.14, "aaoomm",  3],
+        ["Fiery Feast",     760,  0.86, 0.28, 1, 3, 0.17,   3, 1.16, "aaoom",   3],
+        /* 61-70: Hard+ — tight intervals, real pressure */
+        ["No Mercy",        770,  0.85, 0.28, 1, 2, 0.18,   3, 1.17, "aaoom",   3],
+        ["Melon Storm",     780,  0.88, 0.28, 1, 3, 0.16,   3, 1.16, "aommmm",  3],
+        ["Bomb Field",      790,  0.90, 0.30, 1, 2, 0.23,   2, 1.14, "aaooomm", 3],
+        ["Rapid Fire",      800,  0.84, 0.26, 1, 2, 0.17,   3, 1.18, "aaoom",   3],
+        ["Combo Chase",     810,  0.86, 0.28, 2, 3, 0.16,   3, 1.16, "aaomm",   3],
+        ["Citrus Fury",     820,  0.84, 0.26, 1, 2, 0.17,   3, 1.18, "aooooom", 3],
+        ["Apple Fury",      830,  0.84, 0.26, 1, 2, 0.17,   3, 1.18, "aaaaaom", 3],
+        ["Bomb Surge",      840,  0.88, 0.28, 1, 2, 0.22,   2, 1.16, "aaoom",   3],
+        ["Full Speed",      850,  0.82, 0.26, 1, 3, 0.17,   3, 1.19, "aaoomm",  3],
+        ["Blade Master",    870,  0.82, 0.26, 1, 3, 0.18,   2, 1.19, "aaoom",   3],
+        /* 71-80: Very hard — expert territory */
+        ["Iron Nerves",     880,  0.82, 0.26, 1, 2, 0.19,   2, 1.20, "aaoom",   3],
+        ["Melon Torrent",   890,  0.84, 0.26, 1, 3, 0.17,   3, 1.18, "aommmmm", 3],
+        ["Bomb Torrent",    900,  0.88, 0.28, 1, 2, 0.24,   2, 1.16, "aaooom",  3],
+        ["Lightning Toss",  910,  0.80, 0.25, 1, 2, 0.18,   2, 1.21, "aaoom",   3],
+        ["Burst Frenzy",    920,  0.86, 0.28, 2, 3, 0.18,   2, 1.18, "aaomm",   3],
+        ["Citrus Cyclone",  930,  0.80, 0.25, 1, 3, 0.18,   2, 1.20, "aoooomm", 3],
+        ["Apple Cyclone",   940,  0.80, 0.25, 1, 3, 0.18,   2, 1.20, "aaaaoom", 3],
+        ["Hazard Pay",      950,  0.84, 0.26, 1, 2, 0.23,   2, 1.18, "aaoomm",  3],
+        ["Relentless",      960,  0.78, 0.25, 1, 3, 0.19,   2, 1.21, "aaoom",   3],
+        ["Fruit Gauntlet",  980,  0.78, 0.25, 2, 3, 0.19,   2, 1.20, "aaoomm",  3],
+        /* 81-90: Expert — very tight, high targets */
+        ["Expert Entry",    990,  0.78, 0.24, 1, 3, 0.20,   2, 1.22, "aaoom",   3],
+        ["Melon Inferno",  1000,  0.80, 0.26, 1, 3, 0.18,   2, 1.20, "aommmmm", 3],
+        ["Bomb Inferno",   1010,  0.84, 0.26, 1, 2, 0.25,   2, 1.18, "aaooomm", 3],
+        ["Swift Hands",    1020,  0.76, 0.24, 1, 3, 0.20,   2, 1.23, "aaoom",   3],
+        ["Chaos Mix",      1030,  0.78, 0.25, 2, 3, 0.20,   2, 1.21, "aoaomm",  3],
+        ["Citrus Inferno", 1040,  0.76, 0.24, 1, 3, 0.20,   2, 1.22, "aooooom", 3],
+        ["Apple Inferno",  1050,  0.76, 0.24, 1, 3, 0.20,   2, 1.22, "aaaaaom", 3],
+        ["Minefield",      1060,  0.82, 0.26, 1, 2, 0.26,   2, 1.20, "aaooom",  3],
+        ["No Pause",       1080,  0.75, 0.24, 2, 3, 0.20,   2, 1.23, "aaoomm",  3],
+        ["Grand Trial",    1100,  0.74, 0.24, 1, 3, 0.21,   2, 1.24, "aaoom",   3],
+        /* 91-100: Master — milestone climb to level 100 */
+        ["Master Prep",    1120,  0.76, 0.24, 2, 3, 0.21,   2, 1.23, "aaoomm",  3],
+        ["Melon Mastery",  1140,  0.78, 0.24, 1, 3, 0.20,   2, 1.22, "aommmmm", 3],
+        ["Bomb Mastery",   1150,  0.82, 0.26, 1, 3, 0.27,   1, 1.20, "aaooomm", 3],
+        ["Velocity",       1160,  0.74, 0.23, 1, 3, 0.21,   2, 1.25, "aaoom",   3],
+        ["Storm Surge",    1180,  0.74, 0.24, 2, 3, 0.22,   2, 1.24, "aoaomm",  3],
+        ["Citrus Crown",   1200,  0.74, 0.23, 2, 3, 0.21,   2, 1.24, "aooooom", 3],
+        ["Apple Crown",    1220,  0.74, 0.23, 2, 3, 0.21,   2, 1.24, "aaaaaom", 3],
+        ["Final Hazard",   1240,  0.76, 0.24, 1, 3, 0.26,   1, 1.22, "aaoomm",  3],
+        ["Almost Legend",  1280,  0.72, 0.23, 2, 3, 0.22,   2, 1.26, "aaoomm",  3],
+        ["Fruit Legend",   1350,  0.70, 0.22, 2, 3, 0.23,   1, 1.28, "aaoomm",  3],
+    ];
+    const LEVELS = LEVEL_DATA.map((d, i) => ({
+        id: i + 1,
+        name: d[0],
+        target: d[1],
+        interval: d[2],
+        jitter: d[3],
+        burstMin: d[4],
+        burstMax: d[5],
+        bombChance: d[6],
+        bombDelay: d[7],
+        speed: d[8],
+        pool: d[9].split("").map((c) => (c === "m" ? "melon" : c === "o" ? "orange" : "apple")),
+        lives: d[10],
+    }));
+
+    function makeRng(seed) {
+        let s = (seed >>> 0) || 1;
+        return function rand() {
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            return s / 4294967296;
+        };
+    }
+
+    function levelSeed(levelNum) {
+        return ((levelNum * 1103515245 + 12345) >>> 0);
+    }
+
+    function generateEndlessLevel(levelNum) {
+        /* Deterministic seeded generator for 101+ endless campaign. */
+        const n = levelNum - 100; /* 1.. */
+        const rng = makeRng(levelSeed(levelNum));
+        const pick = (arr) => arr[(rng() * arr.length) | 0];
+        const tier = Math.min(n, 60);
+        const target = 1350 + n * 35 + ((rng() * 60) | 0);
+        const interval = clamp(0.70 - tier * 0.002, 0.52, 0.70);
+        const jitter = clamp(0.22 - tier * 0.001, 0.14, 0.22);
+        const burstMax = n < 10 ? 3 : 4;
+        const burstMin = n < 20 ? 2 : 2;
+        const bombChance = clamp(0.20 + tier * 0.0015, 0.20, 0.30);
+        const bombDelay = n < 15 ? 2 : 1;
+        const speed = clamp(1.20 + tier * 0.003, 1.20, 1.40);
+        const pools = ["aaoomm", "aoaomm", "aaommm", "aommmm", "aoooomm", "aaaaoom", "aaooomm"];
+        const pool = pick(pools).split("").map((c) => (c === "m" ? "melon" : c === "o" ? "orange" : "apple"));
+        const names = ["Endless Orchard", "Endless Storm", "Endless Frenzy", "Endless Blitz", "Endless Feast"];
+        return {
+            id: levelNum,
+            name: pick(names) + " " + levelNum,
+            target,
+            interval,
+            jitter,
+            burstMin,
+            burstMax,
+            bombChance,
+            bombDelay,
+            speed,
+            pool,
+            lives: 3,
+            endless: true,
+        };
+    }
+
+    function getLevel(levelNum) {
+        if (levelNum <= LEVELS.length) return LEVELS[levelNum - 1];
+        return generateEndlessLevel(levelNum);
+    }
+
+    /* ---------------- progress (versioned, old random progress reset) ---------------- */
+    const PROGRESS_KEY = "fruitSliceCampaignV1";
+    const LEGACY_KEYS = ["fruitSliceBest"];
+
+    function defaultProgress() {
+        return { schemaVersion: 1, highestUnlocked: 1, lastLevel: 1, bestScore: 0 };
+    }
+
+    function loadProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                if (p && p.schemaVersion === 1) {
+                    return {
+                        schemaVersion: 1,
+                        highestUnlocked: clamp(parseInt(p.highestUnlocked, 10) || 1, 1, 9999),
+                        lastLevel: clamp(parseInt(p.lastLevel, 10) || 1, 1, 9999),
+                        bestScore: Math.max(0, parseInt(p.bestScore, 10) || 0),
+                    };
+                }
+            }
+        } catch (e) { /* ignore */ }
+        /* Reset/migrate old progress: keep legacy best score as a souvenir, but do not carry level progress. */
+        const fresh = defaultProgress();
+        try {
+            const legacyBest = parseInt(localStorage.getItem("fruitSliceBest"), 10) || 0;
+            if (legacyBest > 0) fresh.bestScore = legacyBest;
+        } catch (e) { /* ignore */ }
+        saveProgress(fresh);
+        return fresh;
+    }
+
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ }
+    }
     const NS = "http://www.w3.org/2000/svg";
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -79,10 +300,12 @@ export function mount(root, context = {}) {
         return segDist2(x1, y1, x2, y2, cx, cy) <= r * r;
     }
     function apexHeight(vy) { return (vy * vy) / (2 * G); }
-    function tossSpec() {
+    function rand() { return runRng(); }
+    function randRange(a, b) { return a + rand() * (b - a); }
+    function tossSpec(speedMul) {
         let vy = 0;
-        do { vy = -(540 + Math.random() * 130); } while (apexHeight(vy) < 300);
-        const vx = (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 100);
+        do { vy = -(540 + rand() * 130) * speedMul; } while (apexHeight(vy) < 300 * speedMul * speedMul);
+        const vx = (rand() < 0.5 ? -1 : 1) * (30 + rand() * 100) * speedMul;
         return { vx, vy, y: H + 30 };
     }
 
@@ -92,12 +315,12 @@ export function mount(root, context = {}) {
       boardClass: "fs-board",
       category,
       hud: {
-        hiddenChips: ["level", "hp"], /* action preset: only SCORE + LIVES + COMBO */
-        values: { score: 0, lives: LIVES, combo: "×1" },
+        hiddenChips: ["hp"], /* action preset: show LEVEL + SCORE + LIVES + COMBO */
+        values: { level: 1, score: 0, lives: LIVES, combo: "×1" },
       },
       info: [
         { raw: '<span class="gui-chip game-status" data-state="ready"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
-        { raw: '<span class="gui-chip" data-sub>Endless</span>' },
+        { raw: '<span class="gui-chip fs-target" data-sub>Target: 0</span>' },
         { key: "best", label: "BEST", value: 0 },
       ],
       board: {
@@ -117,17 +340,25 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Fruit Slice",
-          body: '<p class="sub">Slice the fruit, dodge the bombs, chain combos.</p>',
+          body: '<p class="sub" data-el="startSub">Slice the fruit, dodge the bombs, chain combos.</p>',
           primary: "Start", primaryAction: "start",
         },
+        cleared: {
+          title: "Level cleared!",
+          body: '<p class="sub" data-el="clearSub"></p>',
+          primary: "Next level", primaryAction: "next",
+          secondary: "Replay", secondaryAction: "retry",
+        },
         over: {
-          title: "Game over",
+          title: "Level failed",
           body: '<p class="sub" data-el="ovSub"></p>',
-          primary: "Play again", primaryAction: "start",
+          primary: "Retry", primaryAction: "retry",
+          secondary: "Level select", secondaryAction: "level-select",
         },
         pause: {
           title: "Paused",
           primary: "Resume", primaryAction: "resume",
+          secondary: "Restart level", secondaryAction: "restart",
         },
         cheats: {
           title: "Cheats",
@@ -148,11 +379,11 @@ export function mount(root, context = {}) {
               "Drag a finger through several fruit in one stroke for a combo.",
               "Tap the arena to resume after a pause.",
             ] },
-            { title: "Rules", items: [
-              "Slice fruit for points; quick consecutive slices chain a combo bonus.",
-              "Never slice a bomb — it costs a life and resets the combo.",
-              "Missed fruit costs a life. You get 3 lives per run.",
-              "Best score is saved locally; cheats mark the run as cheated.",
+            { title: "Campaign", items: [
+              "100 handcrafted levels, each with a target score and curated wave.",
+              "Reach the target score to clear the level. Missed fruit or bombs cost lives.",
+              "Level 101+ switches to endless generated waves (seeded per level).",
+              "Progress is saved locally; old pre-campaign progress was reset.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -163,8 +394,8 @@ export function mount(root, context = {}) {
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
-    const show = (el) => el.removeAttribute("hidden");
-    const hide = (el) => el.setAttribute("hidden", "");
+    const show = (el) => el && el.removeAttribute("hidden");
+    const hide = (el) => el && el.setAttribute("hidden", "");
     const boardWrap = $("[data-board]");
     const statusWrap = $(".game-status");
     const statusEl = $("[data-status]");
@@ -176,10 +407,9 @@ export function mount(root, context = {}) {
     const ringsG = $('[data-el="rings"]');
     const popsG = $('[data-el="pops"]');
     const cursorEl = $('[data-el="cursor"]');
-    const curRing = $('[data-el="curRing"]');
-    const curDot = $('[data-el="curDot"]');
     const trailEl = $('[data-el="trail"]');
     const flashEl = $('[data-el="flash"]');
+    const levelEl = $('[data-hud="level"]');
     const scoreEl = $('[data-hud="score"]');
     const livesEl = $('[data-hud="lives"]');
     const comboChip = $('[data-chip="combo"]');
@@ -187,8 +417,10 @@ export function mount(root, context = {}) {
     const bestEl = $('[data-hud="best"]');
     const ovStart = $('[data-ov="start"]'), ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]'), ovCheats = $('[data-ov="cheats"]');
-    const ovHelp = $('[data-ov="help"]');
+    const ovHelp = $('[data-ov="help"]'), ovCleared = $('[data-ov="cleared"]');
     const ovSub = $('[data-el="ovSub"]');
+    const clearSub = $('[data-el="clearSub"]');
+    const startSub = $('[data-el="startSub"]');
     const restartBtn = $("[data-restart]");
     const pauseBtn = $("[data-pause]");
     const cheatBtn = $("[data-cheats]");
@@ -211,21 +443,32 @@ export function mount(root, context = {}) {
     const halves = [], juice = [], pops = [], rings = [], trail = [];
     const keys = { up: false, down: false, left: false, right: false, slice: false };
     const cursor = { x: W / 2, y: H / 2, visible: false };
-    let best = readBest();
+    let progress = loadProgress();
+    let currentLevelNum = progress.lastLevel || 1;
+    let runRng = Math.random;
 
-    function readBest() {
-        try { return parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { return 0; }
-    }
-    function saveBest(v) {
-        try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { /* ignore */ }
-    }
     function anyCheat() { return Object.keys(cheats).some((k) => cheats[k]); }
 
-    function freshState(phase) {
+    function bestScore() { return progress.bestScore || 0; }
+    function setBestScore(v) {
+        if (v > (progress.bestScore || 0)) {
+            progress.bestScore = v;
+            saveProgress(progress);
+            /* keep legacy key in sync for manifest/compat display */
+            try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { /* ignore */ }
+        }
+    }
+
+    function freshState(phase, levelNum) {
+        const lvl = getLevel(levelNum);
         return {
-            v: 1, phase: phase, t: 0,
-            score: 0, lives: LIVES, combo: 0, comboT: 9,
+            v: 2, phase: phase, t: 0,
+            levelNum: levelNum,
+            level: lvl,
+            target: lvl.target,
+            score: 0, lives: lvl.lives, combo: 0, comboT: 9,
             items: [], nextId: 1, spawnT: 0.7, reason: "",
+            cleared: false,
         };
     }
 
@@ -349,17 +592,20 @@ export function mount(root, context = {}) {
     /* ---------------- rules ---------------- */
     function spawnItem() {
         const st = state;
-        const isBomb = !cheats.noBomb && st.t > BOMB_GRACE_S && Math.random() < BOMB_CHANCE;
-        const spec = tossSpec();
-        const f = FRUITS[(Math.random() * FRUITS.length) | 0];
+        const lvl = st.level;
+        const isBomb = !cheats.noBomb && st.t > lvl.bombDelay && rand() < lvl.bombChance;
+        const spec = tossSpec(lvl.speed);
+        const pool = (lvl.pool && lvl.pool.length) ? lvl.pool : ["apple", "orange", "melon"];
+        const kind = isBomb ? "bomb" : pool[(rand() * pool.length) | 0];
+        const f = FRUIT_BY_KIND[kind] || FRUITS[0];
         st.items.push({
             id: st.nextId++,
-            x: 70 + Math.random() * (W - 140), y: spec.y,
+            x: 70 + rand() * (W - 140), y: spec.y,
             vx: isBomb ? spec.vx * 0.5 : spec.vx,
             vy: isBomb ? spec.vy * 0.92 : spec.vy,
-            kind: isBomb ? "bomb" : f.kind,
+            kind: kind,
             r: isBomb ? 17 : f.r, pts: isBomb ? 0 : f.pts,
-            angle: Math.random() * 360, spin: (Math.random() - 0.5) * 240,
+            angle: rand() * 360, spin: (rand() - 0.5) * 240,
         });
     }
     function sliceItem(it, dx, dy) {
@@ -373,6 +619,10 @@ export function mount(root, context = {}) {
         const pts = it.pts * (cheats.double ? 2 : 1) + (st.combo - 1) * COMBO_BONUS;
         st.score += pts;
         fxSlice(it, dx, dy, pts, st.combo);
+        if (st.score >= st.target && !st.cleared) {
+            clearLevel();
+            return;
+        }
         render();
     }
     function bombHit(it) {
@@ -408,9 +658,29 @@ export function mount(root, context = {}) {
     }
     function finish(reason) {
         const st = state;
-        st.phase = "over"; st.reason = reason;
+        if (!st || (st.phase !== "playing" && st.phase !== "paused")) return;
+        st.phase = "over"; st.reason = reason; st.cleared = false;
         swiping = false; keys.slice = false;
-        if (!cheatedRun && st.score > best) { best = st.score; saveBest(best); }
+        if (!cheatedRun) setBestScore(st.score);
+        render();
+    }
+    function clearLevel() {
+        const st = state;
+        if (!st || st.phase !== "playing") return;
+        st.phase = "cleared";
+        st.cleared = true;
+        st.reason = "Target reached";
+        swiping = false; keys.slice = false;
+        if (!cheatedRun) {
+            setBestScore(st.score);
+            const next = st.levelNum + 1;
+            if (next > (progress.highestUnlocked || 1)) progress.highestUnlocked = next;
+            progress.lastLevel = next;
+            saveProgress(progress);
+        } else {
+            /* still advance local navigation but don't persist cheated unlock */
+            progress.lastLevel = Math.max(progress.lastLevel || 1, st.levelNum + 1);
+        }
         render();
     }
     function clearField() {
@@ -423,14 +693,33 @@ export function mount(root, context = {}) {
         trail.length = 0; trailEl.setAttribute("points", "");
         swiping = false;
     }
-    function startGame() {
+    function startGame(levelNum) {
+        const lvlNum = clamp(parseInt(levelNum, 10) || currentLevelNum || 1, 1, 999999);
+        currentLevelNum = lvlNum;
         clearField();
-        state = freshState("playing");
+        state = freshState("playing", lvlNum);
+        /* Seeded RNG per level: deterministic spawn sequence for same level setup. */
+        runRng = makeRng(levelSeed(lvlNum));
         cheatedRun = anyCheat();
         pauseAt = 0; pausedBy = null;
         helpOpen = false; cheatsOpen = false;
+        if (!cheatedRun) {
+            progress.lastLevel = lvlNum;
+            saveProgress(progress);
+        }
         render();
     }
+    function retryLevel() { startGame(currentLevelNum); }
+    function nextLevel() { startGame(currentLevelNum + 1); }
+    function goToLevelSelect() {
+        /* Simple level select: cycle back to highest unlocked on start overlay. */
+        currentLevelNum = clamp(progress.highestUnlocked || 1, 1, 999999);
+        clearField();
+        state = freshState("ready", currentLevelNum);
+        helpOpen = false; cheatsOpen = false;
+        render();
+    }
+
     function update(dt) {
         const st = state;
         st.t += dt;
@@ -438,10 +727,12 @@ export function mount(root, context = {}) {
         if (st.comboT > COMBO_WINDOW) st.combo = 0;
         st.spawnT -= dt;
         if (st.spawnT <= 0) {
-            const t = clamp(st.t / 60, 0, 1);
-            const n = st.t < 10 ? 1 : Math.random() < 0.45 ? 2 : 1;
+            const lvl = st.level;
+            const nMin = Math.max(1, lvl.burstMin || 1);
+            const nMax = Math.max(nMin, lvl.burstMax || nMin);
+            const n = nMin + ((rand() * (nMax - nMin + 1)) | 0);
             for (let i = 0; i < n; i++) spawnItem();
-            st.spawnT = 1.35 - 0.5 * t + Math.random() * 0.45;
+            st.spawnT = Math.max(0.35, lvl.interval + rand() * (lvl.jitter || 0));
         }
         if (cheats.auto) {
             for (let i = st.items.length - 1; i >= 0; i--) {
@@ -586,7 +877,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (k === "r" || k === "R") {
-            if (state) { startGame(); e.preventDefault(); }
+            if (state) { startGame(currentLevelNum); e.preventDefault(); }
             return;
         }
         if (state && state.phase === "paused") return;
@@ -598,7 +889,8 @@ export function mount(root, context = {}) {
         if (k === " ") {
             e.preventDefault();
             if (!state) return;
-            if (state.phase === "ready" || state.phase === "over") { startGame(); return; }
+            if (state.phase === "ready" || state.phase === "over") { startGame(currentLevelNum); return; }
+            if (state.phase === "cleared") { nextLevel(); return; }
             if (state.phase !== "playing") return;
             cursor.visible = true; show(cursorEl);
             if (!keys.slice) {
@@ -609,8 +901,9 @@ export function mount(root, context = {}) {
             keys.slice = true;
             return;
         }
-        if (k === "Enter" && state && (state.phase === "ready" || state.phase === "over")) {
-            startGame(); e.preventDefault();
+        if (k === "Enter" && state) {
+            if (state.phase === "ready" || state.phase === "over") { startGame(currentLevelNum); e.preventDefault(); return; }
+            if (state.phase === "cleared") { nextLevel(); e.preventDefault(); return; }
         }
     }
     function onKeyUp(e) {
@@ -651,13 +944,13 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheat-close]")) { setCheats(false); return; }
         if (t.closest("[data-cheats]")) { setCheats(!cheatsOpen); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
-        if (t.closest("[data-restart]")) { startGame(); return; }
+        if (t.closest("[data-restart]")) { startGame(currentLevelNum); return; }
         const row = t.closest("[data-cheat]");
         if (row) {
             const k = row.getAttribute("data-cheat");
             if (k in cheats) {
                 cheats[k] = !cheats[k];
-                if (anyCheat() && state && state.phase !== "over") cheatedRun = true;
+                if (anyCheat() && state && state.phase !== "over" && state.phase !== "cleared") cheatedRun = true;
                 render();
             }
             return;
@@ -666,6 +959,7 @@ export function mount(root, context = {}) {
             if (state && (state.phase === "playing" || state.phase === "paused")) {
                 state.score += 50;
                 cheatedRun = true;
+                if (state.score >= state.target) { clearLevel(); return; }
                 render();
             }
             return;
@@ -673,7 +967,11 @@ export function mount(root, context = {}) {
         const act = t.closest("[data-ui-action]");
         if (!act) return;
         switch (act.getAttribute("data-ui-action")) {
-            case "start": startGame(); break;
+            case "start": startGame(currentLevelNum); break;
+            case "retry": retryLevel(); break;
+            case "next": nextLevel(); break;
+            case "restart": startGame(currentLevelNum); break;
+            case "level-select": goToLevelSelect(); break;
             case "resume": resume(); break;
             case "help-close": toggleHelp(false); break;
             case "cheat-close": setCheats(false); break;
@@ -696,12 +994,23 @@ export function mount(root, context = {}) {
         if (!state) return "Ready";
         if (state.phase === "ready") return "Ready";
         if (state.phase === "paused") return "Paused";
-        if (state.phase === "over") return "Game over";
+        if (state.phase === "over") return "Failed";
+        if (state.phase === "cleared") return "Cleared";
         return "Playing";
+    }
+    function levelLabel(lvlNum) {
+        return lvlNum > 100 ? "Endless " + lvlNum : "Level " + lvlNum;
     }
     function resultSub() {
         const st = state;
-        return st.reason + " · Score " + st.score + " · Best " + best + (cheatedRun ? " · cheats" : "");
+        const base = st.reason + " · Score " + st.score + " / " + st.target + " · Best " + bestScore();
+        return base + (cheatedRun ? " · cheats (no unlock)" : "");
+    }
+    function clearedSubText() {
+        const st = state;
+        const next = st.levelNum + 1;
+        const nextLabel = next > 100 ? "Endless " + next : "Level " + next;
+        return "Score " + st.score + " / " + st.target + " · " + nextLabel + " unlocked" + (cheatedRun ? " · cheats (no save)" : "");
     }
     function syncUI() {
         if (restartBtn) restartBtn.hidden = false;
@@ -714,27 +1023,37 @@ export function mount(root, context = {}) {
         if (!state) {
             statusWrap.dataset.state = "ready";
             statusEl.textContent = "Ready";
-            show(ovStart); hide(ovOver); hide(ovPause); hide(ovCheats); hide(ovHelp);
+            show(ovStart); hide(ovOver); hide(ovPause); hide(ovCheats); hide(ovHelp); hide(ovCleared);
             return;
         }
         const st = state;
-        subEl.textContent = "Endless";
-        statusWrap.dataset.state = st.phase;
+        const lvl = st.level || getLevel(st.levelNum || 1);
+        if (levelEl) levelEl.textContent = String(st.levelNum);
+        subEl.textContent = "Target: " + st.target + (st.levelNum > 100 ? " · Endless" : "");
+        statusWrap.dataset.state = (st.phase === "cleared" ? "playing" : st.phase);
         statusEl.textContent = statusText();
         setScore(scoreEl, st.score);
         setHearts(livesEl, st.lives);
-        bestEl.textContent = String(best);
+        bestEl.textContent = String(bestScore());
+        if (startSub) {
+            const nm = lvl.name ? ('"' + lvl.name + '"') : levelLabel(st.levelNum);
+            startSub.textContent = levelLabel(st.levelNum) + ": " + nm + " · Target " + st.target + ". Slice fruit, dodge bombs.";
+        }
         ovStart.hidden = st.phase !== "ready" || cheatsOpen || helpOpen;
         ovOver.hidden = st.phase !== "over" || cheatsOpen || helpOpen;
+        ovCleared.hidden = st.phase !== "cleared" || cheatsOpen || helpOpen;
         ovPause.hidden = st.phase !== "paused" || cheatsOpen || helpOpen;
         ovCheats.hidden = !cheatsOpen || helpOpen;
         ovHelp.hidden = !helpOpen;
-        if (st.phase === "over") ovSub.textContent = resultSub();
+        if (st.phase === "over" && ovSub) ovSub.textContent = resultSub();
+        if (st.phase === "cleared" && clearSub) clearSub.textContent = clearedSubText();
         const paused = st.phase === "paused";
-        const plabel = pauseBtn.querySelector(".gui-btn-label");
+        const plabel = pauseBtn && pauseBtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        if (pauseBtn) {
+            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        }
     }
     function render() { syncUI(); }
     function renderLite() {
@@ -804,7 +1123,7 @@ export function mount(root, context = {}) {
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVis);
 
-    state = freshState("ready");
+    state = freshState("ready", currentLevelNum);
     render();
     raf = requestAnimationFrame(tick);
 

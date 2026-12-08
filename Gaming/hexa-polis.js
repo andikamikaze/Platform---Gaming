@@ -136,6 +136,169 @@ function compass(q, r) {
     return ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][Math.round(a / 45) % 8];
 }
 
+/* ================= campaign: 100 handcrafted levels + 101+ endless ================= */
+const CAMPAIGN_KEY = "hexaPolisCampaign_v1";
+const LEGACY_PROGRESS_KEYS = ["hexaPolisCampaign", "hexa-polis-campaign", "hexaPolisBest", "hexa_polis_campaign"];
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (raw) {
+            const p = JSON.parse(raw);
+            if (p && p.v === 1) {
+                return {
+                    v: 1,
+                    unlocked: Math.max(1, Math.min(100000, p.unlocked | 0)),
+                    last: Math.max(1, (p.last | 0) || 1),
+                };
+            }
+        }
+    } catch (_) {}
+    /* reset old/foreign progress so random legacy state never leaks into campaign */
+    try { LEGACY_PROGRESS_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+    return { v: 1, unlocked: 1, last: 1 };
+}
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ v: 1, unlocked: prog.unlocked, last: prog.last })); } catch (_) {}
+}
+function clearLegacyProgress() {
+    try { LEGACY_PROGRESS_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (_) {}
+}
+
+/* 100 handcrafted predefined levels (static). Strategy shape: map/setup, objective, AI params.
+   Objective for all levels: capture the enemy capital. Par/pressure rises via economy, AI cap/aggression, and extra forces. */
+const LEVELS = [
+    { id:1, name:"First Claim", seed:126664, playerFaction:"imperia", botFaction:"sylvari", startGold:34, botStartGold:11, botCap:2, botAggro:0.31, extraEnemy:0, extraPlayer:1, targetTurns:40, neutralGuards:true },
+    { id:2, name:"Border Post", seed:252319, playerFaction:"crimson", botFaction:"nomad", startGold:33, botStartGold:12, botCap:2, botAggro:0.32, extraEnemy:0, extraPlayer:1, targetTurns:39, neutralGuards:true },
+    { id:3, name:"Green March", seed:377974, playerFaction:"sylvari", botFaction:"imperia", startGold:32, botStartGold:13, botCap:2, botAggro:0.33, extraEnemy:0, extraPlayer:1, targetTurns:39, neutralGuards:true },
+    { id:4, name:"River Watch", seed:503629, playerFaction:"nomad", botFaction:"crimson", startGold:31, botStartGold:14, botCap:3, botAggro:0.34, extraEnemy:0, extraPlayer:0, targetTurns:38, neutralGuards:true },
+    { id:5, name:"Hill Camp", seed:564249, playerFaction:"imperia", botFaction:"sylvari", startGold:30, botStartGold:15, botCap:3, botAggro:0.35, extraEnemy:0, extraPlayer:0, targetTurns:38, neutralGuards:true },
+    { id:6, name:"Twin Paths", seed:689904, playerFaction:"crimson", botFaction:"nomad", startGold:29, botStartGold:16, botCap:3, botAggro:0.36, extraEnemy:0, extraPlayer:0, targetTurns:37, neutralGuards:true },
+    { id:7, name:"Forest Edge", seed:82456, playerFaction:"sylvari", botFaction:"imperia", startGold:28, botStartGold:17, botCap:3, botAggro:0.37, extraEnemy:0, extraPlayer:0, targetTurns:37, neutralGuards:true },
+    { id:8, name:"Stone Gate", seed:208111, playerFaction:"nomad", botFaction:"crimson", startGold:27, botStartGold:18, botCap:4, botAggro:0.38, extraEnemy:0, extraPlayer:0, targetTurns:36, neutralGuards:true },
+    { id:9, name:"Scout Run", seed:333766, playerFaction:"imperia", botFaction:"sylvari", startGold:26, botStartGold:19, botCap:4, botAggro:0.39, extraEnemy:0, extraPlayer:0, targetTurns:36, neutralGuards:true },
+    { id:10, name:"Capital Road", seed:394386, playerFaction:"crimson", botFaction:"nomad", startGold:25, botStartGold:20, botCap:4, botAggro:0.4, extraEnemy:0, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:11, name:"Amber Ford", seed:520041, playerFaction:"sylvari", botFaction:"imperia", startGold:28, botStartGold:18, botCap:3, botAggro:0.41, extraEnemy:0, extraPlayer:0, targetTurns:38, neutralGuards:true },
+    { id:12, name:"Cold Ridge", seed:645696, playerFaction:"nomad", botFaction:"crimson", startGold:28, botStartGold:19, botCap:3, botAggro:0.42, extraEnemy:0, extraPlayer:0, targetTurns:38, neutralGuards:true },
+    { id:13, name:"Misty Woods", seed:771351, playerFaction:"imperia", botFaction:"sylvari", startGold:27, botStartGold:19, botCap:3, botAggro:0.42, extraEnemy:0, extraPlayer:0, targetTurns:37, neutralGuards:true },
+    { id:14, name:"Broken Pass", seed:163903, playerFaction:"crimson", botFaction:"nomad", startGold:27, botStartGold:20, botCap:3, botAggro:0.43, extraEnemy:0, extraPlayer:0, targetTurns:37, neutralGuards:true },
+    { id:15, name:"Iron Hook", seed:224523, playerFaction:"sylvari", botFaction:"imperia", startGold:27, botStartGold:20, botCap:4, botAggro:0.44, extraEnemy:0, extraPlayer:0, targetTurns:37, neutralGuards:true },
+    { id:16, name:"Red Creek", seed:350178, playerFaction:"nomad", botFaction:"crimson", startGold:26, botStartGold:21, botCap:4, botAggro:0.45, extraEnemy:0, extraPlayer:0, targetTurns:36, neutralGuards:true },
+    { id:17, name:"Sun Mesa", seed:475833, playerFaction:"imperia", botFaction:"sylvari", startGold:26, botStartGold:21, botCap:4, botAggro:0.46, extraEnemy:0, extraPlayer:0, targetTurns:36, neutralGuards:true },
+    { id:18, name:"Wolf Den", seed:601488, playerFaction:"crimson", botFaction:"nomad", startGold:26, botStartGold:22, botCap:4, botAggro:0.46, extraEnemy:0, extraPlayer:0, targetTurns:36, neutralGuards:true },
+    { id:19, name:"Pine Wall", seed:727143, playerFaction:"sylvari", botFaction:"imperia", startGold:25, botStartGold:22, botCap:4, botAggro:0.47, extraEnemy:0, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:20, name:"East Watch", seed:787763, playerFaction:"nomad", botFaction:"crimson", startGold:25, botStartGold:23, botCap:5, botAggro:0.48, extraEnemy:1, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:21, name:"Dust Trail", seed:180315, playerFaction:"imperia", botFaction:"sylvari", startGold:25, botStartGold:23, botCap:5, botAggro:0.49, extraEnemy:1, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:22, name:"Storm Hill", seed:305970, playerFaction:"crimson", botFaction:"nomad", startGold:24, botStartGold:24, botCap:5, botAggro:0.5, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:23, name:"Quiet Valley", seed:431625, playerFaction:"sylvari", botFaction:"imperia", startGold:24, botStartGold:24, botCap:5, botAggro:0.5, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:24, name:"Granite Step", seed:557280, playerFaction:"nomad", botFaction:"crimson", startGold:24, botStartGold:25, botCap:5, botAggro:0.51, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:25, name:"Fallen Bridge", seed:617900, playerFaction:"imperia", botFaction:"sylvari", startGold:23, botStartGold:25, botCap:6, botAggro:0.52, extraEnemy:1, extraPlayer:0, targetTurns:33, neutralGuards:true },
+    { id:26, name:"North Bend", seed:743555, playerFaction:"crimson", botFaction:"nomad", startGold:24, botStartGold:22, botCap:4, botAggro:0.53, extraEnemy:1, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:27, name:"Silver Grove", seed:869210, playerFaction:"sylvari", botFaction:"imperia", startGold:24, botStartGold:23, botCap:4, botAggro:0.53, extraEnemy:1, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:28, name:"Ash Field", seed:261762, playerFaction:"nomad", botFaction:"crimson", startGold:24, botStartGold:23, botCap:4, botAggro:0.54, extraEnemy:1, extraPlayer:0, targetTurns:35, neutralGuards:true },
+    { id:29, name:"Long March", seed:387417, playerFaction:"imperia", botFaction:"sylvari", startGold:23, botStartGold:24, botCap:4, botAggro:0.54, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:30, name:"Twin Rivers", seed:448037, playerFaction:"crimson", botFaction:"nomad", startGold:23, botStartGold:24, botCap:5, botAggro:0.55, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:31, name:"Crow Pass", seed:573692, playerFaction:"sylvari", botFaction:"imperia", startGold:23, botStartGold:25, botCap:5, botAggro:0.56, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:32, name:"Fog Basin", seed:699347, playerFaction:"nomad", botFaction:"crimson", startGold:23, botStartGold:25, botCap:5, botAggro:0.56, extraEnemy:1, extraPlayer:0, targetTurns:34, neutralGuards:true },
+    { id:33, name:"Ironwood", seed:825002, playerFaction:"imperia", botFaction:"sylvari", startGold:22, botStartGold:26, botCap:5, botAggro:0.57, extraEnemy:1, extraPlayer:0, targetTurns:33, neutralGuards:true },
+    { id:34, name:"High Saddle", seed:950657, playerFaction:"crimson", botFaction:"nomad", startGold:22, botStartGold:26, botCap:5, botAggro:0.57, extraEnemy:1, extraPlayer:0, targetTurns:33, neutralGuards:true },
+    { id:35, name:"Dry Ford", seed:278174, playerFaction:"sylvari", botFaction:"imperia", startGold:22, botStartGold:27, botCap:6, botAggro:0.58, extraEnemy:1, extraPlayer:0, targetTurns:33, neutralGuards:true },
+    { id:36, name:"Blue Crag", seed:403829, playerFaction:"nomad", botFaction:"crimson", startGold:22, botStartGold:27, botCap:6, botAggro:0.59, extraEnemy:1, extraPlayer:0, targetTurns:33, neutralGuards:true },
+    { id:37, name:"Thorn Field", seed:529484, playerFaction:"imperia", botFaction:"sylvari", startGold:21, botStartGold:28, botCap:6, botAggro:0.59, extraEnemy:1, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:38, name:"Old Quarry", seed:655139, playerFaction:"crimson", botFaction:"nomad", startGold:21, botStartGold:28, botCap:6, botAggro:0.6, extraEnemy:1, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:39, name:"Wind Gate", seed:780794, playerFaction:"sylvari", botFaction:"imperia", startGold:21, botStartGold:29, botCap:6, botAggro:0.6, extraEnemy:1, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:40, name:"Ember Rise", seed:841414, playerFaction:"nomad", botFaction:"crimson", startGold:21, botStartGold:29, botCap:7, botAggro:0.61, extraEnemy:1, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:41, name:"Shale Road", seed:967069, playerFaction:"imperia", botFaction:"sylvari", startGold:20, botStartGold:26, botCap:5, botAggro:0.61, extraEnemy:0, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:42, name:"Bramble Line", seed:359621, playerFaction:"crimson", botFaction:"nomad", startGold:20, botStartGold:27, botCap:5, botAggro:0.61, extraEnemy:0, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:43, name:"Stone Market", seed:485276, playerFaction:"sylvari", botFaction:"imperia", startGold:20, botStartGold:27, botCap:5, botAggro:0.62, extraEnemy:0, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:44, name:"Frost Hollow", seed:610931, playerFaction:"nomad", botFaction:"crimson", startGold:20, botStartGold:28, botCap:5, botAggro:0.62, extraEnemy:0, extraPlayer:0, targetTurns:32, neutralGuards:true },
+    { id:45, name:"Sunken Pass", seed:671551, playerFaction:"imperia", botFaction:"sylvari", startGold:19, botStartGold:28, botCap:6, botAggro:0.63, extraEnemy:0, extraPlayer:0, targetTurns:31, neutralGuards:true },
+    { id:46, name:"Raven Hill", seed:797206, playerFaction:"crimson", botFaction:"nomad", startGold:19, botStartGold:29, botCap:6, botAggro:0.63, extraEnemy:0, extraPlayer:0, targetTurns:31, neutralGuards:true },
+    { id:47, name:"Copper Vale", seed:922861, playerFaction:"sylvari", botFaction:"imperia", startGold:19, botStartGold:29, botCap:6, botAggro:0.64, extraEnemy:0, extraPlayer:0, targetTurns:31, neutralGuards:true },
+    { id:48, name:"Dark Pine", seed:1048516, playerFaction:"nomad", botFaction:"crimson", startGold:19, botStartGold:30, botCap:6, botAggro:0.64, extraEnemy:1, extraPlayer:0, targetTurns:31, neutralGuards:true },
+    { id:49, name:"Siege Drill", seed:441068, playerFaction:"imperia", botFaction:"sylvari", startGold:19, botStartGold:30, botCap:6, botAggro:0.65, extraEnemy:1, extraPlayer:0, targetTurns:31, neutralGuards:true },
+    { id:50, name:"Frontier War", seed:501688, playerFaction:"crimson", botFaction:"nomad", startGold:18, botStartGold:31, botCap:7, botAggro:0.65, extraEnemy:1, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:51, name:"King's Road", seed:627343, playerFaction:"sylvari", botFaction:"imperia", startGold:18, botStartGold:31, botCap:7, botAggro:0.66, extraEnemy:1, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:52, name:"Broken Crown", seed:752998, playerFaction:"nomad", botFaction:"crimson", startGold:18, botStartGold:32, botCap:7, botAggro:0.66, extraEnemy:1, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:53, name:"Scar Ridge", seed:878653, playerFaction:"imperia", botFaction:"sylvari", startGold:18, botStartGold:32, botCap:7, botAggro:0.67, extraEnemy:1, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:54, name:"War Drum", seed:1004308, playerFaction:"crimson", botFaction:"nomad", startGold:18, botStartGold:33, botCap:7, botAggro:0.67, extraEnemy:1, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:55, name:"Black Marsh", seed:1064928, playerFaction:"sylvari", botFaction:"imperia", startGold:17, botStartGold:33, botCap:8, botAggro:0.68, extraEnemy:1, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:56, name:"Iron Tide", seed:457480, playerFaction:"nomad", botFaction:"crimson", startGold:18, botStartGold:32, botCap:6, botAggro:0.68, extraEnemy:2, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:57, name:"Red Banner", seed:583135, playerFaction:"imperia", botFaction:"sylvari", startGold:18, botStartGold:33, botCap:6, botAggro:0.69, extraEnemy:2, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:58, name:"Last Ford", seed:708790, playerFaction:"crimson", botFaction:"nomad", startGold:18, botStartGold:33, botCap:6, botAggro:0.69, extraEnemy:2, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:59, name:"Storm Crown", seed:834445, playerFaction:"sylvari", botFaction:"imperia", startGold:18, botStartGold:34, botCap:6, botAggro:0.7, extraEnemy:2, extraPlayer:0, targetTurns:30, neutralGuards:true },
+    { id:60, name:"Grim Valley", seed:895065, playerFaction:"nomad", botFaction:"crimson", startGold:17, botStartGold:34, botCap:6, botAggro:0.7, extraEnemy:2, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:61, name:"Wolf March", seed:1020720, playerFaction:"imperia", botFaction:"sylvari", startGold:17, botStartGold:35, botCap:7, botAggro:0.7, extraEnemy:2, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:62, name:"Ashen Gate", seed:1146375, playerFaction:"crimson", botFaction:"nomad", startGold:17, botStartGold:35, botCap:7, botAggro:0.71, extraEnemy:2, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:63, name:"Blood Hill", seed:538927, playerFaction:"sylvari", botFaction:"imperia", startGold:17, botStartGold:36, botCap:7, botAggro:0.71, extraEnemy:2, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:64, name:"Stone Siege", seed:664582, playerFaction:"nomad", botFaction:"crimson", startGold:17, botStartGold:36, botCap:7, botAggro:0.72, extraEnemy:2, extraPlayer:0, targetTurns:29, neutralGuards:true },
+    { id:65, name:"Night Watch", seed:725202, playerFaction:"imperia", botFaction:"sylvari", startGold:16, botStartGold:37, botCap:7, botAggro:0.72, extraEnemy:2, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:66, name:"Burnt Grove", seed:850857, playerFaction:"crimson", botFaction:"nomad", startGold:16, botStartGold:37, botCap:7, botAggro:0.72, extraEnemy:2, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:67, name:"Eagle Pass", seed:976512, playerFaction:"sylvari", botFaction:"imperia", startGold:16, botStartGold:38, botCap:8, botAggro:0.73, extraEnemy:2, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:68, name:"Iron Fist", seed:1102167, playerFaction:"nomad", botFaction:"crimson", startGold:16, botStartGold:38, botCap:8, botAggro:0.73, extraEnemy:2, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:69, name:"Deep Reach", seed:1227822, playerFaction:"imperia", botFaction:"sylvari", startGold:16, botStartGold:39, botCap:8, botAggro:0.74, extraEnemy:2, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:70, name:"Shattered Plain", seed:555339, playerFaction:"crimson", botFaction:"nomad", startGold:15, botStartGold:39, botCap:8, botAggro:0.74, extraEnemy:2, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:71, name:"Dragon Back", seed:680994, playerFaction:"sylvari", botFaction:"imperia", startGold:16, botStartGold:38, botCap:7, botAggro:0.74, extraEnemy:1, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:72, name:"Skull Ford", seed:806649, playerFaction:"nomad", botFaction:"crimson", startGold:16, botStartGold:39, botCap:7, botAggro:0.75, extraEnemy:1, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:73, name:"Thunder Step", seed:932304, playerFaction:"imperia", botFaction:"sylvari", startGold:16, botStartGold:39, botCap:7, botAggro:0.75, extraEnemy:1, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:74, name:"Grave Hill", seed:1057959, playerFaction:"crimson", botFaction:"nomad", startGold:16, botStartGold:40, botCap:7, botAggro:0.75, extraEnemy:1, extraPlayer:0, targetTurns:28, neutralGuards:true },
+    { id:75, name:"Steel Rain", seed:1118579, playerFaction:"sylvari", botFaction:"imperia", startGold:15, botStartGold:40, botCap:7, botAggro:0.76, extraEnemy:1, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:76, name:"Doom Gate", seed:1244234, playerFaction:"nomad", botFaction:"crimson", startGold:15, botStartGold:41, botCap:7, botAggro:0.76, extraEnemy:1, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:77, name:"Warlord's Run", seed:636786, playerFaction:"imperia", botFaction:"sylvari", startGold:15, botStartGold:41, botCap:7, botAggro:0.76, extraEnemy:1, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:78, name:"Crimson Tide", seed:762441, playerFaction:"crimson", botFaction:"nomad", startGold:15, botStartGold:42, botCap:8, botAggro:0.76, extraEnemy:2, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:79, name:"Final Ridge", seed:888096, playerFaction:"sylvari", botFaction:"imperia", startGold:15, botStartGold:42, botCap:8, botAggro:0.77, extraEnemy:2, extraPlayer:0, targetTurns:27, neutralGuards:true },
+    { id:80, name:"Iron Crown", seed:948716, playerFaction:"nomad", botFaction:"crimson", startGold:14, botStartGold:43, botCap:8, botAggro:0.77, extraEnemy:2, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:81, name:"Black Summit", seed:1074371, playerFaction:"imperia", botFaction:"sylvari", startGold:14, botStartGold:43, botCap:8, botAggro:0.77, extraEnemy:2, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:82, name:"Ash Throne", seed:1200026, playerFaction:"crimson", botFaction:"nomad", startGold:14, botStartGold:44, botCap:8, botAggro:0.78, extraEnemy:2, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:83, name:"Storm Break", seed:1325681, playerFaction:"sylvari", botFaction:"imperia", startGold:14, botStartGold:44, botCap:8, botAggro:0.78, extraEnemy:2, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:84, name:"Bone Valley", seed:718233, playerFaction:"nomad", botFaction:"crimson", startGold:14, botStartGold:45, botCap:8, botAggro:0.78, extraEnemy:2, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:85, name:"Dire March", seed:778853, playerFaction:"imperia", botFaction:"sylvari", startGold:13, botStartGold:45, botCap:8, botAggro:0.79, extraEnemy:2, extraPlayer:0, targetTurns:25, neutralGuards:true },
+    { id:86, name:"Hell Pass", seed:904508, playerFaction:"crimson", botFaction:"nomad", startGold:14, botStartGold:45, botCap:8, botAggro:0.8, extraEnemy:3, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:87, name:"Ruin Gate", seed:1030163, playerFaction:"sylvari", botFaction:"imperia", startGold:14, botStartGold:46, botCap:8, botAggro:0.81, extraEnemy:3, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:88, name:"War Forge", seed:1155818, playerFaction:"nomad", botFaction:"crimson", startGold:14, botStartGold:46, botCap:8, botAggro:0.81, extraEnemy:3, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:89, name:"Last Stand", seed:1281473, playerFaction:"imperia", botFaction:"sylvari", startGold:14, botStartGold:47, botCap:8, botAggro:0.82, extraEnemy:3, extraPlayer:0, targetTurns:26, neutralGuards:true },
+    { id:90, name:"Titan Field", seed:1342093, playerFaction:"crimson", botFaction:"nomad", startGold:13, botStartGold:47, botCap:9, botAggro:0.82, extraEnemy:3, extraPlayer:0, targetTurns:25, neutralGuards:true },
+    { id:91, name:"Dread Crown", seed:734645, playerFaction:"sylvari", botFaction:"imperia", startGold:13, botStartGold:48, botCap:9, botAggro:0.82, extraEnemy:3, extraPlayer:0, targetTurns:25, neutralGuards:true },
+    { id:92, name:"Iron Abyss", seed:860300, playerFaction:"nomad", botFaction:"crimson", startGold:13, botStartGold:48, botCap:9, botAggro:0.83, extraEnemy:3, extraPlayer:0, targetTurns:25, neutralGuards:true },
+    { id:93, name:"Scorched Realm", seed:985955, playerFaction:"imperia", botFaction:"sylvari", startGold:13, botStartGold:49, botCap:9, botAggro:0.83, extraEnemy:3, extraPlayer:0, targetTurns:25, neutralGuards:false },
+    { id:94, name:"Blood Throne", seed:1111610, playerFaction:"crimson", botFaction:"nomad", startGold:13, botStartGold:49, botCap:9, botAggro:0.84, extraEnemy:3, extraPlayer:0, targetTurns:25, neutralGuards:false },
+    { id:95, name:"World Break", seed:1172230, playerFaction:"sylvari", botFaction:"imperia", startGold:12, botStartGold:50, botCap:10, botAggro:0.84, extraEnemy:3, extraPlayer:0, targetTurns:24, neutralGuards:false },
+    { id:96, name:"Eternal Siege", seed:1297885, playerFaction:"nomad", botFaction:"crimson", startGold:11, botStartGold:57, botCap:9, botAggro:0.87, extraEnemy:3, extraPlayer:0, targetTurns:23, neutralGuards:false },
+    { id:97, name:"Doomsday Gate", seed:1423540, playerFaction:"imperia", botFaction:"sylvari", startGold:10, botStartGold:59, botCap:9, botAggro:0.88, extraEnemy:3, extraPlayer:0, targetTurns:22, neutralGuards:false },
+    { id:98, name:"Final Empire", seed:816092, playerFaction:"crimson", botFaction:"nomad", startGold:9, botStartGold:61, botCap:10, botAggro:0.89, extraEnemy:3, extraPlayer:0, targetTurns:21, neutralGuards:false },
+    { id:99, name:"Grand Warlord", seed:941747, playerFaction:"sylvari", botFaction:"imperia", startGold:8, botStartGold:63, botCap:10, botAggro:0.9, extraEnemy:4, extraPlayer:0, targetTurns:20, neutralGuards:false },
+    { id:100, name:"Hexa Throne", seed:1002367, playerFaction:"nomad", botFaction:"crimson", startGold:8, botStartGold:65, botCap:10, botAggro:0.91, extraEnemy:4, extraPlayer:0, targetTurns:19, neutralGuards:false }
+];
+
+function generateEndlessLevel(n) {
+    /* Deterministic/seeded endless generator for level 101+. Same shape as LEVELS entries. */
+    const i = n - 100; // 1-based endless index
+    const rng = mulberry32(((n * 2654435761) ^ 0x9e3779b9) >>> 0);
+    const pick = (arr) => arr[(rng() * arr.length) | 0];
+    const facs = Object.keys(FACTIONS);
+    const playerFaction = facs[(n - 1) % facs.length];
+    let botFaction = pick(facs.filter((f) => f !== playerFaction));
+    const scale = Math.min(30, i);
+    const startGold = Math.max(6, 12 - Math.floor(scale / 5) - ((rng() * 2) | 0));
+    const botStartGold = Math.min(120, 65 + scale * 2 + ((rng() * 6) | 0));
+    const botCap = Math.min(14, 10 + Math.floor(scale / 6));
+    const botAggro = Math.min(0.98, +(0.9 + scale * 0.002 + rng() * 0.02).toFixed(2));
+    const extraEnemy = Math.min(6, 4 + Math.floor(scale / 8) + ((rng() * 2) | 0));
+    const extraPlayer = 0;
+    const targetTurns = Math.max(10, 18 - Math.floor(scale / 6));
+    const neutralGuards = i % 4 !== 0; // occasional no-guard pressure waves
+    const seed = (((n * 7919) ^ ((i * 104729) >>> 0) ^ ((rng() * 0x7fffffff) | 0)) >>> 0);
+    const namesA = ["Endless War", "Rift March", "Ash Frontier", "Storm Siege", "Iron Rift", "Broken Realm", "Wild Hex", "Shadow Crown"];
+    const name = pick(namesA) + " " + n;
+    return { id: n, name, seed, playerFaction, botFaction, startGold, botStartGold, botCap, botAggro, extraEnemy, extraPlayer, targetTurns, neutralGuards, endless: true };
+}
+
+function getLevelDef(n) {
+    const lvl = Math.max(1, n | 0);
+    if (lvl <= LEVELS.length) return LEVELS[lvl - 1];
+    return generateEndlessLevel(lvl);
+}
+
 /* seeded rng so a map can be regenerated from state.seed */
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -454,14 +617,20 @@ function botUnitAct(state, u) {
 }
 function botTurn(state, slot) {
     let trained = 0;
+    const capLimit = (state && state.botCap) ? state.botCap : BOT_CAP;
+    const aggro = (state && typeof state.botAggro === "number") ? state.botAggro : 0.55;
     citiesOf(state, slot).forEach((city) => {
-        if (unitsOf(state, slot).length >= BOT_CAP) return;
+        if (unitsOf(state, slot).length >= capLimit) return;
         const gold = state.players[slot].gold;
         const roll = Math.random();
         let kind = null;
-        if (gold >= UNITS.rider.cost && roll < 0.35) kind = "rider";
-        else if (gold >= UNITS.archer.cost && roll < 0.65) kind = "archer";
-        else if (gold >= UNITS.warrior.cost) kind = "warrior";
+        /* aggro biases toward stronger units and more frequent training */
+        const riderCut = Math.max(0.15, Math.min(0.6, aggro - 0.2));
+        const archerCut = Math.max(riderCut + 0.1, Math.min(0.85, aggro + 0.1));
+        if (gold >= UNITS.rider.cost && roll < riderCut) kind = "rider";
+        else if (gold >= UNITS.archer.cost && roll < archerCut) kind = "archer";
+        else if (gold >= UNITS.warrior.cost && roll < Math.max(0.45, aggro)) kind = "warrior";
+        if (!kind && gold >= UNITS.warrior.cost && aggro > 0.7) kind = "warrior";
         if (!kind) return;
         const spot = freeSpotNear(state, city);
         if (!spot) return;
@@ -498,19 +667,55 @@ function applyCheat(state, slot, kind) {
 /* ---- game construction ---- */
 function makeLobby() { return { phase: "lobby" }; }
 
-function newGame(factionId, online) {
-    const seed = (Math.random() * 0x7fffffff) >>> 0;
+function placeExtraUnits(state, owner, count) {
+    const cap = state.cities.find((c) => c.cap === owner);
+    if (!cap || count <= 0) return;
+    const kinds = ["warrior", "archer", "rider", "warrior", "archer", "rider"];
+    let placed = 0;
+    /* prefer free tiles near capital, then any free reachable-ish ring */
+    const candidates = [];
+    const seen = {};
+    const push = (q, r) => {
+        const k = KEY(q, r);
+        if (seen[k]) return;
+        seen[k] = true;
+        const h = state.hexes[k];
+        if (!h) return;
+        if (baseMoveCost(h.t) === Infinity) return;
+        if (unitAt(state, k)) return;
+        if (cityAt(state, k)) return;
+        candidates.push([q, r, hexDist([q, r], [cap.q, cap.r])]);
+    };
+    hexNeighbors(cap.q, cap.r).forEach((n) => push(n[0], n[1]));
+    Object.keys(state.hexes).forEach((k) => { const h = state.hexes[k]; push(h.q, h.r); });
+    candidates.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]);
+    for (let i = 0; i < candidates.length && placed < count; i++) {
+        const [q, r] = candidates[i];
+        spawnUnit(state, owner, kinds[placed % kinds.length], q, r, false);
+        placed++;
+    }
+}
+
+function newGame(factionId, online, levelDef) {
+    const lvl = (!online && levelDef) ? levelDef : null;
+    const seed = lvl ? (lvl.seed >>> 0) : ((Math.random() * 0x7fffffff) >>> 0);
     const gen = generateMap(seed);
     /* random spawn-side assignment for both connections (host & guest) */
     const connToSlot = Math.random() < 0.5 ? [0, 1] : [1, 0];
     const hostSlot = connToSlot[0], guestSlot = connToSlot[1];
     const ids = Object.keys(FACTIONS);
-    const fHost = FACTIONS[factionId] ? factionId : ids[(Math.random() * ids.length) | 0];
-    const rest = ids.filter((f) => f !== fHost);
-    const fGuest = rest[(Math.random() * rest.length) | 0];
+    const fHostPicked = FACTIONS[factionId] ? factionId : null;
+    const fHost = fHostPicked || (lvl && FACTIONS[lvl.playerFaction] ? lvl.playerFaction : ids[(Math.random() * ids.length) | 0]);
+    let fGuest;
+    if (lvl && !online) {
+        fGuest = (lvl.botFaction && FACTIONS[lvl.botFaction] && lvl.botFaction !== fHost) ? lvl.botFaction : ids.filter((f) => f !== fHost)[0];
+    } else {
+        const rest = ids.filter((f) => f !== fHost);
+        fGuest = rest[(Math.random() * rest.length) | 0];
+    }
     const players = [null, null];
-    players[hostSlot] = { faction: fHost, gold: START_GOLD, bot: false };
-    players[guestSlot] = { faction: fGuest, gold: START_GOLD, bot: !online };
+    players[hostSlot] = { faction: fHost, gold: lvl ? lvl.startGold : START_GOLD, bot: false };
+    players[guestSlot] = { faction: fGuest, gold: lvl ? lvl.botStartGold : START_GOLD, bot: !online };
 
     const hexes = gen.hexes;
     const cities = [];
@@ -533,15 +738,32 @@ function newGame(factionId, online) {
         hexes, cities, units: [], nextId: 1,
         explored: [{}, {}], reveal: [false, false], god: [false, false],
         winner: null, reason: "", msg: "",
+        /* campaign */
+        levelNum: lvl ? lvl.id : 0,
+        levelName: lvl ? lvl.name : "",
+        targetTurns: lvl ? (lvl.targetTurns || 0) : 0,
+        botCap: lvl ? (lvl.botCap || BOT_CAP) : BOT_CAP,
+        botAggro: lvl ? (typeof lvl.botAggro === "number" ? lvl.botAggro : 0.55) : 0.55,
+        endless: !!(lvl && lvl.endless),
     };
     [0, 1].forEach((s) => {
         const cap = cities.find((c) => c.cap === s);
         spawnUnit(state, s, "warrior", cap.q, cap.r, false);
     });
-    cities.filter((c) => c.owner === NEUTRAL).forEach((c) => {
-        const g = spawnUnit(state, NEUTRAL, "warrior", c.q, c.r, true);
-        g.guard = true;
-    });
+    const neutralGuards = lvl ? lvl.neutralGuards !== false : true;
+    if (neutralGuards) {
+        cities.filter((c) => c.owner === NEUTRAL).forEach((c) => {
+            const g = spawnUnit(state, NEUTRAL, "warrior", c.q, c.r, true);
+            g.guard = true;
+        });
+    }
+    /* level scenario extras */
+    if (lvl) {
+        const botSlot = hostSlot === 0 ? guestSlot : hostSlot; // guestSlot is bot in solo
+        const humanSlot = hostSlot;
+        if (lvl.extraEnemy > 0) placeExtraUnits(state, botSlot, lvl.extraEnemy);
+        if (lvl.extraPlayer > 0) placeExtraUnits(state, humanSlot, lvl.extraPlayer);
+    }
     territoryUpdate(state, 0);
     territoryUpdate(state, 1);
     beginTurn(state, firstSlot);
@@ -570,6 +792,11 @@ export function mount(root, context = {}) {
        new game begins (both local games and the host/guest room transition). */
 
     /* ---------- shell (UI kit): HUD + board + overlays ---------- */
+    const campaignMode = !online;
+    clearLegacyProgress();
+    let campaign = campaignMode ? loadCampaign() : { v: 1, unlocked: 1, last: 1 };
+    let campaignLevel = campaignMode ? Math.min(campaign.unlocked, Math.max(1, campaign.last || 1)) : 0;
+
     const factionCards = Object.keys(FACTIONS).map((id) => {
         const f = FACTIONS[id];
         return '<button class="hx-faction" type="button" data-act="pick" data-f="' + id + '">' +
@@ -583,13 +810,14 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: {
         chips: [
+          { key: "level", label: "LEVEL", el: "level" },
           { key: "turn", label: "TURN", el: "turn" },
           { key: "gold", label: "GOLD", el: "gold" },
           { key: "score", label: "SCORE" },
           { key: "best", label: "BEST", priority: "low" },
         ],
-        hiddenChips: ["score", "best"],
-        values: { turn: "1", gold: "0" },
+        hiddenChips: campaignMode ? ["score", "best"] : ["level", "score", "best"],
+        values: { level: campaignMode ? "1" : "-", turn: "1", gold: "0" },
       },
       info: [
         { raw: '<span class="gui-chip low">UNITS <b data-el="units">0</b></span>' },
@@ -598,6 +826,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip"><i class="hx-dot" data-el="statusdot"></i><b data-el="status">Lobby</b></span>' },
         { raw: '<span class="gui-chip" data-el="inc"></span>' },
         { raw: '<span class="gui-chip low" data-el="sub">Capture the enemy capital.</span>' },
+        { raw: '<span class="gui-chip low" data-el="lvlname"></span>' },
       ],
       controls: [
         { label: "End Turn", attrs: ' data-act="end" data-el="end" title="End turn (E)"', variant: "primary" },
@@ -666,8 +895,8 @@ export function mount(root, context = {}) {
         },
         over: {
           title: '<span data-el="overtitle">Victory</span>',
-          body: '<p data-el="overreason"></p><p data-el="overstats"></p>',
-          footHTML: '<div class="gui-foot"><span class="gui-note" data-el="guestnote" hidden>Waiting for the host to restart\u2026</span><button class="gui-btn gui-primary" type="button" data-ui-action="restart" data-restart data-el="again"><span class="gui-btn-label">Play again</span></button></div>',
+          body: '<p data-el="overreason"></p><p data-el="overstats"></p><p class="hx-note" data-el="overlevel" style="margin-top:8px"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-el="guestnote" hidden>Waiting for the host to restart\u2026</span><button class="gui-btn" type="button" data-act="retry" data-el="retrybtn"><span class="gui-btn-label">Retry level</span></button><button class="gui-btn gui-primary" type="button" data-act="nextlevel" data-el="nextbtn"><span class="gui-btn-label">Next level</span></button></div>',
         },
       },
       pad: {
@@ -713,6 +942,7 @@ export function mount(root, context = {}) {
     const hudTurn = $('[data-el="turn"]'), hudGold = $('[data-el="gold"]'), hudInc = $('[data-el="inc"]'),
         hudUnits = $('[data-el="units"]'), hudCities = $('[data-el="cities"]'),
         facDot = $('[data-el="facdot"]'), facName = $('[data-el="facname"]');
+    const hudLevel = $('[data-el="level"]'), lvlNameEl = $('[data-el="lvlname"]');
     const endBtn = $('[data-el="end"]');
     const pauseBtn = $("[data-pause]"), cheatsBtn = $("[data-cheats]");
     const ovFaction = $('[data-ov="faction"]'), ovWait = $('[data-ov="wait"]'),
@@ -720,6 +950,7 @@ export function mount(root, context = {}) {
         ovPause = $('[data-ov="pause"]'), ovOver = $('[data-ov="over"]');
     const ovTitle = $('[data-el="overtitle"]'), ovReason = $('[data-el="overreason"]'),
         ovStats = $('[data-el="overstats"]'), againBtn = $('[data-el="again"]'), guestNote = $('[data-el="guestnote"]');
+    const overLevelEl = $('[data-el="overlevel"]'), nextBtn = $('[data-el="nextbtn"]'), retryBtn = $('[data-el="retrybtn"]');
     const godLabel = $('[data-el="godlabel"]');
 
     /* ---------- geometry (pointy-top axial) ---------- */
@@ -990,9 +1221,15 @@ export function mount(root, context = {}) {
         statusDot.style.background = dot;
         if (has) {
             const cap = state.cities.find((c) => c.cap === me);
-            subEl.textContent = "You are " + fac.name + " — " + compass(cap.q, cap.r) + " spawn. " + fac.bonus;
+            const lvlTag = (campaignMode && state.levelNum) ? ("Level " + state.levelNum + (state.levelName ? " — " + state.levelName : "") + ". ") : "";
+            subEl.textContent = lvlTag + "You are " + fac.name + " — " + compass(cap.q, cap.r) + " spawn. " + fac.bonus;
         } else {
-            subEl.textContent = "Capture the enemy capital.";
+            if (campaignMode) {
+                const ld = getLevelDef(campaignLevel);
+                subEl.textContent = "Level " + ld.id + (ld.name ? " — " + ld.name : "") + ". Capture the enemy capital.";
+            } else {
+                subEl.textContent = "Capture the enemy capital.";
+            }
         }
 
         if (has) {
@@ -1032,12 +1269,28 @@ export function mount(root, context = {}) {
             hudCities.textContent = String(citiesOf(state, me).length);
             facDot.style.background = fac.color;
             facName.textContent = fac.name;
+            if (hudLevel) hudLevel.textContent = String(state.levelNum || campaignLevel || "-");
+            if (lvlNameEl) {
+                if (campaignMode && state.levelNum) {
+                    const par = state.targetTurns ? (" · Par " + state.targetTurns + "t") : "";
+                    lvlNameEl.textContent = "L" + state.levelNum + (state.endless ? "+" : "") + " " + (state.levelName || "") + par;
+                    lvlNameEl.hidden = false;
+                } else { lvlNameEl.textContent = ""; lvlNameEl.hidden = true; }
+            }
             toastEl.textContent = state.msg || "Select a unit or city.";
         } else {
             gHex.innerHTML = ""; gCity.innerHTML = ""; gUnit.innerHTML = ""; gMark.innerHTML = ""; gCur.innerHTML = "";
             hudTurn.textContent = "0"; hudGold.textContent = "0"; hudInc.textContent = "";
             hudUnits.textContent = "0"; hudCities.textContent = "0";
             facDot.style.background = "#9ca3af"; facName.textContent = "None";
+            if (hudLevel) hudLevel.textContent = campaignMode ? String(campaignLevel) : "-";
+            if (lvlNameEl) {
+                if (campaignMode) {
+                    const ld = getLevelDef(campaignLevel);
+                    lvlNameEl.textContent = "L" + ld.id + " " + (ld.name || "") + (ld.targetTurns ? " · Par " + ld.targetTurns + "t" : "");
+                    lvlNameEl.hidden = false;
+                } else { lvlNameEl.textContent = ""; lvlNameEl.hidden = true; }
+            }
             toastEl.textContent = "";
         }
 
@@ -1059,10 +1312,30 @@ export function mount(root, context = {}) {
             ovTitle.textContent = win ? "Victory" : "Defeat";
             ovTitle.style.color = win ? "#10b981" : "#ef4444";
             ovReason.textContent = state.reason;
-            ovStats.textContent = "Turns: " + state.turn + " · Cities held: " + citiesOf(state, me).length +
-                " · Units alive: " + unitsOf(state, me).length + " · Gold: " + state.players[me].gold;
-            againBtn.hidden = online && !room.isHost;
-            guestNote.hidden = !(online && !room.isHost);
+            const par = state.targetTurns ? (" / Par " + state.targetTurns) : "";
+            ovStats.textContent = "Turns: " + state.turn + par + " · Cities: " + citiesOf(state, me).length +
+                " · Units: " + unitsOf(state, me).length + " · Gold: " + state.players[me].gold;
+            if (overLevelEl) {
+                if (campaignMode && state.levelNum) {
+                    const nextN = state.levelNum + 1;
+                    const cleared = win ? ("Cleared Level " + state.levelNum + "!") : ("Level " + state.levelNum + " failed.");
+                    const nextInfo = win ? (nextN > 100 ? " Endless level " + nextN + " unlocked." : " Level " + nextN + " unlocked.") : " Retry to advance.";
+                    overLevelEl.textContent = cleared + nextInfo;
+                    overLevelEl.hidden = false;
+                } else { overLevelEl.textContent = ""; overLevelEl.hidden = true; }
+            }
+            if (nextBtn) {
+                nextBtn.hidden = !campaignMode || (online && !room.isHost) || !win;
+                const lbl = nextBtn.querySelector(".gui-btn-label");
+                if (lbl && campaignMode && state.levelNum) lbl.textContent = state.levelNum >= 100 ? "Next endless" : "Next level";
+            }
+            if (retryBtn) {
+                retryBtn.hidden = online && !room.isHost;
+                const lbl = retryBtn.querySelector(".gui-btn-label");
+                if (lbl) lbl.textContent = campaignMode ? "Retry level" : "Play again";
+            }
+            if (againBtn) againBtn.hidden = online && !room.isHost;
+            if (guestNote) guestNote.hidden = !(online && !room.isHost);
         }
         if (godLabel && has) {
             setToggleLabel(godLabel, "God mode: " + (state.god[me] ? "ON" : "OFF"));
@@ -1141,26 +1414,68 @@ export function mount(root, context = {}) {
         }, ms);
         botDue = clockNow() + ms;
     }
+    function saveCampaignWin() {
+        if (!campaignMode || !state || state.phase !== "over") return;
+        const me = mySlot();
+        if (state.winner !== me || !state.levelNum) return;
+        const next = Math.max(campaign.unlocked, state.levelNum + 1);
+        campaign.unlocked = next;
+        campaign.last = next;
+        campaignLevel = next;
+        saveCampaign(campaign);
+    }
+
     function finish() {
         updateExplored(state);
         checkEnd(state);
+        if (state && state.phase === "over") saveCampaignWin();
         publish();
         scheduleBot();
     }
 
+    function startCampaignLevel(levelNum, factionId, showHelp) {
+        const def = campaignMode ? getLevelDef(levelNum) : null;
+        campaignLevel = campaignMode ? Math.max(1, levelNum | 0) : 0;
+        if (campaignMode) { campaign.last = campaignLevel; saveCampaign(campaign); }
+        state = newGame(factionId, online, def);
+        const who = FACTIONS[state.players[state.firstSlot].faction].name;
+        const lvlMsg = (campaignMode && state.levelNum) ? ("Level " + state.levelNum + ": " + (state.levelName || "Campaign") + ". ") : "";
+        state.msg = lvlMsg + who + " moves first.";
+        sel = null; cursorKey = null; cheatsOpen = false;
+        helpOpen = !!showHelp;
+        finish();
+    }
+
     function applyAction(action, actor) {
         if (destroyed || !state || !action) return;
-        if (paused && action.type !== "restart") return;
+        if (paused && action.type !== "restart" && action.type !== "retry" && action.type !== "nextlevel") return;
         const slot = state.connToSlot ? state.connToSlot[actor] : 0;
 
         if (action.type === "start") {
             if (actor !== 0 || state.phase !== "lobby") return;
-            state = newGame(action.faction, online);
-            state.msg = FACTIONS[state.players[state.firstSlot].faction].name + " moves first.";
-            sel = null; cursorKey = null; cheatsOpen = false;
-            /* How to play muncul lebih dulu begitu game dimulai. */
-            helpOpen = true;
-            finish();
+            startCampaignLevel(campaignMode ? campaignLevel : 0, action.faction, true);
+            return;
+        }
+        if (action.type === "retry") {
+            if (actor !== 0) return;
+            if (online) { applyAction({ type: "restart" }, actor); return; }
+            clearBotTimer(); botRemaining = null;
+            paused = false; pauseStart = 0; pauseOffset = 0;
+            const lvl = (state && state.levelNum) ? state.levelNum : (campaignLevel || 1);
+            startCampaignLevel(lvl, null, false);
+            return;
+        }
+        if (action.type === "nextlevel") {
+            if (actor !== 0) return;
+            if (online || !campaignMode) return;
+            clearBotTimer(); botRemaining = null;
+            paused = false; pauseStart = 0; pauseOffset = 0;
+            const next = (state && state.levelNum) ? state.levelNum + 1 : (campaignLevel + 1);
+            campaignLevel = Math.max(1, next);
+            campaign.unlocked = Math.max(campaign.unlocked, campaignLevel);
+            campaign.last = campaignLevel;
+            saveCampaign(campaign);
+            startCampaignLevel(campaignLevel, null, false);
             return;
         }
         if (action.type === "restart") {
@@ -1330,6 +1645,8 @@ export function mount(root, context = {}) {
             else if (act === "pad") moveCursorDir(actEl.dataset.dir);
             else if (act === "ok") { if (cursorKey) handleHexClick(cursorKey); }
             else if (act === "cycle") cycleUnit();
+            else if (act === "retry") submitAction({ type: "retry" });
+            else if (act === "nextlevel") submitAction({ type: "nextlevel" });
             return;
         }
         if (helpOpen || cheatsOpen || paused) return;

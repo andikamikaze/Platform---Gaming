@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Alien Siege — RTS + Tower Defense melawan invasi alien serangga.
  * Mengikuti template game: export META + mount(root, context).
  * Setelah file ini ada di folder games, jalankan: node tools/build-games-manifest.mjs
@@ -113,7 +113,7 @@ export const META = {
     desc: "Bangun markas, pasang turret, kerahkan pasukan darat-laut-udara dan robot untuk menahan invasi alien serangga. Solo vs AI atau Co-op 2 pemain. Level acak yang selalu bisa diselesaikan.",
     art: '<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="24" cy="27" rx="9" ry="11"/><path d="M24 16v-6M17 21l-8-6M31 21l8-6M16 28l-9 2M32 28l9 2M18 36l-6 7M30 36l6 7M21 25h.01M27 25h.01"/></svg>',
     bg: ["#38bdf8", "#0f172a"],
-    bestKey: "alienSiegeBest",
+    bestKey: "alienSiegeBest_v2",
 };
 
 /* ============================ DATA ============================ */
@@ -273,6 +273,168 @@ const MISSIONS = {
     airbase: "Protect Airbase",
 };
 const KL = { ground: "Ground Wave", naval: "Naval Invasion", air: "Air Assault", multi: "Multi-Directional Attack", random: "Random Attack", elite: "Elite Wave", swarm: "Swarm Wave", boss: "Boss Wave" };
+const LEVELS = [
+  { id:1, name:"Perimeter Drill", mission:"survive", diff:"easy", first:"player", seed:108230, tot:4, bw:0, hv:0, resMul:1.5, waveMul:0.55, hpMul:0.65, dmgMul:0.65, intervalMul:1.35, boss:"cb", waves:["ground","ground","swarm","ground"] },
+  { id:2, name:"Frontline Hold", mission:"survive", diff:"easy", first:"player", seed:116162, tot:5, bw:0, hv:0, resMul:1.4, waveMul:0.6, hpMul:0.7, dmgMul:0.7, intervalMul:1.3, boss:"ho", waves:["ground","air","ground","swarm","ground"] },
+  { id:3, name:"Nest Sweep", mission:"hive", diff:"easy", first:"player", seed:123970, tot:5, bw:0, hv:1, resMul:1.35, waveMul:0.65, hpMul:0.72, dmgMul:0.7, intervalMul:1.25, boss:"cb", waves:["ground","ground","air","ground","swarm"] },
+  { id:4, name:"Last Bunker", mission:"survive", diff:"easy", first:"player", seed:132000, tot:5, bw:0, hv:0, resMul:1.3, waveMul:0.68, hpMul:0.75, dmgMul:0.72, intervalMul:1.2, boss:"ho", waves:["ground","naval","ground","air","ground"] },
+  { id:5, name:"Ground Grab", mission:"capture", diff:"easy", first:"player", seed:139919, tot:5, bw:0, hv:0, resMul:1.3, waveMul:0.65, hpMul:0.75, dmgMul:0.72, intervalMul:1.2, boss:"cb", waves:["ground","ground","swarm","air","ground"] },
+  { id:6, name:"Burrow Burn", mission:"hive", diff:"easy", first:"player", seed:147740, tot:6, bw:0, hv:1, resMul:1.25, waveMul:0.72, hpMul:0.78, dmgMul:0.75, intervalMul:1.18, boss:"ho", waves:["ground","air","ground","naval","swarm","ground"] },
+  { id:7, name:"Siege Lesson", mission:"survive", diff:"easy", first:"player", seed:155770, tot:6, bw:0, hv:0, resMul:1.25, waveMul:0.75, hpMul:0.8, dmgMul:0.75, intervalMul:1.15, boss:"cb", waves:["ground","ground","air","multi","ground","swarm"] },
+  { id:8, name:"Shore Watch", mission:"naval", diff:"easy", first:"player", seed:163615, tot:6, bw:0, hv:0, resMul:1.3, waveMul:0.72, hpMul:0.78, dmgMul:0.75, intervalMul:1.18, boss:"ho", waves:["ground","naval","ground","naval","air","naval"] },
+  { id:9, name:"Runway Alert", mission:"airbase", diff:"easy", first:"player", seed:171608, tot:6, bw:0, hv:0, resMul:1.3, waveMul:0.72, hpMul:0.78, dmgMul:0.75, intervalMul:1.18, boss:"cb", waves:["ground","air","ground","air","swarm","air"] },
+  { id:10, name:"Boss Signal", mission:"boss", diff:"easy", first:"player", seed:179416, tot:6, bw:6, hv:0, resMul:1.25, waveMul:0.75, hpMul:0.8, dmgMul:0.78, intervalMul:1.15, boss:"cb", waves:["ground","ground","air","naval","elite","boss"] },
+  { id:11, name:"Iron Defense", mission:"survive", diff:"easy", first:"player", seed:187459, tot:7, bw:0, hv:0, resMul:1.2, waveMul:0.8, hpMul:0.82, dmgMul:0.8, intervalMul:1.12, boss:"ho", waves:["ground","swarm","air","ground","naval","multi","ground"] },
+  { id:12, name:"Chitin Break", mission:"hive", diff:"normal", first:"player", seed:195267, tot:7, bw:0, hv:1, resMul:1.15, waveMul:0.85, hpMul:0.9, dmgMul:0.85, intervalMul:1.08, boss:"cb", waves:["ground","air","ground","swarm","naval","ground","elite"] },
+  { id:13, name:"Three Flags", mission:"capture", diff:"normal", first:"player", seed:203297, tot:7, bw:0, hv:0, resMul:1.15, waveMul:0.85, hpMul:0.9, dmgMul:0.85, intervalMul:1.08, boss:"ho", waves:["ground","ground","air","multi","swarm","naval","ground"] },
+  { id:14, name:"Queen Hunt", mission:"queen", diff:"normal", first:"player", seed:211142, tot:7, bw:0, hv:1, resMul:1.15, waveMul:0.85, hpMul:0.9, dmgMul:0.88, intervalMul:1.06, boss:"cb", waves:["ground","air","ground","elite","naval","swarm","ground"] },
+  { id:15, name:"Harbor Guard", mission:"naval", diff:"normal", first:"player", seed:219061, tot:7, bw:0, hv:0, resMul:1.15, waveMul:0.88, hpMul:0.92, dmgMul:0.88, intervalMul:1.05, boss:"ho", waves:["naval","ground","naval","air","naval","swarm","naval"] },
+  { id:16, name:"Red Dawn", mission:"survive", diff:"normal", first:"player", seed:227067, tot:8, bw:0, hv:0, resMul:1.1, waveMul:0.9, hpMul:0.95, dmgMul:0.9, intervalMul:1.04, boss:"cb", waves:["ground","air","swarm","ground","naval","multi","elite","ground"] },
+  { id:17, name:"Sky Shield", mission:"airbase", diff:"normal", first:"player", seed:234986, tot:8, bw:0, hv:0, resMul:1.1, waveMul:0.9, hpMul:0.95, dmgMul:0.9, intervalMul:1.04, boss:"ho", waves:["air","ground","air","swarm","air","naval","air","elite"] },
+  { id:18, name:"Hive Raid", mission:"hive", diff:"normal", first:"player", seed:242794, tot:8, bw:0, hv:1, resMul:1.1, waveMul:0.92, hpMul:0.96, dmgMul:0.92, intervalMul:1.02, boss:"cb", waves:["ground","naval","ground","air","swarm","multi","ground","elite"] },
+  { id:19, name:"Titan Trail", mission:"boss", diff:"normal", first:"player", seed:250713, tot:8, bw:8, hv:0, resMul:1.1, waveMul:0.92, hpMul:0.96, dmgMul:0.92, intervalMul:1.02, boss:"ho", waves:["ground","air","ground","naval","swarm","elite","ground","boss"] },
+  { id:20, name:"Strategic Push", mission:"capture", diff:"normal", first:"player", seed:258743, tot:8, bw:0, hv:0, resMul:1.1, waveMul:0.92, hpMul:0.96, dmgMul:0.92, intervalMul:1.02, boss:"cb", waves:["ground","swarm","air","ground","multi","naval","elite","ground"] },
+  { id:21, name:"Storm Wall", mission:"survive", diff:"normal", first:"player", seed:266662, tot:8, bw:0, hv:0, resMul:1.08, waveMul:0.95, hpMul:0.98, dmgMul:0.94, intervalMul:1, boss:"ho", waves:["ground","air","ground","swarm","naval","ground","elite","multi"] },
+  { id:22, name:"Royal Venom", mission:"queen", diff:"normal", first:"player", seed:274507, tot:8, bw:0, hv:1, resMul:1.08, waveMul:0.95, hpMul:0.98, dmgMul:0.94, intervalMul:1, boss:"cb", waves:["ground","ground","air","naval","swarm","elite","ground","multi"] },
+  { id:23, name:"Tide Break", mission:"naval", diff:"normal", first:"player", seed:282426, tot:8, bw:0, hv:0, resMul:1.08, waveMul:0.96, hpMul:1, dmgMul:0.95, intervalMul:1, boss:"ho", waves:["naval","ground","naval","air","swarm","naval","elite","naval"] },
+  { id:24, name:"Airfield Hold", mission:"airbase", diff:"normal", first:"player", seed:290432, tot:9, bw:0, hv:0, resMul:1.05, waveMul:0.98, hpMul:1, dmgMul:0.96, intervalMul:1, boss:"cb", waves:["air","ground","air","naval","air","swarm","elite","air","multi"] },
+  { id:25, name:"No Retreat", mission:"survive", diff:"normal", first:"alien", seed:298351, tot:9, bw:0, hv:0, resMul:1.05, waveMul:1, hpMul:1, dmgMul:1, intervalMul:1, boss:"ho", waves:["ground","air","swarm","ground","naval","multi","elite","ground","swarm"] },
+  { id:26, name:"Final Stand", mission:"survive", diff:"normal", first:"player", seed:306270, tot:9, bw:0, hv:0, resMul:1.05, waveMul:1, hpMul:1, dmgMul:1, intervalMul:1, boss:"qa", waves:["naval","ground","air","naval","swarm","multi","elite","ground","air"] },
+  { id:27, name:"Nest Purge", mission:"hive", diff:"normal", first:"alien", seed:314091, tot:10, bw:0, hv:1, resMul:1.05, waveMul:1.01, hpMul:1.01, dmgMul:1.01, intervalMul:1, boss:"cb", waves:["air","naval","swarm","multi","elite","ground","air","naval","ground","air"] },
+  { id:28, name:"Zone Control", mission:"capture", diff:"normal", first:"player", seed:322134, tot:11, bw:0, hv:0, resMul:1.04, waveMul:1.02, hpMul:1.02, dmgMul:1.02, intervalMul:0.99, boss:"ho", waves:["swarm","multi","elite","ground","air","naval","ground","air","naval","swarm","multi"] },
+  { id:29, name:"Dock Defense", mission:"naval", diff:"normal", first:"player", seed:329953, tot:9, bw:0, hv:0, resMul:1.04, waveMul:1.03, hpMul:1.02, dmgMul:1.02, intervalMul:0.99, boss:"qa", waves:["elite","ground","air","naval","ground","air","naval","swarm","multi"] },
+  { id:30, name:"Wing Guard", mission:"airbase", diff:"normal", first:"player", seed:337959, tot:10, bw:0, hv:0, resMul:1.04, waveMul:1.04, hpMul:1.03, dmgMul:1.03, intervalMul:0.98, boss:"cb", waves:["air","naval","ground","air","naval","swarm","multi","elite","ground","air"] },
+  { id:31, name:"Behemoth", mission:"boss", diff:"normal", first:"player", seed:345780, tot:11, bw:11, hv:0, resMul:1.04, waveMul:1.05, hpMul:1.04, dmgMul:1.04, intervalMul:0.98, boss:"ho", waves:["ground","air","naval","swarm","multi","elite","ground","air","naval","ground","boss"] },
+  { id:32, name:"Crown Breaker", mission:"queen", diff:"normal", first:"player", seed:353710, tot:9, bw:0, hv:1, resMul:1.03, waveMul:1.06, hpMul:1.05, dmgMul:1.05, intervalMul:0.98, boss:"qa", waves:["naval","swarm","multi","elite","ground","air","naval","ground","air"] },
+  { id:33, name:"Ashen Rampart", mission:"survive", diff:"normal", first:"player", seed:361716, tot:10, bw:0, hv:0, resMul:1.03, waveMul:1.07, hpMul:1.06, dmgMul:1.06, intervalMul:0.97, boss:"cb", waves:["multi","elite","ground","air","naval","ground","air","naval","swarm","multi"] },
+  { id:34, name:"Brood Collapse", mission:"hive", diff:"normal", first:"player", seed:369537, tot:11, bw:0, hv:1, resMul:1.03, waveMul:1.08, hpMul:1.06, dmgMul:1.06, intervalMul:0.97, boss:"ho", waves:["ground","air","naval","ground","air","naval","swarm","multi","elite","ground","air"] },
+  { id:35, name:"Forward Posts", mission:"capture", diff:"hard", first:"player", seed:377554, tot:10, bw:0, hv:0, resMul:0.95, waveMul:1.15, hpMul:1.1, dmgMul:1.1, intervalMul:0.9, boss:"qa", waves:["naval","ground","air","naval","swarm","multi","elite","ground","air","naval"] },
+  { id:36, name:"Sea Wall", mission:"naval", diff:"hard", first:"alien", seed:385412, tot:11, bw:0, hv:0, resMul:0.95, waveMul:1.16, hpMul:1.11, dmgMul:1.11, intervalMul:0.9, boss:"cb", waves:["air","naval","swarm","multi","elite","ground","air","naval","ground","air","naval"] },
+  { id:37, name:"Anti-Air Drill", mission:"airbase", diff:"hard", first:"player", seed:393418, tot:12, bw:0, hv:0, resMul:0.94, waveMul:1.17, hpMul:1.12, dmgMul:1.12, intervalMul:0.89, boss:"ho", waves:["swarm","multi","elite","ground","air","naval","ground","air","naval","swarm","multi","elite"] },
+  { id:38, name:"Crater Beast", mission:"boss", diff:"hard", first:"player", seed:401200, tot:10, bw:10, hv:0, resMul:0.94, waveMul:1.18, hpMul:1.13, dmgMul:1.13, intervalMul:0.89, boss:"qa", waves:["elite","ground","air","naval","ground","air","naval","swarm","multi","boss"] },
+  { id:39, name:"Throne Raid", mission:"queen", diff:"hard", first:"player", seed:409169, tot:11, bw:0, hv:1, resMul:0.94, waveMul:1.19, hpMul:1.14, dmgMul:1.14, intervalMul:0.89, boss:"cb", waves:["air","naval","ground","air","naval","swarm","multi","elite","ground","air","naval"] },
+  { id:40, name:"Perimeter Drill 2", mission:"survive", diff:"hard", first:"player", seed:417175, tot:12, bw:0, hv:0, resMul:0.93, waveMul:1.2, hpMul:1.15, dmgMul:1.15, intervalMul:0.89, boss:"ho", waves:["ground","air","naval","swarm","multi","elite","ground","air","naval","ground","air","naval"] },
+  { id:41, name:"Deep Lair", mission:"hive", diff:"hard", first:"player", seed:424957, tot:10, bw:0, hv:2, resMul:0.93, waveMul:1.21, hpMul:1.16, dmgMul:1.16, intervalMul:0.88, boss:"qa", waves:["naval","swarm","multi","elite","ground","air","naval","ground","air","naval"] },
+  { id:42, name:"Supply Lines", mission:"capture", diff:"hard", first:"player", seed:433000, tot:11, bw:0, hv:0, resMul:0.93, waveMul:1.22, hpMul:1.17, dmgMul:1.17, intervalMul:0.88, boss:"cb", waves:["multi","elite","ground","air","naval","ground","air","naval","swarm","multi","elite"] },
+  { id:43, name:"Black Tide", mission:"naval", diff:"hard", first:"player", seed:440858, tot:12, bw:0, hv:0, resMul:0.93, waveMul:1.23, hpMul:1.18, dmgMul:1.18, intervalMul:0.88, boss:"ho", waves:["ground","air","naval","ground","air","naval","swarm","multi","elite","ground","air","naval"] },
+  { id:44, name:"Skyfall", mission:"airbase", diff:"hard", first:"player", seed:448825, tot:10, bw:0, hv:0, resMul:0.92, waveMul:1.24, hpMul:1.19, dmgMul:1.19, intervalMul:0.87, boss:"qa", waves:["naval","ground","air","naval","swarm","multi","elite","ground","air","naval"] },
+  { id:45, name:"Apex Hunt", mission:"boss", diff:"hard", first:"alien", seed:456646, tot:11, bw:11, hv:0, resMul:0.92, waveMul:1.25, hpMul:1.2, dmgMul:1.2, intervalMul:0.87, boss:"cb", waves:["air","naval","swarm","multi","elite","ground","air","naval","ground","air","boss"] },
+  { id:46, name:"Matriarch", mission:"queen", diff:"hard", first:"player", seed:464615, tot:12, bw:0, hv:1, resMul:0.92, waveMul:1.26, hpMul:1.21, dmgMul:1.21, intervalMul:0.87, boss:"ho", waves:["swarm","multi","elite","ground","air","naval","ground","air","naval","swarm","multi","elite"] },
+  { id:47, name:"Frontline Hold 2", mission:"survive", diff:"hard", first:"player", seed:472582, tot:10, bw:0, hv:0, resMul:0.91, waveMul:1.27, hpMul:1.22, dmgMul:1.22, intervalMul:0.86, boss:"qa", waves:["elite","ground","air","naval","ground","air","naval","swarm","multi","elite"] },
+  { id:48, name:"Spore Field", mission:"hive", diff:"hard", first:"player", seed:480403, tot:11, bw:0, hv:2, resMul:0.91, waveMul:1.28, hpMul:1.23, dmgMul:1.23, intervalMul:0.86, boss:"cb", waves:["air","naval","ground","air","naval","swarm","multi","elite","ground","air","naval"] },
+  { id:49, name:"Crossfire", mission:"capture", diff:"hard", first:"player", seed:488446, tot:12, bw:0, hv:0, resMul:0.91, waveMul:1.29, hpMul:1.24, dmgMul:1.24, intervalMul:0.86, boss:"ho", waves:["ground","air","naval","swarm","multi","elite","ground","air","naval","ground","air","naval"] },
+  { id:50, name:"Harbor Storm", mission:"naval", diff:"hard", first:"player", seed:496265, tot:10, bw:0, hv:0, resMul:0.9, waveMul:1.3, hpMul:1.25, dmgMul:1.25, intervalMul:0.85, boss:"qa", waves:["naval","swarm","multi","elite","ground","air","naval","ground","air","naval"] },
+  { id:51, name:"Last Bunker 2", mission:"survive", diff:"hard", first:"player", seed:504271, tot:11, bw:0, hv:0, resMul:0.9, waveMul:1.25, hpMul:1.15, dmgMul:1.12, intervalMul:0.88, boss:"cb", waves:["ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite"] },
+  { id:52, name:"Hive Storm", mission:"hive", diff:"hard", first:"player", seed:512092, tot:12, bw:0, hv:2, resMul:0.9, waveMul:1.26, hpMul:1.16, dmgMul:1.13, intervalMul:0.88, boss:"ho", waves:["naval","ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval"] },
+  { id:53, name:"Royal Nest", mission:"queen", diff:"hard", first:"player", seed:520061, tot:13, bw:0, hv:1, resMul:0.89, waveMul:1.27, hpMul:1.17, dmgMul:1.14, intervalMul:0.87, boss:"qa", waves:["ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval"] },
+  { id:54, name:"Titanfall", mission:"boss", diff:"hard", first:"player", seed:527956, tot:14, bw:14, hv:0, resMul:0.89, waveMul:1.29, hpMul:1.18, dmgMul:1.15, intervalMul:0.87, boss:"cb", waves:["naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval","multi","boss"] },
+  { id:55, name:"Choke Points", mission:"capture", diff:"hard", first:"player", seed:535947, tot:11, bw:0, hv:0, resMul:0.88, waveMul:1.3, hpMul:1.19, dmgMul:1.16, intervalMul:0.87, boss:"ho", waves:["multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval"] },
+  { id:56, name:"Fleet Guard", mission:"naval", diff:"hard", first:"alien", seed:543805, tot:12, bw:0, hv:0, resMul:0.88, waveMul:1.31, hpMul:1.2, dmgMul:1.17, intervalMul:0.86, boss:"qa", waves:["random","air","swarm","air","swarm","elite","ground","naval","ground","naval","multi","random"] },
+  { id:57, name:"Runway Siege", mission:"airbase", diff:"hard", first:"player", seed:551811, tot:13, bw:0, hv:0, resMul:0.88, waveMul:1.32, hpMul:1.21, dmgMul:1.18, intervalMul:0.86, boss:"cb", waves:["air","swarm","air","swarm","elite","ground","naval","ground","naval","multi","random","air","swarm"] },
+  { id:58, name:"Siege Lesson 2", mission:"survive", diff:"hard", first:"player", seed:559743, tot:14, bw:0, hv:0, resMul:0.87, waveMul:1.33, hpMul:1.22, dmgMul:1.19, intervalMul:0.86, boss:"ho", waves:["swarm","air","swarm","elite","ground","naval","ground","naval","multi","random","air","swarm","air","swarm"] },
+  { id:59, name:"Queensfall Approach", mission:"hive", diff:"hard", first:"player", seed:567512, tot:11, bw:0, hv:2, resMul:0.87, waveMul:1.35, hpMul:1.23, dmgMul:1.2, intervalMul:0.86, boss:"qa", waves:["air","swarm","elite","ground","naval","ground","naval","multi","random","air","swarm"] },
+  { id:60, name:"Venom Crown", mission:"queen", diff:"hard", first:"player", seed:575481, tot:12, bw:0, hv:1, resMul:0.86, waveMul:1.36, hpMul:1.24, dmgMul:1.21, intervalMul:0.85, boss:"cb", waves:["swarm","elite","ground","naval","ground","naval","multi","random","air","swarm","air","swarm"] },
+  { id:61, name:"Warlord", mission:"boss", diff:"hard", first:"player", seed:583376, tot:13, bw:13, hv:0, resMul:0.86, waveMul:1.37, hpMul:1.25, dmgMul:1.22, intervalMul:0.85, boss:"ho", waves:["elite","ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite","boss"] },
+  { id:62, name:"Total Control", mission:"capture", diff:"hard", first:"player", seed:591419, tot:14, bw:0, hv:0, resMul:0.86, waveMul:1.38, hpMul:1.26, dmgMul:1.23, intervalMul:0.85, boss:"qa", waves:["ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground"] },
+  { id:63, name:"Abyssal Gate", mission:"naval", diff:"hard", first:"alien", seed:599225, tot:11, bw:0, hv:0, resMul:0.85, waveMul:1.39, hpMul:1.27, dmgMul:1.24, intervalMul:0.84, boss:"cb", waves:["naval","ground","naval","multi","random","air","swarm","air","swarm","elite","ground"] },
+  { id:64, name:"Cloud War", mission:"airbase", diff:"hard", first:"player", seed:607231, tot:12, bw:0, hv:0, resMul:0.85, waveMul:1.41, hpMul:1.28, dmgMul:1.25, intervalMul:0.84, boss:"ho", waves:["ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground"] },
+  { id:65, name:"Iron Defense 2", mission:"survive", diff:"hard", first:"player", seed:615163, tot:13, bw:0, hv:0, resMul:0.84, waveMul:1.42, hpMul:1.29, dmgMul:1.26, intervalMul:0.84, boss:"qa", waves:["naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval","multi"] },
+  { id:66, name:"Nest Sweep 2", mission:"hive", diff:"hard", first:"player", seed:622984, tot:14, bw:0, hv:2, resMul:0.84, waveMul:1.43, hpMul:1.3, dmgMul:1.27, intervalMul:0.83, boss:"cb", waves:["multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval","multi","random","air"] },
+  { id:67, name:"Queen's Wrath", mission:"queen", diff:"hard", first:"player", seed:630901, tot:11, bw:0, hv:1, resMul:0.84, waveMul:1.44, hpMul:1.31, dmgMul:1.28, intervalMul:0.83, boss:"ho", waves:["random","air","swarm","air","swarm","elite","ground","naval","ground","naval","multi"] },
+  { id:68, name:"Ancient Maw", mission:"boss", diff:"hard", first:"player", seed:638796, tot:12, bw:12, hv:0, resMul:0.83, waveMul:1.45, hpMul:1.32, dmgMul:1.29, intervalMul:0.83, boss:"qa", waves:["air","swarm","air","swarm","elite","ground","naval","ground","naval","multi","random","boss"] },
+  { id:69, name:"Dominion", mission:"capture", diff:"hard", first:"player", seed:646839, tot:13, bw:0, hv:0, resMul:0.83, waveMul:1.47, hpMul:1.33, dmgMul:1.3, intervalMul:0.83, boss:"cb", waves:["swarm","air","swarm","elite","ground","naval","ground","naval","multi","random","air","swarm","air"] },
+  { id:70, name:"Admiral's Stand", mission:"naval", diff:"hard", first:"alien", seed:654697, tot:14, bw:0, hv:0, resMul:0.82, waveMul:1.48, hpMul:1.34, dmgMul:1.31, intervalMul:0.82, boss:"ho", waves:["air","swarm","elite","ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite"] },
+  { id:71, name:"Air Command", mission:"airbase", diff:"hard", first:"player", seed:662651, tot:11, bw:0, hv:0, resMul:0.82, waveMul:1.49, hpMul:1.35, dmgMul:1.32, intervalMul:0.82, boss:"qa", waves:["swarm","elite","ground","naval","ground","naval","multi","random","air","swarm","air"] },
+  { id:72, name:"Red Dawn 2", mission:"survive", diff:"hard", first:"player", seed:670583, tot:12, bw:0, hv:0, resMul:0.82, waveMul:1.5, hpMul:1.36, dmgMul:1.33, intervalMul:0.82, boss:"cb", waves:["elite","ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite"] },
+  { id:73, name:"Burrow Burn 2", mission:"hive", diff:"hard", first:"player", seed:678404, tot:13, bw:0, hv:2, resMul:0.81, waveMul:1.51, hpMul:1.37, dmgMul:1.34, intervalMul:0.81, boss:"ho", waves:["ground","naval","ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval"] },
+  { id:74, name:"Regicide", mission:"queen", diff:"hard", first:"player", seed:686373, tot:14, bw:0, hv:1, resMul:0.81, waveMul:1.53, hpMul:1.38, dmgMul:1.35, intervalMul:0.81, boss:"qa", waves:["naval","ground","naval","multi","random","air","swarm","air","swarm","elite","ground","naval","ground","naval"] },
+  { id:75, name:"Colossus", mission:"boss", diff:"hard", first:"player", seed:694216, tot:11, bw:11, hv:0, resMul:0.8, waveMul:1.54, hpMul:1.39, dmgMul:1.36, intervalMul:0.81, boss:"cb", waves:["ground","naval","multi","random","air","swarm","air","swarm","elite","ground","boss"] },
+  { id:76, name:"Storm Wall 2", mission:"survive", diff:"hard", first:"player", seed:702272, tot:13, bw:0, hv:0, resMul:0.82, waveMul:1.45, hpMul:1.3, dmgMul:1.25, intervalMul:0.82, boss:"cb", waves:["random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval"] },
+  { id:77, name:"Chitin Break 2", mission:"hive", diff:"hard", first:"player", seed:710093, tot:14, bw:0, hv:2, resMul:0.82, waveMul:1.46, hpMul:1.31, dmgMul:1.26, intervalMul:0.82, boss:"qa", waves:["swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi","elite"] },
+  { id:78, name:"Throne of Chitin", mission:"queen", diff:"hard", first:"player", seed:718062, tot:15, bw:0, hv:1, resMul:0.81, waveMul:1.48, hpMul:1.32, dmgMul:1.27, intervalMul:0.81, boss:"ho", waves:["ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval"] },
+  { id:79, name:"Apex Nightmare", mission:"boss", diff:"hard", first:"player", seed:725918, tot:13, bw:13, hv:0, resMul:0.81, waveMul:1.49, hpMul:1.34, dmgMul:1.29, intervalMul:0.81, boss:"cb", waves:["naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval","elite","boss"] },
+  { id:80, name:"Ground Grab 2", mission:"capture", diff:"hard", first:"alien", seed:733961, tot:14, bw:0, hv:0, resMul:0.8, waveMul:1.51, hpMul:1.35, dmgMul:1.3, intervalMul:0.81, boss:"qa", waves:["multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground","swarm"] },
+  { id:81, name:"Shore Watch 2", mission:"naval", diff:"hard", first:"player", seed:741819, tot:15, bw:0, hv:0, resMul:0.8, waveMul:1.52, hpMul:1.36, dmgMul:1.31, intervalMul:0.8, boss:"ho", waves:["random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm"] },
+  { id:82, name:"Storm Hangar", mission:"airbase", diff:"hard", first:"player", seed:749786, tot:13, bw:0, hv:0, resMul:0.8, waveMul:1.54, hpMul:1.37, dmgMul:1.32, intervalMul:0.8, boss:"cb", waves:["swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi"] },
+  { id:83, name:"Boss Signal 2", mission:"boss", diff:"hard", first:"player", seed:757607, tot:14, bw:14, hv:0, resMul:0.79, waveMul:1.55, hpMul:1.38, dmgMul:1.33, intervalMul:0.8, boss:"qa", waves:["ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random","boss"] },
+  { id:84, name:"No Retreat 2", mission:"survive", diff:"nightmare", first:"player", seed:765650, tot:15, bw:0, hv:0, resMul:0.79, waveMul:1.57, hpMul:1.4, dmgMul:1.35, intervalMul:0.8, boss:"ho", waves:["naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi"] },
+  { id:85, name:"Hive Raid 2", mission:"hive", diff:"nightmare", first:"alien", seed:773432, tot:13, bw:0, hv:2, resMul:0.78, waveMul:1.58, hpMul:1.41, dmgMul:1.36, intervalMul:0.79, boss:"cb", waves:["multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground"] },
+  { id:86, name:"Queen Hunt 2", mission:"queen", diff:"nightmare", first:"player", seed:781401, tot:14, bw:0, hv:1, resMul:0.78, waveMul:1.6, hpMul:1.42, dmgMul:1.37, intervalMul:0.79, boss:"qa", waves:["random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval","elite"] },
+  { id:87, name:"Titan Trail 2", mission:"boss", diff:"nightmare", first:"player", seed:789296, tot:15, bw:15, hv:0, resMul:0.78, waveMul:1.61, hpMul:1.43, dmgMul:1.38, intervalMul:0.79, boss:"ho", waves:["swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi","elite","boss"] },
+  { id:88, name:"Three Flags 2", mission:"capture", diff:"nightmare", first:"player", seed:797300, tot:13, bw:0, hv:0, resMul:0.77, waveMul:1.63, hpMul:1.44, dmgMul:1.39, intervalMul:0.78, boss:"cb", waves:["ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random"] },
+  { id:89, name:"Harbor Guard 2", mission:"naval", diff:"nightmare", first:"player", seed:805158, tot:14, bw:0, hv:0, resMul:0.77, waveMul:1.65, hpMul:1.46, dmgMul:1.41, intervalMul:0.78, boss:"qa", waves:["naval","elite","swarm","air","multi","elite","ground","swarm","random","air","naval","elite","swarm","air"] },
+  { id:90, name:"Runway Alert 2", mission:"airbase", diff:"nightmare", first:"alien", seed:813164, tot:15, bw:0, hv:0, resMul:0.76, waveMul:1.66, hpMul:1.47, dmgMul:1.42, intervalMul:0.78, boss:"ho", waves:["multi","elite","ground","swarm","random","air","naval","elite","swarm","air","multi","elite","ground","swarm","random"] },
+  { id:91, name:"Behemoth 2", mission:"boss", diff:"nightmare", first:"player", seed:820959, tot:14, bw:14, hv:0, resMul:0.72, waveMul:1.7, hpMul:1.45, dmgMul:1.35, intervalMul:0.78, boss:"ho", waves:["elite","multi","naval","elite","swarm","elite","multi","naval","elite","swarm","elite","multi","naval","boss"] },
+  { id:92, name:"Final Stand 2", mission:"survive", diff:"nightmare", first:"player", seed:829002, tot:15, bw:0, hv:0, resMul:0.71, waveMul:1.73, hpMul:1.47, dmgMul:1.37, intervalMul:0.77, boss:"cb", waves:["air","random","ground","multi","swarm","air","random","ground","multi","swarm","air","random","ground","multi","swarm"] },
+  { id:93, name:"Nest Purge 2", mission:"hive", diff:"nightmare", first:"alien", seed:836797, tot:14, bw:0, hv:2, resMul:0.7, waveMul:1.76, hpMul:1.49, dmgMul:1.39, intervalMul:0.76, boss:"qa", waves:["elite","swarm","elite","multi","naval","elite","swarm","elite","multi","naval","elite","swarm","elite","multi"] },
+  { id:94, name:"Royal Venom 2", mission:"queen", diff:"nightmare", first:"player", seed:844766, tot:15, bw:0, hv:1, resMul:0.69, waveMul:1.79, hpMul:1.51, dmgMul:1.41, intervalMul:0.75, boss:"ho", waves:["multi","swarm","air","random","ground","multi","swarm","air","random","ground","multi","swarm","air","random","ground"] },
+  { id:95, name:"Strategic Push 2", mission:"capture", diff:"nightmare", first:"player", seed:852746, tot:14, bw:0, hv:0, resMul:0.68, waveMul:1.82, hpMul:1.53, dmgMul:1.43, intervalMul:0.74, boss:"cb", waves:["multi","naval","elite","swarm","elite","multi","naval","elite","swarm","elite","multi","naval","elite","swarm"] },
+  { id:96, name:"Tide Break 2", mission:"naval", diff:"nightmare", first:"alien", seed:860604, tot:15, bw:0, hv:0, resMul:0.67, waveMul:1.85, hpMul:1.55, dmgMul:1.45, intervalMul:0.73, boss:"qa", waves:["random","ground","multi","swarm","air","random","ground","multi","swarm","air","random","ground","multi","swarm","air"] },
+  { id:97, name:"Sky Shield 2", mission:"airbase", diff:"nightmare", first:"player", seed:868584, tot:14, bw:0, hv:0, resMul:0.66, waveMul:1.88, hpMul:1.57, dmgMul:1.47, intervalMul:0.72, boss:"ho", waves:["swarm","elite","multi","naval","elite","swarm","elite","multi","naval","elite","swarm","elite","multi","naval"] },
+  { id:98, name:"Crater Beast 2", mission:"boss", diff:"nightmare", first:"player", seed:876405, tot:15, bw:15, hv:0, resMul:0.65, waveMul:1.91, hpMul:1.59, dmgMul:1.49, intervalMul:0.71, boss:"cb", waves:["swarm","air","random","ground","multi","swarm","air","random","ground","multi","swarm","air","random","ground","boss"] },
+  { id:99, name:"Ashen Rampart 2", mission:"survive", diff:"nightmare", first:"alien", seed:884422, tot:14, bw:0, hv:0, resMul:0.64, waveMul:1.94, hpMul:1.61, dmgMul:1.51, intervalMul:0.7, boss:"qa", waves:["naval","elite","swarm","elite","multi","naval","elite","swarm","elite","multi","naval","elite","swarm","elite"] },
+  { id:100, name:"Apex Hunt 2", mission:"boss", diff:"nightmare", first:"player", seed:892243, tot:15, bw:15, hv:0, resMul:0.63, waveMul:1.97, hpMul:1.63, dmgMul:1.53, intervalMul:0.69, boss:"ho", waves:["ground","multi","swarm","air","random","ground","multi","swarm","air","random","ground","multi","swarm","air","boss"] }
+];
+
+/* ---------- campaign levels (100 handcrafted + endless 101+) ---------- */
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "alienSiegeCampaignV1";
+const LEGACY_PROGRESS_KEYS = ["alienSiegeBest"];
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {} };
+        const p = JSON.parse(raw);
+        if (!p || p.schema !== CAMPAIGN_SCHEMA) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {} };
+        return { schema: CAMPAIGN_SCHEMA, unlocked: Math.max(1, Math.min(9999, p.unlocked | 0)), best: (p.best && typeof p.best === "object") ? p.best : {} };
+    } catch (e) { return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {} }; }
+}
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ schema: CAMPAIGN_SCHEMA, unlocked: prog.unlocked | 0, best: prog.best || {} })); } catch (e) { /* abaikan */ }
+}
+function clearLegacyProgress() {
+    try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (e) { /* abaikan */ }
+}
+function campaignBest(prog, n) { return (prog.best && Number(prog.best[n])) || 0; }
+function markCampaignWin(n, score) {
+    const prog = loadCampaign();
+    const k = String(n);
+    const prev = Number(prog.best[k]) || 0;
+    if (score > prev) prog.best[k] = score;
+    if (n >= prog.unlocked) prog.unlocked = Math.min(9999, n + 1);
+    saveCampaign(prog);
+    return prog;
+}
+function generateCampaignLevel(n) {
+    // Deterministic endless generator for 101+. Uses seeded variety but stable per level number.
+    const i = n - 100;
+    const mset = ["survive", "hive", "queen", "boss", "capture", "naval", "airbase"];
+    const mission = mset[(i + ((i / 7) | 0)) % 7];
+    const diff = i < 30 ? "hard" : "nightmare";
+    const first = (i % 4 === 0) ? "alien" : "player";
+    const tot = Math.min(24, 14 + ((i / 5) | 0) + (i % 3));
+    const hv = mission === "hive" ? 2 : mission === "queen" ? 1 : 0;
+    const boss = ["qa", "ho", "cb"][i % 3];
+    const resMul = Math.max(0.45, +(0.72 - i * 0.003).toFixed(2));
+    const waveMul = Math.min(3.2, +(1.75 + i * 0.012).toFixed(2));
+    const hpMul = Math.min(2.8, +(1.5 + i * 0.01).toFixed(2));
+    const dmgMul = Math.min(2.4, +(1.4 + i * 0.008).toFixed(2));
+    const intervalMul = Math.max(0.55, +(0.76 - i * 0.002).toFixed(2));
+    const pool = ["elite", "swarm", "multi", "air", "naval", "random", "ground", "elite", "swarm", "boss"];
+    const waves = [];
+    for (let k = 0; k < tot; k++) {
+        if (mission === "boss" && k === tot - 1) waves.push("boss");
+        else waves.push(pool[(k * 3 + i * 7) % pool.length]);
+    }
+    const seed = ((n * 1103515245 + 12345) >>> 0);
+    return { id: n, name: "Endless Siege " + i, mission, diff, first, seed, tot, bw: mission === "boss" ? tot : 0, hv, resMul, waveMul, hpMul, dmgMul, intervalMul, boss, waves, endless: true };
+}
+function getLevelDef(n) {
+    const num = Math.max(1, n | 0);
+    if (num <= LEVELS.length) return LEVELS[num - 1];
+    return generateCampaignLevel(num);
+}
+
 
 const HELP = [
     ["Tujuan", "Alien serangga menyerang markasmu lewat darat, laut, dan udara. <b>HQ hancur = kalah.</b> Setiap level dibuat acak dan sudah dicek bisa diselesaikan (jalur darat, pantai, dan sumber daya selalu tersedia). Misi ditampilkan di bagian atas layar: bertahan beberapa wave, hancurkan hive, bunuh Queen/Boss, rebut lokasi, atau lindungi pangkalan laut/udara."],
@@ -617,14 +779,22 @@ export function mount(root, context = {}) {
     function buildWorld(cfg) {
         prepMap(cfg);
         const df = DIFF[cfg.diff], shared = !cfg.coop || cfg.base !== "separate", k = cfg.mission;
+        const Ld = cfg.levelDef || null;
+        const resMul = (Ld && Ld.resMul) || 1;
         const base = { e: 80, m: 400, c: 650, f: 80, b: 2, d: 0 }, mkRes = (mul) => Object.fromEntries(RK.map((r) => [r, Math.round(base[r] * mul)]));
         fx = []; fxq = []; byid.clear(); hum.length = 0; ali.length = 0; occ.fill(0);
+        const tot = (Ld && Ld.tot) || df.tot;
+        const bw = (Ld && Ld.bw) || (Ld ? 0 : df.bw);
+        const hv = (Ld && Ld.hv != null) ? Ld.hv : df.hv;
+        const boss = (Ld && Ld.boss) || (Math.random() < 0.5 ? "cb" : "ho");
+        const firstKind = (Ld && Ld.waves && Ld.waves[0]) || (cfg.first === "alien" ? "random" : "ground");
         state = {
-            cfg, shared, t: 0, id: 1, ents: [], res: [mkRes(df.s * (cfg.coop && shared ? 1.5 : 1)), mkRes(df.s)], rs: [{}, {}], rq: [null, null],
-            wave: { n: 0, timer: cfg.first === "alien" ? 14 : 75, kind: cfg.first === "alien" ? "random" : "ground", lt: 0, w: -1 },
-            ms: { k, tot: df.tot, fin: ["survive", "naval", "airbase"].includes(k), bw: df.bw, boss: Math.random() < 0.5 ? "cb" : "ho", prot: k === "naval" ? "ns" : k === "airbase" ? "ab" : "", bs: 0 },
+            cfg, shared, t: 0, id: 1, ents: [], res: [mkRes(df.s * resMul * (cfg.coop && shared ? 1.5 : 1)), mkRes(df.s * resMul)], rs: [{}, {}], rq: [null, null],
+            wave: { n: 0, timer: cfg.first === "alien" ? 14 : 75, kind: firstKind, lt: 0, w: -1 },
+            ms: { k, tot, fin: ["survive", "naval", "airbase"].includes(k), bw, boss, prot: k === "naval" ? "ns" : k === "airbase" ? "ab" : "", bs: 0 },
             over: null, omsg: "", kills: 0, cheats: {}, aic: { def: 1, rep: 1, reb: 1, foc: 1 }, caps: [], msg: { id: 0, text: "" }, ua: -99, score: 0, cheated: 0,
             pw: [{}, {}], ev: [], pings: [], rb: [], lostU: 0, lostB: 0, stars: 0, early: -99,
+            levelNum: cfg.levelNum || 1, levelDef: Ld || null,
         };
         const owners = cfg.coop ? [0, 1] : [0];
         for (const o of shared ? [0] : owners) { const h = map.hq[shared ? 0 : o]; placeB("hq", h.x - 1, h.y - 1, o); }
@@ -650,8 +820,11 @@ export function mount(root, context = {}) {
     }
     function mkAlien(t, x, y, n, elite, ex) {
         const df = DIFF[state.cfg.diff], d = D[t];
-        const hm = (1 + (d.boss ? 0.04 : 0.06) * (n - 1)) * df.h * (elite ? 1.8 : 1);
-        return mk(t, x, y, 0, { hp: d.hp * hm, mh: d.hp * hm, dm: (1 + 0.03 * (n - 1)) * df.d * (elite ? 1.3 : 1), el: elite ? 1 : 0, ord: { k: "assault" }, gt: 0, ...ex });
+        const Ld = state.levelDef;
+        const hmMul = (Ld && Ld.hpMul) || 1;
+        const dmMul = (Ld && Ld.dmgMul) || 1;
+        const hm = (1 + (d.boss ? 0.04 : 0.06) * (n - 1)) * df.h * hmMul * (elite ? 1.8 : 1);
+        return mk(t, x, y, 0, { hp: d.hp * hm, mh: d.hp * hm, dm: (1 + 0.03 * (n - 1)) * df.d * dmMul * (elite ? 1.3 : 1), el: elite ? 1 : 0, ord: { k: "assault" }, gt: 0, ...ex });
     }
 
     /* ---------- aksi pemain (dieksekusi oleh host / solo) ---------- */
@@ -1056,7 +1229,8 @@ export function mount(root, context = {}) {
 
     /* ---------- wave & misi ---------- */
     function pickKind(n) {
-        const ms = state.ms;
+        const S = state, ms = S.ms, Ld = S.levelDef;
+        if (Ld && Ld.waves && Ld.waves[n - 1]) return Ld.waves[n - 1];
         if (ms.k === "boss" && n === ms.bw) return "boss";
         if (n % 10 === 0) return "boss";
         if (ms.k === "naval" && n % 2 === 0) return "naval";
@@ -1074,7 +1248,7 @@ export function mount(root, context = {}) {
         const edge = () => { const s = (Math.random() * 4) | 0, r = Math.random(); return s === 0 ? { x: r * W, y: 0 } : s === 1 ? { x: W, y: r * H } : s === 2 ? { x: 0, y: r * H } : { x: r * W, y: H }; };
         const pl = { l: shuffle(map.land).map(px), s: shuffle(map.sea).map(px), a: [edge(), edge()], dm: "", bt: "", u: "", m: [] };
         if (kind === "random") pl.dm = pick(["l", "l", "a", "s"]);
-        if (kind === "boss") pl.bt = ms.k === "boss" ? ms.boss : ["cb", "qa", "ho"][((n / 10) | 0) % 3];
+        if (kind === "boss") pl.bt = ms.boss || (["cb", "qa", "ho"][((n / 10) | 0) % 3]);
         pl.u = { ground: "l", naval: n >= 5 ? "sl" : "s", air: "a", multi: n >= 6 ? "la" : "l", swarm: "la", elite: "la", random: pl.dm, boss: pl.bt && D[pl.bt].d === "a" ? "la" : "l" }[kind] || "l";
         if (pl.u.includes("l")) pl.m.push(...pl.l.slice(0, kind === "multi" ? Math.min(3, pl.l.length) : 1));
         if (pl.u.includes("s")) pl.m.push(pl.s[0]);
@@ -1083,15 +1257,17 @@ export function mount(root, context = {}) {
     }
     function waves(dt) {
         const S = state, W = S.wave, ms = S.ms, df = DIFF[S.cfg.diff];
+        const im = (S.levelDef && S.levelDef.intervalMul) || 1;
         if (ms.fin && W.n >= ms.tot) return;
         W.timer -= dt;
         if (W.timer <= 14 && !W.plan) W.plan = planWave(W.kind);
         if (W.timer <= 8 && W.w !== W.n) { W.w = W.n; say("Wave " + (W.n + 1) + " tiba sebentar lagi" + (hum.some((e) => e.t === "rs" && e.prog >= 1) || S.cheats.reveal ? ": " + KL[W.kind] : "!")); }
-        if (W.timer <= 0) { W.n++; launchWave(W.kind, W.n, W.plan); W.plan = 0; W.lt = S.t; W.kind = pickKind(W.n + 1); W.timer = Math.max(26, 52 - W.n * 1.1) * df.i; }
+        if (W.timer <= 0) { W.n++; launchWave(W.kind, W.n, W.plan); W.plan = 0; W.lt = S.t; W.kind = pickKind(W.n + 1); W.timer = Math.max(26, 52 - W.n * 1.1) * df.i * im; }
     }
     function launchWave(kind, n, plan) {
         const S = state, df = DIFF[S.cfg.diff], ms = S.ms, base = map.hq[0];
-        const B = (5 + 3.2 * Math.pow(n, 1.15)) * df.w;
+        const wm = (S.levelDef && S.levelDef.waveMul) || 1;
+        const B = (5 + 3.2 * Math.pow(n, 1.15)) * df.w * wm;
         const pl = plan || planWave(kind);
         let li = 0, si = 0, ai = 0;
         const L = () => pl.l[li++ % pl.l.length], Sx = () => pl.s[si++ % pl.s.length], AE = () => pl.a[ai++ % pl.a.length];
@@ -1153,6 +1329,10 @@ export function mount(root, context = {}) {
         S.over = r; S.omsg = msg;
         S.score = S.wave.n * 100 + S.kills * 5 + (r === "win" ? 1000 + Math.max(0, 600 - Math.round(S.t)) : 0);
         S.stars = r === "win" ? 1 + (S.lostU + S.lostB <= 15 ? 1 : 0) + (S.cheated ? 0 : 1) : 0;
+        if (r === "win" && !S.cheated) {
+            campaign = markCampaignWin(S.levelNum || 1, S.score);
+            setup.levelNum = Math.max(setup.levelNum || 1, Math.min(9999, (S.levelNum || 1) + 1));
+        }
         say(msg);
     }
 
@@ -1163,7 +1343,7 @@ export function mount(root, context = {}) {
             c: S.cfg, t: Math.round(S.t * 10) / 10, r: S.res.map((r) => RK.map((k) => Math.floor(r[k]))), rs: S.rs, rq: S.rq,
             w: [W.n, Math.ceil(W.timer), W.kind], pl: W.plan ? { u: W.plan.u, m: W.plan.m.map((q) => [Math.round(q.x), Math.round(q.y)]) } : 0,
             ms: S.ms, ov: S.over, om: S.omsg, sc: S.score, k: S.kills, cf: S.cheats, ch: S.cheated, aic: S.aic, pw: S.pw, cp: S.caps, msg: S.msg,
-            pg: S.pings.map((q) => [Math.round(q.x), Math.round(q.y), q.o, Math.round(q.u - S.t)]), lu: S.lostU, lb: S.lostB, st: S.stars,
+            pg: S.pings.map((q) => [Math.round(q.x), Math.round(q.y), q.o, Math.round(q.u - S.t)]), lu: S.lostU, lb: S.lostB, st: S.stars, ln: S.levelNum || 1,
             fx: fxq.splice(0).map((f) => ({ ...f })),
             e: S.ents.filter((e) => !e.dead).map((e) => [e.id, e.t, e.o, Math.round(e.x), Math.round(e.y), Math.ceil(e.hp), Math.ceil(e.mh), Math.round(e.a * 10), e.prog < 1 ? Math.round(e.prog * 100) : 100, e.q ? e.q.map((q) => [q.t, Math.round((1 - q.left / q.total) * 100)]) : 0, e.cargo ? e.cargo.length : 0, e.inside ? 1 : 0, e.el ? 1 : 0,
             e.lv || 0, e.ra ? [Math.round(e.ra.x), Math.round(e.ra.y)] : 0, rankOf(e), Math.max(0, Math.ceil((e.ac || 0) - S.t)), e.dep ? 1 : 0, e.pri || 0, (e.sl > S.t ? 1 : 0) | (e.po && e.po.u > S.t ? 2 : 0)]),
@@ -1176,11 +1356,14 @@ export function mount(root, context = {}) {
             const d = D[a[1]], p = prev.get(a[0]);
             return { id: a[0], t: a[1], o: a[2], x: a[3], y: a[4], hp: a[5], mh: a[6], a: a[7] / 10, prog: a[8] / 100, q: a[9] ? a[9].map((q) => ({ t: q[0], pct: q[1] })) : [], cargoN: a[10], inside: a[11], el: a[12], lv: a[13], ra: a[14] ? { x: a[14][0], y: a[14][1] } : null, rk: a[15], acr: a[16], dep: a[17], pri: a[18], fl: a[19], k: d.k, tm: d.tm, rx: p ? p.rx : a[3], ry: p ? p.ry : a[4] };
         });
+        const ln = z.ln || (z.c && z.c.levelNum) || 1;
+        const Ld = getLevelDef(ln);
         return {
             cfg: z.c, shared, t: z.t, res: z.r.map((a) => Object.fromEntries(RK.map((k, i) => [k, a[i]]))), rs: z.rs, rq: z.rq,
             wave: { n: z.w[0], timer: z.w[1], kind: z.w[2], plan: z.pl ? { u: z.pl.u, m: z.pl.m.map((a) => ({ x: a[0], y: a[1] })) } : 0 },
             ms: z.ms, over: z.ov, omsg: z.om, score: z.sc, kills: z.k, cheats: z.cf, cheated: z.ch, aic: z.aic, pw: z.pw, caps: z.cp, msg: z.msg, ents,
             pings: z.pg.map((a) => ({ x: a[0], y: a[1], o: a[2], u: z.t + a[3] })), lostU: z.lu, lostB: z.lb, stars: z.st,
+            levelNum: ln, levelDef: Ld,
         };
     }
 
@@ -1257,7 +1440,9 @@ export function mount(root, context = {}) {
     const cam = { x: 0, y: 0, z: 0.9 };
     let vw = 800, vh = 500, dpr = 1;
     let sel = new Set(), placing = null, cmdMode = "", boxMode = false, tab = "b", ovK = "", helpPg = 0, touchUI = false, paused = false, bestSaved = false;
-    const setup = { diff: "normal", mission: "random", first: "random", base: "shared" };
+    clearLegacyProgress();
+    let campaign = loadCampaign();
+    const setup = { diff: "normal", mission: "random", first: "random", base: "shared", levelNum: Math.min(LEVELS.length, campaign.unlocked || 1) };
     const groups = {}, keys = {}, mouse = { x: 0, y: 0 }, pings = [], timers = [];
     let hold = "", ptr = null, lastMsg = 0, sigSel = "", toastUntil = 0, lastClick = { id: 0, t: 0 }, lowPowerT = 0;
     const HOLD_MS = 280, TAP_MS = 350, DRAG_SLOP = 8, TAP_SLOP = 26;
@@ -1811,8 +1996,9 @@ export function mount(root, context = {}) {
         if (Rr.f < 8 && Rr.f > 0 && performance.now() - lowPowerT > 25000 && S.ents.some((e) => e.k === "u" && canCmd(e) && FUEL[D[e.t].cl])) { lowPowerT = performance.now(); toast("Fuel menipis: unit akan melambat."); }
         const rd = hasRadar(), m0 = W.plan && W.plan.m[0], base = map.hq[0];
         const next = ms.fin && W.n >= ms.tot ? "wave terakhir sedang berjalan" : "wave " + (W.n + 1) + " dalam " + Math.max(0, Math.ceil(W.timer)) + " d" + (rd ? " · " + KL[W.kind] + (m0 ? " dari " + dirName(m0.x - (base.x + 0.5) * TS, m0.y - (base.y + 0.5) * TS) : "") : "");
-        waveEl.innerHTML = "<b>" + objText() + "</b><small>Wave " + W.n + (ms.fin ? "/" + ms.tot : "") + " · " + next + "</small>";
-        statusEl.textContent = DIFF[S.cfg.diff].n + " · Wave " + W.n + (online ? " · P" + (myOwner() + 1) : "");
+        const ln = S.levelNum || 1;
+        waveEl.innerHTML = "<b>Lv " + ln + " - " + objText() + "</b><small>Wave " + W.n + (ms.fin ? "/" + ms.tot : "") + " / " + next + "</small>";
+        statusEl.textContent = "Lv " + (S.levelNum || 1) + " / " + DIFF[S.cfg.diff].n + " / Wave " + W.n + (online ? " / P" + (myOwner() + 1) : "");
         hintEl.textContent = hint();
         stage.classList.toggle("touch", touchUI);
         $('[data-act="touch"]').classList.toggle("on", touchUI);
@@ -1973,20 +2159,40 @@ export function mount(root, context = {}) {
     };
     const choice = (act, value, active, name, sub) => `<button class="gui-choice${active === value ? " on" : ""}" data-act="${act}:${value}"><span class="n">${name}</span><span class="s">${sub}</span></button>`;
     function ovSetup() {
-        if (online && !isHost) { setOv("setup", `<div class="as-set-wait"><h3>Alien Siege · Co-op</h3><p class="mu">Menunggu host memulai misi…</p><div class="as-btns"><button data-act="help">Cara bermain</button></div></div>`); return; }
-        const diffCards = Object.keys(DIFF).map((k) => choice("set:diff", k, setup.diff, DIFF[k].n, DIFF_CAP[k])).join("");
-        const missionCards = [["random", ...MISSION_UI.random], ...Object.keys(MISSIONS).map((k) => [k, ...MISSION_UI[k]])]
-            .map(([v, n, s]) => choice("set:mission", v, setup.mission, n, s)).join("");
-        const firstCards = [["random", "Acak", "Undian di awal"], ["player", "Pemain", "75 detik persiapan"], ["alien", "Alien", "Serangan dalam 14 detik"]]
-            .map(([v, n, s]) => choice("set:first", v, setup.first, n, s)).join("");
+        if (online && !isHost) { setOv("setup", `<div class="as-set-wait"><h3>Alien Siege - Co-op</h3><p class="mu">Menunggu host memulai misi...</p><div class="as-btns"><button data-act="help">Cara bermain</button></div></div>`); return; }
+        campaign = loadCampaign();
+        const maxPick = Math.max(1, campaign.unlocked || 1);
+        setup.levelNum = clamp(setup.levelNum || 1, 1, maxPick);
+        const Ld = getLevelDef(setup.levelNum);
+        const endless = setup.levelNum > LEVELS.length;
+        const best = campaignBest(campaign, setup.levelNum);
         const baseCards = [["shared", "Bersama", "Satu markas & resource"], ["separate", "Terpisah", "Markas & resource sendiri"]]
             .map(([v, n, s]) => choice("set:base", v, setup.base, n, s)).join("");
-        setOv("setup", `<p class="as-setup-intro">${online ? "Co-op 2 pemain melawan alien." : "Solo melawan alien."} Level dibuat acak dan sudah dicek bisa diselesaikan.</p>
-      <div class="gui-sep">TINGKAT KESULITAN</div><div class="gui-grid as-set-grid diff">${diffCards}</div>
-      <div class="gui-sep">MISI</div><div class="gui-grid as-set-grid mission">${missionCards}</div>
-      <div class="gui-sep">SIAPA MULAI LEBIH DULU</div><div class="gui-grid as-set-grid first">${firstCards}</div>
+        const diffName = (DIFF[Ld.diff] && DIFF[Ld.diff].n) || Ld.diff;
+        const missionName = MISSIONS[Ld.mission] || Ld.mission;
+        const firstName = Ld.first === "alien" ? "Alien duluan" : "Pemain duluan";
+        const modeTag = endless ? "Endless Generator" : "Campaign";
+        setOv("setup", `<p class="as-setup-intro">${online ? "Co-op 2 pemain melawan alien." : "Solo melawan alien."} Campaign 100 level handcrafted, lalu endless dari level 101+.</p>
+      <div class="gui-sep">LEVEL ${modeTag.toUpperCase()}</div>
+      <div class="as-campaign-row" style="display:flex;gap:8px;align-items:center;justify-content:center;margin:8px 0 10px;">
+        <button data-act="lv:-1" ${setup.levelNum <= 1 ? "disabled" : ""}>◀</button>
+        <div style="min-width:220px;text-align:center;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.04);">
+          <div style="font-weight:700;font-size:18px;">Level ${setup.levelNum}${endless ? "+" : ""}</div>
+          <div class="mu" style="margin-top:4px;">${Ld.name || missionName}</div>
+        </div>
+        <button data-act="lv:1" ${setup.levelNum >= maxPick ? "disabled" : ""}>▶</button>
+      </div>
+      <div class="as-st" style="margin-bottom:10px;">
+        <span class="mu">Mode</span><b>${modeTag}</b>
+        <span class="mu">Misi</span><b>${missionName}</b>
+        <span class="mu">Kesulitan</span><b>${diffName}</b>
+        <span class="mu">Mulai</span><b>${firstName}</b>
+        <span class="mu">Wave</span><b>${Ld.tot}</b>
+        <span class="mu">Skor terbaik</span><b>${best || "-"}</b>
+      </div>
+      <p class="mu" style="text-align:center;margin:0 0 10px;">Terbuka sampai level ${maxPick}. ${endless ? "Level ini dihasilkan generator deterministik (seed level)." : "Level ini predefined statis (handcrafted)."}</p>
       ${online ? `<div class="gui-sep">MARKAS CO-OP</div><div class="gui-grid as-set-grid first">${baseCards}</div>` : ""}
-      <div class="as-btns"><button class="pri" data-act="start">Mulai</button><button data-act="help">Cara bermain</button></div>`);
+      <div class="as-btns"><button class="pri" data-act="start">Mulai Level ${setup.levelNum}</button><button data-act="help">Cara bermain</button></div>`);
     }
     function ovHelp() {
         const [t, body] = HELP[helpPg];
@@ -2004,18 +2210,25 @@ export function mount(root, context = {}) {
     }
     function ovResult() {
         const S = state, win = S.over === "win"; let best = 0; try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* abaikan */ }
-        setOv("result", `<h3>${win ? "Misi berhasil" : "Misi gagal"}</h3><p class="mu">${S.omsg}</p>
+        const ln = S.levelNum || 1;
+        const Ld = getLevelDef(ln);
+        const endless = ln > LEVELS.length;
+        const nextLn = ln + 1;
+        const nextLabel = nextLn > LEVELS.length ? "Lanjut Endless " + nextLn : "Lanjut Level " + nextLn;
+        setOv("result", `<h3>${win ? "Misi berhasil" : "Misi gagal"}</h3><p class="mu">Level ${ln}${endless ? " (Endless)" : ""} - ${Ld.name || ""}</p><p class="mu">${S.omsg}</p>
       ${win ? `<div class="as-stars">${"★".repeat(S.stars)}${"☆".repeat(3 - S.stars)}</div>` : ""}
       <div class="as-st"><span class="mu">Wave dilewati</span><b>${S.wave.n}</b><span class="mu">Alien terbunuh</span><b>${S.kills}</b><span class="mu">Unit hilang</span><b>${S.lostU}</b><span class="mu">Bangunan hilang</span><b>${S.lostB}</b><span class="mu">Waktu</span><b>${fmtT(S.t)}</b><span class="mu">Skor</span><b>${S.score}</b><span class="mu">Skor terbaik</span><b>${S.cheated ? "tidak disimpan (cheat)" : Math.max(best, S.score)}</b></div>
       ${win ? '<p class="mu" style="margin-top:10px">Bintang: menang, kerugian ≤ 15 unit/bangunan, dan tanpa cheat.</p>' : ""}
-      <div class="as-btns">${isHost ? '<button class="pri" data-act="again">Main lagi (level baru)</button>' : '<span class="mu">Menunggu host…</span>'}<button data-exit>Keluar</button></div>`);
+      <div class="as-btns">${isHost ? (win ? `<button class="pri" data-act="next">${nextLabel}</button><button data-act="retry">Ulangi Level</button>` : `<button class="pri" data-act="retry">Coba Lagi</button>`) : '<span class="mu">Menunggu host...</span>'}<button data-act="again">Pilih Level</button><button data-exit>Keluar</button></div>`);
     }
     function showToss() {
         const S = state, c = S.cfg;
         const who = c.first === "player" ? "Kamu bergerak lebih dulu: ada 75 detik untuk membangun." : "Alien menyerang lebih dulu: serangan pertama datang dalam 14 detik!";
         const slot = online ? `<p>Kamu <b style="color:${OC[myOwner()]}">Player ${myOwner() + 1}</b> (${myOwner() ? "hijau" : "biru"}). ${c.base === "separate" ? "Markas terpisah." : "Markas dan sumber daya bersama."}</p>` : "";
-        setOv("toss", `<h3>Mengundi…</h3><div class="as-coin"></div><p class="mu">Menentukan giliran${online ? " dan posisi pemain" : ""}.</p>`);
-        timers.push(setTimeout(() => { if (ovK === "toss") setOv("toss", `<h3>${c.first === "player" ? "Pemain mulai" : "Alien mulai"}</h3><p>${who}</p>${slot}<p class="mu">Misi: ${MISSIONS[c.mission]} · Seed ${c.seed} · peta divalidasi (percobaan ke-${map.tries})</p>`); }, 1200));
+        const ln = S.levelNum || c.levelNum || 1;
+        const Ld = getLevelDef(ln);
+        setOv("toss", `<h3>Mengundi...</h3><div class="as-coin"></div><p class="mu">Menentukan giliran${online ? " dan posisi pemain" : ""}.</p>`);
+        timers.push(setTimeout(() => { if (ovK === "toss") setOv("toss", `<h3>${c.first === "player" ? "Pemain mulai" : "Alien mulai"}</h3><p>${who}</p>${slot}<p class="mu">Level ${ln}: ${Ld.name || ""} - ${MISSIONS[c.mission]} - Seed ${c.seed} - peta divalidasi (percobaan ke-${map.tries})</p>`); }, 1200));
         timers.push(setTimeout(() => { if (ovK === "toss") closeOv(); }, 3600));
     }
     function handleClick(ev) {
@@ -2056,9 +2269,12 @@ export function mount(root, context = {}) {
             case "cheat": if (state) ovCheat(); break;
             case "touch": touchUI = !touchUI; if (touchUI && state) toast("Tap=pilih · double-tap=gerak · tahan lalu geser=box select"); break;
             case "set": setup[p1] = p2; ovSetup(); break;
-            case "start": beginGame(); break;
+            case "start": beginGame(setup.levelNum); break;
             case "restart": if (isHost) ovSetup(); break;
             case "again": ovSetup(); break;
+            case "next": beginGame((state && state.levelNum ? state.levelNum : setup.levelNum) + 1); break;
+            case "retry": beginGame(state && state.levelNum ? state.levelNum : setup.levelNum); break;
+            case "lv": { const maxPick = Math.max(1, (loadCampaign().unlocked || 1)); setup.levelNum = clamp((setup.levelNum || 1) + Number(p1 || 0), 1, maxPick); ovSetup(); break; }
             case "ch":
                 if (p1 === "speed") { speed = speed >= 3 ? 1 : speed + 1; state.cheated = 1; ovCheat(); break; }
                 submit({ t: "cheat", c: p1 }); if (online && !isHost) timers.push(setTimeout(() => ovK === "cheat" && ovCheat(), 450)); else ovCheat(); break;
@@ -2083,13 +2299,16 @@ export function mount(root, context = {}) {
         dockBuild(); selEl.innerHTML = "";
     }
     function publishNow() { if (online && isHost && state) room.publishState({ z: JSON.stringify(snap()) }).catch(console.warn); }
-    function beginGame() {
-        const seed = (Math.random() * 1e9) | 0;
+    function beginGame(levelNum) {
+        const ln = Math.max(1, (levelNum || setup.levelNum || 1) | 0);
+        const Ld = getLevelDef(ln);
         const cfg = {
-            gid: Date.now() + Math.random(), seed, diff: setup.diff, mission: setup.mission === "random" ? pick(Object.keys(MISSIONS)) : setup.mission,
-            first: setup.first === "random" ? (Math.random() < 0.5 ? "player" : "alien") : setup.first, coop: online, base: setup.base,
+            gid: Date.now() + Math.random(), seed: Ld.seed, diff: Ld.diff, mission: Ld.mission,
+            first: Ld.first, coop: online, base: setup.base,
             slots: online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 0],
+            levelNum: ln, levelDef: Ld,
         };
+        setup.levelNum = ln;
         speed = 1; buildWorld(cfg); resetUI(); ovK = ""; showToss(); publishNow();
     }
     function onNetState(next) {

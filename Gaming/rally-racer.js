@@ -49,8 +49,9 @@ const GAME_CSS = `
 .rr .rr-menu{display:flex;flex-direction:column;gap:14px}
 .rr .rr-opts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font:600 11px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
 .rr .rr-opts label{display:inline-flex;align-items:center;gap:6px}
-.rr .rr-opts input[type="text"],.rr .rr-opts select{border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);padding:6px 8px;font:inherit;min-height:34px}
+.rr .rr-opts input[type="text"],.rr .rr-opts input[type="number"],.rr .rr-opts select{border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);padding:6px 8px;font:inherit;min-height:34px}
 .rr .rr-opts input[type="text"]{width:110px}
+.rr .rr-opts input[type="number"]{width:74px}
 .rr .rr-modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
 .rr .rr-mode{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;min-height:44px}
 .rr .rr-mode:hover{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
@@ -100,13 +101,198 @@ const SURF = {
     grass: { n: "Rumput", c: "", g: 0.5, v: 0.55 },
 };
 const MODES = [
+    { id: "campaign", t: "Campaign 1-100", d: "100 stage terkurasi dengan target waktu; stage 101+ endless." },
     { id: "trial", t: "Time trial + ghost", d: "1 lap melawan waktu terbaik dan ghost dirimu." },
     { id: "race", t: "Balap vs bot", d: "3 lap, 3–5 bot, posisi start diundi." },
     { id: "local", t: "2 pemain, split-screen", d: "WASD vs panah di satu perangkat." },
     { id: "rally", t: "Rally stage", d: "Permukaan campur, damage, pace notes." },
     { id: "daily", t: "Daily challenge", d: "Track harian dan papan skor." },
 ];
-const MODE_SHORT = { trial: "Trial", race: "Race", local: "2P local", rally: "Rally", daily: "Daily" };
+const MODE_SHORT = { campaign: "Stage", trial: "Trial", race: "Race", local: "2P local", rally: "Rally", daily: "Daily" };
+
+/* ---------------------------------------------------------------- campaign */
+/*
+ * Mekanik Arcade: setiap level = misi terukur di atas stage terkurasi.
+ * Shape LEVELS: { id, name, seed, surface, laps, pace, rivals, skill, damage, notes }.
+ * Target waktu = par tervalidasi (bot 1 lap) x pace, dihitung saat stage dimuat;
+ * par sudah dijamin solvable oleh makeSolvable(), jadi target selalu adil dan
+ * makin ketat bertahap. Level 101+ memakai generator stage endless deterministik.
+ */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "rrCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_PREFIXES = ["rr.ghost.trial.", "rr.ghost.rally.", "rr.ghost.daily.", "rr.ghost.race.", "rr.ghost.local.", "rr.lb."];
+
+const LEVELS = [
+    /* 1-10 · Rookie: aspal mulus, target longgar, belum ada rival. */
+    { id: 1, name: "Debut Aspal", seed: "RR-001", surface: "asphalt", laps: 1, pace: 1.55, rivals: 0, skill: 0.5, damage: false, notes: false },
+    { id: 2, name: "Tikungan Pertama", seed: "RR-002", surface: "asphalt", laps: 1, pace: 1.54, rivals: 0, skill: 0.51, damage: false, notes: false },
+    { id: 3, name: "Gas Awal", seed: "RR-003", surface: "asphalt", laps: 1, pace: 1.53, rivals: 0, skill: 0.52, damage: false, notes: false },
+    { id: 4, name: "Garis Lurus", seed: "RR-004", surface: "asphalt", laps: 1, pace: 1.53, rivals: 0, skill: 0.53, damage: false, notes: false },
+    { id: 5, name: "Rem Halus", seed: "RR-005", surface: "asphalt", laps: 1, pace: 1.52, rivals: 0, skill: 0.54, damage: false, notes: false },
+    { id: 6, name: "Slalom Ringan", seed: "RR-006", surface: "asphalt", laps: 1, pace: 1.51, rivals: 0, skill: 0.55, damage: false, notes: false },
+    { id: 7, name: "Ritme Cepat", seed: "RR-007", surface: "asphalt", laps: 1, pace: 1.51, rivals: 0, skill: 0.56, damage: false, notes: false },
+    { id: 8, name: "Titik Apex", seed: "RR-008", surface: "asphalt", laps: 1, pace: 1.50, rivals: 0, skill: 0.57, damage: false, notes: false },
+    { id: 9, name: "Sprint Pendek", seed: "RR-009", surface: "asphalt", laps: 1, pace: 1.49, rivals: 1, skill: 0.58, damage: false, notes: false },
+    { id: 10, name: "Rookie Cup", seed: "RR-010", surface: "asphalt", laps: 1, pace: 1.48, rivals: 1, skill: 0.59, damage: false, notes: false },
+    /* 11-20 · Kerikil: permukaan mulai berubah, satu rival. */
+    { id: 11, name: "Kerikil Pertama", seed: "RR-011", surface: "gravel", laps: 1, pace: 1.48, rivals: 1, skill: 0.6, damage: false, notes: false },
+    { id: 12, name: "Debu Jalan", seed: "RR-012", surface: "gravel", laps: 1, pace: 1.47, rivals: 1, skill: 0.61, damage: false, notes: false },
+    { id: 13, name: "Tikungan Tajam", seed: "RR-013", surface: "asphalt", laps: 1, pace: 1.46, rivals: 1, skill: 0.62, damage: false, notes: false },
+    { id: 14, name: "Pengereman Awal", seed: "RR-014", surface: "gravel", laps: 1, pace: 1.46, rivals: 1, skill: 0.63, damage: false, notes: false },
+    { id: 15, name: "Ritme Kerikil", seed: "RR-015", surface: "gravel", laps: 1, pace: 1.45, rivals: 1, skill: 0.64, damage: false, notes: false },
+    { id: 16, name: "Jalur Sempit", seed: "RR-016", surface: "asphalt", laps: 1, pace: 1.44, rivals: 1, skill: 0.65, damage: false, notes: false },
+    { id: 17, name: "Gas Konsisten", seed: "RR-017", surface: "gravel", laps: 1, pace: 1.43, rivals: 1, skill: 0.66, damage: false, notes: false },
+    { id: 18, name: "Apex Kerikil", seed: "RR-018", surface: "gravel", laps: 1, pace: 1.43, rivals: 1, skill: 0.67, damage: false, notes: false },
+    { id: 19, name: "Sprint Desa", seed: "RR-019", surface: "asphalt", laps: 1, pace: 1.42, rivals: 1, skill: 0.68, damage: false, notes: false },
+    { id: 20, name: "Gravel Cup", seed: "RR-020", surface: "gravel", laps: 1, pace: 1.42, rivals: 2, skill: 0.68, damage: false, notes: false },
+    /* 21-30 · Campur: dua rival, pace notes mulai dibacakan. */
+    { id: 21, name: "Medan Campur", seed: "RR-021", surface: "mixed", laps: 1, pace: 1.41, rivals: 2, skill: 0.69, damage: false, notes: false },
+    { id: 22, name: "Aspal ke Tanah", seed: "RR-022", surface: "dirt", laps: 1, pace: 1.40, rivals: 2, skill: 0.70, damage: false, notes: false },
+    { id: 23, name: "Peralihan Basah", seed: "RR-023", surface: "gravel", laps: 1, pace: 1.40, rivals: 2, skill: 0.71, damage: false, notes: false },
+    { id: 24, name: "Tikungan Buta", seed: "RR-024", surface: "mixed", laps: 1, pace: 1.39, rivals: 2, skill: 0.72, damage: false, notes: false },
+    { id: 25, name: "Catatan Pertama", seed: "RR-025", surface: "dirt", laps: 1, pace: 1.38, rivals: 2, skill: 0.72, damage: false, notes: true },
+    { id: 26, name: "Ritme Campur", seed: "RR-026", surface: "gravel", laps: 1, pace: 1.38, rivals: 2, skill: 0.73, damage: false, notes: true },
+    { id: 27, name: "Jalan Menanjak", seed: "RR-027", surface: "mixed", laps: 1, pace: 1.37, rivals: 2, skill: 0.74, damage: false, notes: true },
+    { id: 28, name: "Lintasan Sempit", seed: "RR-028", surface: "dirt", laps: 1, pace: 1.36, rivals: 2, skill: 0.75, damage: false, notes: true },
+    { id: 29, name: "Sprint Hutan", seed: "RR-029", surface: "gravel", laps: 1, pace: 1.36, rivals: 2, skill: 0.76, damage: false, notes: true },
+    { id: 30, name: "Mixed Cup", seed: "RR-030", surface: "mixed", laps: 1, pace: 1.35, rivals: 2, skill: 0.76, damage: false, notes: true },
+    /* 31-40 · Damage control: model mulai rusak saat menabrak. */
+    { id: 31, name: "Kontrol Damage", seed: "RR-031", surface: "dirt", laps: 1, pace: 1.34, rivals: 2, skill: 0.77, damage: true, notes: true },
+    { id: 32, name: "Kerikil Keras", seed: "RR-032", surface: "gravel", laps: 1, pace: 1.34, rivals: 2, skill: 0.78, damage: true, notes: true },
+    { id: 33, name: "Bodi Rapuh", seed: "RR-033", surface: "dirt", laps: 1, pace: 1.33, rivals: 2, skill: 0.79, damage: true, notes: true },
+    { id: 34, name: "Rem Darurat", seed: "RR-034", surface: "gravel", laps: 1, pace: 1.32, rivals: 2, skill: 0.80, damage: true, notes: true },
+    { id: 35, name: "Jalur Berbahaya", seed: "RR-035", surface: "dirt", laps: 1, pace: 1.32, rivals: 2, skill: 0.80, damage: true, notes: true },
+    { id: 36, name: "Reparasi Cepat", seed: "RR-036", surface: "gravel", laps: 1, pace: 1.31, rivals: 2, skill: 0.81, damage: true, notes: true },
+    { id: 37, name: "Apex Tanah", seed: "RR-037", surface: "dirt", laps: 1, pace: 1.30, rivals: 2, skill: 0.82, damage: true, notes: true },
+    { id: 38, name: "Tekanan Ban", seed: "RR-038", surface: "gravel", laps: 1, pace: 1.30, rivals: 2, skill: 0.83, damage: true, notes: true },
+    { id: 39, name: "Sprint Tambang", seed: "RR-039", surface: "dirt", laps: 1, pace: 1.29, rivals: 2, skill: 0.84, damage: true, notes: true },
+    { id: 40, name: "Damage Cup", seed: "RR-040", surface: "mixed", laps: 1, pace: 1.28, rivals: 3, skill: 0.84, damage: true, notes: true },
+    /* 41-50 · Rally veteran: salju pertama, tiga rival. */
+    { id: 41, name: "Rally Veteran", seed: "RR-041", surface: "mixed", laps: 1, pace: 1.27, rivals: 3, skill: 0.85, damage: true, notes: true },
+    { id: 42, name: "Salju Tipis", seed: "RR-042", surface: "snow", laps: 1, pace: 1.27, rivals: 3, skill: 0.86, damage: true, notes: true },
+    { id: 43, name: "Licin Pertama", seed: "RR-043", surface: "snow", laps: 1, pace: 1.26, rivals: 3, skill: 0.87, damage: true, notes: true },
+    { id: 44, name: "Catatan Cepat", seed: "RR-044", surface: "mixed", laps: 1, pace: 1.25, rivals: 3, skill: 0.87, damage: true, notes: true },
+    { id: 45, name: "Jalan Beku", seed: "RR-045", surface: "snow", laps: 1, pace: 1.25, rivals: 3, skill: 0.88, damage: true, notes: true },
+    { id: 46, name: "Grip Rendah", seed: "RR-046", surface: "gravel", laps: 1, pace: 1.24, rivals: 3, skill: 0.89, damage: true, notes: true },
+    { id: 47, name: "Tikungan Salju", seed: "RR-047", surface: "snow", laps: 1, pace: 1.23, rivals: 3, skill: 0.90, damage: true, notes: true },
+    { id: 48, name: "Ritme Dingin", seed: "RR-048", surface: "mixed", laps: 1, pace: 1.23, rivals: 3, skill: 0.90, damage: true, notes: true },
+    { id: 49, name: "Sprint Pegunungan", seed: "RR-049", surface: "snow", laps: 1, pace: 1.22, rivals: 3, skill: 0.91, damage: true, notes: true },
+    { id: 50, name: "Veteran Cup", seed: "RR-050", surface: "mixed", laps: 1, pace: 1.21, rivals: 3, skill: 0.91, damage: true, notes: true },
+    /* 51-60 · Musim dingin: stage salju panjang. */
+    { id: 51, name: "Musim Dingin", seed: "RR-051", surface: "snow", laps: 1, pace: 1.20, rivals: 3, skill: 0.92, damage: true, notes: true },
+    { id: 52, name: "Salju Tebal", seed: "RR-052", surface: "snow", laps: 1, pace: 1.20, rivals: 3, skill: 0.92, damage: true, notes: true },
+    { id: 53, name: "Jalur Putih", seed: "RR-053", surface: "snow", laps: 1, pace: 1.19, rivals: 3, skill: 0.93, damage: true, notes: true },
+    { id: 54, name: "Rem Panjang", seed: "RR-054", surface: "mixed", laps: 1, pace: 1.18, rivals: 3, skill: 0.93, damage: true, notes: true },
+    { id: 55, name: "Apex Beku", seed: "RR-055", surface: "snow", laps: 1, pace: 1.18, rivals: 3, skill: 0.94, damage: true, notes: true },
+    { id: 56, name: "Badai Ringan", seed: "RR-056", surface: "mixed", laps: 1, pace: 1.17, rivals: 3, skill: 0.94, damage: true, notes: true },
+    { id: 57, name: "Line Bersih", seed: "RR-057", surface: "snow", laps: 1, pace: 1.16, rivals: 3, skill: 0.95, damage: true, notes: true },
+    { id: 58, name: "Tekanan Waktu", seed: "RR-058", surface: "snow", laps: 1, pace: 1.16, rivals: 3, skill: 0.95, damage: true, notes: true },
+    { id: 59, name: "Sprint Kutub", seed: "RR-059", surface: "mixed", laps: 1, pace: 1.15, rivals: 3, skill: 0.96, damage: true, notes: true },
+    { id: 60, name: "Winter Cup", seed: "RR-060", surface: "snow", laps: 1, pace: 1.14, rivals: 3, skill: 0.96, damage: true, notes: true },
+    /* 61-70 · Malam: grid padat, empat rival. */
+    { id: 61, name: "Malam Pertama", seed: "RR-061", surface: "asphalt", laps: 1, pace: 1.14, rivals: 3, skill: 0.96, damage: true, notes: false },
+    { id: 62, name: "Lampu Redup", seed: "RR-062", surface: "asphalt", laps: 1, pace: 1.13, rivals: 4, skill: 0.96, damage: true, notes: false },
+    { id: 63, name: "Jalur Gelap", seed: "RR-063", surface: "mixed", laps: 1, pace: 1.12, rivals: 4, skill: 0.97, damage: true, notes: true },
+    { id: 64, name: "Apex Malam", seed: "RR-064", surface: "asphalt", laps: 1, pace: 1.12, rivals: 4, skill: 0.97, damage: true, notes: false },
+    { id: 65, name: "Ritme Cepat Malam", seed: "RR-065", surface: "mixed", laps: 1, pace: 1.11, rivals: 4, skill: 0.97, damage: true, notes: true },
+    { id: 66, name: "Tekanan Bot", seed: "RR-066", surface: "asphalt", laps: 1, pace: 1.10, rivals: 4, skill: 0.97, damage: true, notes: false },
+    { id: 67, name: "Grid Padat", seed: "RR-067", surface: "mixed", laps: 1, pace: 1.10, rivals: 4, skill: 0.98, damage: true, notes: true },
+    { id: 68, name: "Overtake Pertama", seed: "RR-068", surface: "asphalt", laps: 1, pace: 1.09, rivals: 4, skill: 0.98, damage: true, notes: false },
+    { id: 69, name: "Sprint Kota", seed: "RR-069", surface: "mixed", laps: 1, pace: 1.08, rivals: 4, skill: 0.98, damage: true, notes: true },
+    { id: 70, name: "Night Cup", seed: "RR-070", surface: "asphalt", laps: 1, pace: 1.08, rivals: 4, skill: 0.98, damage: true, notes: false },
+    /* 71-80 · Elite: target makin ketat di semua permukaan. */
+    { id: 71, name: "Elite Grid", seed: "RR-071", surface: "mixed", laps: 1, pace: 1.08, rivals: 4, skill: 0.98, damage: true, notes: true },
+    { id: 72, name: "Bot Cepat", seed: "RR-072", surface: "asphalt", laps: 1, pace: 1.07, rivals: 4, skill: 0.98, damage: true, notes: false },
+    { id: 73, name: "Traffic Berat", seed: "RR-073", surface: "mixed", laps: 1, pace: 1.07, rivals: 4, skill: 0.98, damage: true, notes: true },
+    { id: 74, name: "Apex Presisi", seed: "RR-074", surface: "gravel", laps: 1, pace: 1.06, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 75, name: "Rem Terlambat", seed: "RR-075", surface: "mixed", laps: 1, pace: 1.06, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 76, name: "Jalur Ketat", seed: "RR-076", surface: "snow", laps: 1, pace: 1.05, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 77, name: "Tekanan Penuh", seed: "RR-077", surface: "mixed", laps: 1, pace: 1.05, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 78, name: "Overtake Ganda", seed: "RR-078", surface: "dirt", laps: 1, pace: 1.04, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 79, name: "Sprint Elite", seed: "RR-079", surface: "mixed", laps: 1, pace: 1.04, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 80, name: "Elite Cup", seed: "RR-080", surface: "mixed", laps: 1, pace: 1.04, rivals: 4, skill: 0.99, damage: true, notes: true },
+    /* 81-90 · Champion: lima rival, target nyaris par. */
+    { id: 81, name: "Juara Klub", seed: "RR-081", surface: "mixed", laps: 1, pace: 1.03, rivals: 4, skill: 0.99, damage: true, notes: true },
+    { id: 82, name: "Bot Master", seed: "RR-082", surface: "snow", laps: 1, pace: 1.03, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 83, name: "Salju Master", seed: "RR-083", surface: "snow", laps: 1, pace: 1.03, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 84, name: "Mixed Master", seed: "RR-084", surface: "mixed", laps: 1, pace: 1.02, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 85, name: "Apex Master", seed: "RR-085", surface: "mixed", laps: 1, pace: 1.02, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 86, name: "Tanpa Ampun", seed: "RR-086", surface: "gravel", laps: 1, pace: 1.02, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 87, name: "Grid Penuh", seed: "RR-087", surface: "mixed", laps: 1, pace: 1.02, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 88, name: "Tekanan Final", seed: "RR-088", surface: "snow", laps: 1, pace: 1.01, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 89, name: "Sprint Juara", seed: "RR-089", surface: "mixed", laps: 1, pace: 1.01, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 90, name: "Champion Cup", seed: "RR-090", surface: "snow", laps: 1, pace: 1.01, rivals: 5, skill: 0.99, damage: true, notes: true },
+    /* 91-100 · Rally King: target setara par, lima rival, semua permukaan. */
+    { id: 91, name: "Raja Rally", seed: "RR-091", surface: "mixed", laps: 1, pace: 1.01, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 92, name: "Jalur Terakhir", seed: "RR-092", surface: "mixed", laps: 1, pace: 1.01, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 93, name: "Salju Ekstrem", seed: "RR-093", surface: "snow", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 94, name: "Bot Legendaris", seed: "RR-094", surface: "mixed", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 95, name: "Presisi Tinggi", seed: "RR-095", surface: "asphalt", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 96, name: "Tanpa Kesalahan", seed: "RR-096", surface: "mixed", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 97, name: "Gerbang Final", seed: "RR-097", surface: "snow", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 98, name: "Bayangan Par", seed: "RR-098", surface: "mixed", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 99, name: "Satu Kesempatan", seed: "RR-099", surface: "mixed", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+    { id: 100, name: "Rally King", seed: "RR-100", surface: "mixed", laps: 1, pace: 1.00, rivals: 5, skill: 0.99, damage: true, notes: true },
+];
+
+/* Level 101+ · generator stage endless deterministik (seed = nomor level). */
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_TOTAL + 1, Math.floor(levelNum) || CAMPAIGN_TOTAL + 1);
+    const tier = n - CAMPAIGN_TOTAL;
+    const surfaces = ["mixed", "asphalt", "gravel", "snow", "dirt"];
+    return {
+        id: n,
+        name: "Endless Stage " + tier,
+        seed: "RR-E" + n,
+        surface: surfaces[tier % surfaces.length],
+        laps: 1,
+        pace: Math.max(1.0, 1.05 - tier * 0.0025),
+        rivals: Math.min(5, 3 + Math.floor(tier / 4)),
+        skill: Math.min(0.99, 0.9 + tier * 0.003),
+        damage: tier >= 3,
+        notes: tier >= 2,
+        endless: true,
+    };
+}
+function getCampaignLevel(levelNum) {
+    const n = Math.max(1, Math.floor(levelNum) || 1);
+    return n <= CAMPAIGN_TOTAL ? LEVELS[n - 1] : generateEndlessLevel(n);
+}
+
+/* Progress campaign versioned: key lama (ghost/leaderboard seed acak) dibersihkan sekali. */
+function cleanupLegacyProgress() {
+    try {
+        const doomed = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && LEGACY_PREFIXES.some((p) => k.indexOf(p) === 0)) doomed.push(k);
+        }
+        for (const k of doomed) localStorage.removeItem(k);
+    } catch (_) { /* storage diblokir */ }
+}
+function loadCampaign() {
+    const raw = store.get(CAMPAIGN_KEY);
+    if (!raw || raw.schemaVersion !== CAMPAIGN_SCHEMA) {
+        cleanupLegacyProgress();
+        return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, current: 1, bestLevel: 0 };
+    }
+    const unlocked = Math.max(1, Math.min(999999, Math.floor(raw.unlocked) || 1));
+    return {
+        schemaVersion: CAMPAIGN_SCHEMA,
+        unlocked,
+        current: Math.max(1, Math.min(unlocked, Math.floor(raw.current) || 1)),
+        bestLevel: Math.max(0, Math.floor(raw.bestLevel) || 0),
+    };
+}
+function saveCampaign(c) {
+    store.set(CAMPAIGN_KEY, {
+        schemaVersion: CAMPAIGN_SCHEMA,
+        unlocked: Math.max(1, Math.floor(c.unlocked) || 1),
+        current: Math.max(1, Math.floor(c.current) || 1),
+        bestLevel: Math.max(0, Math.floor(c.bestLevel) || 0),
+    });
+}
 
 /* ---------------------------------------------------------------- track */
 const S = 24, TW = 130, MINR = 300;
@@ -174,6 +360,7 @@ function buildTrack(seed, surfMode) {
         while (i < N) { const len = 30 + Math.floor(rnd() * 50); let s; do { s = ids[Math.floor(rnd() * 4)]; } while (s === last); for (let k = 0; k < len && i < N; k++, i++) surf[i] = s; last = s; }
         for (let i = 0; i < 10; i++) { surf[i] = "asphalt"; surf[N - 1 - i] = "asphalt"; }
     } else if (surfMode === "single") surf.fill(ids[Math.floor(rnd() * 4)]);
+    else if (SURF[surfMode]) surf.fill(surfMode);
     const K = 8, cp = []; for (let k = 1; k < K; k++) cp.push(Math.round((k * N) / K));
     // pace notes
     const kc = ang.map((a, i) => wrapA(ang[(i + 1) % N] - a) / S);
@@ -192,7 +379,8 @@ function buildTrack(seed, surfMode) {
     }
     let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     for (const p of pts) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); }
-    const T = { seed, pts, N, ang, R, surf, cp, notes, par: null, bg: surf[Math.floor(N / 2)] === "snow" && surfMode === "single" ? "#f1f5f8" : "#e4ebdd", run: surf[Math.floor(N / 2)] === "snow" && surfMode === "single" ? "#e3eaf0" : "#d6e2cd", bounds: [minX, minY, maxX, maxY] };
+    const snowy = surf[Math.floor(N / 2)] === "snow" && (surfMode === "single" || surfMode === "snow");
+    const T = { seed, pts, N, ang, R, surf, cp, notes, par: null, bg: snowy ? "#f1f5f8" : "#e4ebdd", run: snowy ? "#e3eaf0" : "#d6e2cd", bounds: [minX, minY, maxX, maxY] };
     return T;
 }
 
@@ -208,7 +396,7 @@ function makeSolvable(seed, surfMode) {
     return T;
 }
 function validate(T) {
-    const c = makeCar(T, { name: "val", color: "", slot: 0, skill: 0.95 });
+    const c = makeCar(T, { name: "val", color: "", slot: 0, skill: 0.95, phase: 0, bias: 1 });
     const dt = 1 / 60;
     for (let t = 0; t < 160; t += dt) {
         stepCar(T, c, aiInput(T, c, [c], t, 1), dt, {});
@@ -224,7 +412,7 @@ function pointAt(T, u) {
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
 function makeCar(T, o) {
-    const c = { name: o.name, color: o.color, human: o.human ?? null, x: 0, y: 0, a: 0, vx: 0, vy: 0, vf: 0, vl: 0, idx: 0, lastIdx: 0, dist: 0, prog: 0, maxProg: 0, lap: 0, nextCp: 0, lapStart: 0, lapTimes: [], finished: false, finishTime: null, nitro: 100, nitroOn: false, dmg: 0, bias: Math.random() < 0.5 ? -1 : 1, skill: o.skill || 1, lane: o.lane || 0, phase: Math.random() * 6, sid: "asphalt", skid: false, slot: o.slot || 0, wrong: false, remote: false, boost: 0, pos: 1, flash: null };
+    const c = { name: o.name, color: o.color, human: o.human ?? null, x: 0, y: 0, a: 0, vx: 0, vy: 0, vf: 0, vl: 0, idx: 0, lastIdx: 0, dist: 0, prog: 0, maxProg: 0, lap: 0, nextCp: 0, lapStart: 0, lapTimes: [], finished: false, finishTime: null, nitro: 100, nitroOn: false, dmg: 0, bias: o.bias ?? (Math.random() < 0.5 ? -1 : 1), skill: o.skill || 1, lane: o.lane || 0, phase: o.phase ?? Math.random() * 6, sid: "asphalt", skid: false, slot: o.slot || 0, wrong: false, remote: false, boost: 0, pos: 1, flash: null };
     placeGrid(T, c, c.slot);
     return c;
 }
@@ -338,6 +526,7 @@ export function mount(root, context = {}) {
 
     const opt = { seed: randSeed(), ai: 3, diff: "normal", mouse: false, touch: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches) };
     const cheat = { nitro: false, nodmg: false, grip: false, speed: false, slow: false, assist: false, used: false };
+    const campaign = loadCampaign();
     const keys = {}, vk = { l: 0, r: 0, gas: 0, brake: 0, nitro: 0, hand: 0 }, mouse = { x: 0, y: 0, l: 0, r: 0, on: false };
     let game = null, ovName = null, raf = 0, last = 0, acc = 0, W = 0, H = 0, dpr = 1;
     let helpOpen = false, cheatsOpen = false, wasPaused = false, pausedAt = 0;
@@ -361,6 +550,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="rr-chip" data-chip="spd">SPD <b data-hud="spd">0 km/h</b></span>' },
         { raw: '<span class="rr-chip" data-chip="surf">SURF <b data-hud="surf">—</b></span>' },
         { raw: '<span class="rr-chip" data-chip="nitro">N2O <span class="rr-bar"><i data-hud="nitro"></i></span></span>' },
+        { raw: '<span class="rr-chip" data-chip="target" hidden>TARGET <b data-hud="target">--:--.--</b></span>' },
         { raw: '<span class="rr-chip" data-chip="dmg" hidden>DMG <span class="rr-bar"><i data-hud="dmg"></i></span></span>' },
       ],
       controls: [
@@ -382,9 +572,10 @@ export function mount(root, context = {}) {
               <button class="gui-btn" type="button" data-newseed>Acak track</button>
               <label>Bot <select data-ai><option>3</option><option>4</option><option>5</option></select></label>
               <label>Level <select data-diff><option value="easy">Mudah</option><option value="normal" selected>Normal</option><option value="hard">Sulit</option></select></label>
+              <label>Stage <input type="number" data-clevel min="1" max="${campaign.unlocked}" value="${campaign.current}"></label>
               <label><input type="checkbox" data-mouse> Kemudi mouse</label>
               <label><input type="checkbox" data-touch ${opt.touch ? "checked" : ""}> Tombol virtual</label>
-            </div><div class="rr-modes">${MODES.map((m) => `<button class="rr-mode" type="button" data-mode="${m.id}"><b>${m.t}</b><span>${m.d}</span></button>`).join("")}</div></div>`,
+            </div><div class="rr-modes">${MODES.map((m) => `<button class="rr-mode" type="button" data-mode="${m.id}"><b>${m.t}</b><span>${m.d}</span></button>`).join("")}</div><p class="rr-tag" data-campinfo></p></div>`,
         },
         wait: {
           title: "Menunggu host",
@@ -414,7 +605,7 @@ export function mount(root, context = {}) {
           title: "Cara main",
           closeLabel: "Tutup", closeAction: "help-close",
           sections: [
-            { title: "Goal & keyboard", paragraphs: ["Selesaikan lap secepat mungkin. Lewati checkpoint secara berurutan agar lap dihitung. Track dibuat acak dari seed dan sudah dicek bisa diselesaikan."], items: [
+            { title: "Goal & keyboard", paragraphs: ["Selesaikan lap secepat mungkin. Lewati checkpoint secara berurutan agar lap dihitung. Track dibuat acak dari seed dan sudah dicek bisa diselesaikan. Campaign: 100 stage terkurasi dengan target waktu; setelah stage 100, endless 101+ memakai generator stage."], items: [
               '<span class="gui-kbd">W</span>/<span class="gui-kbd">↑</span> gas, <span class="gui-kbd">S</span>/<span class="gui-kbd">↓</span> rem, <span class="gui-kbd">A</span><span class="gui-kbd">D</span>/<span class="gui-kbd">←</span><span class="gui-kbd">→</span> belok, <span class="gui-kbd">Space</span> rem tangan (drift), <span class="gui-kbd">Shift</span> nitro.',
               '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> ulangi.',
             ] },
@@ -458,6 +649,7 @@ export function mount(root, context = {}) {
         mode: $("[data-hud='mode']"), lap: $("[data-hud='lap']"), time: $("[data-hud='time']"),
         best: $("[data-hud='best']"), pos: $("[data-hud='pos']"), nitro: $("[data-hud='nitro']"),
         spd: $("[data-hud='spd']"), surf: $("[data-hud='surf']"),
+        target: $("[data-hud='target']"), targetChip: $('[data-chip="target"]'),
         dmg: $("[data-hud='dmg']"), dmgChip: $('[data-chip="dmg"]'),
     };
     const out = { title: $("[data-out='title']"), html: $("[data-out='html']"), actions: $("[data-out='actions']") };
@@ -469,13 +661,17 @@ export function mount(root, context = {}) {
     function syncHud() {
         const g = game, c = g?.humans[0];
         hudEl.mode.textContent = g ? (MODE_SHORT[g.cfg.mode] || (online ? "Online" : "—")) : "—";
-        hudEl.lap.textContent = c ? `${Math.min(c.lap + 1, g.cfg.laps)}/${g.cfg.laps}` : "—";
+        if (c && g.cfg.mode === "campaign") hudEl.lap.textContent = g.cfg.level > CAMPAIGN_TOTAL ? `E${g.cfg.level - CAMPAIGN_TOTAL}` : `L${g.cfg.level}/100`;
+        else hudEl.lap.textContent = c ? `${Math.min(c.lap + 1, g.cfg.laps)}/${g.cfg.laps}` : "—";
         hudEl.time.textContent = g ? fmt(g.phase === "countdown" ? 0 : c.finished ? c.finishTime : g.t) : "0:00.00";
         hudEl.best.textContent = g?.best != null ? fmt(g.best) : "--:--.--";
         hudEl.pos.textContent = c && !g.cfg.timeAttack ? `P${c.pos}/${g.cars.length}` : "—";
         hudEl.spd.textContent = c ? `${Math.round(Math.hypot(c.vx, c.vy) * 0.5)} km/h` : "0 km/h";
         hudEl.surf.textContent = c ? (SURF[c.sid] || SURF.grass).n : "—";
         hudEl.nitro.style.width = `${c ? c.nitro : 100}%`;
+        const campaignRun = g?.cfg.mode === "campaign";
+        hudEl.targetChip.hidden = !campaignRun;
+        if (campaignRun) hudEl.target.textContent = fmt(g.cfg.targetTime);
         hudEl.dmgChip.hidden = !(g?.cfg.dmg);
         if (g?.cfg.dmg && c) {
             hudEl.dmg.style.width = `${100 - c.dmg}%`;
@@ -491,6 +687,16 @@ export function mount(root, context = {}) {
         ov.cheat.hidden = !cheatsOpen || helpOpen || !inGame;
         ov.help.hidden = !helpOpen;
         out.actions.hidden = online;
+        const clevel = $("[data-clevel]");
+        if (clevel) {
+            clevel.max = String(Math.max(campaign.unlocked, campaign.current));
+            if (document.activeElement !== clevel) clevel.value = String(campaign.current);
+        }
+        const cinfo = $("[data-campinfo]");
+        if (cinfo) {
+            const def = getCampaignLevel(campaign.current);
+            cinfo.textContent = `Campaign: stage ${def.id}${def.endless ? " (endless)" : ""} · ${def.name} · ${campaign.unlocked > CAMPAIGN_TOTAL ? "endless terbuka" : campaign.unlocked + " stage terbuka"}`;
+        }
         if (ovName === "results" && game?.res) {
             out.title.textContent = game.res.title;
             out.html.innerHTML = game.res.html;
@@ -534,26 +740,40 @@ export function mount(root, context = {}) {
     function baseGame(T, cfg) {
         return { T, cfg, cars: [], humans: [], t: 0, step: 0, phase: "countdown", cd: 3.5, marks: [], mi: 0, views: [], ghost: null, best: null, frames: [], info: "", res: null };
     }
-    function startGame(id, seedOverride) {
-        const seed = seedOverride || (id === "daily" ? new Date().toISOString().slice(0, 10) : opt.seed);
-        const surface = id === "rally" ? "mixed" : id === "daily" ? "single" : "asphalt";
-        const timeAttack = id === "trial" || id === "rally" || id === "daily";
+    function startGame(id, seedOverride, levelOverride) {
+        let lvl = null;
+        if (id === "campaign") {
+            const ln = Math.max(1, Math.floor(levelOverride || campaign.current || 1));
+            lvl = getCampaignLevel(ln);
+            campaign.current = ln;
+            saveCampaign(campaign);
+        }
+        const seed = lvl ? lvl.seed : (seedOverride || (id === "daily" ? new Date().toISOString().slice(0, 10) : opt.seed));
+        const surface = lvl ? lvl.surface : id === "rally" ? "mixed" : id === "daily" ? "single" : "asphalt";
+        const timeAttack = id === "trial" || id === "rally" || id === "daily" || id === "campaign";
         setStatus("Membuat track…");
         Object.keys(cheat).forEach((k) => (cheat[k] = false));
         const T = makeSolvable(seed, surface);
-        const cfg = { mode: id, seed, laps: timeAttack ? 1 : 3, timeAttack, dmg: id === "rally", notes: id === "rally", humans: id === "local" ? 2 : 1, ai: id === "race" ? opt.ai : 0 };
+        const targetTime = lvl ? Math.round(T.par * lvl.pace * 100) / 100 : null;
+        const cfg = {
+            mode: id, seed, laps: lvl ? lvl.laps : timeAttack ? 1 : 3, timeAttack,
+            dmg: lvl ? !!lvl.damage : id === "rally", notes: lvl ? !!lvl.notes : id === "rally",
+            humans: id === "local" ? 2 : 1, ai: lvl ? (lvl.rivals || 0) : id === "race" ? opt.ai : 0,
+            level: lvl ? lvl.id : 0, levelName: lvl ? lvl.name : "", targetTime, endless: !!(lvl && lvl.endless),
+        };
         const g = baseGame(T, cfg);
-        const n = cfg.humans + cfg.ai, order = shuffle([...Array(n).keys()]);
+        const n = cfg.humans + cfg.ai, order = lvl ? [...Array(n).keys()] : shuffle([...Array(n).keys()]);
         const colors = ["#f59e0b", "#10b981", "#8b5cf6", "#64748b", "#ec4899"], names = ["Bima", "Sari", "Joko", "Dewi", "Raka"];
         for (let h = 0; h < cfg.humans; h++) {
             const c = makeCar(T, { name: cfg.humans > 1 ? `P${h + 1}` : playerName, color: h ? "#3b82f6" : "#ef4444", slot: order[h], human: h, skill: 0.9 });
             g.cars.push(c); g.humans.push(c);
         }
-        const sk = { easy: 0.84, normal: 0.92, hard: 1 }[opt.diff];
+        const sk = lvl && lvl.skill != null ? lvl.skill : { easy: 0.84, normal: 0.92, hard: 1 }[opt.diff];
         for (let k = 0; k < cfg.ai; k++) g.cars.push(makeCar(T, { name: names[k], color: colors[k], slot: order[cfg.humans + k], skill: sk * (0.97 + Math.random() * 0.03), lane: (Math.random() * 2 - 1) * 0.5 }));
         g.humans.forEach((c) => (c.lane = 0));
         if (id === "race") g.info = `Kamu start di posisi ${order[0] + 1} dari ${n} (diundi)`;
         if (id === "local") g.info = `${order[0] < order[1] ? "P1" : "P2"} start di depan (diundi)`;
+        if (lvl) g.info = `Stage ${lvl.id}${lvl.endless ? " · Endless" : ""} · ${lvl.name} · Target ${fmt(targetTime)}`;
         if (timeAttack) { const s = store.get(`rr.ghost.${id}.${seed}`); if (s?.frames) { g.ghost = s.frames; g.best = s.time; } }
         game = g; ovName = null; acc = 0;
         setStatus("Siap start");
@@ -602,7 +822,7 @@ export function mount(root, context = {}) {
             else if (game && !online) togglePause();
             keys[c] = false; e.preventDefault(); return;
         }
-        if (c === "KeyR") { if (game && !online) startGame(game.cfg.mode, game.cfg.seed); keys[c] = false; e.preventDefault(); return; }
+        if (c === "KeyR") { if (game && !online) startGame(game.cfg.mode, game.cfg.seed, game.cfg.level || undefined); keys[c] = false; e.preventDefault(); return; }
         keys[c] = true;
         if (game && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(c)) e.preventDefault();
     };
@@ -648,8 +868,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheat-close]")) { cheatsOpen = false; render(); return; }
         if (t.closest("[data-pause]") || t.closest("[data-resume]")) { togglePause(); return; }
         if (t.closest("[data-tomenu]")) { toMenu(); return; }
-        if (t.closest("[data-restart]") && game) { startGame(game.cfg.mode, game.cfg.seed); return; }
+        if (t.closest("[data-restart]") && game) { startGame(game.cfg.mode, game.cfg.seed, game.cfg.level || undefined); return; }
         if (t.closest("[data-newtrack]") && game) {
+            if (game.cfg.mode === "campaign") { startGame("campaign"); return; }
             opt.seed = randSeed(); $("[data-seed]").value = opt.seed;
             startGame(game.cfg.mode === "daily" ? "trial" : game.cfg.mode); return;
         }
@@ -679,6 +900,7 @@ export function mount(root, context = {}) {
         if (t.matches("[data-seed]")) opt.seed = t.value.trim().slice(0, 24) || randSeed();
         else if (t.matches("[data-ai]")) opt.ai = +t.value;
         else if (t.matches("[data-diff]")) opt.diff = t.value;
+        else if (t.matches("[data-clevel]")) { campaign.current = Math.max(1, Math.min(campaign.unlocked, Math.floor(+t.value) || 1)); saveCampaign(campaign); }
         else if (t.matches("[data-mouse]")) opt.mouse = t.checked;
         else if (t.matches("[data-touch]")) opt.touch = t.checked;
     }
@@ -748,8 +970,29 @@ export function mount(root, context = {}) {
     function finishRace() {
         const g = game, cfg = g.cfg; g.phase = "done"; setStatus("Selesai");
         const rank = rankCars(g.cars), me = g.humans[0];
-        let title = "Hasil", html = "";
-        if (cfg.timeAttack) {
+        let title = "Hasil", html = "", campaignAdvance = false;
+        if (cfg.mode === "campaign") {
+            const time = me.finishTime, prev = g.best;
+            const record = !cheat.used && (prev == null || time < prev);
+            const cleared = time != null && time <= cfg.targetTime;
+            campaignAdvance = cleared && !cheat.used;
+            if (campaignAdvance) {
+                campaign.unlocked = Math.max(campaign.unlocked, cfg.level + 1);
+                campaign.current = cfg.level + 1;
+                campaign.bestLevel = Math.max(campaign.bestLevel, cfg.level);
+                saveCampaign(campaign);
+            }
+            title = campaignAdvance ? "Level clear" : cleared ? "Target tercapai (cheat)" : "Target belum tercapai";
+            html = `<div class="rr-line"><span>Stage</span><b>${cfg.level}${cfg.endless ? " · Endless" : ""} · ${cfg.levelName}</b></div>` +
+                `<div class="rr-line"><span>Waktu</span><b>${fmt(time)}</b></div>` +
+                `<div class="rr-line"><span>Target</span><span>${fmt(cfg.targetTime)}</span></div>` +
+                `<div class="rr-line"><span>Par (bot)</span><span>${fmt(g.T.par)}</span></div>` +
+                `<div class="rr-line"><span>Terbaik</span><span>${fmt(record ? time : prev)}</span></div>` +
+                (cfg.dmg ? `<div class="rr-line"><span>Damage</span><span>${Math.round(me.dmg)}%</span></div>` : "");
+            if (record) store.set(`rr.ghost.${cfg.mode}.${cfg.seed}`, { time, frames: g.frames });
+            const nextMsg = cfg.level > CAMPAIGN_TOTAL ? `Endless stage ${cfg.level + 1} terbuka.` : cfg.level === CAMPAIGN_TOTAL ? "Stage 100 selesai - mode endless 101+ terbuka!" : `Stage ${cfg.level + 1} terbuka.`;
+            html += `<p class="rr-tag">${campaignAdvance ? nextMsg : cheat.used ? "Cheat dipakai, progres campaign tidak disimpan." : "Ulangi stage ini untuk membuka stage berikutnya."}</p>`;
+        } else if (cfg.timeAttack) {
             const time = me.finishTime, prev = g.best;
             const record = !cheat.used && (prev == null || time < prev);
             title = record ? "Rekor baru" : "Selesai";
@@ -771,7 +1014,9 @@ export function mount(root, context = {}) {
             title = cfg.mode === "local" ? `${rank[0].name} menang` : `Posisi ${pos} dari ${rank.length}`;
             html = rank.map((c, i) => `<div class="rr-line"><span>${i + 1}. ${c.name}${c.human != null ? " ★" : ""}</span><span>${c.finished ? fmt(c.finishTime) : "—"}</span></div>`).join("");
         }
-        if (cheat.used && !online) html += `<p class="rr-tag">Cheat dipakai, rekor tidak disimpan.</p>`;
+        if (cheat.used && !online && cfg.mode !== "campaign") html += `<p class="rr-tag">Cheat dipakai, rekor tidak disimpan.</p>`;
+        const nextBtn = $("[data-newtrack]");
+        if (nextBtn) nextBtn.textContent = cfg.mode === "campaign" ? (campaignAdvance ? "Stage berikutnya" : "Ulangi stage") : "Track baru";
         g.res = { title, html };
         openOv("results");
     }
@@ -927,3 +1172,5 @@ export function mount(root, context = {}) {
         },
     };
 }
+
+export const _test = { LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, CAMPAIGN_SCHEMA, getCampaignLevel, generateEndlessLevel, loadCampaign, saveCampaign };

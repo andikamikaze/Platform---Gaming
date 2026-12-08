@@ -49,7 +49,7 @@ export const META = {
     desc: "Land every knife on the spinning log. Never clip a blade.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="24" cy="19" r="14"/><circle cx="24" cy="19" r="5"/><path d="M24 44V31"/><path d="M20 35h8"/></svg>',
     bg: ["#f3e7d3", "#d9a05b"],
-    bestKey: "knifeThrowBest",
+    bestKey: "knifeThrowBest_v2",
 };
 
 /* ---------- pure helpers ---------- */
@@ -77,21 +77,180 @@ function largestGap(angles) {
     return best;
 }
 
-/* Level deterministik (tanpa random generator) - semua level pasti muat:
-   (pre + need) * MIN_GAP < 360, pisau awal selalu berjarak sama rata. */
-const LEVELS = [
-    { need: 5, pre: 0, speed: 70, dir: 1 },
-    { need: 6, pre: 2, speed: 95, dir: -1 },
-    { need: 7, pre: 2, speed: 120, dir: 1 },
-    { need: 8, pre: 3, speed: 145, dir: -1 },
-    { need: 9, pre: 3, speed: 170, dir: 1 },
-    { need: 10, pre: 4, speed: 195, dir: -1 },
-];
+/* 100 handcrafted predefined levels + endless generator from 101+.
+   Shape: { id, need(knife count/target), pre(obstacles), speed, dir(pattern), target }
+   Constraint: (pre + need) * MIN_GAP < 360 so every level is fair/solvable. */
 const MIN_GAP = 17;
 const LIVES = 3;
+const MAX_LEVEL = 100;
+const BEST_KEY = "knifeThrowBest_v2";
+const PROGRESS_KEY = "knifeThrowProgress_v2";
+const LEGACY_KEYS = ["knifeThrowBest", "knifeThrowProgress"];
+
+const LEVEL_DATA = [
+    // 1-10 Tutorial: gentle speed, few obstacles
+    { need: 3, pre: 0, speed: 52, dir: 1 },
+    { need: 4, pre: 0, speed: 58, dir: -1 },
+    { need: 4, pre: 1, speed: 62, dir: 1 },
+    { need: 5, pre: 0, speed: 68, dir: -1 },
+    { need: 5, pre: 1, speed: 72, dir: 1 },
+    { need: 5, pre: 1, speed: 78, dir: -1 },
+    { need: 6, pre: 1, speed: 82, dir: 1 },
+    { need: 6, pre: 2, speed: 86, dir: -1 },
+    { need: 6, pre: 2, speed: 90, dir: 1 },
+    { need: 6, pre: 2, speed: 94, dir: -1 },
+    // 11-20 Easy: learn timing with light obstacles
+    { need: 6, pre: 2, speed: 96, dir: 1 },
+    { need: 6, pre: 3, speed: 100, dir: -1 },
+    { need: 7, pre: 2, speed: 104, dir: 1 },
+    { need: 7, pre: 2, speed: 108, dir: -1 },
+    { need: 7, pre: 3, speed: 112, dir: 1 },
+    { need: 7, pre: 3, speed: 116, dir: -1 },
+    { need: 7, pre: 3, speed: 120, dir: 1 },
+    { need: 8, pre: 2, speed: 124, dir: -1 },
+    { need: 8, pre: 3, speed: 128, dir: 1 },
+    { need: 8, pre: 3, speed: 132, dir: -1 },
+    // 21-30 Steady climb
+    { need: 7, pre: 4, speed: 118, dir: 1 },
+    { need: 8, pre: 3, speed: 134, dir: -1 },
+    { need: 8, pre: 4, speed: 138, dir: 1 },
+    { need: 8, pre: 4, speed: 142, dir: -1 },
+    { need: 9, pre: 3, speed: 144, dir: 1 },
+    { need: 9, pre: 4, speed: 148, dir: -1 },
+    { need: 9, pre: 4, speed: 152, dir: 1 },
+    { need: 9, pre: 4, speed: 156, dir: -1 },
+    { need: 9, pre: 5, speed: 150, dir: 1 },
+    { need: 10, pre: 4, speed: 158, dir: -1 },
+    // 31-40 Mid game: tighter windows
+    { need: 8, pre: 5, speed: 146, dir: 1 },
+    { need: 9, pre: 5, speed: 154, dir: -1 },
+    { need: 9, pre: 5, speed: 160, dir: 1 },
+    { need: 10, pre: 4, speed: 162, dir: -1 },
+    { need: 10, pre: 5, speed: 166, dir: 1 },
+    { need: 10, pre: 5, speed: 170, dir: -1 },
+    { need: 10, pre: 5, speed: 174, dir: 1 },
+    { need: 10, pre: 6, speed: 168, dir: -1 },
+    { need: 11, pre: 4, speed: 176, dir: 1 },
+    { need: 11, pre: 5, speed: 178, dir: -1 },
+    // 41-50 Hard: speed pressure
+    { need: 9, pre: 6, speed: 172, dir: 1 },
+    { need: 10, pre: 6, speed: 180, dir: -1 },
+    { need: 10, pre: 6, speed: 184, dir: 1 },
+    { need: 11, pre: 5, speed: 186, dir: -1 },
+    { need: 11, pre: 6, speed: 188, dir: 1 },
+    { need: 11, pre: 6, speed: 192, dir: -1 },
+    { need: 11, pre: 6, speed: 196, dir: 1 },
+    { need: 12, pre: 5, speed: 190, dir: -1 },
+    { need: 12, pre: 6, speed: 194, dir: 1 },
+    { need: 12, pre: 6, speed: 198, dir: -1 },
+    // 51-60 Very hard: dense boards
+    { need: 10, pre: 7, speed: 188, dir: 1 },
+    { need: 11, pre: 7, speed: 196, dir: -1 },
+    { need: 11, pre: 7, speed: 200, dir: 1 },
+    { need: 12, pre: 6, speed: 202, dir: -1 },
+    { need: 12, pre: 7, speed: 204, dir: 1 },
+    { need: 12, pre: 7, speed: 208, dir: -1 },
+    { need: 12, pre: 7, speed: 212, dir: 1 },
+    { need: 12, pre: 7, speed: 216, dir: -1 },
+    { need: 13, pre: 6, speed: 206, dir: 1 },
+    { need: 13, pre: 6, speed: 214, dir: -1 },
+    // 61-70 Expert: fast and crowded
+    { need: 11, pre: 8, speed: 200, dir: 1 },
+    { need: 12, pre: 7, speed: 218, dir: -1 },
+    { need: 12, pre: 8, speed: 220, dir: 1 },
+    { need: 12, pre: 8, speed: 224, dir: -1 },
+    { need: 13, pre: 7, speed: 222, dir: 1 },
+    { need: 13, pre: 7, speed: 226, dir: -1 },
+    { need: 13, pre: 7, speed: 230, dir: 1 },
+    { need: 13, pre: 7, speed: 234, dir: -1 },
+    { need: 13, pre: 8, speed: 228, dir: 1 },
+    { need: 13, pre: 8, speed: 232, dir: -1 },
+    // 71-80 Elite: near-capacity boards
+    { need: 12, pre: 8, speed: 226, dir: 1 },
+    { need: 12, pre: 8, speed: 232, dir: -1 },
+    { need: 13, pre: 7, speed: 236, dir: 1 },
+    { need: 13, pre: 8, speed: 238, dir: -1 },
+    { need: 13, pre: 8, speed: 240, dir: 1 },
+    { need: 13, pre: 8, speed: 242, dir: -1 },
+    { need: 14, pre: 7, speed: 236, dir: 1 },
+    { need: 14, pre: 7, speed: 240, dir: -1 },
+    { need: 14, pre: 7, speed: 244, dir: 1 },
+    { need: 14, pre: 7, speed: 248, dir: -1 },
+    // 81-90 Master: relentless pace
+    { need: 12, pre: 9, speed: 234, dir: 1 },
+    { need: 13, pre: 8, speed: 244, dir: -1 },
+    { need: 13, pre: 8, speed: 248, dir: 1 },
+    { need: 14, pre: 7, speed: 250, dir: -1 },
+    { need: 14, pre: 7, speed: 252, dir: 1 },
+    { need: 14, pre: 7, speed: 254, dir: -1 },
+    { need: 14, pre: 7, speed: 256, dir: 1 },
+    { need: 14, pre: 7, speed: 258, dir: -1 },
+    { need: 15, pre: 6, speed: 252, dir: 1 },
+    { need: 15, pre: 6, speed: 256, dir: -1 },
+    // 91-100 Legend: milestone gauntlet
+    { need: 13, pre: 8, speed: 250, dir: 1 },
+    { need: 13, pre: 8, speed: 254, dir: -1 },
+    { need: 14, pre: 7, speed: 258, dir: 1 },
+    { need: 14, pre: 7, speed: 260, dir: -1 },
+    { need: 14, pre: 7, speed: 262, dir: 1 },
+    { need: 15, pre: 6, speed: 260, dir: -1 },
+    { need: 15, pre: 6, speed: 264, dir: 1 },
+    { need: 15, pre: 6, speed: 268, dir: -1 },
+    { need: 15, pre: 6, speed: 272, dir: 1 },
+    { need: 15, pre: 6, speed: 276, dir: -1 },
+];
+
+const LEVELS = LEVEL_DATA.map((d, i) => ({
+    id: i + 1,
+    need: d.need,
+    pre: d.pre,
+    speed: d.speed,
+    dir: d.dir,
+    target: d.need,
+}));
+
+function levelSeed(n) {
+    // Deterministic 32-bit hash for endless 101+.
+    let x = (n | 0) ^ 0x6d2b79f5;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) || 1;
+}
+function seededRng(seed) {
+    let s = seed >>> 0 || 1;
+    return () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+    };
+}
+
+function generateEndlessLevel(n) {
+    // Deterministic/seeded generator for 101+. Same n => same level.
+    const tier = n - MAX_LEVEL; // 1..
+    const rng = seededRng(levelSeed(n));
+    const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+    const speed = Math.min(320, 248 + tier * 1.8 + Math.floor(rng() * 18));
+    const pre = clamp(5 + Math.floor(tier / 12) + Math.floor(rng() * 3), 5, 8);
+    const need = clamp(11 + Math.floor(tier / 18) + Math.floor(rng() * 4), 11, 15);
+    // Ensure fair fit: (pre + need) * MIN_GAP < 360 => pre+need <= 21
+    let safePre = pre;
+    let safeNeed = need;
+    while ((safePre + safeNeed) * MIN_GAP >= 360) {
+        if (safeNeed > 11) safeNeed--; else safePre--;
+    }
+    const dir = pick([1, -1]);
+    return { id: n, need: safeNeed, pre: safePre, speed: Math.round(speed), dir, target: safeNeed, endless: true };
+}
+
+function getLevelDef(n) {
+    if (n <= MAX_LEVEL) return LEVELS[n - 1];
+    return generateEndlessLevel(n);
+}
+
 function preplacedAngles(level) {
-    const n = LEVELS[level - 1].pre;
-    const offset = (level * 53) % 360;
+    const def = getLevelDef(level);
+    const n = def.pre;
+    const offset = (level * 53 + (def.endless ? (levelSeed(level) % 360) : 0)) % 360;
     const out = [];
     for (let i = 0; i < n; i++) out.push(norm(offset + (i * 360) / n));
     return out;
@@ -158,7 +317,7 @@ export function mount(root, context = {}) {
       overlays: {
         lobby: {
           title: "Knife Throw",
-          body: '<p class="sub">Land every knife on the spinning log. Never clip a blade.</p>' +
+          body: '<p class="sub">Land every knife on the spinning log. Never clip a blade. 100 handcrafted levels, then endless.</p>' +
             '<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="solo">Play</button></div>',
           note: "Press H for the guide",
         },
@@ -196,8 +355,8 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "A knife sticks only when it lands far enough from every other blade.",
               "A collision costs a life. You have three lives.",
-              "Fill the required knife count to clear a level. Six levels, faster each time.",
-              "Clear all levels to win. Best score is saved locally and shown on the Game over screen.",
+              "Fill the required knife count to clear a level. 100 handcrafted levels with rising speed and obstacles.",
+              "Level 100 is the milestone; level 101+ continues as deterministic endless patterns. Best score is saved locally.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -256,14 +415,47 @@ export function mount(root, context = {}) {
     let ambRot = 0, baseRot = 0, baseT = 0;
     let stuckSig = "";
     const cosmetics = [];
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* ignore */ }
+    function resetLegacyProgress() {
+        try {
+            for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+        } catch (e) { /* ignore */ }
+    }
+    function loadBest() {
+        try {
+            const v = Number(localStorage.getItem(BEST_KEY));
+            return Number.isFinite(v) && v > 0 ? v : 0;
+        } catch (e) { return 0; }
+    }
+    function saveBest(v) {
+        try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) { /* ignore */ }
+    }
+    function loadProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return { maxLevel: 1 };
+            const p = JSON.parse(raw);
+            const maxLevel = Number(p && p.maxLevel);
+            return { maxLevel: Number.isFinite(maxLevel) && maxLevel >= 1 ? Math.floor(maxLevel) : 1 };
+        } catch (e) { return { maxLevel: 1 }; }
+    }
+    function saveProgress(maxLevel) {
+        try {
+            const prev = loadProgress();
+            const next = Math.max(prev.maxLevel || 1, Math.floor(maxLevel || 1));
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify({ version: 2, maxLevel: next }));
+        } catch (e) { /* ignore */ }
+    }
+
+    resetLegacyProgress();
+    let best = loadBest();
+    let progress = loadProgress();
 
     function blankState() {
+        const d = getLevelDef(1);
         return {
             phase: "lobby", mode: "solo", level: 1, rot: 0,
-            dir: LEVELS[0].dir, speed: LEVELS[0].speed,
-            stuck: [], need: LEVELS[0].need, stuckCount: 0,
+            dir: d.dir, speed: d.speed,
+            stuck: [], need: d.need, stuckCount: 0,
             lives: LIVES, score: 0,
             fly: null, hold: false, banner: "",
             winner: -1, reason: "",
@@ -476,7 +668,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- flow ---------------- */
     function applyLevel(n) {
-        const cfg = LEVELS[n - 1];
+        const cfg = getLevelDef(n);
         state.level = n;
         state.need = cfg.need;
         state.stuckCount = 0;
@@ -484,7 +676,7 @@ export function mount(root, context = {}) {
         state.speed = cfg.speed;
         state.rot = 0;
         state.stuck = preplacedAngles(n).map((a) => ({ a, owner: -1 }));
-        state.banner = "LEVEL " + n;
+        state.banner = n > MAX_LEVEL ? "ENDLESS " + n : "LEVEL " + n;
         state.hold = true;
         holdT = 1.0;
         nextLevel = -1;
@@ -493,6 +685,7 @@ export function mount(root, context = {}) {
         clearCosmetics();
         baseRot = 0;
         baseT = performance.now();
+        saveProgress(n);
     }
     function newMatch() {
         state = blankState();
@@ -522,13 +715,22 @@ export function mount(root, context = {}) {
         pendingAuto = false;
         if (!cheatUsed && state.score > best) {
             best = state.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
+            saveBest(best);
         }
+        saveProgress(state.level);
         publish(true);
     }
     function levelClear() {
-        if (state.level >= LEVELS.length) { finish(0, "All levels cleared"); return; }
-        state.banner = "LEVEL " + state.level + " CLEAR";
+        if (state.level === MAX_LEVEL) {
+            // Milestone: level 100 cleared, continue to endless 101+.
+            state.banner = "LEVEL 100 CLEAR! ENDLESS UNLOCKED";
+            state.hold = true;
+            holdT = 1.4;
+            nextLevel = state.level + 1;
+            passTurn();
+            return;
+        }
+        state.banner = (state.level > MAX_LEVEL ? "ENDLESS " : "LEVEL ") + state.level + " CLEAR";
         state.hold = true;
         holdT = 1.15;
         nextLevel = state.level + 1;
@@ -647,8 +849,8 @@ export function mount(root, context = {}) {
             cheatUsed = true;
             if (ca.dataset.cheatAct === "clear") { state.stuck = []; publish(true); }
             else if (ca.dataset.cheatAct === "skip") {
-                if (state.level < LEVELS.length) { applyLevel(state.level + 1); publish(true); }
-                else finish(0, "All levels cleared");
+                applyLevel(state.level + 1);
+                publish(true);
             }
             return;
         }

@@ -1,5 +1,5 @@
 ﻿/*
- * pesta-bintang.js â€” "Party Superstar"
+ * pesta-bintang.js — "Party Superstar"
  * Party board game ala Mario Party Superstars (aset & karakter 100% orisinal).
  * Layout mengikuti sistem game-layout-redesign (HUD + board fill + overlay internal).
  */
@@ -10,9 +10,9 @@ export const META = {
     name: "Party Superstar",
     category: "board",
     catLabel: "Board Game",
-    desc: "Pesta papan 2-4 pemain: lempar dadu 1-10, kumpulkan koin, beli Bintang (20 koin), lalu adu skill di 10 minigame. Bintang bonus di akhir bisa membalikkan keadaan!",
+    desc: "Pesta papan 2-4 pemain: lempar dadu 1-10, kumpulkan koin, beli Bintang (20 koin), lalu adu skill di 10 minigame. 100 level campaign + endless 101+!",
     bg: ["#fcd34d", "#f472b6"],
-    bestKey: "pestaBintangBest",
+    bestKey: "pestaBintangBestV2",
 };
 
 /* ---------- Data statis (sama di semua klien, tidak perlu disinkron) ---------- */
@@ -76,6 +76,184 @@ const BOARD = (() => {
     return spaces;
 })();
 
+
+/* ---------- Campaign levels (100 handcrafted, static) ---------- */
+const PREDEFINED_LEVELS = 100;
+const CAMPAIGN_KEY = "pestaBintangCampaignV1";
+const LEGACY_PROGRESS_KEYS = ["pestaBintangBest"];
+
+function mulberry32(seed) {
+    let t = seed >>> 0;
+    return function () {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+const LEVEL_NAMES = [
+    "Pemanasan Pesta","Langkah Pertama","Dadu Hangat","Koin Pertama","Bintang Pemula",
+    "Jalur Biru","Kejar Koin","Persimpangan","Toko Bintang","Mini Duel",
+    "Ronde Ceria","Lompatan Kecil","Magnet Pagi","Putar Balik","Dua Bintang",
+    "Pasar Koin","Arah Cabang","Pesta Sore","Serangan Lucu","Juara Meja",
+    "Tiga Pemain","Arena Baru","Kejar Tim","Putaran Cepat","Bintang Ganda",
+    "Jalur Pintas","Tukar Nasib","Pesta Ramai","Koin Panas","Target Naik",
+    "Panggung Trio","Rute Emas","Dadu Nekat","Magnet Kuat","Bintang Ketiga",
+    "Papan Sibuk","Laga Kecil","Malam Kuis","Rebut Pusat","Juara Putaran",
+    "Empat Penantang","Pesta Penuh","Balap Bintang","Koin Beruntun","Jebakan Merah",
+    "Lintas Cabang","Serbu Toko","Putaran Padat","Duel Tim","Bintang Keempat",
+    "Arena Hangat","Pacu Koin","Raja Magnet","Peta Ramai","Taktik Tukar",
+    "Sorak Pesta","Garis Finish","Target Tinggi","Misi Bintang","Panggung Besar",
+    "Empat Juara","Badai Koin","Jalur Rahasia","Dadu Ganda","Rebut Mahkota",
+    "Pesta Malam","Koin Emas","Bintang Kelima","Perang Mini","Putaran Panjang",
+    "Arena Elite","Toko Sibuk","Lari Cepat","Magnet Raja","Cabang Sulit",
+    "Pesta Sultan","Target Sultan","Koin Deras","Bintang Keenam","Duel Sengit",
+    "Papan Panas","Serangan Balik","Empat Bintang","Malam Final","Taktik Puncak",
+    "Pesta Legenda","Koin Badai","Bintang Tujuh","Jalur Maut","Raja Papan",
+    "Arena Master","Putaran Ekstra","Magnet Akhir","Dadu Puncak","Bintang Delapan",
+    "Grand Party","Koin Langka","Target Juara","Serbu Akhir","Bintang Sembilan",
+    "Pesta Ultima","Ujian Bintang","Raja Koin","Panggung Akhir","Superstar Final"
+];
+
+function makeLevelDef(id) {
+    // Handcrafted progression curve (deterministic static data).
+    const name = LEVEL_NAMES[id - 1] || `Pesta ${id}`;
+    let players, turns, targetStars, targetCoins, startCoins, starPrice, aiSkill, bonusFirst, bonusSecond;
+    let minigamePool;
+    if (id <= 10) {
+        players = 2; turns = 10; targetStars = 1; targetCoins = 0; startCoins = 10; starPrice = 20;
+        aiSkill = 0.18 + id * 0.01; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = ["coin-catch","button-dash","memory-match","dodge-spikes","bomb-pass"];
+    } else if (id <= 20) {
+        players = 2; turns = id <= 15 ? 10 : 12; targetStars = 2; targetCoins = 15; startCoins = 10; starPrice = 20;
+        aiSkill = 0.28 + (id - 10) * 0.01; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = ["coin-catch","button-dash","memory-match","dodge-spikes","tug-rope","bomb-pass","boss-chase"];
+    } else if (id <= 35) {
+        players = 3; turns = 15; targetStars = id <= 28 ? 2 : 3; targetCoins = 20; startCoins = 10; starPrice = 20;
+        aiSkill = 0.36 + (id - 20) * 0.008; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = ["coin-catch","button-dash","dodge-spikes","memory-match","paint-zone","relay-run","boss-chase","bomb-pass"];
+    } else if (id <= 50) {
+        players = id <= 42 ? 3 : 4; turns = 15; targetStars = 3; targetCoins = 25; startCoins = 10; starPrice = 20;
+        aiSkill = 0.46 + (id - 35) * 0.008; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = GAMES.map((g) => g.id);
+    } else if (id <= 70) {
+        players = 4; turns = id <= 60 ? 15 : 18; targetStars = id <= 60 ? 3 : 4; targetCoins = 30; startCoins = 10; starPrice = 20;
+        aiSkill = 0.56 + (id - 50) * 0.008; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = GAMES.map((g) => g.id);
+    } else if (id <= 90) {
+        players = 4; turns = 20; targetStars = id <= 80 ? 4 : 5; targetCoins = 35; startCoins = 8; starPrice = 20;
+        aiSkill = 0.68 + (id - 70) * 0.008; bonusFirst = 10; bonusSecond = 5;
+        minigamePool = GAMES.map((g) => g.id);
+    } else {
+        players = 4; turns = 20; targetStars = id <= 95 ? 5 : 6; targetCoins = 40; startCoins = 8; starPrice = 20;
+        aiSkill = 0.82 + (id - 90) * 0.01; bonusFirst = 12; bonusSecond = 6;
+        minigamePool = GAMES.map((g) => g.id);
+    }
+    // Small per-level curated variations (handicap/target/setup tweaks).
+    const startStar = (id * 7 + 3) % BOARD.length;
+    const cpuHandicapCoins = id <= 20 ? 0 : id <= 50 ? 2 : 4;
+    const eventBoost = id >= 60 ? 1 : 0; // extra coin pressure via lower start/price feel
+    if (id % 10 === 0) { targetCoins += 10; } // milestone levels ask for better economy
+    if (id % 25 === 0) { targetStars += 1; turns += 2; } // boss-milestone scenarios
+    return {
+        id,
+        name,
+        turns,
+        players,
+        startCoins,
+        starPrice,
+        target: { stars: targetStars, coins: targetCoins, rank: 1 },
+        ai: { skill: Math.min(0.95, +aiSkill.toFixed(2)), handicapCoins: cpuHandicapCoins },
+        minigamePool: minigamePool.filter((x, i, a) => a.indexOf(x) === i),
+        bonusCoins: { first: bonusFirst, second: bonusSecond },
+        board: { startStar },
+        note: eventBoost ? "Tekanan ekonomi lebih tinggi." : "",
+    };
+}
+
+const LEVELS = Array.from({ length: PREDEFINED_LEVELS }, (_, i) => makeLevelDef(i + 1));
+
+function clampLevelNum(n) {
+    const x = Math.floor(Number(n) || 1);
+    return Math.max(1, Math.min(9999, x));
+}
+
+function generateLevel(levelNum) {
+    // Endless 101+: deterministic scenario generator (board category scenario).
+    const n = clampLevelNum(levelNum);
+    const rng = mulberry32((n * 2654435761 + 0x9e3779b9) >>> 0);
+    const tier = n - PREDEFINED_LEVELS;
+    const players = 4;
+    const turns = 20 + Math.min(10, Math.floor(tier / 10));
+    const targetStars = 6 + Math.floor(tier / 8);
+    const targetCoins = 40 + Math.floor(tier / 3) * 2;
+    const startCoins = Math.max(5, 8 - Math.floor(tier / 20));
+    const starPrice = 20;
+    const aiSkill = Math.min(0.98, 0.9 + tier * 0.002);
+    const poolSize = 6 + Math.floor(rng() * 5);
+    const pool = shuffleWithRng(GAMES.map((g) => g.id), rng).slice(0, poolSize);
+    // ensure at least one of each broad type appears over time by mixing
+    if (!pool.includes("coin-catch")) pool[0] = "coin-catch";
+    if (!pool.includes("button-dash")) pool[1] = "button-dash";
+    const startStar = Math.floor(rng() * BOARD.length);
+    return {
+        id: n,
+        name: `Endless Party ${tier}`,
+        turns,
+        players,
+        startCoins,
+        starPrice,
+        target: { stars: targetStars, coins: targetCoins, rank: 1 },
+        ai: { skill: +aiSkill.toFixed(2), handicapCoins: 4 + Math.floor(tier / 15) },
+        minigamePool: pool,
+        bonusCoins: { first: 12, second: 6 },
+        board: { startStar },
+        note: "Skenario endless generator.",
+        endless: true,
+    };
+}
+
+function shuffleWithRng(arr, rng) {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+}
+
+function getLevel(levelNum) {
+    const n = clampLevelNum(levelNum);
+    if (n <= PREDEFINED_LEVELS) return LEVELS[n - 1];
+    return generateLevel(n);
+}
+
+function loadCampaign() {
+    try {
+        // Versioned key: intentionally ignores legacy pestaBintangBest/progress.
+        for (const k of LEGACY_PROGRESS_KEYS) {
+            // Do not migrate old random/progress; just leave it unused.
+            void k;
+        }
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { schema: 1, unlocked: 1, lastLevel: 1, wins: 0 };
+        const p = JSON.parse(raw) || {};
+        if (p.schema !== 1) return { schema: 1, unlocked: 1, lastLevel: 1, wins: 0 };
+        return {
+            schema: 1,
+            unlocked: clampLevelNum(p.unlocked || 1),
+            lastLevel: clampLevelNum(p.lastLevel || 1),
+            wins: Math.max(0, Math.floor(Number(p.wins) || 0)),
+        };
+    } catch (_) {
+        return { schema: 1, unlocked: 1, lastLevel: 1, wins: 0 };
+    }
+}
+
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(prog)); } catch (_) { /* storage blocked */ }
+}
 
 const GAME_CSS = `
 .ps-app.game-fill{display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;color:#e2e8f0;font:14px/1.45 system-ui,sans-serif}
@@ -214,6 +392,7 @@ export function mount(root, context = {}) {
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
+    let campaignProg = loadCampaign();
     let state = null;
     let destroyed = false, waiter = null, renderKey = "";
     let epoch = 0; /* setiap restart menaikkan epoch: loop lama berhenti setelah sleep-nya selesai */
@@ -256,12 +435,12 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Aturan", items: [
-              "Tiap giliran: boleh pakai <b>1 item</b>, lalu lempar dadu <b>1â€“10</b> dan melangkah. Di percabangan, pilih jalur.",
-              "Biru +3 koin Â· Merah âˆ’3 Â· ! = event acak Â· item (maks 3) Â· aman.",
+              "Tiap giliran: boleh pakai <b>1 item</b>, lalu lempar dadu <b>1–10</b> dan melangkah. Di percabangan, pilih jalur.",
+              "Biru +3 koin · Merah −3 · ! = event acak · item (maks 3) · aman.",
               "Mendarat / melewati lokasi Bintang: beli 1 Bintang <b>20 koin</b>. Setelah dibeli, Bintang pindah.",
               "Setelah semua pemain jalan, ada <b>minigame</b>: juara +10 koin, runner-up +5 (tim menang +10/pemain).",
               "Setelah putaran terakhir: 3 <b>Bintang Bonus</b> (minigame terbanyak, koin terkumpul, event terbanyak). Bintang terbanyak menang!",
-              "Seri? Adu koin â†’ adu kemenangan minigame â†’ sudden death.",
+              "Seri? Adu koin → adu kemenangan minigame → sudden death.",
             ] },
             { title: "Item", items: [
               "Dadu Ganda: 2 dadu giliran ini.",
@@ -269,8 +448,8 @@ export function mount(root, context = {}) {
               "Tukar Tempat: tukar posisi dengan pemain pilihan.",
             ] },
             { title: "Kontrol", items: [
-              "Papan: klik tombol / Spasi / Enter. Bantuan: H Â· Cheat: C Â· Jeda: P / Esc Â· Ulangi: R.",
-              "Minigame hotseat: P1=A, P2=L, P3=â†, P4=â†’ (atau tap tombol masing-masing).",
+              "Papan: klik tombol / Spasi / Enter. Bantuan: H · Cheat: C · Jeda: P / Esc · Ulangi: R.",
+              "Minigame hotseat: P1=A, P2=L, P3=←, P4=→ (atau tap tombol masing-masing).",
               "Online: Spasi / tap tombolmu sendiri. Tombol Aturan di papan membuka panduan ini lagi.",
             ] },
           ],
@@ -302,7 +481,7 @@ export function mount(root, context = {}) {
     const ri = (n) => Math.floor(Math.random() * n);
     const gameDef = (id) => GAMES.find((g) => g.id === id);
     function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; }
-    /* Timer mentah (tidak ikut jeda) â€” dipakai gatePause agar tetap menunggu saat game dijeda. */
+    /* Timer mentah (tidak ikut jeda) — dipakai gatePause agar tetap menunggu saat game dijeda. */
     function rawSleep(ms) {
         return new Promise((res) => {
             if (destroyed) { res(); return; }
@@ -358,6 +537,17 @@ export function mount(root, context = {}) {
     /* Cheat hanya untuk host / mode lokal. Tamu room tidak boleh memakainya. */
     function canCheat() { return !online || Boolean(room?.isHost); }
     function active(ep) { return !destroyed && epoch === ep; }
+    function starPrice() { return Math.max(1, Math.floor(state?.levelDef?.starPrice || 20)); }
+    function aiSkill() { return Math.max(0.05, Math.min(0.99, Number(state?.levelDef?.ai?.skill) || 0.35)); }
+    function mgPool() {
+        const pool = state?.levelDef?.minigamePool;
+        const valid = Array.isArray(pool) ? pool.filter((id) => GAMES.some((g) => g.id === id)) : null;
+        return valid && valid.length ? valid : GAMES.map((g) => g.id);
+    }
+    function currentLevelLabel() {
+        const n = state?.levelNum || 1;
+        return n > PREDEFINED_LEVELS ? `Level ${n} (Endless)` : `Level ${n}/${PREDEFINED_LEVELS}`;
+    }
     function restartSession() {
         epoch++;
         timers.forEach((r) => { if (r.t) clearTimeout(r.t); r.t = null; r.res(); });
@@ -409,19 +599,28 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- State ---------- */
+    function defaultLevelNum() {
+        const p = campaignProg || loadCampaign();
+        return clampLevelNum(p.lastLevel || p.unlocked || 1);
+    }
     function lobbyState(prev) {
+        const levelNum = clampLevelNum(prev?.levelNum || defaultLevelNum());
+        const levelDef = getLevel(levelNum);
         const players = [0, 1, 2, 3].map((i) => {
             const human = prev ? prev.players[i].human : i === 0 || (online && i === 1);
             const char = prev ? prev.players[i].char : i;
             return {
                 name: i === 0 ? (playerName || "Kamu") : online && i === 1 ? "Tamu" : CHARS[char].name,
-                char, human, cpu: !human, coins: 10, stars: 0, pos: 0, items: [],
+                char, human, cpu: !human, coins: levelDef.startCoins, stars: 0, pos: 0, items: [],
                 stats: { mg: 0, gained: 0, events: 0 },
             };
         });
         return {
-            phase: "lobby", count: prev ? prev.count : 4,
-            settings: { turns: prev ? prev.settings.turns : 15 },
+            phase: "lobby", count: levelDef.players,
+            settings: { turns: levelDef.turns },
+            levelNum,
+            levelDef,
+            campaignResult: null,
             players, order: [], orderRolls: [], round: 0, turnIdx: 0, current: null,
             sub: "pre", dice: null, prompt: null, stepsLeft: 0, itemUsed: false, double: false,
             star: 25, banner: null, log: [], mg: null, bonus: [], ranking: [], shared: false,
@@ -460,12 +659,12 @@ export function mount(root, context = {}) {
         set("stars", focus ? focus.stars : 0);
         set("coins", focus ? focus.coins : 10);
         set("status", !s ? "Lobi" :
-            s.phase === "lobby" ? "Lobi" :
-                s.phase === "order" ? "Undian urutan" :
-                    s.phase === "mg" ? "Minigame" :
-                        s.phase === "bonus" ? "Bintang bonus" :
-                            s.phase === "results" ? "Hasil" :
-                                `Putaran ${s.round}/${s.settings.turns}`);
+            s.phase === "lobby" ? `Lobi · ${currentLevelLabel()}` :
+                s.phase === "order" ? `Undian · ${currentLevelLabel()}` :
+                    s.phase === "mg" ? `Minigame · ${currentLevelLabel()}` :
+                        s.phase === "bonus" ? `Bonus · ${currentLevelLabel()}` :
+                            s.phase === "results" ? `Hasil · ${currentLevelLabel()}` :
+                                `${currentLevelLabel()} · Putaran ${s.round}/${s.settings.turns}`);
         const paused = !!s?.paused;
         ui.setButton("pause", {
             label: paused ? "Lanjut" : "Jeda",
@@ -511,16 +710,27 @@ export function mount(root, context = {}) {
 
     function vLobby() {
         const s = state, host = !online || room.isHost;
+        const ld = s.levelDef || getLevel(s.levelNum || 1);
+        const unlocked = Math.max(1, campaignProg?.unlocked || 1);
+        const canPrev = host && s.levelNum > 1;
+        const canNext = host && s.levelNum < unlocked;
         return `<div class="ps-lobby">
       <h3>\u{1F389} Lobi Pesta</h3>
-      <div class="ps-lobrow"><label>Pemain:</label>${[2, 3, 4].map((n) => `<button class="ps-btn seg ${s.count === n ? "on" : ""}" data-act="lobby" data-k="count" data-v="${n}" ${host ? "" : "disabled"}>${n}</button>`).join("")}
-      <label>Putaran:</label>${[10, 15, 20].map((n) => `<button class="ps-btn seg ${s.settings.turns === n ? "on" : ""}" data-act="lobby" data-k="turns" data-v="${n}" ${host ? "" : "disabled"}>${n}</button>`).join("")}</div>
+      <div class="ps-banner"><b>${esc(currentLevelLabel())}</b> \u2014 ${esc(ld.name)}<br><span class="ps-dim">Target: ${esc(describeTarget(ld))} · Pemain: ${ld.players} · Putaran: ${ld.turns} · Harga bintang: ${ld.starPrice}\u{1FA99}</span></div>
+      <div class="ps-lobrow">
+        <button class="ps-btn small" data-act="lobby" data-k="level" data-v="-1" ${canPrev ? "" : "disabled"}>\u25C0</button>
+        <span class="ps-chip">LEVEL <b>${s.levelNum}</b> / unlock ${unlocked}</span>
+        <button class="ps-btn small" data-act="lobby" data-k="level" data-v="1" ${canNext ? "" : "disabled"}>\u25B6</button>
+        <span class="ps-dim">${s.levelNum > PREDEFINED_LEVELS ? "Endless generator" : "Predefined campaign"}</span>
+      </div>
+      <div class="ps-lobrow"><label>Pemain (skenario):</label>${[2, 3, 4].map((n) => `<button class="ps-btn seg ${ld.players === n ? "on" : ""}" disabled>${n}</button>`).join("")}
+      <label>Putaran:</label><span class="ps-chip"><b>${ld.turns}</b></span></div>
       <div class="ps-slots">${s.players.slice(0, s.count).map((p, i) => slotRow(p, i, host)).join("")}</div>
       <div class="ps-lobrow"><label>\u{1F50A} SFX</label><input type="range" min="0" max="100" value="${Math.round(prefs.sfx * 100)}" data-vol="sfx">
       <label>\u{1F3B5} Musik</label><input type="range" min="0" max="100" value="${Math.round(prefs.music * 100)}" data-vol="music"></div>
       <div class="ps-lobrow"><button class="ps-btn" data-act="rules">\u{1F4D6} Cara Main</button>
-      ${host ? '<button class="ps-btn primary big" data-act="start">\u25B6\uFE0F Mulai Pesta!</button>' : '<span class="ps-dim">Menunggu host memulai\u2026</span>'}</div>
-      <p class="ps-dim">Mode lokal: semua slot bisa Manusia (hotseat) atau CPU. Mode room: host = P1, tamu = P2, sisanya CPU.</p>
+      ${host ? `<button class="ps-btn primary big" data-act="start">\u25B6\uFE0F Mulai ${esc(currentLevelLabel())}</button>` : '<span class="ps-dim">Menunggu host memulai\u2026</span>'}</div>
+      <p class="ps-dim">Mode lokal: semua slot bisa Manusia (hotseat) atau CPU. Mode room: host = P1, tamu = P2. Skenario/AI/target ditentukan level campaign.</p>
     </div>`;
     }
     function slotRow(p, i, host) {
@@ -542,12 +752,12 @@ export function mount(root, context = {}) {
         const s = state;
         return `<div>
       <div class="ps-topbar">
-        <span class="ps-round">Putaran <b>${s.round}/${s.settings.turns}</b></span>
+        <span class="ps-round">${esc(currentLevelLabel())} <b>·</b> Putaran <b>${s.round}/${s.settings.turns}</b></span>
         <span>${s.order.map((pi, i) => `<span class="ps-ordchip ${i === s.turnIdx ? "on" : ""}">${CHARS[s.players[pi].char].emoji}</span>`).join("")}</span>
-        <span class="ps-starhint">\u2B50 di petak #${s.star}</span>
+        <span class="ps-starhint">\u2B50 #${s.star} · Target ${esc(describeTarget(s.levelDef))}</span>
         <button class="ps-btn small" data-act="rules">\u{1F4D6}</button>
       </div>
-      ${s.banner ? `<div class="ps-banner">${esc(s.banner)}</div>` : ""}
+      ${s.banner ? `<div class="ps-banner">${esc(s.banner)}</div>` : `<div class="ps-banner">${esc(s.levelDef?.name || "")} — Target: ${esc(describeTarget(s.levelDef))}</div>`}
       <div class="ps-main">
         <div class="ps-boardcol">${boardSVG()}<div class="ps-legend">\u{1F535} +3 \u00B7 \u{1F534} \u22123 \u00B7 \u{1F7E2} ! event \u00B7 \u{1F7E3} \u{1F381} item \u00B7 \u{1F6A9} aman \u00B7 \u2B50 toko Bintang (pindah setelah dibeli)</div></div>
         <aside class="ps-side">${s.players.slice(0, s.count).map((p, i) => playerCard(p, i)).join("")}${turnBox()}${logBox()}</aside>
@@ -605,18 +815,18 @@ export function mount(root, context = {}) {
         return `<div class="ps-turnbox"><div>${c.emoji} Giliran <b>${esc(p.name)}</b></div>${dice}${inner}</div>`;
     }
     function logBox() { return `<div class="ps-log">${state.log.slice().reverse().map((t) => `<div>${esc(t)}</div>`).join("")}</div>`; }
-    const shopBtns = (afford) => `<div class="ps-lobrow"><button class="ps-btn primary" data-act="shop" data-v="buy" ${afford ? "" : "disabled"}>\u2B50 Beli (\u221220 \u{1FA99})</button><button class="ps-btn" data-act="shop" data-v="skip">Lewati</button></div>${afford ? "" : '<p class="ps-dim">Koin belum cukup untuk membeli Bintang.</p>'}`;
+    const shopBtns = (afford) => `<div class="ps-lobrow"><button class="ps-btn primary" data-act="shop" data-v="buy" ${afford ? "" : "disabled"}>\u2B50 Beli (\u2212${starPrice()} \u{1FA99})</button><button class="ps-btn" data-act="shop" data-v="skip">Lewati</button></div>${afford ? "" : '<p class="ps-dim">Koin belum cukup untuk membeli Bintang.</p>'}`;
     const waitMsg = () => `<p class="ps-dim">Menunggu pilihan ${esc(state.players[state.current].name)}\u2026</p>`;
     function promptOverlay() {
         const s = state, pr = s.prompt;
         if (!pr || helpOpen || cheatsOpen) return "";
         const act = canAct(s.current);
         const p = s.players[s.current];
-        const affordStar = p.coins >= 20;
+        const affordStar = p.coins >= starPrice();
         let body = "";
         if (pr.kind === "fork") body = `<h3>\u{1F531} Percabangan!</h3><p>Pilih jalur:</p>${act ? `<div class="ps-lobrow">${pr.opts.map((o) => `<button class="ps-btn primary" data-act="fork" data-v="${o}">${o >= N_OUT ? "\u2197\uFE0F Jalur Pintas" : "\u2B06\uFE0F Jalur Luar"}</button>`).join("")}</div>` : waitMsg()}`;
-        else if (pr.kind === "shopPass") body = `<h3>\u2B50 Melewati Bintang!</h3><p>Berhenti di sini dan beli Bintang (20 \u{1FA99})? Sisa langkahmu hangus.</p>${act ? shopBtns(affordStar) : waitMsg()}`;
-        else if (pr.kind === "shop") body = `<h3>\u2B50 Toko Bintang</h3><p>Beli 1 Bintang seharga 20 \u{1FA99}? Koinmu: ${p.coins}</p>${act ? shopBtns(affordStar) : waitMsg()}`;
+        else if (pr.kind === "shopPass") body = `<h3>\u2B50 Melewati Bintang!</h3><p>Berhenti di sini dan beli Bintang (${starPrice()} \u{1FA99})? Sisa langkahmu hangus.</p>${act ? shopBtns(affordStar) : waitMsg()}`;
+        else if (pr.kind === "shop") body = `<h3>\u2B50 Toko Bintang</h3><p>Beli 1 Bintang seharga ${starPrice()} \u{1FA99}? Koinmu: ${p.coins}</p>${act ? shopBtns(affordStar) : waitMsg()}`;
         else if (pr.kind === "swap") body = `<h3>\u{1F500} Tukar Tempat</h3><p>Pilih pemain:</p>${act ? `<div class="ps-lobrow">${[...Array(s.count).keys()].filter((i) => i !== s.current).map((i) => `<button class="ps-btn" data-act="itemTarget" data-v="${i}">${CHARS[s.players[i].char].emoji} ${esc(s.players[i].name)}</button>`).join("")}</div>` : waitMsg()}`;
         return `<div class="ps-overlay"><div class="ps-modal">${body}</div></div>`;
     }
@@ -751,14 +961,20 @@ export function mount(root, context = {}) {
         });
         const winners = rank.filter((pi) => places[pi] === 1);
         const heights = [120, 92, 70, 54];
+        const cr = s.campaignResult;
+        const passed = !!cr?.passed;
+        const nextLevel = clampLevelNum((s.levelNum || 1) + 1);
         return `<div>
       <h3>\u{1F3C6} ${winners.map((pi) => esc(s.players[pi].name)).join(" & ")} menang!${s.shared ? " (gelar bersama)" : ""}</h3>
+      <div class="ps-banner"><b>${esc(currentLevelLabel())}: ${esc(s.levelDef?.name || "")}</b><br>
+      ${passed ? `\u2705 <b>Lulus!</b> ${esc(cr?.reason || "")}` : `\u274C <b>Belum lulus.</b> ${esc(cr?.reason || "")}`}<br>
+      <span class="ps-dim">Target: ${esc(describeTarget(s.levelDef))}</span></div>
       <div class="ps-podium">${rank.map((pi) => { const p = s.players[pi], c = CHARS[p.char]; return `<div class="ps-podcol"><div class="ps-podemoji">${c.emoji}</div><div class="ps-podname">${esc(p.name)}</div><div class="ps-podbar" style="height:${heights[places[pi] - 1] || 50}px;background:${c.color}"><b>${places[pi]}</b></div><div class="ps-dim">\u2B50${p.stars} \u00B7 \u{1FA99}${p.coins}</div></div>`; }).join("")}</div>
       <table class="ps-table"><tr><th>#</th><th>Pemain</th><th>\u2B50</th><th>\u{1FA99}</th><th>\u{1F3AE} Menang</th><th>\u2757 Event</th></tr>
       ${rank.map((pi) => { const p = s.players[pi]; return `<tr><td>${places[pi]}</td><td>${CHARS[p.char].emoji} ${esc(p.name)}${p.cpu ? " \u{1F916}" : ""}</td><td>${p.stars}</td><td>${p.coins}</td><td>${p.stats.mg}</td><td>${p.stats.events}</td></tr>`; }).join("")}</table>
-      <p class="ps-dim">Rekor tersimpan: \u2B50 ${readBest().stars} \u00B7 \u{1F3C6} ${readBest().wins} kemenangan</p>
+      <p class="ps-dim">Campaign unlock: Level ${Math.max(1, campaignProg?.unlocked || 1)} · Rekor: \u2B50 ${readBest().stars} \u00B7 \u{1F3C6} ${readBest().wins} kemenangan</p>
       <div class="ps-lobrow">
-        ${!online || room.isHost ? '<button class="ps-btn primary" data-act="play-again">\u{1F501} Main Lagi</button><button class="ps-btn" data-act="change-settings">\u2699\uFE0F Ubah Pengaturan</button>' : '<span class="ps-dim">Menunggu host untuk main lagi\u2026</span>'}
+        ${!online || room.isHost ? `${passed ? `<button class="ps-btn primary" data-act="next-level">\u25B6\uFE0F Level ${nextLevel}</button>` : ""}<button class="ps-btn ${passed ? "" : "primary"}" data-act="play-again">\u{1F501} Ulangi</button><button class="ps-btn" data-act="change-settings">\u2699\uFE0F Lobi</button>` : '<span class="ps-dim">Menunggu host untuk main lagi\u2026</span>'}
         <button class="ps-btn" data-act="menu">\u{1F3E0} Menu Utama</button>
       </div></div>`;
     }
@@ -809,6 +1025,41 @@ export function mount(root, context = {}) {
       </div>
       <div class="ps-foot"><button class="ps-btn primary" data-act="pause" data-v="0">\u25B6\uFE0F Lanjut</button><button class="ps-btn" data-act="rules">\u{1F4D6} Aturan</button><button class="ps-btn" data-act="menu">\u{1F3E0} Menu</button></div>
     </div></div>`;
+    }
+
+    function describeTarget(levelDef) {
+        const t = levelDef?.target || {};
+        const parts = [];
+        if (t.stars) parts.push(`\u2B50${t.stars}+`);
+        if (t.coins) parts.push(`\u{1FA99}${t.coins}+`);
+        parts.push("Juara #1");
+        return parts.join(" · ");
+    }
+    function evaluateCampaign() {
+        const s = state;
+        const ld = s?.levelDef;
+        if (!s || !ld) return { passed: false, reason: "Level tidak ditemukan." };
+        const me = s.players[playerIndex];
+        const rank = s.ranking || [];
+        const myPlace = Math.max(1, rank.indexOf(playerIndex) + 1);
+        const t = ld.target || {};
+        const needStars = Math.max(0, Math.floor(Number(t.stars) || 0));
+        const needCoins = Math.max(0, Math.floor(Number(t.coins) || 0));
+        const needRank = Math.max(1, Math.floor(Number(t.rank) || 1));
+        const okStars = me.stars >= needStars;
+        const okCoins = me.coins >= needCoins;
+        const okRank = myPlace <= needRank;
+        const passed = okStars && okCoins && okRank;
+        const reasons = [];
+        if (!okRank) reasons.push(`peringkat P1 #${myPlace} (butuh #${needRank})`);
+        if (!okStars) reasons.push(`bintang ${me.stars}/${needStars}`);
+        if (!okCoins) reasons.push(`koin ${me.coins}/${needCoins}`);
+        return {
+            passed,
+            myPlace,
+            needStars, needCoins, needRank,
+            reason: passed ? "Target tercapai!" : `Belum: ${reasons.join(", ")}.`,
+        };
     }
 
     /* ---------- Aksi & validasi ---------- */
@@ -865,6 +1116,10 @@ export function mount(root, context = {}) {
             if (!online || actor === 0) {
                 if (a.t === "change-settings" || a.t === "again") { restartSession(); state = lobbyState(state); renderKey = ""; publish(); }
                 else if (a.t === "play-again") { restartSession(); state = lobbyState(state); renderKey = ""; publish(); void startGame().catch(console.warn); }
+                else if (a.t === "next-level") {
+                    const next = clampLevelNum((state.levelNum || 1) + 1);
+                    restartSession(); state = lobbyState({ ...state, levelNum: Math.min(next, Math.max(1, campaignProg?.unlocked || 1)) }); renderKey = ""; publish(); void startGame().catch(console.warn);
+                }
             }
             return;
         }
@@ -890,8 +1145,18 @@ export function mount(root, context = {}) {
         if (a.t === "start") { startGame(); return; }
         if (a.t !== "lobby") return;
         const s = state;
-        if (a.k === "count" && [2, 3, 4].includes(a.v)) s.count = a.v;
-        else if (a.k === "turns" && [10, 15, 20].includes(a.v)) s.settings.turns = a.v;
+        if (a.k === "level") {
+            const dir = Number(a.v) || 0;
+            const next = clampLevelNum((s.levelNum || 1) + dir);
+            const unlocked = Math.max(1, campaignProg?.unlocked || 1);
+            s.levelNum = Math.min(next, unlocked);
+            s.levelDef = getLevel(s.levelNum);
+            s.count = s.levelDef.players;
+            s.settings.turns = s.levelDef.turns;
+            for (let i = 0; i < s.players.length; i++) { s.players[i].coins = s.levelDef.startCoins; s.players[i].stars = 0; }
+        }
+        else if (a.k === "count" && [2, 3, 4].includes(a.v)) { s.count = a.v; }
+        else if (a.k === "turns" && [10, 15, 20].includes(a.v)) { s.settings.turns = a.v; }
         else if (a.k === "human" && !online && a.p >= 0 && a.p < 4) s.players[a.p].human = !s.players[a.p].human;
         else if (a.k === "char") setChar(a.p, a.v);
         else return;
@@ -919,13 +1184,24 @@ export function mount(root, context = {}) {
     async function startGame() {
         if (!state || state.phase !== "lobby" || state.count < 2) return;
         const ep = epoch, s = state;
+        s.levelDef = getLevel(s.levelNum);
+        // Apply campaign scenario (board/setup/objective/AI).
+        s.count = Math.max(2, Math.min(4, Math.floor(Number(s.levelDef.players) || s.count)));
+        s.settings.turns = Math.max(5, Math.floor(Number(s.levelDef.turns) || s.settings.turns));
         s.phase = "order"; s.paused = false; s.order = []; s.orderRolls = []; s.log = []; s.ranking = []; s.bonus = []; s.shared = false;
+        s.campaignResult = null;
         for (let i = 0; i < s.count; i++) {
             const p = s.players[i];
-            p.coins = 10; p.stars = 0; p.pos = 0; p.items = []; p.cpu = !p.human;
+            p.coins = Math.max(0, Math.floor(Number(s.levelDef.startCoins) || 10));
+            p.stars = 0; p.pos = 0; p.items = []; p.cpu = !p.human;
             p.stats = { mg: 0, gained: 0, events: 0 };
+            // AI handicap/setup for scenario variety.
+            if (p.cpu) p.coins += Math.max(0, Math.floor(Number(s.levelDef.ai?.handicapCoins) || 0));
         }
-        s.star = relocateStar(-1);
+        const startStar = Number.isInteger(s.levelDef.board?.startStar) ? s.levelDef.board.startStar : -1;
+        s.star = (startStar >= 0 && startStar < BOARD.length && startStar !== 0) ? startStar : relocateStar(-1);
+        note(`\u{1F3AF} ${currentLevelLabel()}: ${s.levelDef.name}`);
+        note(`Target: ${describeTarget(s.levelDef)}`);
         publish();
         let rolls, guard = 0;
         do { rolls = Array.from({ length: s.count }, () => 1 + ri(10)); guard++; } while (new Set(rolls).size !== rolls.length && guard < 60);
@@ -952,15 +1228,17 @@ export function mount(root, context = {}) {
             }
             if (s.forceMG) {
                 s.forceMG = false;
+                const pool = mgPool().map((id) => gameDef(id)).filter(Boolean);
                 let fg;
-                do { fg = GAMES[ri(GAMES.length)]; } while (fg.id === s.lastMG);
+                do { fg = pool[ri(pool.length)] || GAMES[ri(GAMES.length)]; } while (fg.id === s.lastMG && pool.length > 1);
                 s.lastMG = fg.id;
                 note(`\u26A1 Minigame paksa: ${fg.name}`);
                 publish();
                 await runMinigame(fg.id, [...Array(s.count).keys()]); if (!active(ep)) return;
             }
+            const pool = mgPool().map((id) => gameDef(id)).filter(Boolean);
             let g;
-            do { g = GAMES[ri(GAMES.length)]; } while (g.id === s.lastMG);
+            do { g = pool[ri(pool.length)] || GAMES[ri(GAMES.length)]; } while (g.id === s.lastMG && pool.length > 1);
             s.lastMG = g.id;
             await runMinigame(g.id, [...Array(s.count).keys()]); if (!active(ep)) return;
         }
@@ -1079,7 +1357,7 @@ export function mount(root, context = {}) {
                     s.prompt = null;
                 } else nx = cpuFork(opts);
             }
-            if (nx === s.star && p.coins >= 20 && left > 1) {
+            if (nx === s.star && p.coins >= starPrice() && left > 1) {
                 let stop = true;
                 if (!p.cpu) {
                     s.prompt = { kind: "shopPass" }; publish();
@@ -1112,7 +1390,8 @@ export function mount(root, context = {}) {
     }
     async function starShop(pi) {
         const ep = epoch, s = state, p = s.players[pi];
-        if (p.coins < 20) { note(`\u2B50 ${p.name} tak mampu membeli Bintang (butuh 20 \u{1FA99})`); publish(); return; }
+        const price = starPrice();
+        if (p.coins < price) { note(`\u2B50 ${p.name} tak mampu membeli Bintang (butuh ${price} \u{1FA99})`); publish(); return; }
         let buy = true;
         if (!p.cpu) {
             s.prompt = { kind: "shop" }; publish();
@@ -1121,7 +1400,7 @@ export function mount(root, context = {}) {
             s.prompt = null;
         }
         if (buy) {
-            p.coins -= 20; p.stars++;
+            p.coins -= price; p.stars++;
             sfx("star"); note(`\u2B50 ${p.name} membeli Bintang! Total ${p.stars}\u2B50`);
             s.star = relocateStar(s.star);
             publish(); await sleep(900);
@@ -1257,6 +1536,7 @@ export function mount(root, context = {}) {
     function engineTick(G, mg) {
         const s = state, n = mg.players.length;
         const isCPU = (i) => s.players[mg.players[i]].cpu;
+        const sk = aiSkill();
         if (G.engine === "mash") {
             for (let i = 0; i < n; i++) {
                 if (G.id === "relay-run") {
@@ -1264,13 +1544,13 @@ export function mount(root, context = {}) {
                     const team = mg.teams.findIndex((t) => t.includes(mg.players[i]));
                     if (mg.teams[team].indexOf(mg.players[i]) !== leg) continue;
                 }
-                if (isCPU(i) && Math.random() < 0.34) doPress(G, mg, i);
+                if (isCPU(i) && Math.random() < (0.18 + sk * 0.28)) doPress(G, mg, i);
             }
         } else if (G.engine === "coin") {
             for (let i = 0; i < n; i++) {
                 if (!isCPU(i)) continue;
                 const pos = markerPos(mg, i);
-                if (pos >= 44 && pos <= 56 && mg.tick >= mg.lock[i] && Math.random() < 0.5) doPress(G, mg, i);
+                if (pos >= 44 && pos <= 56 && mg.tick >= mg.lock[i] && Math.random() < (0.25 + sk * 0.45)) doPress(G, mg, i);
             }
         } else if (G.engine === "spike") {
             for (let i = 0; i < n; i++) {
@@ -1279,7 +1559,7 @@ export function mount(root, context = {}) {
                     mg.lives[i]--;
                     mg.arr[i] = mg.tick + 22 + ri(26);
                     if (mg.lives[i] <= 0) mg.dead[i] = mg.tick;
-                } else if (isCPU(i) && mg.arr[i] - mg.tick === 2 && Math.random() < 0.86) doPress(G, mg, i);
+                } else if (isCPU(i) && mg.arr[i] - mg.tick === 2 && Math.random() < (0.55 + sk * 0.4)) doPress(G, mg, i);
             }
         } else if (G.engine === "memory") {
             const t = mg.tick;
@@ -1290,11 +1570,11 @@ export function mount(root, context = {}) {
                 if (isCPU(i) && mg.idx[i] < 4 && t >= mg.next[i]) {
                     mg.next[i] = t + 6;
                     const want = mg.seq[mg.idx[i]];
-                    seqInput(mg, i, Math.random() < 0.85 ? want : (want + 1 + ri(3)) % 4);
+                    seqInput(mg, i, Math.random() < (0.55 + sk * 0.38) ? want : (want + 1 + ri(3)) % 4);
                 }
             }
         } else if (G.engine === "paint") {
-            for (let i = 0; i < n; i++) if (isCPU(i) && Math.random() < 0.3) doPress(G, mg, i);
+            for (let i = 0; i < n; i++) if (isCPU(i) && Math.random() < (0.16 + sk * 0.24)) doPress(G, mg, i);
         } else if (G.engine === "lane") {
             if (mg.tick % 30 === 0 && mg.tick > 0) {
                 mg.pulse++;
@@ -1313,7 +1593,7 @@ export function mount(root, context = {}) {
                     if (!isCPU(i) || mg.out[i]) return;
                     if (mg.mode === "chase" && pi === mg.solo) {
                         const alive = mg.players.map((q, j) => ({ q, j })).filter((o) => o.q !== mg.solo && !mg.out[o.j]);
-                        if (alive.length && Math.random() < 0.5) {
+                        if (alive.length && Math.random() < (0.25 + sk * 0.45)) {
                             const cnt = [0, 1, 2].map((l) => alive.filter((o) => mg.lane[o.j] === l).length);
                             mg.lane[i] = cnt.indexOf(Math.max(...cnt));
                         } else mg.lane[i] = ri(3);
@@ -1324,13 +1604,15 @@ export function mount(root, context = {}) {
         } else if (G.engine === "bomb") {
             if (mg.tick % 20 === 0) mg.holder = (mg.holder + 1) % mg.group.length;
             mg.group.forEach((pi) => {
-                if (s.players[pi].cpu && mg.group[mg.holder] === pi && Math.random() < 0.07) doPress(G, mg, mg.players.indexOf(pi));
+                if (s.players[pi].cpu && mg.group[mg.holder] === pi && Math.random() < (0.03 + sk * 0.08)) doPress(G, mg, mg.players.indexOf(pi));
             });
             if (s.players[mg.solo].cpu && mg.guess < 0 && mg.tick === 90) mg.guess = mg.group[ri(mg.group.length)];
         }
     }
     function mgResults(G, mg, opts) {
         const s = state, parts = mg.players, rows = [];
+        const bFirst = Math.max(0, Math.floor(Number(s.levelDef?.bonusCoins?.first) || 10));
+        const bSecond = Math.max(0, Math.floor(Number(s.levelDef?.bonusCoins?.second) || 5));
         let headline = "";
         if (G.type === "ffa") {
             const val = parts.map((pi, i) =>
@@ -1338,7 +1620,7 @@ export function mount(root, context = {}) {
                     G.engine === "memory" ? mg.ok[i] * 10 - mg.miss[i] * 3 :
                         mg.scores[i]);
             const order = parts.map((pi, i) => ({ pi, v: val[i] })).sort((a, b) => b.v - a.v);
-            const pot = [10, 5, 0, 0];
+            const pot = [bFirst, bSecond, 0, 0];
             let i = 0, place = 1;
             while (i < order.length) {
                 let j = i;
@@ -1358,7 +1640,7 @@ export function mount(root, context = {}) {
             const win = ts[0] === ts[1] ? -1 : ts[0] > ts[1] ? 0 : 1;
             mg.teams.forEach((t, ti) => t.forEach((pi) => rows.push({
                 p: pi, place: win < 0 ? 1 : ti === win ? 1 : 2,
-                coins: opts.sudden ? 0 : win < 0 ? 5 : ti === win ? 10 : 0,
+                coins: opts.sudden ? 0 : win < 0 ? bSecond : ti === win ? bFirst : 0,
                 win: win < 0 || ti === win, score: ts[ti],
             })));
             headline = win < 0 ? `${G.icon} ${G.name}: seri!` : `${G.icon} ${G.name}: Tim ${win === 0 ? "Biru \u{1F535}" : "Merah \u{1F534}"} menang!`;
@@ -1367,8 +1649,8 @@ export function mount(root, context = {}) {
             if (G.engine === "lane" && mg.mode === "chase") outcome = parts.every((pi, i) => pi === mg.solo || mg.out[i]) ? "solo" : "group";
             else if (G.engine === "lane") outcome = mg.goals >= 4 ? "solo" : mg.goals === 3 ? "draw" : "group";
             else outcome = mg.guess === mg.group[mg.holder] ? "solo" : "group";
-            rows.push({ p: mg.solo, place: outcome === "group" ? 2 : 1, coins: opts.sudden ? 0 : outcome === "solo" ? 10 : outcome === "draw" ? 5 : 0, win: outcome === "solo" });
-            mg.group.forEach((pi) => rows.push({ p: pi, place: outcome === "solo" ? 2 : 1, coins: opts.sudden ? 0 : outcome === "group" ? 10 : outcome === "draw" ? 3 : 0, win: outcome === "group" }));
+            rows.push({ p: mg.solo, place: outcome === "group" ? 2 : 1, coins: opts.sudden ? 0 : outcome === "solo" ? bFirst : outcome === "draw" ? bSecond : 0, win: outcome === "solo" });
+            mg.group.forEach((pi) => rows.push({ p: pi, place: outcome === "solo" ? 2 : 1, coins: opts.sudden ? 0 : outcome === "group" ? bFirst : outcome === "draw" ? Math.max(1, Math.floor(bSecond * 0.6)) : 0, win: outcome === "group" }));
             headline = outcome === "draw" ? `${G.icon} ${G.name}: seri!` : `${G.icon} ${G.name}: ${outcome === "solo" ? s.players[mg.solo].name + " (solo) menang!" : "Tim trio menang!"}`;
         }
         return { rows, headline };
@@ -1425,6 +1707,19 @@ export function mount(root, context = {}) {
             s.shared = winners.length > 1;
         }
         s.ranking = idx; s.phase = "results";
+        s.campaignResult = evaluateCampaign();
+        if (s.campaignResult.passed) {
+            const n = clampLevelNum(s.levelNum);
+            campaignProg.unlocked = Math.max(campaignProg.unlocked || 1, n + 1);
+            campaignProg.lastLevel = n + 1;
+            campaignProg.wins = (campaignProg.wins || 0) + 1;
+            saveCampaign(campaignProg);
+            note(`\u2705 Level ${n} selesai!`);
+        } else {
+            campaignProg.lastLevel = clampLevelNum(s.levelNum);
+            saveCampaign(campaignProg);
+            note(`\u274C ${s.campaignResult.reason}`);
+        }
         sfx("win"); saveBest(); publish();
     }
 
@@ -1470,7 +1765,7 @@ export function mount(root, context = {}) {
     function onKey(e) {
         if (destroyed || !state) return;
         const c = e.code;
-        /* Prioritas: H â†’ C â†’ P/Esc â†’ R â†’ aksi game. */
+        /* Prioritas: H → C → P/Esc → R → aksi game. */
         if (c === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (c === "KeyC") {
             if (!helpOpen && canCheat()) { cheatsOpen = !cheatsOpen; if (cheatsOpen) { /* biarkan state apa adanya */ } render(); }

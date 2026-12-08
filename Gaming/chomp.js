@@ -192,10 +192,229 @@ const SIZES = [
 ];
 
 const STORE = {
-  best: "chompBest",
-  stats: "chompStats",
-  settings: "chompSettings",
+  best: "chompBest_v2",
+  stats: "chompStats_v2",
+  settings: "chompSettings_v2",
+  progress: "chompProgress_v2",
 };
+
+const LEGACY_KEYS = ["chompBest", "chompStats", "chompSettings"];
+
+function clearLegacyProgress() {
+  try {
+    for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+  } catch { /* ignore */ }
+}
+
+function loadProgress() {
+  const p = loadJSON(STORE.progress, { schemaVersion: 2, level: 1, unlocked: 1, wins: 0 });
+  const level = clamp(Number(p.level) || 1, 1, 9999);
+  const unlocked = clamp(Number(p.unlocked) || 1, 1, 9999);
+  const wins = Math.max(0, Number(p.wins) || 0);
+  return { schemaVersion: 2, level, unlocked: Math.max(level, unlocked), wins };
+}
+
+function saveProgress(p) { saveJSON(STORE.progress, p); }
+
+// Deterministic seeded RNG for 101+ endless generation.
+function seededRng(seed) {
+  let t = (seed >>> 0) || 1;
+  return function rand() {
+    t += 0x6d2b79f5;
+    let x = t;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function normalizeWidths(raw, rows, cols) {
+  const w = Array.from({ length: rows }, () => 0);
+  for (let r = 0; r < rows; r++) {
+    const v = Array.isArray(raw) ? raw[r] : cols;
+    const max = r === 0 ? (w[0] || cols) : w[r - 1];
+    const lim = r === 0 ? cols : Math.min(cols, max);
+    w[r] = clamp(Number(v) || 0, 0, lim);
+  }
+  if (w[0] < 1) w[0] = 1; // poison must exist
+  // enforce non-increasing
+  for (let r = 1; r < rows; r++) w[r] = Math.min(w[r], w[r - 1]);
+  return w;
+}
+
+function boardFromLevel(def) {
+  const rows = clamp(Number(def.rows) || 5, 3, 8);
+  const cols = clamp(Number(def.cols) || 7, 4, 10);
+  const widths = normalizeWidths(def.widths || Array.from({ length: rows }, () => cols), rows, cols);
+  const ai = def.ai === "easy" ? "easy" : "hard";
+  const objective = def.objective || "win";
+  return { rows, cols, widths, ai, objective, name: def.name || `Level ${def.id || "?"}` };
+}
+
+function generateEndlessLevel(levelNum) {
+  // 101+ endless: deterministic curated-feeling positions from seeded generator.
+  const n = levelNum - 100; // 1-based endless index
+  const rand = seededRng(levelNum * 2654435761);
+  const sizes = [
+    { rows: 5, cols: 7 },
+    { rows: 6, cols: 8 },
+    { rows: 7, cols: 9 },
+    { rows: 8, cols: 10 },
+    { rows: 6, cols: 9 },
+    { rows: 7, cols: 10 },
+  ];
+  const size = sizes[Math.floor(rand() * sizes.length)];
+  const rows = size.rows;
+  const cols = size.cols;
+  // Build a fair pre-bitten shape: start full then apply deterministic random bites,
+  // but never eat poison and leave a non-trivial position.
+  let w = Array.from({ length: rows }, () => cols);
+  const bites = 1 + Math.floor(rand() * Math.min(4 + Math.floor(n / 8), rows + cols - 2));
+  for (let i = 0; i < bites; i++) {
+    const moves = listLegalMoves(w, true);
+    if (moves.length <= 2) break;
+    // prefer moves that keep the board interesting (not too tiny)
+    const pick = moves[Math.floor(rand() * moves.length)];
+    const next = applyBite(w, pick.r, pick.c);
+    if (!isPoisonOnly(next) && remainingCount(next) >= 3) w = next;
+  }
+  // Ensure valid/non-trivial
+  w = normalizeWidths(w, rows, cols);
+  if (isPoisonOnly(w)) w = Array.from({ length: rows }, () => cols);
+  const ai = rand() < Math.min(0.25 + n * 0.01, 0.75) ? "hard" : (n % 3 === 0 ? "easy" : "hard");
+  return {
+    id: levelNum,
+    rows,
+    cols,
+    widths: w,
+    ai,
+    objective: "win",
+    name: `Endless ${n}`,
+    endless: true,
+  };
+}
+
+// 100 handcrafted predefined levels (Board category mechanic):
+// each level = curated board position/setup/objective (win/avoid poison) with AI difficulty.
+// widths are bottom-to-top row widths (pre-bitten setup); full rectangle when widths[r] === cols.
+const LEVELS = [
+  // Tier 1 (1-10): 3x4 intro, full boards, easy AI.
+  { id: 1, rows: 3, cols: 4, widths: [4,4,4], ai: "easy", objective: "win", name: "First Bite" },
+  { id: 2, rows: 3, cols: 4, widths: [4,4,3], ai: "easy", objective: "win", name: "Nibbled Corner" },
+  { id: 3, rows: 3, cols: 4, widths: [4,3,3], ai: "easy", objective: "win", name: "Step Stool" },
+  { id: 4, rows: 3, cols: 4, widths: [4,4,2], ai: "easy", objective: "win", name: "High Shelf" },
+  { id: 5, rows: 3, cols: 4, widths: [4,2,2], ai: "easy", objective: "win", name: "Wide Base" },
+  { id: 6, rows: 3, cols: 4, widths: [3,3,3], ai: "easy", objective: "win", name: "Square Snack" },
+  { id: 7, rows: 3, cols: 4, widths: [4,3,1], ai: "easy", objective: "win", name: "Staircase" },
+  { id: 8, rows: 3, cols: 4, widths: [4,2,1], ai: "easy", objective: "win", name: "Narrow Top" },
+  { id: 9, rows: 3, cols: 4, widths: [3,2,1], ai: "easy", objective: "win", name: "Neat Steps" },
+  { id: 10, rows: 3, cols: 4, widths: [4,1,1], ai: "easy", objective: "win", name: "Long Ledge" },
+  // Tier 2 (11-20): 4x5, easy, introduce shapes.
+  { id: 11, rows: 4, cols: 5, widths: [5,5,5,5], ai: "easy", objective: "win", name: "Bigger Bar" },
+  { id: 12, rows: 4, cols: 5, widths: [5,5,5,3], ai: "easy", objective: "win", name: "Chipped Top" },
+  { id: 13, rows: 4, cols: 5, widths: [5,5,4,2], ai: "easy", objective: "win", name: "Four Steps" },
+  { id: 14, rows: 4, cols: 5, widths: [5,4,4,4], ai: "easy", objective: "win", name: "Low Bite" },
+  { id: 15, rows: 4, cols: 5, widths: [5,4,3,2], ai: "easy", objective: "win", name: "Even Stair" },
+  { id: 16, rows: 4, cols: 5, widths: [5,5,3,1], ai: "easy", objective: "win", name: "Tall Chimney" },
+  { id: 17, rows: 4, cols: 5, widths: [4,4,4,4], ai: "easy", objective: "win", name: "Trimmed Block" },
+  { id: 18, rows: 4, cols: 5, widths: [5,3,3,1], ai: "easy", objective: "win", name: "Two Shelves" },
+  { id: 19, rows: 4, cols: 5, widths: [5,4,2,1], ai: "easy", objective: "win", name: "Slide" },
+  { id: 20, rows: 4, cols: 5, widths: [5,2,2,2], ai: "easy", objective: "win", name: "Flat Top" },
+  // Tier 3 (21-30): 5x6, mixed difficulty.
+  { id: 21, rows: 5, cols: 6, widths: [6,6,6,6,6], ai: "easy", objective: "win", name: "Full Tray" },
+  { id: 22, rows: 5, cols: 6, widths: [6,6,5,4,3], ai: "easy", objective: "win", name: "Gentle Slope" },
+  { id: 23, rows: 5, cols: 6, widths: [6,5,5,3,1], ai: "easy", objective: "win", name: "Broken Steps" },
+  { id: 24, rows: 5, cols: 6, widths: [6,6,4,2,2], ai: "hard", objective: "win", name: "First Test" },
+  { id: 25, rows: 5, cols: 6, widths: [5,5,5,5,5], ai: "easy", objective: "win", name: "Square Tray" },
+  { id: 26, rows: 5, cols: 6, widths: [6,4,4,4,2], ai: "hard", objective: "win", name: "Double Ledge" },
+  { id: 27, rows: 5, cols: 6, widths: [6,5,4,3,2], ai: "hard", objective: "win", name: "Perfect Stair" },
+  { id: 28, rows: 5, cols: 6, widths: [6,6,6,2,1], ai: "hard", objective: "win", name: "High Wall" },
+  { id: 29, rows: 5, cols: 6, widths: [5,4,3,2,1], ai: "hard", objective: "win", name: "Pyramid" },
+  { id: 30, rows: 5, cols: 6, widths: [6,3,3,3,3], ai: "hard", objective: "win", name: "Thick Cap" },
+  // Tier 4 (31-40): 5x7, hard.
+  { id: 31, rows: 5, cols: 7, widths: [7,7,7,7,7], ai: "hard", objective: "win", name: "Classic Bar" },
+  { id: 32, rows: 5, cols: 7, widths: [7,7,6,5,4], ai: "hard", objective: "win", name: "Slow Ramp" },
+  { id: 33, rows: 5, cols: 7, widths: [7,6,5,4,3], ai: "hard", objective: "win", name: "Seven Steps" },
+  { id: 34, rows: 5, cols: 7, widths: [7,7,5,3,1], ai: "hard", objective: "win", name: "Jagged Edge" },
+  { id: 35, rows: 5, cols: 7, widths: [6,6,6,6,2], ai: "hard", objective: "win", name: "Heavy Top" },
+  { id: 36, rows: 5, cols: 7, widths: [7,5,5,2,2], ai: "hard", objective: "win", name: "Two Towers" },
+  { id: 37, rows: 5, cols: 7, widths: [7,4,4,4,1], ai: "hard", objective: "win", name: "Middle Block" },
+  { id: 38, rows: 5, cols: 7, widths: [6,5,4,3,2], ai: "hard", objective: "win", name: "Trim Stair" },
+  { id: 39, rows: 5, cols: 7, widths: [7,7,3,3,3], ai: "hard", objective: "win", name: "Plateau" },
+  { id: 40, rows: 5, cols: 7, widths: [7,3,2,2,1], ai: "hard", objective: "win", name: "Thin Spine" },
+  // Tier 5 (41-50): 6x7, hard.
+  { id: 41, rows: 6, cols: 7, widths: [7,7,7,7,7,7], ai: "hard", objective: "win", name: "Tall Bar" },
+  { id: 42, rows: 6, cols: 7, widths: [7,7,6,5,4,3], ai: "hard", objective: "win", name: "Long Ramp" },
+  { id: 43, rows: 6, cols: 7, widths: [7,6,6,4,2,2], ai: "hard", objective: "win", name: "Terraces" },
+  { id: 44, rows: 6, cols: 7, widths: [6,6,5,5,4,4], ai: "hard", objective: "win", name: "Double Step" },
+  { id: 45, rows: 6, cols: 7, widths: [7,5,5,5,3,1], ai: "hard", objective: "win", name: "Column" },
+  { id: 46, rows: 6, cols: 7, widths: [7,7,7,4,2,1], ai: "hard", objective: "win", name: "Fortress" },
+  { id: 47, rows: 6, cols: 7, widths: [7,6,5,4,3,2], ai: "hard", objective: "win", name: "Six Steps" },
+  { id: 48, rows: 6, cols: 7, widths: [6,5,4,3,2,1], ai: "hard", objective: "win", name: "Sharp Pyramid" },
+  { id: 49, rows: 6, cols: 7, widths: [7,4,4,3,3,1], ai: "hard", objective: "win", name: "Notches" },
+  { id: 50, rows: 6, cols: 7, widths: [7,7,3,3,1,1], ai: "hard", objective: "win", name: "Halfway Mark" },
+  // Tier 6 (51-60): 6x8, hard.
+  { id: 51, rows: 6, cols: 8, widths: [8,8,8,8,8,8], ai: "hard", objective: "win", name: "Wide Bar" },
+  { id: 52, rows: 6, cols: 8, widths: [8,7,6,5,4,3], ai: "hard", objective: "win", name: "Wide Stair" },
+  { id: 53, rows: 6, cols: 8, widths: [8,8,6,6,4,2], ai: "hard", objective: "win", name: "Big Terraces" },
+  { id: 54, rows: 6, cols: 8, widths: [7,7,7,5,3,1], ai: "hard", objective: "win", name: "Crown" },
+  { id: 55, rows: 6, cols: 8, widths: [8,6,6,4,4,2], ai: "hard", objective: "win", name: "Twin Peaks" },
+  { id: 56, rows: 6, cols: 8, widths: [8,8,5,5,2,2], ai: "hard", objective: "win", name: "Castle Wall" },
+  { id: 57, rows: 6, cols: 8, widths: [7,6,5,4,3,2], ai: "hard", objective: "win", name: "Lean Stair" },
+  { id: 58, rows: 6, cols: 8, widths: [8,5,4,4,3,1], ai: "hard", objective: "win", name: "Crooked Tower" },
+  { id: 59, rows: 6, cols: 8, widths: [8,8,8,3,2,1], ai: "hard", objective: "win", name: "Heavy Ledge" },
+  { id: 60, rows: 6, cols: 8, widths: [6,6,4,4,2,2], ai: "hard", objective: "win", name: "Even Blocks" },
+  // Tier 7 (61-70): 7x8, hard.
+  { id: 61, rows: 7, cols: 8, widths: [8,8,8,8,8,8,8], ai: "hard", objective: "win", name: "Grand Bar" },
+  { id: 62, rows: 7, cols: 8, widths: [8,7,7,6,5,4,3], ai: "hard", objective: "win", name: "Grand Ramp" },
+  { id: 63, rows: 7, cols: 8, widths: [8,8,6,6,4,4,2], ai: "hard", objective: "win", name: "Grand Terrace" },
+  { id: 64, rows: 7, cols: 8, widths: [7,7,6,5,4,3,2], ai: "hard", objective: "win", name: "Seven Stair" },
+  { id: 65, rows: 7, cols: 8, widths: [8,6,6,5,3,2,1], ai: "hard", objective: "win", name: "Split Peak" },
+  { id: 66, rows: 7, cols: 8, widths: [8,8,7,5,3,2,1], ai: "hard", objective: "win", name: "Fortress Peak" },
+  { id: 67, rows: 7, cols: 8, widths: [8,5,5,5,4,2,1], ai: "hard", objective: "win", name: "Thick Waist" },
+  { id: 68, rows: 7, cols: 8, widths: [7,6,5,4,3,2,1], ai: "hard", objective: "win", name: "Perfect Seven" },
+  { id: 69, rows: 7, cols: 8, widths: [8,8,4,4,4,2,2], ai: "hard", objective: "win", name: "Double Plateau" },
+  { id: 70, rows: 7, cols: 8, widths: [8,7,5,3,2,2,1], ai: "hard", objective: "win", name: "Crag" },
+  // Tier 8 (71-80): 7x9, hard.
+  { id: 71, rows: 7, cols: 9, widths: [9,9,9,9,9,9,9], ai: "hard", objective: "win", name: "Royal Bar" },
+  { id: 72, rows: 7, cols: 9, widths: [9,8,7,6,5,4,3], ai: "hard", objective: "win", name: "Royal Stair" },
+  { id: 73, rows: 7, cols: 9, widths: [9,9,7,7,5,3,1], ai: "hard", objective: "win", name: "Royal Steps" },
+  { id: 74, rows: 7, cols: 9, widths: [8,8,7,6,5,4,2], ai: "hard", objective: "win", name: "Narrow Crown" },
+  { id: 75, rows: 7, cols: 9, widths: [9,7,6,6,4,2,2], ai: "hard", objective: "win", name: "Banner" },
+  { id: 76, rows: 7, cols: 9, widths: [9,9,8,5,4,2,1], ai: "hard", objective: "win", name: "Keep" },
+  { id: 77, rows: 7, cols: 9, widths: [9,6,6,5,5,3,1], ai: "hard", objective: "win", name: "Twin Bastions" },
+  { id: 78, rows: 7, cols: 9, widths: [8,7,6,5,4,3,2], ai: "hard", objective: "win", name: "Tight Stair" },
+  { id: 79, rows: 7, cols: 9, widths: [9,8,5,5,2,2,1], ai: "hard", objective: "win", name: "Gatehouse" },
+  { id: 80, rows: 7, cols: 9, widths: [9,5,4,4,3,2,1], ai: "hard", objective: "win", name: "Needle" },
+  // Tier 9 (81-90): 8x9, hard.
+  { id: 81, rows: 8, cols: 9, widths: [9,9,9,9,9,9,9,9], ai: "hard", objective: "win", name: "Titan Bar" },
+  { id: 82, rows: 8, cols: 9, widths: [9,8,7,7,6,5,4,3], ai: "hard", objective: "win", name: "Titan Ramp" },
+  { id: 83, rows: 8, cols: 9, widths: [9,9,8,6,5,3,2,1], ai: "hard", objective: "win", name: "Titan Crest" },
+  { id: 84, rows: 8, cols: 9, widths: [8,8,7,6,5,4,3,2], ai: "hard", objective: "win", name: "Inner Stair" },
+  { id: 85, rows: 8, cols: 9, widths: [9,7,7,6,4,4,2,1], ai: "hard", objective: "win", name: "Fortress Steps" },
+  { id: 86, rows: 8, cols: 9, widths: [9,9,6,6,4,4,2,2], ai: "hard", objective: "win", name: "Layer Cake" },
+  { id: 87, rows: 8, cols: 9, widths: [9,8,6,5,4,3,2,1], ai: "hard", objective: "win", name: "Steep Descent" },
+  { id: 88, rows: 8, cols: 9, widths: [8,7,6,5,4,3,2,1], ai: "hard", objective: "win", name: "Perfect Eight" },
+  { id: 89, rows: 8, cols: 9, widths: [9,9,9,5,4,3,1,1], ai: "hard", objective: "win", name: "Citadel" },
+  { id: 90, rows: 8, cols: 9, widths: [9,6,5,5,4,3,2,1], ai: "hard", objective: "win", name: "Spire" },
+  // Tier 10 (91-100): 8x10, hard, milestone.
+  { id: 91, rows: 8, cols: 10, widths: [10,10,10,10,10,10,10,10], ai: "hard", objective: "win", name: "Final Board" },
+  { id: 92, rows: 8, cols: 10, widths: [10,9,8,7,6,5,4,3], ai: "hard", objective: "win", name: "Grand Stair" },
+  { id: 93, rows: 8, cols: 10, widths: [10,10,8,8,6,4,2,2], ai: "hard", objective: "win", name: "Grand Terrace" },
+  { id: 94, rows: 8, cols: 10, widths: [9,9,8,7,6,5,4,3], ai: "hard", objective: "win", name: "Trimmed Grand" },
+  { id: 95, rows: 8, cols: 10, widths: [10,8,7,7,5,4,2,1], ai: "hard", objective: "win", name: "Broken Crown" },
+  { id: 96, rows: 8, cols: 10, widths: [10,10,7,6,5,3,2,1], ai: "hard", objective: "win", name: "Summit" },
+  { id: 97, rows: 8, cols: 10, widths: [10,7,7,6,5,4,3,1], ai: "hard", objective: "win", name: "Iron Stair" },
+  { id: 98, rows: 8, cols: 10, widths: [9,8,7,6,5,4,3,2], ai: "hard", objective: "win", name: "Master Stair" },
+  { id: 99, rows: 8, cols: 10, widths: [10,9,7,5,4,3,2,1], ai: "hard", objective: "win", name: "Last Ascent" },
+  { id: 100, rows: 8, cols: 10, widths: [10,8,6,5,4,3,2,1], ai: "hard", objective: "win", name: "Poison Master" },
+];
+
+function getLevelDef(levelNum) {
+  const n = Math.max(1, Math.floor(Number(levelNum) || 1));
+  if (n <= LEVELS.length) return { ...LEVELS[n - 1] };
+  return generateEndlessLevel(n);
+}
 
 const SKULL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7c0 2.3 1.1 4.3 2.8 5.6V18a1 1 0 0 0 1 1h1v2h2v-2h1v2h2v-2h1a1 1 0 0 0 1-1v-2.4A7 7 0 0 0 19 10a7 7 0 0 0-7-7Z"/><path d="M9 10h.01M15 10h.01"/></svg>`;
 
@@ -327,10 +546,12 @@ function pickAiMove(widths, difficulty, memo) {
 
 export function mount(root, context = {}) {
   ensureGameStyle(META.id, GAME_CSS);
+  clearLegacyProgress();
 
   const { onExit = () => {} } = context;
   const initialMode = (context.mode === "versusLocal" || context.mode === "local") ? "versusLocal" : "soloBot";
   const saved = loadSettings();
+  const progress = loadProgress();
   const settings = { ...saved, mode: initialMode || saved.mode };
 
   let destroyed = false;
@@ -342,21 +563,36 @@ export function mount(root, context = {}) {
   let animTimer = null;
   let round = 1;
   let totalTurns = 0;
-  let widths = makeWidths(settings.rows, settings.cols);
+  let currentLevel = clamp(progress.level || 1, 1, 9999);
+  let levelDef = getLevelDef(currentLevel);
+  let board = boardFromLevel(levelDef);
+  settings.rows = board.rows;
+  settings.cols = board.cols;
+  settings.difficulty = board.ai;
+  let widths = cloneWidths(board.widths);
   let turn = 0; // 0 = player1/you, 1 = player2/bot
   let phase = "playing"; // playing | anim | over
   let preview = null; // {r,c}
   let winner = null;
   let loser = null;
   let winReason = "";
+  let completedLevel = currentLevel;
   let cheated = false;
   let stats = loadStats();
   let best = 0;
-  try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch { best = 0; }
+  try { best = parseInt(localStorage.getItem(STORE.best) || "0", 10) || 0; } catch { best = 0; }
+  best = Math.max(best, Math.max(0, (progress.unlocked || 1) - 1));
   const memo = new Map();
 
   function persistBest() {
-    try { localStorage.setItem(META.bestKey, String(best)); } catch { /* ignore */ }
+    try { localStorage.setItem(STORE.best, String(best)); } catch { /* ignore */ }
+  }
+
+  function persistProgress() {
+    progress.level = currentLevel;
+    progress.unlocked = Math.max(progress.unlocked || 1, currentLevel);
+    progress.wins = Math.max(progress.wins || 0, stats.wins || 0);
+    saveProgress(progress);
   }
 
   function playerName(idx) {
@@ -376,17 +612,25 @@ export function mount(root, context = {}) {
     return settings.mode === "soloBot" && turn === 1 && phase === "playing" && !paused;
   }
 
-  const sizeOptions = SIZES.map((s) => `<option value="${s.rows}x${s.cols}">${s.label}</option>`).join("");
+  const levelOptions = Array.from({ length: 100 }, (_, i) => {
+    const n = i + 1;
+    return `<option value="${n}">${n}</option>`;
+  }).join("") + `<option value="101">101+ Endless</option>`;
 
   const ui = createGameShell(root, {
     prefix: "chomp",
     boardClass: "chomp-board",
     category: context.category || META.category,
-    hud: {},
+    hud: {
+      score: { initial: "0-0", label: "SCORE" },
+      best: { initial: String(best), label: "BEST" },
+      level: { initial: "1", label: "LEVEL" },
+      turn: { initial: "You", label: "TURN" },
+    },
     info: [
       { raw: `<span class="gui-chip"><span class="gui-chip-label">MODE</span> <select data-chomp-select data-mode aria-label="Mode"><option value="soloBot">Vs Bot</option><option value="versusLocal">2 Players</option></select></span>` },
       { raw: `<span class="gui-chip" data-diff-wrap><span class="gui-chip-label">AI</span> <select data-chomp-select data-diff aria-label="Difficulty"><option value="easy">Easy</option><option value="hard">Hard</option></select></span>` },
-      { raw: `<span class="gui-chip"><span class="gui-chip-label">BOARD</span> <select data-chomp-select data-size aria-label="Board size">${sizeOptions}</select></span>` },
+      { raw: `<span class="gui-chip"><span class="gui-chip-label">LEVEL</span> <select data-chomp-select data-level aria-label="Level">${levelOptions}</select></span>` },
     ],
     controls: [
       { label: "New round", icon: "refresh", attrs: ' data-act="new"' },
@@ -411,7 +655,7 @@ export function mount(root, context = {}) {
           { title: "Desktop", items: [
             "Hover a chocolate square to preview the bite area.",
             "Click a square to chomp it. That square and all squares above and to the right are removed.",
-            "Use New round to restart, or change mode, difficulty, and board size from the top bar.",
+            "Use New round to replay the current level, or change mode/level from the top bar.",
           ] },
           { title: "Mobile", items: [
             "Tap a square once to preview the bite area.",
@@ -421,7 +665,7 @@ export function mount(root, context = {}) {
           { title: "Rules", items: [
             "The bottom-left square is poison. The player who eats it loses.",
             "Players alternate turns. There is no pass.",
-            "If your bite leaves only the poison square, your opponent is forced to eat it and you win.",
+            "Levels 1-100 are handcrafted board setups. Level 101+ generates endless deterministic positions.",
           ] },
         ],
         note: "Press H to reopen this guide",
@@ -443,10 +687,10 @@ export function mount(root, context = {}) {
       },
       over: {
         title: '<span data-el="overTitle">Game over</span>',
-        body: '<p data-el="overMsg"></p><div class="gui-stats"><div class="gui-stat-box"><u>Winner</u><b data-out="winner">-</b></div><div class="gui-stat-box"><u>Loser</u><b data-out="loser">-</b></div><div class="gui-stat-box"><u>Total turns</u><b data-out="turns">0</b></div></div>',
-        primary: "Play again", primaryAction: "again",
+        body: '<p data-el="overMsg"></p><div class="gui-stats"><div class="gui-stat-box"><u>Level</u><b data-out="level">1</b></div><div class="gui-stat-box"><u>Winner</u><b data-out="winner">-</b></div><div class="gui-stat-box"><u>Turns</u><b data-out="turns">0</b></div></div>',
+        primary: "Next level", primaryAction: "next-level",
         actions: [
-          { label: "Change board", attrs: ' data-act="change-board"' },
+          { label: "Replay level", attrs: ' data-act="again"' },
           { label: "Main menu", attrs: ' data-act="main-menu"' },
         ],
       },
@@ -456,14 +700,14 @@ export function mount(root, context = {}) {
   const { grid, status } = ui;
   const modeSel = root.querySelector("[data-mode]");
   const diffSel = root.querySelector("[data-diff]");
-  const sizeSel = root.querySelector("[data-size]");
+  const levelSel = root.querySelector("[data-level]");
   const diffWrap = root.querySelector("[data-diff-wrap]");
   const overTitle = root.querySelector('[data-el="overTitle"]');
   const overMsg = root.querySelector('[data-el="overMsg"]');
 
   modeSel.value = settings.mode;
   diffSel.value = settings.difficulty;
-  sizeSel.value = `${settings.rows}x${settings.cols}`;
+  levelSel.value = String(currentLevel <= 100 ? currentLevel : 101);
 
   let lastMoveSnapshot = null;
 
@@ -476,12 +720,15 @@ export function mount(root, context = {}) {
 
   function syncHud() {
     ui.setChip("turn", currentName());
-    ui.setChip("round", String(round));
+    ui.setChip("level", String(currentLevel));
     const wins = stats.wins || 0;
     const losses = stats.losses || 0;
     ui.setChip("score", `${wins}-${losses}`);
     ui.setChip("best", String(best));
     diffWrap.hidden = settings.mode !== "soloBot";
+    if (modeSel) modeSel.value = settings.mode;
+    if (diffSel) diffSel.value = settings.difficulty;
+    if (levelSel) levelSel.value = String(currentLevel <= 100 ? currentLevel : 101);
     ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
   }
 
@@ -532,11 +779,14 @@ export function mount(root, context = {}) {
 
   function showOver() {
     resultOpen = true;
+    const wonCampaign = (settings.mode === "soloBot" ? winner === 0 : winner != null) && !cheated;
     overTitle.textContent = winner != null ? `${playerName(winner)} wins!` : "Game over";
-    overMsg.textContent = winReason;
+    overMsg.textContent = winReason + (wonCampaign ? ` Level ${completedLevel} cleared.` : (cheated ? " (Assisted round - no campaign advance.)" : ""));
+    root.querySelector('[data-out="level"]').textContent = String(completedLevel);
     root.querySelector('[data-out="winner"]').textContent = winner != null ? playerName(winner) : "-";
-    root.querySelector('[data-out="loser"]').textContent = loser != null ? playerName(loser) : "-";
     root.querySelector('[data-out="turns"]').textContent = String(totalTurns);
+    const primary = root.querySelector('[data-act="next-level"]');
+    if (primary) primary.textContent = wonCampaign ? "Next level" : "Play again";
     ui.show("over");
   }
 
@@ -550,15 +800,23 @@ export function mount(root, context = {}) {
     winner = winnerIdx;
     loser = loserIdx;
     winReason = reason;
+    completedLevel = currentLevel;
     preview = null;
     clearTimers();
+    const playerWon = settings.mode === "soloBot" ? winnerIdx === 0 : winnerIdx != null;
     if (!cheated && settings.mode === "soloBot") {
       if (winnerIdx === 0) {
         stats.wins += 1;
         stats.streak += 1;
         stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
-        best = Math.max(best, stats.wins);
+        best = Math.max(best, currentLevel);
         persistBest();
+        if (currentLevel >= (progress.unlocked || 1)) {
+          progress.unlocked = Math.max(progress.unlocked || 1, currentLevel + 1);
+        }
+        progress.level = Math.max(progress.level || 1, currentLevel + 1);
+        progress.wins = Math.max(progress.wins || 0, stats.wins);
+        saveProgress(progress);
       } else if (loserIdx === 0) {
         stats.losses += 1;
         stats.streak = 0;
@@ -568,7 +826,14 @@ export function mount(root, context = {}) {
     } else if (!cheated) {
       stats.games += 1;
       saveStats(stats);
+      // In local 2P, completing the level advances campaign.
+      if (playerWon) {
+        if (currentLevel >= (progress.unlocked || 1)) progress.unlocked = Math.max(progress.unlocked || 1, currentLevel + 1);
+        progress.level = Math.max(progress.level || 1, currentLevel + 1);
+        saveProgress(progress);
+      }
     }
+    // cheated rounds do not advance campaign
     syncHud();
     updateGrid();
     setStatus(reason);
@@ -589,9 +854,30 @@ export function mount(root, context = {}) {
     }, delay);
   }
 
-  function beginRound({ keepRound = false } = {}) {
+  function loadLevel(levelNum, { keepRound = false } = {}) {
+    currentLevel = clamp(Math.floor(Number(levelNum) || 1), 1, 9999);
+    levelDef = getLevelDef(currentLevel);
+    board = boardFromLevel(levelDef);
+    settings.rows = board.rows;
+    settings.cols = board.cols;
+    settings.difficulty = board.ai;
+    memo.clear();
+    saveSettings(settings);
+    persistProgress();
+    beginRound({ keepRound, fromLevel: true });
+  }
+
+  function beginRound({ keepRound = false, fromLevel = false } = {}) {
     clearTimers();
-    widths = makeWidths(settings.rows, settings.cols);
+    if (!fromLevel) {
+      // replay same level: reload its curated setup
+      levelDef = getLevelDef(currentLevel);
+      board = boardFromLevel(levelDef);
+      settings.rows = board.rows;
+      settings.cols = board.cols;
+      settings.difficulty = board.ai;
+    }
+    widths = cloneWidths(board.widths);
     phase = "playing";
     preview = null;
     winner = null;
@@ -606,7 +892,9 @@ export function mount(root, context = {}) {
     buildGrid();
     syncHud();
     updateGrid();
-    setStatus(`${currentName()} to move. Bite a chocolate square, but avoid the poison.`);
+    const levelLabel = currentLevel > 100 ? `Endless ${currentLevel - 100} (Lv ${currentLevel})` : `Level ${currentLevel}`;
+    const name = board.name ? ` - ${board.name}` : "";
+    setStatus(`${levelLabel}${name}. ${currentName()} to move. Avoid the poison.`);
     maybeAfterTurn();
   }
 
@@ -622,7 +910,10 @@ export function mount(root, context = {}) {
       return;
     }
     if (isAiTurn()) scheduleAi();
-    else setStatus(`${currentName()} to move. ${preview ? "Tap the highlighted area again to confirm." : "Select a square to preview the bite."}`);
+    else {
+      const levelLabel = currentLevel > 100 ? `Endless ${currentLevel - 100}` : `Lv ${currentLevel}`;
+      setStatus(`${levelLabel} - ${currentName()} to move. ${preview ? "Tap the highlighted area again to confirm." : "Select a square to preview the bite."}`);
+    }
   }
 
   function commitMove(r, c) {
@@ -697,19 +988,8 @@ export function mount(root, context = {}) {
     if (phase === "playing") setStatus(`${currentName()} to move. Select a square to preview the bite.`);
   }
 
-  function newRound(keepSettings = true) {
-    if (!keepSettings) {
-      settings.rows = 5; settings.cols = 7;
-      sizeSel.value = "5x7";
-    }
+  function newRound() {
     round += 1;
-    beginRound({ keepRound: true });
-  }
-
-  function applySettingsChange() {
-    memo.clear();
-    saveSettings(settings);
-    round = 1;
     beginRound({ keepRound: true });
   }
 
@@ -838,16 +1118,25 @@ export function mount(root, context = {}) {
     if (act === "restart" || act === "new" || act === "again") {
       if (paused) setPaused(false);
       round += 1;
-      beginRound({ keepRound: true });
+      // Replay current/completed level.
+      const target = phase === "over" ? completedLevel : currentLevel;
+      loadLevel(target, { keepRound: true });
+      return;
+    }
+    if (act === "next-level") {
+      if (paused) setPaused(false);
+      round += 1;
+      const playerWon = (settings.mode === "soloBot" ? winner === 0 : winner != null) && !cheated;
+      const target = playerWon ? completedLevel + 1 : completedLevel;
+      loadLevel(target, { keepRound: true });
       return;
     }
     if (act === "exit") { onExit(); return; }
     if (act === "hint") { doHint(); return; }
     if (act === "change-board") {
       hideOver();
-      setStatus("Choose a board size, mode, or difficulty, then start a new round.");
-      // Focus size select for quick change.
-      sizeSel.focus?.();
+      setStatus("Choose a level or mode, then start a round.");
+      levelSel.focus?.();
       return;
     }
     if (act === "main-menu") { onExit(); return; }
@@ -857,22 +1146,23 @@ export function mount(root, context = {}) {
     const t = e.target;
     if (t === modeSel) {
       settings.mode = t.value === "versusLocal" ? "versusLocal" : "soloBot";
-      applySettingsChange();
+      saveSettings(settings);
+      syncHud();
+      setStatus(`Mode set to ${settings.mode === "soloBot" ? "Vs Bot" : "2 Players"}.`);
+      if (phase === "playing") maybeAfterTurn();
       return;
     }
     if (t === diffSel) {
       settings.difficulty = t.value === "easy" ? "easy" : "hard";
       saveSettings(settings);
       memo.clear();
-      setStatus(`Difficulty set to ${settings.difficulty}.`);
+      setStatus(`Difficulty set to ${settings.difficulty} for this round.`);
       if (isAiTurn()) scheduleAi();
       return;
     }
-    if (t === sizeSel) {
-      const [r, c] = t.value.split("x").map(Number);
-      settings.rows = clamp(r || 5, 3, 8);
-      settings.cols = clamp(c || 7, 4, 10);
-      applySettingsChange();
+    if (t === levelSel) {
+      const n = clamp(parseInt(t.value, 10) || 1, 1, 9999);
+      loadLevel(n, { keepRound: true });
     }
   }
 

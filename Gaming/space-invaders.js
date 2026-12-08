@@ -1,8 +1,9 @@
 /* ================================================================ */
 /* js/games/space-invaders.js                                       */
 /* Space Invaders — minimalist arcade shooter (template mount/META) */
-/* Solo endless + duel vs Bot + duel multiplayer (room).            */
-/* Random, guaranteed-solvable levels. One enemy type, no boss.     */
+/* Solo campaign 100 level handcrafted + endless 101+ generator.    */
+/* Duel vs Bot + duel multiplayer (room) tetap memakai generator.   */
+/* One enemy type, no boss.                                        */
 /* ================================================================ */
 
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
@@ -136,6 +137,347 @@ function genLevel(n, seed) {
 function fleetSpeed(lvl, aliveN) {
     return lvl.base * (1 + 2.2 * (1 - aliveN / lvl.count));
 }
+
+/* ================================================================
+   KAMPANYE: 100 level handcrafted + generator endless 101+
+   Level = misi terukur: habiskan formasi invader (target = jumlah
+   invader). Kesulitan naik lewat formasi, kecepatan, descent, dan
+   tekanan bom. Data statis di file ini, tanpa file level terpisah.
+================================================================ */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "spaceInvadersCampaignV1";
+const LEGACY_BEST_KEY = "spaceInvadersBest"; // progres lama (pra-kampanye) di-reset sekali
+
+/* Pola bentuk handcrafted (grid 6x10 dibaca baris demi baris).
+   Dipotong otomatis kalau rows/cols level lebih kecil. */
+const SHAPE_ROWS = {
+    X: [
+        "#        #",
+        " #      # ",
+        "  #    #  ",
+        "  #    #  ",
+        " #      # ",
+        "#        #",
+    ],
+    HOURGLASS: [
+        "#        #",
+        " #      # ",
+        "  #    #  ",
+        "  #    #  ",
+        " #      # ",
+        "#        #",
+    ],
+    RINGS: [
+        "#        #",
+        " #      # ",
+        "  #    #  ",
+        "  #    #  ",
+        " #      # ",
+        "##########",
+    ],
+    GATE: [
+        "#        #",
+        "#  #  #  #",
+        "#        #",
+        "#  #  #  #",
+        "#        #",
+        "#        #",
+    ],
+    WINGS: [
+        "#        #",
+        "#        #",
+        "##  ##  ##",
+        " #  ##  # ",
+        "#        #",
+        " #      # ",
+    ],
+    SKULL: [
+        "  ##  ##  ",
+        " #  ##  # ",
+        " #      # ",
+        "  # ## #  ",
+        "   #  #   ",
+        "  #    #  ",
+    ],
+    HEART: [
+        " ##    ## ",
+        "#  #  #  #",
+        "#        #",
+        " #      # ",
+        "  #    #  ",
+        "   ####   ",
+    ],
+    HEART_FULL: [
+        " ##    ## ",
+        "##########",
+        "##########",
+        " ######## ",
+        "  ######  ",
+        "   ####   ",
+    ],
+    INVADER: [
+        "  #    #  ",
+        "   ####   ",
+        "  # ## #  ",
+        " ## ## ## ",
+        "  #    #  ",
+        " #  ##  # ",
+    ],
+};
+function shapeCells(shape, rows, cols) {
+    const cells = new Array(rows * cols).fill(0);
+    for (let r = 0; r < rows; r++) {
+        const line = shape[r] || "";
+        for (let c = 0; c < cols; c++) if (line[c] === "#") cells[r * cols + c] = 1;
+    }
+    return cells;
+}
+
+/* Modifier misi: hanya memutar knob yang sudah ada di gameplay. */
+const LEVEL_MODS = {
+    rush: { label: "RUSH", bombInt: 0.82 },
+    swarm: { label: "SWARM", maxBombs: 1 },
+    drift: { label: "DRIFT", descent: 1 },
+    sniper: { label: "SNIPER", bombV: 18 },
+    chaos: { label: "CHAOS", bombInt: 0.78, maxBombs: 1 },
+};
+
+/* Satu entri = satu formasi. speed = kecepatan dasar armada, descent =
+   turun per pantulan, bombInt/bombV/maxBombs = tekanan bom, mods = twist. */
+const LEVELS = [
+    /* 1-10 · tutorial */
+    { id: 1, name: "Formasi Pertama", rows: 3, cols: 6, pat: "FULL", speed: 24, descent: 10, bombInt: 1.5, bombV: 120, maxBombs: 2, mods: [] },
+    { id: 2, name: "Pola Kotak-Kotak", rows: 3, cols: 6, pat: "CHECKER", speed: 25, descent: 10, bombInt: 1.45, bombV: 122, maxBombs: 2, mods: [] },
+    { id: 3, name: "Piramida Kecil", rows: 3, cols: 6, pat: "PYRAMID", speed: 26, descent: 10, bombInt: 1.4, bombV: 124, maxBombs: 2, mods: [] },
+    { id: 4, name: "Barisan Lebar", rows: 3, cols: 7, pat: "FULL", speed: 27, descent: 10, bombInt: 1.35, bombV: 126, maxBombs: 2, mods: [] },
+    { id: 5, name: "Celah Checker", rows: 3, cols: 7, pat: "CHECKER", speed: 28, descent: 10, bombInt: 1.3, bombV: 128, maxBombs: 2, mods: [] },
+    { id: 6, name: "Empat Baris", rows: 4, cols: 6, pat: "FULL", speed: 28, descent: 10.5, bombInt: 1.28, bombV: 130, maxBombs: 2, mods: [] },
+    { id: 7, name: "Kotak Berlubang", rows: 4, cols: 6, pat: "CHECKER", speed: 29, descent: 10.5, bombInt: 1.24, bombV: 132, maxBombs: 2, mods: [] },
+    { id: 8, name: "Piramida Ganda", rows: 4, cols: 7, pat: "PYRAMID", speed: 30, descent: 10.5, bombInt: 1.2, bombV: 134, maxBombs: 2, mods: [] },
+    { id: 9, name: "Tiga Pilar", rows: 4, cols: 7, pat: "PILLARS", speed: 30, descent: 11, bombInt: 1.16, bombV: 136, maxBombs: 2, mods: [] },
+    { id: 10, name: "Berlian Pertama", rows: 4, cols: 7, pat: "DIAMOND", speed: 31, descent: 11, bombInt: 1.12, bombV: 138, maxBombs: 2, mods: [] },
+
+    /* 11-20 · dasar */
+    { id: 11, name: "Garis Depan", rows: 3, cols: 8, pat: "CHECKER", speed: 31, descent: 11, bombInt: 1.1, bombV: 140, maxBombs: 2, mods: [] },
+    { id: 12, name: "Piramida Lebar", rows: 4, cols: 8, pat: "PYRAMID", speed: 32, descent: 11, bombInt: 1.08, bombV: 142, maxBombs: 2, mods: [] },
+    { id: 13, name: "Pilar Rapat", rows: 4, cols: 8, pat: "PILLARS", speed: 32, descent: 11, bombInt: 1.06, bombV: 144, maxBombs: 2, mods: [] },
+    { id: 14, name: "Zigzag Awal", rows: 4, cols: 8, pat: "ZIGZAG", speed: 33, descent: 11, bombInt: 1.04, bombV: 146, maxBombs: 2, mods: [] },
+    { id: 15, name: "Berlian Ganda", rows: 4, cols: 8, pat: "DIAMOND", speed: 33, descent: 11.5, bombInt: 1.02, bombV: 148, maxBombs: 3, mods: ["swarm"] },
+    { id: 16, name: "Kawanan Kecil", rows: 4, cols: 8, pat: "SWARM", speed: 34, descent: 11.5, bombInt: 1.0, bombV: 150, maxBombs: 3, mods: [] },
+    { id: 17, name: "Checker Lima", rows: 5, cols: 8, pat: "CHECKER", speed: 34, descent: 11.5, bombInt: 0.98, bombV: 152, maxBombs: 3, mods: [] },
+    { id: 18, name: "Piramida Tinggi", rows: 5, cols: 8, pat: "PYRAMID", speed: 35, descent: 11.5, bombInt: 0.96, bombV: 154, maxBombs: 3, mods: [] },
+    { id: 19, name: "Pilar Tinggi", rows: 5, cols: 8, pat: "PILLARS", speed: 35, descent: 12, bombInt: 0.94, bombV: 156, maxBombs: 3, mods: [] },
+    { id: 20, name: "Berlian Penjaga", rows: 5, cols: 8, pat: "DIAMOND", speed: 36, descent: 12, bombInt: 0.92, bombV: 158, maxBombs: 3, mods: ["rush"] },
+
+    /* 21-30 · menengah */
+    { id: 21, name: "Cakrawala", rows: 4, cols: 9, pat: "CHECKER", speed: 36, descent: 12, bombInt: 0.9, bombV: 160, maxBombs: 3, mods: [] },
+    { id: 22, name: "Piramida Sembilan", rows: 4, cols: 9, pat: "PYRAMID", speed: 37, descent: 12, bombInt: 0.88, bombV: 162, maxBombs: 3, mods: [] },
+    { id: 23, name: "Pilar Sembilan", rows: 4, cols: 9, pat: "PILLARS", speed: 37, descent: 12, bombInt: 0.86, bombV: 164, maxBombs: 3, mods: [] },
+    { id: 24, name: "Zigzag Malam", rows: 4, cols: 9, pat: "ZIGZAG", speed: 38, descent: 12, bombInt: 0.84, bombV: 166, maxBombs: 3, mods: ["swarm"] },
+    { id: 25, name: "Checker Padat", rows: 5, cols: 9, pat: "CHECKER", speed: 38, descent: 12.5, bombInt: 0.82, bombV: 168, maxBombs: 3, mods: [] },
+    { id: 26, name: "Piramida Padat", rows: 5, cols: 9, pat: "PYRAMID", speed: 39, descent: 12.5, bombInt: 0.8, bombV: 170, maxBombs: 3, mods: [] },
+    { id: 27, name: "Pilar Padat", rows: 5, cols: 9, pat: "PILLARS", speed: 39, descent: 12.5, bombInt: 0.78, bombV: 172, maxBombs: 3, mods: [] },
+    { id: 28, name: "Berlian Cepat", rows: 5, cols: 9, pat: "DIAMOND", speed: 40, descent: 12.5, bombInt: 0.76, bombV: 174, maxBombs: 3, mods: ["rush"] },
+    { id: 29, name: "Zigzag Padat", rows: 5, cols: 9, pat: "ZIGZAG", speed: 40, descent: 13, bombInt: 0.74, bombV: 176, maxBombs: 4, mods: [] },
+    { id: 30, name: "Kawanan Pertama", rows: 5, cols: 9, pat: "SWARM", speed: 41, descent: 13, bombInt: 0.72, bombV: 178, maxBombs: 4, mods: ["drift"] },
+
+    /* 31-40 · padat */
+    { id: 31, name: "Barisan Baja", rows: 5, cols: 9, pat: "CHECKER", speed: 41, descent: 13, bombInt: 0.7, bombV: 180, maxBombs: 4, mods: [] },
+    { id: 32, name: "Piramida Baja", rows: 5, cols: 9, pat: "PYRAMID", speed: 41, descent: 13, bombInt: 0.69, bombV: 182, maxBombs: 4, mods: [] },
+    { id: 33, name: "Pilar Sepuluh", rows: 5, cols: 10, pat: "PILLARS", speed: 38, descent: 13, bombInt: 0.68, bombV: 184, maxBombs: 4, mods: [] },
+    { id: 34, name: "Zigzag Lebar", rows: 5, cols: 10, pat: "ZIGZAG", speed: 36, descent: 13.5, bombInt: 0.67, bombV: 186, maxBombs: 4, mods: ["swarm"] },
+    { id: 35, name: "Checker Enam", rows: 6, cols: 9, pat: "CHECKER", speed: 40, descent: 13.5, bombInt: 0.66, bombV: 188, maxBombs: 4, mods: [] },
+    { id: 36, name: "Piramida Enam", rows: 6, cols: 9, pat: "PYRAMID", speed: 40, descent: 13.5, bombInt: 0.65, bombV: 190, maxBombs: 4, mods: [] },
+    { id: 37, name: "Berlian Enam", rows: 6, cols: 9, pat: "DIAMOND", speed: 40, descent: 13.5, bombInt: 0.64, bombV: 192, maxBombs: 4, mods: [] },
+    { id: 38, name: "Pilar Cepat", rows: 6, cols: 9, pat: "PILLARS", speed: 39, descent: 14, bombInt: 0.63, bombV: 194, maxBombs: 4, mods: ["rush"] },
+    { id: 39, name: "Zigzag Cepat", rows: 6, cols: 9, pat: "ZIGZAG", speed: 39, descent: 14, bombInt: 0.62, bombV: 196, maxBombs: 4, mods: [] },
+    { id: 40, name: "Kawanan Besar", rows: 6, cols: 9, pat: "SWARM", speed: 38, descent: 13.5, bombInt: 0.61, bombV: 198, maxBombs: 4, mods: ["drift"] },
+
+    /* 41-50 · bentuk khusus */
+    { id: 41, name: "Berlian Lebar", rows: 5, cols: 10, pat: "DIAMOND", speed: 43, descent: 13.5, bombInt: 0.6, bombV: 200, maxBombs: 4, mods: [] },
+    { id: 42, name: "Checker Cepat", rows: 5, cols: 10, pat: "CHECKER", speed: 43, descent: 13.5, bombInt: 0.59, bombV: 202, maxBombs: 4, mods: ["swarm"] },
+    { id: 43, name: "Piramida Lebar II", rows: 5, cols: 10, pat: "PYRAMID", speed: 43, descent: 14, bombInt: 0.58, bombV: 204, maxBombs: 4, mods: [] },
+    { id: 44, name: "Pilar Lebar", rows: 5, cols: 10, pat: "PILLARS", speed: 37, descent: 14, bombInt: 0.57, bombV: 206, maxBombs: 4, mods: [] },
+    { id: 45, name: "Salib Pertama", rows: 6, cols: 10, pat: "X", speed: 50, descent: 14, bombInt: 0.56, bombV: 208, maxBombs: 5, mods: ["rush"] },
+    { id: 46, name: "Jam Pasir", rows: 6, cols: 10, pat: "HOURGLASS", speed: 42, descent: 14, bombInt: 0.55, bombV: 210, maxBombs: 4, mods: [] },
+    { id: 47, name: "Cincin Luar", rows: 6, cols: 10, pat: "RINGS", speed: 40, descent: 14, bombInt: 0.54, bombV: 212, maxBombs: 4, mods: [] },
+    { id: 48, name: "Gerbang Sempit", rows: 6, cols: 10, pat: "GATE", speed: 44, descent: 14.5, bombInt: 0.53, bombV: 214, maxBombs: 5, mods: ["drift"] },
+    { id: 49, name: "Sayap Malam", rows: 6, cols: 10, pat: "WINGS", speed: 38, descent: 14.5, bombInt: 0.52, bombV: 216, maxBombs: 4, mods: [] },
+    { id: 50, name: "Jantung Kota", rows: 6, cols: 10, pat: "HEART_FULL", speed: 30, descent: 13, bombInt: 0.55, bombV: 220, maxBombs: 4, mods: ["chaos"] },
+
+    /* 51-60 · tekanan naik */
+    { id: 51, name: "Salib Cepat", rows: 6, cols: 10, pat: "X", speed: 52, descent: 14.5, bombInt: 0.52, bombV: 222, maxBombs: 5, mods: [] },
+    { id: 52, name: "Jam Pasir II", rows: 6, cols: 10, pat: "HOURGLASS", speed: 44, descent: 14.5, bombInt: 0.51, bombV: 224, maxBombs: 5, mods: [] },
+    { id: 53, name: "Gerbang Cepat", rows: 6, cols: 10, pat: "GATE", speed: 46, descent: 14.5, bombInt: 0.5, bombV: 226, maxBombs: 5, mods: ["rush"] },
+    { id: 54, name: "Cincin Kedua", rows: 6, cols: 10, pat: "RINGS", speed: 42, descent: 14.5, bombInt: 0.5, bombV: 228, maxBombs: 5, mods: [] },
+    { id: 55, name: "Berlian Sembilan", rows: 5, cols: 9, pat: "DIAMOND", speed: 45, descent: 14, bombInt: 0.49, bombV: 230, maxBombs: 5, mods: [] },
+    { id: 56, name: "Kawanan Sembilan", rows: 5, cols: 9, pat: "SWARM", speed: 40, descent: 14, bombInt: 0.48, bombV: 232, maxBombs: 5, mods: ["swarm"] },
+    { id: 57, name: "Sayap Lebar", rows: 6, cols: 10, pat: "WINGS", speed: 40, descent: 15, bombInt: 0.48, bombV: 234, maxBombs: 5, mods: [] },
+    { id: 58, name: "Tengkorak Pertama", rows: 6, cols: 10, pat: "SKULL", speed: 40, descent: 15, bombInt: 0.47, bombV: 236, maxBombs: 5, mods: ["drift"] },
+    { id: 59, name: "Salib Kilat", rows: 6, cols: 10, pat: "X", speed: 54, descent: 15, bombInt: 0.46, bombV: 238, maxBombs: 6, mods: ["rush"] },
+    { id: 60, name: "Jantung Kedua", rows: 6, cols: 10, pat: "HEART", speed: 44, descent: 13.5, bombInt: 0.46, bombV: 240, maxBombs: 6, mods: ["chaos"] },
+
+    /* 61-70 · elit */
+    { id: 61, name: "Gerbang Baja", rows: 6, cols: 10, pat: "GATE", speed: 48, descent: 15, bombInt: 0.46, bombV: 240, maxBombs: 5, mods: [] },
+    { id: 62, name: "Jam Pasir III", rows: 6, cols: 10, pat: "HOURGLASS", speed: 46, descent: 15, bombInt: 0.45, bombV: 240, maxBombs: 5, mods: [] },
+    { id: 63, name: "Cincin Cepat", rows: 6, cols: 10, pat: "RINGS", speed: 44, descent: 15, bombInt: 0.45, bombV: 240, maxBombs: 5, mods: ["rush"] },
+    { id: 64, name: "Salib Kilat II", rows: 6, cols: 10, pat: "X", speed: 56, descent: 15, bombInt: 0.44, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 65, name: "Kawanan Sembilan II", rows: 6, cols: 9, pat: "SWARM", speed: 38, descent: 14, bombInt: 0.44, bombV: 240, maxBombs: 5, mods: [] },
+    { id: 66, name: "Piramida Sepuluh", rows: 5, cols: 10, pat: "PYRAMID", speed: 42, descent: 14, bombInt: 0.43, bombV: 240, maxBombs: 5, mods: [] },
+    { id: 67, name: "Sayap Padat", rows: 6, cols: 10, pat: "WINGS", speed: 41, descent: 15, bombInt: 0.43, bombV: 240, maxBombs: 5, mods: ["swarm"] },
+    { id: 68, name: "Tengkorak II", rows: 6, cols: 10, pat: "SKULL", speed: 42, descent: 15, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 69, name: "Gerbang Miring", rows: 6, cols: 10, pat: "GATE", speed: 50, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["drift"] },
+    { id: 70, name: "Jantung Ketiga", rows: 6, cols: 10, pat: "HEART", speed: 43, descent: 14, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["chaos"] },
+
+    /* 71-80 · ahli */
+    { id: 71, name: "Salib Presisi", rows: 6, cols: 10, pat: "X", speed: 57, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 72, name: "Jam Pasir IV", rows: 6, cols: 10, pat: "HOURGLASS", speed: 48, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 73, name: "Cincin Malam", rows: 6, cols: 10, pat: "RINGS", speed: 44, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["rush"] },
+    { id: 74, name: "Sayap Malam II", rows: 6, cols: 10, pat: "WINGS", speed: 43, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 75, name: "Tengkorak III", rows: 6, cols: 10, pat: "SKULL", speed: 44, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["swarm"] },
+    { id: 76, name: "Kawanan Sembilan III", rows: 6, cols: 9, pat: "SWARM", speed: 36, descent: 14.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 77, name: "Gerbang Sempit II", rows: 6, cols: 10, pat: "GATE", speed: 52, descent: 15.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 78, name: "Salib Kilat III", rows: 6, cols: 10, pat: "X", speed: 58, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["drift"] },
+    { id: 79, name: "Jam Pasir V", rows: 6, cols: 10, pat: "HOURGLASS", speed: 50, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 80, name: "Jantung Keempat", rows: 6, cols: 10, pat: "HEART", speed: 42, descent: 14.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["chaos"] },
+
+    /* 81-90 · veteran */
+    { id: 81, name: "Cincin Terakhir", rows: 6, cols: 10, pat: "RINGS", speed: 44, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["rush"] },
+    { id: 82, name: "Sayap Terakhir", rows: 6, cols: 10, pat: "WINGS", speed: 45, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 83, name: "Tengkorak IV", rows: 6, cols: 10, pat: "SKULL", speed: 46, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 84, name: "Salib Presisi II", rows: 6, cols: 10, pat: "X", speed: 59, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 85, name: "Kawanan Sembilan IV", rows: 6, cols: 9, pat: "SWARM", speed: 34, descent: 15, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["swarm"] },
+    { id: 86, name: "Gerbang Terakhir", rows: 6, cols: 10, pat: "GATE", speed: 54, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 87, name: "Jam Pasir VI", rows: 6, cols: 10, pat: "HOURGLASS", speed: 51, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["drift"] },
+    { id: 88, name: "Sayap Presisi", rows: 6, cols: 10, pat: "WINGS", speed: 44, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 89, name: "Tengkorak V", rows: 6, cols: 10, pat: "SKULL", speed: 45, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["rush"] },
+    { id: 90, name: "Jantung Kelima", rows: 6, cols: 10, pat: "HEART", speed: 44, descent: 15, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["chaos"] },
+
+    /* 91-100 · final */
+    { id: 91, name: "Salib Ujung", rows: 6, cols: 10, pat: "X", speed: 60, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 92, name: "Jam Pasir VII", rows: 6, cols: 10, pat: "HOURGLASS", speed: 52, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["swarm"] },
+    { id: 93, name: "Gerbang Ujung", rows: 6, cols: 10, pat: "GATE", speed: 49, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 94, name: "Cincin Ujung", rows: 6, cols: 10, pat: "RINGS", speed: 41, descent: 16.5, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["rush"] },
+    { id: 95, name: "Sayap Ujung", rows: 6, cols: 10, pat: "WINGS", speed: 44, descent: 17, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 96, name: "Tengkorak VI", rows: 6, cols: 10, pat: "SKULL", speed: 40, descent: 17, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["drift"] },
+    { id: 97, name: "Salib Kilat IV", rows: 6, cols: 10, pat: "X", speed: 61, descent: 17, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 98, name: "Jam Pasir VIII", rows: 6, cols: 10, pat: "HOURGLASS", speed: 53, descent: 17, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["chaos"] },
+    { id: 99, name: "Gerbang Final", rows: 6, cols: 10, pat: "GATE", speed: 49, descent: 17, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: [] },
+    { id: 100, name: "Invader Agung", rows: 6, cols: 10, pat: "INVADER", speed: 40, descent: 16, bombInt: 0.42, bombV: 240, maxBombs: 6, mods: ["chaos", "rush"] },
+];
+
+function applyLevelMods(def) {
+    let speed = def.speed, descent = def.descent, bombInt = def.bombInt, bombV = def.bombV, maxBombs = def.maxBombs;
+    for (const name of def.mods || []) {
+        const mod = LEVEL_MODS[name];
+        if (!mod) continue;
+        if (mod.bombInt) bombInt *= mod.bombInt;
+        if (mod.bombV) bombV += mod.bombV;
+        if (mod.maxBombs) maxBombs += mod.maxBombs;
+        if (mod.descent) descent += mod.descent;
+        if (mod.speed) speed *= mod.speed;
+    }
+    return {
+        speed: clamp(speed, 18, 66),
+        descent: clamp(descent, 8, 18),
+        bombInt: clamp(bombInt, 0.42, 2),
+        bombV: clamp(bombV, 110, 240),
+        maxBombs: clamp(maxBombs, 1, 6),
+    };
+}
+
+/* Bangun objek level runtime (selalu baru: cells bisa dimutasi saat ditembak). */
+function makeCampaignLevel(def) {
+    const tuned = applyLevelMods(def);
+    const rnd = mulberry32((0x5eed0000 ^ Math.imul(def.id, 0x9e3779b1)) >>> 0);
+    const cells = SHAPE_ROWS[def.pat]
+        ? shapeCells(SHAPE_ROWS[def.pat], def.rows, def.cols)
+        : buildCells(def.pat, def.rows, def.cols, rnd);
+    const count = cells.reduce((a, b) => a + b, 0);
+    return {
+        n: def.id, name: def.name, rows: def.rows, cols: def.cols, cells, count,
+        pat: def.pat, top: 64, left: (W - def.cols * CELL_W) / 2,
+        base: tuned.speed, descent: tuned.descent,
+        bombInt: tuned.bombInt, bombV: tuned.bombV, maxBombs: tuned.maxBombs,
+        mods: def.mods || [], target: count, endless: false,
+    };
+}
+
+function seedForLevel(n) { return (Math.imul(n | 0, 2654435761) ^ 0x9e3779b9) >>> 0; }
+
+/* 101+ endless: generator lama, deterministik per nomor level. */
+function generateEndlessLevel(n) {
+    const num = Math.max(CAMPAIGN_TOTAL + 1, n | 0);
+    const lvl = genLevel(num, seedForLevel(num));
+    lvl.name = "Endless " + (num - CAMPAIGN_TOTAL);
+    lvl.mods = [];
+    lvl.target = lvl.count;
+    lvl.endless = true;
+    return lvl;
+}
+
+function getLevelDef(n) {
+    const num = Math.max(1, n | 0);
+    return num <= CAMPAIGN_TOTAL ? makeCampaignLevel(LEVELS[num - 1]) : generateEndlessLevel(num);
+}
+
+function levelLabel(n) {
+    return n <= CAMPAIGN_TOTAL ? n + "/" + CAMPAIGN_TOTAL : String(n);
+}
+
+/* Estimasi fairness yang sama dengan validator generator:
+   waktu formasi mencapai dasar harus >= 1.35x waktu menghabisi formasi. */
+function levelFairness(lvl) {
+    const formW = lvl.cols * CELL_W;
+    const margin = W - 16 - formW;
+    const bounceT = Math.max(margin / (lvl.base * 2.1), 0.3);
+    const gap = SHIP_Y - 12 - (lvl.top + lvl.rows * CELL_H);
+    const steps = Math.max(Math.floor(gap / lvl.descent), 1);
+    const tBottom = (steps + 0.5) * bounceT;
+    const tClear = lvl.count * (CD + 0.1) + 2;
+    return { tBottom, tClear, ratio: tBottom / Math.max(tClear, 0.001) };
+}
+
+/* ---------------- progres kampanye ---------------- */
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY));
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: clamp(raw.unlocked | 0 || 1, 1, CAMPAIGN_TOTAL + 1),
+                best: Math.max(0, raw.best | 0),
+            };
+        }
+    } catch (e) { /* storage tidak tersedia / data lama */ }
+    return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: 0 };
+}
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: clamp(c.unlocked | 0 || 1, 1, CAMPAIGN_TOTAL + 1),
+            best: Math.max(0, c.best | 0),
+        }));
+    } catch (e) { /* storage tidak tersedia */ }
+}
+/* Sekali saja: buang progres pra-kampanye agar tidak bocor ke level 1-100. */
+function migrateLegacyProgress() {
+    try {
+        if (localStorage.getItem(CAMPAIGN_KEY)) return;
+        localStorage.removeItem(LEGACY_BEST_KEY);
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ schema: CAMPAIGN_SCHEMA, unlocked: 1, best: 0 }));
+    } catch (e) { /* storage tidak tersedia */ }
+}
+
+export const _test = {
+    mulberry32, buildCells, shapeCells, SHAPE_ROWS, LEVELS, LEVEL_MODS,
+    CAMPAIGN_TOTAL, CAMPAIGN_KEY, applyLevelMods, makeCampaignLevel,
+    generateEndlessLevel, getLevelDef, levelLabel, levelFairness,
+    loadCampaign, saveCampaign, migrateLegacyProgress,
+    W, H, SHIP_Y, CELL_W, CELL_H, CD,
+};
 
 /* ---------------- gameplay CSS (recovered / scoped) ---------------- */
 const GAME_CSS = `
@@ -290,7 +632,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- UI (HUD + board) ---------------- */
     const TUT = `
-      <p>Tembak formasi invaders, hindari bom. Level acak dijamin bisa diselesaikan &mdash; satu jenis musuh, tanpa bos.</p>
+      <p>Tembak formasi invaders, hindari bom. Solo memakai kampanye 100 level handcrafted, lalu endless 101+ &mdash; satu jenis musuh, tanpa bos.</p>
       <ul>
         <li><b>Gerak</b>: <kbd>&larr;</kbd><kbd>&rarr;</kbd> / <kbd>A</kbd><kbd>D</kbd>, gerakkan mouse di papan, atau sentuh &amp; geser di papan.</li>
         <li><b>Tembak</b>: <kbd>Spasi</kbd>, klik / tahan di papan, atau tombol <b>TEMBAK</b>.</li>
@@ -337,7 +679,7 @@ export function mount(root, context = {}) {
       overlays: {
         menu: {
           title: "Space Invaders",
-          body: '<div class="si-tut"><p>Pilih mode. Level dibangkitkan acak dan dijamin bisa diselesaikan.</p><ul><li><b>Solo</b>: habiskan formasi, naik level, skor tertinggi disimpan.</li><li><b>Duel</b>: giliran bergantian 18 detik, 6 giliran, skor tertinggi menang.</li><li>Tekan <kbd>H</kbd> untuk bantuan lengkap.</li></ul></div>',
+          body: '<div class="si-tut"><p>Pilih mode. Solo memakai kampanye 100 level handcrafted, lalu endless 101+.</p><p data-el="menuProg"></p><ul><li><b>Solo</b>: habiskan formasi, naik level, progres &amp; skor terbaik disimpan.</li><li><b>Duel</b>: giliran bergantian 18 detik, 6 giliran, skor tertinggi menang.</li><li>Tekan <kbd>H</kbd> untuk bantuan lengkap.</li></ul></div>',
           footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start-solo">Solo</button><button class="gui-btn" type="button" data-act="start-bot">Duel vs Bot</button><button class="gui-btn" type="button" data-help>Bantuan</button></div></div>',
         },
         lobby: {
@@ -349,14 +691,15 @@ export function mount(root, context = {}) {
           title: "Cara main",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
-            { title: "Goal", paragraphs: ["Tembak formasi invaders, hindari bom. Level acak dijamin bisa diselesaikan — satu jenis musuh, tanpa bos."] },
+            { title: "Goal", paragraphs: ["Tembak formasi invaders, hindari bom. Solo: 100 level kampanye handcrafted, lalu endless 101+ — satu jenis musuh, tanpa bos."] },
             { title: "Controls", items: [
               '<kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd>, gerakkan mouse di papan, atau sentuh & geser di papan.',
               '<kbd>Spasi</kbd>, klik / tahan di papan, atau tombol TEMBAK.',
               '<kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang · <kbd>Esc</kbd> tutup panel.',
             ] },
             { title: "Rules", items: [
-              "Habiskan formasi untuk naik level. Formasi makin cepat saat musuh menipis. Jangan biarkan mereka mendarat.",
+              "Habiskan formasi untuk naik level dan membuka level kampanye berikutnya. Formasi makin cepat saat musuh menipis. Jangan biarkan mereka mendarat.",
+              "Setelah level 100, generator endless melanjutkan formasi 101+ tanpa batas.",
               "Duel (Bot / Multiplayer): giliran bergantian 18 detik, total 6 giliran, papan & level sama. Skor tertinggi menang.",
               "Skor: musuh +10, level selesai +50. Satu jenis musuh, tanpa bos.",
             ] },
@@ -431,6 +774,7 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'), pause: $('[data-ov="pause"]'), over: $('[data-ov="over"]'),
     };
     const lobbyStart = $('[data-el="lobbyStart"]'), lobbyNote = $('[data-el="lobbyNote"]');
+    const menuProg = $('[data-el="menuProg"]');
     const ovTitle = $('[data-el="ovTitle"]'), ovSub = $('[data-el="ovSub"]');
     const ovAgain = $('[data-el="ovAgain"]'), ovRematch = $('[data-el="ovRematch"]'), ovMenu = $('[data-el="ovMenu"]');
 
@@ -497,8 +841,10 @@ export function mount(root, context = {}) {
     const view = { ox: 0, oy: 0, x: [W / 2, W / 2], init: false };
     const botMem = { t: 0, err: 0, errT: 0 };
     const lastLives = [-1, -1];
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { }
+    /* Progres campaign: key lama (skor level acak) di-reset sekali. */
+    migrateLegacyProgress();
+    let campaign = loadCampaign();
+    let best = campaign.best;
 
     const anyCheats = () => cheats.god || cheats.rapid || cheats.slow || cheats.nobombs || cheats.x2;
     const mySlot = () => (state ? (online ? state.control[isHost ? "host" : "guest"] : 0) : 0);
@@ -515,9 +861,10 @@ export function mount(root, context = {}) {
     }
     function baseState(m, phase) {
         const seed = (Math.random() * 0x7fffffff) | 0;
-        const lvl = genLevel(1, seed);
+        const startLevel = m === "solo" ? campaign.unlocked : 1;
+        const lvl = m === "solo" ? getLevelDef(startLevel) : genLevel(1, seed);
         return {
-            v: 1, mode: m, phase, seed, level: 1, lvl,
+            v: 1, mode: m, phase, seed, level: startLevel, lvl,
             ox: 0, oy: 0, dir: 1, aliveN: lvl.count,
             slots: makeSlots(m), control: { host: 0, guest: 1 },
             first: 0, turnIdx: 0, turnT: TURN_TIME, active: 0,
@@ -528,7 +875,7 @@ export function mount(root, context = {}) {
     function setPhase(p) { state.phase = p; pubForce = true; }
     function setMsg(m, m2, t) { state.msg = m; state.msg2 = m2 || ""; state.msgT = t; }
     function regenLevel() {
-        state.lvl = genLevel(state.level, state.seed);
+        state.lvl = state.mode === "solo" ? getLevelDef(state.level) : genLevel(state.level, state.seed);
         state.aliveN = state.lvl.count;
         state.ox = 0; state.oy = 0; state.dir = 1;
         state.bullets.length = 0; state.bombs.length = 0;
@@ -540,7 +887,8 @@ export function mount(root, context = {}) {
     }
     function levelIntro() {
         setPhase("intro");
-        setMsg("LEVEL " + state.level, state.lvl.pat + " \u00b7 " + state.aliveN + " musuh", 1.2);
+        const tag = state.level > CAMPAIGN_TOTAL ? "ENDLESS " + state.level : "LEVEL " + state.level + "/" + CAMPAIGN_TOTAL;
+        setMsg(tag, (state.lvl.name || state.lvl.pat) + " \u00b7 " + state.aliveN + " musuh", 1.2);
     }
     function startTurn() {
         state.active = (state.first + state.turnIdx) % 2;
@@ -603,7 +951,8 @@ export function mount(root, context = {}) {
         else state.winner = 2;
         if (!online && state.mode === "solo" && !state.cheated && a.score > best) {
             best = a.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
+            campaign.best = best;
+            saveCampaign(campaign);
         }
         pubForce = true;
     }
@@ -643,8 +992,12 @@ export function mount(root, context = {}) {
     function clearLevel() {
         const pts = addScore(state.active, 50);
         state.level++;
+        if (state.mode === "solo" && !state.cheated) {
+            const next = Math.min(state.level, CAMPAIGN_TOTAL + 1);
+            if (campaign.unlocked < next) { campaign.unlocked = next; saveCampaign(campaign); }
+        }
         regenLevel();
-        setMsg("LEVEL CLEAR +" + pts, "Level " + state.level + " \u00b7 " + state.lvl.pat, 1.1);
+        setMsg("LEVEL CLEAR +" + pts, "Level " + state.level + " \u00b7 " + (state.lvl.name || state.lvl.pat), 1.1);
     }
     function killInvader(r, c) {
         const L = state.lvl;
@@ -1028,7 +1381,7 @@ export function mount(root, context = {}) {
         chip.timer.hidden = !duel || state.phase === "over" || state.phase === "lobby";
         chip.cheat.hidden = !state.cheated;
         chip.touch.hidden = !touchOn;
-        hud.level.textContent = String(state.level);
+        hud.level.textContent = state.mode === "solo" ? levelLabel(state.level) : String(state.level);
         hud.best.textContent = String(best);
         hud.turn.textContent = Math.min(state.turnIdx + 1, TURNS_TOTAL) + "/" + TURNS_TOTAL;
         hud.timerbar.style.width = (clamp(state.turnT / TURN_TIME, 0, 1) * 100).toFixed(1) + "%";
@@ -1045,6 +1398,11 @@ export function mount(root, context = {}) {
         else if (state.phase === "lobby") openOv = "lobby";
         else if (state.phase === "over") openOv = "over";
         for (const k in ov) ov[k].hidden = k !== openOv;
+        if (openOv === "menu" && menuProg) {
+            menuProg.textContent = campaign.unlocked > CAMPAIGN_TOTAL
+                ? "Kampanye selesai \u00b7 endless 101+ terbuka \u00b7 skor terbaik " + best
+                : "Kampanye: level " + campaign.unlocked + "/" + CAMPAIGN_TOTAL + " \u00b7 " + LEVELS[campaign.unlocked - 1].name + " \u00b7 skor terbaik " + best;
+        }
         if (openOv === "lobby") {
             lobbyStart.hidden = !isHost;
             lobbyNote.textContent = isHost

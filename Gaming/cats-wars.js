@@ -188,6 +188,210 @@ const WEAPON_CATEGORIES = {
     "Lainnya": [55, 56, 57, 58, 59],
 };
 
+// ============= CAMPAIGN: 100 LEVEL HANDCRAFTED + ENDLESS 101+ =============
+// Mekanik Arcade: tiap level = skenario battle terkurasi (terrain seed, loadout
+// musuh, parameter AI) dengan target giliran. Level 101+ memakai generator endless.
+const CAMPAIGN_LEVELS = 100;
+const CAMPAIGN_KEY = "catsWarsCampaignV1";
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_MAX = 99999;
+// Progres lama (win count vs bot) tidak dipakai lagi oleh campaign predefined.
+// META.bestKey masih bernama key lama; nilainya di-reset lalu diisi ulang dengan
+// best level campaign supaya statistik launcher tetap berupa angka.
+const LEGACY_PROGRESS_KEYS = ["catsWarsWins", "catsWarsLevel", "catsWarsProgress"];
+
+function purgeLegacyProgress() {
+    for (const key of LEGACY_PROGRESS_KEYS) {
+        try { localStorage.removeItem(key); } catch (_) { }
+    }
+}
+
+function loadCampaignProgress() {
+    purgeLegacyProgress();
+    let progress = { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: 0 };
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            progress = {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_MAX, parseInt(raw.unlocked, 10) || 1)),
+                best: Math.max(0, Math.min(CAMPAIGN_MAX, parseInt(raw.best, 10) || 0)),
+            };
+        }
+    } catch (_) { }
+    try { localStorage.setItem(META.bestKey, String(progress.best)); } catch (_) { }
+    return progress;
+}
+
+function saveCampaignProgress(progress) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.min(CAMPAIGN_MAX, progress.unlocked | 0)),
+            best: Math.max(0, Math.min(CAMPAIGN_MAX, progress.best | 0)),
+        }));
+        localStorage.setItem(META.bestKey, String(Math.max(0, progress.best | 0)));
+    } catch (_) { }
+}
+
+// Shape level: terrain seed + cuaca, loadout musuh (HP & amunisi), parameter AI,
+// dan target giliran pemain. Semua data statis di file ini.
+const lvl = (name, seed, cats, time, diff, enemyHp, turns, enemyAmmo = {}, weather = "clear") => ({
+    name, seed, cats, time, diff, enemyHp, target: { turns }, enemyAmmo, weather,
+});
+
+const LEVELS = [
+    // 1-10 · Lembah Pertama
+    lvl("Lembah Pertama", 1101, 1, 60, "easy", 60, 14),
+    lvl("Angin Pagi", 1102, 1, 55, "easy", 65, 14),
+    lvl("Dua Bukit", 1103, 1, 55, "easy", 70, 15, { grenade: 1 }),
+    lvl("Hujan Pertama", 1104, 1, 50, "easy", 75, 15, {}, "rain"),
+    lvl("Jembatan Runtuh", 1105, 1, 50, "easy", 80, 16, { dynamite: 1 }),
+    lvl("Kucing Kembar", 1106, 2, 50, "easy", 70, 20),
+    lvl("Lembah Senja", 1107, 2, 45, "easy", 75, 20, { mortar: 1 }),
+    lvl("Salju Tipis", 1108, 2, 45, "easy", 80, 21, {}, "snow"),
+    lvl("Ranjau Kucing", 1109, 2, 40, "easy", 85, 21, { mine: 1 }),
+    lvl("Bos Lembah", 1110, 2, 40, "easy", 100, 22, { shotgun: 1, dynamite: 1 }, "rain"),
+
+    // 11-20 · Hutan Berkabut
+    lvl("Hutan Kabut", 1201, 2, 50, "easy", 85, 22, {}, "rain"),
+    lvl("Akar Tua", 1202, 2, 50, "easy", 90, 22, { mortar: 1 }),
+    lvl("Sarang Lebah", 1203, 2, 45, "easy", 95, 23, { punch: 1 }),
+    lvl("Sungai Deras", 1204, 2, 45, "medium", 95, 23),
+    lvl("Kabut Tebal", 1205, 2, 45, "medium", 100, 24, { homing_missile: 1 }, "rain"),
+    lvl("Puncak Pohon", 1206, 3, 45, "medium", 95, 28),
+    lvl("Badai Daun", 1207, 3, 40, "medium", 100, 28, { shotgun: 1 }, "rain"),
+    lvl("Gua Lumut", 1208, 3, 40, "medium", 105, 29, { mine: 1 }),
+    lvl("Penjaga Hutan", 1209, 3, 40, "medium", 110, 29, { airstrike: 1 }),
+    lvl("Bos Hutan", 1210, 3, 35, "medium", 120, 30, { homing_missile: 1, dynamite: 1 }, "rain"),
+
+    // 21-30 · Gunung Salju
+    lvl("Lereng Salju", 1301, 3, 40, "medium", 105, 29, {}, "snow"),
+    lvl("Es Rapuh", 1302, 3, 40, "medium", 110, 29, { grenade: 2 }, "snow"),
+    lvl("Gua Kristal", 1303, 3, 35, "medium", 110, 30, { mortar: 2 }),
+    lvl("Longsor", 1304, 3, 35, "medium", 115, 30, { dynamite: 2 }),
+    lvl("Jembatan Es", 1305, 3, 35, "medium", 115, 31, {}, "snow"),
+    lvl("Angin Gunung", 1306, 3, 35, "medium", 120, 31, { homing_missile: 2 }, "snow"),
+    lvl("Puncak Beku", 1307, 4, 35, "medium", 115, 35, {}, "snow"),
+    lvl("Avalanche", 1308, 4, 30, "medium", 120, 35, { airstrike: 1 }, "snow"),
+    lvl("Sarang Yeti", 1309, 4, 30, "medium", 125, 36, { shotgun: 2 }),
+    lvl("Bos Gunung", 1310, 4, 30, "hard", 135, 36, { mortar: 2, airstrike: 1 }, "snow"),
+
+    // 31-40 · Gurun Panas
+    lvl("Pasir Panas", 1401, 3, 35, "medium", 120, 32),
+    lvl("Oasis Tipu", 1402, 3, 35, "medium", 125, 32, { grenade: 2 }),
+    lvl("Piramida Kecil", 1403, 3, 30, "medium", 125, 33, { dynamite: 2 }),
+    lvl("Angin Gurun", 1404, 4, 30, "medium", 130, 37),
+    lvl("Kota Hantu", 1405, 4, 30, "hard", 130, 37, { homing_pigeon: 1 }),
+    lvl("Sumur Tua", 1406, 4, 30, "hard", 135, 38, { airstrike: 1 }),
+    lvl("Karavan Liar", 1407, 4, 30, "hard", 135, 38, { shotgun: 2 }),
+    lvl("Badai Pasir", 1408, 4, 25, "hard", 140, 39, { napalm: 1 }),
+    lvl("Penjaga Piramida", 1409, 4, 25, "hard", 140, 39, { holy_grenade: 1 }),
+    lvl("Bos Gurun", 1410, 4, 25, "hard", 150, 40, { dragon_ball: 1, airstrike: 1 }),
+
+    // 41-50 · Kota Neon
+    lvl("Gang Neon", 1501, 3, 30, "hard", 135, 36, {}, "rain"),
+    lvl("Atap Kota", 1502, 4, 30, "hard", 140, 40, { mortar: 2 }, "rain"),
+    lvl("Pasar Malam", 1503, 4, 30, "hard", 140, 40, { dynamite: 2 }),
+    lvl("Menara Jam", 1504, 4, 28, "hard", 145, 41, { homing_missile: 2 }),
+    lvl("Hujan Neon", 1505, 4, 28, "hard", 145, 41, {}, "rain"),
+    lvl("Bawah Tanah", 1506, 4, 28, "hard", 150, 42, { mine: 2 }),
+    lvl("Balap Atap", 1507, 4, 28, "hard", 150, 42, { shotgun: 3 }),
+    lvl("Alarm Merah", 1508, 5, 28, "hard", 145, 46, { airstrike: 2 }, "rain"),
+    lvl("Bos Mafia", 1509, 5, 25, "hard", 150, 46, { holy_grenade: 1, dragon_ball: 1 }, "rain"),
+    lvl("Bos Kota", 1510, 5, 25, "hard", 160, 47, { super_banana: 1, airstrike: 1 }, "rain"),
+
+    // 51-60 · Pelabuhan Badai
+    lvl("Dermaga Basah", 1601, 4, 28, "hard", 145, 42, {}, "rain"),
+    lvl("Kapal Karam", 1602, 4, 28, "hard", 150, 42, { mortar: 2 }, "rain"),
+    lvl("Mercusuar", 1603, 4, 26, "hard", 150, 43, { homing_pigeon: 2 }, "rain"),
+    lvl("Badai Laut", 1604, 5, 26, "hard", 155, 48, {}, "rain"),
+    lvl("Hiu Galak", 1605, 5, 26, "hard", 155, 48, { dynamite: 3 }, "rain"),
+    lvl("Pelabuhan Tua", 1606, 5, 26, "hard", 160, 49, { napalm: 2 }),
+    lvl("Ranjau Laut", 1607, 5, 26, "hard", 160, 49, { mine: 3 }, "rain"),
+    lvl("Kraken", 1608, 5, 24, "hard", 165, 50, { airstrike: 2 }, "rain"),
+    lvl("Bos Admiral", 1609, 5, 24, "hard", 165, 50, { holy_grenade: 1, shotgun: 3 }, "rain"),
+    lvl("Bos Pelabuhan", 1610, 5, 24, "hard", 175, 51, { dragon_ball: 2, airstrike: 2 }, "rain"),
+
+    // 61-70 · Ruang Angkasa
+    lvl("Orbit Rendah", 1701, 4, 26, "hard", 155, 46),
+    lvl("Bulan Retak", 1702, 4, 26, "hard", 160, 46, { homing_missile: 2 }),
+    lvl("Stasiun Tua", 1703, 4, 24, "hard", 160, 47, { mortar: 3 }),
+    lvl("Hujan Meteor", 1704, 5, 24, "hard", 165, 52, { airstrike: 2 }),
+    lvl("Alien Kecil", 1705, 5, 24, "hard", 165, 52, { shotgun: 3 }),
+    lvl("Lubang Hitam", 1706, 5, 24, "hard", 170, 53, { mine_rain: 1 }),
+    lvl("Nebula Neon", 1707, 5, 24, "hard", 170, 53),
+    lvl("Kapal Induk", 1708, 5, 22, "hard", 175, 54, { airstrike: 2, napalm: 2 }),
+    lvl("Bos Robot", 1709, 5, 22, "hard", 175, 54, { dragon_ball: 2, holy_grenade: 1 }),
+    lvl("Bos Galaksi", 1710, 5, 22, "hard", 185, 55, { concrete_donkey: 1, airstrike: 2 }),
+
+    // 71-80 · Dunia Mimpi
+    lvl("Awan Gula", 1801, 5, 24, "hard", 165, 50),
+    lvl("Hutan Permen", 1802, 5, 24, "hard", 170, 50, { dynamite: 3 }),
+    lvl("Kastil Pasir", 1803, 5, 22, "hard", 170, 51, { mortar: 3 }),
+    lvl("Danau Cermin", 1804, 5, 22, "hard", 175, 52, { homing_pigeon: 2 }, "rain"),
+    lvl("Kucing Tidur", 1805, 5, 22, "hard", 175, 52, {}, "snow"),
+    lvl("Mimpi Buruk", 1806, 5, 22, "hard", 180, 53, { napalm: 2 }, "rain"),
+    lvl("Menara Mimpi", 1807, 5, 22, "hard", 180, 53, { airstrike: 2 }),
+    lvl("Bayangan Raksasa", 1808, 5, 20, "hard", 185, 54, { holy_grenade: 2 }),
+    lvl("Bos Mimpi", 1809, 5, 20, "hard", 185, 54, { dragon_ball: 2, airstrike: 2 }, "snow"),
+    lvl("Bos Malam", 1810, 5, 20, "hard", 195, 55, { concrete_donkey: 1, nuke_test: 1 }, "rain"),
+
+    // 81-90 · Dapur Neraka
+    lvl("Panci Panas", 1901, 5, 22, "hard", 175, 54),
+    lvl("Pisau Tajam", 1902, 5, 22, "hard", 180, 54, { shotgun: 4 }),
+    lvl("Oven Raksasa", 1903, 5, 20, "hard", 180, 55, { napalm: 3 }),
+    lvl("Hujan Minyak", 1904, 6, 20, "hard", 185, 60, {}, "rain"),
+    lvl("Kucing Manja", 1905, 6, 20, "hard", 185, 60, { cluster_grenade: 2 }),
+    lvl("Tulang Ikan", 1906, 6, 20, "hard", 190, 61, { mine: 3 }),
+    lvl("Api Unggun", 1907, 6, 20, "hard", 190, 61, { airstrike: 3 }, "rain"),
+    lvl("Bos Koki", 1908, 6, 18, "hard", 195, 62, { holy_grenade: 2 }),
+    lvl("Bos Dapur", 1909, 6, 18, "hard", 200, 62, { dragon_ball: 2, napalm: 2 }),
+    lvl("Bos Neraka", 1910, 6, 18, "hard", 210, 63, { concrete_donkey: 1, airstrike: 3 }, "rain"),
+
+    // 91-100 · Menara Akhir
+    lvl("Tangga Pertama", 2001, 6, 20, "hard", 190, 58),
+    lvl("Lorong Sempit", 2002, 6, 20, "hard", 195, 58, { mortar: 4 }),
+    lvl("Cermin Retak", 2003, 6, 18, "hard", 200, 59, { homing_missile: 3 }),
+    lvl("Angin Puncak", 2004, 6, 18, "hard", 205, 60, {}, "snow"),
+    lvl("Penjaga Menara", 2005, 6, 18, "hard", 210, 60, { airstrike: 3 }),
+    lvl("Bayangan Kucing", 2006, 6, 16, "hard", 215, 61, { holy_grenade: 2 }),
+    lvl("Hujan Bintang", 2007, 6, 16, "hard", 220, 61, { napalm: 3 }, "rain"),
+    lvl("Raja Kucing", 2008, 6, 16, "hard", 230, 62, { dragon_ball: 3, airstrike: 3 }),
+    lvl("Gerbang Akhir", 2009, 6, 15, "hard", 240, 64, { concrete_donkey: 2, holy_grenade: 2 }),
+    lvl("Kucing Terakhir", 2010, 6, 15, "hard", 260, 66, { nuke_test: 1, armageddon: 1, airstrike: 3, dragon_ball: 3 }, "rain"),
+].map((level, i) => ({ ...level, id: i + 1 }));
+
+function generateEndlessLevel(n) {
+    const levelNum = Math.max(101, n | 0);
+    const i = levelNum - 101;
+    const r = mkRng((levelNum * 2654435761) >>> 0);
+    const cats = clamp(2 + Math.floor(i / 15), 2, 5);
+    const tier = Math.floor(i / 10);
+    const enemyHp = Math.min(320, 160 + Math.floor(i * 2.2));
+    const turns = 40 + cats * 4 + Math.min(24, Math.floor(i / 5));
+    const weather = ["clear", "rain", "snow"][i % 3];
+    const seed = ((levelNum * 1664525 + 1013904223) >>> 0) % 2000000000 + 1;
+    const pool = ["mortar", "shotgun", "dynamite", "airstrike", "dragon_ball", "homing_missile", "holy_grenade", "napalm"];
+    const enemyAmmo = {};
+    const picks = 1 + Math.min(5, Math.floor(i / 8));
+    for (let k = 0; k < picks; k++) {
+        const id = pool[Math.floor(r() * pool.length)];
+        enemyAmmo[id] = (enemyAmmo[id] || 0) + 1;
+    }
+    return {
+        id: levelNum, name: `Endless ${levelNum}`, seed, cats,
+        time: Math.max(15, 22 - Math.floor(i / 20)), diff: "hard", enemyHp,
+        target: { turns }, enemyAmmo, weather, endless: true, tier,
+    };
+}
+
+function getLevelDef(n) {
+    const levelNum = Math.max(1, n | 0);
+    if (levelNum <= CAMPAIGN_LEVELS) return LEVELS[levelNum - 1];
+    return generateEndlessLevel(levelNum);
+}
+
 // Kill feed system
 const killFeed = [];
 function addToKillFeed(killer, victim, weapon) {
@@ -550,8 +754,15 @@ export function mount(root, context = {}) {
         let roomData = room?.room || null;
         let state = null;
 
+        const campaignProgress = loadCampaignProgress();
         const ui = { setup: isHost, help: false, cheat: false, pause: false, pad: false, muted: false, weaponMenu: false };
-        const setup = { mode: online ? "room" : mode === "local" ? "local" : "ai", diff: "medium", cats: 3, time: 30, seed: rndSeed() };
+        const setup = {
+            mode: online ? "room" : mode === "local" ? "local" : "ai",
+            campaign: 1, level: campaignProgress.unlocked,
+            diff: "medium", cats: 3, time: 30, seed: rndSeed(),
+        };
+        // Preview terrain level campaign pertama saat dibuka di mode bot.
+        if (setup.mode === "ai" && setup.campaign === 1) setup.seed = getLevelDef(setup.level).seed;
         const cheats = { god: -1, inf: false, freeze: false, noWind: false, max: false, big: false, tp: false, nuke: false };
 
         const markHelpSeen = () => { try { localStorage.setItem("catsWarsHelpSeen", "1"); } catch (_) { } };
@@ -565,8 +776,8 @@ export function mount(root, context = {}) {
             category: context.category || META.category,
             hud: {
                 hiddenChips: ["wave", "hp"],
-                keys: { level: "winsn", score: "alive0", best: "winsn" },
-                values: { winsn: "0", alive0: "0" },
+                keys: { level: "level", score: "alive0", best: "best" },
+                values: { level: "1", alive0: "0", best: "0" },
             },
             info: [
                 { raw: '<span class="gui-chip" data-status>Siap</span>' },
@@ -575,6 +786,7 @@ export function mount(root, context = {}) {
                 { raw: '<span class="gui-chip">⏱️ <b data-hud="time">30</b>s</span>' },
                 { raw: '<span class="gui-chip">💨 <b data-hud="wind">—</b></span>' },
                 { raw: '<span class="gui-chip">🎯 <b data-hud="weapon">—</b></span>' },
+                { raw: '<span class="gui-chip" data-hud="mission" hidden>🏁 <b data-hud="target">—</b></span>' },
                 { raw: '<span class="gui-chip" data-hud="powerrow" hidden>⚡ <span class="gui-bar"><i data-hud="power" style="background:#f97316"></i></span></span>' },
                 { raw: '<span class="gui-chip" data-hud="banner" hidden></span>' },
             ],
@@ -605,11 +817,14 @@ export function mount(root, context = {}) {
             overlays: {
                 setup: {
                     title: "Cats Wars Enhanced",
-                    body: `<p class="sub">60+ senjata, visual 3D, efek spektakuler!</p>
-                    <div class="gui-controls" data-local data-aionly><b>Level bot</b><button class="gui-btn gui-btn-small" data-set="diff:easy" type="button">Mudah</button><button class="gui-btn gui-btn-small" data-set="diff:medium" type="button">Sedang</button><button class="gui-btn gui-btn-small" data-set="diff:hard" type="button">Sulit</button></div>
-                    <div class="gui-controls"><b>Kucing / tim</b>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button class="gui-btn gui-btn-small" data-set="cats:${n}" type="button">${n}</button>`).join("")}</div>
-                    <div class="gui-controls"><b>Waktu giliran</b>${[15, 20, 30, 45, 60, 90].map((n) => `<button class="gui-btn gui-btn-small" data-set="time:${n}" type="button">${n}s</button>`).join("")}</div>
-                    <div class="gui-controls"><b>Peta</b><button class="gui-btn gui-btn-small" data-newmap type="button">Acak peta</button><span data-seed></span></div>
+                    body: `<p class="sub">60+ senjata, visual 3D, efek spektakuler! Campaign 100 level + endless 101+.</p>
+                    <div class="gui-controls" data-local data-aionly><b>Mode bot</b><button class="gui-btn gui-btn-small" data-set="campaign:1" type="button">Campaign</button><button class="gui-btn gui-btn-small" data-set="campaign:0" type="button">Custom</button></div>
+                    <div class="gui-controls" data-local data-aionly data-campaign><b>Level</b><button class="gui-btn gui-btn-small" data-level-nav="-99" type="button" aria-label="Level pertama">«</button><button class="gui-btn gui-btn-small" data-level-nav="-1" type="button" aria-label="Level sebelumnya">‹</button><span data-levelcard>Level 1</span><button class="gui-btn gui-btn-small" data-level-nav="1" type="button" aria-label="Level berikutnya">›</button><button class="gui-btn gui-btn-small" data-level-nav="99" type="button" aria-label="Level terakhir yang terbuka">»</button></div>
+                    <p class="sub" data-local data-aionly data-campaign data-levelmeta></p>
+                    <div class="gui-controls" data-local data-aionly data-custom><b>Level bot</b><button class="gui-btn gui-btn-small" data-set="diff:easy" type="button">Mudah</button><button class="gui-btn gui-btn-small" data-set="diff:medium" type="button">Sedang</button><button class="gui-btn gui-btn-small" data-set="diff:hard" type="button">Sulit</button></div>
+                    <div class="gui-controls" data-custom><b>Kucing / tim</b>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button class="gui-btn gui-btn-small" data-set="cats:${n}" type="button">${n}</button>`).join("")}</div>
+                    <div class="gui-controls" data-custom><b>Waktu giliran</b>${[15, 20, 30, 45, 60, 90].map((n) => `<button class="gui-btn gui-btn-small" data-set="time:${n}" type="button">${n}s</button>`).join("")}</div>
+                    <div class="gui-controls" data-custom><b>Peta</b><button class="gui-btn gui-btn-small" data-newmap type="button">Acak peta</button><span data-seed></span></div>
                     <p data-wins></p>`,
                     footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" data-start type="button">Mulai</button><button class="gui-btn" data-exit type="button">Keluar</button></div></div>',
                 },
@@ -647,6 +862,13 @@ export function mount(root, context = {}) {
                             title: "Senjata", paragraphs: [
                                 "12 kategori senjata dengan 60+ variasi!",
                                 "Klik Tab atau ikon tas untuk melihat semua senjata.",
+                            ]
+                        },
+                        {
+                            title: "Campaign", paragraphs: [
+                                "Mode bot punya 100 level handcrafted. Menang membuka level berikutnya.",
+                                "Tiap level punya target giliran: habiskan musuh sebelum target habis.",
+                                "Setelah level 100, level 101+ dibuat endless oleh generator.",
                             ]
                         },
                     ],
@@ -708,8 +930,10 @@ export function mount(root, context = {}) {
             powerRow: $('[data-hud="powerrow"]'),
             power: $('[data-hud="power"]'),
             banner: $('[data-hud="banner"]'),
-            wins: $('[data-hud="winsn"]'),
-            winsBest: $('[data-chip="best"] [data-hud="winsn"]'),
+            level: $('[data-hud="level"]'),
+            best: $('[data-chip="best"] [data-hud="best"]'),
+            mission: $('[data-hud="mission"]'),
+            target: $('[data-hud="target"]'),
         };
 
         function fitCanvas() {
@@ -952,7 +1176,15 @@ export function mount(root, context = {}) {
         }
 
         // ============= GAME SETUP =============
+        function campaignDef() {
+            return setup.mode === "ai" && setup.campaign === 1 && !online ? getLevelDef(setup.level) : null;
+        }
+
         function startGame() {
+            const def = campaignDef();
+            if (def) {
+                setup.seed = def.seed; setup.cats = def.cats; setup.time = def.time; setup.diff = def.diff;
+            }
             const seed = setup.seed, h = buildTerrain(seed), r = mkRng(seed ^ 0x5bd1);
             const n = setup.cats, cats = [];
             const teams = [];
@@ -964,15 +1196,17 @@ export function mount(root, context = {}) {
                 cats.push({
                     id: i, team: t, name: names[i % names.length],
                     x, y: Math.ceil(h[x]), vx: 0, vy: 0,
-                    hp: 100, dir: x < W / 2 ? 1 : -1, alive: true, g: true,
+                    hp: 100, maxHp: 100, dir: x < W / 2 ? 1 : -1, alive: true, g: true,
                     anim: { state: "idle", frame: 0, weapon: null, hurt: 0, happy: 0 },
                     status: { frozen: 0, poisoned: 0, burning: 0 }
                 });
             });
             state = {
-                seed, craters: [], mode: online ? "room" : setup.mode, diff: setup.diff, cfg: { cats: n, time: setup.time },
+                seed, levelNum: def ? def.id : 0, level: def || null,
+                mission: def ? { name: def.name, turnsLeft: def.target.turns, turnsTotal: def.target.turns } : null,
+                craters: [], mode: online ? "room" : setup.mode, diff: setup.diff, cfg: { cats: n, time: setup.time },
                 cats, projs: [], crates: [], evts: [], evN: 0, walkerUnits: [],
-                turnTeam: Math.random() < 0.5 ? 0 : 1,
+                turnTeam: def ? 0 : Math.random() < 0.5 ? 0 : 1,
                 hostTeam: Math.random() < 0.5 ? 0 : 1,
                 hostName: playerName,
                 cur: 0, phase: "aim", timer: setup.time, wind: 0, weapon: 0, aim: 35, power: 0, charging: false, airX: W / 2,
@@ -980,6 +1214,14 @@ export function mount(root, context = {}) {
                 retreat: 0, settle: 0, winner: null, banner: "", bannerT: 0,
                 weather: r() < 0.3 ? "rain" : r() < 0.1 ? "snow" : "clear",
             };
+            if (def) {
+                for (const c of state.cats) if (c.team === 1) { c.maxHp = def.enemyHp; c.hp = def.enemyHp; }
+                for (const [weaponId, add] of Object.entries(def.enemyAmmo || {})) {
+                    const wi = WEAPONS.findIndex((w) => w.id === weaponId);
+                    if (wi >= 0 && state.ammo[1][wi] >= 0) state.ammo[1][wi] += add;
+                }
+                if (def.weather) state.weather = def.weather;
+            }
             applied = 0; lastEv = 0;
             gameSeq++; turnSeq = 0; clearPending(); killFeed.length = 0;
             effects.particles = []; effects.rings = []; effects.trails = [];
@@ -989,6 +1231,7 @@ export function mount(root, context = {}) {
             ui.setup = false; ui.cheat = false; ui.pause = false; ui.weaponMenu = false;
             if (!seenHelp) { ui.help = true; markHelpSeen(); }
             startTurn(state.turnTeam);
+            if (def) { state.banner = `Level ${def.id}: ${def.name}`; state.bannerT = 2.6; }
             publish(true); render();
         }
 
@@ -996,6 +1239,10 @@ export function mount(root, context = {}) {
             const s = state;
             turnSeq++; clearPending();
             s.turnTeam = team;
+            if (team === 0 && s.mode === "ai" && s.mission) {
+                if (s.mission.turnsLeft <= 0) { finishMatch(1); return; }
+                s.mission.turnsLeft--;
+            }
             const list = alive(team);
             const c = list[s.next[team]++ % list.length];
             s.cur = s.cats.indexOf(c);
@@ -1018,15 +1265,22 @@ export function mount(root, context = {}) {
             }
         }
 
+        function finishMatch(winner) {
+            const s = state;
+            if (!s || s.phase === "over") return;
+            s.phase = "over"; s.winner = winner;
+            s.charging = false; s.power = 0;
+            if (s.mode === "ai" && s.levelNum && winner === 0) {
+                campaignProgress.best = Math.max(campaignProgress.best, s.levelNum);
+                if (s.levelNum >= campaignProgress.unlocked) campaignProgress.unlocked = Math.min(CAMPAIGN_MAX, s.levelNum + 1);
+                saveCampaignProgress(campaignProgress);
+            }
+            publish(true);
+        }
+
         function endTurn() {
             const s = state, a = [alive(0).length, alive(1).length];
-            if (!a[0] || !a[1]) {
-                s.phase = "over"; s.winner = a[0] ? 0 : a[1] ? 1 : -1;
-                if (s.mode === "ai" && s.winner === 0) {
-                    try { localStorage.setItem(META.bestKey, String((+localStorage.getItem(META.bestKey) || 0) + 1)); } catch (_) { }
-                }
-                publish(true); return;
-            }
+            if (!a[0] || !a[1]) { finishMatch(a[0] ? 0 : a[1] ? 1 : -1); return; }
             startTurn(a[1 - s.turnTeam] ? 1 - s.turnTeam : s.turnTeam);
         }
 
@@ -1529,7 +1783,7 @@ export function mount(root, context = {}) {
                 const c = s.cats.find((t) => t.alive && Math.abs(t.x - cr.x) < 12 && Math.abs(t.y - 7 - cr.y) < 14);
                 if (c) {
                     if (cr.k === "h") {
-                        c.hp = Math.min(100, c.hp + 30);
+                        c.hp = Math.min(c.maxHp || 100, c.hp + 30);
                         effects.addTextPopup(c.x, c.y - 25, "+30 HP", "#22c55e", 14);
                     } else if (cr.k === "a") {
                         if (s.ammo[c.team][cr.w] >= 0) s.ammo[c.team][cr.w] += 2;
@@ -2113,6 +2367,9 @@ export function mount(root, context = {}) {
             else if (ad < 150 && has(10) && Math.random() < 0.5) sh = { w: 10, aim: clamp((Math.atan2(dy, ad) * 180) / Math.PI + rnd() * E[0], -60, 85), pow: 1 }; // Shotgun
             else if (ad < 240 && has(2) && Math.random() < 0.45) sh = { w: 2, aim: clamp((Math.atan2(dy, ad) * 180) / Math.PI + rnd() * E[0], -60, 85), pow: 1 };
             else if (ad > 220 && has(25) && s.diff !== "easy" && Math.random() < 0.4) sh = { w: 25, aim: 0, pow: 1, ax: clamp(t.x + rnd() * E[0] * 8, 10, W - 10) }; // Airstrike
+            else if (ad > 160 && has(26) && Math.random() < 0.3) sh = { w: 26, aim: 0, pow: 1, ax: clamp(t.x + rnd() * E[0] * 6, 10, W - 10) }; // Napalm
+            else if (ad > 120 && has(1) && Math.random() < 0.28) sh = { w: 1, aim: clamp((Math.atan2(dy, ad) * 180) / Math.PI + rnd() * E[0], -60, 85), pow: 1 }; // Homing
+            else if (ad < 280 && has(41) && Math.random() < 0.2) sh = { w: 41, aim: clamp((Math.atan2(dy, ad) * 180) / Math.PI + rnd() * E[0], -60, 85), pow: clamp(45 + Math.random() * 35, 20, 100) }; // Holy grenade
             if (!sh) {
                 const b = solveRocket(c, dir, t, s.wind);
                 sh = { w: 0, aim: clamp(b.a + rnd() * E[0], -60, 85), pow: clamp(b.p * (1 + (rnd() * E[1]) / 100), 10, 100) };
@@ -2431,7 +2688,7 @@ export function mount(root, context = {}) {
             g.fillRect(barX - 1, barY - 1, barWidth + 2, 6);
 
             // HP bar fill
-            const hpRatio = c.hp / 100;
+            const hpRatio = clamp(c.hp / (c.maxHp || 100), 0, 1);
             const hpColor = hpRatio > 0.5 ? "#22c55e" : hpRatio > 0.25 ? "#eab308" : "#ef4444";
             g.fillStyle = hpColor;
             g.fillRect(barX, barY, barWidth * hpRatio, 4);
@@ -3426,13 +3683,33 @@ export function mount(root, context = {}) {
             $$("[data-set]").forEach((b) => { const [k, v] = b.dataset.set.split(":"); b.classList.toggle("on", String(setup[k]) === v); });
             $$("[data-local]").forEach((el) => (el.hidden = online));
             $$("[data-aionly]").forEach((el) => (el.hidden = online || setup.mode !== "ai"));
+            $$("[data-custom]").forEach((el) => { el.hidden = setup.mode === "ai" && setup.campaign === 1; });
+            $$("[data-campaign]").forEach((el) => { el.hidden = online || setup.mode !== "ai" || setup.campaign !== 1; });
             const seedEl = $("[data-seed]"); if (seedEl) seedEl.textContent = `#${setup.seed}`;
-            let winsN = 0;
-            try { winsN = +localStorage.getItem(META.bestKey) || 0; } catch (_) { }
+            const def = getLevelDef(setup.level);
+            const levelCard = $("[data-levelcard]");
+            if (levelCard) levelCard.textContent = def.endless ? `Endless ${def.id}` : `Level ${def.id}: ${def.name}`;
+            $$("[data-level-nav]").forEach((b) => {
+                const dir = +b.dataset.levelNav;
+                b.disabled = dir < 0 ? setup.level <= 1 : setup.level >= campaignProgress.unlocked;
+            });
+            const levelMeta = $("[data-levelmeta]");
+            if (levelMeta) levelMeta.textContent = `${def.cats}v${def.cats} · HP musuh ${def.enemyHp} · ${def.diff} · target ${def.target.turns} giliran · ${def.weather}${def.endless ? " · endless" : ""}`;
+            const startBtn = $("[data-start]");
+            if (startBtn) startBtn.textContent = setup.mode === "ai" && setup.campaign === 1 ? `Mulai Level ${setup.level}` : "Mulai";
             const wins = $("[data-wins]");
-            if (wins) wins.textContent = winsN ? `Kemenangan vs Bot: ${winsN}` : "";
-            if (hud.wins) hud.wins.textContent = String(winsN);
-            if (hud.winsBest) hud.winsBest.textContent = String(winsN);
+            if (wins) wins.textContent = campaignProgress.best ? `Campaign best: Level ${campaignProgress.best}` : "";
+            const shownLevel = s ? (s.levelNum || 0) : setup.mode === "ai" ? setup.level : 0;
+            if (hud.level) hud.level.textContent = shownLevel ? String(shownLevel) : "∞";
+            if (hud.best) hud.best.textContent = String(campaignProgress.best || 0);
+            if (hud.mission) {
+                const mission = s && s.mission;
+                hud.mission.hidden = !mission;
+                if (mission && hud.target) {
+                    const left = s.phase === "over" ? 0 : Math.max(1, mission.turnsLeft + 1);
+                    hud.target.textContent = `${mission.name} · ${left} giliran`;
+                }
+            }
             $$("[data-ch]").forEach((b) => {
                 const k = b.dataset.ch;
                 if (k in cheats) {
@@ -3481,8 +3758,17 @@ export function mount(root, context = {}) {
                     title = s.mode === "room" ? (w === myTeam() ? "Kamu menang! 🎉" : "Kamu kalah") : s.mode === "ai" ? (w === 0 ? "Kamu menang! 🎉" : "Bot menang") : `Tim ${TEAMS[w].n} menang!`;
                     sub = `Tim ${TEAMS[w].n} bertahan sampai akhir.`;
                 }
+                if (s.mode === "ai" && s.levelNum) {
+                    sub = w === 0 ? `Level ${s.levelNum} selesai! Level berikutnya terbuka.`
+                        : s.mission && s.mission.turnsLeft <= 0 ? `Target ${s.mission.turnsTotal} giliran habis.`
+                            : `Level ${s.levelNum} gagal. Coba lagi.`;
+                }
                 $("[data-overtitle]").textContent = title; $("[data-oversub]").textContent = sub;
-                $("[data-again]").hidden = !isHost;
+                const again = $("[data-again]");
+                if (again) {
+                    again.hidden = !isHost;
+                    again.textContent = s.mode === "ai" && s.levelNum ? (w === 0 ? "Level berikutnya" : "Coba lagi") : "Main lagi";
+                }
                 if (!isHost) $("[data-oversub]").textContent += " Menunggu host memulai ulang.";
             }
             let st = !s ? (isHost ? "Atur permainan lalu mulai" : "Menunggu host…") : "Selesai";
@@ -3499,7 +3785,7 @@ export function mount(root, context = {}) {
             for (const t of [0, 1]) {
                 const cats = s ? s.cats.filter((c) => c.team === t) : [];
                 const hp = cats.reduce((a, c) => a + Math.max(0, c.hp), 0);
-                const max = (s ? s.cfg.cats : setup.cats) * 100;
+                const max = cats.reduce((sum, c) => sum + (c.maxHp || 100), 0) || (s ? s.cfg.cats : setup.cats) * 100;
                 if (hud.alive[t]) hud.alive[t].textContent = String(cats.filter((c) => c.alive).length);
                 if (hud.hp[t]) hud.hp[t].style.width = `${clamp(hp / max, 0, 1) * 100}%`;
                 if (hud.team[t]) {
@@ -3610,7 +3896,9 @@ export function mount(root, context = {}) {
             if (ui.help) toggleHelp(false);
             ui.cheat = false;
             if (ui.pause) togglePause(false);
-            setup.seed = rndSeed();
+            if (state && state.levelNum) setup.level = state.levelNum;
+            const def = campaignDef();
+            setup.seed = def ? def.seed : rndSeed();
             startGame();
         }
 
@@ -3727,7 +4015,7 @@ export function mount(root, context = {}) {
         if (k in cheats && typeof cheats[k] === "boolean") { cheats[k] = !cheats[k]; if (k === "noWind" && cheats.noWind && s) s.wind = 0; }
         else if (k === "god") cheats.god = cheats.god >= 0 ? -1 : ct;
         else if (!s) return;
-        else if (k === "heal") s.cats.forEach((c) => { if (c.team === ct && c.alive) c.hp = 100; });
+        else if (k === "heal") s.cats.forEach((c) => { if (c.team === ct && c.alive) c.hp = c.maxHp || 100; });
         else if (k === "ammo") s.ammo[ct] = s.ammo[ct].map((a) => (a < 0 ? a : 99));
         else if (k === "crates") for (let i = 0; i < 3; i++) spawnCrate();
         else if (k === "skip") { if (s.phase === "aim") { s.charging = false; s.phase = "resolve"; s.settle = 0; } }
@@ -3740,10 +4028,40 @@ export function mount(root, context = {}) {
         const b = event.target.closest("button");
         if (!b) return;
         if (b.matches("[data-exit]")) { onExit(); return; }
-        if (b.dataset.set) { const [k, v] = b.dataset.set.split(":"); setup[k] = /^\d+$/.test(v) ? +v : v; render(); return; }
+        if (b.dataset.set) {
+            const [k, v] = b.dataset.set.split(":");
+            setup[k] = /^\d+$/.test(v) ? +v : v;
+            if (k === "campaign" && setup.mode === "ai" && setup.campaign === 1) {
+                setup.seed = getLevelDef(setup.level).seed;
+                if (isHost) buildTerrain(setup.seed);
+            }
+            render(); return;
+        }
+        if (b.dataset.levelNav !== undefined) {
+            const dir = +b.dataset.levelNav;
+            const next = clamp(setup.level + dir, 1, Math.max(1, campaignProgress.unlocked));
+            if (next !== setup.level) {
+                setup.level = next;
+                if (setup.mode === "ai" && setup.campaign === 1 && isHost) {
+                    setup.seed = getLevelDef(next).seed;
+                    buildTerrain(setup.seed);
+                }
+                render();
+            }
+            return;
+        }
         if (b.matches("[data-newmap]")) { setup.seed = rndSeed(); buildTerrain(setup.seed); render(); return; }
         if (b.matches("[data-start]")) { startGame(); return; }
-        if (b.matches("[data-again]")) { if (isHost) { setup.seed = rndSeed(); startGame(); } return; }
+        if (b.matches("[data-again]")) {
+            if (!isHost) return;
+            if (state && state.mode === "ai" && state.levelNum) {
+                setup.campaign = 1;
+                setup.level = state.winner === 0 ? Math.min(state.levelNum + 1, campaignProgress.unlocked) : state.levelNum;
+                setup.seed = getLevelDef(setup.level).seed;
+            } else setup.seed = rndSeed();
+            startGame();
+            return;
+        }
         if (b.matches("[data-help]")) { toggleHelp(); return; }
         if (b.matches("[data-help-close]")) { toggleHelp(false); return; }
         if (b.matches("[data-cheats]")) { toggleCheat(); return; }

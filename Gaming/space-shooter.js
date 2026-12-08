@@ -62,8 +62,7 @@ export function mount(root, context = {}) {
     const W = 560, H = 520;
     const SHIP_Y = H - 46;
     const PLAYER_SPEED = 300, BULLET_V = 460, COOLDOWN = 0.27;
-    const START_HP = 100, INVULN_S = 1.6, REPAIR_BONUS = 8;
-    const WAVE_COUNT = 4, TOTAL_LEVELS = WAVE_COUNT + 1; // 4 sektor + flagship
+    const START_HP = 100, INVULN_S = 1.6;
     const FIRST_STRIKE_S = 2.2; // head-start hasil coin flip (duel)
     const PUB_INTERVAL = 0.1;   // host publish snapshot ~10 Hz
     const DMG = { enemyHit: 25, pass: 10, bomb: 18, bossHit: 35 };
@@ -71,6 +70,141 @@ export function mount(root, context = {}) {
     const SHIP_COLORS = ["#818cf8", "#34d399"];
     const SHIP_STROKES = ["#e0e7ff", "#d1fae5"];
     const NOINPUT = { left: false, right: false, fire: false, tx: null };
+
+const MAX_PREDEFINED = 100;
+const SAVE_KEY = "spaceShooterCampaignV2";
+
+function waveDef(id, name, count, interval, evSpeed, drift) {
+  return { id, type: "wave", name, count, interval, evSpeed, drift };
+}
+function bossDef(id, name, hp, speed, bombInt, bombV) {
+  return { id, type: "boss", name, hp, speed, bombInt, bombV };
+}
+
+/* 100 handcrafted campaign sectors. Wave = clear all drones. Boss = destroy flagship.
+   Solvability constraints (waves): interval >= 0.459, fall/interval <= 7, evSpeed <= 140,
+   drift*2.1 <= 165, count 6-22. Boss bombs: interval >= 0.8, bombV <= 230. */
+const LEVELS = [
+  // Tier 1 (1-10): Orientation — slow drones, wide spacing, gentle drift. Boss 10 intro.
+  waveDef(1,  "First Contact",      6,  1.35,  60, 10),
+  waveDef(2,  "Wide Lane",          7,  1.30,  62, 12),
+  waveDef(3,  "Steady Drift",       8,  1.28,  64, 14),
+  waveDef(4,  "Scout Pack",         7,  1.22,  68, 16),
+  waveDef(5,  "Double Row",         9,  1.24,  66, 12),
+  waveDef(6,  "Faster Slip",        8,  1.16,  72, 18),
+  waveDef(7,  "Crowded Sky",       10,  1.20,  70, 15),
+  waveDef(8,  "Side Sweep",         9,  1.12,  76, 20),
+  waveDef(9,  "Final Drill",       11,  1.15,  74, 17),
+  bossDef(10, "Sentinel Wasp",     16, 100, 1.30, 170),
+
+  // Tier 2 (11-20): Basic pressure — more count, tighter interval.
+  waveDef(11, "Amber Drift",        9,  1.15,  74, 18),
+  waveDef(12, "Crosswind",         10,  1.10,  78, 22),
+  waveDef(13, "Tight Gap",         11,  1.12,  76, 16),
+  waveDef(14, "Quick Stream",       9,  1.02,  84, 24),
+  waveDef(15, "Zigzag Run",        12,  1.10,  78, 28),
+  waveDef(16, "Dense Lane",        13,  1.12,  76, 20),
+  waveDef(17, "Fast Current",      10,  0.98,  88, 24),
+  waveDef(18, "Offset Swarm",      12,  1.05,  82, 30),
+  waveDef(19, "Pre-Boss Rush",     14,  1.08,  80, 22),
+  bossDef(20, "Iron Moth",         20, 120, 1.15, 185),
+
+  // Tier 3 (21-30): Rhythm shifts — alternating dense/fast patterns.
+  waveDef(21, "Red Wake",          10,  1.00,  86, 24),
+  waveDef(22, "S-Curve",           12,  1.02,  84, 34),
+  waveDef(23, "Heavy Count",       15,  1.08,  82, 20),
+  waveDef(24, "Narrow Window",     11,  0.94,  92, 26),
+  waveDef(25, "Rolling Tide",      13,  1.00,  86, 32),
+  waveDef(26, "Slipstream",        10,  0.90,  96, 28),
+  waveDef(27, "Mirror Drift",      14,  1.02,  88, 36),
+  waveDef(28, "Pulse Wave",        12,  0.92,  94, 30),
+  waveDef(29, "Gate Breaker",      16,  1.05,  84, 24),
+  bossDef(30, "Crimson Kite",      22, 135, 1.05, 195),
+
+  // Tier 4 (31-40): Speed focus — faster fall, moderate drift.
+  waveDef(31, "Hot Descent",       11,  0.95,  96, 22),
+  waveDef(32, "Lateral Push",      12,  0.96,  94, 38),
+  waveDef(33, "Meteor Shower",     14,  0.98,  92, 26),
+  waveDef(34, "Quick Step",        10,  0.86, 104, 30),
+  waveDef(35, "Twin Lanes",        15,  1.00,  90, 28),
+  waveDef(36, "Hard Angle",        12,  0.90, 100, 40),
+  waveDef(37, "Pressure Line",     13,  0.88, 102, 32),
+  waveDef(38, "Fast Weave",        14,  0.92,  98, 42),
+  waveDef(39, "Storm Front",       16,  0.96,  94, 30),
+  bossDef(40, "Violet Fang",       24, 145, 1.00, 200),
+
+  // Tier 5 (41-50): Density focus — high counts, controlled speed.
+  waveDef(41, "Swarm Net",         16,  0.98,  92, 28),
+  waveDef(42, "Drift Field",       14,  0.94,  98, 44),
+  waveDef(43, "Packed Orbit",      17,  1.00,  90, 26),
+  waveDef(44, "Side Rush",         13,  0.86, 106, 38),
+  waveDef(45, "Thick Belt",        18,  1.02,  88, 24),
+  waveDef(46, "Swing Arc",         14,  0.88, 104, 46),
+  waveDef(47, "Count Pressure",    17,  0.96,  96, 32),
+  waveDef(48, "Fast Scatter",      15,  0.84, 110, 36),
+  waveDef(49, "Last Barrage",      18,  0.98,  94, 30),
+  bossDef(50, "Azure Hammer",      26, 155, 0.95, 205),
+
+  // Tier 6 (51-60): Mixed pressure — speed + drift.
+  waveDef(51, "Razor Rain",        14,  0.86, 108, 34),
+  waveDef(52, "Wide Swing",        13,  0.88, 106, 48),
+  waveDef(53, "Dense Drop",        18,  0.96,  98, 28),
+  waveDef(54, "Viper Lane",        15,  0.84, 112, 40),
+  waveDef(55, "Cross Fire",        16,  0.90, 104, 44),
+  waveDef(56, "Hail Burst",        14,  0.80, 116, 36),
+  waveDef(57, "Heavy Swing",       17,  0.92, 102, 46),
+  waveDef(58, "Tight Stream",      15,  0.82, 114, 38),
+  waveDef(59, "Siege Wave",        19,  0.96, 100, 32),
+  bossDef(60, "Ember Crown",       28, 165, 0.92, 210),
+
+  // Tier 7 (61-70): Hard — near limits, demands movement discipline.
+  waveDef(61, "Redline",           15,  0.82, 114, 40),
+  waveDef(62, "Big Drift",         14,  0.84, 112, 52),
+  waveDef(63, "Mass Assault",      19,  0.94, 102, 34),
+  waveDef(64, "Fast Veer",         16,  0.80, 118, 44),
+  waveDef(65, "Overcrowd",         20,  0.96, 100, 30),
+  waveDef(66, "Shear Wind",        15,  0.78, 120, 50),
+  waveDef(67, "Hammer Fall",       17,  0.84, 114, 42),
+  waveDef(68, "Knife Edge",        16,  0.78, 122, 46),
+  waveDef(69, "No Mercy",          20,  0.92, 106, 38),
+  bossDef(70, "Night Reaper",      30, 175, 0.88, 215),
+
+  // Tier 8 (71-80): Very hard — sustained pressure.
+  waveDef(71, "Iron Rain",         17,  0.80, 120, 44),
+  waveDef(72, "Wide Cut",          16,  0.80, 118, 54),
+  waveDef(73, "Swarm Prime",       20,  0.90, 108, 36),
+  waveDef(74, "Drop Zone",         18,  0.78, 124, 46),
+  waveDef(75, "Max Drift",         16,  0.82, 118, 56),
+  waveDef(76, "Blitz Run",         17,  0.76, 126, 42),
+  waveDef(77, "Crowd Surge",       21,  0.92, 106, 34),
+  waveDef(78, "Lateral Storm",     18,  0.78, 124, 52),
+  waveDef(79, "Break Point",       19,  0.80, 122, 48),
+  bossDef(80, "Phantom Dread",     32, 185, 0.85, 220),
+
+  // Tier 9 (81-90): Brutal — tight margins, still fair.
+  waveDef(81, "Hell Stream",       18,  0.76, 126, 46),
+  waveDef(82, "Saber Drift",       17,  0.78, 124, 56),
+  waveDef(83, "Flood Gate",        21,  0.90, 110, 38),
+  waveDef(84, "Rapid Fall",        18,  0.74, 130, 44),
+  waveDef(85, "Chaos Weave",       19,  0.78, 126, 54),
+  waveDef(86, "Full Pressure",     20,  0.82, 120, 48),
+  waveDef(87, "Meteor Wall",       18,  0.72, 132, 42),
+  waveDef(88, "Wild Swing",        19,  0.76, 128, 58),
+  waveDef(89, "Last Stand",        21,  0.86, 116, 46),
+  bossDef(90, "Void Serpent",      34, 195, 0.82, 225),
+
+  // Tier 10 (91-100): Mastery — hardest handcrafted, milestone boss 100.
+  waveDef(91, "Apex Drift",        19,  0.74, 130, 50),
+  waveDef(92, "Crimson Storm",     20,  0.76, 128, 56),
+  waveDef(93, "Dense Inferno",     22,  0.86, 118, 44),
+  waveDef(94, "Razor Gale",        19,  0.72, 134, 52),
+  waveDef(95, "Gravity Well",      20,  0.74, 132, 58),
+  waveDef(96, "Final Swarm",       22,  0.84, 122, 48),
+  waveDef(97, "Sky Breaker",       20,  0.72, 136, 54),
+  waveDef(98, "Relentless",        21,  0.74, 134, 60),
+  waveDef(99, "Edge of Void",      22,  0.76, 132, 56),
+  bossDef(100,"Flagship Omega",    38, 210, 0.80, 230),
+];
 
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
     function circleHit(x1, y1, r1, x2, y2, r2) {
@@ -86,15 +220,13 @@ export function mount(root, context = {}) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
 
-    /* ===== Random level generator yang DIJAMIN bisa diselesaikan =====
+    /* ===== Solvability constraints (fairness guard) =====
        Musuh seragam: 1 HP, 1 pola gerak (sinus drift), tanpa ability.
-       Tingkat kesulitan hanya dari jumlah / kecepatan / interval spawn.
-       Batas kelayakan (solvable):
-         1. interval >= cooldown tembak * 1.7  -> DPS pemain cukup untuk semua spawn
-         2. musuh di layar bersamaan <= 7      -> tidak menumpuk tak terkejar
-         3. kecepatan jatuh <= 140 px/s        -> waktu reaksi memadai
-         4. kecepatan geser horizontal musuh <= 55% kecepatan pemain -> selalu bisa dikejar
-         5. bom boss: interval >= 0.8 s, jatuh >= 1.3 s -> selalu bisa dihindari  */
+       1. interval >= cooldown tembak * 1.7  -> DPS pemain cukup untuk semua spawn
+       2. musuh di layar bersamaan <= 7      -> tidak menumpuk tak terkejar
+       3. kecepatan jatuh <= 140 px/s        -> waktu reaksi memadai
+       4. kecepatan geser horizontal musuh <= 55% kecepatan pemain -> selalu bisa dikejar
+       5. bom boss: interval >= 0.8 s, jatuh cukup lama -> selalu bisa dihindari  */
     function levelSolvable(c) {
         const fall = (H + 40) / c.evSpeed;
         return (
@@ -114,28 +246,73 @@ export function mount(root, context = {}) {
         c.count = clamp(Math.round(c.count), 6, 22);
         return c;
     }
-    function makeSolvableLevels(seed) {
-        const rs = { rngState: seed >>> 0 };
-        const levels = [];
-        for (let i = 0; i < WAVE_COUNT; i++) {
-            let c = {
-                count: Math.round(8 + i * 3 + rnd(rs) * 4),
-                interval: 1.22 - i * 0.17 - rnd(rs) * 0.12,
-                evSpeed: 64 + i * 15 + rnd(rs) * 14,
-                drift: 12 + i * 9 + rnd(rs) * 10,
-            };
-            let guard = 0;
-            while (!levelSolvable(c) && guard < 8) { c = repairLevel(c); guard++; }
-            if (!levelSolvable(c)) c = { count: 10, interval: 1.1, evSpeed: 70, drift: 18 };
-            levels.push(c);
-        }
-        const boss = {
-            hp: 22 + Math.round(rnd(rs) * 8),          // <= 30 tembakan (~8 dtk fokus tembak)
-            speed: 120 + Math.round(rnd(rs) * 45),
-            bombInt: Math.max(0.8, 0.95 + rnd(rs) * 0.35),
-            bombV: Math.min(230, 185 + Math.round(rnd(rs) * 45)),
+    function normalizeWave(def) {
+        const c = { count: def.count, interval: def.interval, evSpeed: def.evSpeed, drift: def.drift };
+        let guard = 0;
+        while (!levelSolvable(c) && guard < 8) { repairLevel(c); guard++; }
+        if (!levelSolvable(c)) { c.count = 10; c.interval = 1.1; c.evSpeed = 70; c.drift = 18; }
+        return c;
+    }
+    function normalizeBoss(def) {
+        return {
+            hp: clamp(Math.round(def.hp || 20), 10, 60),
+            speed: clamp(Math.round(def.speed || 120), 80, 260),
+            bombInt: Math.max(0.8, Number(def.bombInt || 1.0)),
+            bombV: clamp(Math.round(def.bombV || 190), 140, 260),
         };
-        return { levels: levels, boss: boss };
+    }
+    function getPredefinedLevel(n) {
+        const def = LEVELS[n - 1];
+        if (!def) return makeGeneratedSector(n);
+        if (def.type === "boss") return { type: "boss", name: def.name, boss: normalizeBoss(def) };
+        return { type: "wave", name: def.name, wave: normalizeWave(def) };
+    }
+    function makeGeneratedSector(levelNum) {
+        // Deterministic seeded endless sector for 101+. Every 10th is a boss.
+        const rs = { rngState: ((levelNum * 2654435761) ^ 0x9e3779b9) >>> 0 };
+        const tier = Math.max(0, levelNum - MAX_PREDEFINED); // 1,2,3,...
+        const isBoss = levelNum % 10 === 0;
+        if (isBoss) {
+            const hp = Math.min(60, 34 + Math.floor(tier / 10) * 2 + Math.round(rnd(rs) * 6));
+            const speed = Math.min(260, 190 + Math.floor(tier / 15) * 6 + Math.round(rnd(rs) * 30));
+            const bombInt = Math.max(0.8, 0.92 - Math.min(0.12, tier * 0.002) - rnd(rs) * 0.08);
+            const bombV = Math.min(250, 210 + Math.round(rnd(rs) * 30) + Math.min(20, Math.floor(tier / 10)));
+            return { type: "boss", name: "Endless Flagship " + levelNum, boss: normalizeBoss({ hp, speed, bombInt, bombV }) };
+        }
+        let c = {
+            count: Math.round(14 + Math.min(8, tier * 0.18) + rnd(rs) * 5),
+            interval: Math.max(0.58, 0.86 - Math.min(0.22, tier * 0.004) - rnd(rs) * 0.08),
+            evSpeed: Math.min(138, 104 + Math.min(30, tier * 0.5) + rnd(rs) * 10),
+            drift: Math.min(60, 34 + Math.min(22, tier * 0.35) + rnd(rs) * 10),
+        };
+        let guard = 0;
+        while (!levelSolvable(c) && guard < 10) { repairLevel(c); guard++; }
+        if (!levelSolvable(c)) c = { count: 18, interval: 0.82, evSpeed: 120, drift: 44 };
+        return { type: "wave", name: "Endless Sector " + levelNum, wave: c };
+    }
+    function getLevelDef(n) {
+        const levelNum = Math.max(1, Math.floor(n || 1));
+        if (levelNum <= MAX_PREDEFINED) return getPredefinedLevel(levelNum);
+        return makeGeneratedSector(levelNum);
+    }
+
+    /* ===== Campaign progress (versioned, resets old random/progress) ===== */
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+            if (raw && raw.v === 2) {
+                return {
+                    v: 2,
+                    unlocked: clamp(Math.floor(raw.unlocked || 1), 1, 9999),
+                    bestScore: Math.max(0, Math.floor(raw.bestScore || 0)),
+                };
+            }
+        } catch (err) { /* ignore */ }
+        // Old key (spaceShooterBest) intentionally NOT migrated: reset to campaign v2.
+        return { v: 2, unlocked: 1, bestScore: 0 };
+    }
+    function saveCampaign(prog) {
+        try { localStorage.setItem(SAVE_KEY, JSON.stringify(prog)); } catch (err) { /* storage blocked */ }
     }
 
     /* ================= state & input ================= */
@@ -148,8 +325,9 @@ export function mount(root, context = {}) {
     let botT = 0, botErr = 0;
     let raf = 0, lastT = 0, pubT = 0, lastPubPhase = "";
     let lastTxSend = 0;
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (err) { best = 0; }
+    const campaign = loadCampaign();
+    let best = campaign.bestScore || 0;
+    let selectedLevel = clamp(campaign.unlocked || 1, 1, 9999);
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("spaceShooterHelpSeen") === "1"; } catch (err) { seenHelp = true; }
     if (!seenHelp) {
@@ -185,9 +363,11 @@ export function mount(root, context = {}) {
         });
     }
 
-    function newMatch(matchMode) {
-        const seed = (Math.random() * 4294967296) >>> 0;
-        const gen = makeSolvableLevels(seed);
+    function newMatch(matchMode, campaignLevel) {
+        const lv = clamp(Math.floor(campaignLevel || selectedLevel || 1), 1, 9999);
+        selectedLevel = lv;
+        const def = getLevelDef(lv);
+        const seed = ((lv * 1103515245 + 12345) >>> 0);
         let controllers;
         if (matchMode === "solo") controllers = ["human"];
         else if (online) {
@@ -205,13 +385,17 @@ export function mount(root, context = {}) {
         // ACAK siapa jalan duluan (coin flip) — berlaku saat vs bot & duel online
         const firstMover = matchMode === "solo" ? -1 : Math.random() < 0.5 ? 0 : 1;
         state = {
-            v: 1, mode: matchMode, phase: "intro", phaseT: 1.6,
-            level: 1, seed: seed, rngState: seed,
-            levels: gen.levels, bossCfg: gen.boss,
+            v: 2, mode: matchMode, phase: "intro", phaseT: 1.6,
+            campaignLevel: lv,
+            levelName: def.name || ("Level " + lv),
+            levelType: def.type,
+            seed: seed, rngState: seed,
+            waveCfg: def.type === "wave" ? def.wave : null,
+            bossCfg: def.type === "boss" ? def.boss : null,
             spawned: 0, spawnT: 0.55, time: 0,
             firstMover: firstMover, firstT: FIRST_STRIKE_S,
             players: players, enemies: [], bullets: [], bombs: [], boss: null,
-            nextId: 1, winner: null, reason: "",
+            nextId: 1, winner: null, reason: "", nextCampaignLevel: lv + 1,
         };
         inputs = players.map(() => ({ left: false, right: false, fire: false, tx: null }));
         botT = 0; botErr = 0; cheated = false;
@@ -248,10 +432,28 @@ export function mount(root, context = {}) {
     }
     function endMatch(s, winner, reason) {
         s.phase = "over"; s.winner = winner; s.reason = reason;
-        if (s.mode === "solo" && !cheated && s.players[0].score > best) {
+        const cleared = winner === 0 || (s.mode === "duel" && winner !== -2); // any non-abort finish in duel counts as clear
+        if (s.mode === "solo" && winner === 0 && !cheated) {
+            const next = Math.max(1, (s.campaignLevel || 1) + 1);
+            if (next > campaign.unlocked) campaign.unlocked = next;
+            if (s.players[0].score > best) best = s.players[0].score;
+            campaign.bestScore = best;
+            campaign.v = 2;
+            saveCampaign(campaign);
+        } else if (s.mode === "solo" && !cheated && s.players[0].score > best) {
             best = s.players[0].score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { }
+            campaign.bestScore = best;
+            saveCampaign(campaign);
         }
+        if (s.mode === "duel" && cleared && !online) {
+            // local duel: still advance unlock so campaign progresses when played in VS bot
+            if (winner === 0 || winner === 1) {
+                const next = Math.max(1, (s.campaignLevel || 1) + 1);
+                if (next > campaign.unlocked) campaign.unlocked = next;
+                saveCampaign(campaign);
+            }
+        }
+        s.nextCampaignLevel = (s.mode === "solo" && winner === 0) ? (s.campaignLevel || 1) + 1 : (s.campaignLevel || 1);
         publishNow();
     }
     function checkDeaths(s) {
@@ -307,14 +509,8 @@ export function mount(root, context = {}) {
         s.bombs.push({ id: s.nextId++, x: b.x, y: b.y + 24, vx: vx });
     }
     function nextLevel(s) {
-        s.level++;
-        s.phase = "intro"; s.phaseT = 1.5;
-        s.spawned = 0; s.spawnT = 0.55;
-        s.enemies.length = 0; s.bullets.length = 0; s.bombs.length = 0;
-        for (let i = 0; i < s.players.length; i++) {
-            const p = s.players[i];
-            if (p.alive) p.hp = Math.min(START_HP, p.hp + REPAIR_BONUS);
-        }
+        // Campaign model: one level = one sector. Clearing the sector wins the level.
+        endMatch(s, duelWinnerByScore(s), "Sector clear. " + (s.levelName || "Level " + s.campaignLevel) + " complete.");
     }
     function botThink(s, i, dt) {
         const p = s.players[i], inp = inputs[i];
@@ -351,7 +547,7 @@ export function mount(root, context = {}) {
             s.phaseT -= dt;
             if (s.phaseT <= 0) {
                 s.phase = "play";
-                if (s.level === TOTAL_LEVELS) spawnBoss(s);
+                if (s.levelType === "boss" && !s.boss) spawnBoss(s);
             }
         }
         const playing = s.phase === "play";
@@ -369,7 +565,7 @@ export function mount(root, context = {}) {
             if (!p.alive) continue;
             p.cd = Math.max(0, p.cd - dt);
             p.invuln = Math.max(0, p.invuln - dt);
-            const locked = s.mode === "duel" && s.level === 1 && s.firstT > 0 && s.firstMover !== i;
+            const locked = s.mode === "duel" && (s.campaignLevel === 1 || s.campaignLevel) && s.firstT > 0 && s.firstMover !== i;
             const inp = locked ? NOINPUT : inputs[i] || NOINPUT;
             let mv = 0;
             if (inp.left) mv -= 1;
@@ -383,9 +579,9 @@ export function mount(root, context = {}) {
         }
 
         /* spawn wave */
-        if (playing && s.level < TOTAL_LEVELS) {
-            const cfg = s.levels[s.level - 1];
-            if (s.spawned < cfg.count) {
+        if (playing && s.levelType === "wave") {
+            const cfg = s.waveCfg;
+            if (cfg && s.spawned < cfg.count) {
                 s.spawnT -= wdt;
                 if (s.spawnT <= 0) { spawnEnemy(s, cfg); s.spawnT = cfg.interval * (0.7 + rnd(s) * 0.6); }
             } else if (s.enemies.length === 0) {
@@ -393,7 +589,7 @@ export function mount(root, context = {}) {
             }
         }
 
-        /* musuh — semuanya identik: 1 HP, drift sinus, tanpa ability */
+        /* musuh ? semuanya identik: 1 HP, drift sinus, tanpa ability */
         for (let i = s.enemies.length - 1; i >= 0; i--) {
             const e = s.enemies[i];
             e.t += wdt; e.y += e.vy * wdt;
@@ -453,7 +649,7 @@ export function mount(root, context = {}) {
                 if (b.hp <= 0) {
                     addScore(s, u.o, SCORE.bossKill);
                     s.boss = null;
-                    endMatch(s, duelWinnerByScore(s), "Flagship destroyed. The sector is clear.");
+                    endMatch(s, duelWinnerByScore(s), "Flagship destroyed. Sector clear.");
                     return;
                 }
             }

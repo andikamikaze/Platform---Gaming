@@ -147,6 +147,159 @@ export function mount(root, context = {}) {
     try { best = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch (e) { }
     const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { } };
 
+    // ---------- campaign (100 handcrafted + endless 101+) ----------
+    const CAMPAIGN_KEY = "arenaBattleCampaignV1";
+    const LEVELS = [
+      {"id":1,"name":"Pemanasan","arena":0,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.82,"enemySpd":0.88,"enemyDmg":0.9,"barrierHp":1,"scoreToWin":1,"foe":[1,3]},
+      {"id":2,"name":"Tekanan Awal","arena":1,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.82,"enemySpd":0.88,"enemyDmg":0.9,"barrierHp":1,"scoreToWin":1,"foe":[0,2]},
+      {"id":3,"name":"Sayap Cepat","arena":2,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.83,"enemySpd":0.88,"enemyDmg":0.91,"barrierHp":1,"scoreToWin":1,"foe":[2,3]},
+      {"id":4,"name":"Benteng Kiri","arena":3,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.83,"enemySpd":0.89,"enemyDmg":0.91,"barrierHp":1,"scoreToWin":1,"foe":[0,1]},
+      {"id":5,"name":"Gawang Sempit","arena":4,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.84,"enemySpd":0.89,"enemyDmg":0.91,"barrierHp":1,"scoreToWin":1,"foe":[1,2]},
+      {"id":6,"name":"Serangan Balik","arena":5,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.84,"enemySpd":0.89,"enemyDmg":0.92,"barrierHp":1,"scoreToWin":1,"foe":[0,3]},
+      {"id":7,"name":"Ritme Panas","arena":0,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.85,"enemySpd":0.89,"enemyDmg":0.92,"barrierHp":1,"scoreToWin":1,"foe":[1,3]},
+      {"id":8,"name":"Lini Tengah","arena":1,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.85,"enemySpd":0.9,"enemyDmg":0.92,"barrierHp":1,"scoreToWin":1,"foe":[0,2]},
+      {"id":9,"name":"Tembok Baja","arena":2,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.86,"enemySpd":0.9,"enemyDmg":0.93,"barrierHp":1,"scoreToWin":1,"foe":[2,3]},
+      {"id":10,"name":"Ujian Derby","arena":3,"ai":0,"roundLen":75,"roundsToWin":1,"ballMult":1,"enemyHp":0.86,"enemySpd":0.9,"enemyDmg":0.93,"barrierHp":1,"scoreToWin":1,"foe":[0,1]},
+      {"id":11,"name":"Hexa Drill","arena":4,"ai":0,"roundLen":75,"roundsToWin":2,"ballMult":1,"enemyHp":0.87,"enemySpd":0.9,"enemyDmg":0.94,"barrierHp":1,"scoreToWin":1,"foe":[1,2]},
+      {"id":12,"name":"Lorong Sempit","arena":5,"ai":0,"roundLen":75,"roundsToWin":2,"ballMult":1,"enemyHp":0.87,"enemySpd":0.9,"enemyDmg":0.94,"barrierHp":1,"scoreToWin":1,"foe":[0,3]},
+      {"id":13,"name":"Sudut Tajam","arena":0,"ai":0,"roundLen":75,"roundsToWin":2,"ballMult":1,"enemyHp":0.87,"enemySpd":0.91,"enemyDmg":0.94,"barrierHp":1,"scoreToWin":1,"foe":[1,3]},
+      {"id":14,"name":"Bola Liar","arena":1,"ai":0,"roundLen":75,"roundsToWin":2,"ballMult":1,"enemyHp":0.88,"enemySpd":0.91,"enemyDmg":0.95,"barrierHp":1,"scoreToWin":1,"foe":[0,2]},
+      {"id":15,"name":"Penjaga Gawang","arena":2,"ai":0,"roundLen":75,"roundsToWin":2,"ballMult":1,"enemyHp":0.88,"enemySpd":0.91,"enemyDmg":0.95,"barrierHp":1,"scoreToWin":1,"foe":[2,3]},
+      {"id":16,"name":"Tempo Cepat","arena":3,"ai":0,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.89,"enemySpd":0.91,"enemyDmg":0.95,"barrierHp":1,"scoreToWin":1,"foe":[0,1]},
+      {"id":17,"name":"Counter Strike","arena":4,"ai":0,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.89,"enemySpd":0.92,"enemyDmg":0.96,"barrierHp":1,"scoreToWin":1,"foe":[1,2]},
+      {"id":18,"name":"Pukul Balik","arena":5,"ai":0,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.9,"enemySpd":0.92,"enemyDmg":0.96,"barrierHp":1,"scoreToWin":1,"foe":[0,3]},
+      {"id":19,"name":"Midfield War","arena":0,"ai":0,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.9,"enemySpd":0.92,"enemyDmg":0.96,"barrierHp":1,"scoreToWin":1,"foe":[1,3]},
+      {"id":20,"name":"Ronde Ganda","arena":1,"ai":0,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.91,"enemySpd":0.92,"enemyDmg":0.97,"barrierHp":1,"scoreToWin":1,"foe":[0,2]},
+      {"id":21,"name":"Arena Besar","arena":2,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.91,"enemySpd":0.92,"enemyDmg":0.97,"barrierHp":1,"scoreToWin":1,"foe":[2,3]},
+      {"id":22,"name":"Hantaman Keras","arena":3,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.92,"enemySpd":0.93,"enemyDmg":0.97,"barrierHp":1,"scoreToWin":1,"foe":[0,1]},
+      {"id":23,"name":"Serbu Cepat","arena":4,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.92,"enemySpd":0.93,"enemyDmg":0.98,"barrierHp":1,"scoreToWin":1,"foe":[1,2]},
+      {"id":24,"name":"Tahan Benteng","arena":5,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.92,"enemySpd":0.93,"enemyDmg":0.98,"barrierHp":1,"scoreToWin":1,"foe":[0,3]},
+      {"id":25,"name":"Duel Kiri","arena":0,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.93,"enemySpd":0.93,"enemyDmg":0.98,"barrierHp":1,"scoreToWin":1,"foe":[1,3]},
+      {"id":26,"name":"Duel Kanan","arena":1,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.93,"enemySpd":0.94,"enemyDmg":0.99,"barrierHp":1,"scoreToWin":1,"foe":[0,2]},
+      {"id":27,"name":"Tiga Sentuhan","arena":2,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.94,"enemySpd":0.94,"enemyDmg":0.99,"barrierHp":1,"scoreToWin":1,"foe":[2,3]},
+      {"id":28,"name":"Kejar Bola","arena":3,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.94,"enemySpd":0.94,"enemyDmg":1,"barrierHp":1,"scoreToWin":1,"foe":[0,1]},
+      {"id":29,"name":"Tekanan Penuh","arena":4,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.95,"enemySpd":0.94,"enemyDmg":1,"barrierHp":1,"scoreToWin":1,"foe":[1,2]},
+      {"id":30,"name":"Final Pemula","arena":5,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.95,"enemySpd":0.94,"enemyDmg":1,"barrierHp":1,"scoreToWin":1,"foe":[0,3]},
+      {"id":31,"name":"Langkah Pro","arena":0,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.96,"enemySpd":0.95,"enemyDmg":1.01,"barrierHp":1.01,"scoreToWin":1,"foe":[1,3]},
+      {"id":32,"name":"Jalur Hex","arena":1,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.96,"enemySpd":0.95,"enemyDmg":1.01,"barrierHp":1.02,"scoreToWin":1,"foe":[0,2]},
+      {"id":33,"name":"Tapal Kuda","arena":2,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.97,"enemySpd":0.95,"enemyDmg":1.01,"barrierHp":1.02,"scoreToWin":1,"foe":[2,3]},
+      {"id":34,"name":"Kaca Sempit","arena":3,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.97,"enemySpd":0.95,"enemyDmg":1.02,"barrierHp":1.03,"scoreToWin":1,"foe":[0,1]},
+      {"id":35,"name":"Sabuk Besi","arena":4,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.97,"enemySpd":0.96,"enemyDmg":1.02,"barrierHp":1.04,"scoreToWin":1,"foe":[1,2]},
+      {"id":36,"name":"Bola Panas","arena":5,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.98,"enemySpd":0.96,"enemyDmg":1.02,"barrierHp":1.05,"scoreToWin":1,"foe":[0,3]},
+      {"id":37,"name":"Gempuran","arena":0,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.98,"enemySpd":0.96,"enemyDmg":1.03,"barrierHp":1.06,"scoreToWin":1,"foe":[1,3]},
+      {"id":38,"name":"Tahan Banting","arena":1,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.99,"enemySpd":0.96,"enemyDmg":1.03,"barrierHp":1.06,"scoreToWin":1,"foe":[0,2]},
+      {"id":39,"name":"Serangan Sayap","arena":2,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":0.99,"enemySpd":0.96,"enemyDmg":1.03,"barrierHp":1.07,"scoreToWin":1,"foe":[2,3]},
+      {"id":40,"name":"Ujian Ganda","arena":3,"ai":1,"roundLen":70,"roundsToWin":2,"ballMult":1,"enemyHp":1,"enemySpd":0.97,"enemyDmg":1.04,"barrierHp":1.08,"scoreToWin":1,"foe":[0,1]},
+      {"id":41,"name":"Pusat Bara","arena":4,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1,"enemySpd":0.97,"enemyDmg":1.04,"barrierHp":1.09,"scoreToWin":1,"foe":[1,2]},
+      {"id":42,"name":"Siku Ketat","arena":5,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.01,"enemySpd":0.97,"enemyDmg":1.04,"barrierHp":1.1,"scoreToWin":1,"foe":[0,3]},
+      {"id":43,"name":"Laga Cepat","arena":0,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.01,"enemySpd":0.97,"enemyDmg":1.05,"barrierHp":1.1,"scoreToWin":1,"foe":[1,3]},
+      {"id":44,"name":"Pertahanan Rapat","arena":1,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.02,"enemySpd":0.98,"enemyDmg":1.05,"barrierHp":1.11,"scoreToWin":1,"foe":[0,2]},
+      {"id":45,"name":"Skor Cepat","arena":2,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.02,"enemySpd":0.98,"enemyDmg":1.06,"barrierHp":1.12,"scoreToWin":1,"foe":[2,3]},
+      {"id":46,"name":"Benturan","arena":3,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.02,"enemySpd":0.98,"enemyDmg":1.06,"barrierHp":1.13,"scoreToWin":1,"foe":[0,1]},
+      {"id":47,"name":"Misi Sulit","arena":4,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.03,"enemySpd":0.98,"enemyDmg":1.06,"barrierHp":1.14,"scoreToWin":1,"foe":[1,2]},
+      {"id":48,"name":"Gawang Kecil?","arena":5,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.03,"enemySpd":0.98,"enemyDmg":1.07,"barrierHp":1.14,"scoreToWin":1,"foe":[0,3]},
+      {"id":49,"name":"Ritme Brutal","arena":0,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.04,"enemySpd":0.99,"enemyDmg":1.07,"barrierHp":1.15,"scoreToWin":1,"foe":[1,3]},
+      {"id":50,"name":"Ujian Veteran","arena":1,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.04,"enemySpd":0.99,"enemyDmg":1.07,"barrierHp":1.16,"scoreToWin":1,"foe":[0,2]},
+      {"id":51,"name":"Arena Master","arena":2,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1,"enemyHp":1.05,"enemySpd":0.99,"enemyDmg":1.08,"barrierHp":1.17,"scoreToWin":1,"foe":[2,3]},
+      {"id":52,"name":"Badai Merah","arena":3,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.01,"enemyHp":1.05,"enemySpd":0.99,"enemyDmg":1.08,"barrierHp":1.18,"scoreToWin":1,"foe":[0,1]},
+      {"id":53,"name":"Badai Cyan","arena":4,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.01,"enemyHp":1.06,"enemySpd":1,"enemyDmg":1.08,"barrierHp":1.18,"scoreToWin":1,"foe":[1,2]},
+      {"id":54,"name":"Benteng Hex","arena":5,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.02,"enemyHp":1.06,"enemySpd":1,"enemyDmg":1.09,"barrierHp":1.19,"scoreToWin":1,"foe":[0,3]},
+      {"id":55,"name":"Palu Baja","arena":0,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.02,"enemyHp":1.07,"enemySpd":1,"enemyDmg":1.09,"barrierHp":1.2,"scoreToWin":1,"foe":[1,3]},
+      {"id":56,"name":"Kilat Arena","arena":1,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.02,"enemyHp":1.07,"enemySpd":1,"enemyDmg":1.09,"barrierHp":1.21,"scoreToWin":1,"foe":[0,2]},
+      {"id":57,"name":"Penjepit","arena":2,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.03,"enemyHp":1.07,"enemySpd":1,"enemyDmg":1.1,"barrierHp":1.22,"scoreToWin":1,"foe":[2,3]},
+      {"id":58,"name":"Lorong Maut","arena":3,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.03,"enemyHp":1.08,"enemySpd":1.01,"enemyDmg":1.1,"barrierHp":1.22,"scoreToWin":1,"foe":[0,1]},
+      {"id":59,"name":"Tembok Ganda","arena":4,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.04,"enemyHp":1.08,"enemySpd":1.01,"enemyDmg":1.11,"barrierHp":1.23,"scoreToWin":1,"foe":[1,2]},
+      {"id":60,"name":"Target Juara","arena":5,"ai":1,"roundLen":65,"roundsToWin":2,"ballMult":1.04,"enemyHp":1.09,"enemySpd":1.01,"enemyDmg":1.11,"barrierHp":1.24,"scoreToWin":1,"foe":[0,3]},
+      {"id":61,"name":"Elite 61","arena":0,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.04,"enemyHp":1.09,"enemySpd":1.01,"enemyDmg":1.11,"barrierHp":1.25,"scoreToWin":1,"foe":[1,3]},
+      {"id":62,"name":"Elite 62","arena":1,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.05,"enemyHp":1.1,"enemySpd":1.02,"enemyDmg":1.12,"barrierHp":1.26,"scoreToWin":1,"foe":[0,2]},
+      {"id":63,"name":"Elite 63","arena":2,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.05,"enemyHp":1.1,"enemySpd":1.02,"enemyDmg":1.12,"barrierHp":1.26,"scoreToWin":1,"foe":[2,3]},
+      {"id":64,"name":"Elite 64","arena":3,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.06,"enemyHp":1.11,"enemySpd":1.02,"enemyDmg":1.12,"barrierHp":1.27,"scoreToWin":1,"foe":[0,1]},
+      {"id":65,"name":"Elite 65","arena":4,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.06,"enemyHp":1.11,"enemySpd":1.02,"enemyDmg":1.13,"barrierHp":1.28,"scoreToWin":1,"foe":[1,2]},
+      {"id":66,"name":"Elite 66","arena":5,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.06,"enemyHp":1.12,"enemySpd":1.02,"enemyDmg":1.13,"barrierHp":1.29,"scoreToWin":1,"foe":[0,3]},
+      {"id":67,"name":"Elite 67","arena":0,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.07,"enemyHp":1.12,"enemySpd":1.03,"enemyDmg":1.13,"barrierHp":1.3,"scoreToWin":1,"foe":[1,3]},
+      {"id":68,"name":"Elite 68","arena":1,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.07,"enemyHp":1.12,"enemySpd":1.03,"enemyDmg":1.14,"barrierHp":1.3,"scoreToWin":1,"foe":[0,2]},
+      {"id":69,"name":"Elite 69","arena":2,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.08,"enemyHp":1.13,"enemySpd":1.03,"enemyDmg":1.14,"barrierHp":1.31,"scoreToWin":1,"foe":[2,3]},
+      {"id":70,"name":"Elite 70","arena":3,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.08,"enemyHp":1.13,"enemySpd":1.03,"enemyDmg":1.14,"barrierHp":1.32,"scoreToWin":1,"foe":[0,1]},
+      {"id":71,"name":"Master 71","arena":4,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.08,"enemyHp":1.14,"enemySpd":1.04,"enemyDmg":1.15,"barrierHp":1.33,"scoreToWin":1,"foe":[1,2]},
+      {"id":72,"name":"Master 72","arena":5,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.09,"enemyHp":1.14,"enemySpd":1.04,"enemyDmg":1.15,"barrierHp":1.34,"scoreToWin":1,"foe":[0,3]},
+      {"id":73,"name":"Master 73","arena":0,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.09,"enemyHp":1.15,"enemySpd":1.04,"enemyDmg":1.15,"barrierHp":1.34,"scoreToWin":1,"foe":[1,3]},
+      {"id":74,"name":"Master 74","arena":1,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.1,"enemyHp":1.15,"enemySpd":1.04,"enemyDmg":1.16,"barrierHp":1.35,"scoreToWin":1,"foe":[0,2]},
+      {"id":75,"name":"Master 75","arena":2,"ai":2,"roundLen":65,"roundsToWin":2,"ballMult":1.1,"enemyHp":1.16,"enemySpd":1.04,"enemyDmg":1.16,"barrierHp":1.36,"scoreToWin":1,"foe":[2,3]},
+      {"id":76,"name":"Master 76","arena":3,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.1,"enemyHp":1.16,"enemySpd":1.05,"enemyDmg":1.17,"barrierHp":1.37,"scoreToWin":1,"foe":[0,1]},
+      {"id":77,"name":"Master 77","arena":4,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.11,"enemyHp":1.17,"enemySpd":1.05,"enemyDmg":1.17,"barrierHp":1.38,"scoreToWin":1,"foe":[1,2]},
+      {"id":78,"name":"Master 78","arena":5,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.11,"enemyHp":1.17,"enemySpd":1.05,"enemyDmg":1.17,"barrierHp":1.38,"scoreToWin":1,"foe":[0,3]},
+      {"id":79,"name":"Master 79","arena":0,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.12,"enemyHp":1.17,"enemySpd":1.05,"enemyDmg":1.18,"barrierHp":1.39,"scoreToWin":1,"foe":[1,3]},
+      {"id":80,"name":"Master 80","arena":1,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.12,"enemyHp":1.18,"enemySpd":1.06,"enemyDmg":1.18,"barrierHp":1.4,"scoreToWin":1,"foe":[0,2]},
+      {"id":81,"name":"Legends 81","arena":2,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.12,"enemyHp":1.18,"enemySpd":1.06,"enemyDmg":1.18,"barrierHp":1.41,"scoreToWin":1,"foe":[2,3]},
+      {"id":82,"name":"Legends 82","arena":3,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.13,"enemyHp":1.19,"enemySpd":1.06,"enemyDmg":1.19,"barrierHp":1.42,"scoreToWin":1,"foe":[0,1]},
+      {"id":83,"name":"Legends 83","arena":4,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.13,"enemyHp":1.19,"enemySpd":1.06,"enemyDmg":1.19,"barrierHp":1.42,"scoreToWin":1,"foe":[1,2]},
+      {"id":84,"name":"Legends 84","arena":5,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.14,"enemyHp":1.2,"enemySpd":1.06,"enemyDmg":1.19,"barrierHp":1.43,"scoreToWin":1,"foe":[0,3]},
+      {"id":85,"name":"Legends 85","arena":0,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.14,"enemyHp":1.2,"enemySpd":1.07,"enemyDmg":1.2,"barrierHp":1.44,"scoreToWin":1,"foe":[1,3]},
+      {"id":86,"name":"Legends 86","arena":1,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.14,"enemyHp":1.21,"enemySpd":1.07,"enemyDmg":1.2,"barrierHp":1.45,"scoreToWin":1,"foe":[0,2]},
+      {"id":87,"name":"Legends 87","arena":2,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.15,"enemyHp":1.21,"enemySpd":1.07,"enemyDmg":1.2,"barrierHp":1.46,"scoreToWin":1,"foe":[2,3]},
+      {"id":88,"name":"Legends 88","arena":3,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.15,"enemyHp":1.22,"enemySpd":1.07,"enemyDmg":1.21,"barrierHp":1.46,"scoreToWin":1,"foe":[0,1]},
+      {"id":89,"name":"Legends 89","arena":4,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.16,"enemyHp":1.22,"enemySpd":1.08,"enemyDmg":1.21,"barrierHp":1.47,"scoreToWin":1,"foe":[1,2]},
+      {"id":90,"name":"Legends 90","arena":5,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.16,"enemyHp":1.22,"enemySpd":1.08,"enemyDmg":1.21,"barrierHp":1.48,"scoreToWin":1,"foe":[0,3]},
+      {"id":91,"name":"Final 91","arena":0,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.16,"enemyHp":1.23,"enemySpd":1.08,"enemyDmg":1.22,"barrierHp":1.49,"scoreToWin":1,"foe":[1,3]},
+      {"id":92,"name":"Final 92","arena":1,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.17,"enemyHp":1.23,"enemySpd":1.08,"enemyDmg":1.22,"barrierHp":1.5,"scoreToWin":1,"foe":[0,2]},
+      {"id":93,"name":"Final 93","arena":2,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.17,"enemyHp":1.24,"enemySpd":1.08,"enemyDmg":1.23,"barrierHp":1.5,"scoreToWin":1,"foe":[2,3]},
+      {"id":94,"name":"Final 94","arena":3,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.18,"enemyHp":1.24,"enemySpd":1.09,"enemyDmg":1.23,"barrierHp":1.51,"scoreToWin":1,"foe":[0,1]},
+      {"id":95,"name":"Final 95","arena":4,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.18,"enemyHp":1.25,"enemySpd":1.09,"enemyDmg":1.23,"barrierHp":1.52,"scoreToWin":1,"foe":[1,2]},
+      {"id":96,"name":"Final 96","arena":5,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.18,"enemyHp":1.25,"enemySpd":1.09,"enemyDmg":1.24,"barrierHp":1.53,"scoreToWin":1,"foe":[0,3]},
+      {"id":97,"name":"Final 97","arena":0,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.19,"enemyHp":1.26,"enemySpd":1.09,"enemyDmg":1.24,"barrierHp":1.54,"scoreToWin":1,"foe":[1,3]},
+      {"id":98,"name":"Final 98","arena":1,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.19,"enemyHp":1.26,"enemySpd":1.1,"enemyDmg":1.24,"barrierHp":1.54,"scoreToWin":1,"foe":[0,2]},
+      {"id":99,"name":"Final 99","arena":2,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.2,"enemyHp":1.27,"enemySpd":1.1,"enemyDmg":1.25,"barrierHp":1.55,"scoreToWin":1,"foe":[2,3]},
+      {"id":100,"name":"Grand Final","arena":3,"ai":2,"roundLen":60,"roundsToWin":2,"ballMult":1.2,"enemyHp":1.27,"enemySpd":1.1,"enemyDmg":1.25,"barrierHp":1.56,"scoreToWin":1,"foe":[0,1]}
+    ];
+    function clampLevel(n){ return Math.max(1, Math.floor(Number(n) || 1)); }
+    function generateCampaignLevel(n){
+        const id = clampLevel(n);
+        const k = id - 100; // 1+
+        const arena = (id - 1) % 6;
+        const foeSets = [[1,3],[0,2],[2,3],[0,1],[1,2],[0,3]];
+        const foe = foeSets[(id - 1) % foeSets.length];
+        const tier = Math.min(30, k);
+        return {
+            id,
+            name: `Endless ${id}`,
+            arena,
+            ai: 2,
+            roundLen: Math.max(45, 60 - Math.floor(tier / 6) * 2),
+            roundsToWin: 2,
+            ballMult: +(1.2 + Math.min(0.25, k * 0.004)).toFixed(2),
+            enemyHp: +(1.27 + Math.min(0.6, k * 0.01)).toFixed(2),
+            enemySpd: +(1.1 + Math.min(0.18, k * 0.003)).toFixed(2),
+            enemyDmg: +(1.25 + Math.min(0.45, k * 0.008)).toFixed(2),
+            barrierHp: +(1.56 + Math.min(0.5, k * 0.008)).toFixed(2),
+            scoreToWin: 1,
+            foe,
+            endless: true,
+        };
+    }
+    function getCampaignLevel(n){
+        const id = clampLevel(n);
+        if (id <= LEVELS.length) return { ...LEVELS[id - 1] };
+        return generateCampaignLevel(id);
+    }
+    function loadCampaign(){
+        try {
+            const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+            if (raw && raw.v === 1) {
+                const level = clampLevel(raw.level || 1);
+                const unlocked = clampLevel(raw.unlocked || level);
+                return { v:1, level, unlocked: Math.max(level, unlocked), wins: Math.max(0, raw.wins|0) };
+            }
+        } catch (e) {}
+        // reset old/unversioned progress by starting fresh
+        return { v:1, level:1, unlocked:1, wins:0 };
+    }
+    function saveCampaign(){
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(campaign)); } catch (e) {}
+    }
+    let campaign = loadCampaign();
+    let campaignMode = !online; // campaign default for local/offline; room keeps old behavior
+    let activeLevel = null;
+
     // ---------- bantuan internal ----------
     // Panduan "Cara Main" selalu tampil lebih dulu setiap kali game dibuka;
     // simulasi & timer otomatis beku sampai pemain menutup modal (tombol
@@ -605,28 +758,61 @@ export function mount(root, context = {}) {
             bt: rnd(0.4), btx: sp.x, bty: sp.y, bax: sp.x + 100, bay: sp.y, bAtk: false, bSkl: false, bDash: false, bGrab: false, bmode: "chase",
         };
     }
-    function newState(settings, picks, demo) {
-        return {
+    function applyLevelToState(st) {
+        const lv = st.levelDef;
+        if (!lv) return;
+        st.settings.roundLen = lv.roundLen;
+        st.settings.roundsToWin = lv.roundsToWin || 2;
+        st.settings.diff = lv.ai <= 0 ? 0 : 1; // base AI; lv.ai==2 gives extra boost via modifiers
+        st.settings.aiLevel = lv.ai || 0;
+        st.settings.enemyHpMul = lv.enemyHp || 1;
+        st.settings.enemySpdMul = lv.enemySpd || 1;
+        st.settings.enemyDmgMul = lv.enemyDmg || 1;
+        st.settings.barrierHpMul = lv.barrierHp || 1;
+        st.ballMult = lv.ballMult || 1;
+        st.baseBallMult = lv.ballMult || 1;
+        // apply enemy modifiers (team 1 is opponent in campaign)
+        st.players.forEach(p => {
+            const F = FIGHTERS[p.f];
+            const enemy = lv && (p.team === 1);
+            p.maxHp = Math.round(F.hp * (enemy ? (st.settings.enemyHpMul || 1) : 1));
+            p.hp = p.maxHp;
+            p.spdMul = enemy ? (st.settings.enemySpdMul || 1) : 1;
+            p.dmgMul = enemy ? (st.settings.enemyDmgMul || 1) : 1;
+        });
+        st.barriers.forEach(b => { b.max = Math.round(BARS.find(x=>x.x===b.x&&x.y===b.y&&x.w===b.w&&x.h===b.h)?.max || b.max); b.hp = Math.round(b.max * (st.settings.barrierHpMul || 1)); b.max = b.hp; });
+    }
+    function newState(settings, picks, demo, levelDef) {
+        const st = {
             demo: !!demo, settings: { ...settings }, picks: picks.slice(),
             phase: "countdown", phaseT: 3, lastCount: 4, timer: settings.roundLen,
             round: 1, score: [0, 0], wins: [0, 0], sd: false, sdT: 0, sdBoost: false,
-            ballMult: 1, goalTeam: 0, time: 0,
-            players: [0, 1, 2, 3].map(i => makePlayer(i, picks[i], i >= settings.humans)),
+            ballMult: 1, baseBallMult: 1, goalTeam: 0, time: 0,
+            levelDef: levelDef || null,
+            players: [0, 1, 2, 3].map(i => {
+                const forceBot = !!(levelDef && (i === 1 || i === 3));
+                return makePlayer(i, picks[i], forceBot || i >= settings.humans);
+            }),
             ball: { x: 0, y: 0, vx: 0, vy: 0, carrier: -1, noCatchT: 0, stuckT: 0, trail: [] },
             barriers: BARS.map(b => ({ ...b, hp: b.max })),
             proj: [], touches: [],
         };
+        st.players.forEach(p => { const F = FIGHTERS[p.f]; p.maxHp = F.hp; p.spdMul = 1; p.dmgMul = 1; });
+        if (levelDef) applyLevelToState(st);
+        st.timer = st.settings.roundLen;
+        return st;
     }
     function resetRound(st) {
         st.score = [0, 0]; st.timer = st.settings.roundLen; st.sd = false; st.sdT = 0;
-        st.sdBoost = false; st.ballMult = 1; st.proj = []; st.touches = [];
-        st.barriers.forEach(b => b.hp = b.max);
+        st.sdBoost = false; st.ballMult = st.baseBallMult || 1; st.proj = []; st.touches = [];
+        st.barriers.forEach((b, idx) => { const src = BARS[idx]; b.hp = b.max = Math.round(src.max * ((st.settings && st.settings.barrierHpMul) || 1)); });
         Object.assign(st.ball, { x: 0, y: 0, vx: 0, vy: 0, carrier: -1, noCatchT: 0, stuckT: 0, trail: [] });
         st.players.forEach(p => {
             const F = FIGHTERS[p.f], sp = SPAWNS[p.slot];
+            const maxHp = p.maxHp || F.hp;
             Object.assign(p, {
                 x: sp.x, y: sp.y, vx: 0, vy: 0, aim: p.team === 0 ? 0 : Math.PI,
-                hp: F.hp, en: 100, cdA: 0, cdS: 0, cdD: 0, dashT: 0, rushT: 0, stunT: 0,
+                hp: maxHp, en: 100, cdA: 0, cdS: 0, cdD: 0, dashT: 0, rushT: 0, stunT: 0,
                 koT: 0, invulnT: 0, flashT: 0, carryT: 0, campT: 0, campWarned: false, burstN: 0, lastHitBy: null, bt: rnd(.5),
             });
         });
@@ -679,11 +865,12 @@ export function mount(root, context = {}) {
     }
     function applyDamage(st, q, dmg, nx, ny, kb, attacker) {
         if (q.koT > 0 || q.invulnT > 0 || st.phase !== "play") return;
+        const a = st.players[attacker];
+        if (a && a.dmgMul) dmg *= a.dmgMul;
         if (q.rushT > 0) { dmg *= 0.5; kb *= 0.3; }
         q.hp -= dmg; q.flashT = 0.12;
         q.vx += nx * kb; q.vy += ny * kb;
         if (kb >= 450 && q.rushT <= 0) q.stunT = Math.max(q.stunT, 0.18);
-        const a = st.players[attacker];
         if (a && a.team !== q.team) {
             a.en = Math.min(100, a.en + 6); a.stats.d += dmg;
             q.lastHitBy = { i: attacker, t: st.time };
@@ -702,7 +889,8 @@ export function mount(root, context = {}) {
     }
     function respawn(st, p) {
         const F = FIGHTERS[p.f], sp = SPAWNS[p.slot];
-        Object.assign(p, { x: sp.x, y: sp.y, vx: 0, vy: 0, hp: F.hp, en: 55, koT: 0, invulnT: 1.2, stunT: 0, campT: 0, aim: p.team === 0 ? 0 : Math.PI });
+        const maxHp = p.maxHp || F.hp;
+        Object.assign(p, { x: sp.x, y: sp.y, vx: 0, vy: 0, hp: maxHp, en: 55, koT: 0, invulnT: 1.2, stunT: 0, campT: 0, aim: p.team === 0 ? 0 : Math.PI });
         emit("respawn", { x: p.x, y: p.y, team: p.team });
     }
     function doDash(st, p, cmd) {
@@ -836,6 +1024,7 @@ export function mount(root, context = {}) {
         if (p.stunT > 0) { mvx = 0; mvy = 0; }
         let spd = F.spd * (st.ball.carrier === p.slot ? 0.88 : 1);
         if ((p.bot || p.auto) && st.settings.diff === 0) spd *= 0.86;
+        if (p.spdMul) spd *= p.spdMul;
         const acc = p.stunT > 0 ? 2.2 : 11;
         p.vx += (mvx * spd - p.vx) * Math.min(1, acc * dt);
         p.vy += (mvy * spd - p.vy) * Math.min(1, acc * dt);
@@ -984,7 +1173,8 @@ export function mount(root, context = {}) {
         } else if (st.phase === "goal") {
             st.phaseT -= dt;
             if (st.phaseT <= 0) {
-                if (st.wins[st.goalTeam] >= 2) { st.phase = "matchend"; st.phaseT = 2.4; emit("matchwin", { team: st.goalTeam }); }
+                const need = (st.settings && st.settings.roundsToWin) || 2;
+                if (st.wins[st.goalTeam] >= need) { st.phase = "matchend"; st.phaseT = 2.4; emit("matchwin", { team: st.goalTeam }); }
                 else { st.phase = "roundend"; st.phaseT = 1.8; emit("roundwin", { team: st.goalTeam, round: st.round }); }
             }
         } else if (st.phase === "roundend") {
@@ -1004,7 +1194,7 @@ export function mount(root, context = {}) {
     }
 
     // ---------- AI bot (state machine: chase / support / hunt / defend / carry) ----------
-    function botDecide(st, p, D) {
+    function botDecide(st, p, D, H) {
         const b = st.ball, team = p.team;
         const goalX = team === 0 ? AR.A : -AR.A;         // gawang lawan
         const ownX = team === 0 ? -AR.A : AR.A;
@@ -1013,7 +1203,7 @@ export function mount(root, context = {}) {
         const enemies = st.players.filter(q => q.team !== team && q.koT <= 0);
         const nearEnemy = enemies.length ? enemies.reduce((a, q) => dist(p, q) < dist(p, a) ? q : a) : null;
         const F = FIGHTERS[p.f];
-        const err = (D ? 0.1 : 0.34) * rnd(-1, 1);
+        const err = ((D ? 0.1 : 0.34) * (H ? 0.6 : 1)) * rnd(-1, 1);
         const aimAt = (tx, ty) => {
             const dx = tx - p.x, dy = ty - p.y, d = hyp(dx, dy) || 1;
             p.bax = tx + (-dy / d) * err * d; p.bay = ty + (dx / d) * err * d;
@@ -1021,7 +1211,7 @@ export function mount(root, context = {}) {
         p.bAtk = false; p.bSkl = false; p.bDash = false; p.bGrab = false;
         const iAmNearest = !mate || dist(p, b) <= dist(mate, b);
         const sk = F.skl;
-        const canSk = p.cdS <= 0 && p.en >= sk.cost && Math.random() < (D ? 0.85 : 0.35);
+        const canSk = p.cdS <= 0 && p.en >= sk.cost && Math.random() < (D ? (H ? 0.95 : 0.85) : 0.35);
 
         if (b.carrier === p.slot) {
             p.bmode = "carry";
@@ -1103,9 +1293,11 @@ export function mount(root, context = {}) {
         }
     }
     function botCmd(st, p, dt) {
-        const D = st.settings.diff;
+        const ai = (st.settings.aiLevel != null ? st.settings.aiLevel : (st.settings.diff ? 1 : 0));
+        const D = ai >= 1 ? 1 : 0;
+        const H = ai >= 2 ? 1 : 0;
         p.bt -= dt;
-        if (p.bt <= 0) { p.bt = (D ? 0.16 : 0.42) * rnd(0.75, 1.25); botDecide(st, p, D); }
+        if (p.bt <= 0) { p.bt = ((D ? 0.16 : 0.42) * (H ? 0.75 : 1)) * rnd(0.75, 1.25); botDecide(st, p, D, H); }
         let dx = p.btx - p.x, dy = p.bty - p.y;
         const d = hyp(dx, dy);
         let mx = 0, my = 0;
@@ -1767,7 +1959,10 @@ export function mount(root, context = {}) {
         else { const t = Math.max(0, Math.ceil(st.timer)); ttxt = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); }
         if (hudCache.timer !== ttxt) { hudCache.timer = ttxt; el.timer.textContent = ttxt; }
         el.timer.classList.toggle("sd", !!st.sd);
-        const rtxt = arenaDef.name + " · Ronde " + st.round + " · Best of 3" + (st.sd ? " · SUDDEN DEATH" : "");
+        const need = (st.settings && st.settings.roundsToWin) || 2;
+        const bestOf = need * 2 - 1;
+        const lvlPrefix = (st.levelDef ? ('Lv ' + st.levelDef.id + ' · ') : '');
+        const rtxt = lvlPrefix + arenaDef.name + " · Ronde " + st.round + " · Best of " + bestOf + (st.sd ? " · SUDDEN DEATH" : "");
         if (hudCache.round !== rtxt) { hudCache.round = rtxt; el.round.textContent = rtxt; }
         // vignette + beep HP rendah untuk pemain lokal
         const me = st.players[mySlot];
@@ -1885,26 +2080,31 @@ export function mount(root, context = {}) {
             if (S.phase !== "play") S.phase = "play";
             scoreGoal(S, T);
         } else if (key === "skip") {
-            S.wins[T] = Math.min(2, S.wins[T] + 1);
-            S.phase = S.wins[T] >= 2 ? "matchend" : "roundend";
+            const need = (S.settings && S.settings.roundsToWin) || 2;
+            S.wins[T] = Math.min(need, S.wins[T] + 1);
+            S.phase = S.wins[T] >= need ? "matchend" : "roundend";
             S.phaseT = 0.6;
             setBanner("RONDE DILEWAT", TEAM[T].col, 1.2, "small");
-            if (S.wins[T] >= 2) emit("matchwin", { team: T });
+            if (S.wins[T] >= need) emit("matchwin", { team: T });
         }
         syncTopHud(S);
     }
-    function buildMenu() {
+        function buildMenu() {
+        const lv = getCampaignLevel(campaign.level);
+        const lvLabel = lv.endless ? `Endless ${lv.id}` : `Level ${lv.id}/100`;
         el.screens.menu.innerHTML = `
       <div class="ab-title">ARENA BATTLE</div>
-      <div class="ab-sub">Sports-brawler 2v2: rebut bola, hantam lawan, cetak gol. Menangkan <b>2 dari 3 ronde</b> untuk juara.</div>
+      <div class="ab-sub">Sports-brawler 2v2: rebut bola, hantam lawan, cetak gol. Mode campaign: 100 level match/drill handcrafted, lalu endless dari level 101+.</div>
+      <div class="ab-sub" style="color:var(--gui-accent)">Campaign: <b>${lvLabel}</b> — ${lv.name} · AI ${["Easy","Normal","Hard"][lv.ai]||"Hard"} · ${lv.roundsToWin} ronde menang</div>
       ${best > 0 ? `<div class="ab-sub" style="color:var(--gui-amber)">Rekor menang beruntun: <b>${best}</b></div>` : ""}
       <div class="ab-row">
-        <button class="ab-btn primary" data-action="play">${online ? "Main Online (Host)" : "Main Lokal (2v2)"}</button>
+        <button class="ab-btn primary" data-action="campaign">${online ? "Main Online (Host)" : "Campaign Lv " + lv.id}</button>
+        ${online ? '' : '<button class="ab-btn" data-action="play">Free Play (2v2)</button>'}
         <button class="ab-btn" data-action="help">Cara Main (H)</button>
       </div>
-      <div class="ab-sub" style="font-size:11px;opacity:.6">2-4 pemain lokal (slot kosong diisi bot sampai 4) · gamepad terdeteksi otomatis · tim: RED &#9650; vs CYAN &#9670; · H bantuan · C cheat · P/Esc jeda</div>`;
+      <div class="ab-sub" style="font-size:11px;opacity:.6">Campaign: tantangan match/drill terkurasi (arena, AI, handicap, target ronde). 2-4 pemain lokal (slot kosong diisi bot). H bantuan · C cheat · P/Esc jeda</div>`;
     }
-    function fighterCard(f, guestMode) {
+function fighterCard(f, guestMode) {
         const F = FIGHTERS[f];
         const badges = picks.map((pk, s) => {
             const isHuman = guestMode ? s === 1 : (online ? s < 2 : s < cfg.humans);
@@ -1948,28 +2148,38 @@ export function mount(root, context = {}) {
                 : `<div class="ab-row"><button class="ab-btn" data-action="menu">Kembali</button><button class="ab-btn primary" data-action="start">Mulai Pertandingan</button></div>
            <div class="ab-sub" style="font-size:11px;opacity:.6">Slot kosong otomatis diisi bot sampai 4 pemain · P1 &amp; P3 = RED, P2 &amp; P4 = CYAN</div>`}`;
     }
-    function buildResults(st) {
+        function buildResults(st) {
         if (!st) return;
-        const winner = st.wins[0] >= 2 ? 0 : 1;
+        const need = (st.settings && st.settings.roundsToWin) || 2;
+        const winner = st.wins[0] >= need ? 0 : 1;
         const T = TEAM[winner];
+        const localWon = winner === localTeam();
         const rows = [0, 2, 1, 3].map(i => {
             const p = st.players[i], F = FIGHTERS[p.f], TT = TEAM[p.team];
             const who = (p.bot || p.auto) ? "BOT" : "P" + (i + 1);
             return `<tr><td style="color:${TT.col}">${TT.shape === "tri" ? "&#9650;" : "&#9670;"} ${who}</td><td>${F.name}</td><td>${p.stats.g}</td><td>${p.stats.k}</td><td>${Math.round(p.stats.d)}</td><td>${p.stats.a}</td></tr>`;
         }).join("");
+        const lv = (campaignMode && !online && st.levelDef) ? st.levelDef : null;
+        const nextLv = lv ? getCampaignLevel(campaign.level) : null;
+        const campaignLine = lv ? (localWon
+            ? `<div class="ab-sub" style="color:var(--gui-green)">Level ${lv.id} selesai! ${nextLv && nextLv.endless ? 'Mode Endless terbuka: ' : 'Lanjut ke '}Level ${nextLv ? nextLv.id : ''}.</div>`
+            : `<div class="ab-sub" style="color:var(--gui-amber)">Level ${lv.id} gagal. Coba lagi untuk lanjut.</div>`) : '';
         el.screens.results.innerHTML = `
       <div class="ab-title" style="font-size:44px;background:none;color:${T.col};-webkit-text-fill-color:${T.col}">${T.name} MENANG!</div>
       <div class="ab-sub">Skor ronde <b style="color:${TEAM[0].col}">${st.wins[0]}</b> &ndash; <b style="color:${TEAM[1].col}">${st.wins[1]}</b> · ${st.round} ronde dimainkan</div>
+      ${campaignLine}
       <table class="ab-table"><tr><th>Pemain</th><th>Fighter</th><th>Gol</th><th>KO</th><th>Damage</th><th>Assist</th></tr>${rows}</table>
       ${(!online || isHost)
                 ? `<div class="ab-row">
-            <button class="ab-btn primary" data-action="rematch">Main Lagi</button>
+            ${lv && localWon ? '<button class="ab-btn primary" data-action="nextlevel">Level Berikutnya</button>' : ''}
+            ${lv && !localWon ? '<button class="ab-btn primary" data-action="retrylevel">Coba Lagi</button>' : ''}
+            <button class="ab-btn ${lv ? '' : 'primary'}" data-action="rematch">${lv ? 'Ulangi Level' : 'Main Lagi'}</button>
             <button class="ab-btn" data-action="toselect">Ganti Fighter</button>
             <button class="ab-btn" data-action="menu">Menu Utama</button>
           </div>`
                 : `<div class="ab-sub">Menunggu host untuk rematch&hellip;</div><div class="ab-row"><button class="ab-btn" data-action="menu">Kembali</button></div>`}`;
     }
-    function buildWait() {
+function buildWait() {
         el.screens.wait.innerHTML = `
       <div class="ab-title" style="font-size:36px">ARENA BATTLE</div>
       <div class="ab-sub">Mode online: menunggu host&hellip;<br>Kamu bermain sebagai <b style="color:${TEAM[1].col}">P2 · CYAN</b> (WASD + mouse / gamepad).</div>`;
@@ -2038,23 +2248,56 @@ export function mount(root, context = {}) {
         if (pads.some(Boolean)) t += "  |  Gamepad: RT serang · LT skill · A dash · X ambil";
         el.hint.textContent = t;
     }
-    function countResult(st) {
+        function countResult(st) {
         if (resultsCounted || !st || st.demo || st.settings.humans < 2) return;
         resultsCounted = true;
-        const winner = st.wins[0] >= 2 ? 0 : 1;
+        const need = (st.settings && st.settings.roundsToWin) || 2;
+        const winner = st.wins[0] >= need ? 0 : 1;
         streak = winner === localTeam() ? streak + 1 : 0;
         if (streak > best) { best = streak; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { } }
+        // campaign progression (local only)
+        if (campaignMode && !online && st.levelDef) {
+            const won = winner === localTeam();
+            st._campaignWon = won;
+            if (won) {
+                campaign.wins = (campaign.wins|0) + 1;
+                const next = clampLevel((st.levelDef.id || campaign.level) + 1);
+                st._nextCampaignLevel = next;
+                if (next > campaign.level) campaign.level = next;
+                if (campaign.level > campaign.unlocked) campaign.unlocked = campaign.level;
+                saveCampaign();
+                st._campaignAdvance = true;
+            } else {
+                st._nextCampaignLevel = st.levelDef.id;
+                st._campaignAdvance = false;
+            }
+        }
         syncTopHud(st);
     }
-    function startMatch() {
-        const settings = { humans: online ? 2 : cfg.humans, diff: cfg.diff, roundLen: cfg.roundLen };
-        // Arena dipilih acak setiap pertandingan (host yang menentukan di mode room).
-        if (isHost) buildArena(pickArena(arenaIndex));
-        S = newState(settings, picks, false);
+function startMatch() {
+        const levelDef = (campaignMode && !online) ? getCampaignLevel(campaign.level) : null;
+        activeLevel = levelDef ? levelDef.id : null;
+        const settings = { humans: online ? 2 : cfg.humans, diff: levelDef ? (levelDef.ai >= 1 ? 1 : 0) : cfg.diff, roundLen: levelDef ? levelDef.roundLen : cfg.roundLen };
+        if (levelDef) { settings.roundsToWin = levelDef.roundsToWin; settings.aiLevel = levelDef.ai; }
+        // Arena dipilih acak setiap pertandingan (host menentukan di mode room), kecuali campaign punya arena tetap.
+        if (isHost) {
+            if (levelDef && Number.isFinite(levelDef.arena)) buildArena(clamp(levelDef.arena|0, 0, ARENAS.length - 1));
+            else buildArena(pickArena(arenaIndex));
+        }
+        // apply campaign foe picks for enemy team (slots 1,3)
+        const usePicks = picks.slice();
+        if (levelDef && Array.isArray(levelDef.foe) && levelDef.foe.length >= 2) {
+            usePicks[1] = clamp(levelDef.foe[0]|0, 0, 3);
+            usePicks[3] = clamp(levelDef.foe[1]|0, 0, 3);
+        }
+        S = newState(settings, usePicks, false, levelDef);
         gLastIn = -99; gCmd = { mx: 0, my: 0, ax: null, ay: null, atk: false, skl: false, dash: false, grab: false };
         resetFx(); ui.paused = false; resultsCounted = false;
         setHint(); showScreen("match");
-        if (isHost) setToast("Arena: " + arenaDef.name + " · " + obstacleName, 2.2);
+        if (isHost) {
+            const lvlMsg = levelDef ? ('Level ' + levelDef.id + ': ' + levelDef.name + ' - ') : '';
+            setToast(lvlMsg + 'Arena: ' + arenaDef.name + ' - ' + obstacleName, 2.4);
+        }
     }
     function toMenu() {
         ui.paused = false;
@@ -2229,7 +2472,11 @@ export function mount(root, context = {}) {
         else if (a === "menu") toMenu();
         else if (a === "toselect") toSelect();
         else if (a === "start" && isHost) startMatch();
-        else if (a === "rematch" && isHost) startMatch();
+        else if (a === "rematch" && isHost) {
+            // replay same campaign level if applicable
+            if (campaignMode && !online && S && S.levelDef) campaign.level = S.levelDef.id;
+            startMatch();
+        }
         else if (a === "slot") { ui.activeSlot = clamp(+b.dataset.slot || 0, 0, 3); buildSelect(); }
         else if (a === "pick") {
             const f = clamp(+b.dataset.f || 0, 0, 3);

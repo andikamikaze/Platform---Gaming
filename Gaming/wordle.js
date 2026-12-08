@@ -4,7 +4,7 @@ import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui
 
 const GAME_CSS = `
 /* =============================================================
-   WORDLE Ã¢â‚¬â€ gameplay-only (shell from game-ui.css)
+   WORDLE — gameplay-only (shell from game-ui.css)
    ============================================================= */
 .game-app.wl{--wl-bg:#fafaf9;--wl-panel:#ffffff;--wl-ink:#1c1917;--wl-mut:#78716c;--wl-line:#e7e5e4;--wl-key:#f5f5f4;--wl-ok:#16a34a;--wl-near:#d97706;--wl-no:#a8a29e;--wl-bad:#dc2626}
 :root[data-theme="dark"] .game-app.wl{--wl-bg:#1c1917;--wl-panel:#292524;--wl-ink:#fafaf9;--wl-mut:#a8a29e;--wl-line:#44403c;--wl-key:#44403c;--wl-no:#57534e}

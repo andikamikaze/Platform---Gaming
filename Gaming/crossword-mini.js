@@ -3,7 +3,7 @@ import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui
 
 const GAME_CSS = `
 /* ---- crossword-mini (.cw-) ---- */
-/* Tiga warna utama â€” ubah di sini:
+/* Tiga warna utama — ubah di sini:
    (1) --cw-active       : warna sel & clue aktif
    (2) --cw-crossword-bg : background kotak crossword
    (3) --cw-game-bg      : background area game / kotak hitam */

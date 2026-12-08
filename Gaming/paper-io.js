@@ -35,6 +35,7 @@ const GAME_CSS = `
 .game-app.pi .pi-ranks{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%}
 .game-app.pi .pi-rank{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--gui-muted,#94a3b8);background:rgba(255,255,255,.04);padding:3px 8px;border-radius:99px;border:1px solid var(--gui-line,#334155)}
 .game-app.pi .pi-rank.dead{opacity:.45;text-decoration:line-through}
+.game-app.pi .pi-goal{color:#fbbf24;border-color:rgba(251,191,36,.45)}
 .game-app.pi .pi-dot{width:9px;height:9px;border-radius:3px;display:inline-block;flex:none}
 .game-app.pi .pi-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none}
 .game-app.pi .pi-win{color:#34d399}
@@ -66,7 +67,7 @@ const GAME_CSS = `
 
     const idx = (x, y) => y * W + x;
 
-    function newGame(seed) {
+    function newGame(seed, opts = {}) {
         const rnd = rng(seed);
         const grid = new Array(W * H).fill(-1);
         const spots = [
@@ -75,6 +76,7 @@ const GAME_CSS = `
             [5, 5, 2],
             [28, 5, 3],
         ];
+        const skill = Math.max(0, Math.min(1, opts.skill == null ? 0.25 : opts.skill));
         const players = [];
         for (let i = 0; i < 4; i++) {
             const [cx, cy, id] = spots[i];
@@ -94,6 +96,7 @@ const GAME_CSS = `
                 plan: [],
                 leg: 0,
                 isBot: i > 0,
+                skill: i > 0 ? skill : 1,
             });
         }
         return {
@@ -104,6 +107,8 @@ const GAME_CSS = `
             seed,
             rnd,
             kills: [0, 0, 0, 0],
+            timeLimit: Math.max(20, opts.time || TIME_LIMIT),
+            modifier: opts.modifier || "normal",
         };
     }
 
@@ -281,8 +286,10 @@ const GAME_CSS = `
         let d2 = (d1 + side) % 4;
         if (d2 === (d1 + 2) % 4) d2 = (d1 + 3) % 4;
         // len in frames (~4 frames per cell at 5 cells/s, 0.05s step)
-        const L1 = (3 + Math.floor(g.rnd() * 4)) * 4;
-        const L2 = (2 + Math.floor(g.rnd() * 4)) * 4;
+        const mod = MODIFIERS[g.modifier] || MODIFIERS.normal;
+        const span = Math.max(2, 4 + Math.round(p.skill * 2) + mod.excursion);
+        const L1 = (3 + Math.floor(g.rnd() * span)) * 4;
+        const L2 = (2 + Math.floor(g.rnd() * span)) * 4;
         p.plan = [
             { dir: d1, len: L1 },
             { dir: d2, len: L2 },
@@ -299,7 +306,9 @@ const GAME_CSS = `
         }
         if (p.trail.length) {
             /* outside with a trail: head home before the trail gets risky */
-            if (p.trail.length > 10 || g.rnd() < 0.08) {
+            const mod = MODIFIERS[g.modifier] || MODIFIERS.normal;
+            const homeLimit = Math.max(6, 10 + Math.round((1 - p.skill) * 6) - mod.homeBias);
+            if (p.trail.length > homeLimit || g.rnd() < 0.08 - p.skill * 0.03 + mod.reckless) {
                 const hd = nearestHomeDir(g, p);
                 if (hd >= 0) return hd;
             }
@@ -356,11 +365,191 @@ const GAME_CSS = `
                 }
             }
         }
-        if (g.t >= TIME_LIMIT) g.over = true;
+        if (g.t >= (g.timeLimit || TIME_LIMIT)) g.over = true;
         return { deaths, over: g.over };
     }
 
     
+/* ---------------- campaign: 100 curated arenas + endless from 101 ---------------- */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "paperIoCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_KEYS = ["paperIoBest", "paperIoLevel", "paperIoProgress"];
+
+const MODIFIERS = {
+  calm: { label: "Calm", excursion: -1, homeBias: 2, reckless: -0.01 },
+  normal: { label: "Standard", excursion: 0, homeBias: 0, reckless: 0 },
+  greedy: { label: "Greedy", excursion: 2, homeBias: -1, reckless: 0.02 },
+  relentless: { label: "Relentless", excursion: 2, homeBias: 1, reckless: 0.01 },
+};
+
+// Arcade campaign mechanic: every level is a measured mission on a curated arena.
+// Shape: { id, name, seed, time (s), target (% land share), bots (1-3), skill (0-1), mod }.
+// Clear = reach target land share, or eliminate every rival. Level 101+ is endless.
+const LEVELS = [
+  /* 1-10 - Rookie: one rival, generous clock, small claims. */
+  { id: 1, name: "First Claim", seed: 1001, time: 120, target: 6, bots: 1, skill: 0.04, mod: "calm" },
+  { id: 2, name: "Open Field", seed: 1002, time: 120, target: 6, bots: 1, skill: 0.06, mod: "calm" },
+  { id: 3, name: "Small Loop", seed: 1003, time: 118, target: 6, bots: 1, skill: 0.08, mod: "calm" },
+  { id: 4, name: "Corner Start", seed: 1004, time: 118, target: 7, bots: 1, skill: 0.10, mod: "normal" },
+  { id: 5, name: "Quick Return", seed: 1005, time: 116, target: 7, bots: 1, skill: 0.12, mod: "normal" },
+  { id: 6, name: "Wider Net", seed: 1006, time: 116, target: 7, bots: 1, skill: 0.14, mod: "normal" },
+  { id: 7, name: "Trail Guard", seed: 1007, time: 114, target: 7, bots: 1, skill: 0.16, mod: "normal" },
+  { id: 8, name: "Short Clock", seed: 1008, time: 112, target: 8, bots: 1, skill: 0.18, mod: "normal" },
+  { id: 9, name: "Two Corners", seed: 1009, time: 110, target: 8, bots: 1, skill: 0.20, mod: "normal" },
+  { id: 10, name: "Rival Surge", seed: 7710, time: 110, target: 8, bots: 2, skill: 0.10, mod: "calm" },
+  /* 11-20 - Contender: two rivals join, clock tightens. */
+  { id: 11, name: "Double Claim", seed: 1011, time: 110, target: 8, bots: 2, skill: 0.14, mod: "normal" },
+  { id: 12, name: "Split Arena", seed: 1012, time: 108, target: 9, bots: 2, skill: 0.16, mod: "normal" },
+  { id: 13, name: "Trail Pressure", seed: 1013, time: 108, target: 9, bots: 2, skill: 0.18, mod: "normal" },
+  { id: 14, name: "Tight Clock", seed: 1014, time: 106, target: 9, bots: 2, skill: 0.20, mod: "normal" },
+  { id: 15, name: "Greedy Pair", seed: 1015, time: 106, target: 10, bots: 2, skill: 0.22, mod: "greedy" },
+  { id: 16, name: "Cross Cut", seed: 1016, time: 104, target: 10, bots: 2, skill: 0.24, mod: "normal" },
+  { id: 17, name: "Corner Siege", seed: 1017, time: 104, target: 10, bots: 2, skill: 0.26, mod: "normal" },
+  { id: 18, name: "Land Rush", seed: 1018, time: 102, target: 10, bots: 2, skill: 0.28, mod: "greedy" },
+  { id: 19, name: "No Retreat", seed: 1019, time: 102, target: 11, bots: 2, skill: 0.30, mod: "normal" },
+  { id: 20, name: "Twin Hunters", seed: 7720, time: 100, target: 11, bots: 2, skill: 0.32, mod: "greedy" },
+  /* 21-30 - Challenger: tighter targets; the third rival arrives at 30. */
+  { id: 21, name: "Pincer", seed: 1021, time: 100, target: 11, bots: 2, skill: 0.34, mod: "normal" },
+  { id: 22, name: "Fast Loop", seed: 1022, time: 98, target: 11, bots: 2, skill: 0.35, mod: "normal" },
+  { id: 23, name: "Edge Play", seed: 1023, time: 98, target: 11, bots: 2, skill: 0.36, mod: "greedy" },
+  { id: 24, name: "Cut and Run", seed: 1024, time: 96, target: 12, bots: 2, skill: 0.38, mod: "normal" },
+  { id: 25, name: "Half Arena", seed: 1025, time: 96, target: 12, bots: 2, skill: 0.40, mod: "greedy" },
+  { id: 26, name: "Double Trail", seed: 1026, time: 94, target: 12, bots: 2, skill: 0.41, mod: "normal" },
+  { id: 27, name: "Keep Moving", seed: 1027, time: 94, target: 12, bots: 2, skill: 0.42, mod: "normal" },
+  { id: 28, name: "Corner Trap", seed: 1028, time: 92, target: 12, bots: 2, skill: 0.44, mod: "greedy" },
+  { id: 29, name: "Long Way Home", seed: 1029, time: 92, target: 13, bots: 2, skill: 0.45, mod: "normal" },
+  { id: 30, name: "Three Rivals", seed: 7730, time: 90, target: 13, bots: 3, skill: 0.30, mod: "calm" },
+  /* 31-40 - Veteran: full arena, three rivals. */
+  { id: 31, name: "Three-Way", seed: 1031, time: 90, target: 13, bots: 3, skill: 0.34, mod: "normal" },
+  { id: 32, name: "Split Focus", seed: 1032, time: 88, target: 13, bots: 3, skill: 0.36, mod: "normal" },
+  { id: 33, name: "No Safe Side", seed: 1033, time: 88, target: 13, bots: 3, skill: 0.38, mod: "greedy" },
+  { id: 34, name: "Quick Fingers", seed: 1034, time: 86, target: 13, bots: 3, skill: 0.40, mod: "normal" },
+  { id: 35, name: "Ring of Rivals", seed: 1035, time: 86, target: 14, bots: 3, skill: 0.42, mod: "greedy" },
+  { id: 36, name: "Halfway Mark", seed: 1036, time: 85, target: 14, bots: 3, skill: 0.44, mod: "normal" },
+  { id: 37, name: "Land Lock", seed: 1037, time: 84, target: 14, bots: 3, skill: 0.46, mod: "normal" },
+  { id: 38, name: "Trail Maze", seed: 1038, time: 84, target: 14, bots: 3, skill: 0.48, mod: "greedy" },
+  { id: 39, name: "Fast Rivals", seed: 1039, time: 82, target: 14, bots: 3, skill: 0.50, mod: "normal" },
+  { id: 40, name: "Fortress", seed: 7740, time: 82, target: 15, bots: 3, skill: 0.52, mod: "greedy" },
+  /* 41-50 - Expert: relentless rivals start appearing. */
+  { id: 41, name: "Cut Back", seed: 1041, time: 80, target: 15, bots: 3, skill: 0.53, mod: "normal" },
+  { id: 42, name: "No Mercy", seed: 1042, time: 80, target: 15, bots: 3, skill: 0.54, mod: "relentless" },
+  { id: 43, name: "Shrinking Room", seed: 1043, time: 78, target: 15, bots: 3, skill: 0.55, mod: "normal" },
+  { id: 44, name: "Double Loop", seed: 1044, time: 78, target: 15, bots: 3, skill: 0.56, mod: "greedy" },
+  { id: 45, name: "Sharp Edge", seed: 1045, time: 76, target: 16, bots: 3, skill: 0.57, mod: "normal" },
+  { id: 46, name: "Rival Wall", seed: 1046, time: 76, target: 16, bots: 3, skill: 0.58, mod: "relentless" },
+  { id: 47, name: "Quick Claim", seed: 1047, time: 75, target: 16, bots: 3, skill: 0.59, mod: "normal" },
+  { id: 48, name: "Tight Lines", seed: 1048, time: 75, target: 16, bots: 3, skill: 0.60, mod: "greedy" },
+  { id: 49, name: "Overrun", seed: 1049, time: 74, target: 16, bots: 3, skill: 0.61, mod: "relentless" },
+  { id: 50, name: "Half Century", seed: 7750, time: 74, target: 17, bots: 3, skill: 0.62, mod: "relentless" },
+  /* 51-60 - Master: short clocks, high-skill rivals. */
+  { id: 51, name: "Hold the Line", seed: 1051, time: 73, target: 17, bots: 3, skill: 0.63, mod: "normal" },
+  { id: 52, name: "Fast Turn", seed: 1052, time: 73, target: 17, bots: 3, skill: 0.64, mod: "greedy" },
+  { id: 53, name: "No Wall", seed: 1053, time: 72, target: 17, bots: 3, skill: 0.65, mod: "normal" },
+  { id: 54, name: "Deep Cut", seed: 1054, time: 72, target: 17, bots: 3, skill: 0.66, mod: "relentless" },
+  { id: 55, name: "Corner Dance", seed: 1055, time: 71, target: 18, bots: 3, skill: 0.67, mod: "normal" },
+  { id: 56, name: "Fast Hands", seed: 1056, time: 71, target: 18, bots: 3, skill: 0.68, mod: "greedy" },
+  { id: 57, name: "Long Trail", seed: 1057, time: 70, target: 18, bots: 3, skill: 0.69, mod: "normal" },
+  { id: 58, name: "Three Fronts", seed: 1058, time: 70, target: 18, bots: 3, skill: 0.70, mod: "relentless" },
+  { id: 59, name: "Needle", seed: 1059, time: 69, target: 18, bots: 3, skill: 0.71, mod: "normal" },
+  { id: 60, name: "Expert Arena", seed: 7760, time: 69, target: 19, bots: 3, skill: 0.72, mod: "relentless" },
+  /* 61-70 - Elite: rivals rarely make mistakes. */
+  { id: 61, name: "Close Call", seed: 1061, time: 68, target: 19, bots: 3, skill: 0.73, mod: "normal" },
+  { id: 62, name: "Cutthroat", seed: 1062, time: 68, target: 19, bots: 3, skill: 0.74, mod: "greedy" },
+  { id: 63, name: "Last Corner", seed: 1063, time: 67, target: 19, bots: 3, skill: 0.75, mod: "relentless" },
+  { id: 64, name: "Fast Clock", seed: 1064, time: 67, target: 19, bots: 3, skill: 0.76, mod: "normal" },
+  { id: 65, name: "Pressure Cooker", seed: 1065, time: 66, target: 19, bots: 3, skill: 0.77, mod: "relentless" },
+  { id: 66, name: "Sharp Blade", seed: 1066, time: 66, target: 20, bots: 3, skill: 0.78, mod: "normal" },
+  { id: 67, name: "Razor Edge", seed: 1067, time: 65, target: 20, bots: 3, skill: 0.79, mod: "greedy" },
+  { id: 68, name: "No Escape", seed: 1068, time: 65, target: 20, bots: 3, skill: 0.80, mod: "relentless" },
+  { id: 69, name: "Hunted", seed: 1069, time: 64, target: 20, bots: 3, skill: 0.81, mod: "normal" },
+  { id: 70, name: "Seventy", seed: 7770, time: 64, target: 20, bots: 3, skill: 0.82, mod: "relentless" },
+  /* 71-80 - Grandmaster: precision play required. */
+  { id: 71, name: "Quick Draw", seed: 1071, time: 63, target: 20, bots: 3, skill: 0.83, mod: "greedy" },
+  { id: 72, name: "Fast Reflex", seed: 1072, time: 63, target: 20, bots: 3, skill: 0.84, mod: "normal" },
+  { id: 73, name: "Three Trails", seed: 1073, time: 62, target: 20, bots: 3, skill: 0.85, mod: "relentless" },
+  { id: 74, name: "Last Stand", seed: 1074, time: 62, target: 21, bots: 3, skill: 0.86, mod: "normal" },
+  { id: 75, name: "Diamond", seed: 1075, time: 61, target: 21, bots: 3, skill: 0.87, mod: "relentless" },
+  { id: 76, name: "Sharp Turn", seed: 1076, time: 61, target: 21, bots: 3, skill: 0.88, mod: "greedy" },
+  { id: 77, name: "Overdrive", seed: 1077, time: 60, target: 21, bots: 3, skill: 0.89, mod: "normal" },
+  { id: 78, name: "No Quarter", seed: 1078, time: 60, target: 21, bots: 3, skill: 0.90, mod: "relentless" },
+  { id: 79, name: "Final Gate", seed: 1079, time: 59, target: 21, bots: 3, skill: 0.91, mod: "greedy" },
+  { id: 80, name: "Paper Veteran", seed: 7780, time: 59, target: 22, bots: 3, skill: 0.92, mod: "relentless" },
+  /* 81-90 - Paper master: near-perfect rivals. */
+  { id: 81, name: "Close Quarters", seed: 1081, time: 58, target: 22, bots: 3, skill: 0.93, mod: "normal" },
+  { id: 82, name: "Iron Trail", seed: 1082, time: 58, target: 22, bots: 3, skill: 0.94, mod: "relentless" },
+  { id: 83, name: "Fast Claim", seed: 1083, time: 57, target: 22, bots: 3, skill: 0.95, mod: "greedy" },
+  { id: 84, name: "Last Loop", seed: 1084, time: 57, target: 22, bots: 3, skill: 0.96, mod: "relentless" },
+  { id: 85, name: "Double Edge", seed: 1085, time: 56, target: 22, bots: 3, skill: 0.97, mod: "normal" },
+  { id: 86, name: "No Hesitation", seed: 1086, time: 56, target: 22, bots: 3, skill: 0.98, mod: "relentless" },
+  { id: 87, name: "Final Cut", seed: 1087, time: 55, target: 23, bots: 3, skill: 0.99, mod: "greedy" },
+  { id: 88, name: "One Shot", seed: 1088, time: 55, target: 23, bots: 3, skill: 0.99, mod: "relentless" },
+  { id: 89, name: "Almost There", seed: 1089, time: 54, target: 23, bots: 3, skill: 0.99, mod: "normal" },
+  { id: 90, name: "Gate Keeper", seed: 7790, time: 54, target: 23, bots: 3, skill: 0.99, mod: "relentless" },
+  /* 91-100 - Paper King: the final ten. */
+  { id: 91, name: "Paper Master", seed: 1091, time: 53, target: 23, bots: 3, skill: 0.99, mod: "greedy" },
+  { id: 92, name: "Needle Point", seed: 1092, time: 53, target: 23, bots: 3, skill: 0.99, mod: "relentless" },
+  { id: 93, name: "Final Rush", seed: 1093, time: 52, target: 24, bots: 3, skill: 0.99, mod: "normal" },
+  { id: 94, name: "Blade Runner", seed: 1094, time: 52, target: 24, bots: 3, skill: 0.99, mod: "greedy" },
+  { id: 95, name: "Last Chance", seed: 1095, time: 51, target: 24, bots: 3, skill: 0.99, mod: "relentless" },
+  { id: 96, name: "No Mistakes", seed: 1096, time: 51, target: 24, bots: 3, skill: 0.99, mod: "normal" },
+  { id: 97, name: "The Gauntlet", seed: 1097, time: 50, target: 24, bots: 3, skill: 0.99, mod: "greedy" },
+  { id: 98, name: "Paper Edge", seed: 1098, time: 50, target: 25, bots: 3, skill: 0.99, mod: "relentless" },
+  { id: 99, name: "The Brink", seed: 1099, time: 49, target: 25, bots: 3, skill: 0.99, mod: "relentless" },
+  { id: 100, name: "Paper King", seed: 7800, time: 55, target: 26, bots: 3, skill: 0.99, mod: "relentless" },
+];
+
+function generateEndlessLevel(levelNum) {
+  const n = Math.max(CAMPAIGN_TOTAL + 1, levelNum | 0);
+  const tier = n - CAMPAIGN_TOTAL;
+  const r = rng((n * 2654435761) >>> 0);
+  const mods = ["calm", "normal", "greedy", "relentless"];
+  return {
+    id: n,
+    name: "Endless Arena " + tier,
+    seed: ((n * 1103515245 + 12345) >>> 0),
+    time: Math.max(60, 92 - Math.floor(tier * 0.6)),
+    target: Math.min(32, 18 + Math.floor(tier * 0.4)),
+    bots: 3,
+    skill: Math.min(0.99, 0.48 + tier * 0.008),
+    mod: mods[Math.floor(r() * mods.length)],
+    endless: true,
+  };
+}
+
+function getLevelDef(levelNum) {
+  const n = Math.max(1, levelNum | 0);
+  return n <= CAMPAIGN_TOTAL ? LEVELS[n - 1] : generateEndlessLevel(n);
+}
+
+function loadCampaign() {
+  try {
+    for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+    const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY));
+    if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+      const unlocked = Math.max(1, Math.min(CAMPAIGN_TOTAL + 9999, raw.unlocked | 0));
+      return {
+        schemaVersion: CAMPAIGN_SCHEMA,
+        unlocked,
+        bestLevel: Math.max(0, raw.bestLevel | 0),
+        current: Math.max(1, Math.min(unlocked, raw.current | 0 || 1)),
+      };
+    }
+  } catch (e) { /* storage blocked or old schema */ }
+  return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, current: 1 };
+}
+
+function saveCampaign(c) {
+  try {
+    localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+      schemaVersion: CAMPAIGN_SCHEMA,
+      unlocked: Math.max(1, c.unlocked | 0),
+      bestLevel: Math.max(0, c.bestLevel | 0),
+      current: Math.max(1, c.current | 0),
+    }));
+  } catch (e) { /* storage blocked */ }
+}
+
 /* ---------- constants for UI ---------- */
 const COLORS = ["#38bdf8", "#f87171", "#fbbf24", "#a78bfa"];
 const TRAILS = ["#7dd3fc", "#fca5a5", "#fde68a", "#c4b5fd"];
@@ -374,6 +563,7 @@ export function mount(root, context = {}) {
     category: META.category,
     hud: {
       chips: [
+        { key: "level", label: "LEVEL", value: "1/100" },
         { key: "time", label: "TIME", value: "2:00" },
         { key: "area", label: "LAND", value: "2%" },
         { key: "kills", label: "KILLS", value: "0" },
@@ -409,7 +599,8 @@ export function mount(root, context = {}) {
             items: [
               "Leave your zone to draw a trail, then return home to claim the loop.",
               "Cross a rival's trail to eliminate them; never touch your own trail or a wall.",
-              "Biggest land share when the 2-minute clock ends wins.",
+              "Reach the level's land target before the clock ends, or eliminate every rival, to clear it.",
+              "Levels 1-100 are curated arenas; 101+ is the endless arena.",
             ],
           },
         ],
@@ -440,15 +631,19 @@ export function mount(root, context = {}) {
       over: {
         title: "Game over",
         body: '<p class="pi-over-reason" data-ov="reason"></p>',
-        primary: "Play again",
+        primary: "Retry level",
         primaryAction: "again",
         note: "Press R to restart",
       },
       select: {
         title: "Paper Io",
-        paragraphs: ["Steer your dot out of your zone, trace a loop and return home to claim everything inside. Rivals die when you cross their trail - and you die if anyone crosses yours. Walls are deadly. Biggest land share in 2 minutes wins."],
-        primary: "Start game",
+        body: '<p data-ov="level-info"></p><p>Steer your dot out of your zone, trace a loop and return home to claim everything inside. Rivals die when you cross their trail - and you die if anyone crosses yours. Walls are deadly.</p>',
+        primary: "Start level",
         primaryAction: "start",
+        actions: [
+          { label: "Prev", attrs: 'data-ui-action="prev-level"' },
+          { label: "Next", attrs: 'data-ui-action="next-level"' },
+        ],
         note: "Arrow keys / WASD or the pad",
       },
     },
@@ -461,6 +656,10 @@ export function mount(root, context = {}) {
   const ranksG = $('[data-g="ranks"]');
   const ovReason = $('[data-ov="reason"]');
   const ovOver = ui.overlay("over");
+  const levelInfo = $('[data-ov="level-info"]');
+  const selPrev = $('[data-ui-action="prev-level"]');
+  const selNext = $('[data-ui-action="next-level"]');
+  const ovAgain = ovOver ? ovOver.querySelector('[data-ui-action="again"]') : null;
 
   let active = false, running = false, over = false;
   let g = null, wantDir = -1;
@@ -469,6 +668,10 @@ export function mount(root, context = {}) {
   let cellEls = [], visCache = [];
   let raf = null, lastT = 0;
   const cheats = { slow: false, dodge: false };
+  const campaign = loadCampaign();
+  let currentLevel = campaign.current;
+  let targetArea = 1;
+  let lastWin = false;
 
   function buildCells() {
     while (cellsG.firstChild) cellsG.removeChild(cellsG.firstChild);
@@ -533,8 +736,9 @@ export function mount(root, context = {}) {
     if (!ranksG) return;
     if (!g) { ranksG.innerHTML = ""; return; }
     const total = W * H;
-    let s = "";
+    let s = '<span class="pi-rank pi-goal">GOAL ' + targetArea + '%</span>';
     for (const p of g.players) {
+      if (p.hidden) continue;
       const pct = ((areaOf(g, p.id) / total) * 100).toFixed(1);
       s += '<span class="pi-rank' + (p.alive ? "" : " dead") + '"><i class="pi-dot" style="background:' + COLORS[p.id] + '"></i><span class="pi-rank-name">' + NAMES[p.id] + " </span>" + pct + "%</span>";
     }
@@ -542,19 +746,30 @@ export function mount(root, context = {}) {
   }
 
   function syncUI() {
+    const lvl = getLevelDef(currentLevel);
+    const endless = currentLevel > CAMPAIGN_TOTAL;
+    ui.setChip("level", endless ? "E" + (currentLevel - CAMPAIGN_TOTAL) : currentLevel + "/" + CAMPAIGN_TOTAL);
     if (g) {
-      const left = Math.max(0, TIME_LIMIT - g.t);
+      const left = Math.max(0, (g.timeLimit || TIME_LIMIT) - g.t);
       const m = Math.floor(left / 60), s = Math.floor(left % 60);
       ui.setChip("time", m + ":" + (s < 10 ? "0" : "") + s);
       ui.setChip("area", ((areaOf(g, 0) / (W * H)) * 100).toFixed(1) + "%");
       ui.setChip("kills", g.kills[0]);
       renderRanks();
     } else {
-      ui.setChip("time", "2:00");
+      const m = Math.floor(lvl.time / 60), s = lvl.time % 60;
+      ui.setChip("time", m + ":" + (s < 10 ? "0" : "") + s);
       ui.setChip("area", "0%");
       ui.setChip("kills", "0");
       renderRanks();
     }
+    if (levelInfo) {
+      levelInfo.textContent = "Level " + currentLevel + (endless ? " (Endless)" : "") + " - " + lvl.name +
+        ": claim " + lvl.target + "% land in " + lvl.time + "s against " + lvl.bots + " rival" + (lvl.bots > 1 ? "s" : "") +
+        " (" + (MODIFIERS[lvl.mod] || MODIFIERS.normal).label + ").";
+    }
+    if (selPrev) selPrev.disabled = currentLevel <= 1;
+    if (selNext) selNext.disabled = currentLevel >= campaign.unlocked;
     ui.overlay("help").hidden = !helpOpen;
     ui.overlay("cheats").hidden = !cheatsOpen || helpOpen;
     ui.overlay("pause").hidden = !paused || helpOpen || cheatsOpen;
@@ -572,36 +787,59 @@ export function mount(root, context = {}) {
     });
   }
 
-  function start() {
-    g = newGame((Math.random() * 1e9) | 0);
-    wantDir = -1; running = true; over = false; overDelay = 0;
+  function start(levelNum) {
+    const n = Math.max(1, Math.min(campaign.unlocked, levelNum | 0 || 1));
+    currentLevel = n;
+    campaign.current = n;
+    saveCampaign(campaign);
+    const lvl = getLevelDef(n);
+    targetArea = lvl.target;
+    g = newGame(lvl.seed, { time: lvl.time, skill: lvl.skill, modifier: lvl.mod });
+    for (let i = 1 + lvl.bots; i < 4; i++) {
+      const p = g.players[i];
+      if (p && p.alive) { p.hidden = true; kill(g, p, []); }
+    }
+    wantDir = -1; running = true; over = false; overDelay = 0; lastWin = false;
     helpOpen = false; cheatsOpen = false; paused = false; lastT = 0;
     buildCells(); renderCells(); renderHeads(); syncUI();
   }
 
   function finish(title, win, reason) {
-    running = false; over = true; overDelay = 0.6;
+    running = false; over = true; overDelay = 0.6; lastWin = win;
+    if (win) {
+      campaign.unlocked = Math.max(campaign.unlocked, Math.min(CAMPAIGN_TOTAL + 9999, currentLevel + 1));
+      campaign.bestLevel = Math.max(campaign.bestLevel, currentLevel);
+      saveCampaign(campaign);
+    }
     const h = ovOver ? ovOver.querySelector("h3") : null;
     if (h) { h.textContent = title; h.className = win ? "pi-win" : "pi-lose"; }
+    if (ovAgain) ovAgain.textContent = win ? "Next level" : "Retry level";
     if (ovReason) ovReason.textContent = reason;
     syncUI();
   }
 
   function checkEnd(deaths) {
     if (!running) return;
+    const share = (areaOf(g, 0) / (W * H)) * 100;
     if (deaths.indexOf(0) >= 0) {
-      finish("Eliminated", false, "Your trail was cut or you hit a wall. Land held: " + ((areaOf(g, 0) / (W * H)) * 100).toFixed(1) + "%.");
+      finish("Eliminated", false, "Your trail was cut or you hit a wall. Land held: " + share.toFixed(1) + "%. Target was " + targetArea + "%.");
+      return;
+    }
+    if (share >= targetArea) {
+      const next = currentLevel + 1;
+      finish("Level clear", true, "Target reached with " + share.toFixed(1) + "% land. " +
+        (next > CAMPAIGN_TOTAL ? "Endless arena " + (next - CAMPAIGN_TOTAL) + " unlocked." : "Level " + next + " unlocked."));
       return;
     }
     if (g.players.slice(1).every((p) => !p.alive)) {
-      finish("Arena cleared", true, "All three rivals eliminated. Your land: " + ((areaOf(g, 0) / (W * H)) * 100).toFixed(1) + "%.");
+      finish("Arena cleared", true, "All rivals eliminated. Your land: " + share.toFixed(1) + "%.");
       return;
     }
     if (g.over) {
       const areas = g.players.map((p) => areaOf(g, p.id));
       const best = Math.max(...areas);
-      if (areas[0] === best) finish("Time up - you win", true, "Final share " + ((areas[0] / (W * H)) * 100).toFixed(1) + "% - the largest in the arena.");
-      else finish("Time up - you lose", false, "Your share " + ((areas[0] / (W * H)) * 100).toFixed(1) + "% - " + NAMES[areas.indexOf(best)] + " holds the most land.");
+      finish("Time up", false, "You hold " + share.toFixed(1) + "% - the target was " + targetArea + "%. " +
+        NAMES[areas.indexOf(best)] + " leads with " + ((best / (W * H)) * 100).toFixed(1) + "%.");
     }
   }
 
@@ -660,8 +898,8 @@ export function mount(root, context = {}) {
       e.preventDefault(); return;
     }
     if (frozen()) { e.preventDefault(); return; }
-    if (c === "KeyR") { start(); e.preventDefault(); return; }
-    if (c === "Enter") { if (!g || over) start(); e.preventDefault(); return; }
+    if (c === "KeyR") { start(currentLevel); e.preventDefault(); return; }
+    if (c === "Enter") { if (!g || over) start(lastWin && over ? currentLevel + 1 : currentLevel); e.preventDefault(); return; }
     const map = { ArrowRight:0, KeyD:0, ArrowDown:1, KeyS:1, ArrowLeft:2, KeyA:2, ArrowUp:3, KeyW:3 };
     if (map[c] != null) { e.preventDefault(); wantDir = map[c]; }
   };
@@ -684,8 +922,17 @@ export function mount(root, context = {}) {
     if (t.closest('[data-ui-action="cheat-close"]')) { toggleCheats(false); return; }
     if (t.closest('[data-ui-action="pause"]')) { togglePause(); return; }
     if (t.closest('[data-ui-action="resume"]')) { togglePause(false); return; }
-    if (t.closest('[data-ui-action="restart"]')) { start(); return; }
-    if (t.closest('[data-ui-action="again"]') || t.closest('[data-ui-action="start"]')) { start(); return; }
+    if (t.closest('[data-ui-action="restart"]')) { start(currentLevel); return; }
+    if (t.closest('[data-ui-action="again"]')) { start(lastWin ? currentLevel + 1 : currentLevel); return; }
+    if (t.closest('[data-ui-action="start"]')) { start(currentLevel); return; }
+    if (t.closest('[data-ui-action="prev-level"]')) {
+      if (!g && currentLevel > 1) { currentLevel--; campaign.current = currentLevel; saveCampaign(campaign); syncUI(); }
+      return;
+    }
+    if (t.closest('[data-ui-action="next-level"]')) {
+      if (!g && currentLevel < campaign.unlocked) { currentLevel++; campaign.current = currentLevel; saveCampaign(campaign); syncUI(); }
+      return;
+    }
     const sw = t.closest("[data-cheat]");
     if (sw) { const k = sw.getAttribute("data-cheat"); if (Object.prototype.hasOwnProperty.call(cheats,k)) { cheats[k]=!cheats[k]; syncUI(); } return; }
     const ca = t.closest("[data-cheatact]");
@@ -710,4 +957,5 @@ export function mount(root, context = {}) {
 export const _test = {
   W, H, SPEED, TIME_LIMIT, DX, DY,
   rng, idx, newGame, areaOf, closeTrail, kill, processEnter, stepGame, inBounds,
+  LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, MODIFIERS, getLevelDef, generateEndlessLevel, loadCampaign, saveCampaign,
 };

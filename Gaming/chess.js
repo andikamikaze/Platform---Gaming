@@ -512,6 +512,324 @@ const posKey = (st) =>
     (st.cast.K ? "K" : "") + (st.cast.Q ? "Q" : "") + (st.cast.k ? "k" : "") + (st.cast.q ? "q" : "") +
     "|" + st.ep;
 
+/* ================= FEN / campaign helpers ================= */
+function parseFEN(fen) {
+    const parts = String(fen || "").trim().split(/\s+/);
+    const rows = (parts[0] || "").split("/");
+    const b = new Array(64).fill(null);
+    for (let r = 0; r < 8; r++) {
+        const row = rows[r] || "";
+        let c = 0;
+        for (let k = 0; k < row.length && c < 8; k++) {
+            const ch = row[k];
+            if (ch >= "1" && ch <= "8") { c += parseInt(ch, 10); continue; }
+            const color = ch === ch.toUpperCase() ? W : B;
+            const type = ch.toLowerCase();
+            if ("pnbrqk".indexOf(type) >= 0) b[r * 8 + c] = color + type;
+            c++;
+        }
+    }
+    const turn = parts[1] === "b" ? B : W;
+    const castStr = parts[2] || "-";
+    const cast = { K: castStr.indexOf("K") >= 0, Q: castStr.indexOf("Q") >= 0, k: castStr.indexOf("k") >= 0, q: castStr.indexOf("q") >= 0 };
+    let ep = -1;
+    if (parts[3] && parts[3] !== "-") {
+        const f = FILES.indexOf(parts[3][0]);
+        const rank = parseInt(parts[3][1], 10);
+        if (f >= 0 && rank >= 1 && rank <= 8) ep = (8 - rank) * 8 + f;
+    }
+    const half = parseInt(parts[4], 10) || 0;
+    return { b, turn, cast, ep, half };
+}
+
+function stateFromLevel(level) {
+    const base = parseFEN(level.fen);
+    return {
+        b: base.b,
+        turn: base.turn,
+        cast: base.cast,
+        ep: base.ep,
+        capW: [],
+        capB: [],
+        last: null,
+        moves: [],
+        over: null,
+        eval: 0,
+        half: base.half,
+        keys: [],
+        seats: [level.player || W, (level.player || W) === W ? B : W],
+        levelId: level.id,
+        moveCount: 0,
+    };
+}
+
+function materialEval(b) {
+    let s = 0;
+    for (let i = 0; i < 64; i++) {
+        const p = b[i];
+        if (!p || p[1] === "k") continue;
+        s += p[0] === W ? VAL[p[1]] : -VAL[p[1]];
+    }
+    return s;
+}
+
+function objectiveText(obj) {
+    if (!obj) return "Win the game";
+    if (obj.type === "mate") return obj.in ? "Mate in " + obj.in : "Deliver checkmate";
+    if (obj.type === "advantage") return "Reach +" + ((obj.evalCp || 300) / 100).toFixed(1) + " advantage";
+    return "Win the game";
+}
+
+function objectiveMet(state, level) {
+    const obj = (level && level.objective) || { type: "win" };
+    const player = level ? (level.player || W) : W;
+    if (!state.over) {
+        if (obj.type === "advantage") {
+            const ev = materialEval(state.b);
+            const playerAdv = player === W ? ev : -ev;
+            return playerAdv >= (obj.evalCp || 300);
+        }
+        return false;
+    }
+    if (state.over.kind !== "mate") return false;
+    if (state.over.win !== player) return false;
+    if (obj.type === "mate" && obj.in) {
+        // count player moves made in this level
+        const plies = state.moves.length;
+        const playerMoves = Math.ceil(plies / 2);
+        return playerMoves <= obj.in;
+    }
+    return true; // mate/win
+}
+
+function objectiveFailed(state, level) {
+    const obj = (level && level.objective) || { type: "win" };
+    const player = level ? (level.player || W) : W;
+    if (!state.over) return false;
+    if (state.over.kind === "mate") {
+        if (state.over.win !== player) return true;
+        if (obj.type === "mate" && obj.in) {
+            const playerMoves = Math.ceil(state.moves.length / 2);
+            if (playerMoves > obj.in) return true; // mated but too slow
+        }
+        return false;
+    }
+    // draw = fail for campaign objective
+    return true;
+}
+
+const CAMPAIGN_KEY = "chess_campaign_v2";
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { version: 2, unlocked: 1 };
+        const data = JSON.parse(raw);
+        if (!data || data.version !== 2 || typeof data.unlocked !== "number") return { version: 2, unlocked: 1 };
+        return { version: 2, unlocked: Math.max(1, Math.min(1000, Math.floor(data.unlocked))) };
+    } catch {
+        return { version: 2, unlocked: 1 };
+    }
+}
+
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ version: 2, unlocked: Math.max(1, Math.floor(prog.unlocked || 1)) })); } catch {}
+}
+
+function resetLegacyProgress() {
+    // No prior chess campaign keys existed; clear any plausible old keys defensively.
+    try {
+        ["chessLevel", "chess_level", "chessCampaign", "chess_campaign_v1", "chessProgress"].forEach((k) => localStorage.removeItem(k));
+    } catch {}
+}
+
+function seededRand(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function pick(arr, rnd) { return arr[Math.floor(rnd() * arr.length)]; }
+
+function generateLevel(n) {
+    // Deterministic endless generator for 101+. Produces a curated-feeling tactical setup.
+    const rnd = seededRand(n * 2654435761);
+    const tier = Math.min(4, Math.floor((n - 101) / 25)); // 0..4
+    const ai = Math.min(4, 2 + Math.floor((n - 101) / 30));
+    const player = rnd() < 0.85 ? W : B;
+    const templates = [
+        // back-rank / mate pressure setups
+        () => {
+            const def = pick(["6k1/5ppp/8/8/8/8/5PPP/4R1K1", "6k1/5ppp/8/8/2B5/8/5PPP/4R1K1", "5rk1/5ppp/8/8/8/2Q5/5PPP/6K1", "6k1/5p1p/6p1/8/8/8/5PPP/3R2K1"], rnd);
+            return { fen: def, objective: { type: "mate", in: 1 }, ai: Math.max(0, ai - 2) };
+        },
+        // mate in 2 style (labeled as win/mate with in 2)
+        () => {
+            const def = pick([
+                "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+                "2r3k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1",
+                "r1b2rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQ - 4 5",
+                "6k1/5ppp/8/8/8/5Q2/5PPP/6K1 w - - 0 1"
+            ], rnd);
+            return { fen: def, objective: { type: "mate", in: 2 }, ai: Math.max(1, ai - 1) };
+        },
+        // advantage / win
+        () => {
+            const def = pick([
+                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+                "rnbqkb1r/pppppppp/5n2/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2",
+                "r2q1rk1/ppp2ppp/2np1n2/2b1p1B1/2B1P1b1/2NP1N2/PPP2PPP/R2Q1RK1 w - - 0 8",
+                "4k3/ppp2ppp/8/8/8/8/PPP2PPP/4R1K1 w - - 0 1"
+            ], rnd);
+            return { fen: def, objective: { type: "advantage", evalCp: 250 + tier * 50 }, ai: Math.max(1, ai) };
+        },
+        // full-game win
+        () => {
+            const def = pick([
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+            ], rnd);
+            return { fen: def, objective: { type: "win" }, ai: Math.min(4, ai + (tier > 2 ? 1 : 0)) };
+        }
+    ];
+    const pickTier = n % 5 === 0 ? 3 : (n % 3 === 0 ? 2 : (n % 2 === 0 ? 1 : 0));
+    const tpl = templates[pickTier]();
+    return {
+        id: n,
+        name: "Endless " + n,
+        fen: tpl.fen,
+        objective: tpl.objective,
+        ai: tpl.ai,
+        player: player,
+    };
+}
+
+﻿const LEVELS = [
+  // 1-10: Mate in 1 (tutorial)
+  { id: 1, name: "Back Rank", fen: "6k1/5ppp/8/8/8/8/8/4R2K w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 2, name: "Rook Lift", fen: "3R2k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 3, name: "Queen Finish", fen: "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 4, name: "Smothered", fen: "6rk/6pp/7N/8/8/8/8/7K w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 5, name: "Scholar Threat", fen: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 6, name: "Corner Net", fen: "1k6/ppp5/8/8/8/8/6PP/R6K w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 7, name: "Bishop Queen", fen: "6k1/5ppp/8/8/8/2B5/5PPP/3Q2K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 8, name: "Two Rooks", fen: "6k1/8/8/8/8/8/4R3/4R1K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 9, name: "Ladder Setup", fen: "k7/8/1K6/8/8/8/8/6R1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 10, name: "Knight Fork Mate", fen: "r3k2r/ppp2ppp/8/3N4/8/8/PPP2PPP/R3K2R w KQkq - 0 1", objective: { type: "advantage", evalCp: 200 }, ai: 0, player: "w" },
+
+  // 11-20: Mate in 1 / easy tactics
+  { id: 11, name: "Back Rank Pin", fen: "6k1/5ppp/8/8/8/5N2/5PPP/4R1K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 12, name: "Queen Swoop", fen: "5rk1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 13, name: "Rook File", fen: "6k1/5p1p/6p1/8/8/8/5PPP/R5K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 14, name: "Dark Square", fen: "6k1/6pp/8/8/8/2B5/6PP/3R2K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 15, name: "Pawn Shield", fen: "2k5/2p5/2K5/8/8/8/8/5R2 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 16, name: "Simple Mate", fen: "7k/5Qpp/8/8/8/8/6PP/6K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 17, name: "Edge Trap", fen: "k7/1p6/1K6/8/8/8/8/R7 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 18, name: "Quiet Rook", fen: "6k1/5ppp/8/8/8/8/4RPPP/6K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 19, name: "Queen Corner", fen: "7k/7p/6p1/8/8/8/6PP/3Q2K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+  { id: 20, name: "Double Threat", fen: "6k1/5ppp/8/8/8/6Q1/5PPP/6K1 w - - 0 1", objective: { type: "mate", in: 1 }, ai: 0, player: "w" },
+
+  // 21-35: Win / mate in 2
+  { id: 21, name: "Two Move Tactic", fen: "2r3k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", objective: { type: "mate", in: 2 }, ai: 1, player: "w" },
+  { id: 22, name: "Queen and Bishop", fen: "r1b2rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQ - 4 5", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 23, name: "Open File", fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", objective: { type: "mate", in: 2 }, ai: 1, player: "w" },
+  { id: 24, name: "Greek Gift Setup", fen: "r1bq1rk1/pppn1ppp/3bpn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 25, name: "King Hunt", fen: "3r2k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 26, name: "Mate Net", fen: "6k1/6pp/8/6N1/8/8/6PP/5R1K w - - 0 1", objective: { type: "mate", in: 2 }, ai: 1, player: "w" },
+  { id: 27, name: "Rook Swing", fen: "6k1/pp3ppp/8/8/8/8/PP3PPP/4R1K1 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 28, name: "Fork Chance", fen: "r3k2r/ppp2ppp/2n5/3N4/3P4/8/PPP2PPP/R3K2R w KQkq - 0 1", objective: { type: "advantage", evalCp: 250 }, ai: 1, player: "w" },
+  { id: 29, name: "Central Break", fen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 30, name: "Double Rook", fen: "r5k1/5ppp/8/8/8/8/5PPP/R3R1K1 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 31, name: "Queen Trap", fen: "r4rk1/ppp2ppp/2n5/3qp3/8/2P2N2/PP3PPP/R1BQR1K1 w - - 0 1", objective: { type: "advantage", evalCp: 200 }, ai: 1, player: "w" },
+  { id: 32, name: "Minor Piece Push", fen: "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 33, name: "Endgame Edge", fen: "8/6k1/8/8/8/6P1/5PK1/4R3 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 34, name: "Passed Pawn", fen: "6k1/5ppp/8/8/3P4/8/5PPP/4R1K1 w - - 0 1", objective: { type: "win" }, ai: 1, player: "w" },
+  { id: 35, name: "Clean Finish", fen: "2r3k1/5ppp/8/8/8/5Q2/5PPP/6K1 w - - 0 1", objective: { type: "mate", in: 2 }, ai: 1, player: "w" },
+  // 36-50: Tactical wins (medium)
+  { id: 36, name: "Open King", fen: "r1bq1rk1/ppp2ppp/2n2n2/3pp3/1bPP4/2N1PN2/PP3PPP/R1BQKB1R w KQ - 0 6", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 37, name: "Pin and Win", fen: "r2qkb1r/ppp2ppp/2n2n2/3ppb2/3P4/2N1PN2/PPP2PPP/R1BQKB1R w KQkq - 0 5", objective: { type: "advantage", evalCp: 200 }, ai: 2, player: "w" },
+  { id: 38, name: "Isolated Pawn", fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 4 5", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 39, name: "Rook Activity", fen: "2rq1rk1/pp2bppp/2npbn2/4p3/4P3/1NN1BP2/PPP1B1PP/R2Q1RK1 w - - 0 10", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 40, name: "Kingside Pressure", fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 41, name: "Space Advantage", fen: "rnbqkb1r/pp3ppp/3ppn2/2p5/3PP3/2N2N2/PPP2PPP/R1BQKB1R w KQkq - 0 5", objective: { type: "advantage", evalCp: 250 }, ai: 2, player: "w" },
+  { id: 42, name: "Queenless Middlegame", fen: "r1b2rk1/ppp1bppp/2n2n2/3pp3/4P3/2NP1N2/PPP1BPPP/R1B2RK1 w - - 0 8", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 43, name: "Bad Bishop", fen: "r2q1rk1/ppp1bppp/2n1bn2/3pp3/4P3/1PNP1N2/PBP1BPPP/R2Q1RK1 w - - 0 9", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 44, name: "Knight Outpost", fen: "r1bq1rk1/pp2bppp/2n2n2/2ppp3/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 8", objective: { type: "advantage", evalCp: 250 }, ai: 2, player: "w" },
+  { id: 45, name: "File Control", fen: "2r2rk1/pp2bppp/2nqbn2/3pp3/3P4/2N1PN2/PPQ1BPPP/2RR2K1 w - - 0 12", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 46, name: "Minority Attack", fen: "r1bq1rk1/pp3ppp/2n1pn2/2bp4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 8", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 47, name: "Rook Endgame", fen: "8/5pk1/6p1/8/8/6P1/5PKP/3R4 w - - 0 1", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 48, name: "Opposite Bishops", fen: "2b2rk1/pp3ppp/2n1p3/3p4/3P4/2P1BN2/PP3PPP/4RBK1 w - - 0 14", objective: { type: "advantage", evalCp: 200 }, ai: 2, player: "w" },
+  { id: 49, name: "Central Majority", fen: "r4rk1/pp2bppp/2n1pn2/2pp4/3P4/2P1PN2/PP1NBPPP/R2R2K1 w - - 0 11", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 50, name: "Milestone Push", fen: "r1bq1rk1/ppp2ppp/2n2n2/3pp3/2PP4/2N1PN2/PP3PPP/R1BQKB1R w KQ - 0 6", objective: { type: "win" }, ai: 2, player: "w" },
+
+  // 51-70: Harder campaign wins
+  { id: 51, name: "Sicilian Start", fen: "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 52, name: "French Defense", fen: "rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 53, name: "Caro-Kann", fen: "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 54, name: "Italian Game", fen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 55, name: "Scandinavian", fen: "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 56, name: "Queen's Gambit", fen: "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 57, name: "London Setup", fen: "rnbqkb1r/ppp1pppp/5n2/3p4/3P1B2/5N2/PPP1PPPP/RN1QKB1R b KQkq - 3 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 58, name: "King's Indian", fen: "rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 59, name: "Slav Structure", fen: "rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 60, name: "English Opening", fen: "rnbqkbnr/pppp1ppp/8/4p3/2P5/8/PP1PPPPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 61, name: "Nimzo Tension", fen: "rnbqk2r/pppp1ppp/4pn2/8/1bPP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4", objective: { type: "advantage", evalCp: 200 }, ai: 3, player: "w" },
+  { id: 62, name: "Ruy Lopez", fen: "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 63, name: "Pirc Defense", fen: "rnbqkb1r/ppp1pppp/3p1n2/8/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 64, name: "Alekhine", fen: "rnbqkb1r/pppppppp/5n2/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 65, name: "Dutch Defense", fen: "rnbqkbnr/ppppp1pp/8/5p2/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 66, name: "Benoni", fen: "rnbqkb1r/pp1p1ppp/4pn2/2pP4/2P5/8/PP2PPPP/RNBQKBNR w KQkq - 0 4", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 67, name: "Grunfeld", fen: "rnbqkb1r/ppp1pp1p/5np1/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 0 4", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 68, name: "Open Sicilian", fen: "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 69, name: "Vienna", fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 2", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 70, name: "Catalan", fen: "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/6P1/PP2PP1P/RNBQKBNR b KQkq - 0 3", objective: { type: "win" }, ai: 3, player: "w" },
+  // 71-90: Hard wins (strong AI)
+  { id: 71, name: "Rook Lift Attack", fen: "r4rk1/ppp2ppp/2nq1n2/3pp3/4P3/2PP1N2/PP1N1PPP/R2QR1K1 w - - 0 10", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 72, name: "Queenside Castle", fen: "r3kb1r/pppqpppp/2n2n2/3p4/3P1Bb1/2N1PN2/PPPQ1PPP/R3KB1R w KQkq - 4 6", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 73, name: "Pawn Storm", fen: "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 0 9", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 74, name: "Maroczy Bind", fen: "r1bqkb1r/pp2pppp/2np1n2/8/2P1P3/2N2N2/PP3PPP/R1BQKB1R b KQkq - 0 6", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 75, name: "IQP Battle", fen: "r1bq1rk1/pp2bppp/2n2n2/3p4/3P4/2N1BN2/PP2BPPP/R2Q1RK1 w - - 0 10", objective: { type: "advantage", evalCp: 200 }, ai: 3, player: "w" },
+  { id: 76, name: "Hedgehog", fen: "r1bq1rk1/1p2bppp/p1nppn2/8/3NP3/2N1B3/PPPQ1PPP/2KR1B1R w - - 0 10", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 77, name: "Tactical Center", fen: "r2q1rk1/pp2bppp/2n1bn2/2ppp3/4P3/2PP1NP1/PP1N1PBP/R1BQ1RK1 w - - 0 9", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 78, name: "Dragon Shell", fen: "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1B3/PPPQ1PPP/2KR1B1R w - - 0 9", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 79, name: "Najdorf", fen: "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 80, name: "Classical Mainline", fen: "r1bq1rk1/ppp1bppp/2n2n2/3pp3/3P4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 81, name: "Endgame Squeeze", fen: "8/pp3pk1/2p3p1/3p4/3P4/2P2PP1/PP4K1/8 w - - 0 1", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 82, name: "Rook and Pawns", fen: "8/5pkp/6p1/8/8/5PP1/5K1P/3R4 w - - 0 1", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 83, name: "Minor Piece Endgame", fen: "8/pp3pkp/2n3p1/8/8/2N2PP1/PP4KP/8 w - - 0 1", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 84, name: "Bishop vs Knight", fen: "8/pp3pkp/2b3p1/8/8/5NP1/PP3PKP/8 w - - 0 1", objective: { type: "advantage", evalCp: 200 }, ai: 3, player: "w" },
+  { id: 85, name: "Queen Endgame", fen: "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1", objective: { type: "win" }, ai: 3, player: "w" },
+  { id: 86, name: "Defensive Hold", fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 4 4", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 87, name: "Counterplay", fen: "rnbq1rk1/ppp1bppp/4pn2/3p4/2PP4/2N1PN2/PP3PPP/R1BQKB1R w KQ - 0 6", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 88, name: "Open c-File", fen: "2rq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/2KR3R w - - 0 10", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 89, name: "Breakthrough", fen: "r2q1rk1/1pp1bppp/p1npbn2/4p3/4P3/1NN1BP2/PPPQB1PP/2KR3R w - - 0 10", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 90, name: "Final Prep", fen: "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 w - - 0 9", objective: { type: "win" }, ai: 4, player: "w" },
+
+  // 91-100: Milestone hard levels
+  { id: 91, name: "Master Tactic", fen: "r2q1rk1/ppp2ppp/2n1bn2/2bpp3/4P3/2PP1N2/PP1NBPPP/R1BQ1RK1 w - - 0 8", objective: { type: "advantage", evalCp: 250 }, ai: 4, player: "w" },
+  { id: 92, name: "Deep Defense", fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQ1RK1 w - - 0 7", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 93, name: "Sharp Sicilian", fen: "r1bqkb1r/pp2pppp/2np1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 2 6", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 94, name: "Endgame Test", fen: "6k1/5ppp/8/8/8/5N2/5PPP/4R1K1 w - - 0 1", objective: { type: "win" }, ai: 2, player: "w" },
+  { id: 95, name: "Material Race", fen: "r3k2r/ppp2ppp/2n5/3qp3/3P4/2P2N2/PP3PPP/R2QR1K1 w kq - 0 10", objective: { type: "advantage", evalCp: 300 }, ai: 4, player: "w" },
+  { id: 96, name: "Pressure Cooker", fen: "2rq1rk1/pp2bppp/2n1pn2/3p4/3P4/2N1PN2/PPQ1BPPP/2RR2K1 w - - 0 12", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 97, name: "Grand Finale Setup", fen: "r1bq1rk1/pp2bppp/2nppn2/8/3NP3/2N1B3/PPPQ1PPP/2KR1B1R w - - 0 9", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 98, name: "Last Stand", fen: "r2q1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1BP2/PP1Q2PP/R3KB1R w KQ - 0 10", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 99, name: "Mittens Gate", fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 4 5", objective: { type: "win" }, ai: 4, player: "w" },
+  { id: 100, name: "Cat Champion", fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", objective: { type: "win" }, ai: 4, player: "w" }
+];
+
+
+function getLevel(n) {
+    if (n <= 100) return LEVELS[n - 1];
+    return generateLevel(n);
+}
+
 /* ================= mount ================= */
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"chess"), GAME_CSS);
@@ -542,6 +860,12 @@ export function mount(root, context = {}) {
        remaining delay on resume so the bot never jumps ahead after a pause. */
     let pauseStart = 0, aiDue = 0, aiFn = null;
 
+    // Campaign (100 handcrafted levels + endless 101+). Progress is versioned.
+    let campaign = { version: 2, unlocked: 1 };
+    let levelNum = 1;
+    let currentLevel = null;
+    let levelCleared = false;
+
     /* ---------- shell (UI kit) ---------- */
     const ui = createGameShell(root, {
       prefix: "cx",
@@ -549,13 +873,16 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
+        { raw: '<span class="gui-chip">Level <b data-level>1</b><span data-level-max>/100</span></span>' },
         { raw: '<span class="gui-chip"><i class="cx-dot w" data-turn-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip">Goal <b data-goal>Win</b></span>' },
         { raw: '<span class="gui-chip">Eval <b data-evalnum>0.0</b></span>' },
         { raw: '<span class="gui-chip cx-chip-last" data-last></span>' },
         { raw: '<span class="gui-chip cx-eloselect"><select data-elo title="Bot strength"></select></span>' },
       ],
       controls: [
         { label: "vs Bot", attrs: ' data-act="mode" title="Opponent type"' },
+        { label: "Next", attrs: ' data-act="next" title="Next level (N)"' },
         { label: "Flip", attrs: ' data-act="flip" title="Flip board (F)"' },
         { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" title="Undo (U)"' },
       ],
@@ -611,11 +938,17 @@ export function mount(root, context = {}) {
               "Tap a piece then a highlighted destination; tap again to deselect.",
               "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
             ] },
+            { title: "Campaign", items: [
+              "Campaign mode has 100 handcrafted levels (puzzles/positions) with clear objectives: mate, win, or reach an advantage.",
+              "Each level sets the board position and bot strength. Clear the objective to unlock the next level.",
+              "After level 100, endless generated levels continue (101+).",
+              "Progress is saved in this browser (versioned campaign save).",
+            ] },
             { title: "Rules", items: [
-              "White moves first; pieces move by their own rules and cannot leave your king in check.",
+              "Pieces move by chess rules and cannot leave your king in check.",
               "Checkmate wins the game. Stalemate, insufficient material, the 50-move rule and threefold repetition are draws.",
               "Pawns promote to a queen on the back rank; castling and en passant are supported.",
-              "Bots: Scaredy Cat (800), Angry Cat (1000), Mr. Grumpers (1200), Catspurrov (1400) and the mysterious Mittens. Pick a strength in the HUD, or switch to 2 Players.",
+              "Bots: Scaredy Cat (800), Angry Cat (1000), Mr. Grumpers (1200), Catspurrov (1400) and the mysterious Mittens.",
               "Every move is analysed and rated; its badge appears in the move list.",
               "Cheats: hint, undo, skip a turn, remove a piece, promote or freeze the bot.",
             ] },
@@ -631,13 +964,16 @@ export function mount(root, context = {}) {
     const elStatus = $("[data-status]"), elTurnDot = $("[data-turn-dot]");
     const elEvalNum = $("[data-evalnum]"), elEval = $("[data-eval]");
     const elMoves = $("[data-moves]"), elTrayW = $("[data-trayw]"), elTrayB = $("[data-trayb]"), elLast = $("[data-last]");
+    const elLevel = $("[data-level]"), elLevelMax = $("[data-level-max]"), elGoal = $("[data-goal]");
     const ov = {
         over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
     const elOvTtl = $('[data-el="ovTtl"]'), elOvWhy = $('[data-el="ovWhy"]');
+    const elOvPrimary = ov.over ? ov.over.querySelector('[data-act="restart"], [data-act="next-level"]') : null;
     const elFreeze = $('[data-cheat="freeze"]');
     const btnMode = $('[data-act="mode"]'), btnUndo = $('[data-act="undo"]'), btnCheat = $("[data-cheats]");
+    const btnNext = $('[data-act="next"]');
     const selElo = $("[data-elo]"), svg = $("[data-svg]");
 
     selElo.innerHTML = CAT_BOTS.map((bot, i) =>
@@ -718,12 +1054,23 @@ export function mount(root, context = {}) {
         Boolean(state) && !state.over && !paused && !aiThinking &&
         (oppMode !== "ai" || state.turn === state.seats[0]);
 
+    const campaignMode = () => oppMode === "ai";
+
     function overTexts() {
         const o = state.over;
         if (!o) return ["", ""];
+        if (o.kind === "campaign") {
+            return [o.win ? "Level cleared" : "Level failed", o.why || ""];
+        }
         if (o.kind !== "mate") {
             const why = { stale: "Stalemate", material: "Insufficient material", fifty: "50-move rule", repeat: "Threefold repetition" }[o.kind] || "Draw";
+            if (campaignMode()) return ["Level failed", why + " - objective not met"];
             return ["Draw", why];
+        }
+        if (campaignMode()) {
+            const player = currentLevel ? (currentLevel.player || W) : state.seats[0];
+            const win = o.win === player;
+            return [win ? "Level cleared" : "Level failed", win ? "Checkmate - objective complete" : "Checkmate - try again"];
         }
         const ttl = oppMode === "ai"
             ? (o.win === state.seats[0] ? "You win" : CAT_BOTS[eloIdx].name + " wins")
@@ -781,14 +1128,22 @@ export function mount(root, context = {}) {
         elTurnDot.className = "cx-dot " + (state && state.turn === B ? "b" : "w");
         elLast.hidden = true;
         const modeLabel = btnMode.querySelector(".gui-btn-label");
-        if (modeLabel) modeLabel.textContent = oppMode === "ai" ? "vs Bot" : "2 Players";
-        selElo.hidden = oppMode !== "ai";
+        if (modeLabel) modeLabel.textContent = oppMode === "ai" ? "Campaign" : "2 Players";
+        if (elLevel) elLevel.textContent = String(levelNum);
+        if (elLevelMax) elLevelMax.textContent = levelNum > 100 ? "/∞" : "/100";
+        if (elGoal) elGoal.textContent = campaignMode() && currentLevel ? objectiveText(currentLevel.objective) : "Free play";
+        selElo.hidden = true; // campaign sets AI per level; free play has no bot
         selElo.value = String(eloIdx);
         elFreeze.hidden = oppMode !== "ai";
         elFreeze.classList.toggle("on", aiFrozen);
         const freezeEm = elFreeze.querySelector("em");
         if (freezeEm) freezeEm.textContent = aiFrozen ? "ON" : "OFF";
         btnUndo.disabled = !U.length || paused;
+        if (btnNext) {
+            const canNext = campaignMode() && levelCleared;
+            btnNext.disabled = !canNext;
+            btnNext.style.opacity = canNext ? "" : "0.55";
+        }
 
         if (!state) {
             gMk.innerHTML = ""; gPc.innerHTML = "";
@@ -848,6 +1203,13 @@ export function mount(root, context = {}) {
             const [t, w] = overTexts();
             elOvTtl.textContent = t;
             elOvWhy.textContent = w;
+            if (elOvPrimary) {
+                const cleared = campaignMode() && levelCleared;
+                elOvPrimary.dataset.act = cleared ? "next-level" : "restart";
+                const lbl = elOvPrimary.querySelector(".gui-btn-label") || elOvPrimary;
+                if (elOvPrimary.querySelector(".gui-btn-label")) elOvPrimary.querySelector(".gui-btn-label").textContent = cleared ? "Next level" : "Play again";
+                else elOvPrimary.textContent = cleared ? "Next level" : "Play again";
+            }
         }
         syncUI();
     }
@@ -902,6 +1264,54 @@ export function mount(root, context = {}) {
         }
     }
 
+    function markLevelCleared() {
+        if (!campaignMode() || levelCleared) return;
+        levelCleared = true;
+        const next = Math.max(campaign.unlocked || 1, levelNum + 1);
+        campaign.unlocked = Math.min(1000000, next);
+        saveCampaign(campaign);
+    }
+
+    function evaluateObjective() {
+        if (!state || !campaignMode() || !currentLevel) return;
+        const player = currentLevel.player || W;
+        // Advantage objective can complete mid-game.
+        if (!state.over && currentLevel.objective && currentLevel.objective.type === "advantage") {
+            const ev = materialEval(state.b);
+            const playerAdv = player === W ? ev : -ev;
+            if (playerAdv >= (currentLevel.objective.evalCp || 300)) {
+                state.over = { kind: "campaign", win: true, why: "Advantage target reached" };
+                markLevelCleared();
+                return;
+            }
+        }
+        if (!state.over) return;
+        // If game ended, decide clear/fail for campaign.
+        if (state.over.kind === "mate") {
+            if (state.over.win === player) {
+                // mate-in-N: accept mate (terima sementara) but note in text
+                const obj = currentLevel.objective || { type: "win" };
+                if (obj.type === "mate" && obj.in) {
+                    const playerMoves = Math.ceil(state.moves.length / 2);
+                    if (playerMoves <= obj.in) {
+                        state.over = { kind: "campaign", win: true, why: "Mate in " + playerMoves + " (target " + obj.in + ")" };
+                    } else {
+                        state.over = { kind: "campaign", win: true, why: "Checkmate in " + playerMoves + " (target was " + obj.in + ")" };
+                    }
+                } else {
+                    state.over = { kind: "campaign", win: true, why: "Checkmate - objective complete" };
+                }
+                markLevelCleared();
+            } else {
+                state.over = { kind: "campaign", win: false, why: "You were checkmated" };
+            }
+            return;
+        }
+        // Draws/fifty/repeat/material/stalemate => fail campaign objective
+        const why = { stale: "Stalemate", material: "Insufficient material", fifty: "50-move rule", repeat: "Threefold repetition" }[state.over.kind] || "Draw";
+        state.over = { kind: "campaign", win: false, why: why + " - objective not met" };
+    }
+
     function doMove(m) {
         if (!state || state.over) return;
         const mover = state.turn, p = state.b[m.f];
@@ -922,6 +1332,7 @@ export function mount(root, context = {}) {
         state.eval = ev;
         state.keys.push(posKey(state));
         recomputeOver();
+        evaluateObjective();
         sel = -1; hint = null; armed = null;
         publish();
         maybeAI();
@@ -979,14 +1390,36 @@ export function mount(root, context = {}) {
         }, 420);
     }
 
+    function loadCampaignLevel(n) {
+        levelNum = Math.max(1, Math.floor(n || 1));
+        currentLevel = getLevel(levelNum);
+        levelCleared = false;
+        eloIdx = Math.max(0, Math.min(CAT_BOTS.length - 1, currentLevel.ai ?? 2));
+        state = stateFromLevel(currentLevel);
+        state.keys = [posKey(state)];
+        U = []; sel = -1; hint = null; armed = null; kbd = false;
+        seatKey = "";
+        syncOrientation();
+        refreshLM();
+        // if the loaded position is already over (shouldn't happen), compute.
+        recomputeOver();
+        evaluateObjective();
+        publish();
+        maybeAI();
+    }
+
     function newGame() {
         paused = false; pauseStart = 0;
         clearAITimer();
         aiThinking = false;
+        if (campaignMode()) {
+            loadCampaignLevel(levelNum);
+            return;
+        }
+        currentLevel = null;
+        levelCleared = false;
         state = initState();
-        state.seats = oppMode === "ai"
-            ? (Math.random() < 0.5 ? [W, B] : [B, W])
-            : [W, B];
+        state.seats = [W, B];
         state.keys = [posKey(state)];
         U = []; sel = -1; hint = null; armed = null; kbd = false;
         seatKey = "";
@@ -1007,7 +1440,9 @@ export function mount(root, context = {}) {
         if (oppMode === "ai") while (s.turn !== state.seats[0] && U.length) s = U.pop();
         state = s;
         sel = -1; hint = null; armed = null;
+        levelCleared = false;
         refreshLM();
+        evaluateObjective();
         publish();
         maybeAI();
     }
@@ -1044,6 +1479,7 @@ export function mount(root, context = {}) {
         state.keys.push(posKey(state));
         refreshLM();
         recomputeOver();
+        evaluateObjective();
         publish();
         maybeAI();
     }
@@ -1061,6 +1497,7 @@ export function mount(root, context = {}) {
         armed = null;
         refreshLM();
         recomputeOver();
+        evaluateObjective();
         publish();
         return true;
     }
@@ -1126,12 +1563,24 @@ export function mount(root, context = {}) {
         const btn = t.closest("[data-act]");
         if (btn) {
             const a = btn.dataset.act;
-            if (a === "new") submitAction({ type: "new" });
+            if (a === "new" || a === "restart") submitAction({ type: "new" });
+            else if (a === "next" || a === "next-level") {
+                if (campaignMode()) {
+                    const next = Math.max(1, levelNum + 1);
+                    // allow next if cleared or if already unlocked
+                    if (levelCleared || next <= (campaign.unlocked || 1)) { levelNum = next; newGame(); }
+                }
+            }
             else if (a === "undo") undo();
             else if (a === "flip") { flip = !flip; buildStatic(); render(); }
             else if (a === "mode") {
                 oppMode = oppMode === "ai" ? "2p" : "ai";
                 aiFrozen = false;
+                if (oppMode === "ai") {
+                    // return to campaign; keep levelNum
+                } else {
+                    // free play
+                }
                 newGame();
             }
             root.focus({ preventScroll: true });
@@ -1198,7 +1647,12 @@ export function mount(root, context = {}) {
         } else if (hit("U")) {
             undo();
         } else if (hit("N")) {
-            submitAction({ type: "new" });
+            if (campaignMode() && (levelCleared || levelNum < (campaign.unlocked || 1))) {
+                levelNum = Math.max(1, levelNum + 1);
+                newGame();
+            } else {
+                submitAction({ type: "new" });
+            }
         } else if (hit("F")) {
             flip = !flip; buildStatic(); render();
         } else return;
@@ -1218,6 +1672,12 @@ export function mount(root, context = {}) {
     svg.addEventListener("contextmenu", handleCtx);
 
     /* ---------- boot ---------- */
+    resetLegacyProgress();
+    campaign = loadCampaign();
+    levelNum = Math.max(1, Math.min(campaign.unlocked || 1, 101));
+    if (levelNum > 100) levelNum = 101; // resume endless at 101 if past 100
+    // If player hasn't cleared 100, resume at unlocked level.
+    if ((campaign.unlocked || 1) <= 100) levelNum = Math.max(1, campaign.unlocked || 1);
     buildStatic();
     newGame();
     root.focus({ preventScroll: true });

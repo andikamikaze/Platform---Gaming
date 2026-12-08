@@ -30,6 +30,9 @@ const GAME_CSS = `
 .bdm .bdm-mp{font-size:10px;color:#f59e0b;border:1px solid #f59e0b55;border-radius:999px;padding:2px 7px;font-weight:700;flex:none}
 .bdm .bdm-shot i{width:7px;height:7px;border-radius:50%;background:#8b95a3;flex:none}
 .bdm .bdm-cheatflag{color:#f59e0b;border-color:#f59e0b66}
+.bdm .bdm-level{gap:6px;white-space:nowrap}
+.bdm .bdm-level b{font-variant-numeric:tabular-nums;color:#e7ecf2}
+.bdm .bdm-lvname{color:#9aa4af;font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis}
 .bdm .bdm-touch{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 16px 8px;touch-action:none}
 .bdm .bdm-joy{position:relative;width:96px;height:96px;flex:none;border-radius:50%;border:1px solid var(--gui-line);background:var(--gui-surface-soft);touch-action:none}
 .bdm .bdm-joy::before{content:"";position:absolute;inset:19px;border:1px dashed var(--gui-line);border-radius:50%}
@@ -37,7 +40,7 @@ const GAME_CSS = `
 .bdm .bdm-atk{width:72px;height:72px;flex:none;border-radius:50%;border:2px solid #f87171;background:#7f1d1d;color:#fff;font:800 13px/1 system-ui;letter-spacing:.08em;cursor:pointer;touch-action:none;box-shadow:0 4px 14px #0006}
 .bdm .bdm-atk:active{transform:scale(.94);background:#b91c1c}
 @media(pointer:coarse){.bdm .gui-pad{display:flex}}
-@media(max-width:640px){.bdm .game-panel[data-board]:has(.gui-board-top){padding-top:64px}}
+@media(max-width:640px){.bdm .game-panel[data-board]:has(.gui-board-top){padding-top:64px}.bdm .bdm-lvname{display:none}}
 `;
 
 
@@ -58,6 +61,8 @@ const SX0 = 92, SX1 = 388;                        // singles sidelines
 const NET_Y = 420, NET_Z = 78, SSL = 100;         // net line, net height, short service line
 const GRAV = 900, DRAG = 0.0035;
 const TARGET = 11, CAP = 15;
+let activeGrav = GRAV;
+let activeDrag = DRAG;
 const REACH = 58, AI_REACH = 50, SWING_CD = 320;
 const HIT_MAX_Z = 170, SMASH_MIN_Z = 112;
 const P_SPEED = 330, AI_SPEED = 240;
@@ -72,16 +77,218 @@ const SHOTS = {
 };
 const SHOT_ORDER = ["auto", "clear", "drop", "smash"];
 
+/* ---------------- campaign levels (100 handcrafted) ---------------- */
+const CAMPAIGN_KEY = "badmintonCampaignV1";
+const CAMPAIGN_SCHEMA = 1;
+const LEVELS = [
+  // 1-10 Beginner: learn rally basics
+  { id: 1,  name: "First Rally",      target: 5,  cap: 8,  winBy: 2, ai: { speed: 130, reach: 36, think: 420, miss: 0.45, aimErr: 55 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Easy warm-up rally." },
+  { id: 2,  name: "Soft Serve",       target: 5,  cap: 8,  winBy: 2, ai: { speed: 140, reach: 38, think: 400, miss: 0.42, aimErr: 50 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Slow bot, short target." },
+  { id: 3,  name: "Clear Practice",   target: 5,  cap: 8,  winBy: 2, ai: { speed: 150, reach: 40, think: 380, miss: 0.38, aimErr: 48 }, shuttle: { dragMul: 0.98, gravMul: 1.00 }, start: [0,0], note: "Use clears to push back." },
+  { id: 4,  name: "Drop In",          target: 6,  cap: 9,  winBy: 2, ai: { speed: 155, reach: 40, think: 360, miss: 0.35, aimErr: 46 }, shuttle: { dragMul: 1.02, gravMul: 1.00 }, start: [0,0], note: "Try a drop shot near net." },
+  { id: 5,  name: "Side to Side",     target: 6,  cap: 9,  winBy: 2, ai: { speed: 160, reach: 42, think: 350, miss: 0.32, aimErr: 44 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Bot starts moving wider." },
+  { id: 6,  name: "Gentle Breeze",    target: 6,  cap: 9,  winBy: 2, ai: { speed: 165, reach: 42, think: 340, miss: 0.30, aimErr: 42 }, shuttle: { dragMul: 1.10, gravMul: 0.98 }, start: [0,0], note: "Floaty shuttle, more hang time." },
+  { id: 7,  name: "Quick Feet",       target: 7,  cap: 10, winBy: 2, ai: { speed: 170, reach: 43, think: 330, miss: 0.28, aimErr: 40 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Faster rallies." },
+  { id: 8,  name: "Net Watch",        target: 7,  cap: 10, winBy: 2, ai: { speed: 175, reach: 44, think: 320, miss: 0.26, aimErr: 38 }, shuttle: { dragMul: 0.96, gravMul: 1.02 }, start: [0,0], note: "Slightly faster shuttle." },
+  { id: 9,  name: "Match Point",      target: 7,  cap: 10, winBy: 2, ai: { speed: 180, reach: 44, think: 310, miss: 0.24, aimErr: 36 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "First full-feel match." },
+  { id: 10, name: "Court Graduate",   target: 7,  cap: 10, winBy: 2, ai: { speed: 185, reach: 45, think: 300, miss: 0.22, aimErr: 34 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Graduate from beginner court." },
+
+  // 11-20 Learner: standard rules approach
+  { id: 11, name: "Club Entry",       target: 8,  cap: 11, winBy: 2, ai: { speed: 190, reach: 45, think: 290, miss: 0.20, aimErr: 32 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Club-level opener." },
+  { id: 12, name: "Steady Hands",     target: 8,  cap: 11, winBy: 2, ai: { speed: 195, reach: 46, think: 285, miss: 0.19, aimErr: 31 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Consistent returns needed." },
+  { id: 13, name: "Long Clear",       target: 8,  cap: 11, winBy: 2, ai: { speed: 198, reach: 46, think: 280, miss: 0.18, aimErr: 30 }, shuttle: { dragMul: 0.94, gravMul: 1.00 }, start: [0,0], note: "Fast shuttle travels far." },
+  { id: 14, name: "Soft Touch",       target: 8,  cap: 11, winBy: 2, ai: { speed: 200, reach: 46, think: 275, miss: 0.17, aimErr: 30 }, shuttle: { dragMul: 1.08, gravMul: 0.96 }, start: [0,0], note: "Floaty drops are tempting." },
+  { id: 15, name: "Corner Aim",       target: 9,  cap: 12, winBy: 2, ai: { speed: 205, reach: 47, think: 270, miss: 0.16, aimErr: 28 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Aim for corners." },
+  { id: 16, name: "Fast Return",      target: 9,  cap: 12, winBy: 2, ai: { speed: 210, reach: 47, think: 265, miss: 0.15, aimErr: 28 }, shuttle: { dragMul: 0.97, gravMul: 1.03 }, start: [0,0], note: "Heavier shuttle, quick falls." },
+  { id: 17, name: "Rally Builder",    target: 9,  cap: 12, winBy: 2, ai: { speed: 212, reach: 47, think: 260, miss: 0.14, aimErr: 27 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Build long rallies." },
+  { id: 18, name: "Net Pressure",     target: 9,  cap: 12, winBy: 2, ai: { speed: 215, reach: 48, think: 255, miss: 0.14, aimErr: 26 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Bot presses the net." },
+  { id: 19, name: "Tempo Up",         target: 9,  cap: 12, winBy: 2, ai: { speed: 218, reach: 48, think: 250, miss: 0.13, aimErr: 25 }, shuttle: { dragMul: 0.96, gravMul: 1.00 }, start: [0,0], note: "Tempo increases." },
+  { id: 20, name: "Learner Finals",   target: 9,  cap: 12, winBy: 2, ai: { speed: 220, reach: 48, think: 245, miss: 0.12, aimErr: 24 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Finish the learner bracket." },
+
+  // 21-30 Club: full 11-point matches
+  { id: 21, name: "Club Night",       target: 11, cap: 15, winBy: 2, ai: { speed: 225, reach: 48, think: 240, miss: 0.12, aimErr: 24 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Full match to 11." },
+  { id: 22, name: "Baseline Duel",    target: 11, cap: 15, winBy: 2, ai: { speed: 228, reach: 49, think: 235, miss: 0.11, aimErr: 23 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Trade clears." },
+  { id: 23, name: "Windy Hall",       target: 11, cap: 15, winBy: 2, ai: { speed: 230, reach: 49, think: 235, miss: 0.11, aimErr: 23 }, shuttle: { dragMul: 1.12, gravMul: 0.95 }, start: [0,0], note: "Floaty hall conditions." },
+  { id: 24, name: "Heavy Air",        target: 11, cap: 15, winBy: 2, ai: { speed: 232, reach: 49, think: 230, miss: 0.10, aimErr: 22 }, shuttle: { dragMul: 0.92, gravMul: 1.05 }, start: [0,0], note: "Heavy shuttle drops fast." },
+  { id: 25, name: "Smash Lesson",     target: 11, cap: 15, winBy: 2, ai: { speed: 235, reach: 49, think: 230, miss: 0.10, aimErr: 22 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Punish high returns." },
+  { id: 26, name: "Quick Doubles",    target: 11, cap: 15, winBy: 2, ai: { speed: 238, reach: 50, think: 225, miss: 0.10, aimErr: 21 }, shuttle: { dragMul: 0.98, gravMul: 1.00 }, start: [0,0], note: "Faster pace." },
+  { id: 27, name: "Comeback Kid",     target: 11, cap: 15, winBy: 2, ai: { speed: 235, reach: 49, think: 230, miss: 0.10, aimErr: 22 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,2], note: "You start 0-2 down." },
+  { id: 28, name: "Narrow Lead",      target: 11, cap: 15, winBy: 2, ai: { speed: 240, reach: 50, think: 225, miss: 0.09, aimErr: 21 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Hold your nerve." },
+  { id: 29, name: "Cross Court",      target: 11, cap: 15, winBy: 2, ai: { speed: 242, reach: 50, think: 220, miss: 0.09, aimErr: 20 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Bot aims cross-court." },
+  { id: 30, name: "Club Final",       target: 11, cap: 15, winBy: 2, ai: { speed: 245, reach: 50, think: 220, miss: 0.09, aimErr: 20 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Club bracket final." },
+
+  // 31-40 Intermediate: stronger AI
+  { id: 31, name: "District Open",    target: 11, cap: 15, winBy: 2, ai: { speed: 248, reach: 50, think: 215, miss: 0.08, aimErr: 19 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "District tournament begins." },
+  { id: 32, name: "Fast Hands",       target: 11, cap: 15, winBy: 2, ai: { speed: 252, reach: 51, think: 210, miss: 0.08, aimErr: 19 }, shuttle: { dragMul: 0.96, gravMul: 1.00 }, start: [0,0], note: "Quick exchanges." },
+  { id: 33, name: "Deficit",          target: 11, cap: 15, winBy: 2, ai: { speed: 250, reach: 50, think: 215, miss: 0.08, aimErr: 19 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,3], note: "Come back from 0-3." },
+  { id: 34, name: "Float Serve",      target: 11, cap: 15, winBy: 2, ai: { speed: 255, reach: 51, think: 210, miss: 0.08, aimErr: 18 }, shuttle: { dragMul: 1.10, gravMul: 0.97 }, start: [0,0], note: "Floaty shuttle control." },
+  { id: 35, name: "Sharp Drop",       target: 11, cap: 15, winBy: 2, ai: { speed: 258, reach: 51, think: 205, miss: 0.07, aimErr: 18 }, shuttle: { dragMul: 1.00, gravMul: 1.04 }, start: [0,0], note: "Drops fall sharply." },
+  { id: 36, name: "Midcourt Battle",  target: 11, cap: 15, winBy: 2, ai: { speed: 260, reach: 51, think: 205, miss: 0.07, aimErr: 18 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Control the midcourt." },
+  { id: 37, name: "Pressure Point",   target: 11, cap: 15, winBy: 2, ai: { speed: 262, reach: 52, think: 200, miss: 0.07, aimErr: 17 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Every point matters." },
+  { id: 38, name: "Sprint Rally",     target: 11, cap: 15, winBy: 2, ai: { speed: 268, reach: 52, think: 200, miss: 0.06, aimErr: 17 }, shuttle: { dragMul: 0.95, gravMul: 1.00 }, start: [0,0], note: "Fast shuttle, fast feet." },
+  { id: 39, name: "Hillside Hall",    target: 11, cap: 15, winBy: 2, ai: { speed: 265, reach: 52, think: 200, miss: 0.07, aimErr: 17 }, shuttle: { dragMul: 1.06, gravMul: 0.94 }, start: [0,0], note: "Thin air, floaty shuttle." },
+  { id: 40, name: "District Final",   target: 11, cap: 15, winBy: 2, ai: { speed: 270, reach: 52, think: 195, miss: 0.06, aimErr: 16 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "District champion match." },
+
+  // 41-50 Advanced: tight matches
+  { id: 41, name: "Regional Seed",    target: 11, cap: 15, winBy: 2, ai: { speed: 272, reach: 52, think: 195, miss: 0.06, aimErr: 16 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Regional tournament." },
+  { id: 42, name: "Counter Smash",    target: 11, cap: 15, winBy: 2, ai: { speed: 275, reach: 53, think: 190, miss: 0.06, aimErr: 16 }, shuttle: { dragMul: 0.98, gravMul: 1.02 }, start: [0,0], note: "Defend then counter." },
+  { id: 43, name: "Bad Start",        target: 11, cap: 15, winBy: 2, ai: { speed: 272, reach: 52, think: 195, miss: 0.06, aimErr: 16 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,4], note: "Down 0-4, fight back." },
+  { id: 44, name: "Deception",        target: 11, cap: 15, winBy: 2, ai: { speed: 278, reach: 53, think: 190, miss: 0.05, aimErr: 15 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Bot mixes shots well." },
+  { id: 45, name: "Quick Silver",     target: 11, cap: 15, winBy: 2, ai: { speed: 282, reach: 53, think: 185, miss: 0.05, aimErr: 15 }, shuttle: { dragMul: 0.94, gravMul: 1.00 }, start: [0,0], note: "Very fast shuttle." },
+  { id: 46, name: "Long Rally",       target: 13, cap: 17, winBy: 2, ai: { speed: 280, reach: 53, think: 185, miss: 0.05, aimErr: 15 }, shuttle: { dragMul: 1.04, gravMul: 0.98 }, start: [0,0], note: "Long match to 13." },
+  { id: 47, name: "Net Master",       target: 11, cap: 15, winBy: 2, ai: { speed: 285, reach: 54, think: 180, miss: 0.05, aimErr: 14 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Sharp net play." },
+  { id: 48, name: "Iron Lungs",       target: 13, cap: 17, winBy: 2, ai: { speed: 285, reach: 54, think: 180, miss: 0.05, aimErr: 14 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Endurance match." },
+  { id: 49, name: "Momentum",         target: 11, cap: 15, winBy: 2, ai: { speed: 288, reach: 54, think: 180, miss: 0.04, aimErr: 14 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [2,0], note: "You start 2-0 up, keep it." },
+  { id: 50, name: "Regional Final",   target: 11, cap: 15, winBy: 2, ai: { speed: 290, reach: 54, think: 175, miss: 0.04, aimErr: 13 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Regional champion match." },
+
+  // 51-60 Pro: national level
+  { id: 51, name: "National Draw",    target: 11, cap: 15, winBy: 2, ai: { speed: 292, reach: 54, think: 175, miss: 0.04, aimErr: 13 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "National stage opens." },
+  { id: 52, name: "Power Play",       target: 11, cap: 15, winBy: 2, ai: { speed: 295, reach: 55, think: 170, miss: 0.04, aimErr: 12 }, shuttle: { dragMul: 0.96, gravMul: 1.02 }, start: [0,0], note: "Fast and heavy." },
+  { id: 53, name: "Chasing",          target: 11, cap: 15, winBy: 2, ai: { speed: 292, reach: 54, think: 175, miss: 0.04, aimErr: 13 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,4], note: "Down 0-4 at national level." },
+  { id: 54, name: "Air Control",      target: 11, cap: 15, winBy: 2, ai: { speed: 298, reach: 55, think: 170, miss: 0.03, aimErr: 12 }, shuttle: { dragMul: 1.08, gravMul: 0.96 }, start: [0,0], note: "Floaty air, precise control." },
+  { id: 55, name: "Smash Fest",       target: 11, cap: 15, winBy: 2, ai: { speed: 300, reach: 55, think: 168, miss: 0.03, aimErr: 12 }, shuttle: { dragMul: 0.98, gravMul: 1.00 }, start: [0,0], note: "Expect aggressive returns." },
+  { id: 56, name: "Glass Court",      target: 13, cap: 17, winBy: 2, ai: { speed: 300, reach: 55, think: 165, miss: 0.03, aimErr: 12 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Long match to 13." },
+  { id: 57, name: "Tight Margin",     target: 11, cap: 15, winBy: 1, ai: { speed: 302, reach: 55, think: 165, miss: 0.03, aimErr: 11 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Win by 1, no mercy." },
+  { id: 58, name: "Speed Trap",       target: 11, cap: 15, winBy: 2, ai: { speed: 308, reach: 56, think: 160, miss: 0.03, aimErr: 11 }, shuttle: { dragMul: 0.93, gravMul: 1.00 }, start: [0,0], note: "Very quick shuttle." },
+  { id: 59, name: "Stamina Test",     target: 15, cap: 19, winBy: 2, ai: { speed: 305, reach: 55, think: 165, miss: 0.03, aimErr: 11 }, shuttle: { dragMul: 1.02, gravMul: 1.00 }, start: [0,0], note: "Extended match to 15." },
+  { id: 60, name: "National Semi",    target: 11, cap: 15, winBy: 2, ai: { speed: 310, reach: 56, think: 160, miss: 0.03, aimErr: 11 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "National semifinal." },
+
+  // 61-70 Elite
+  { id: 61, name: "Elite Gate",       target: 11, cap: 15, winBy: 2, ai: { speed: 312, reach: 56, think: 158, miss: 0.02, aimErr: 10 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Elite tier begins." },
+  { id: 62, name: "Crossfire",        target: 11, cap: 15, winBy: 2, ai: { speed: 315, reach: 56, think: 155, miss: 0.02, aimErr: 10 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Sharp angles." },
+  { id: 63, name: "Mountain Air",     target: 11, cap: 15, winBy: 2, ai: { speed: 315, reach: 56, think: 155, miss: 0.02, aimErr: 10 }, shuttle: { dragMul: 1.12, gravMul: 0.92 }, start: [0,0], note: "Thin air, long floats." },
+  { id: 64, name: "Heavy Pressure",   target: 11, cap: 15, winBy: 2, ai: { speed: 318, reach: 57, think: 152, miss: 0.02, aimErr: 10 }, shuttle: { dragMul: 0.92, gravMul: 1.06 }, start: [0,0], note: "Heavy shuttle, fast drops." },
+  { id: 65, name: "The Climb",        target: 11, cap: 15, winBy: 2, ai: { speed: 315, reach: 56, think: 155, miss: 0.02, aimErr: 10 }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,5], note: "Come back from 0-5." },
+  { id: 66, name: "Quick Reflex",     target: 11, cap: 15, winBy: 2, ai: { speed: 322, reach: 57, think: 150, miss: 0.02, aimErr: 9  }, shuttle: { dragMul: 0.95, gravMul: 1.00 }, start: [0,0], note: "Reflex test." },
+  { id: 67, name: "Precision",        target: 13, cap: 17, winBy: 2, ai: { speed: 320, reach: 57, think: 150, miss: 0.02, aimErr: 9  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Precise shot placement." },
+  { id: 68, name: "No Slip",          target: 11, cap: 15, winBy: 2, ai: { speed: 325, reach: 57, think: 148, miss: 0.02, aimErr: 9  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "No room for errors." },
+  { id: 69, name: "Turbo Rally",      target: 11, cap: 15, winBy: 2, ai: { speed: 330, reach: 58, think: 145, miss: 0.01, aimErr: 9  }, shuttle: { dragMul: 0.94, gravMul: 1.02 }, start: [0,0], note: "Turbo pace." },
+  { id: 70, name: "Elite Final",      target: 11, cap: 15, winBy: 2, ai: { speed: 330, reach: 58, think: 145, miss: 0.01, aimErr: 8  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Elite bracket final." },
+
+  // 71-80 Master
+  { id: 71, name: "Master Class",     target: 11, cap: 15, winBy: 2, ai: { speed: 332, reach: 58, think: 142, miss: 0.01, aimErr: 8  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Master tier." },
+  { id: 72, name: "Blade Runner",     target: 11, cap: 15, winBy: 2, ai: { speed: 335, reach: 58, think: 140, miss: 0.01, aimErr: 8  }, shuttle: { dragMul: 0.93, gravMul: 1.00 }, start: [0,0], note: "Fast blade-like shots." },
+  { id: 73, name: "Deep Deficit",     target: 11, cap: 15, winBy: 2, ai: { speed: 332, reach: 58, think: 142, miss: 0.01, aimErr: 8  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,6], note: "Down 0-6. Believe." },
+  { id: 74, name: "Feather Float",    target: 11, cap: 15, winBy: 2, ai: { speed: 338, reach: 59, think: 140, miss: 0.01, aimErr: 8  }, shuttle: { dragMul: 1.10, gravMul: 0.94 }, start: [0,0], note: "Feathery float." },
+  { id: 75, name: "Iron Wall",        target: 13, cap: 17, winBy: 2, ai: { speed: 340, reach: 59, think: 138, miss: 0.01, aimErr: 7  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Solid defense." },
+  { id: 76, name: "Sudden Death",     target: 9,  cap: 9,  winBy: 1, ai: { speed: 340, reach: 59, think: 138, miss: 0.01, aimErr: 7  }, shuttle: { dragMul: 0.97, gravMul: 1.00 }, start: [0,0], note: "Race to 9, cap 9." },
+  { id: 77, name: "Fast Court",       target: 11, cap: 15, winBy: 2, ai: { speed: 345, reach: 59, think: 135, miss: 0.01, aimErr: 7  }, shuttle: { dragMul: 0.92, gravMul: 1.03 }, start: [0,0], note: "Fast court conditions." },
+  { id: 78, name: "Marathon",         target: 15, cap: 19, winBy: 2, ai: { speed: 342, reach: 59, think: 138, miss: 0.01, aimErr: 7  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Marathon to 15." },
+  { id: 79, name: "Mind Game",        target: 11, cap: 15, winBy: 2, ai: { speed: 348, reach: 60, think: 132, miss: 0.01, aimErr: 7  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Smart opponent." },
+  { id: 80, name: "Master Final",     target: 11, cap: 15, winBy: 2, ai: { speed: 350, reach: 60, think: 130, miss: 0.01, aimErr: 6  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Master bracket final." },
+
+  // 81-90 Legend
+  { id: 81, name: "Legend Entry",     target: 11, cap: 15, winBy: 2, ai: { speed: 352, reach: 60, think: 130, miss: 0.01, aimErr: 6  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Legend tier." },
+  { id: 82, name: "Storm Hall",       target: 11, cap: 15, winBy: 2, ai: { speed: 355, reach: 60, think: 128, miss: 0.01, aimErr: 6  }, shuttle: { dragMul: 1.14, gravMul: 0.93 }, start: [0,0], note: "Swirly floaty air." },
+  { id: 83, name: "Stone Drop",       target: 11, cap: 15, winBy: 2, ai: { speed: 355, reach: 60, think: 128, miss: 0.01, aimErr: 6  }, shuttle: { dragMul: 0.90, gravMul: 1.08 }, start: [0,0], note: "Heavy fast drops." },
+  { id: 84, name: "The Chase",        target: 11, cap: 15, winBy: 2, ai: { speed: 355, reach: 60, think: 128, miss: 0.01, aimErr: 6  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,6], note: "Down 0-6 against a legend." },
+  { id: 85, name: "Lightning",        target: 11, cap: 15, winBy: 2, ai: { speed: 360, reach: 61, think: 125, miss: 0.005,aimErr: 6  }, shuttle: { dragMul: 0.92, gravMul: 1.00 }, start: [0,0], note: "Lightning pace." },
+  { id: 86, name: "Endurance Pro",    target: 15, cap: 20, winBy: 2, ai: { speed: 358, reach: 61, think: 125, miss: 0.005,aimErr: 6  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Long pro match." },
+  { id: 87, name: "Fine Line",        target: 11, cap: 15, winBy: 2, ai: { speed: 362, reach: 61, think: 122, miss: 0.005,aimErr: 5  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Fine margins." },
+  { id: 88, name: "No Gifts",         target: 11, cap: 15, winBy: 2, ai: { speed: 365, reach: 61, think: 120, miss: 0.005,aimErr: 5  }, shuttle: { dragMul: 0.98, gravMul: 1.00 }, start: [0,0], note: "Bot barely misses." },
+  { id: 89, name: "Full Stretch",     target: 13, cap: 17, winBy: 2, ai: { speed: 368, reach: 62, think: 120, miss: 0.005,aimErr: 5  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Full stretch match." },
+  { id: 90, name: "Legend Final",     target: 11, cap: 15, winBy: 2, ai: { speed: 370, reach: 62, think: 118, miss: 0.005,aimErr: 5  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Legend bracket final." },
+
+  // 91-100 Champion
+  { id: 91, name: "Champion Gate",    target: 11, cap: 15, winBy: 2, ai: { speed: 372, reach: 62, think: 118, miss: 0.003,aimErr: 5  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Champion tier." },
+  { id: 92, name: "Pro Pace",         target: 11, cap: 15, winBy: 2, ai: { speed: 375, reach: 62, think: 115, miss: 0.003,aimErr: 5  }, shuttle: { dragMul: 0.95, gravMul: 1.00 }, start: [0,0], note: "Pro pace." },
+  { id: 93, name: "Comeback Crown",   target: 11, cap: 15, winBy: 2, ai: { speed: 372, reach: 62, think: 118, miss: 0.003,aimErr: 5  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,7], note: "Down 0-7 for the crown." },
+  { id: 94, name: "Thin Air",         target: 11, cap: 15, winBy: 2, ai: { speed: 378, reach: 63, think: 115, miss: 0.003,aimErr: 4  }, shuttle: { dragMul: 1.12, gravMul: 0.92 }, start: [0,0], note: "Floaty championship hall." },
+  { id: 95, name: "Heavy Smash",      target: 11, cap: 15, winBy: 2, ai: { speed: 378, reach: 63, think: 115, miss: 0.003,aimErr: 4  }, shuttle: { dragMul: 0.90, gravMul: 1.08 }, start: [0,0], note: "Heavy shuttle." },
+  { id: 96, name: "Grand Rally",      target: 15, cap: 20, winBy: 2, ai: { speed: 380, reach: 63, think: 112, miss: 0.002,aimErr: 4  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Grand rally to 15." },
+  { id: 97, name: "Match Point Pro",  target: 11, cap: 15, winBy: 2, ai: { speed: 382, reach: 63, think: 110, miss: 0.002,aimErr: 4  }, shuttle: { dragMul: 0.96, gravMul: 1.00 }, start: [0,0], note: "Every point is match point." },
+  { id: 98, name: "The Wall",         target: 13, cap: 17, winBy: 2, ai: { speed: 385, reach: 64, think: 110, miss: 0.002,aimErr: 4  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "The wall returns everything." },
+  { id: 99, name: "Final Boss",       target: 11, cap: 15, winBy: 2, ai: { speed: 390, reach: 64, think: 108, miss: 0.001,aimErr: 3  }, shuttle: { dragMul: 0.97, gravMul: 1.01 }, start: [0,0], note: "Final handcrafted boss." },
+  { id: 100,name: "Champion",         target: 11, cap: 15, winBy: 2, ai: { speed: 395, reach: 65, think: 105, miss: 0.001,aimErr: 3  }, shuttle: { dragMul: 1.00, gravMul: 1.00 }, start: [0,0], note: "Become the champion." },
+];
+
+function clampLevelNum(n) {
+  const v = Math.floor(Number(n) || 1);
+  return v < 1 ? 1 : v;
+}
+
+function levelFor(num) {
+  const n = clampLevelNum(num);
+  if (n <= LEVELS.length) return { ...LEVELS[n - 1], endless: false };
+  return generateEndlessLevel(n);
+}
+
+function generateEndlessLevel(num) {
+  // Deterministic endless generator for level 101+.
+  // Difficulty scales gently and loops arena modifiers for variety.
+  const n = clampLevelNum(num);
+  const k = n - 100; // 1..∞
+  const cycle = (k - 1) % 10;
+  const tier = Math.floor((k - 1) / 10);
+  const speed = Math.min(470, 395 + k * 1.2 + tier * 2);
+  const reach = Math.min(72, 65 + Math.floor(k / 6));
+  const think = Math.max(70, 105 - k * 0.5 - tier);
+  const miss = Math.max(0, 0.001 - k * 0.00002);
+  const aimErr = Math.max(1, 3 - k * 0.03);
+  const target = 11 + (cycle >= 7 ? 2 : 0) + (tier >= 5 ? 2 : 0);
+  const cap = target + 4;
+  const winBy = cycle === 6 ? 1 : 2;
+  const mods = [
+    { dragMul: 1.00, gravMul: 1.00 },
+    { dragMul: 0.95, gravMul: 1.00 },
+    { dragMul: 1.08, gravMul: 0.96 },
+    { dragMul: 0.92, gravMul: 1.05 },
+    { dragMul: 1.00, gravMul: 1.00 },
+    { dragMul: 0.94, gravMul: 1.02 },
+    { dragMul: 1.10, gravMul: 0.94 },
+    { dragMul: 0.90, gravMul: 1.06 },
+    { dragMul: 1.00, gravMul: 1.00 },
+    { dragMul: 0.97, gravMul: 1.01 },
+  ];
+  const startDown = cycle === 4 ? Math.min(6, 2 + Math.floor(tier / 2)) : 0;
+  return {
+    id: n,
+    name: `Endless ${n}`,
+    target,
+    cap,
+    winBy,
+    ai: { speed, reach, think, miss, aimErr },
+    shuttle: mods[cycle],
+    start: [0, startDown],
+    note: `Endless challenge (tier ${tier + 1}).`,
+    endless: true,
+  };
+}
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return { schema: CAMPAIGN_SCHEMA, level: 1, best: 1 };
+    const data = JSON.parse(raw);
+    if (!data || data.schema !== CAMPAIGN_SCHEMA) return { schema: CAMPAIGN_SCHEMA, level: 1, best: 1 };
+    const level = clampLevelNum(data.level);
+    const best = clampLevelNum(data.best);
+    return { schema: CAMPAIGN_SCHEMA, level, best: Math.max(1, best) };
+  } catch {
+    return { schema: CAMPAIGN_SCHEMA, level: 1, best: 1 };
+  }
+}
+
+function saveCampaign(prog) {
+  try {
+    localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+      schema: CAMPAIGN_SCHEMA,
+      level: clampLevelNum(prog.level),
+      best: clampLevelNum(prog.best),
+    }));
+  } catch { /* storage blocked */ }
+}
+
 function makeShuttle(x, y, z, vx, vy, vz, last) {
     return { x, y, z, vx, vy, vz, last, prevY: y, live: true, serving: false };
 }
 
 /* one physics step; returns null | {type:"net"|"land", ...} */
-function stepShuttle(s, dtMs) {
+function stepShuttle(s, dtMs, grav = activeGrav, drag = activeDrag) {
     const dt = Math.min(dtMs, 40) / 1000;
-    s.vz -= GRAV * dt;
+    s.vz -= grav * dt;
     const sp = Math.hypot(s.vx, s.vy, s.vz);
-    const f = Math.max(0, 1 - DRAG * sp * dt);
+    const f = Math.max(0, 1 - drag * sp * dt);
     s.vx *= f; s.vy *= f; s.vz *= f;
     s.prevY = s.y;
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
@@ -112,7 +319,7 @@ function resolveShot(s, type, by, aimX, sideTop, aimY) {
     let vz = p.u;
     if (type === "smash") {
         const t = dist / (p.h * 0.72);
-        vz = Math.max(-650, Math.min(-80, (NET_Z + 18 - s.z) / t - 0.5 * GRAV * t));
+        vz = Math.max(-650, Math.min(-80, (NET_Z + 18 - s.z) / t - 0.5 * activeGrav * t));
     }
     const vx = Math.max(-300, Math.min(300, (aimX - s.x) * 2.4));
     let vy = p.h * dir;
@@ -148,11 +355,11 @@ function autoShot(s, r) {
     return "clear";
 }
 
-function pointsWon(a, b) {
-    if (a >= TARGET && a - b >= 2) return 0;
-    if (b >= TARGET && b - a >= 2) return 1;
-    if (a >= CAP) return 0;
-    if (b >= CAP) return 1;
+function pointsWon(a, b, target = TARGET, cap = CAP, winBy = 2) {
+    if (a >= target && a - b >= winBy) return 0;
+    if (b >= target && b - a >= winBy) return 1;
+    if (a >= cap) return 0;
+    if (b >= cap) return 1;
     return null;
 }
 
@@ -173,6 +380,40 @@ export function mount(root, context = {}) {
     let state = null;
     let destroyed = false;
 
+    // Campaign (solo/AI only). Versioned key resets old/random progress.
+    const campaign = (!online) ? loadCampaign() : { schema: CAMPAIGN_SCHEMA, level: 1, best: 1 };
+    let levelNum = (!online) ? clampLevelNum(campaign.level) : 1;
+    let activeLevel = (!online) ? levelFor(levelNum) : {
+        id: 0, name: "Online", target: TARGET, cap: CAP, winBy: 2,
+        ai: { speed: AI_SPEED, reach: AI_REACH, think: 220, miss: 0.1, aimErr: 30 },
+        shuttle: { dragMul: 1, gravMul: 1 }, start: [0, 0], note: "", endless: false
+    };
+
+    function applyLevel(lvl) {
+        activeLevel = lvl;
+        activeGrav = GRAV * (lvl.shuttle?.gravMul ?? 1);
+        activeDrag = DRAG * (lvl.shuttle?.dragMul ?? 1);
+    }
+    function setLevel(num, persist = true) {
+        levelNum = clampLevelNum(num);
+        applyLevel(levelFor(levelNum));
+        if (!online) {
+            campaign.level = levelNum;
+            if (levelNum > campaign.best) campaign.best = levelNum;
+            if (persist) saveCampaign(campaign);
+        }
+        syncLevelUi();
+    }
+    function syncLevelUi() {
+        const elNum = $("[data-level-num]");
+        const elName = $("[data-level-name]");
+        if (elNum) elNum.textContent = String(activeLevel.id || levelNum);
+        if (elName) elName.textContent = activeLevel.name ? ` · ${activeLevel.name}` : "";
+        setHud("round", String(activeLevel.id || levelNum));
+        setHud("best", String(!online ? campaign.best : activeLevel.target));
+    }
+    applyLevel(activeLevel);
+
     const myName = (playerName || "You").slice(0, 12);
     const oppName = online ? "Rival" : "Bot";
     const COL_ME = "#60a5fa", COL_OP = "#fb7185";
@@ -186,10 +427,11 @@ export function mount(root, context = {}) {
           help: "Bantuan", cheats: "Cheat", pause: "Jeda", restart: "Ulangi", exit: "Keluar",
           helpAria: "Cara main", cheatsAria: "Cheat", pauseAria: "Jeda", restartAria: "Ulangi", exitAria: "Keluar game",
         },
-        values: { round: "0", score: "0", best: "0", time: "Serve" },
+        values: { round: "1", score: "0", best: "1", time: "Serve" },
       },
       info: [
         { raw: '<span class="gui-chip bdm-status"><i class="bdm-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip bdm-level" data-level-chip>Lv <b data-level-num>1</b><span class="bdm-lvname" data-level-name></span></span>' },
         { raw: `<span class="gui-chip bdm-score"><span class="bdm-me"><i class="bdm-sv" data-sv-me></i><span>${myName}</span><b data-sc-me>0</b></span><span class="bdm-sep">:</span><span class="bdm-op"><b data-sc-op>0</b><span>${oppName}</span><i class="bdm-sv" data-sv-op></i></span><span class="bdm-mp" data-mp hidden>MP</span></span>` },
         { raw: '<span class="gui-chip bdm-shot"><i data-shot-dot></i><span data-shot-label>AUTO</span></span>' },
         { raw: '<span class="gui-chip bdm-cheatflag" data-cheat-dot hidden>Cheat</span>' },
@@ -213,7 +455,8 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", items: [
-              "Rally scoring to 11, win by 2, cap at 15.",
+              "Win the level's target score (win by 2, cap varies by level).",
+              "Beat 100 handcrafted levels, then continue into endless challenges from level 101+.",
               "The server wins points only; a coin toss decides who serves first.",
               "Clear, drop or smash past your opponent and keep the shuttle in court.",
             ] },
@@ -248,8 +491,8 @@ export function mount(root, context = {}) {
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         over: {
           title: '<span data-over-title>Match over</span>',
-          body: '<p data-over-score></p>',
-          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-ui-action="rematch" data-rematch>Rematch</button></div>',
+          body: '<p data-over-score></p><p class="gui-sub" data-over-note></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn" type="button" data-ui-action="rematch" data-rematch>Retry</button><button class="gui-btn gui-primary" type="button" data-next-level hidden>Next Level</button></div>',
         },
       },
     });
@@ -276,9 +519,13 @@ export function mount(root, context = {}) {
     const elSvMe = $("[data-sv-me]"), elSvOp = $("[data-sv-op]"), elMp = $("[data-mp]");
     const elShotL = $("[data-shot-label]"), elShotD = $("[data-shot-dot]");
     const elOver = $("[data-over]"), elOverT = $("[data-over-title]"), elOverS = $("[data-over-score]");
+    const elOverNote = $("[data-over-note]"), elNextLevel = $("[data-next-level]");
     const elCheatPanel = $("[data-cheat-panel]"), elCheatDot = $("[data-cheat-dot]");
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
     const pauseBtn = $("[data-pause-btn]");
+    const levelChip = $("[data-level-chip]");
+    if (levelChip && online) levelChip.hidden = true;
+    syncLevelUi();
 
     /* ---------------- local (non-synced) ---------------- */
     const cheats = { auto: false, reach: false, slow: false, freeze: false };
@@ -361,11 +608,18 @@ export function mount(root, context = {}) {
     function freshMatch() {
         const sides = online ? (Math.random() < 0.5 ? ["B", "T"] : ["T", "B"]) : ["B", "T"];
         const server = Math.random() < 0.5 ? 0 : 1;        // coin toss: who serves first
+        const start = Array.isArray(activeLevel.start) ? activeLevel.start : [0, 0];
+        const myStart = clamp(Number(start[0] || 0) | 0, 0, (activeLevel.cap || CAP) - 1);
+        const opStart = clamp(Number(start[1] || 0) | 0, 0, (activeLevel.cap || CAP) - 1);
         const st = {
-            v: 1, sides, score: [0, 0], server, phase: "serve", until: 0,
+            v: 2, sides,
+            score: online ? [0, 0] : [myStart, opStart],
+            server, phase: "serve", until: 0,
             players: [{ x: 240, y: 640, tx: 240, ty: 640, sw: 0, swType: "clear" },
             { x: 240, y: 200, tx: 240, ty: 200, sw: 0, swType: "clear" }],
             shuttle: null, rally: 0, winner: null, ev: { seq: 0, kind: "none" },
+            levelId: activeLevel.id || 1,
+            rules: { target: activeLevel.target || TARGET, cap: activeLevel.cap || CAP, winBy: activeLevel.winBy || 2 },
         };
         placeForServe(st);
         st.ev = { seq: 1, kind: "toss", server };
@@ -413,7 +667,9 @@ export function mount(root, context = {}) {
         if (now - (p.lastSwing || 0) < SWING_CD) return;
         p.lastSwing = now;
         p.sw++;                                             // animate every attempt
-        const reach = (!online && i === 0 && cheats.reach) ? REACH * 1.9 : (i === 1 && !online ? AI_REACH : REACH);
+        const ai = activeLevel.ai || {};
+        const baseReach = (i === 1 && !online) ? (ai.reach || AI_REACH) : REACH;
+        const reach = (!online && i === 0 && cheats.reach) ? REACH * 1.9 : baseReach;
         const side = state.sides[i];
         const ownSide = side === "B" ? sh && sh.y > NET_Y : sh && sh.y < NET_Y;
         if (state.phase !== "rally" || !sh || !sh.live || sh.last === i || !ownSide ||
@@ -426,7 +682,7 @@ export function mount(root, context = {}) {
         let aimX = opp.x < 240 ? SX1 - 40 : SX0 + 40, aimY = null;
         const target = aimTarget(i, ax, ay);
         if (target) { aimX = target.x; aimY = target.y; }
-        if (!online && i === 1) aimX += Math.random() * 60 - 30;   // bot imperfection
+        if (!online && i === 1) aimX += (Math.random() * 2 - 1) * (ai.aimErr ?? 30);   // bot imperfection
         const type = shot === "auto"
             ? autoShot(sh, i === 1 && !online ? Math.random() : 0.3)
             : shot;
@@ -446,7 +702,8 @@ export function mount(root, context = {}) {
         state.server = winner;
         state.shuttle = null;
         setEv("point", { winner, cause, x, y, in: inCourt });
-        const done = pointsWon(state.score[0], state.score[1]);
+        const rules = state.rules || { target: TARGET, cap: CAP, winBy: 2 };
+        const done = pointsWon(state.score[0], state.score[1], rules.target, rules.cap, rules.winBy);
         if (done !== null) { endMatch(done); return; }
         state.phase = "point";
         state.until = performance.now() + 1250;
@@ -456,6 +713,23 @@ export function mount(root, context = {}) {
     function endMatch(winner) {
         state.winner = winner;
         state.phase = "over";
+        // Campaign progression (solo/AI only): win advances to next level.
+        if (!online) {
+            if (winner === playerIndex) {
+                const next = clampLevelNum(levelNum + 1);
+                if (next > campaign.best) campaign.best = next;
+                campaign.level = Math.max(campaign.level, next);
+                saveCampaign(campaign);
+                state.nextLevel = next;
+                state.cleared = true;
+            } else {
+                state.nextLevel = levelNum;
+                state.cleared = false;
+            }
+        } else {
+            state.nextLevel = null;
+            state.cleared = false;
+        }
         setEv("over", { winner });
         publish();
     }
@@ -466,7 +740,15 @@ export function mount(root, context = {}) {
         state.ev.seq = evSeq + 1;
         lastRally = -1;
         helpOpen = false; paused = false; pausedAt = 0;
+        const p = state.players[playerIndex];
+        me.x = me.tx = p.x; me.y = me.ty = p.y;
         publish();
+    }
+
+    function goToLevel(num) {
+        if (online) return;
+        setLevel(num, true);
+        resetMatch();
     }
 
     /* ---------------- actions (template contract) ---------------- */
@@ -487,7 +769,10 @@ export function mount(root, context = {}) {
                 break;
             }
             case "rematch":
-                if (state.phase === "over") resetMatch();
+                if (!online || state.phase === "over") resetMatch();
+                break;
+            case "next":
+                if (!online && state.phase === "over") goToLevel(levelNum + 1);
                 break;
         }
     }
@@ -500,9 +785,10 @@ export function mount(root, context = {}) {
     /* ---------------- AI ---------------- */
     function aiTick(dt, now) {
         const i = 1, p = state.players[i], sh = state.shuttle;
+        const ai = activeLevel.ai || { speed: AI_SPEED, reach: AI_REACH, think: 220, miss: 0.1, aimErr: 30 };
         if (state.phase === "serve" && state.server === i && now > state.until) { doServe(i); return; }
         if (cheats.freeze) return;
-        const speed = AI_SPEED * (cheats.slow ? 0.55 : 1);
+        const speed = (ai.speed || AI_SPEED) * (cheats.slow ? 0.55 : 1);
         if (state.phase === "rally" && sh && sh.live) {
             if (now > aiThink) {
                 const topIdx = state.sides[0] === "T" ? 0 : 1;
@@ -510,14 +796,17 @@ export function mount(root, context = {}) {
                 sim.serving = sh.serving; sim.sideTop = topIdx;
                 let guard = 0;
                 while (sim.live && guard++ < 900) stepShuttle(sim, 16);
-                const c = clampHalf("T", sim.x, Math.min(sim.y, NET_Y - 40));
+                const err = (ai.aimErr ?? 30);
+                const c = clampHalf("T", sim.x + (Math.random() * 2 - 1) * err, Math.min(sim.y, NET_Y - 40));
                 aiTX = c.x; aiTY = c.y;
-                aiThink = now + 220;
+                aiThink = now + (ai.think ?? 220);
             }
             p.tx = aiTX; p.ty = aiTY;
+            const reach = (ai.reach || AI_REACH);
             if (sh.last !== i && sh.y < NET_Y && sh.z <= HIT_MAX_Z &&
-                Math.hypot(sh.x - p.x, sh.y - p.y) <= AI_REACH) {
-                doSwing(i, "auto");
+                Math.hypot(sh.x - p.x, sh.y - p.y) <= reach) {
+                // Miss chance makes early levels forgiving.
+                if (Math.random() >= (ai.miss ?? 0)) doSwing(i, "auto");
             }
         } else {
             p.tx = 240; p.ty = 200;
@@ -614,7 +903,22 @@ export function mount(root, context = {}) {
                 const win = state.winner === playerIndex;
                 elOverT.textContent = win ? "You win" : `${oppName} wins`;
                 elOverT.style.color = win ? COL_ME : COL_OP;
-                elOverS.textContent = `${state.score[playerIndex]} : ${state.score[1 - playerIndex]}`;
+                const rules = state.rules || { target: activeLevel.target || TARGET, cap: activeLevel.cap || CAP, winBy: 2 };
+                elOverS.textContent = `${state.score[playerIndex]} : ${state.score[1 - playerIndex]} (to ${rules.target}, win by ${rules.winBy})`;
+                if (elOverNote) {
+                    if (!online) {
+                        const lvlName = activeLevel.name ? `Level ${activeLevel.id}: ${activeLevel.name}` : `Level ${activeLevel.id}`;
+                        const nextLine = win ? (activeLevel.endless || activeLevel.id >= 100 ? "Endless continues — next challenge ready." : "Level cleared! Next level unlocked.") : "Try this level again.";
+                        elOverNote.textContent = `${lvlName}. ${nextLine}`;
+                    } else {
+                        elOverNote.textContent = "Online match complete.";
+                    }
+                }
+                if (elNextLevel) {
+                    const showNext = !online && win;
+                    elNextLevel.hidden = !showNext;
+                    elNextLevel.textContent = (activeLevel.endless || levelNum >= 100) ? "Next Endless" : "Next Level";
+                }
             }
         }
     }
@@ -893,13 +1197,15 @@ export function mount(root, context = {}) {
         elSvMe.classList.toggle("on", rs.server === playerIndex && rs.phase !== "over");
         elSvOp.classList.toggle("on", rs.server !== playerIndex && rs.phase !== "over");
         const a = rs.score[playerIndex], b = rs.score[1 - playerIndex];
-        elMp.hidden = !((a >= TARGET - 1 || b >= TARGET - 1) && Math.abs(a - b) >= 1 && rs.phase !== "over");
+        const rules = rs.rules || { target: activeLevel.target || TARGET, cap: activeLevel.cap || CAP, winBy: 2 };
+        const mpT = (rules.target || TARGET) - 1;
+        elMp.hidden = !((a >= mpT || b >= mpT) && Math.abs(a - b) >= (rules.winBy ? rules.winBy - 1 : 1) && rs.phase !== "over");
         const st = rs.phase === "serve" ? (rs.server === playerIndex ? "Your serve" : `${oppName} serves`)
             : rs.phase === "rally" ? "Rally" : rs.phase === "point" ? "Point" : "Match over";
         setText(elStatus, "st", st);
-        setHud("round", String(rs.rally || 0));
+        setHud("round", String(activeLevel.id || levelNum));
         setHud("score", String(a));
-        setHud("best", String(Math.max(a, b)));
+        setHud("best", String(!online ? campaign.best : Math.max(a, b)));
         setHud("time", rs.phase === "serve" ? "Serve" : rs.phase === "rally" ? "Rally" : rs.phase === "point" ? "Point" : "Over");
         setText(elShotL, "sh", shotSel.toUpperCase());
         elShotD.style.background = shotSel === "auto" ? "#8b95a3" : SHOTS[shotSel].col;
@@ -992,7 +1298,7 @@ export function mount(root, context = {}) {
         if (k === " " || k === "Enter" || k === "j") { e.preventDefault(); swingInput("auto"); }
         else if (k === "q" || k === "Q") { e.preventDefault(); swingInput("clear"); }
         else if (k === "e" || k === "E") { e.preventDefault(); swingInput("drop"); }
-        else if (k === "r" || k === "R") { if (state?.phase === "over") submitAction({ t: "rematch" }); }
+        else if (k === "r" || k === "R") { if (!online || state?.phase === "over") submitAction({ t: "rematch" }); }
         else if (k === "h" || k === "H") toggleHelp();
         else if (k === "p" || k === "P") togglePause();
         else if (k === "c" || k === "C") { if (!online) elCheatPanel.hidden = !elCheatPanel.hidden; }
@@ -1094,6 +1400,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-pause-btn]")) { togglePause(); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
+        if (t.closest("[data-next-level]")) { if (!online) goToLevel(levelNum + 1); return; }
         if (t.closest("[data-rematch]")) { submitAction({ t: "rematch" }); return; }
         if (!online) {
             if (t.closest("[data-cheats]")) { elCheatPanel.hidden = !elCheatPanel.hidden; return; }

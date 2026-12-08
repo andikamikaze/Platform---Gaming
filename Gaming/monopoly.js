@@ -118,7 +118,7 @@ const GAME_CSS = `
 }
 `;
 
-/* Monopoly â€” random city edition.
+/* Monopoly — random city edition.
    Template-compliant: export META + export mount(root, context).
    Host-authoritative state machine: every mutation goes through coreApply(),
    so the exact same rules run in local (vs AI) and online room mode. */
@@ -153,6 +153,197 @@ const DIFFS = {
     hard: { label: "Hard", cash: 1200, reserve: 90, buildMin: 230, cap: 3 },
 };
 const SEATC = ["#818cf8", "#f472b6", "#fbbf24"];
+
+const LEVELS = [
+  { id:1, name:'Harborview', seed:2654435761, difficulty:'easy', startCash:2160, aiCash:1220, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:2, name:'Mapleford', seed:1013904226, difficulty:'easy', startCash:2120, aiCash:1240, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:3, name:'Sunnyvale', seed:3668339987, difficulty:'easy', startCash:2080, aiCash:1260, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:4, name:'Cedarport', seed:2027808452, difficulty:'easy', startCash:2040, aiCash:1280, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:5, name:'Riverside', seed:387276917, difficulty:'easy', startCash:2000, aiCash:1300, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:6, name:'Oakridge', seed:3041712678, difficulty:'easy', startCash:1960, aiCash:1320, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:7, name:'Willowbay', seed:1401181143, difficulty:'easy', startCash:1920, aiCash:1340, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:8, name:'Stonegate', seed:4055616904, difficulty:'easy', startCash:1880, aiCash:1360, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:9, name:'Lakeside', seed:2415085369, difficulty:'easy', startCash:1840, aiCash:1380, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:10, name:'Pinehill', seed:774553834, difficulty:'easy', startCash:1800, aiCash:1400, turnLimit:360, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Tutorial city' },
+  { id:11, name:'Brookfield', seed:3428989595, difficulty:'easy', startCash:1690, aiCash:1315, turnLimit:340, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:12, name:'Ashford', seed:1788458060, difficulty:'easy', startCash:1680, aiCash:1330, turnLimit:340, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:13, name:'Elmwood', seed:147926525, difficulty:'easy', startCash:1670, aiCash:1345, turnLimit:340, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:14, name:'Fairhaven', seed:2802362286, difficulty:'easy', startCash:1660, aiCash:1360, turnLimit:340, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:15, name:'Glenbrook', seed:1161830751, difficulty:'easy', startCash:1650, aiCash:1375, turnLimit:340, potStart:0, objective:{type:'networth',value:2400,text:'Reach net worth $2400'}, note:'Starter district' },
+  { id:16, name:'Hillcrest', seed:3816266512, difficulty:'easy', startCash:1640, aiCash:1390, turnLimit:340, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:17, name:'Ironwood', seed:2175734977, difficulty:'easy', startCash:1630, aiCash:1405, turnLimit:340, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:18, name:'Juniper', seed:535203442, difficulty:'easy', startCash:1620, aiCash:1420, turnLimit:340, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:19, name:'Kingsport', seed:3189639203, difficulty:'normal', startCash:1610, aiCash:1435, turnLimit:340, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:20, name:'Larkspur', seed:1549107668, difficulty:'normal', startCash:1600, aiCash:1450, turnLimit:340, potStart:50, objective:{type:'networth',value:2600,text:'Reach net worth $2600'}, note:'Starter district' },
+  { id:21, name:'Milltown', seed:4203543429, difficulty:'normal', startCash:1590, aiCash:1465, turnLimit:340, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:22, name:'Northgate', seed:2563011894, difficulty:'normal', startCash:1580, aiCash:1480, turnLimit:340, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:23, name:'Orchard', seed:922480359, difficulty:'normal', startCash:1570, aiCash:1495, turnLimit:340, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:24, name:'Parkview', seed:3576916120, difficulty:'normal', startCash:1560, aiCash:1510, turnLimit:340, potStart:0, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Starter district' },
+  { id:25, name:'Quarryside', seed:1936384585, difficulty:'normal', startCash:1550, aiCash:1525, turnLimit:340, potStart:25, objective:{type:'networth',value:2800,text:'Reach net worth $2800'}, note:'Starter district' },
+  { id:26, name:'Redwood', seed:295853050, difficulty:'normal', startCash:1592, aiCash:1410, turnLimit:320, potStart:50, objective:{type:'cash',value:2030,text:'Reach cash $2030'}, note:'Growing city' },
+  { id:27, name:'Silverton', seed:2950288811, difficulty:'normal', startCash:1584, aiCash:1420, turnLimit:320, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:28, name:'Timberline', seed:1309757276, difficulty:'normal', startCash:1576, aiCash:1430, turnLimit:320, potStart:0, objective:{type:'properties',value:4,text:'Own 4 properties'}, note:'Growing city' },
+  { id:29, name:'Unionville', seed:3964193037, difficulty:'normal', startCash:1568, aiCash:1440, turnLimit:320, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:30, name:'Valebrook', seed:2323661502, difficulty:'normal', startCash:1560, aiCash:1450, turnLimit:320, potStart:50, objective:{type:'cash',value:2150,text:'Reach cash $2150'}, note:'Growing city' },
+  { id:31, name:'Westhaven', seed:683129967, difficulty:'normal', startCash:1552, aiCash:1460, turnLimit:320, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:32, name:'Yewdale', seed:3337565728, difficulty:'normal', startCash:1544, aiCash:1470, turnLimit:320, potStart:0, objective:{type:'properties',value:5,text:'Own 5 properties'}, note:'Growing city' },
+  { id:33, name:'Zephyrtown', seed:1697034193, difficulty:'normal', startCash:1536, aiCash:1480, turnLimit:320, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:34, name:'Amberfield', seed:56502658, difficulty:'normal', startCash:1528, aiCash:1490, turnLimit:320, potStart:50, objective:{type:'cash',value:2270,text:'Reach cash $2270'}, note:'Growing city' },
+  { id:35, name:'Bayshore', seed:2710938419, difficulty:'normal', startCash:1520, aiCash:1500, turnLimit:320, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:36, name:'Clearwater', seed:1070406884, difficulty:'normal', startCash:1512, aiCash:1510, turnLimit:320, potStart:0, objective:{type:'properties',value:6,text:'Own 6 properties'}, note:'Growing city' },
+  { id:37, name:'Driftwood', seed:3724842645, difficulty:'normal', startCash:1504, aiCash:1520, turnLimit:320, potStart:25, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:38, name:'Eastpoint', seed:2084311110, difficulty:'normal', startCash:1496, aiCash:1530, turnLimit:320, potStart:50, objective:{type:'cash',value:2390,text:'Reach cash $2390'}, note:'Growing city' },
+  { id:39, name:'Foxrun', seed:443779575, difficulty:'normal', startCash:1488, aiCash:1540, turnLimit:320, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Growing city' },
+  { id:40, name:'Goldcrest', seed:3098215336, difficulty:'normal', startCash:1480, aiCash:1550, turnLimit:320, potStart:0, objective:{type:'properties',value:7,text:'Own 7 properties'}, note:'Growing city' },
+  { id:41, name:'Highmeadow', seed:1457683801, difficulty:'normal', startCash:1494, aiCash:1458, turnLimit:300, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:42, name:'Ivybridge', seed:4112119562, difficulty:'normal', startCash:1488, aiCash:1466, turnLimit:300, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:43, name:'Jadebay', seed:2471588027, difficulty:'normal', startCash:1482, aiCash:1474, turnLimit:300, potStart:75, objective:{type:'bankrupt',value:1,text:'Bankrupt 1 rival'}, note:'Competitive market' },
+  { id:44, name:'Kestrel', seed:831056492, difficulty:'normal', startCash:1476, aiCash:1482, turnLimit:300, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:45, name:'Lighthouse', seed:3485492253, difficulty:'normal', startCash:1470, aiCash:1490, turnLimit:300, potStart:50, objective:{type:'networth',value:2975,text:'Reach net worth $2975'}, note:'Competitive market' },
+  { id:46, name:'Moonridge', seed:1844960718, difficulty:'normal', startCash:1464, aiCash:1498, turnLimit:300, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:47, name:'Newcrest', seed:204429183, difficulty:'normal', startCash:1458, aiCash:1506, turnLimit:300, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:48, name:'Oakhaven', seed:2858864944, difficulty:'normal', startCash:1452, aiCash:1514, turnLimit:300, potStart:50, objective:{type:'bankrupt',value:1,text:'Bankrupt 1 rival'}, note:'Competitive market' },
+  { id:49, name:'Prairie', seed:1218333409, difficulty:'normal', startCash:1446, aiCash:1522, turnLimit:300, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:50, name:'Quartzhill', seed:3872769170, difficulty:'normal', startCash:1440, aiCash:1530, turnLimit:300, potStart:100, objective:{type:'networth',value:3150,text:'Reach net worth $3150'}, note:'Competitive market' },
+  { id:51, name:'Rosegate', seed:2232237635, difficulty:'hard', startCash:1434, aiCash:1538, turnLimit:300, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:52, name:'Seabreeze', seed:591706100, difficulty:'hard', startCash:1428, aiCash:1546, turnLimit:300, potStart:75, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:53, name:'Starfall', seed:3246141861, difficulty:'hard', startCash:1422, aiCash:1554, turnLimit:300, potStart:100, objective:{type:'bankrupt',value:1,text:'Bankrupt 1 rival'}, note:'Competitive market' },
+  { id:54, name:'Thornbury', seed:1605610326, difficulty:'hard', startCash:1416, aiCash:1562, turnLimit:300, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:55, name:'Uptown', seed:4260046087, difficulty:'hard', startCash:1410, aiCash:1570, turnLimit:300, potStart:75, objective:{type:'networth',value:3325,text:'Reach net worth $3325'}, note:'Competitive market' },
+  { id:56, name:'Vineyard', seed:2619514552, difficulty:'hard', startCash:1404, aiCash:1578, turnLimit:300, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:57, name:'Windmere', seed:978983017, difficulty:'hard', startCash:1398, aiCash:1586, turnLimit:300, potStart:50, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:58, name:'Ashvale', seed:3633418778, difficulty:'hard', startCash:1392, aiCash:1594, turnLimit:300, potStart:75, objective:{type:'bankrupt',value:1,text:'Bankrupt 1 rival'}, note:'Competitive market' },
+  { id:59, name:'Blueford', seed:1992887243, difficulty:'hard', startCash:1386, aiCash:1602, turnLimit:300, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Competitive market' },
+  { id:60, name:'Copperhill', seed:352355708, difficulty:'hard', startCash:1380, aiCash:1610, turnLimit:300, potStart:50, objective:{type:'networth',value:3500,text:'Reach net worth $3500'}, note:'Competitive market' },
+  { id:61, name:'Dawnport', seed:3006791469, difficulty:'hard', startCash:1445, aiCash:1506, turnLimit:280, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:62, name:'Evergreen', seed:1366259934, difficulty:'hard', startCash:1440, aiCash:1512, turnLimit:280, potStart:125, objective:{type:'cash',value:2650,text:'Reach cash $2650'}, note:'Hard district' },
+  { id:63, name:'Frostfield', seed:4020695695, difficulty:'hard', startCash:1435, aiCash:1518, turnLimit:280, potStart:150, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:64, name:'Granite', seed:2380164160, difficulty:'hard', startCash:1430, aiCash:1524, turnLimit:280, potStart:75, objective:{type:'properties',value:6,text:'Own 6 properties'}, note:'Hard district' },
+  { id:65, name:'Havencrest', seed:739632625, difficulty:'hard', startCash:1425, aiCash:1530, turnLimit:280, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:66, name:'Ivorybay', seed:3394068386, difficulty:'hard', startCash:1420, aiCash:1536, turnLimit:280, potStart:125, objective:{type:'cash',value:2750,text:'Reach cash $2750'}, note:'Hard district' },
+  { id:67, name:'Jasper', seed:1753536851, difficulty:'hard', startCash:1415, aiCash:1542, turnLimit:280, potStart:150, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:68, name:'Kindlewood', seed:113005316, difficulty:'hard', startCash:1410, aiCash:1548, turnLimit:280, potStart:75, objective:{type:'properties',value:6,text:'Own 6 properties'}, note:'Hard district' },
+  { id:69, name:'Liongate', seed:2767441077, difficulty:'hard', startCash:1405, aiCash:1554, turnLimit:280, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:70, name:'Mistwood', seed:1126909542, difficulty:'hard', startCash:1400, aiCash:1560, turnLimit:280, potStart:125, objective:{type:'cash',value:2850,text:'Reach cash $2850'}, note:'Hard district' },
+  { id:71, name:'Nobleton', seed:3781345303, difficulty:'hard', startCash:1395, aiCash:1566, turnLimit:280, potStart:150, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:72, name:'Opalcrest', seed:2140813768, difficulty:'hard', startCash:1390, aiCash:1572, turnLimit:280, potStart:75, objective:{type:'properties',value:7,text:'Own 7 properties'}, note:'Hard district' },
+  { id:73, name:'Pebblebeach', seed:500282233, difficulty:'hard', startCash:1385, aiCash:1578, turnLimit:280, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:74, name:'Quickwater', seed:3154717994, difficulty:'hard', startCash:1380, aiCash:1584, turnLimit:280, potStart:125, objective:{type:'cash',value:2950,text:'Reach cash $2950'}, note:'Hard district' },
+  { id:75, name:'Ravenwood', seed:1514186459, difficulty:'hard', startCash:1375, aiCash:1590, turnLimit:280, potStart:150, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:76, name:'Saffron', seed:4168622220, difficulty:'hard', startCash:1370, aiCash:1596, turnLimit:280, potStart:75, objective:{type:'properties',value:7,text:'Own 7 properties'}, note:'Hard district' },
+  { id:77, name:'Tidewater', seed:2528090685, difficulty:'hard', startCash:1365, aiCash:1602, turnLimit:280, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:78, name:'Umberfield', seed:887559150, difficulty:'hard', startCash:1360, aiCash:1608, turnLimit:280, potStart:125, objective:{type:'cash',value:3050,text:'Reach cash $3050'}, note:'Hard district' },
+  { id:79, name:'Verdant', seed:3541994911, difficulty:'hard', startCash:1355, aiCash:1614, turnLimit:280, potStart:150, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Hard district' },
+  { id:80, name:'Whitestone', seed:1901463376, difficulty:'hard', startCash:1350, aiCash:1620, turnLimit:280, potStart:75, objective:{type:'properties',value:8,text:'Own 8 properties'}, note:'Hard district' },
+  { id:81, name:'Xenon', seed:260931841, difficulty:'hard', startCash:1392, aiCash:1560, turnLimit:260, potStart:100, objective:{type:'networth',value:3230,text:'Reach net worth $3230'}, note:'Elite city' },
+  { id:82, name:'Yarrow', seed:2915367602, difficulty:'hard', startCash:1384, aiCash:1570, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:83, name:'Zincport', seed:1274836067, difficulty:'hard', startCash:1376, aiCash:1580, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:84, name:'Arbor', seed:3929271828, difficulty:'hard', startCash:1368, aiCash:1590, turnLimit:260, potStart:100, objective:{type:'networth',value:3320,text:'Reach net worth $3320'}, note:'Elite city' },
+  { id:85, name:'Bramble', seed:2288740293, difficulty:'hard', startCash:1360, aiCash:1600, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:86, name:'Cobalt', seed:648208758, difficulty:'hard', startCash:1352, aiCash:1610, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:87, name:'Dunewalk', seed:3302644519, difficulty:'hard', startCash:1344, aiCash:1620, turnLimit:260, potStart:100, objective:{type:'networth',value:3410,text:'Reach net worth $3410'}, note:'Elite city' },
+  { id:88, name:'Ember', seed:1662112984, difficulty:'hard', startCash:1336, aiCash:1630, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:89, name:'Fernwick', seed:21581449, difficulty:'hard', startCash:1328, aiCash:1640, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:90, name:'Garnet', seed:2676017210, difficulty:'hard', startCash:1320, aiCash:1650, turnLimit:260, potStart:100, objective:{type:'networth',value:3500,text:'Reach net worth $3500'}, note:'Elite city' },
+  { id:91, name:'Hazel', seed:1035485675, difficulty:'hard', startCash:1312, aiCash:1660, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:92, name:'Indigo', seed:3689921436, difficulty:'hard', startCash:1304, aiCash:1670, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:93, name:'Junco', seed:2049389901, difficulty:'hard', startCash:1296, aiCash:1680, turnLimit:260, potStart:100, objective:{type:'networth',value:3590,text:'Reach net worth $3590'}, note:'Elite city' },
+  { id:94, name:'Keystone', seed:408858366, difficulty:'hard', startCash:1288, aiCash:1690, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:95, name:'Lotus', seed:3063294127, difficulty:'hard', startCash:1280, aiCash:1700, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:96, name:'Marble', seed:1422762592, difficulty:'hard', startCash:1272, aiCash:1710, turnLimit:260, potStart:100, objective:{type:'networth',value:3680,text:'Reach net worth $3680'}, note:'Elite city' },
+  { id:97, name:'Nimbus', seed:4077198353, difficulty:'hard', startCash:1264, aiCash:1720, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:98, name:'Onyxgate', seed:2436666818, difficulty:'hard', startCash:1256, aiCash:1730, turnLimit:260, potStart:100, objective:{type:'win',text:'Bankrupt all rivals'}, note:'Elite city' },
+  { id:99, name:'Poppyhill', seed:796135283, difficulty:'hard', startCash:1248, aiCash:1740, turnLimit:260, potStart:100, objective:{type:'networth',value:3770,text:'Reach net worth $3770'}, note:'Elite city' },
+  { id:100, name:'Quartzbay', seed:3450571044, difficulty:'hard', startCash:1200, aiCash:1700, turnLimit:300, potStart:150, objective:{type:'win',text:'Win the grand finale'}, note:'Grand finale' },
+];
+
+const CAMPAIGN_KEY = "monopolyCampaignV1";
+const TOTAL_PREDEFINED = LEVELS.length;
+
+function defaultCampaign() {
+  return { schema: 1, unlocked: 1, completed: 0, selected: 1 };
+}
+function clampLevelNum(n) {
+  n = Math.floor(Number(n) || 1);
+  return Math.max(1, n);
+}
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return defaultCampaign();
+    const data = JSON.parse(raw);
+    if (!data || data.schema !== 1) return defaultCampaign();
+    const unlocked = clampLevelNum(data.unlocked);
+    const selected = Math.min(clampLevelNum(data.selected), unlocked);
+    const completed = Math.max(0, Math.min(Math.floor(Number(data.completed) || 0), unlocked - 1));
+    return { schema: 1, unlocked, completed, selected };
+  } catch (_) {
+    return defaultCampaign();
+  }
+}
+function saveCampaign(c) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (_) { /* storage blocked */ }
+}
+function resetCampaignProgress() {
+  try { localStorage.removeItem(CAMPAIGN_KEY); } catch (_) { /* storage blocked */ }
+  return defaultCampaign();
+}
+function isPredefinedLevel(n) { return n >= 1 && n <= TOTAL_PREDEFINED; }
+function levelSeed(n) {
+  if (isPredefinedLevel(n)) return LEVELS[n - 1].seed >>> 0;
+  return (Math.imul((n - TOTAL_PREDEFINED) >>> 0, 2246822519) ^ 0x9e3779b1) >>> 0;
+}
+function endlessCityName(n) {
+  const a = ["Neo", "Grand", "Port", "Metro", "Royal", "Upper", "Lower", "Silver", "Golden", "Crystal", "Shadow", "Sunny", "Iron", "Emerald", "Nova", "Azure"];
+  const b = ["Harbor", "Heights", "District", "Crossing", "Valley", "Market", "Crown", "Plaza", "Hills", "Bay", "Gardens", "Row", "Point", "Square", "Park", "Terminal"];
+  const k = n - TOTAL_PREDEFINED;
+  return a[(k - 1) % a.length] + " " + b[Math.floor((k - 1) / a.length) % b.length] + " " + k;
+}
+function generateEndlessLevel(n) {
+  // Level 101+ endless generator (deterministic/seeded): curated difficulty ramp + rotating objectives.
+  const k = n - TOTAL_PREDEFINED;
+  const difficulty = k <= 20 ? "normal" : "hard";
+  const startCash = Math.max(1050, 1500 - Math.floor(k * 6));
+  const aiCash = Math.min(1900, 1500 + Math.floor(k * 8));
+  const turnLimit = Math.max(220, 320 - Math.floor(k * 2));
+  const potStart = Math.min(200, 75 + (k % 6) * 25);
+  const cycle = (k - 1) % 5;
+  let objective;
+  if (cycle === 0) objective = { type: "win", text: "Bankrupt all rivals" };
+  else if (cycle === 1) objective = { type: "networth", value: 2600 + Math.floor(k * 25), text: "Reach net worth $" + (2600 + Math.floor(k * 25)) };
+  else if (cycle === 2) objective = { type: "properties", value: Math.min(12, 5 + Math.floor(k / 10)), text: "Own " + Math.min(12, 5 + Math.floor(k / 10)) + " properties" };
+  else if (cycle === 3) objective = { type: "cash", value: 2400 + Math.floor(k * 20), text: "Reach cash $" + (2400 + Math.floor(k * 20)) };
+  else objective = { type: "bankrupt", value: k % 10 === 0 ? 2 : 1, text: "Bankrupt " + (k % 10 === 0 ? 2 : 1) + " rival" + (k % 10 === 0 ? "s" : "") };
+  return { id: n, name: endlessCityName(n), seed: levelSeed(n), difficulty, startCash, aiCash, turnLimit, potStart, objective, note: "Endless generated city" };
+}
+function getLevelDef(n) {
+  const levelNum = clampLevelNum(n);
+  if (isPredefinedLevel(levelNum)) return Object.assign({ levelNum, endless: false }, LEVELS[levelNum - 1]);
+  return Object.assign({ levelNum, endless: true }, generateEndlessLevel(levelNum));
+}
+function objectiveProgress(state, seat) {
+  const obj = state.objective;
+  if (!obj) return { met: false, label: "", current: 0, target: 0 };
+  const p = state.players[seat];
+  if (!p) return { met: false, label: "", current: 0, target: 0 };
+  if (obj.type === "networth") {
+    const cur = netWorth(state, seat);
+    return { met: cur >= obj.value, label: "Net worth $" + Math.round(cur) + " / $" + obj.value, current: cur, target: obj.value };
+  }
+  if (obj.type === "cash") {
+    return { met: p.cash >= obj.value, label: "Cash $" + Math.round(p.cash) + " / $" + obj.value, current: p.cash, target: obj.value };
+  }
+  if (obj.type === "properties") {
+    const own = state.tiles.filter((t) => t.owner === seat).length;
+    return { met: own >= obj.value, label: "Properties " + own + " / " + obj.value, current: own, target: obj.value };
+  }
+  if (obj.type === "bankrupt") {
+    const dead = state.players.filter((pl, i) => i !== seat && pl.bankrupt).length;
+    return { met: dead >= obj.value, label: "Bankrupt " + dead + " / " + obj.value, current: dead, target: obj.value };
+  }
+  return { met: false, label: "Win the match", current: 0, target: 0 };
+}
+
 /* classic 40-tile skeleton; names/prices/taxes/decks are randomized per seed */
 const SKEL = [
     { t: "go" },
@@ -211,7 +402,7 @@ const CHEST = [
     { txt: "Street repairs: pay $40 per house, $115 per hotel.", repair: [40, 115] },
 ];
 
-/* seeded RNG (mulberry32 step) â€” stored in state so replays/sync stay deterministic */
+/* seeded RNG (mulberry32 step) — stored in state so replays/sync stay deterministic */
 function rand(s) {
     let t = (s.rng = (s.rng + 0x6d2b79f5) | 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -280,11 +471,12 @@ function validateTiles(ts, cash) {
 
 function lobbyState(online) {
     return {
-        v: 1, online: !!online, phase: "lobby", seq: 0, rng: 0, seed: 0,
+        v: 2, online: !!online, phase: "lobby", seq: 0, rng: 0, seed: 0,
         difficulty: "normal", tiles: null, players: null, seatActor: null, names: null,
         turn: 0, dice: [1, 1], rollId: 0, dbl: 0, curDbl: false, pot: 0, turns: 0,
         deckC: null, deckK: null, iC: 0, iK: 0, card: null, pending: null, mod: null,
         log: [], fxq: [], toast: null, auto: null, wait: 0, winner: null, reason: "",
+        levelNum: 1, levelName: "", levelNote: "", objective: { type: "win", text: "Bankrupt all rivals" }, turnLimit: 480, campaignResult: null,
         cheat: { free: false, rig: null },
     };
 }
@@ -364,8 +556,31 @@ function raiseFunds(s, seat, need) {
         t.owner = null; t.level = 0;
     }
 }
+function campaignResultForWinner(s, winner) {
+    if (winner == null) return "lose";
+    if (s.seatActor[winner] === 2) return "lose";
+    return "win";
+}
+function checkObjective(s) {
+    if (s.phase === "over" || !s.tiles) return false;
+    if (!s.objective || s.objective.type === "win") return false;
+    const seats = s.players.map((_, i) => i).filter((i) => !s.players[i].bankrupt && s.seatActor[i] !== 2);
+    for (const seat of seats) {
+        const prog = objectiveProgress(s, seat);
+        if (prog.met) {
+            s.phase = "over"; s.auto = null; s.card = null; s.pending = null; s.winner = seat;
+            s.reason = "Objective complete: " + s.objective.text;
+            s.campaignResult = "win";
+            log(s, s.names[seat] + " completes objective: " + s.objective.text, "ev");
+            toast(s, "Objective complete!", "good");
+            return true;
+        }
+    }
+    return false;
+}
 function checkOver(s) {
     if (s.phase === "over") return true;
+    if (checkObjective(s)) return true;
     const alive = aliveSeats(s);
     let winner = null, reason = "";
     if (!s.online && s.players[0].bankrupt) {
@@ -377,8 +592,9 @@ function checkOver(s) {
     }
     if (winner == null && reason === "") return false;
     s.phase = "over"; s.auto = null; s.card = null; s.pending = null; s.winner = winner; s.reason = reason;
+    s.campaignResult = campaignResultForWinner(s, winner);
     log(s, (winner != null ? s.names[winner] + " wins! " : "") + reason, "ev");
-    toast(s, winner != null ? s.names[winner] + " wins!" : "Game over", "good");
+    toast(s, winner != null ? s.names[winner] + " wins!" : "Game over", winner != null && s.seatActor[winner] !== 2 ? "good" : "bad");
     return true;
 }
 function bankrupt(s, seat, creditor) {
@@ -390,7 +606,7 @@ function bankrupt(s, seat, creditor) {
             else { t.owner = null; t.level = 0; }
         }
     });
-    log(s, s.names[seat] + " is BANKRUPT" + (creditor != null ? " â€” assets go to " + s.names[creditor] : ""), "bad");
+    log(s, s.names[seat] + " is BANKRUPT" + (creditor != null ? " — assets go to " + s.names[creditor] : ""), "bad");
     toast(s, s.names[seat] + " is bankrupt!", "bad");
     checkOver(s);
 }
@@ -433,11 +649,14 @@ function nextTurn(s) {
 function settle(s) {
     if (s.phase === "over") return;
     s.turns++;
-    if (s.turns > 480) { // hard finish cap: richest player wins, no infinite stalemates
+    if (checkObjective(s)) return;
+    const limit = Math.max(60, Math.floor(Number(s.turnLimit) || 480));
+    if (s.turns > limit) { // hard finish cap: richest player wins, no infinite stalemates
         const alive = aliveSeats(s).sort((a, b) => netWorth(s, b) - netWorth(s, a));
         s.winner = alive[0]; s.phase = "over"; s.auto = null;
-        s.reason = "Turn limit reached â€” highest net worth wins.";
-        log(s, s.names[s.winner] + " wins on net worth (turn limit)", "ev");
+        s.reason = "Turn limit reached — highest net worth wins.";
+        s.campaignResult = campaignResultForWinner(s, s.winner);
+        log(s, (s.winner != null ? s.names[s.winner] : "Nobody") + " wins on net worth (turn limit)", "ev");
         return;
     }
     const p = s.players[s.turn];
@@ -446,7 +665,7 @@ function settle(s) {
         s.phase = "roll";
         s.auto = isAI(s, s.turn) ? { type: "aiPlay", seat: s.turn } : null;
         s.wait = 950;
-        log(s, s.names[s.turn] + " rolled doubles â€” goes again", "ev");
+        log(s, s.names[s.turn] + " rolled doubles — goes again", "ev");
     } else nextTurn(s);
 }
 function doRoll(s, seat) {
@@ -516,7 +735,7 @@ function applyCard(s, seat) {
         s.tiles.forEach((t) => { if (t.owner === seat) { if (t.level === 5) H++; else h += t.level; } });
         const amt = h * def.repair[0] + H * def.repair[1];
         if (amt > 0) { log(s, s.names[seat] + " pays repairs: " + h + " houses, " + H + " hotels ($" + amt + ")", "bad"); payTo(s, seat, null, amt); }
-        else log(s, s.names[seat] + " owns no buildings â€” repairs cost $0");
+        else log(s, s.names[seat] + " owns no buildings — repairs cost $0");
     } else if (def.free) { p.free++; log(s, s.names[seat] + " keeps a Get-out-of-Jail card", "ev"); }
     else if (def.jail) sendJail(s, seat);
     else if (def.go) { startMove(s, seat, (40 - p.pos) % 40 || 40); return; }
@@ -620,16 +839,27 @@ function makeGame(o) {
     s.seed = o.seed >>> 0 || 1; s.rng = s.seed; s.difficulty = o.difficulty;
     const d = DIFFS[o.difficulty];
     s.seatActor = o.seatActor.slice(); s.names = o.names.slice();
+    s.levelNum = clampLevelNum(o.levelNum || 1);
+    s.levelName = o.levelName || ("Level " + s.levelNum);
+    s.levelNote = o.levelNote || "";
+    s.objective = o.objective ? Object.assign({}, o.objective) : { type: "win", text: "Bankrupt all rivals" };
+    s.turnLimit = Math.max(60, Math.floor(Number(o.turnLimit) || 480));
+    s.pot = Math.max(0, Math.floor(Number(o.potStart) || 0));
+    const playerCash = Math.max(400, Math.floor(Number(o.startCash) || d.cash));
+    const aiCash = Math.max(400, Math.floor(Number(o.aiCash) || d.cash));
     let tiles = null;
     for (let k = 0; k < 60; k++) {
         const cand = makeTiles(s);
-        if (validateTiles(cand, d.cash)) { tiles = cand; break; }
+        if (validateTiles(cand, Math.max(playerCash, aiCash))) { tiles = cand; break; }
     }
     s.tiles = tiles || makeTiles(s, true);
-    s.players = [0, 1, 2].map(() => ({ cash: d.cash, pos: 0, jail: 0, free: 0, bankrupt: false, moveId: 0, warp: 0, lastSteps: 0, hopMs: 160 }));
+    s.players = [0, 1, 2].map((seat) => {
+        const isAiSeat = s.seatActor[seat] === 2;
+        return { cash: isAiSeat ? aiCash : playerCash, pos: 0, jail: 0, free: 0, bankrupt: false, moveId: 0, warp: 0, lastSteps: 0, hopMs: 160 };
+    });
     s.deckC = shuffle(s, CHANCE.map((_, i) => i));
     s.deckK = shuffle(s, CHEST.map((_, i) => i));
-    /* random opening roll â€” highest sum goes first */
+    /* random opening roll — highest sum goes first */
     let rolled = [0, 1, 2].map(() => die(s) + die(s));
     let best = Math.max(...rolled);
     let tied = [0, 1, 2].filter((i) => rolled[i] === best);
@@ -640,9 +870,11 @@ function makeGame(o) {
         tied = tied.filter((i) => rolled[i] === best);
     }
     s.turn = tied[0];
-    log(s, "Opening rolls â€” " + s.names.map((n, i) => n + " " + rolled[i]).join(" Â· "), "ev");
+    log(s, "Level " + s.levelNum + " — " + s.levelName + " (" + DIFFS[s.difficulty].label + ")", "ev");
+    log(s, "Objective: " + s.objective.text, "ev");
+    log(s, "Opening rolls — " + s.names.map((n, i) => n + " " + rolled[i]).join(" · "), "ev");
     log(s, s.names[s.turn] + " goes first", "ev");
-    toast(s, s.names[s.turn] + " starts (opening roll)", "");
+    toast(s, "Level " + s.levelNum + ": " + s.levelName, "");
     s.phase = "roll";
     if (isAI(s, s.turn)) { s.auto = { type: "aiPlay", seat: s.turn }; s.wait = 1200; }
     return s;
@@ -664,7 +896,7 @@ function doCheat(s, seat, a) {
     else if (op === "clear") { s.cheat = { free: false, rig: null }; log(s, "CHEAT: toggles cleared", "ch"); }
     toast(s, "Cheat applied: " + op, "ch");
 }
-/* single entry point for every mutation â€” host runs this, guests only send actions */
+/* single entry point for every mutation — host runs this, guests only send actions */
 function coreApply(s, a, actor) {
     if (!s || !a || !a.type) return;
     const t = a.type;
@@ -674,7 +906,12 @@ function coreApply(s, a, actor) {
         const difficulty = DIFFS[a.difficulty] ? a.difficulty : "normal";
         const seatActor = Array.isArray(a.seatActor) && a.seatActor.length === 3 ? a.seatActor : [0, 2, 2];
         const names = Array.isArray(a.names) && a.names.length === 3 ? a.names : ["You", "Rex AI", "Nova AI"];
-        Object.assign(s, makeGame({ online: s.online, difficulty, seed: a.seed, seatActor, names }));
+        Object.assign(s, makeGame({
+            online: s.online, difficulty, seed: a.seed, seatActor, names,
+            levelNum: a.levelNum, levelName: a.levelName, levelNote: a.levelNote,
+            objective: a.objective, turnLimit: a.turnLimit, potStart: a.potStart,
+            startCash: a.startCash, aiCash: a.aiCash
+        }));
         return;
     }
     if (t === "reset") {
@@ -736,6 +973,7 @@ function coreApply(s, a, actor) {
         }
         case "cheat": if (s.online || actor === "sys") return; doCheat(s, seat, a); break;
     }
+    if (s.phase !== "over" && s.phase !== "lobby") checkObjective(s);
 }
 
 /* ================= mount: DOM, rendering, input, sync ================= */
@@ -747,7 +985,7 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = lobbyState(online);
 
-    /* UI shell state â€” kept outside the authoritative, serializable game state. */
+    /* UI shell state — kept outside the authoritative, serializable game state. */
     let selected = null, portOpen = false;
     let helpOpen = true, cheatOpen = false, paused = false;
     try { localStorage.setItem("monopolyHelpSeen", "1"); } catch (_) { /* storage blocked */ }
@@ -762,11 +1000,12 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
         { raw: '<span class="gui-chip mo-chip"><i class="mo-statusdot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip mo-chip">Level <b data-hud-level>1</b></span>' },
         { raw: '<span class="gui-chip mo-chip">Cash <b data-hud-cash>$0</b></span>' },
         { raw: '<span class="gui-chip mo-chip">Pot <b data-hud-pot>$0</b></span>' },
-        { raw: '<span class="gui-chip mo-chip">Turn <b data-hud-turn>â€”</b></span>' },
-        { raw: '<span class="gui-chip mo-chip" data-hud-dice>dice â€”</span>' },
-        { raw: '<span class="gui-chip mo-chip" data-hud-seed>city â€”</span>' },
+        { raw: '<span class="gui-chip mo-chip">Turn <b data-hud-turn>—</b></span>' },
+        { raw: '<span class="gui-chip mo-chip" data-hud-dice>dice —</span>' },
+        { raw: '<span class="gui-chip mo-chip" data-hud-seed>city —</span>' },
         { raw: '<span class="mo-hudacts" data-hudacts></span>' },
       ],
       controls: [
@@ -795,26 +1034,31 @@ export function mount(root, context = {}) {
       },
       overlays: {
         start: {
-          title: "Monopoly â€” random city",
-          body: '<p class="sub">A fresh, seeded city board is generated every game: 40 tiles, 8 color sets, railroads, utilities, Chance &amp; Community Chest. Balanced so every game can be finished.</p><div class="mo-diffrow" data-diffrow></div><ul style="font-size:12.5px;padding-left:18px;margin:8px 0"><li>Roll, move, buy streets â€” complete a color set to double rent and unlock building.</li><li>Build up to 4 houses, then a hotel. Taxes &amp; fines fill the Free Parking pot.</li><li>Who goes first is decided by a random opening roll. Online, seats are shuffled too.</li></ul>',
-          note: "Offline vs two AI rivals",
+          title: "Monopoly Campaign",
+          body: '<p class="sub" data-startlevel></p><div class="mo-diffrow" data-levelrow></div><p class="sub" data-startobj style="margin-top:8px"></p><ul style="font-size:12.5px;padding-left:18px;margin:8px 0"><li>Roll, move, buy streets — complete a color set to double rent and unlock building.</li><li>Build up to 4 houses, then a hotel. Taxes &amp; fines fill the Free Parking pot.</li><li>Win by completing the level objective. Level 100 is the finale; 101+ is endless generated cities.</li></ul>',
+          note: "Campaign mode: 100 handcrafted levels, then endless",
           actions: [
-            { label: "Start game", variant: "primary", attrs: ' data-act="start" data-startbtn' },
+            { label: "Start level", variant: "primary", attrs: ' data-act="start" data-startbtn' },
+            { label: "Reset progress", variant: "ghost", attrs: ' data-act="resetCampaign"' },
             { label: "How to play", variant: "ghost", attrs: ' data-help' },
           ],
         },
         over: {
           title: '<span data-el="overTitle">Game over</span>',
-          body: '<p class="sub" data-el="overReason"></p><div class="mo-stats" data-el="overStats"></div>',
-          note: "A brand-new random city will be generated",
-          actions: [{ label: "Play again", variant: "primary", attrs: ' data-act="start" data-startbtn' }],
+          body: '<p class="sub" data-el="overReason"></p><p class="sub" data-el="overObjective"></p><div class="mo-stats" data-el="overStats"></div>',
+          note: "Campaign progress saves automatically",
+          actions: [
+            { label: "Next level", variant: "primary", attrs: ' data-act="nextLevel" data-nextbtn' },
+            { label: "Replay level", variant: "ghost", attrs: ' data-act="start" data-startbtn' },
+            { label: "Level select", variant: "ghost", attrs: ' data-act="levelSelect"' },
+          ],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         help: {
           title: "How to play",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
-            { title: "Goal", paragraphs: ["Be the last solvent player. Bankrupt every rival by collecting rent â€” or be richest when the turn limit hits."] },
+            { title: "Goal", paragraphs: ["Be the last solvent player. Bankrupt every rival by collecting rent — or be richest when the turn limit hits."] },
             { title: "Your turn", items: [
               "Roll two dice and move tile by tile. Passing GO pays $200.",
               "Doubles = roll again. Three doubles in a row = straight to Jail.",
@@ -822,23 +1066,23 @@ export function mount(root, context = {}) {
               "Land on a rival's property: pay rent automatically.",
             ] },
             { title: "Rent & building", items: [
-              "Own every street of a color set â†’ base rent doubles and you can build.",
+              "Own every street of a color set → base rent doubles and you can build.",
               "Build evenly across the set: up to 4 houses, then a <b>hotel</b> (level 5). Click a tile to open its title-deed card and build / sell there.",
               "Sell buildings or streets back to the bank at half price any time on your turn.",
-              "Railroads: $25 / $50 / $100 / $200 by how many you own. Utilities: 4Ã— dice (one) or 10Ã— dice (both).",
+              "Railroads: $25 / $50 / $100 / $200 by how many you own. Utilities: 4× dice (one) or 10× dice (both).",
             ] },
             { title: "Cards, taxes & jail", items: [
               "<b>Chance</b> (orange ?) moves you around; <b>Community Chest</b> (blue) is mostly money in / out.",
-              "Taxes and fines go to the Free Parking pot â€” land on Free Parking to scoop it.",
+              "Taxes and fines go to the Free Parking pot — land on Free Parking to scoop it.",
               "Jail: roll doubles, pay $50, or use a Jail-free card. After 3 failed tries you must pay and move.",
             ] },
-            { title: "Bankruptcy", paragraphs: ["Can't pay? Your buildings and streets are auto-sold at half price. Still short â†’ bankrupt, and your assets go to the creditor."] },
+            { title: "Bankruptcy", paragraphs: ["Can't pay? Your buildings and streets are auto-sold at half price. Still short → bankrupt, and your assets go to the creditor."] },
             { title: "Controls", items: [
-              '<span class="gui-kbd">Space</span> roll Â· <span class="gui-kbd">B</span> buy Â· <span class="gui-kbd">N</span> pass Â· <span class="gui-kbd">J</span> pay jail / use card Â· <span class="gui-kbd">K</span> continue card',
-              '<span class="gui-kbd">M</span> portfolio Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close / deselect',
+              '<span class="gui-kbd">Space</span> roll · <span class="gui-kbd">B</span> buy · <span class="gui-kbd">N</span> pass · <span class="gui-kbd">J</span> pay jail / use card · <span class="gui-kbd">K</span> continue card',
+              '<span class="gui-kbd">M</span> portfolio · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close / deselect',
               "Mouse: click any tile to inspect its deed card, double-click your street to build. Touch: use the buttons in the HUD / beside the board.",
             ] },
-            { title: "Random city & difficulty", paragraphs: ["Every game generates a seeded board (names, prices, taxes, card order). The generator validates that sets are completable, prices affordable and rents sane â€” and a turn cap guarantees a winner. Difficulty changes starting cash and how aggressively the AI buys and builds. Cheats are available offline only."] },
+            { title: "Random city & difficulty", paragraphs: ["Every game generates a seeded board (names, prices, taxes, card order). The generator validates that sets are completable, prices affordable and rents sane — and a turn cap guarantees a winner. Difficulty changes starting cash and how aggressively the AI buys and builds. Cheats are available offline only."] },
           ],
           note: "Press H to reopen this guide",
           primary: "Got it", primaryAction: "help-close",
@@ -1033,6 +1277,10 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- local UI state ---------- */
+    let campaign = loadCampaign();
+    // Versioned campaign key (monopolyCampaignV1) resets any legacy/unversioned progress by ignoring it.
+    try { localStorage.removeItem("monopolyCampaign"); localStorage.removeItem("monopolyBest"); localStorage.removeItem("monopolyProgress"); } catch (_) { /* storage blocked */ }
+    let selectedLevelNum = campaign.selected || 1;
     let chosenDiff = "normal";
     let lastToast = 0, lastFx = 0, lastRoll = 0, spinning = false;
     let prevBills = null, autoTimer = null, cashRaf = null;
@@ -1043,23 +1291,23 @@ export function mount(root, context = {}) {
     const myTurn = () => started() && state.turn === mySeat() && !state.players[mySeat()].bankrupt;
 
     function statusText() {
-        if (!started()) return online && !room.isHost ? "Waiting for hostâ€¦" : "Ready";
+        if (!started()) return online && !room.isHost ? "Waiting for host…" : "Ready";
         const n = state.names[state.turn];
         switch (state.phase) {
             case "over": return "Game over";
-            case "rolling": return n + " is rollingâ€¦";
-            case "moving": return n + " is movingâ€¦";
-            case "settle": return n + " finishes the turnâ€¦";
+            case "rolling": return n + " is rolling…";
+            case "moving": return n + " is moving…";
+            case "settle": return n + " finishes the turn…";
             case "card": return n + " drew a card";
-            case "buy": return state.turn === mySeat() ? "Buy " + state.tiles[state.pending].name + "?" : n + " is decidingâ€¦";
+            case "buy": return state.turn === mySeat() ? "Buy " + state.tiles[state.pending].name + "?" : n + " is deciding…";
             case "roll":
                 if (state.turn === mySeat()) {
                     const p = state.players[mySeat()];
-                    if (p.bankrupt) return "You are bankrupt â€” spectating";
-                    return p.jail > 0 ? "In jail â€” roll doubles, pay $50 (J) or use a card" : state.curDbl ? "Doubles! Roll again (Space)" : "Your turn â€” roll the dice (Space)";
+                    if (p.bankrupt) return "You are bankrupt — spectating";
+                    return p.jail > 0 ? "In jail — roll doubles, pay $50 (J) or use a card" : state.curDbl ? "Doubles! Roll again (Space)" : "Your turn — roll the dice (Space)";
                 }
-                return n + " is thinkingâ€¦";
-            default: return "â€¦";
+                return n + " is thinking…";
+            default: return "…";
         }
     }
     function actionButtons() {
@@ -1083,7 +1331,7 @@ export function mount(root, context = {}) {
         const btns = actionButtons();
         const html = (big) => btns.length
             ? btns.map((b) => `<button class="mo-btn${b.primary ? " primary" : ""}" type="button" data-act="${b.act}"${b.disabled ? " disabled" : ""}>${b.label}${!big && b.key ? `<span class="mo-key">${b.key}</span>` : ""}</button>`).join("")
-            : big ? `<button class="mo-btn" type="button" disabled>${started() && state.phase !== "over" ? "Waitingâ€¦" : "â€”"}</button>` : "";
+            : big ? `<button class="mo-btn" type="button" disabled>${started() && state.phase !== "over" ? "Waiting…" : "—"}</button>` : "";
         $("[data-actbtns]").innerHTML = html(false);
         $("[data-vbar]").innerHTML = html(true);
         $("[data-hudacts]").innerHTML = btns.map((b) => `<button class="mo-btn${b.primary ? " primary" : ""}" type="button" data-act="${b.act}"${b.disabled ? " disabled" : ""}>${b.short || b.label}</button>`).join("");
@@ -1112,19 +1360,25 @@ export function mount(root, context = {}) {
         });
     }
     function renderHud() {
+        const lv = getLevelDef(started() ? (state.levelNum || selectedLevelNum) : selectedLevelNum);
         $("[data-hud-pot]").textContent = fmt$(state.pot);
-        $("[data-hud-turn]").textContent = started() ? (state.phase === "over" ? "Over" : state.names[state.turn]) : "â€”";
-        $("[data-hud-seed]").textContent = started() ? "city #" + state.seed.toString(36) + " Â· " + DIFFS[state.difficulty].label : "city â€”";
+        $("[data-hud-turn]").textContent = started() ? (state.phase === "over" ? "Over" : state.names[state.turn]) : "—";
+        const hudLevel = $("[data-hud-level]");
+        if (hudLevel) hudLevel.textContent = String(lv.levelNum) + (lv.levelNum > TOTAL_PREDEFINED ? "+" : "");
+        $("[data-hud-seed]").textContent = started()
+            ? "city #" + state.seed.toString(36) + " · " + DIFFS[state.difficulty].label
+            : "city #" + lv.seed.toString(36) + " · " + DIFFS[lv.difficulty].label;
         $$("[data-startbtn]").forEach((b) => { b.disabled = online && !room.isHost; });
-        $("[data-startnote]").textContent = online ? (room.isHost ? "You are the host â€” you control the game flow." : "Only the host can start. Seats are shuffled randomly.") : "Offline vs two AI rivals. Cheats available (C).";
+        const note = $("[data-startnote]");
+        if (note) note.textContent = online ? (room.isHost ? "You are the host — you control the game flow." : "Only the host can start. Seats are shuffled randomly.") : "Offline vs two AI rivals. Campaign progress saved locally (v1).";
     }
     function renderCenter() {
         potTxt.textContent = state.pot > 0 ? "FREE PARKING POT " + fmt$(state.pot) : "FREE PARKING POT EMPTY";
         turnTxt.textContent = !started() ? "Press Start" : state.phase === "over" ? (state.winner != null ? state.names[state.winner] + " wins" : "Game over") : state.names[state.turn] + " to play";
-        sumTxt.textContent = started() && state.rollId > 0 ? "last roll " + state.dice[0] + " + " + state.dice[1] + " = " + (state.dice[0] + state.dice[1]) : "";
-        seedTxt.textContent = started() ? "seed #" + state.seed.toString(36) + " Â· " + DIFFS[state.difficulty].label.toLowerCase() + (state.cheat.free ? " Â· free-build" : "") : "a new city every game";
+        sumTxt.textContent = started() && state.rollId > 0 ? "last roll " + state.dice[0] + " + " + state.dice[1] + " = " + (state.dice[0] + state.dice[1]) : (started() ? "Objective: " + (state.objective && state.objective.text || "Win the match") : "");
+        seedTxt.textContent = started() ? "Lv " + (state.levelNum || 1) + " · " + (state.levelName || "City") + " · " + DIFFS[state.difficulty].label.toLowerCase() + (state.cheat.free ? " · free-build" : "") : "100 levels + endless";
         const diceEl = $("[data-hud-dice]");
-        if (diceEl) diceEl.textContent = started() && state.rollId > 0 ? "dice " + state.dice[0] + "+" + state.dice[1] + "=" + (state.dice[0] + state.dice[1]) : "dice â€”";
+        if (diceEl) diceEl.textContent = started() && state.rollId > 0 ? "dice " + state.dice[0] + "+" + state.dice[1] + "=" + (state.dice[0] + state.dice[1]) : "dice —";
     }
     function renderDecor() {
         L.decor.innerHTML = "";
@@ -1155,7 +1409,7 @@ export function mount(root, context = {}) {
             const title = hitEls[i] && hitEls[i].querySelector("title");
             if (title) {
                 let s = t.name;
-                if (t.t === "prop" || t.t === "rail" || t.t === "util") s += " â€” " + (t.owner == null ? "unowned $" + t.price : state.names[t.owner] + " Â· rent " + fmt$(rentOf(state, i)));
+                if (t.t === "prop" || t.t === "rail" || t.t === "util") s += " — " + (t.owner == null ? "unowned $" + t.price : state.names[t.owner] + " · rent " + fmt$(rentOf(state, i)));
                 title.textContent = s;
             }
         });
@@ -1276,8 +1530,8 @@ export function mount(root, context = {}) {
         const sellBtn = '<button class="mo-btn ghost" type="button" data-act="sellProp" data-i="' + i + '"' + (canSellProp(state, me, i) ? "" : " disabled") + ">Sell deed +" + fmt$(t.price / 2) + "</button>";
         if (t.t === "prop") {
             bar = GROUPS[t.g].c;
-            sub = GROUPS[t.g].n + " set Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]) + (ownsGroup(state, t.owner, t.g) ? " Â· full set x2" : ""));
-            rows = [["Price", fmt$(t.price)], ["Rent", fmt$(t.rt[0])], ["Rent Â· full set", fmt$(t.rt[1])], ["With 1 house", fmt$(t.rt[2])], ["With 2 houses", fmt$(t.rt[3])], ["With 3 houses", fmt$(t.rt[4])], ["With 4 houses", fmt$(t.rt[5])], ["With hotel", fmt$(t.rt[6])], ["House / hotel cost", fmt$(t.hc)]];
+            sub = GROUPS[t.g].n + " set · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]) + (ownsGroup(state, t.owner, t.g) ? " · full set x2" : ""));
+            rows = [["Price", fmt$(t.price)], ["Rent", fmt$(t.rt[0])], ["Rent · full set", fmt$(t.rt[1])], ["With 1 house", fmt$(t.rt[2])], ["With 2 houses", fmt$(t.rt[3])], ["With 3 houses", fmt$(t.rt[4])], ["With 4 houses", fmt$(t.rt[5])], ["With hotel", fmt$(t.rt[6])], ["House / hotel cost", fmt$(t.hc)]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) {
                 btns.push('<button class="mo-btn" type="button" data-act="build" data-i="' + i + '"' + (canBuild(state, me, i) ? "" : " disabled") + ">" + (t.level === 4 ? "Build hotel " : "Build house ") + (state.cheat.free ? "FREE" : fmt$(t.hc)) + "</button>");
@@ -1285,25 +1539,25 @@ export function mount(root, context = {}) {
                 btns.push(sellBtn);
             }
         } else if (t.t === "rail") {
-            sub = "Railroad Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
+            sub = "Railroad · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
             rows = [["Price", fmt$(t.price)], ["1 railroad", "$25"], ["2 railroads", "$50"], ["3 railroads", "$100"], ["4 railroads", "$200"]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) btns.push(sellBtn);
         } else if (t.t === "util") {
-            sub = "Utility Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
+            sub = "Utility · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
             rows = [["Price", fmt$(t.price)], ["Own 1", "4 x dice"], ["Own both", "10 x dice"]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) btns.push(sellBtn);
         } else {
             sub = { go: "Corner", jail: "Corner", park: "Corner", gotojail: "Corner", chance: "Card tile", chest: "Card tile", tax: "Tax tile" }[t.t];
-            desc = { go: "Collect $200 whenever you pass or land here.", jail: "Just visiting â€” unless you were sent here. Escape with doubles, $50 or a jail-free card.", park: "Landing here scoops the whole tax pot (now " + fmt$(state.pot) + ").", gotojail: "Sends you straight to Jail. No GO salary.", chance: "Draw a Chance card: moves, money and mayhem.", chest: "Draw a Community Chest card: mostly money in and out.", tax: "Pay " + fmt$(t.amt) + " into the Free Parking pot." }[t.t];
+            desc = { go: "Collect $200 whenever you pass or land here.", jail: "Just visiting — unless you were sent here. Escape with doubles, $50 or a jail-free card.", park: "Landing here scoops the whole tax pot (now " + fmt$(state.pot) + ").", gotojail: "Sends you straight to Jail. No GO salary.", chance: "Draw a Chance card: moves, money and mayhem.", chest: "Draw a Community Chest card: mostly money in and out.", tax: "Pay " + fmt$(t.amt) + " into the Free Parking pot." }[t.t];
         }
         if (buyI === i) {
             btns.unshift('<button class="mo-btn primary" type="button" data-act="buy"' + (state.players[me].cash < t.price ? " disabled" : "") + ">Buy " + fmt$(t.price) + "</button>");
             btns.push('<button class="mo-btn ghost" type="button" data-act="pass">Pass</button>');
         }
         const rowsHtml = rows.map((r) => r[2] ? '<span class="hl">' + r[0] + '</span><b class="hl">' + r[1] + "</b>" : "<span>" + r[0] + "</span><b>" + r[1] + "</b>").join("");
-        box.innerHTML = '<div class="mo-boxtitle"><span>TITLE DEED Â· #' + i + "</span>" + (t.t === "prop" ? pips(t.level) : "") + '</div><div class="mo-deedbar" style="background:' + bar + '"></div><div class="mo-deedname">' + esc(t.name) + '</div><div class="mo-deedsub">' + sub + "</div>" + (desc ? '<p style="font-size:12px;color:#c3cde2;margin:6px 0 0">' + desc + "</p>" : '<div class="mo-rows">' + rowsHtml + "</div>") + (btns.length ? '<div class="mo-deedbtns">' + btns.join("") + "</div>" : "");
+        box.innerHTML = '<div class="mo-boxtitle"><span>TITLE DEED · #' + i + "</span>" + (t.t === "prop" ? pips(t.level) : "") + '</div><div class="mo-deedbar" style="background:' + bar + '"></div><div class="mo-deedname">' + esc(t.name) + '</div><div class="mo-deedsub">' + sub + "</div>" + (desc ? '<p style="font-size:12px;color:#c3cde2;margin:6px 0 0">' + desc + "</p>" : '<div class="mo-rows">' + rowsHtml + "</div>") + (btns.length ? '<div class="mo-deedbtns">' + btns.join("") + "</div>" : "");
     }
     function renderWallet() {
         const box = $("[data-wallet]");
@@ -1314,7 +1568,7 @@ export function mount(root, context = {}) {
         const me = mySeat(), cash = state.players[me].cash;
         const counts = denoms(cash);
         const colors = ["#e8a86b", "#e9c46a", "#6fb1e8", "#79c99e", "#e8d26f", "#e78fb3", "#d7dde8"];
-        let h = '<div class="mo-boxtitle"><span>WALLET Â· ' + fmt$(cash) + "</span><span>" + (state.players[me].free > 0 ? "jail-free x" + state.players[me].free : "") + '</span></div><div class="mo-bills">';
+        let h = '<div class="mo-boxtitle"><span>WALLET · ' + fmt$(cash) + "</span><span>" + (state.players[me].free > 0 ? "jail-free x" + state.players[me].free : "") + '</span></div><div class="mo-bills">';
         counts.forEach((n, k) => {
             const flash = prevBills && prevBills[k] !== n ? " flash" : "";
             h += '<div class="mo-bill' + (n === 0 ? " zero" : "") + flash + '" style="background:' + colors[k] + '">$' + DENOMS[k] + "<small>x" + n + "</small></div>";
@@ -1330,8 +1584,8 @@ export function mount(root, context = {}) {
         const me = mySeat();
         const mine = state.tiles.map((t, i) => [t, i]).filter(([t]) => t.owner === me)
             .sort((a, b) => (a[0].g == null ? 9 : a[0].g) - (b[0].g == null ? 9 : b[0].g) || a[0].price - b[0].price);
-        let h = '<div class="mo-boxtitle"><span>PORTFOLIO Â· ' + mine.length + '</span><button class="mo-btn ghost" type="button" data-act="manage" style="padding:2px 8px;font-size:10.5px">Close</button></div>';
-        if (!mine.length) h += '<div style="font-size:12px;color:var(--mut)">No properties yet â€” land on a street and buy it.</div>';
+        let h = '<div class="mo-boxtitle"><span>PORTFOLIO · ' + mine.length + '</span><button class="mo-btn ghost" type="button" data-act="manage" style="padding:2px 8px;font-size:10.5px">Close</button></div>';
+        if (!mine.length) h += '<div style="font-size:12px;color:var(--mut)">No properties yet — land on a street and buy it.</div>';
         mine.forEach(([t, i]) => {
             const c = t.t === "prop" ? GROUPS[t.g].c : "#8b93a7";
             const cb = t.t === "prop" && canBuild(state, me, i);
@@ -1367,18 +1621,46 @@ export function mount(root, context = {}) {
         $("[data-ov='pause']").hidden = !paused || cheatOpen || helpOpen;
         $("[data-ov='cheat']").hidden = !cheatOpen || online || helpOpen;
         $("[data-ov='help']").hidden = !helpOpen;
-        $("[data-diffrow]").innerHTML = Object.keys(DIFFS).map((k) => '<button class="mo-btn' + (chosenDiff === k ? " on" : "") + '" type="button" data-act="diff" data-diff="' + k + '">' + DIFFS[k].label + '<br><small style="color:var(--mut)">' + fmt$(DIFFS[k].cash) + "</small></button>").join("");
+
+        const lv = getLevelDef(selectedLevelNum);
+        const startLevel = $("[data-startlevel]");
+        if (startLevel) startLevel.innerHTML = "<b>Level " + lv.levelNum + (lv.levelNum > TOTAL_PREDEFINED ? " (Endless)" : " / " + TOTAL_PREDEFINED) + ":</b> " + esc(lv.name) + " <span style=\"color:var(--gui-muted)\">· " + esc(lv.note || "") + " · " + DIFFS[lv.difficulty].label + "</span>";
+        const startObj = $("[data-startobj]");
+        if (startObj) startObj.innerHTML = "<b>Objective:</b> " + esc(lv.objective.text) + " · Turn limit " + lv.turnLimit + " · Start $" + lv.startCash + " (AI $" + lv.aiCash + ")";
+        const levelRow = $("[data-levelrow]");
+        if (levelRow) {
+            const canPrev = selectedLevelNum > 1;
+            const canNext = selectedLevelNum < (campaign.unlocked || 1);
+            levelRow.innerHTML = '<button class="mo-btn" type="button" data-act="levelPrev"' + (canPrev ? "" : " disabled") + '>Prev</button>'
+                + '<button class="mo-btn on" type="button" data-act="levelPick">Level ' + lv.levelNum + '</button>'
+                + '<button class="mo-btn" type="button" data-act="levelNext"' + (canNext ? "" : " disabled") + '>Next</button>'
+                + '<span class="mo-tag">Unlocked ' + Math.min(campaign.unlocked || 1, TOTAL_PREDEFINED) + '/' + TOTAL_PREDEFINED + (campaign.unlocked > TOTAL_PREDEFINED ? ' +' + (campaign.unlocked - TOTAL_PREDEFINED) : '') + '</span>';
+        }
+
         if (state.phase === "over") {
             const me = mySeat();
-            const win = state.winner === me;
-            $('[data-el="overTitle"]').textContent = win ? "Victory!" : state.winner != null ? state.names[state.winner] + " wins" : "Game over";
+            const win = state.winner === me || state.campaignResult === "win";
+            $('[data-el="overTitle"]').textContent = win ? "Level Complete!" : state.winner != null ? state.names[state.winner] + " wins" : "Game over";
             $('[data-el="overReason"]').textContent = state.reason;
+            const overObj = $('[data-el="overObjective"]');
+            if (overObj) {
+                const obj = state.objective || { text: "Win the match" };
+                const prog = objectiveProgress(state, me);
+                overObj.textContent = "Objective: " + obj.text + (obj.type !== "win" ? " (" + prog.label + ")" : "") + (win ? " — cleared!" : " — not cleared");
+            }
             const p = state.players[me];
             const props = state.tiles.filter((t) => t.owner === me).length;
             const houses = state.tiles.reduce((a, t) => a + (t.owner === me && t.level < 5 ? t.level : 0), 0);
             const hotels = state.tiles.filter((t) => t.owner === me && t.level === 5).length;
-            $('[data-el="overStats"]').innerHTML = [["Cash", fmt$(p.cash)], ["Deeds", props], ["Houses", houses], ["Hotels", hotels]].map(([k, v]) => '<div class="mo-stat"><b>' + v + "</b><span>" + k.toUpperCase() + "</span></div>").join("");
-            $('[data-el="overNote"]').textContent = online && !room.isHost ? "Waiting for the host to start the next game…" : "A brand-new random city will be generated.";
+            $('[data-el="overStats"]').innerHTML = [["Cash", fmt$(p.cash)], ["Net worth", fmt$(netWorth(state, me))], ["Deeds", props], ["Houses", houses], ["Hotels", hotels], ["Level", String(state.levelNum || selectedLevelNum)]].map(([k, v]) => '<div class="mo-stat"><b>' + v + "</b><span>" + k.toUpperCase() + "</span></div>").join("");
+            const overNote = $('[data-el="overNote"]');
+            if (overNote) overNote.textContent = online && !room.isHost ? "Waiting for the host to start the next game…" : (win ? "Campaign progress saved. Ready for the next level." : "Replay this level to clear the objective.");
+            const nextBtn = $("[data-nextbtn]");
+            if (nextBtn) {
+                const nextNum = (state.levelNum || selectedLevelNum) + 1;
+                nextBtn.disabled = !!(online && !room.isHost) || !win;
+                nextBtn.textContent = nextNum > TOTAL_PREDEFINED ? "Next endless level" : "Next level";
+            }
         }
         const fb = $("[data-freebtn]");
         if (fb) {
@@ -1425,6 +1707,7 @@ export function mount(root, context = {}) {
     function dispatch(action, actor) {
         if (destroyed || (online && !room.isHost)) return;
         coreApply(state, action, actor);
+        if (state.phase === "over") persistCampaignResult();
         publish();
         pump();
     }
@@ -1432,8 +1715,23 @@ export function mount(root, context = {}) {
         if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
         dispatch(action, playerIndex);
     }
-    function startGame() {
+    function persistCampaignResult() {
+        if (!started() || !state || state.phase !== "over" || state.online) return;
+        if (state.campaignResult !== "win") return;
+        const lvl = clampLevelNum(state.levelNum || selectedLevelNum);
+        campaign.completed = Math.max(campaign.completed || 0, lvl);
+        campaign.unlocked = Math.max(campaign.unlocked || 1, lvl + 1);
+        // Keep selected on cleared level; Next button advances explicitly.
+        campaign.selected = Math.min(lvl, campaign.unlocked);
+        saveCampaign(campaign);
+        selectedLevelNum = lvl;
+    }
+    function startGame(levelNum) {
         if (online && !room.isHost) return;
+        const lv = getLevelDef(levelNum == null ? selectedLevelNum : levelNum);
+        selectedLevelNum = lv.levelNum;
+        campaign.selected = selectedLevelNum;
+        saveCampaign(campaign);
         let seatActor = [0, 2, 2], names = ["You", "Rex AI", "Nova AI"];
         if (online) {
             seatActor = [0, 1, 2];
@@ -1441,7 +1739,21 @@ export function mount(root, context = {}) {
             const myName = (playerName || "You").trim() || "You";
             names = seatActor.map((a) => (a === 2 ? "Rex AI" : a === playerIndex ? myName : "Rival"));
         }
-        submitAction({ type: "start", difficulty: chosenDiff, seed: (Math.random() * 0x7fffffff) | 0, seatActor, names });
+        submitAction({
+            type: "start",
+            difficulty: lv.difficulty,
+            seed: lv.seed >>> 0,
+            seatActor,
+            names,
+            levelNum: lv.levelNum,
+            levelName: lv.name,
+            levelNote: lv.note || "",
+            objective: lv.objective,
+            turnLimit: lv.turnLimit,
+            potStart: lv.potStart,
+            startCash: lv.startCash,
+            aiCash: lv.aiCash
+        });
     }
 
     /* ---------- input: mouse, touch, keyboard ---------- */
@@ -1487,8 +1799,32 @@ export function mount(root, context = {}) {
             /* Cheat controls stay live while the cheat modal is open. */
             if (act === "cheatOp") { submitAction({ type: "cheat", op: btn.dataset.op }); return; }
             if (act === "rig") { submitAction({ type: "cheat", op: "rig", a: +$("[data-rig-a]").value, b: +$("[data-rig-b]").value }); return; }
+            if (act === "resetCampaign") {
+                if (online && !room.isHost) return;
+                campaign = resetCampaignProgress();
+                selectedLevelNum = 1;
+                render();
+                return;
+            }
+            if (act === "nextLevel") {
+                if (online && !room.isHost) return;
+                const next = clampLevelNum((state.levelNum || selectedLevelNum) + 1);
+                selectedLevelNum = next;
+                startGame(next);
+                return;
+            }
+            if (act === "levelSelect") {
+                if (online && !room.isHost) return;
+                selectedLevelNum = clampLevelNum(state.levelNum || selectedLevelNum || 1);
+                state = lobbyState(online);
+                render();
+                return;
+            }
             if (uiBlocked()) return;
             if (act === "start") startGame();
+            else if (act === "levelPrev") { selectedLevelNum = Math.max(1, selectedLevelNum - 1); campaign.selected = selectedLevelNum; saveCampaign(campaign); render(); }
+            else if (act === "levelNext") { selectedLevelNum = Math.min(campaign.unlocked || 1, selectedLevelNum + 1); campaign.selected = selectedLevelNum; saveCampaign(campaign); render(); }
+            else if (act === "levelPick") { render(); }
             else if (act === "diff") { chosenDiff = btn.dataset.diff; render(); }
             else if (act === "build" || act === "sell" || act === "sellProp") submitAction({ type: act, i: +btn.dataset.i });
             else submitAction({ type: act });
@@ -1514,7 +1850,7 @@ export function mount(root, context = {}) {
         const tag = (e.target.tagName || "").toLowerCase();
         if (tag === "input" || tag === "select" || tag === "textarea") return;
         const k = e.key.toLowerCase();
-        /* Priority: help â†’ cheats â†’ pause/Escape â†’ game actions. */
+        /* Priority: help → cheats → pause/Escape → game actions. */
         if (k === "h" || e.key === "?") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c") { if (!helpOpen) setCheatOpen(!cheatOpen); e.preventDefault(); return; }
         if (k === "p" || e.key === "Escape") {

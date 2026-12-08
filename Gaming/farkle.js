@@ -93,14 +93,188 @@ export const META = {
     bg: ["#c7d2fe", "#6366f1"],
 };
 
-/* ================= pure rules ================= */
+/* ================= campaign + pure rules ================= */
 
-const TARGET = 10000;          // classic Farkle target
-const FARKLE_LIMIT = 3;        // three consecutive farkles...
-const FARKLE_PENALTY = 1000;   // ...cost 1000 points
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "farkleCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const DEFAULT_TARGET = 10000;  // classic Farkle target (fallback)
+const DEFAULT_FARKLE_LIMIT = 3;        // three consecutive farkles...
+const DEFAULT_FARKLE_PENALTY = 1000;   // ...cost 1000 points
 const STRAIGHT_PTS = 1500;
 const PAIRS_PTS = 1500;
 const TWO_TRIPLETS_PTS = 2500;
+
+function mulberry32(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function makeRng(seed) {
+    const rand = mulberry32(seed);
+    return {
+        next() { return rand(); },
+        int(n) { return (rand() * n) | 0; },
+        pick(arr) { return arr[(rand() * arr.length) | 0]; },
+    };
+}
+
+﻿const LEVELS = [
+  { id:1, name:"Warmup Toss", target:1500, startP:0, startR:0, maxTurns:0, seed:2654435761, farkleLimit:3, farklePenalty:1000, ai:0.3 },
+  { id:2, name:"Lucky Pair", target:1800, startP:0, startR:0, maxTurns:0, seed:1013904226, farkleLimit:3, farklePenalty:1000, ai:0.32 },
+  { id:3, name:"First Bank", target:2000, startP:0, startR:0, maxTurns:0, seed:3668339987, farkleLimit:3, farklePenalty:1000, ai:0.33 },
+  { id:4, name:"Dice Diner", target:2200, startP:0, startR:0, maxTurns:0, seed:2027808452, farkleLimit:3, farklePenalty:1000, ai:0.34 },
+  { id:5, name:"Corner Bet", target:2500, startP:0, startR:0, maxTurns:0, seed:387276917, farkleLimit:3, farklePenalty:1000, ai:0.35 },
+  { id:6, name:"Quick Pot", target:1900, startP:0, startR:0, maxTurns:78, seed:3041712678, farkleLimit:3, farklePenalty:1000, ai:0.38 },
+  { id:7, name:"Safe Streak", target:2050, startP:0, startR:0, maxTurns:78, seed:1401181143, farkleLimit:3, farklePenalty:1000, ai:0.38 },
+  { id:8, name:"Double Dare", target:2150, startP:0, startR:0, maxTurns:78, seed:4055616904, farkleLimit:3, farklePenalty:1000, ai:0.39 },
+  { id:9, name:"Turn Tide", target:2300, startP:0, startR:0, maxTurns:77, seed:2415085369, farkleLimit:3, farklePenalty:1000, ai:0.39 },
+  { id:10, name:"Opening Roll", target:3000, startP:0, startR:200, maxTurns:77, seed:774553834, farkleLimit:3, farklePenalty:1000, ai:0.38 },
+  { id:11, name:"Coin Chase", target:2500, startP:0, startR:0, maxTurns:77, seed:3428989595, farkleLimit:3, farklePenalty:1000, ai:0.4 },
+  { id:12, name:"Chip Stack", target:2650, startP:0, startR:0, maxTurns:77, seed:1788458060, farkleLimit:3, farklePenalty:1000, ai:0.4 },
+  { id:13, name:"Small Pot", target:2750, startP:0, startR:0, maxTurns:76, seed:147926525, farkleLimit:3, farklePenalty:1000, ai:0.41 },
+  { id:14, name:"Steady Hand", target:2900, startP:0, startR:0, maxTurns:76, seed:2802362286, farkleLimit:3, farklePenalty:1000, ai:0.41 },
+  { id:15, name:"Bank Run", target:3000, startP:0, startR:0, maxTurns:76, seed:1161830751, farkleLimit:3, farklePenalty:1000, ai:0.42 },
+  { id:16, name:"Risky Roll", target:3100, startP:0, startR:0, maxTurns:66, seed:3816266512, farkleLimit:3, farklePenalty:1000, ai:0.42 },
+  { id:17, name:"Hot Streak", target:3250, startP:0, startR:0, maxTurns:65, seed:2175734977, farkleLimit:3, farklePenalty:1000, ai:0.43 },
+  { id:18, name:"Side Bet", target:3350, startP:0, startR:0, maxTurns:65, seed:535203442, farkleLimit:3, farklePenalty:1000, ai:0.43 },
+  { id:19, name:"Table Heat", target:3500, startP:0, startR:0, maxTurns:65, seed:3189639203, farkleLimit:3, farklePenalty:1000, ai:0.44 },
+  { id:20, name:"Lucky Seven", target:4200, startP:0, startR:400, maxTurns:55, seed:1549107668, farkleLimit:3, farklePenalty:1000, ai:0.42 },
+  { id:21, name:"Silver Pot", target:3700, startP:0, startR:0, maxTurns:64, seed:4203543429, farkleLimit:3, farklePenalty:1000, ai:0.44 },
+  { id:22, name:"Gold Pot", target:3850, startP:0, startR:0, maxTurns:64, seed:2563011894, farkleLimit:3, farklePenalty:1000, ai:0.45 },
+  { id:23, name:"Fast Track", target:3950, startP:0, startR:0, maxTurns:64, seed:922480359, farkleLimit:3, farklePenalty:1000, ai:0.45 },
+  { id:24, name:"Pressure Pot", target:4100, startP:0, startR:0, maxTurns:63, seed:3576916120, farkleLimit:3, farklePenalty:1000, ai:0.46 },
+  { id:25, name:"Combo Hunt", target:5000, startP:0, startR:0, maxTurns:50, seed:1936384585, farkleLimit:3, farklePenalty:1000, ai:0.45 },
+  { id:26, name:"Smart Bank", target:4300, startP:0, startR:0, maxTurns:63, seed:295853050, farkleLimit:3, farklePenalty:1000, ai:0.47 },
+  { id:27, name:"Narrow Edge", target:4450, startP:0, startR:0, maxTurns:62, seed:2950288811, farkleLimit:3, farklePenalty:1000, ai:0.47 },
+  { id:28, name:"Comeback", target:4550, startP:0, startR:0, maxTurns:62, seed:1309757276, farkleLimit:3, farklePenalty:1000, ai:0.48 },
+  { id:29, name:"Rival Pace", target:4700, startP:0, startR:0, maxTurns:62, seed:3964193037, farkleLimit:3, farklePenalty:1000, ai:0.48 },
+  { id:30, name:"Midway Push", target:5500, startP:0, startR:500, maxTurns:48, seed:2323661502, farkleLimit:3, farklePenalty:1000, ai:0.47 },
+  { id:31, name:"High Table", target:4900, startP:0, startR:0, maxTurns:61, seed:683129967, farkleLimit:3, farklePenalty:1000, ai:0.49 },
+  { id:32, name:"Dice Storm", target:5050, startP:0, startR:0, maxTurns:61, seed:3337565728, farkleLimit:3, farklePenalty:1000, ai:0.49 },
+  { id:33, name:"Bold Bank", target:6000, startP:0, startR:600, maxTurns:46, seed:1697034193, farkleLimit:3, farklePenalty:1000, ai:0.5 },
+  { id:34, name:"Tight Turn", target:5300, startP:0, startR:0, maxTurns:60, seed:56502658, farkleLimit:3, farklePenalty:1000, ai:0.5 },
+  { id:35, name:"Risk Window", target:5400, startP:0, startR:0, maxTurns:60, seed:2710938419, farkleLimit:3, farklePenalty:1000, ai:0.51 },
+  { id:36, name:"Score Chase", target:5500, startP:0, startR:0, maxTurns:60, seed:1070406884, farkleLimit:3, farklePenalty:1000, ai:0.51 },
+  { id:37, name:"Momentum", target:5650, startP:0, startR:0, maxTurns:60, seed:3724842645, farkleLimit:3, farklePenalty:1000, ai:0.52 },
+  { id:38, name:"Counter Roll", target:5750, startP:0, startR:0, maxTurns:59, seed:2084311110, farkleLimit:3, farklePenalty:1000, ai:0.52 },
+  { id:39, name:"Big Pot", target:5900, startP:0, startR:0, maxTurns:59, seed:443779575, farkleLimit:3, farklePenalty:1000, ai:0.53 },
+  { id:40, name:"Break Point", target:6500, startP:0, startR:0, maxTurns:44, seed:3098215336, farkleLimit:3, farklePenalty:1000, ai:0.52 },
+  { id:41, name:"Hot Table", target:6100, startP:0, startR:0, maxTurns:59, seed:1457683801, farkleLimit:3, farklePenalty:1000, ai:0.53 },
+  { id:42, name:"Sharp Edge", target:6250, startP:0, startR:0, maxTurns:58, seed:4112119562, farkleLimit:3, farklePenalty:1000, ai:0.54 },
+  { id:43, name:"Deep Stack", target:6350, startP:0, startR:0, maxTurns:58, seed:2471588027, farkleLimit:3, farklePenalty:1000, ai:0.54 },
+  { id:44, name:"Last Push", target:6500, startP:0, startR:0, maxTurns:58, seed:831056492, farkleLimit:3, farklePenalty:1000, ai:0.55 },
+  { id:45, name:"Farkle Fear", target:6600, startP:0, startR:0, maxTurns:57, seed:3485492253, farkleLimit:3, farklePenalty:1000, ai:0.55 },
+  { id:46, name:"Power Turn", target:6700, startP:0, startR:0, maxTurns:57, seed:1844960718, farkleLimit:3, farklePenalty:1000, ai:0.56 },
+  { id:47, name:"Grand Pot", target:6850, startP:0, startR:0, maxTurns:57, seed:204429183, farkleLimit:3, farklePenalty:1000, ai:0.56 },
+  { id:48, name:"Clutch Roll", target:6950, startP:0, startR:0, maxTurns:57, seed:2858864944, farkleLimit:3, farklePenalty:1000, ai:0.57 },
+  { id:49, name:"Rival Surge", target:7100, startP:0, startR:0, maxTurns:56, seed:1218333409, farkleLimit:3, farklePenalty:1000, ai:0.57 },
+  { id:50, name:"Halfway Crown", target:7500, startP:0, startR:800, maxTurns:40, seed:3872769170, farkleLimit:3, farklePenalty:1000, ai:0.55 },
+  { id:51, name:"Elite Table", target:7350, startP:0, startR:0, maxTurns:56, seed:2232237635, farkleLimit:3, farklePenalty:1000, ai:0.58 },
+  { id:52, name:"High Roller", target:7500, startP:0, startR:0, maxTurns:55, seed:591706100, farkleLimit:3, farklePenalty:1000, ai:0.58 },
+  { id:53, name:"Dice Master", target:7600, startP:0, startR:0, maxTurns:55, seed:3246141861, farkleLimit:3, farklePenalty:1000, ai:0.59 },
+  { id:54, name:"Tension", target:7750, startP:0, startR:0, maxTurns:55, seed:1605610326, farkleLimit:3, farklePenalty:1000, ai:0.59 },
+  { id:55, name:"Nerve Test", target:7900, startP:0, startR:0, maxTurns:55, seed:4260046087, farkleLimit:3, farklePenalty:1000, ai:0.6 },
+  { id:56, name:"Fast Finish", target:8050, startP:0, startR:0, maxTurns:54, seed:2619514552, farkleLimit:3, farklePenalty:1000, ai:0.6 },
+  { id:57, name:"Calculated", target:8150, startP:0, startR:0, maxTurns:54, seed:978983017, farkleLimit:3, farklePenalty:1000, ai:0.61 },
+  { id:58, name:"Brink", target:8300, startP:0, startR:0, maxTurns:54, seed:3633418778, farkleLimit:3, farklePenalty:1000, ai:0.61 },
+  { id:59, name:"Heavy Pot", target:8450, startP:0, startR:0, maxTurns:53, seed:1992887243, farkleLimit:3, farklePenalty:1000, ai:0.62 },
+  { id:60, name:"Final Push", target:8500, startP:0, startR:900, maxTurns:38, seed:352355708, farkleLimit:3, farklePenalty:1000, ai:0.58 },
+  { id:61, name:"Champion Heat", target:8700, startP:0, startR:0, maxTurns:53, seed:3006791469, farkleLimit:3, farklePenalty:1000, ai:0.62 },
+  { id:62, name:"Master Roll", target:8850, startP:0, startR:0, maxTurns:53, seed:1366259934, farkleLimit:3, farklePenalty:1000, ai:0.63 },
+  { id:63, name:"Iron Nerve", target:9000, startP:0, startR:0, maxTurns:52, seed:4020695695, farkleLimit:3, farklePenalty:1000, ai:0.63 },
+  { id:64, name:"Big League", target:9150, startP:0, startR:0, maxTurns:52, seed:2380164160, farkleLimit:3, farklePenalty:1000, ai:0.64 },
+  { id:65, name:"Risk Master", target:9250, startP:0, startR:0, maxTurns:52, seed:739632625, farkleLimit:3, farklePenalty:1000, ai:0.64 },
+  { id:66, name:"Crown Chase", target:9000, startP:200, startR:1200, maxTurns:36, seed:3394068386, farkleLimit:3, farklePenalty:1000, ai:0.65 },
+  { id:67, name:"High Stakes", target:9550, startP:0, startR:0, maxTurns:51, seed:1753536851, farkleLimit:3, farklePenalty:1000, ai:0.65 },
+  { id:68, name:"Grand Duel", target:9700, startP:0, startR:0, maxTurns:51, seed:113005316, farkleLimit:3, farklePenalty:1000, ai:0.66 },
+  { id:69, name:"Pressure Peak", target:9800, startP:0, startR:0, maxTurns:51, seed:2767441077, farkleLimit:3, farklePenalty:1000, ai:0.66 },
+  { id:70, name:"Legend Gate", target:9500, startP:0, startR:1000, maxTurns:36, seed:1126909542, farkleLimit:3, farklePenalty:1000, ai:0.62 },
+  { id:71, name:"Ace Table", target:10100, startP:0, startR:0, maxTurns:50, seed:3781345303, farkleLimit:3, farklePenalty:1000, ai:0.67 },
+  { id:72, name:"Royal Roll", target:10250, startP:0, startR:0, maxTurns:49, seed:2140813768, farkleLimit:3, farklePenalty:1000, ai:0.67 },
+  { id:73, name:"Diamond Pot", target:10350, startP:0, startR:0, maxTurns:49, seed:500282233, farkleLimit:3, farklePenalty:1000, ai:0.68 },
+  { id:74, name:"Supreme Toss", target:10500, startP:0, startR:0, maxTurns:48, seed:3154717994, farkleLimit:3, farklePenalty:1000, ai:0.68 },
+  { id:75, name:"Final Heat", target:10000, startP:300, startR:1200, maxTurns:34, seed:1514186459, farkleLimit:3, farklePenalty:1000, ai:0.64 },
+  { id:76, name:"Master Duel", target:10800, startP:0, startR:0, maxTurns:47, seed:4168622220, farkleLimit:3, farklePenalty:1000, ai:0.69 },
+  { id:77, name:"Grandmaster", target:10950, startP:0, startR:0, maxTurns:46, seed:2528090685, farkleLimit:3, farklePenalty:1000, ai:0.7 },
+  { id:78, name:"Mythic Roll", target:11050, startP:0, startR:0, maxTurns:46, seed:887559150, farkleLimit:3, farklePenalty:1000, ai:0.7 },
+  { id:79, name:"Titan Table", target:11200, startP:0, startR:0, maxTurns:45, seed:3541994911, farkleLimit:3, farklePenalty:1000, ai:0.71 },
+  { id:80, name:"Oracle Dice", target:10500, startP:300, startR:1000, maxTurns:34, seed:1901463376, farkleLimit:3, farklePenalty:1000, ai:0.66 },
+  { id:81, name:"Immortal Pot", target:11500, startP:350, startR:900, maxTurns:44, seed:260931841, farkleLimit:3, farklePenalty:1000, ai:0.71 },
+  { id:82, name:"Apex Roll", target:11600, startP:350, startR:950, maxTurns:43, seed:2915367602, farkleLimit:3, farklePenalty:1000, ai:0.72 },
+  { id:83, name:"Cosmic Bet", target:11750, startP:350, startR:950, maxTurns:43, seed:1274836067, farkleLimit:3, farklePenalty:1000, ai:0.72 },
+  { id:84, name:"Nebula Pot", target:11900, startP:350, startR:950, maxTurns:42, seed:3929271828, farkleLimit:3, farklePenalty:1000, ai:0.73 },
+  { id:85, name:"Stellar Chase", target:11000, startP:400, startR:1200, maxTurns:32, seed:2288740293, farkleLimit:3, farklePenalty:1200, ai:0.68 },
+  { id:86, name:"Omega Roll", target:12150, startP:350, startR:950, maxTurns:41, seed:648208758, farkleLimit:3, farklePenalty:1200, ai:0.74 },
+  { id:87, name:"Infinity Push", target:12300, startP:350, startR:1000, maxTurns:41, seed:3302644519, farkleLimit:3, farklePenalty:1200, ai:0.74 },
+  { id:88, name:"Last Stand", target:12450, startP:350, startR:1000, maxTurns:40, seed:1662112984, farkleLimit:3, farklePenalty:1200, ai:0.75 },
+  { id:89, name:"Final Vault", target:12600, startP:400, startR:1000, maxTurns:39, seed:21581449, farkleLimit:3, farklePenalty:1200, ai:0.75 },
+  { id:90, name:"Century Sprint", target:12000, startP:500, startR:1500, maxTurns:30, seed:2676017210, farkleLimit:3, farklePenalty:1200, ai:0.7 },
+  { id:91, name:"Miracle Turn", target:12850, startP:400, startR:1050, maxTurns:38, seed:1035485675, farkleLimit:3, farklePenalty:1200, ai:0.76 },
+  { id:92, name:"Perfect Bank", target:13000, startP:400, startR:1050, maxTurns:38, seed:3689921436, farkleLimit:3, farklePenalty:1200, ai:0.76 },
+  { id:93, name:"Grand Finale", target:13150, startP:400, startR:1050, maxTurns:37, seed:2049389901, farkleLimit:3, farklePenalty:1200, ai:0.77 },
+  { id:94, name:"Legends End", target:13250, startP:400, startR:1050, maxTurns:36, seed:408858366, farkleLimit:3, farklePenalty:1200, ai:0.77 },
+  { id:95, name:"Final Boss", target:13000, startP:500, startR:1500, maxTurns:30, seed:3063294127, farkleLimit:3, farklePenalty:1200, ai:0.74 },
+  { id:96, name:"All or Nothing", target:13550, startP:400, startR:1100, maxTurns:35, seed:1422762592, farkleLimit:3, farklePenalty:1200, ai:0.78 },
+  { id:97, name:"Champion Crown", target:13700, startP:400, startR:1100, maxTurns:35, seed:4077198353, farkleLimit:3, farklePenalty:1200, ai:0.79 },
+  { id:98, name:"Farkle Emperor", target:13800, startP:400, startR:1100, maxTurns:34, seed:2436666818, farkleLimit:3, farklePenalty:1200, ai:0.79 },
+  { id:99, name:"Thousand Suns", target:14500, startP:0, startR:1000, maxTurns:36, seed:796135283, farkleLimit:3, farklePenalty:1200, ai:0.78 },
+  { id:100, name:"Destiny Roll", target:15000, startP:0, startR:0, maxTurns:40, seed:3450571044, farkleLimit:3, farklePenalty:1500, ai:0.8 }
+];
+
+const ENDLESS_NAMES = [
+    "Endless Vault", "Endless Blaze", "Endless Surge", "Endless Crown", "Endless Orbit",
+    "Endless Storm", "Endless Mirage", "Endless Forge", "Endless Apex", "Endless Horizon",
+];
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_LEVELS + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_LEVELS;
+    const seed = ((n * 1103515245 + 12345) >>> 0);
+    const rng = mulberry32(seed ^ 0x9E3779B9);
+    const name = ENDLESS_NAMES[(tier - 1) % ENDLESS_NAMES.length] + " " + tier;
+    const target = Math.round((15000 + tier * 350 + Math.min(tier, 40) * 50) / 50) * 50;
+    const maxTurns = Math.max(24, 42 - Math.floor(tier / 3));
+    const startR = Math.round((Math.min(2500, 800 + tier * 60)) / 50) * 50;
+    const startP = Math.round((Math.min(1200, Math.floor(tier / 2) * 50)) / 50) * 50;
+    const farklePenalty = tier >= 20 ? 1500 : 1200;
+    const farkleLimit = 3;
+    const ai = +(Math.min(0.88, 0.72 + tier * 0.003)).toFixed(2);
+    // small deterministic spice: occasionally tighten/loosen turns slightly
+    const turnJitter = ((rng() * 5) | 0) - 2; // -2..2
+    return { id: n, name, target, startP, startR, maxTurns: Math.max(20, maxTurns + turnJitter), seed, farkleLimit, farklePenalty, ai, endless: true };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1];
+    return generateEndlessLevel(n);
+}
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                maxUnlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, raw.maxUnlocked | 0 || 1)),
+                bestLevel: Math.max(0, raw.bestLevel | 0),
+            };
+        }
+    } catch (_) { /* ignore */ }
+    return { schema: PROGRESS_SCHEMA, maxUnlocked: 1, bestLevel: 0 };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (_) { /* ignore */ }
+}
+function clearLegacyProgress() {
+    // Versioned key (farkleCampaign_v1) isolates new campaign; remove known legacy keys if any appear later.
+    // Farkle previously had no progress key; this is a safe no-op placeholder for explicit reset policy.
+}
 
 /* chance a fresh roll of n dice has no scoring combo */
 const FARKLE_RISK = { 1: 0.67, 2: 0.44, 3: 0.28, 4: 0.13, 5: 0.08, 6: 0.02 };
@@ -140,9 +314,9 @@ function appendMiniDie(mk, parent, face) {
         mk("circle", { class: "fk-mini-pip", cx: p[0], cy: p[1], r: 6 }, g));
 }
 
-function rollDice(n) {
+function rollDice(n, rng) {
     const a = [];
-    for (let i = 0; i < n; i++) a.push(1 + ((Math.random() * 6) | 0));
+    for (let i = 0; i < n; i++) a.push(1 + (rng ? rng.int(6) : ((Math.random() * 6) | 0)));
     return a;
 }
 
@@ -243,9 +417,9 @@ function hasAnyScore(dice) {
 }
 
 /* cheat: a roll that is guaranteed to contain something scoring */
-function luckyRoll(n) {
-    let d = rollDice(n);
-    for (let i = 0; i < 80 && !hasAnyScore(d); i++) d = rollDice(n);
+function luckyRoll(n, rng) {
+    let d = rollDice(n, rng);
+    for (let i = 0; i < 80 && !hasAnyScore(d); i++) d = rollDice(n, rng);
     return d;
 }
 
@@ -270,15 +444,29 @@ function aiKeepDice(dice) {
 function botPlan(st) {
     const me = st.turn, opp = 1 - me;
     const tp = st.turnPts, n = st.dice.length;
-    if (st.totals[me] + tp >= TARGET) return "bank";
+    const target = st.target || DEFAULT_TARGET;
+    const ai = typeof st.ai === "number" ? st.ai : 0.5;
+    if (st.totals[me] + tp >= target) return "bank";
     if (st.targetBy === opp) {
         /* final turn: nothing to lose, must overtake the leader */
         return st.totals[me] + tp > st.totals[opp] ? "bank" : "roll";
     }
+    // turn-limit pressure: if turns are low, play more aggressively when behind
+    const _turnsLeft = (st.maxTurns > 0) ? Math.max(0, st.maxTurns - (st.turnsUsed | 0)) : null;
+    if (_turnsLeft != null && _turnsLeft <= 4) {
+        const behind = st.totals[opp] - (st.totals[me] + tp);
+        if (behind > 0 && tp < 350 && n >= 3) return "roll";
+        if (tp >= 200) return "bank";
+    }
     if (n === 0) return "roll"; // hot dice
     const risk = FARKLE_RISK[n] !== undefined ? FARKLE_RISK[n] : 0.3;
-    if (tp >= Math.max(250, Math.round(risk * 900))) return "bank";
+    // higher ai = slightly more willing to bank smartly / protect lead
+    const bankThreshold = Math.max(200, Math.round((risk * 900) * (0.85 + (1 - ai) * 0.3)));
+    if (tp >= bankThreshold) return "bank";
     if (tp >= 200 && n <= 2) return "bank";
+    // when far behind, take a bit more risk
+    const deficit = st.totals[opp] - st.totals[me];
+    if (deficit > 1500 && tp < 400 && n >= 3) return "roll";
     return "roll";
 }
 
@@ -294,6 +482,7 @@ export function mount(root, context = {}) {
 
     const NAMES = online ? ["Player 1", "Player 2"] : ["You", "Rival"];
     const seatName = (s) => NAMES[s];
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const fmt = (n) => n.toLocaleString("en-US");
     const mySeat = () =>
         online ? (room.isHost ? (state ? state.hostSeat : 0) : state ? 1 - state.hostSeat : 1) : 0;
@@ -317,6 +506,10 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip">LV <b data-hud="level">1</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="level-name">Warmup</span>' },
+        { raw: '<span class="gui-chip">TARGET <b data-hud="target">10000</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="turns-wrap">TURNS <b data-hud="turns">-</b></span>' },
         { raw: '<span class="gui-chip" data-seat-chip="0"><span data-hud-name="0">You</span> <span class="gui-bar"><i data-hud="bar0"></i></span></span>' },
         { raw: '<span class="gui-chip" data-seat-chip="1"><span data-hud-name="1">Rival</span> <b data-hud="score1">0</b> <span class="gui-bar"><i data-hud="bar1"></i></span></span>' },
         { raw: '<span class="gui-chip" data-hud="streak0" hidden>F×0</span>' },
@@ -356,10 +549,11 @@ export function mount(root, context = {}) {
       },
       overlays: {
         over: {
-          title: "Game over",
-          body: '<div class="fk-result" data-result><b data-result-text></b><span data-result-score></span></div>',
-          note: "R to restart",
-          primary: "Play again", primaryAction: "restart",
+          title: "Level Result",
+          body: '<div class="fk-result" data-result><b data-result-text></b><span data-result-score></span><span data-result-level style="display:block;margin-top:6px;opacity:.8;font-size:12px"></span></div>',
+          note: "R retry · N next (when clear)",
+          primary: "Retry", primaryAction: "restart",
+          secondary: "Next Level", secondaryAction: "next",
         },
         pause: {
           title: "Paused",
@@ -384,24 +578,26 @@ export function mount(root, context = {}) {
             { title: "Desktop", items: [
               'Click scoring dice, then <span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> to roll again, or <span class="gui-kbd">B</span> to bank.',
               '<span class="gui-kbd">1</span>–<span class="gui-kbd">6</span> select the matching die.',
-              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> retry · <span class="gui-kbd">N</span> next level.',
             ] },
             { title: "Mobile", items: [
               "Tap dice to select them, then tap Roll again or Bank.",
               "Use the HUD icons for help, cheats, pause, restart and exit.",
             ] },
-            { title: "Rules", items: [
+            { title: "Campaign & Rules", items: [
+              "100 handcrafted campaign levels, then endless scenarios from level 101+.",
+              "Each level sets a target score, starting scores, turn limit, and dice seed.",
               "Score with 1s (100), 5s (50), triples and above, straights (1,500) or three pairs (1,500).",
               "All six scoring dice roll again for free — hot dice.",
-              "A farkle loses the turn pot; three in a row cost 1,000 points.",
-              "First to 10,000 triggers one final turn for the opponent.",
+              "A farkle loses the turn pot; three in a row cost the level penalty.",
+              "Reach the target before turns run out. First to target triggers one final turn for the opponent.",
             ] },
           ],
           note: "Press H to reopen this guide",
           primary: "Got it", primaryAction: "help-close",
         },
       },
-    });
+    });;
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
 
@@ -416,6 +612,12 @@ export function mount(root, context = {}) {
     const resultEl = $("[data-result]");
     const resultText = $("[data-result-text]");
     const resultScore = $("[data-result-score]");
+    const resultLevel = $("[data-result-level]");
+    const levelEl = $("[data-hud='level']");
+    const levelNameEl = $("[data-hud='level-name']");
+    const targetEl = $("[data-hud='target']");
+    const turnsEl = $("[data-hud='turns']");
+    const turnsWrapEl = $("[data-hud='turns-wrap']");
     const ov = {
         over: $('[data-ov="over"]'),
         pause: $('[data-ov="pause"]'),
@@ -433,6 +635,20 @@ export function mount(root, context = {}) {
     const cheatsBtn = $("[data-cheats]");
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
+
+    // Ensure a Next Level button exists in the game-over overlay (shell support may vary).
+    (function ensureNextBtn(){
+        const overOv = ov.over;
+        if (!overOv) return;
+        if (overOv.querySelector('[data-next]') || overOv.querySelector('[data-act="next"]')) return;
+        const host = overOv.querySelector('.gui-ov-actions') || overOv.querySelector('.gui-card') || overOv;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'gui-btn gui-primary';
+        btn.setAttribute('data-next', '');
+        btn.textContent = 'Next Level';
+        host.appendChild(btn);
+    })();
 
     /* ---------------- dice elements ---------------- */
     const dieEls = [];
@@ -551,35 +767,56 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------------- state ---------------- */
-    function freshState(hostSeat) {
+    /* ---------------- campaign state ---------------- */
+    let progress = loadProgress();
+    saveProgress(progress);
+    let levelNum = Math.max(1, progress.maxUnlocked || 1);
+    let levelDef = getLevelDef(levelNum);
+    let rng = makeRng((levelDef.seed ^ (levelNum * 97)) >>> 0);
+
+    function freshState(hostSeat, def) {
+        const d = def || levelDef || getLevelDef(1);
         return {
             phase: "roll",              // roll | select | farkle | banked | over
-            turn: Math.random() < 0.5 ? 0 : 1, // random first player
-            totals: [0, 0],
+            turn: rng.next() < 0.5 ? 0 : 1, // random first player (seeded)
+            totals: [d.startP || 0, d.startR || 0],
             turnPts: 0,
             dice: [],
             sel: [],
             rollSeq: 0,
             streak: [0, 0],             // consecutive farkles per seat
             lucky: [false, false],      // cheat: next roll cannot farkle
-            targetBy: null,             // seat that reached TARGET -> final round
+            targetBy: null,             // seat that reached target -> final round
             winner: null,
             hostSeat,                   // random seat mapping in multiplayer
             note: "",
+            // campaign/level
+            levelNum: d.id || 1,
+            levelName: d.name || "Level",
+            target: d.target || DEFAULT_TARGET,
+            maxTurns: d.maxTurns || 0,
+            turnsUsed: 0,
+            farkleLimit: d.farkleLimit || DEFAULT_FARKLE_LIMIT,
+            farklePenalty: d.farklePenalty || DEFAULT_FARKLE_PENALTY,
+            ai: typeof d.ai === "number" ? d.ai : 0.5,
+            seed: d.seed || 1,
+            endless: !!d.endless,
+            cleared: false,
+            failReason: "",
         };
     }
     const selPts = () => (state ? selectionScore(state.dice, state.sel) : 0);
+    const turnsLeft = () => (!state || !state.maxTurns) ? null : Math.max(0, state.maxTurns - state.turnsUsed);
     let botKeptFor = -1;
 
     /* ---------------- authoritative game logic ---------------- */
     function doRoll(seat, n, hot) {
         let d;
         if (state.lucky[seat]) {
-            d = luckyRoll(n);
+            d = luckyRoll(n, rng);
             state.lucky[seat] = false;
         } else {
-            d = rollDice(n);
+            d = rollDice(n, rng);
         }
         state.dice = d;
         state.sel = [];
@@ -592,10 +829,12 @@ export function mount(root, context = {}) {
             state.turnPts = 0;
             state.streak[seat] += 1;
             let extra = "";
-            if (state.streak[seat] >= FARKLE_LIMIT) {
-                state.totals[seat] -= FARKLE_PENALTY;
+            const limit = state.farkleLimit || DEFAULT_FARKLE_LIMIT;
+            const penalty = state.farklePenalty || DEFAULT_FARKLE_PENALTY;
+            if (state.streak[seat] >= limit) {
+                state.totals[seat] -= penalty;
                 state.streak[seat] = 0;
-                extra = " Three farkles in a row: -" + fmt(FARKLE_PENALTY) + ".";
+                extra = " " + limit + " farkles in a row: -" + fmt(penalty) + ".";
             }
             state.phase = "farkle";
             state.note = seatName(seat) + " FARKLED - lost " + fmt(lost) + "." + extra;
@@ -603,7 +842,18 @@ export function mount(root, context = {}) {
         publish();
     }
 
-    function finish(winner) {
+    function markProgressCleared() {
+        if (online) return; // campaign progress is local
+        const cleared = state.levelNum | 0;
+        const next = cleared + 1;
+        const unlockedNext = Math.max(progress.maxUnlocked || 1, Math.min(9999, next));
+        if (unlockedNext !== progress.maxUnlocked || cleared > (progress.bestLevel || 0)) {
+            progress = { ...progress, maxUnlocked: unlockedNext, bestLevel: Math.max(progress.bestLevel || 0, cleared) };
+            saveProgress(progress);
+        }
+    }
+
+    function finish(winner, reason) {
         if (winner === null || winner === undefined) {
             winner = state.totals[0] === state.totals[1] ? -1
                 : state.totals[0] > state.totals[1] ? 0 : 1;
@@ -611,43 +861,87 @@ export function mount(root, context = {}) {
         state.winner = winner;
         state.phase = "over";
         state.sel = [];
-        state.note = winner === -1 ? "Draw!" : seatName(winner) + " wins!";
+        state.failReason = reason || "";
+        const me = mySeat();
+        const cleared = winner === me;
+        state.cleared = cleared;
+        if (cleared) {
+            markProgressCleared();
+            state.note = "Level " + state.levelNum + " clear! " + seatName(winner) + " wins.";
+        } else if (winner === -1) {
+            state.note = reason ? ("Draw. " + reason) : "Draw!";
+        } else {
+            state.note = (reason ? (reason + " ") : "") + seatName(winner) + " wins.";
+        }
     }
 
     function endTurn() {
         if (destroyed || !state || state.phase === "over") return;
+        state.turnsUsed = (state.turnsUsed | 0) + 1;
+
         /* the final turn (opponent of the target-reacher) just ended */
         if (state.targetBy !== null && state.turn !== state.targetBy) {
             finish(null);
             publish();
             return;
         }
+
+        // Turn limit reached: compare scores (player must beat rival; tie is not a clear).
+        if (state.maxTurns > 0 && state.turnsUsed >= state.maxTurns) {
+            const p = state.totals[0], r = state.totals[1];
+            if (p === r) finish(-1, "Turn limit reached.");
+            else finish(p > r ? 0 : 1, "Turn limit reached.");
+            publish();
+            return;
+        }
+
         state.turn = 1 - state.turn;
         state.turnPts = 0;
         state.dice = [];
         state.sel = [];
         state.phase = "roll";
         botKeptFor = -1;
+        const left = turnsLeft();
+        const leftTxt = left == null ? "" : (" (" + left + " turns left)");
         state.note = state.targetBy !== null
-            ? "Final turn: " + seatName(state.turn) + " must beat " + fmt(state.totals[state.targetBy]) + "."
-            : seatName(state.turn) + " to roll.";
+            ? "Final turn: " + seatName(state.turn) + " must beat " + fmt(state.totals[state.targetBy]) + "." + leftTxt
+            : seatName(state.turn) + " to roll." + leftTxt;
         publish();
     }
 
-    function newGame() {
+    function startLevel(n) {
         stopAnim();
         seenRoll = -1;
         botKeptFor = -1;
+        const requested = Math.max(1, n == null ? (progress.maxUnlocked || 1) : (n | 0));
+        if (!online) {
+            levelNum = clamp(requested, 1, Math.max(progress.maxUnlocked || 1, 1));
+            levelDef = getLevelDef(levelNum);
+        } else {
+            // Room mode: keep campaign definition for display/target, but don't gate by local progress.
+            levelNum = Math.max(1, requested | 0);
+            levelDef = getLevelDef(levelNum);
+        }
+        rng = makeRng(((levelDef.seed ^ ((levelNum * 97) >>> 0) ^ (Date.now() & 0xffff)) >>> 0));
         /* random seat mapping for multiplayer, random first turn everywhere */
-        state = freshState(online ? (Math.random() < 0.5 ? 0 : 1) : 0);
-        state.note = seatName(state.turn) + (seatName(state.turn) === "You" ? " roll" : " rolls") + " first.";
+        state = freshState(online ? (rng.next() < 0.5 ? 0 : 1) : 0, levelDef);
+        const left = turnsLeft();
+        const leftTxt = left == null ? "" : (" · " + left + " turns");
+        state.note = "Level " + state.levelNum + ": " + state.levelName + ". Target " + fmt(state.target) + leftTxt + ". " + seatName(state.turn) + " rolls first.";
         publish();
     }
+
+    function newGame() { startLevel(levelNum || progress.maxUnlocked || 1); }
 
     function applyAction(action, seat) {
         if (destroyed || !state || !action) return;
         const t = action.type;
-        if (t === "restart") { newGame(); return; }
+        if (t === "restart") { startLevel(state.levelNum || levelNum); return; }
+        if (t === "next") {
+            const next = (state && state.cleared) ? ((state.levelNum | 0) + 1) : (state ? state.levelNum : levelNum);
+            startLevel(next);
+            return;
+        }
         if (state.phase === "over") return;
 
         if (t === "toggle") {
@@ -689,7 +983,8 @@ export function mount(root, context = {}) {
             state.turnPts = 0;
             state.sel = [];
             state.streak[seat] = 0;
-            if (state.targetBy === null && state.totals[seat] >= TARGET) state.targetBy = seat;
+            const target = state.target || DEFAULT_TARGET;
+            if (state.targetBy === null && state.totals[seat] >= target) state.targetBy = seat;
             state.phase = "banked";
             state.note = seatName(seat) + " banked " + fmt(banked) + ".";
             publish();
@@ -716,7 +1011,8 @@ export function mount(root, context = {}) {
                 state.phase = "select";
                 state.note = seatName(seat) + " served a straight.";
             } else if (k === "win") {
-                state.totals[seat] = Math.max(TARGET, state.totals[1 - seat] + 1);
+                const target = state.target || DEFAULT_TARGET;
+                state.totals[seat] = Math.max(target, state.totals[1 - seat] + 1);
                 finish(seat);
             } else {
                 return;
@@ -799,6 +1095,16 @@ export function mount(root, context = {}) {
         leftEl.textContent = (state && state.dice.length ? state.dice.length : 6) + " dice";
         noteEl.textContent = state ? state.note : "";
 
+        /* level HUD */
+        if (levelEl) levelEl.textContent = state ? (state.endless ? ("E" + (state.levelNum - CAMPAIGN_LEVELS)) : String(state.levelNum)) : String(levelNum);
+        if (levelNameEl) levelNameEl.textContent = state ? state.levelName : (levelDef ? levelDef.name : "");
+        if (targetEl) targetEl.textContent = fmt(state ? (state.target || DEFAULT_TARGET) : (levelDef ? levelDef.target : DEFAULT_TARGET));
+        if (turnsEl) {
+            const tl = turnsLeft();
+            turnsEl.textContent = tl == null ? "∞" : String(tl);
+        }
+        if (turnsWrapEl) turnsWrapEl.style.opacity = (state && state.maxTurns > 0 && turnsLeft() != null && turnsLeft() <= 6) ? "1" : "";
+
         /* dice layout */
         const n = state ? state.dice.length : 0;
         for (let i = 0; i < 6; i++) {
@@ -844,11 +1150,25 @@ export function mount(root, context = {}) {
         /* result overlay */
         if (over) {
             show(resultEl);
-            resultEl.className = "gui-body fk-result " + (state.winner === -1 ? "draw" : state.winner === me ? "win" : "lose");
-            resultText.textContent = state.winner === -1 ? "Draw!" : state.winner === me ? "You win!" : seatName(state.winner) + " wins!";
-            resultScore.textContent = NAMES[0] + " " + fmt(state.totals[0]) + " — " + NAMES[1] + " " + fmt(state.totals[1]);
+            const cleared = !!state.cleared;
+            resultEl.className = "gui-body fk-result " + (state.winner === -1 ? "draw" : cleared ? "win" : "lose");
+            resultText.textContent = cleared
+                ? ("Level " + state.levelNum + " Clear!")
+                : (state.winner === -1 ? "Draw!" : (seatName(state.winner) + " wins"));
+            resultScore.textContent = NAMES[0] + " " + fmt(state.totals[0]) + " — " + NAMES[1] + " " + fmt(state.totals[1]) + " (target " + fmt(state.target || DEFAULT_TARGET) + ")";
+            if (resultLevel) {
+                const next = (state.levelNum | 0) + 1;
+                const nextDef = getLevelDef(next);
+                resultLevel.textContent = cleared
+                    ? ("Next: Level " + next + " — " + nextDef.name)
+                    : (state.failReason ? state.failReason : "Try this level again.");
+            }
+            const nextBtn = root.querySelector('[data-next], [data-act="next"]');
+            if (nextBtn) nextBtn.style.display = cleared ? "" : "none";
         } else {
             hide(resultEl);
+            const nextBtn = root.querySelector('[data-next], [data-act="next"]');
+            if (nextBtn) nextBtn.style.display = "none";
         }
 
         /* cheat availability */
@@ -933,6 +1253,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
+        if (t.closest("[data-next]") || t.closest('[data-act="next"]')) { submitAction({ type: "next" }); return; }
         const b = t.closest("button");
         if (!b || !root.contains(b) || b.disabled) return;
         if (b.dataset.cheat) {
@@ -962,6 +1283,7 @@ export function mount(root, context = {}) {
             e.preventDefault(); return;
         }
         if (code === "KeyR") { restartGame(); e.preventDefault(); return; }
+        if (code === "KeyN") { if (state && state.cleared) submitAction({ type: "next" }); e.preventDefault(); return; }
         if (helpOpen || cheatsOpen) return;
         if (paused) {
             if (code === "Space" || code === "Enter") { togglePause(false); e.preventDefault(); }

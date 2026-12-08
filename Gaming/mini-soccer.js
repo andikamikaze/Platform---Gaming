@@ -69,11 +69,14 @@ export const META = {
     name: "Mini Soccer",
     category: "sports",
     catLabel: "Sports",
-    desc: "Sepak bola arcade hingga 5 pemain per tim (termasuk kiper). Dribble, slide tackle, dan tendangan bertenaga — vs bot, level acak, atau multiplayer.",
+    desc: "Sepak bola arcade hingga 5 pemain per tim (termasuk kiper). 100 level campaign handcrafted + endless 101+ — vs bot, campaign, atau multiplayer.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="9"/><path d="M24 15v18M15 24h18M24 15l-7-5M24 15l7-5M24 33l-7 5M24 33l7 5"/></svg>',
     bg: ["#86efac", "#16a34a"],
-    bestKey: "miniSoccerBestLevel",
+    bestKey: "miniSoccerBestLevel_v2",
 };
+
+const PROGRESS_KEY = "miniSoccerProgress_v2";
+const PROGRESS_SCHEMA = 2;
 
 /* ================= konstanta & aturan murni (tanpa DOM) ================= */
 const W = 880, H = 520;
@@ -172,22 +175,150 @@ function levelSolvable(obstacles, mouthHalf) {
     return false;
 }
 
-/* generator level acak yang selalu bisa diselesaikan:
-   coba beberapa kandidat; kalau buntu, kurangi rintangan; fallback 0 rintangan. */
-function genLevel(n, seed) {
-    const rnd = mulberry32(seed);
-    const defs = Math.min(1 + ((n - 1) >> 1), 4);
-    const target = n < 3 ? 1 : n < 6 ? 2 : 3;
-    const time = Math.max(35, 60 - (n - 1) * 3);
-    let want = Math.min(2 + n, 9);
+/* ================= LEVELS 1-100 (handcrafted, static) =================
+   Sports campaign mechanic (GAME_LEVEL_AUDIT): setiap level = tantangan match/drill
+   (target poin, lawan AI level, handicap, kondisi arena). L101+ generator lawan/kondisi.
+   Shape: { n, diff, target, time, defs, obstacles:[{x,y,w,h}] }
+   - diff: AI profile (easy/normal/hard)
+   - target: gol yang harus dicetak pemain (tim biru) sebelum waktu habis
+   - time: detik
+   - defs: jumlah defender AI (oppSize = 1 GK + defs) -> handicap komposisi lawan
+   - obstacles: arena modifier (rintangan di sisi kanan/lapangan), jalur ke gawang tetap ada
+*/
+const LEVELS = [
+    /* Tier 1 (1-10): tutorial - easy, 1 def, sedikit rintangan */
+    { n: 1, diff: "easy", target: 1, time: 60, defs: 1, obstacles: [] },
+    { n: 2, diff: "easy", target: 1, time: 60, defs: 1, obstacles: [{ x: 620, y: 210, w: 44, h: 90 }] },
+    { n: 3, diff: "easy", target: 1, time: 58, defs: 1, obstacles: [{ x: 580, y: 120, w: 40, h: 70 }, { x: 580, y: 330, w: 40, h: 70 }] },
+    { n: 4, diff: "easy", target: 1, time: 58, defs: 1, obstacles: [{ x: 660, y: 200, w: 70, h: 40 }] },
+    { n: 5, diff: "easy", target: 2, time: 58, defs: 1, obstacles: [{ x: 540, y: 230, w: 36, h: 100 }, { x: 700, y: 150, w: 36, h: 90 }] },
+    { n: 6, diff: "easy", target: 2, time: 56, defs: 1, obstacles: [{ x: 600, y: 90, w: 50, h: 60 }, { x: 600, y: 370, w: 50, h: 60 }] },
+    { n: 7, diff: "easy", target: 2, time: 56, defs: 1, obstacles: [{ x: 560, y: 170, w: 40, h: 120 }, { x: 700, y: 260, w: 50, h: 50 }] },
+    { n: 8, diff: "easy", target: 2, time: 55, defs: 2, obstacles: [{ x: 640, y: 140, w: 45, h: 80 }] },
+    { n: 9, diff: "easy", target: 2, time: 55, defs: 2, obstacles: [{ x: 520, y: 280, w: 60, h: 40 }, { x: 680, y: 180, w: 40, h: 100 }] },
+    { n: 10, diff: "easy", target: 2, time: 55, defs: 2, obstacles: [{ x: 590, y: 220, w: 55, h: 55 }, { x: 720, y: 320, w: 35, h: 80 }] },
+    /* Tier 2 (11-20): easy/normal transisi */
+    { n: 11, diff: "easy", target: 2, time: 54, defs: 2, obstacles: [{ x: 550, y: 100, w: 40, h: 90 }, { x: 670, y: 300, w: 60, h: 45 }] },
+    { n: 12, diff: "easy", target: 2, time: 54, defs: 2, obstacles: [{ x: 610, y: 260, w: 80, h: 35 }, { x: 730, y: 120, w: 35, h: 90 }] },
+    { n: 13, diff: "normal", target: 2, time: 54, defs: 2, obstacles: [{ x: 560, y: 200, w: 45, h: 110 }] },
+    { n: 14, diff: "normal", target: 2, time: 52, defs: 2, obstacles: [{ x: 500, y: 150, w: 50, h: 50 }, { x: 650, y: 300, w: 50, h: 50 }] },
+    { n: 15, diff: "normal", target: 2, time: 52, defs: 2, obstacles: [{ x: 600, y: 110, w: 35, h: 100 }, { x: 600, y: 320, w: 35, h: 100 }] },
+    { n: 16, diff: "normal", target: 2, time: 52, defs: 2, obstacles: [{ x: 540, y: 240, w: 70, h: 40 }, { x: 700, y: 140, w: 40, h: 70 }, { x: 700, y: 340, w: 40, h: 60 }] },
+    { n: 17, diff: "normal", target: 3, time: 55, defs: 2, obstacles: [{ x: 630, y: 170, w: 50, h: 80 }] },
+    { n: 18, diff: "normal", target: 2, time: 50, defs: 2, obstacles: [{ x: 520, y: 120, w: 45, h: 65 }, { x: 620, y: 280, w: 45, h: 65 }, { x: 730, y: 180, w: 35, h: 90 }] },
+    { n: 19, diff: "normal", target: 3, time: 55, defs: 2, obstacles: [{ x: 580, y: 320, w: 80, h: 40 }, { x: 700, y: 100, w: 40, h: 80 }] },
+    { n: 20, diff: "normal", target: 2, time: 48, defs: 2, obstacles: [{ x: 560, y: 150, w: 40, h: 60 }, { x: 560, y: 320, w: 40, h: 60 }, { x: 690, y: 230, w: 60, h: 50 }] },
+    /* Tier 3 (21-30): normal, 2 def, 2 gol */
+    { n: 21, diff: "normal", target: 2, time: 50, defs: 2, obstacles: [{ x: 610, y: 90, w: 45, h: 75 }, { x: 610, y: 350, w: 45, h: 75 }, { x: 740, y: 220, w: 35, h: 70 }] },
+    { n: 22, diff: "normal", target: 2, time: 48, defs: 2, obstacles: [{ x: 530, y: 200, w: 55, h: 55 }, { x: 660, y: 120, w: 40, h: 90 }, { x: 660, y: 330, w: 40, h: 70 }] },
+    { n: 23, diff: "normal", target: 2, time: 48, defs: 2, obstacles: [{ x: 590, y: 260, w: 90, h: 35 }, { x: 500, y: 120, w: 35, h: 80 }, { x: 720, y: 160, w: 40, h: 60 }] },
+    { n: 24, diff: "normal", target: 3, time: 55, defs: 2, obstacles: [{ x: 640, y: 200, w: 50, h: 100 }, { x: 520, y: 320, w: 60, h: 40 }] },
+    { n: 25, diff: "normal", target: 2, time: 46, defs: 2, obstacles: [{ x: 570, y: 100, w: 40, h: 80 }, { x: 570, y: 340, w: 40, h: 80 }, { x: 700, y: 210, w: 55, h: 55 }] },
+    { n: 26, diff: "normal", target: 3, time: 55, defs: 2, obstacles: [{ x: 550, y: 180, w: 35, h: 120 }, { x: 680, y: 100, w: 50, h: 50 }, { x: 720, y: 340, w: 50, h: 50 }] },
+    { n: 27, diff: "normal", target: 2, time: 45, defs: 2, obstacles: [{ x: 500, y: 260, w: 70, h: 40 }, { x: 620, y: 140, w: 40, h: 90 }, { x: 740, y: 280, w: 40, h: 90 }] },
+    { n: 28, diff: "normal", target: 3, time: 55, defs: 3, obstacles: [{ x: 600, y: 220, w: 60, h: 60 }] },
+    { n: 29, diff: "normal", target: 2, time: 45, defs: 3, obstacles: [{ x: 540, y: 130, w: 45, h: 70 }, { x: 660, y: 300, w: 70, h: 40 }, { x: 750, y: 150, w: 35, h: 80 }] },
+    { n: 30, diff: "normal", target: 3, time: 52, defs: 3, obstacles: [{ x: 580, y: 180, w: 40, h: 130 }, { x: 700, y: 240, w: 60, h: 45 }] },
+    /* Tier 4 (31-40): normal, 3 def, tekanan waktu */
+    { n: 31, diff: "normal", target: 2, time: 44, defs: 3, obstacles: [{ x: 520, y: 100, w: 50, h: 60 }, { x: 520, y: 360, w: 50, h: 60 }, { x: 660, y: 220, w: 50, h: 70 }] },
+    { n: 32, diff: "normal", target: 3, time: 52, defs: 3, obstacles: [{ x: 600, y: 120, w: 35, h: 90 }, { x: 600, y: 310, w: 35, h: 90 }, { x: 720, y: 200, w: 45, h: 100 }] },
+    { n: 33, diff: "normal", target: 2, time: 42, defs: 3, obstacles: [{ x: 560, y: 250, w: 80, h: 35 }, { x: 680, y: 130, w: 40, h: 80 }, { x: 500, y: 340, w: 55, h: 45 }] },
+    { n: 34, diff: "normal", target: 3, time: 50, defs: 3, obstacles: [{ x: 540, y: 160, w: 45, h: 100 }, { x: 670, y: 280, w: 45, h: 100 }, { x: 760, y: 170, w: 35, h: 70 }] },
+    { n: 35, diff: "normal", target: 3, time: 50, defs: 3, obstacles: [{ x: 610, y: 90, w: 60, h: 50 }, { x: 610, y: 380, w: 60, h: 50 }, { x: 730, y: 230, w: 40, h: 80 }] },
+    { n: 36, diff: "normal", target: 2, time: 40, defs: 3, obstacles: [{ x: 500, y: 200, w: 40, h: 120 }, { x: 630, y: 120, w: 60, h: 45 }, { x: 700, y: 320, w: 60, h: 45 }] },
+    { n: 37, diff: "normal", target: 3, time: 48, defs: 3, obstacles: [{ x: 580, y: 150, w: 50, h: 70 }, { x: 580, y: 300, w: 50, h: 70 }, { x: 720, y: 220, w: 40, h: 80 }] },
+    { n: 38, diff: "normal", target: 3, time: 48, defs: 3, obstacles: [{ x: 550, y: 280, w: 70, h: 40 }, { x: 660, y: 100, w: 40, h: 90 }, { x: 750, y: 300, w: 35, h: 90 }] },
+    { n: 39, diff: "normal", target: 3, time: 46, defs: 3, obstacles: [{ x: 520, y: 140, w: 45, h: 80 }, { x: 640, y: 240, w: 70, h: 40 }, { x: 740, y: 120, w: 35, h: 80 }] },
+    { n: 40, diff: "normal", target: 3, time: 45, defs: 3, obstacles: [{ x: 590, y: 200, w: 55, h: 55 }, { x: 700, y: 100, w: 40, h: 70 }, { x: 700, y: 350, w: 40, h: 70 }] },
+    /* Tier 5 (41-50): normal/hard, 3 def, 3 gol */
+    { n: 41, diff: "normal", target: 3, time: 46, defs: 3, obstacles: [{ x: 500, y: 180, w: 50, h: 50 }, { x: 620, y: 280, w: 50, h: 90 }, { x: 740, y: 150, w: 40, h: 90 }] },
+    { n: 42, diff: "normal", target: 3, time: 45, defs: 3, obstacles: [{ x: 560, y: 110, w: 40, h: 100 }, { x: 560, y: 320, w: 40, h: 80 }, { x: 690, y: 220, w: 70, h: 40 }] },
+    { n: 43, diff: "hard", target: 3, time: 48, defs: 3, obstacles: [{ x: 540, y: 230, w: 60, h: 50 }, { x: 680, y: 140, w: 40, h: 80 }] },
+    { n: 44, diff: "hard", target: 3, time: 46, defs: 3, obstacles: [{ x: 600, y: 160, w: 45, h: 110 }, { x: 720, y: 300, w: 55, h: 45 }, { x: 500, y: 340, w: 45, h: 60 }] },
+    { n: 45, diff: "hard", target: 3, time: 45, defs: 3, obstacles: [{ x: 520, y: 120, w: 55, h: 55 }, { x: 640, y: 260, w: 40, h: 100 }, { x: 750, y: 180, w: 35, h: 80 }] },
+    { n: 46, diff: "hard", target: 3, time: 45, defs: 3, obstacles: [{ x: 580, y: 90, w: 40, h: 80 }, { x: 580, y: 350, w: 40, h: 80 }, { x: 700, y: 200, w: 60, h: 60 }, { x: 500, y: 230, w: 35, h: 70 }] },
+    { n: 47, diff: "hard", target: 3, time: 44, defs: 3, obstacles: [{ x: 550, y: 200, w: 70, h: 40 }, { x: 660, y: 120, w: 40, h: 70 }, { x: 660, y: 340, w: 40, h: 70 }, { x: 760, y: 240, w: 35, h: 70 }] },
+    { n: 48, diff: "hard", target: 3, time: 44, defs: 3, obstacles: [{ x: 610, y: 150, w: 35, h: 120 }, { x: 720, y: 100, w: 50, h: 50 }, { x: 500, y: 300, w: 60, h: 45 }, { x: 720, y: 360, w: 50, h: 50 }] },
+    { n: 49, diff: "hard", target: 3, time: 43, defs: 3, obstacles: [{ x: 530, y: 140, w: 45, h: 90 }, { x: 640, y: 280, w: 80, h: 35 }, { x: 740, y: 160, w: 40, h: 90 }, { x: 590, y: 360, w: 50, h: 50 }] },
+    { n: 50, diff: "hard", target: 3, time: 43, defs: 3, obstacles: [{ x: 570, y: 180, w: 50, h: 60 }, { x: 570, y: 300, w: 50, h: 60 }, { x: 700, y: 120, w: 40, h: 80 }, { x: 700, y: 320, w: 40, h: 80 }] },
+    /* Tier 6 (51-60): hard, 3 def, 3-4 gol */
+    { n: 51, diff: "hard", target: 3, time: 44, defs: 3, obstacles: [{ x: 500, y: 100, w: 45, h: 70 }, { x: 600, y: 240, w: 60, h: 50 }, { x: 720, y: 140, w: 40, h: 100 }, { x: 620, y: 370, w: 70, h: 40 }] },
+    { n: 52, diff: "hard", target: 4, time: 52, defs: 3, obstacles: [{ x: 560, y: 200, w: 40, h: 120 }, { x: 680, y: 120, w: 55, h: 55 }, { x: 680, y: 340, w: 55, h: 55 }] },
+    { n: 53, diff: "hard", target: 3, time: 42, defs: 3, obstacles: [{ x: 540, y: 260, w: 70, h: 40 }, { x: 650, y: 160, w: 40, h: 90 }, { x: 750, y: 280, w: 35, h: 90 }, { x: 500, y: 120, w: 40, h: 60 }] },
+    { n: 54, diff: "hard", target: 4, time: 52, defs: 3, obstacles: [{ x: 590, y: 100, w: 50, h: 70 }, { x: 590, y: 340, w: 50, h: 70 }, { x: 710, y: 220, w: 45, h: 80 }, { x: 500, y: 220, w: 35, h: 80 }] },
+    { n: 55, diff: "hard", target: 3, time: 40, defs: 3, obstacles: [{ x: 620, y: 180, w: 55, h: 55 }, { x: 620, y: 300, w: 55, h: 55 }, { x: 740, y: 120, w: 35, h: 90 }, { x: 500, y: 320, w: 60, h: 45 }] },
+    { n: 56, diff: "hard", target: 4, time: 50, defs: 4, obstacles: [{ x: 560, y: 140, w: 45, h: 80 }, { x: 680, y: 260, w: 70, h: 40 }, { x: 740, y: 340, w: 40, h: 60 }] },
+    { n: 57, diff: "hard", target: 3, time: 40, defs: 4, obstacles: [{ x: 520, y: 200, w: 40, h: 110 }, { x: 640, y: 120, w: 60, h: 50 }, { x: 700, y: 300, w: 50, h: 80 }, { x: 600, y: 360, w: 45, h: 55 }] },
+    { n: 58, diff: "hard", target: 4, time: 50, defs: 4, obstacles: [{ x: 580, y: 240, w: 80, h: 35 }, { x: 700, y: 140, w: 40, h: 70 }, { x: 500, y: 140, w: 40, h: 70 }, { x: 660, y: 360, w: 60, h: 45 }] },
+    { n: 59, diff: "hard", target: 3, time: 40, defs: 4, obstacles: [{ x: 550, y: 100, w: 50, h: 60 }, { x: 550, y: 360, w: 50, h: 60 }, { x: 660, y: 210, w: 45, h: 90 }, { x: 760, y: 160, w: 35, h: 80 }] },
+    { n: 60, diff: "hard", target: 4, time: 48, defs: 4, obstacles: [{ x: 600, y: 150, w: 40, h: 100 }, { x: 600, y: 310, w: 40, h: 70 }, { x: 720, y: 240, w: 55, h: 55 }, { x: 500, y: 260, w: 50, h: 50 }] },
+    /* Tier 7 (61-70): hard, 4 def, rintangan padat */
+    { n: 61, diff: "hard", target: 3, time: 40, defs: 4, obstacles: [{ x: 530, y: 180, w: 45, h: 70 }, { x: 630, y: 280, w: 45, h: 90 }, { x: 730, y: 120, w: 40, h: 80 }, { x: 730, y: 340, w: 40, h: 70 }] },
+    { n: 62, diff: "hard", target: 4, time: 48, defs: 4, obstacles: [{ x: 570, y: 120, w: 40, h: 90 }, { x: 570, y: 320, w: 40, h: 90 }, { x: 690, y: 200, w: 60, h: 50 }, { x: 760, y: 300, w: 35, h: 80 }] },
+    { n: 63, diff: "hard", target: 3, time: 38, defs: 4, obstacles: [{ x: 500, y: 240, w: 60, h: 45 }, { x: 620, y: 140, w: 40, h: 80 }, { x: 700, y: 280, w: 70, h: 40 }, { x: 750, y: 150, w: 35, h: 70 }] },
+    { n: 64, diff: "hard", target: 4, time: 48, defs: 4, obstacles: [{ x: 560, y: 200, w: 55, h: 55 }, { x: 660, y: 100, w: 40, h: 80 }, { x: 660, y: 340, w: 40, h: 80 }, { x: 750, y: 230, w: 40, h: 70 }] },
+    { n: 65, diff: "hard", target: 3, time: 38, defs: 4, obstacles: [{ x: 590, y: 160, w: 35, h: 120 }, { x: 700, y: 120, w: 50, h: 50 }, { x: 700, y: 340, w: 50, h: 50 }, { x: 500, y: 300, w: 55, h: 45 }, { x: 760, y: 240, w: 30, h: 60 }] },
+    { n: 66, diff: "hard", target: 4, time: 46, defs: 4, obstacles: [{ x: 540, y: 130, w: 50, h: 70 }, { x: 640, y: 260, w: 50, h: 90 }, { x: 740, y: 170, w: 40, h: 80 }, { x: 600, y: 380, w: 70, h: 35 }] },
+    { n: 67, diff: "hard", target: 4, time: 46, defs: 4, obstacles: [{ x: 520, y: 280, w: 70, h: 40 }, { x: 620, y: 160, w: 40, h: 90 }, { x: 720, y: 290, w: 50, h: 70 }, { x: 700, y: 110, w: 45, h: 55 }] },
+    { n: 68, diff: "hard", target: 3, time: 36, defs: 4, obstacles: [{ x: 580, y: 100, w: 45, h: 75 }, { x: 580, y: 340, w: 45, h: 75 }, { x: 690, y: 220, w: 60, h: 60 }, { x: 500, y: 210, w: 35, h: 90 }, { x: 760, y: 130, w: 35, h: 70 }] },
+    { n: 69, diff: "hard", target: 4, time: 45, defs: 4, obstacles: [{ x: 550, y: 200, w: 60, h: 50 }, { x: 670, y: 120, w: 40, h: 80 }, { x: 670, y: 330, w: 40, h: 80 }, { x: 760, y: 240, w: 35, h: 80 }] },
+    { n: 70, diff: "hard", target: 4, time: 45, defs: 4, obstacles: [{ x: 600, y: 180, w: 50, h: 60 }, { x: 600, y: 300, w: 50, h: 60 }, { x: 720, y: 140, w: 40, h: 90 }, { x: 500, y: 140, w: 45, h: 70 }, { x: 720, y: 340, w: 40, h: 60 }] },
+    /* Tier 8 (71-80): hard, 4 def, 4 gol */
+    { n: 71, diff: "hard", target: 4, time: 44, defs: 4, obstacles: [{ x: 530, y: 120, w: 50, h: 60 }, { x: 630, y: 250, w: 45, h: 100 }, { x: 740, y: 160, w: 40, h: 80 }, { x: 560, y: 350, w: 70, h: 40 }] },
+    { n: 72, diff: "hard", target: 4, time: 44, defs: 4, obstacles: [{ x: 570, y: 150, w: 40, h: 100 }, { x: 570, y: 320, w: 40, h: 70 }, { x: 690, y: 220, w: 70, h: 40 }, { x: 760, y: 320, w: 35, h: 80 }, { x: 500, y: 240, w: 35, h: 60 }] },
+    { n: 73, diff: "hard", target: 4, time: 42, defs: 4, obstacles: [{ x: 610, y: 100, w: 45, h: 80 }, { x: 610, y: 340, w: 45, h: 80 }, { x: 720, y: 200, w: 50, h: 90 }, { x: 500, y: 180, w: 55, h: 50 }, { x: 500, y: 320, w: 55, h: 50 }] },
+    { n: 74, diff: "hard", target: 4, time: 42, defs: 4, obstacles: [{ x: 550, y: 240, w: 70, h: 40 }, { x: 660, y: 130, w: 40, h: 90 }, { x: 660, y: 320, w: 40, h: 80 }, { x: 760, y: 220, w: 35, h: 90 }] },
+    { n: 75, diff: "hard", target: 4, time: 42, defs: 4, obstacles: [{ x: 590, y: 180, w: 55, h: 55 }, { x: 590, y: 300, w: 55, h: 55 }, { x: 710, y: 120, w: 40, h: 80 }, { x: 710, y: 340, w: 40, h: 70 }, { x: 500, y: 240, w: 40, h: 60 }] },
+    { n: 76, diff: "hard", target: 4, time: 40, defs: 4, obstacles: [{ x: 520, y: 140, w: 45, h: 80 }, { x: 640, y: 260, w: 60, h: 50 }, { x: 740, y: 150, w: 40, h: 90 }, { x: 600, y: 370, w: 80, h: 35 }, { x: 500, y: 320, w: 45, h: 60 }] },
+    { n: 77, diff: "hard", target: 4, time: 40, defs: 4, obstacles: [{ x: 560, y: 100, w: 40, h: 90 }, { x: 560, y: 330, w: 40, h: 90 }, { x: 670, y: 200, w: 50, h: 100 }, { x: 760, y: 120, w: 35, h: 80 }, { x: 760, y: 340, w: 35, h: 70 }] },
+    { n: 78, diff: "hard", target: 4, time: 40, defs: 4, obstacles: [{ x: 600, y: 140, w: 35, h: 110 }, { x: 700, y: 260, w: 70, h: 40 }, { x: 500, y: 220, w: 50, h: 50 }, { x: 720, y: 360, w: 50, h: 50 }, { x: 520, y: 350, w: 45, h: 55 }] },
+    { n: 79, diff: "hard", target: 5, time: 50, defs: 4, obstacles: [{ x: 540, y: 180, w: 50, h: 70 }, { x: 650, y: 120, w: 40, h: 80 }, { x: 650, y: 320, w: 40, h: 80 }, { x: 750, y: 240, w: 40, h: 80 }] },
+    { n: 80, diff: "hard", target: 4, time: 38, defs: 4, obstacles: [{ x: 580, y: 220, w: 60, h: 50 }, { x: 700, y: 120, w: 40, h: 80 }, { x: 700, y: 320, w: 40, h: 80 }, { x: 500, y: 130, w: 45, h: 70 }, { x: 500, y: 330, w: 45, h: 70 }] },
+    /* Tier 9 (81-90): expert, 4 def, 4-5 gol, arena ketat */
+    { n: 81, diff: "hard", target: 4, time: 40, defs: 4, obstacles: [{ x: 520, y: 100, w: 50, h: 65 }, { x: 520, y: 360, w: 50, h: 65 }, { x: 620, y: 200, w: 45, h: 110 }, { x: 730, y: 150, w: 40, h: 80 }, { x: 730, y: 320, w: 40, h: 80 }] },
+    { n: 82, diff: "hard", target: 5, time: 50, defs: 4, obstacles: [{ x: 560, y: 160, w: 40, h: 100 }, { x: 660, y: 260, w: 70, h: 40 }, { x: 750, y: 140, w: 35, h: 90 }, { x: 600, y: 360, w: 60, h: 45 }] },
+    { n: 83, diff: "hard", target: 4, time: 38, defs: 4, obstacles: [{ x: 540, y: 240, w: 60, h: 45 }, { x: 650, y: 130, w: 40, h: 90 }, { x: 650, y: 330, w: 40, h: 70 }, { x: 750, y: 240, w: 40, h: 90 }, { x: 500, y: 120, w: 40, h: 70 }] },
+    { n: 84, diff: "hard", target: 5, time: 48, defs: 4, obstacles: [{ x: 590, y: 120, w: 50, h: 70 }, { x: 590, y: 330, w: 50, h: 70 }, { x: 700, y: 220, w: 55, h: 70 }, { x: 500, y: 220, w: 40, h: 80 }] },
+    { n: 85, diff: "hard", target: 4, time: 38, defs: 4, obstacles: [{ x: 570, y: 180, w: 45, h: 70 }, { x: 570, y: 310, w: 45, h: 70 }, { x: 690, y: 140, w: 40, h: 90 }, { x: 690, y: 320, w: 40, h: 70 }, { x: 760, y: 230, w: 35, h: 70 }] },
+    { n: 86, diff: "hard", target: 5, time: 48, defs: 4, obstacles: [{ x: 530, y: 150, w: 45, h: 80 }, { x: 630, y: 270, w: 60, h: 45 }, { x: 730, y: 160, w: 40, h: 100 }, { x: 620, y: 370, w: 70, h: 35 }, { x: 500, y: 320, w: 50, h: 50 }] },
+    { n: 87, diff: "hard", target: 4, time: 36, defs: 4, obstacles: [{ x: 600, y: 100, w: 40, h: 85 }, { x: 600, y: 340, w: 40, h: 85 }, { x: 700, y: 200, w: 60, h: 60 }, { x: 500, y: 200, w: 45, h: 100 }, { x: 760, y: 130, w: 35, h: 80 }] },
+    { n: 88, diff: "hard", target: 5, time: 48, defs: 4, obstacles: [{ x: 560, y: 130, w: 50, h: 60 }, { x: 560, y: 330, w: 50, h: 60 }, { x: 670, y: 230, w: 45, h: 90 }, { x: 750, y: 160, w: 35, h: 80 }, { x: 750, y: 330, w: 35, h: 70 }] },
+    { n: 89, diff: "hard", target: 4, time: 36, defs: 4, obstacles: [{ x: 520, y: 200, w: 45, h: 110 }, { x: 640, y: 120, w: 55, h: 55 }, { x: 640, y: 340, w: 55, h: 55 }, { x: 730, y: 230, w: 50, h: 70 }, { x: 580, y: 360, w: 50, h: 45 }] },
+    { n: 90, diff: "hard", target: 5, time: 46, defs: 4, obstacles: [{ x: 580, y: 160, w: 40, h: 100 }, { x: 580, y: 300, w: 40, h: 70 }, { x: 690, y: 120, w: 50, h: 60 }, { x: 690, y: 340, w: 50, h: 60 }, { x: 760, y: 240, w: 35, h: 70 }] },
+    /* Tier 10 (91-100): master, 4 def, 5 gol, arena paling ketat */
+    { n: 91, diff: "hard", target: 5, time: 46, defs: 4, obstacles: [{ x: 540, y: 120, w: 50, h: 70 }, { x: 540, y: 330, w: 50, h: 70 }, { x: 650, y: 210, w: 45, h: 100 }, { x: 740, y: 140, w: 40, h: 80 }, { x: 740, y: 320, w: 40, h: 80 }] },
+    { n: 92, diff: "hard", target: 5, time: 45, defs: 4, obstacles: [{ x: 560, y: 200, w: 60, h: 50 }, { x: 660, y: 120, w: 40, h: 80 }, { x: 660, y: 330, w: 40, h: 80 }, { x: 750, y: 220, w: 40, h: 90 }, { x: 500, y: 300, w: 45, h: 70 }] },
+    { n: 93, diff: "hard", target: 5, time: 45, defs: 4, obstacles: [{ x: 520, y: 140, w: 45, h: 90 }, { x: 620, y: 260, w: 55, h: 60 }, { x: 720, y: 140, w: 40, h: 90 }, { x: 720, y: 330, w: 40, h: 70 }, { x: 590, y: 370, w: 70, h: 35 }] },
+    { n: 94, diff: "hard", target: 5, time: 44, defs: 4, obstacles: [{ x: 590, y: 110, w: 45, h: 80 }, { x: 590, y: 340, w: 45, h: 80 }, { x: 700, y: 200, w: 50, h: 90 }, { x: 500, y: 230, w: 45, h: 70 }, { x: 760, y: 130, w: 35, h: 70 }] },
+    { n: 95, diff: "hard", target: 5, time: 44, defs: 4, obstacles: [{ x: 550, y: 170, w: 40, h: 100 }, { x: 640, y: 280, w: 70, h: 40 }, { x: 740, y: 160, w: 40, h: 90 }, { x: 660, y: 360, w: 60, h: 45 }, { x: 500, y: 340, w: 45, h: 60 }] },
+    { n: 96, diff: "hard", target: 5, time: 43, defs: 4, obstacles: [{ x: 570, y: 120, w: 50, h: 70 }, { x: 570, y: 330, w: 50, h: 70 }, { x: 680, y: 220, w: 45, h: 90 }, { x: 760, y: 140, w: 35, h: 80 }, { x: 760, y: 320, w: 35, h: 80 }] },
+    { n: 97, diff: "hard", target: 5, time: 42, defs: 4, obstacles: [{ x: 530, y: 200, w: 45, h: 110 }, { x: 630, y: 130, w: 50, h: 60 }, { x: 630, y: 340, w: 50, h: 60 }, { x: 730, y: 230, w: 50, h: 80 }, { x: 700, y: 120, w: 40, h: 55 }] },
+    { n: 98, diff: "hard", target: 5, time: 42, defs: 4, obstacles: [{ x: 560, y: 150, w: 40, h: 100 }, { x: 560, y: 310, w: 40, h: 90 }, { x: 670, y: 200, w: 60, h: 60 }, { x: 750, y: 130, w: 35, h: 90 }, { x: 750, y: 320, w: 35, h: 80 }] },
+    { n: 99, diff: "hard", target: 5, time: 40, defs: 4, obstacles: [{ x: 520, y: 120, w: 50, h: 70 }, { x: 520, y: 340, w: 50, h: 70 }, { x: 620, y: 220, w: 50, h: 90 }, { x: 720, y: 140, w: 45, h: 80 }, { x: 720, y: 320, w: 45, h: 80 }] },
+    { n: 100, diff: "hard", target: 5, time: 40, defs: 4, obstacles: [{ x: 540, y: 160, w: 45, h: 90 }, { x: 540, y: 310, w: 45, h: 80 }, { x: 650, y: 120, w: 40, h: 80 }, { x: 650, y: 320, w: 40, h: 90 }, { x: 740, y: 210, w: 50, h: 90 }] },
+];
+
+function getPredefinedLevel(n) {
+    return LEVELS[n - 1] || null;
+}
+
+/* generator endless 101+: lawan/kondisi acak tapi solvable (sesuai mekanik sports). */
+function genEndlessLevel(n, seed) {
+    const rnd = mulberry32(((seed >>> 0) ^ ((n * 0x9e3779b1) >>> 0)) >>> 0);
+    const tier = n - 100; /* 1.. */
+    const defs = 4;
+    const target = Math.min(7, 5 + Math.floor(tier / 25));
+    const time = Math.max(30, 40 - Math.floor(tier / 12) * 2);
+    const diff = "hard";
+    let want = Math.min(5 + Math.floor(tier / 10), 8);
     let obstacles = [];
     for (let attempt = 0; attempt < 60; attempt++) {
         if (attempt > 0 && attempt % 8 === 0) want = Math.max(0, want - 1);
         obstacles = [];
         for (let i = 0; i < want; i++) {
             for (let t = 0; t < 8; t++) {
-                const w = Math.round(26 + rnd() * 66);
-                const h = Math.round(26 + rnd() * 88);
+                const w = Math.round(28 + rnd() * 62);
+                const h = Math.round(28 + rnd() * 84);
                 const x = Math.round(470 + rnd() * (RIGHT - 80 - 470 - w));
                 const y = Math.round(TOP + 22 + rnd() * (BOT - TOP - 44 - h));
                 const cand = { x, y, w, h };
@@ -202,7 +333,25 @@ function genLevel(n, seed) {
         if (levelSolvable(obstacles, MOUTH_HALF)) break;
         if (attempt === 59) obstacles = [];
     }
-    return { n, seed, target, time, defs, obstacles };
+    return { n, seed, target, time, defs, obstacles, diff, endless: true };
+}
+
+function genLevel(n, seed) {
+    const predefined = n <= LEVELS.length ? getPredefinedLevel(n) : null;
+    if (predefined) {
+        /* return a copy so runtime never mutates static data */
+        return {
+            n: predefined.n,
+            seed: seed,
+            target: predefined.target,
+            time: predefined.time,
+            defs: predefined.defs,
+            diff: predefined.diff,
+            obstacles: predefined.obstacles.map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h })),
+            predefined: true,
+        };
+    }
+    return genEndlessLevel(n, seed);
 }
 
 /* langkah bola murni: gesekan, pantulan dinding/rintangan, deteksi gol.
@@ -287,10 +436,11 @@ function makeState(st, online) {
     let level = null, oppSize = size;
     if (type === "level") { level = genLevel(st.levelN, st.seed); oppSize = 1 + level.defs; }
     const players = [...buildTeam(0, size), ...buildTeam(1, oppSize)];
+    const diff = (type === "level" && level && level.diff) ? level.diff : st.diff;
     const s = {
-        v: 1, type, phase: "lobby", phaseT: 0,
+        v: 2, type, phase: "lobby", phaseT: 0,
         t: type === "level" ? level.time : st.dur, dur: st.dur,
-        size, oppSize, diff: st.diff, level, mouthHalf: MOUTH_HALF,
+        size, oppSize, diff, level, mouthHalf: MOUTH_HALF,
         players, ball: { x: CX, y: CY, vx: 0, vy: 0 },
         owner: -1, lock: 0, score: [0, 0], kick: 0,
         assign: null, ctrl: 0, msg: null, pend: null, seq: 0,
@@ -606,7 +756,23 @@ export function mount(root, context = {}) {
     let cheatOpen = false, helpOpen = false, forceTouch = false, paused = false;
     let pauseStart = 0;
     let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    function loadProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            if (data && data.schema === PROGRESS_SCHEMA) {
+                best = Math.max(0, parseInt(data.bestLevel || "0", 10) || 0);
+            }
+        } catch (e) { /* ignore corrupt/old progress */ }
+    }
+    function saveProgress() {
+        try {
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify({ schema: PROGRESS_SCHEMA, bestLevel: best }));
+            localStorage.setItem(META.bestKey, String(best));
+        } catch (e) { /* ignore */ }
+    }
+    loadProgress();
     // Tampilkan How to Play saat pertama masuk game (lobby).
     helpOpen = !(online && !authority);
 
@@ -677,12 +843,12 @@ export function mount(root, context = {}) {
             '<p data-setupdesc>Cetak gol lebih banyak sebelum waktu habis. Undian menentukan siapa kick off duluan.</p>' +
             '<div class="ms-tabs" data-tabs>' +
             '<button type="button" data-act="tab" data-tab="match" class="on">Vs Bot</button>' +
-            '<button type="button" data-act="tab" data-tab="level">Level Acak</button></div>' +
+            '<button type="button" data-act="tab" data-tab="level">Campaign</button></div>' +
             '<div class="ms-row" data-setrow><span>Pemain per tim</span><select class="ms-select" data-set="size">' +
             '<option value="1">1 (solo, tanpa kiper)</option><option value="2">2 (kiper + 1)</option>' +
             '<option value="3" selected>3 (kiper + 2)</option><option value="4">4 (kiper + 3)</option>' +
             '<option value="5">5 (kiper + 4)</option></select></div>' +
-            '<div class="ms-row" data-setrow><span>Kesulitan bot</span><select class="ms-select" data-set="diff">' +
+            '<div class="ms-row" data-setrow data-diffrow><span>Kesulitan bot</span><select class="ms-select" data-set="diff">' +
             '<option value="easy">Mudah</option><option value="normal" selected>Sedang</option><option value="hard">Sulit</option></select></div>' +
             '<div class="ms-row" data-setrow data-durrow><span>Durasi</span><select class="ms-select" data-set="dur">' +
             '<option value="60">60 detik</option><option value="90" selected>90 detik</option><option value="120">120 detik</option></select></div>' +
@@ -711,7 +877,7 @@ export function mount(root, context = {}) {
             ] },
             { title: "Aturan & tombol", items: [
               "Undian acak menentukan kick off pertama; setelah gol tim yang kebobolan kick off.",
-              "Level Acak: rintangan dibuat acak tetapi jalur ke gawang dijamin ada.",
+              "Campaign: 100 level handcrafted (target/AI/arena terkurasi), lalu level 101+ endless generator.",
               "Multiplayer: tim dan nomor pemain diacak tiap mulai.",
               "H bantuan · C cheat · P jeda · Esc tutup panel · R ulang.",
             ] },
@@ -779,7 +945,7 @@ export function mount(root, context = {}) {
         rtitle: $("[data-rtitle]"), rsub: $("[data-rsub]"), rbtns: $("[data-rbtns]"),
         tabs: $("[data-tabs]"), note: $("[data-note]"), setupdesc: $("[data-setupdesc]"),
         setuplabel: $("[data-setuplabel]"),
-        startbtn: $("[data-startbtn]"), durrow: $("[data-durrow]"),
+        startbtn: $("[data-startbtn]"), durrow: $("[data-durrow]"), diffrow: $("[data-diffrow]"),
         cheatbtn: $("[data-cheats]"), cheatlabel: $("[data-cheat-label]"),
         cheatn: $("[data-cheatn]"), cheatclear: $("[data-cheatclear]"),
         pausebtn: $("[data-pause]"), pauseicon: $("[data-pause-icon]"),
@@ -976,18 +1142,20 @@ export function mount(root, context = {}) {
 
     function syncSetup() {
         el.tabs.hidden = online;
-        if (el.setuplabel) el.setuplabel.textContent = online ? "ONLINE" : (settings.type === "level" ? "LEVEL ACAK" : "VS BOT");
+        if (el.setuplabel) el.setuplabel.textContent = online ? "ONLINE" : (settings.type === "level" ? "CAMPAIGN" : "VS BOT");
         el.setrows.forEach((r) => { r.hidden = !authority; });
         el.startbtn.hidden = !authority;
         el.tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.tab === settings.type));
         el.selects.forEach((s) => { s.value = String(settings[s.dataset.set]); });
         el.durrow.hidden = !authority || settings.type === "level";
+        if (el.diffrow) el.diffrow.hidden = !authority || settings.type === "level";
         if (online) {
             el.setupdesc.textContent = "Duel online: tim (biru/merah) dan nomor pemainmu diacak saat host memulai. Rekan tim dikendalikan AI.";
             el.note.textContent = authority ? "Kamu host — atur lalu mulai. Posisi pemain diacak otomatis." : "Menunggu host memulai pertandingan…";
         } else if (settings.type === "level") {
-            el.setupdesc.textContent = "Level acak: rintangan berubah tiap level, tetapi jalur ke gawang dijamin ada. Cetak target gol sebelum waktu habis.";
-            el.note.textContent = "Rekor terbaik: Level " + best + ". Kesulitan & jumlah bek naik tiap level.";
+            const nextN = Math.max(1, best + 1);
+            el.setupdesc.textContent = "Campaign 100 level handcrafted: tiap level punya target gol, waktu, AI, dan arena rintangan terkurasi. Selesaikan level 100 untuk membuka mode endless (101+).";
+            el.note.textContent = "Rekor terbaik: Level " + best + ". Lanjut dari Level " + nextN + ". Level 101+ dibuat generator lawan/kondisi.";
         } else {
             el.setupdesc.textContent = "Cetak gol lebih banyak sebelum waktu habis. Undian acak menentukan siapa kick off duluan.";
             el.note.textContent = "Kamu mengendalikan tim biru; rekan tim & kiper dibantu AI. Tekan Q untuk ganti pemain.";
@@ -1012,14 +1180,14 @@ export function mount(root, context = {}) {
     function noteBest() {
         if (state && state.type === "level" && state.level.n > best) {
             best = state.level.n;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
+            saveProgress();
         }
     }
 
     /* ---------------- jaringan (room) ---------------- */
     function snapshot(s) {
         return {
-            v: 1, seq: s.seq, type: s.type, phase: s.phase, phaseT: r2(s.phaseT), t: r1(s.t), dur: s.dur,
+            v: 2, seq: s.seq, type: s.type, phase: s.phase, phaseT: r2(s.phaseT), t: r1(s.t), dur: s.dur,
             size: s.size, oppSize: s.oppSize, diff: s.diff,
             level: s.level ? { n: s.level.n, seed: s.level.seed, target: s.level.target, time: s.level.time, defs: s.level.defs, obstacles: s.level.obstacles } : null,
             mouthHalf: s.mouthHalf,
@@ -1181,7 +1349,15 @@ export function mount(root, context = {}) {
         if (act === "start" || act === "restart" || act === "again" || act === "retry") { if (authority) startMatch(); }
         else if (act === "next") { if (authority) { settings.levelN++; settings.seed = (Math.random() * 1e9) | 0; startMatch(); } }
         else if (act === "menu") { if (authority) { state = makeState(settings, online); toggleHelp(false); toggleCheats(false); setPause(false); syncSetup(); publishNow(); } }
-        else if (act === "tab") { if (authority && !online) { settings.type = t.dataset.tab; state = makeState(settings, false); syncSetup(); } }
+        else if (act === "tab") {
+            if (authority && !online) {
+                settings.type = t.dataset.tab;
+                if (settings.type === "level") settings.levelN = Math.max(1, best + 1);
+                settings.seed = (Math.random() * 1e9) | 0;
+                state = makeState(settings, false);
+                syncSetup();
+            }
+        }
         else if (act === "help") toggleHelp();
         else if (act === "help-close") toggleHelp(false);
         else if (act === "cheats") toggleCheats();

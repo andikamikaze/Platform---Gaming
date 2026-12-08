@@ -7,7 +7,7 @@ Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
 
 import { createGameShell } from "../JS/game-ui.js";
 
-export const META = {
+﻿export const META = {
     id: "stickman-war", // harus sama dengan nama file (tanpa .js)
     name: "Stickman War",
     category: "strategy",
@@ -15,7 +15,7 @@ export const META = {
     desc: "Rekrut pasukan stickman, kelola emas, dan ratakan markas lawan dalam pertempuran realtime 2D side-scrolling.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="15" cy="13" r="5"/><path d="M15 18v13M15 22l-6 6M15 22l7 3M15 31l-4 10M15 31l5 10"/><path d="M8 27l-3 9" stroke="#93c5fd"/><circle cx="34" cy="13" r="5" stroke="#f87171"/><path d="M34 18v13M34 22l6 6M34 31l-4 10M34 31l5 10" stroke="#f87171"/><path d="M41 27l3 9" stroke="#f87171"/></svg>',
     bg: ["#166534", "#052e16"],
-    bestKey: "stickmanWarBest",
+    bestKey: "stickmanWarCampaignV1",
 };
 
 /* ---------- konstanta dunia (lebih luas dari layar = side-scroll) ---------- */
@@ -24,6 +24,9 @@ const BASE_X = [88, WORLD - 88];
 const SPAWN_X = [150, WORLD - 150];
 const P_GOLD = 60, P_INC = 8, P_IV = 1.2; // income pemain: 8 emas / 1.2 dtk
 const ARMY_COL = ["#38bdf8", "#f87171"]; // sisi kiri biru, sisi kanan merah
+const SAVE_KEY = "stickmanWarCampaignV1";
+const SAVE_VERSION = 1;
+// Progress lama (stickmanWarBest, angka level acak) sengaja TIDAK dibaca agar campaign baru mulai bersih.
 
 const UNITS = {
     sword: { key: "sword", name: "Swordman", cost: 20, hp: 60, dmg: 8, spd: 92, range: 30, atkT: 0.7, heal: 0, accent: "#e2e8f0", role: "petarung depan" },
@@ -32,7 +35,7 @@ const UNITS = {
     medic: { key: "medic", name: "Medic", cost: 40, hp: 40, dmg: 2, spd: 86, range: 90, atkT: 1.0, heal: 6, accent: "#f9a8d4", role: "penyembuh" },
 };
 const UNIT_KEYS = ["sword", "archer", "shield", "medic"];
-const CHEAT_NAMES = { gold: "Emas ∞", god: "Kebal", onehit: "One-hit", freeze: "Beku", gold250: "+250 emas", heal: "Pulih", squad: "Squad gratis", nuke: "Nuke" };
+const CHEAT_NAMES = { gold: "Emas Tak Terbatas", god: "Kebal", onehit: "One-hit", freeze: "Beku", gold250: "+250 emas", heal: "Pulih", squad: "Squad gratis", nuke: "Nuke" };
 
 /* ---------- helper murni ---------- */
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -54,32 +57,171 @@ function hash(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.f
 function laneY(u) { return GROUND - u.lane * 9; }
 function countArmy(units, army) { let n = 0; for (const u of units) if (u.army === army && u.hp > 0) n++; return n; }
 
-/* ---------- generator level acak (DIJAMIN bisa diselesaikan) ----------
-Anggaran kekuatan musuh dibatasi <= 92% pemasukan pemain:
-  pemain : P_INC/P_IV emas/dtk + bounty kill (ekonomi makin kuat saat menang).
-  musuh  : inc/iv emas/dtk, statistik unit x mul.
-  inc dibulatkan ke BAWAH sehingga (inc/iv)*mul <= 0.92 * (P_INC/P_IV).
-Kesulitan naik sampai level 10 lalu plateau — selalu ada jalan menang. */
-const LV_ADJ = ["Padang", "Abu", "Es", "Bara", "Besi", "Kabut", "Emas", "Sunyi", "Merah", "Rimba"];
-const LV_NOUN = ["Bentrokan", "Serbuan", "Pengepungan", "Duel", "Garis Depan", "Penyerangan", "Pertempuran", "Pawai"];
-function genLevel(n, seed) {
-    const r = rng(seed >>> 0);
-    const t = clamp((n - 1) / 10, 0, 1);
-    const pps = P_INC / P_IV;
-    const mul = 1 + 0.30 * t;
-    const power = pps * (0.55 + 0.33 * t + r() * 0.04);
-    const iv = 2.4 - 0.8 * t + r() * 0.6;
-    const inc = Math.max(4, Math.floor((power / mul) * iv));
-    const ebase = Math.round(230 + 130 * t + r() * 50);
-    const weights = {
-        sword: 2 + r() * 3,
-        archer: 1 + r() * 3,
-        shield: 1 + r() * 2.5,
-        medic: n >= 2 ? 0.5 + r() * 1.5 : 0.3,
+/* ---------- campaign levels (100 handcrafted, statis di file ini) ----------
+Mekanik kategori Strategy: tiap level = skenario battle terkurasi dengan
+komposisi/setup musuh, resource awal, dan objective (ratakan markas lawan).
+Shape: { id, name, scenario:{ ebase,inc,iv,mul,pGold,pBase,pInc,pIv,eGold }, ai:{sword,archer,shield,medic}, objective }.
+Fairness: kekuatan ekonomi musuh (inc/iv)*mul dijaga <= ~92% pemasukan pemain (P_INC/P_IV = 6.666/s)
+plus bounty kill pemain, sehingga level 1-100 punya jalan menang yang wajar. */
+function mkLevel(id, name, s, ai, extra = {}) {
+    return {
+        id, name,
+        scenario: {
+            ebase: s.ebase, inc: s.inc, iv: s.iv, mul: s.mul,
+            pGold: s.pGold ?? P_GOLD, pBase: s.pBase ?? 300, pInc: s.pInc ?? P_INC, pIv: s.pIv ?? P_IV,
+            eGold: s.eGold ?? 40,
+        },
+        ai: { sword: ai.sword ?? 1, archer: ai.archer ?? 1, shield: ai.shield ?? 1, medic: ai.medic ?? 0.5 },
+        objective: { type: "destroy_base", label: extra.obj || "Ratakan markas lawan" },
     };
-    const name = LV_ADJ[Math.floor(r() * LV_ADJ.length)] + " " + LV_NOUN[Math.floor(r() * LV_NOUN.length)];
-    return { n, name, ebase, inc, iv, mul, weights };
 }
+const LEVELS = [
+    // Tier 1 (1-10): Tutorial - kenalan unit & ritme ekonomi
+    mkLevel(1,  "Padang Latihan",      { ebase: 160, inc: 4, iv: 3.2, mul: 0.90, pGold: 90, eGold: 20 }, { sword: 5, archer: 0.2, shield: 0.2, medic: 0.1 }),
+    mkLevel(2,  "Langkah Pertama",     { ebase: 180, inc: 4, iv: 3.0, mul: 0.92, pGold: 80, eGold: 25 }, { sword: 4, archer: 0.8, shield: 0.3, medic: 0.1 }),
+    mkLevel(3,  "Busur Pertama",       { ebase: 190, inc: 5, iv: 3.0, mul: 0.94, pGold: 75, eGold: 30 }, { sword: 2, archer: 4,   shield: 0.4, medic: 0.1 }),
+    mkLevel(4,  "Tembok Kayu",         { ebase: 200, inc: 5, iv: 2.9, mul: 0.96, pGold: 70 },               { sword: 2, archer: 1,   shield: 4,   medic: 0.2 }),
+    mkLevel(5,  "Medik Tiba",          { ebase: 210, inc: 5, iv: 2.8, mul: 0.98, pGold: 70 },               { sword: 2, archer: 1,   shield: 1.5, medic: 3 }),
+    mkLevel(6,  "Patroli Pagi",        { ebase: 220, inc: 6, iv: 2.9, mul: 1.00 },                           { sword: 3, archer: 2,   shield: 1,   medic: 0.4 }),
+    mkLevel(7,  "Garis Sungai",        { ebase: 230, inc: 6, iv: 2.8, mul: 1.00 },                           { sword: 2, archer: 3,   shield: 1.5, medic: 0.5 }),
+    mkLevel(8,  "Dua Jalur",           { ebase: 235, inc: 6, iv: 2.7, mul: 1.02 },                           { sword: 3, archer: 2,   shield: 2,   medic: 0.6 }),
+    mkLevel(9,  "Benteng Kecil",       { ebase: 250, inc: 6, iv: 2.6, mul: 1.02, eGold: 50 },                { sword: 2, archer: 2,   shield: 3,   medic: 0.8 }),
+    mkLevel(10, "Ujian Dasar",         { ebase: 260, inc: 7, iv: 2.8, mul: 1.04 },                           { sword: 3, archer: 2,   shield: 2,   medic: 1 }),
+
+    // Tier 2 (11-20): Mudah-sedang - komposisi campuran
+    mkLevel(11, "Serbuan Fajar",       { ebase: 250, inc: 7, iv: 2.7, mul: 1.04 },                           { sword: 4, archer: 1,   shield: 1,   medic: 0.5 }),
+    mkLevel(12, "Hujan Panah",         { ebase: 245, inc: 7, iv: 2.7, mul: 1.05 },                           { sword: 1, archer: 5,   shield: 1,   medic: 0.5 }),
+    mkLevel(13, "Dinding Perisai",     { ebase: 270, inc: 7, iv: 2.6, mul: 1.05 },                           { sword: 1.5, archer: 1, shield: 4.5, medic: 0.8 }),
+    mkLevel(14, "Barisan Medis",       { ebase: 255, inc: 7, iv: 2.6, mul: 1.06 },                           { sword: 2, archer: 1.5, shield: 1.5, medic: 3.5 }),
+    mkLevel(15, "Lembah Kabut",        { ebase: 275, inc: 7, iv: 2.5, mul: 1.06 },                           { sword: 3, archer: 2.5, shield: 2,   medic: 1 }),
+    mkLevel(16, "Jembatan Batu",       { ebase: 280, inc: 8, iv: 2.7, mul: 1.06 },                           { sword: 2.5, archer: 2, shield: 2.5, medic: 1 }),
+    mkLevel(17, "Tebing Angin",        { ebase: 270, inc: 8, iv: 2.7, mul: 1.07 },                           { sword: 2, archer: 3.5, shield: 1.5, medic: 1 }),
+    mkLevel(18, "Rawa Kelabu",         { ebase: 290, inc: 8, iv: 2.7, mul: 1.07 },                           { sword: 3.5, archer: 1.5, shield: 2, medic: 1.2 }),
+    mkLevel(19, "Bukit Besi",          { ebase: 300, inc: 8, iv: 2.6, mul: 1.08 },                           { sword: 2, archer: 2,   shield: 3.5, medic: 1.2 }),
+    mkLevel(20, "Gerbang Utara",       { ebase: 310, inc: 8, iv: 2.6, mul: 1.08 },                           { sword: 3, archer: 2.5, shield: 2,   medic: 1.5 }),
+
+    // Tier 3 (21-35): Sedang - tekanan ekonomi & komposisi lebih tajam
+    mkLevel(21, "Pasukan Campuran",    { ebase: 300, inc: 8, iv: 2.5, mul: 1.09 },                           { sword: 2.5, archer: 2.5, shield: 2.5, medic: 1.5 }),
+    mkLevel(22, "Tombak Senja",        { ebase: 290, inc: 8, iv: 2.5, mul: 1.10 },                           { sword: 4.5, archer: 1.5, shield: 1.5, medic: 1 }),
+    mkLevel(23, "Badai Panah",         { ebase: 285, inc: 8, iv: 2.5, mul: 1.10 },                           { sword: 1, archer: 5.5, shield: 1,   medic: 1.2 }),
+    mkLevel(24, "Benteng Hidup",       { ebase: 330, inc: 8, iv: 2.5, mul: 1.10 },                           { sword: 1.5, archer: 1.5, shield: 5, medic: 1.5 }),
+    mkLevel(25, "Rumah Sakit Medan",   { ebase: 300, inc: 8, iv: 2.4, mul: 1.10 },                           { sword: 2, archer: 2,   shield: 2,   medic: 4 }),
+    mkLevel(26, "Gurun Panas",         { ebase: 310, inc: 9, iv: 2.7, mul: 1.10 },                           { sword: 3, archer: 3,   shield: 2,   medic: 1 }),
+    mkLevel(27, "Hutan Duri",          { ebase: 320, inc: 9, iv: 2.7, mul: 1.11 },                           { sword: 3.5, archer: 2, shield: 2.5, medic: 1.2 }),
+    mkLevel(28, "Pesisir Berkabut",    { ebase: 315, inc: 9, iv: 2.6, mul: 1.11 },                           { sword: 2, archer: 4,   shield: 2,   medic: 1.5 }),
+    mkLevel(29, "Tambang Tua",         { ebase: 340, inc: 9, iv: 2.6, mul: 1.11, pGold: 50 },                { sword: 2.5, archer: 2, shield: 3.5, medic: 1.5 }),
+    mkLevel(30, "Pengepungan Siang",   { ebase: 330, inc: 9, iv: 2.6, mul: 1.12 },                           { sword: 3, archer: 2.5, shield: 2.5, medic: 1.5 }),
+    mkLevel(31, "Ladang Bara",         { ebase: 325, inc: 9, iv: 2.5, mul: 1.12 },                           { sword: 4, archer: 2.5, shield: 1.5, medic: 1 }),
+    mkLevel(32, "Menara Bayangan",     { ebase: 340, inc: 9, iv: 2.5, mul: 1.12 },                           { sword: 2, archer: 4.5, shield: 2,   medic: 1.5 }),
+    mkLevel(33, "Parit Baja",          { ebase: 350, inc: 9, iv: 2.5, mul: 1.13 },                           { sword: 2, archer: 2,   shield: 4.5, medic: 1.5 }),
+    mkLevel(34, "Kafilah Terluka",     { ebase: 320, inc: 9, iv: 2.4, mul: 1.12, pGold: 80 },                { sword: 2.5, archer: 2.5, shield: 2, medic: 3 }),
+    mkLevel(35, "Gerbang Tengah",      { ebase: 345, inc: 9, iv: 2.5, mul: 1.13 },                           { sword: 3, archer: 3,   shield: 2.5, medic: 1.5 }),
+
+    // Tier 4 (36-50): Sedang-keras - butuh komposisi bagus
+    mkLevel(36, "Serbu Cepat",         { ebase: 330, inc: 9, iv: 2.4, mul: 1.14 },                           { sword: 5, archer: 1.5, shield: 1,   medic: 1 }),
+    mkLevel(37, "Pemanah Tebing",      { ebase: 330, inc: 9, iv: 2.4, mul: 1.14 },                           { sword: 1.5, archer: 5, shield: 1.5, medic: 1.5 }),
+    mkLevel(38, "Perisai Ganda",       { ebase: 360, inc: 9, iv: 2.4, mul: 1.14 },                           { sword: 1.5, archer: 2, shield: 5,   medic: 2 }),
+    mkLevel(39, "Klinik Perang",       { ebase: 340, inc: 9, iv: 2.4, mul: 1.14 },                           { sword: 2, archer: 2,   shield: 2.5, medic: 4.5 }),
+    mkLevel(40, "Lembah Petir",        { ebase: 350, inc: 10, iv: 2.6, mul: 1.14 },                          { sword: 3, archer: 3,   shield: 2.5, medic: 1.5 }),
+    mkLevel(41, "Benteng Pasir",       { ebase: 360, inc: 10, iv: 2.6, mul: 1.15 },                          { sword: 2.5, archer: 2.5, shield: 3.5, medic: 1.5 }),
+    mkLevel(42, "Malam Panjang",       { ebase: 345, inc: 10, iv: 2.6, mul: 1.15 },                          { sword: 3.5, archer: 3, shield: 2,   medic: 1.5 }),
+    mkLevel(43, "Rute Perdagangan",    { ebase: 370, inc: 10, iv: 2.5, mul: 1.15, pGold: 45 },               { sword: 2.5, archer: 2.5, shield: 3, medic: 2 }),
+    mkLevel(44, "Serangan Balik",      { ebase: 355, inc: 10, iv: 2.5, mul: 1.16 },                          { sword: 4, archer: 2.5, shield: 2,   medic: 1.5 }),
+    mkLevel(45, "Hujan Besi",          { ebase: 350, inc: 10, iv: 2.5, mul: 1.16 },                          { sword: 1.5, archer: 5.5, shield: 2, medic: 1.5 }),
+    mkLevel(46, "Tembok Ganda",        { ebase: 380, inc: 10, iv: 2.5, mul: 1.16 },                          { sword: 2, archer: 2,   shield: 5,   medic: 2 }),
+    mkLevel(47, "Rawa Merah",          { ebase: 360, inc: 10, iv: 2.5, mul: 1.16 },                          { sword: 3, archer: 3,   shield: 2.5, medic: 2.5 }),
+    mkLevel(48, "Garda Depan",         { ebase: 365, inc: 10, iv: 2.4, mul: 1.16 },                          { sword: 3.5, archer: 2.5, shield: 3, medic: 2 }),
+    mkLevel(49, "Puncak Kabut",        { ebase: 370, inc: 10, iv: 2.4, mul: 1.17 },                          { sword: 2.5, archer: 3.5, shield: 2.5, medic: 2 }),
+    mkLevel(50, "Setengah Jalan",      { ebase: 380, inc: 10, iv: 2.4, mul: 1.17, eGold: 60 },               { sword: 3, archer: 3,   shield: 3,   medic: 2 }),
+
+    // Tier 5 (51-65): Keras - komposisi musuh lebih sengit
+    mkLevel(51, "Fajar Berdarah",      { ebase: 370, inc: 10, iv: 2.4, mul: 1.18 },                          { sword: 4.5, archer: 2, shield: 2,   medic: 1.5 }),
+    mkLevel(52, "Badai Selatan",       { ebase: 365, inc: 10, iv: 2.4, mul: 1.18 },                          { sword: 2, archer: 5,   shield: 2,   medic: 2 }),
+    mkLevel(53, "Benteng Es",          { ebase: 400, inc: 10, iv: 2.4, mul: 1.18 },                          { sword: 2, archer: 2,   shield: 5.5, medic: 2 }),
+    mkLevel(54, "Pasukan Sembuh",      { ebase: 375, inc: 10, iv: 2.4, mul: 1.18 },                          { sword: 2.5, archer: 2.5, shield: 2.5, medic: 4.5 }),
+    mkLevel(55, "Jurang Api",          { ebase: 380, inc: 10, iv: 2.3, mul: 1.18 },                          { sword: 3.5, archer: 3, shield: 2.5, medic: 2 }),
+    mkLevel(56, "Kota Terbakar",       { ebase: 385, inc: 11, iv: 2.6, mul: 1.18 },                          { sword: 4, archer: 3,   shield: 2,   medic: 1.5 }),
+    mkLevel(57, "Hutan Gelap",         { ebase: 390, inc: 11, iv: 2.6, mul: 1.19 },                          { sword: 2.5, archer: 4, shield: 2.5, medic: 2 }),
+    mkLevel(58, "Garis Terakhir",      { ebase: 400, inc: 11, iv: 2.6, mul: 1.19 },                          { sword: 2.5, archer: 2.5, shield: 4, medic: 2.5 }),
+    mkLevel(59, "Pabrik Perang",       { ebase: 385, inc: 11, iv: 2.5, mul: 1.19, pGold: 50 },               { sword: 3, archer: 3,   shield: 3,   medic: 2.5 }),
+    mkLevel(60, "Badai Gurun",         { ebase: 395, inc: 11, iv: 2.5, mul: 1.20 },                          { sword: 3.5, archer: 3.5, shield: 2.5, medic: 2 }),
+    mkLevel(61, "Pasukan Elite",       { ebase: 400, inc: 11, iv: 2.5, mul: 1.20 },                          { sword: 3, archer: 3,   shield: 3.5, medic: 2.5 }),
+    mkLevel(62, "Serbu Malam",         { ebase: 390, inc: 11, iv: 2.5, mul: 1.20 },                          { sword: 5, archer: 2,   shield: 2,   medic: 2 }),
+    mkLevel(63, "Panah Beracun",       { ebase: 385, inc: 11, iv: 2.5, mul: 1.21 },                          { sword: 2, archer: 5.5, shield: 2,   medic: 2 }),
+    mkLevel(64, "Tembok Besi",         { ebase: 420, inc: 11, iv: 2.5, mul: 1.21 },                          { sword: 2, archer: 2.5, shield: 5.5, medic: 2.5 }),
+    mkLevel(65, "Medan Merah",         { ebase: 400, inc: 11, iv: 2.4, mul: 1.20 },                          { sword: 3.5, archer: 3, shield: 3,   medic: 2.5 }),
+
+    // Tier 6 (66-80): Lebih keras - perlu timing & komposisi tepat
+    mkLevel(66, "Lembah Tengkorak",    { ebase: 405, inc: 11, iv: 2.4, mul: 1.21 },                          { sword: 4, archer: 3,   shield: 2.5, medic: 2 }),
+    mkLevel(67, "Benteng Hitam",       { ebase: 430, inc: 11, iv: 2.4, mul: 1.21 },                          { sword: 2.5, archer: 2.5, shield: 5, medic: 2.5 }),
+    mkLevel(68, "Artileri Jauh",       { ebase: 400, inc: 11, iv: 2.4, mul: 1.22 },                          { sword: 1.5, archer: 6, shield: 2,   medic: 2.5 }),
+    mkLevel(69, "Gelombang Baja",      { ebase: 410, inc: 11, iv: 2.4, mul: 1.22 },                          { sword: 4.5, archer: 2.5, shield: 2.5, medic: 2 }),
+    mkLevel(70, "Pengepungan Besar",   { ebase: 420, inc: 11, iv: 2.3, mul: 1.21, eGold: 70 },               { sword: 3.5, archer: 3, shield: 3,   medic: 2.5 }),
+    mkLevel(71, "Kota Mati",           { ebase: 415, inc: 12, iv: 2.6, mul: 1.22 },                          { sword: 3, archer: 3.5, shield: 3,   medic: 2.5 }),
+    mkLevel(72, "Jalur Neraka",        { ebase: 410, inc: 12, iv: 2.6, mul: 1.22 },                          { sword: 4, archer: 3,   shield: 2.5, medic: 2.5 }),
+    mkLevel(73, "Perisai Abadi",       { ebase: 440, inc: 12, iv: 2.6, mul: 1.22 },                          { sword: 2, archer: 2.5, shield: 5.5, medic: 3 }),
+    mkLevel(74, "Hujan Meteor",        { ebase: 405, inc: 12, iv: 2.5, mul: 1.22 },                          { sword: 2, archer: 5.5, shield: 2.5, medic: 2.5 }),
+    mkLevel(75, "Benteng Ganda",       { ebase: 435, inc: 12, iv: 2.5, mul: 1.22, pGold: 50 },               { sword: 3, archer: 3,   shield: 4,   medic: 3 }),
+    mkLevel(76, "Medan Berduri",       { ebase: 420, inc: 12, iv: 2.5, mul: 1.23 },                          { sword: 3.5, archer: 3.5, shield: 3, medic: 2.5 }),
+    mkLevel(77, "Pasukan Hantu",       { ebase: 415, inc: 12, iv: 2.5, mul: 1.23 },                          { sword: 4.5, archer: 3, shield: 2,   medic: 2.5 }),
+    mkLevel(78, "Dinding Api",         { ebase: 430, inc: 12, iv: 2.5, mul: 1.23 },                          { sword: 2.5, archer: 4, shield: 3.5, medic: 3 }),
+    mkLevel(79, "Serangan Total",      { ebase: 425, inc: 12, iv: 2.5, mul: 1.23 },                          { sword: 4, archer: 3.5, shield: 3,   medic: 2.5 }),
+    mkLevel(80, "Gerbang Akhir",       { ebase: 440, inc: 12, iv: 2.5, mul: 1.24 },                          { sword: 3.5, archer: 3.5, shield: 3.5, medic: 3 }),
+
+    // Tier 7 (81-95): Sangat keras - mendekati batas adil
+    mkLevel(81, "Malam Tanpa Bulan",   { ebase: 435, inc: 12, iv: 2.5, mul: 1.24 },                          { sword: 4, archer: 4,   shield: 2.5, medic: 2.5 }),
+    mkLevel(82, "Benteng Terakhir",    { ebase: 455, inc: 12, iv: 2.5, mul: 1.24 },                          { sword: 2.5, archer: 3, shield: 5.5, medic: 3 }),
+    mkLevel(83, "Lautan Panah",        { ebase: 430, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 2, archer: 6,   shield: 2.5, medic: 3 }),
+    mkLevel(84, "Badai Pedang",        { ebase: 435, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 5.5, archer: 2, shield: 2.5, medic: 2.5 }),
+    mkLevel(85, "Parit Darah",         { ebase: 445, inc: 12, iv: 2.5, mul: 1.24, eGold: 70 },               { sword: 3.5, archer: 3.5, shield: 3.5, medic: 3 }),
+    mkLevel(86, "Kubah Baja",          { ebase: 460, inc: 12, iv: 2.5, mul: 1.24 },                          { sword: 2.5, archer: 3, shield: 5,   medic: 3.5 }),
+    mkLevel(87, "Angin Maut",          { ebase: 440, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 3, archer: 5,   shield: 3,   medic: 3 }),
+    mkLevel(88, "Gempuran Pagi",       { ebase: 445, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 4.5, archer: 3, shield: 3,   medic: 2.5 }),
+    mkLevel(89, "Benteng Abu",         { ebase: 455, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 3, archer: 3.5, shield: 4.5, medic: 3 }),
+    mkLevel(90, "Garis Depan Neraka",  { ebase: 450, inc: 12, iv: 2.5, mul: 1.25 },                          { sword: 4, archer: 4,   shield: 3,   medic: 3 }),
+    mkLevel(91, "Pasukan Kutukan",     { ebase: 445, inc: 12, iv: 2.5, mul: 1.26 },                          { sword: 3.5, archer: 3.5, shield: 3.5, medic: 3.5 }),
+    mkLevel(92, "Topan Besi",          { ebase: 450, inc: 12, iv: 2.5, mul: 1.26 },                          { sword: 4.5, archer: 3.5, shield: 3, medic: 3 }),
+    mkLevel(93, "Penjaga Gerbang",     { ebase: 465, inc: 12, iv: 2.5, mul: 1.26 },                          { sword: 3, archer: 3,   shield: 5.5, medic: 3.5 }),
+    mkLevel(94, "Langit Merah",        { ebase: 450, inc: 12, iv: 2.5, mul: 1.26, eGold: 75 },               { sword: 3.5, archer: 4, shield: 3.5, medic: 3 }),
+    mkLevel(95, "Ambang Kehancuran",   { ebase: 460, inc: 12, iv: 2.5, mul: 1.26 },                          { sword: 4, archer: 4,   shield: 3.5, medic: 3 }),
+
+    // Tier 8 (96-100): Boss gauntlet - milestone, tetap fair
+    mkLevel(96, "Panglima Perang",     { ebase: 465, inc: 12, iv: 2.5, mul: 1.27 },                          { sword: 4.5, archer: 3.5, shield: 3.5, medic: 3 }),
+    mkLevel(97, "Benteng Kiamat",      { ebase: 480, inc: 12, iv: 2.5, mul: 1.27 },                          { sword: 3, archer: 3.5, shield: 5.5, medic: 3.5 }),
+    mkLevel(98, "Armada Terakhir",     { ebase: 470, inc: 12, iv: 2.5, mul: 1.27 },                          { sword: 4, archer: 4.5, shield: 3.5, medic: 3.5 }),
+    mkLevel(99, "Raja Medan",          { ebase: 475, inc: 12, iv: 2.5, mul: 1.27, eGold: 80 },               { sword: 4, archer: 4,   shield: 4,   medic: 3.5 }),
+    mkLevel(100,"Takhta Stickman",     { ebase: 500, inc: 12, iv: 2.5, mul: 1.27, eGold: 80, pGold: 70 },     { sword: 4, archer: 4,   shield: 4,   medic: 3.5 }, { obj: "Kalahkan panglima terakhir dan ratakan markas lawan" }),
+];
+
+/* ---------- level 101+ = generator endless deterministik (seeded dari nomor level) ----------
+Tetap memakai batas fairness yang sama: (inc/iv)*mul <= 0.92 * (P_INC/P_IV).
+Nama & komposisi diturunkan dari seed level agar stabil/deterministik. */
+const ENDLESS_ADJ = ["Padang", "Abu", "Es", "Bara", "Besi", "Kabut", "Emas", "Sunyi", "Merah", "Rimba", "Kristal", "Petir"];
+const ENDLESS_NOUN = ["Bentrokan", "Serbuan", "Pengepungan", "Duel", "Garis Depan", "Penyerangan", "Pertempuran", "Pawai", "Badai", "Perang"];
+function endlessLevel(n) {
+    const r = rng((n * 2654435761) >>> 0);
+    const t = clamp((n - 101) / 60, 0, 1); // naik pelan setelah 101, lalu plateau
+    const pps = P_INC / P_IV;
+    const mul = 1.20 + 0.10 * t; // 1.20 .. 1.30 (di atas 100 tapi masih fair)
+    const power = pps * (0.82 + 0.09 * t + r() * 0.01);
+    const iv = 2.5 - 0.2 * t + r() * 0.3;
+    const inc = Math.max(8, Math.floor((power / mul) * iv));
+    const ebase = Math.round(430 + 90 * t + r() * 60);
+    const weights = {
+        sword: 2 + r() * 4,
+        archer: 1.5 + r() * 4,
+        shield: 1.5 + r() * 4,
+        medic: 1 + r() * 3,
+    };
+    const name = "Endless: " + ENDLESS_ADJ[Math.floor(r() * ENDLESS_ADJ.length)] + " " + ENDLESS_NOUN[Math.floor(r() * ENDLESS_NOUN.length)];
+    return mkLevel(n, name, { ebase, inc, iv, mul, eGold: 60 + Math.floor(r() * 30) }, weights);
+}
+function getLevelDef(n) {
+    const lv = Math.max(1, Math.floor(n || 1));
+    if (lv <= LEVELS.length) return LEVELS[lv - 1];
+    return endlessLevel(lv);
+}
+
 function aiPick(gold, weights, r) {
     if (typeof r !== "function") return null;
     const opts = UNIT_KEYS.filter((k) => UNITS[k].cost <= gold);
@@ -92,21 +234,40 @@ function aiPick(gold, weights, r) {
 }
 
 /* ---------- inti simulasi (murni data, dipakai host / mode AI) ---------- */
+function normalizeLevelDef(def) {
+    const sc = def.scenario || {};
+    return {
+        id: def.id,
+        name: def.name,
+        ebase: sc.ebase ?? 260,
+        inc: sc.inc ?? 7,
+        iv: sc.iv ?? 2.6,
+        mul: sc.mul ?? 1,
+        weights: def.ai || { sword: 2, archer: 2, shield: 2, medic: 1 },
+        pGold: sc.pGold ?? P_GOLD,
+        pBase: sc.pBase ?? 300,
+        pInc: sc.pInc ?? P_INC,
+        pIv: sc.pIv ?? P_IV,
+        eGold: sc.eGold ?? 40,
+        objective: def.objective || { type: "destroy_base", label: "Ratakan markas lawan" },
+    };
+}
 function createSim({ level, seed, sides, initiative, vsBot }) {
-    const L = genLevel(level, seed);
+    const def = getLevelDef(level);
+    const L = normalizeLevelDef(def);
     const bot = vsBot ? 1 - sides[0] : -1;
     const s = {
-        rnd: rng((seed ^ 0x9e3779b9) >>> 0),
-        level, seed, L, bot, sides: sides.slice(), initiative,
+        rnd: rng((seed ^ 0x9e3779b9 ^ (level * 1013904223)) >>> 0),
+        level: L.id, seed, L, bot, sides: sides.slice(), initiative,
         phase: "ready", winner: -1, speed: 1,
-        bases: [0, 1].map((a) => { const hp = a === bot ? L.ebase : 300; return { hp, max: hp }; }),
-        gold: [0, 1].map((a) => (a === bot ? 40 : P_GOLD)),
+        bases: [0, 1].map((a) => { const hp = a === bot ? L.ebase : L.pBase; return { hp, max: hp }; }),
+        gold: [0, 1].map((a) => (a === bot ? L.eGold : L.pGold)),
         incT: [0, 0], units: [], arrows: [], fx: [],
         time: 0, nextId: 1, kills: [0, 0], earned: [0, 0],
         cheats: { gold: false, god: false, onehit: false, freeze: false },
         cheated: false,
     };
-    s.incT[initiative] = (initiative === bot ? L.iv : P_IV) * 0.55; // head-start undian
+    s.incT[initiative] = (initiative === bot ? L.iv : L.pIv) * 0.55; // head-start undian
     return s;
 }
 function startPlay(s) {
@@ -238,11 +399,11 @@ function stepSim(s, dt) {
     s.time += dt;
     for (const army of [0, 1]) {
         if (s.cheats.freeze && army === s.bot) continue;
-        const iv = army === s.bot ? s.L.iv : P_IV;
+        const iv = army === s.bot ? s.L.iv : s.L.pIv;
         s.incT[army] += dt;
         if (s.incT[army] >= iv) {
             s.incT[army] -= iv;
-            s.gold[army] += army === s.bot ? s.L.inc : P_INC;
+            s.gold[army] += army === s.bot ? s.L.inc : s.L.pInc;
             if (army === s.bot) {
                 for (let i = 0; i < 2; i++) {
                     const k = aiPick(s.gold[army], s.L.weights, s.rnd);
@@ -407,7 +568,16 @@ export function mount(root, context = {}) {
     let shake = { t: 0, life: 1, mag: 0 }, mm = null;
     let lastPhase = "", lastGuestPhase = "", lastLevelKey = "";
     let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.v === SAVE_VERSION && Number.isFinite(parsed.bestCleared)) {
+                best = Math.max(0, Math.floor(parsed.bestCleared));
+            }
+        }
+        // Legacy key (stickmanWarBest) intentionally ignored to reset old random/progress into new campaign.
+    } catch (e) { best = 0; }
     const subs = [];
     const gCache = new Map();
     let gFx = [], gArrows = [];
@@ -884,11 +1054,12 @@ export function mount(root, context = {}) {
     function uiState() {
         if (sim) {
             const my = myArmy(), foe = 1 - my;
-            return { has: true, phase: sim.phase, level: sim.level, name: sim.L.name, gold: sim.gold[my], myBase: sim.bases[my], foeBase: sim.bases[foe], count: countArmy(sim.units, my), first: sim.initiative === my, cheated: sim.cheated, speed: sim.speed, winner: sim.winner, my, foe, kills: sim.kills[my], earned: sim.earned[my], time: sim.time, incRatio: sim.incT[my] / P_IV };
+            const pIv = sim.L.pIv || P_IV;
+            return { has: true, phase: sim.phase, level: sim.level, name: sim.L.name, gold: sim.gold[my], myBase: sim.bases[my], foeBase: sim.bases[foe], count: countArmy(sim.units, my), first: sim.initiative === my, cheated: sim.cheated, speed: sim.speed, winner: sim.winner, my, foe, kills: sim.kills[my], earned: sim.earned[my], time: sim.time, incRatio: sim.incT[my] / pIv, objective: sim.L.objective };
         }
         if (snapCur) {
             const my = myArmy(), foe = 1 - my;
-            return { has: true, phase: snapCur.phase, level: snapCur.level, name: snapCur.name, gold: snapCur.gold[my], myBase: { hp: snapCur.bases[my], max: snapCur.baseMax[my] }, foeBase: { hp: snapCur.bases[foe], max: snapCur.baseMax[foe] }, count: snapCur.counts[my], first: snapCur.initiative === my, cheated: snapCur.cheated, speed: snapCur.speed, winner: snapCur.winner, my, foe, kills: snapCur.kills[my], earned: snapCur.earned[my], time: snapCur.time, incRatio: (((performance.now() - snapAt) / 1000) % P_IV) / P_IV };
+            return { has: true, phase: snapCur.phase, level: snapCur.level, name: snapCur.name, gold: snapCur.gold[my], myBase: { hp: snapCur.bases[my], max: snapCur.baseMax[my] }, foeBase: { hp: snapCur.bases[foe], max: snapCur.baseMax[foe] }, count: snapCur.counts[my], first: snapCur.initiative === my, cheated: snapCur.cheated, speed: snapCur.speed, winner: snapCur.winner, my, foe, kills: snapCur.kills[my], earned: snapCur.earned[my], time: snapCur.time, incRatio: (((performance.now() - snapAt) / 1000) % P_IV) / P_IV, objective: { type: "destroy_base", label: "Ratakan markas lawan" } };
         }
         return { has: false, phase: "wait", my: 0, foe: 1 };
     }
@@ -1289,7 +1460,7 @@ export function mount(root, context = {}) {
                     if (sim.winner === sim.sides[0]) confetti(1 - sim.sides[0]);
                     if (!online && sim.winner === sim.sides[0] && !sim.cheated && sim.level > best) {
                         best = sim.level;
-                        try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { }
+                        try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: SAVE_VERSION, bestCleared: best })); } catch (err) { }
                     }
                     helpOpen = false; cheatOpen = false;
                 }

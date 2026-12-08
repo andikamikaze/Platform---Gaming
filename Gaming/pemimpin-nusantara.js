@@ -72,7 +72,7 @@ export const META = {
     desc: "Dari RT sampai Presiden: kelola keluhan warga, kabinet, anggaran, dan janji dalam simulasi singleplayer.",
     art: '<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 40h32M13 40V23M24 40V14M35 40V27M8 23l16-11 16 11"/></svg>',
     bg: ["#64748b", "#1e293b"],
-    bestKey: "pemimpinNusantaraBest",
+    bestKey: "pemimpinNusantaraBest_v2",
 };
 
 /* ---------- Konstanta dasar ---------- */
@@ -85,10 +85,19 @@ const ST = [
 ];
 const START = [50, 50, 50, 50, 70];
 const HELP_KEY = "pemimpinNusantaraHelp";
-const CAREER_KEY = "pemimpinNusantaraCareer";
-const RANK_KEY = "pemimpinNusantaraRank";
+const SCHEMA_VERSION = 2;
+const PROGRESS_KEY = "pemimpinNusantaraProgress_v2";
+const CAREER_KEY = "pemimpinNusantaraCareer_v2";
+const RANK_KEY = "pemimpinNusantaraRank_v2";
+const BEST_KEY = "pemimpinNusantaraBest_v2";
+const LEGACY_KEYS = [
+    "pemimpinNusantaraBest",
+    "pemimpinNusantaraCareer",
+    "pemimpinNusantaraRank",
+];
 const BEAM = 400;
 const TAB = ["desk", "aspirasi", "tim"];
+const MAX_PREDEFINED_LEVEL = 100;
 
 // Urutan hierarki sesuai tata pemerintahan Indonesia.
 const TIERS = [
@@ -356,6 +365,4111 @@ const BADGES = [
     { id: "nasional", n: "Tokoh Nasional", c: (p, w, lv) => w === 0 && lv.tier >= 6 },
 ];
 
+/* ---------- Campaign levels (handcrafted 1-100, 101+ generator) ---------- */
+const LEVELS = [
+  {
+    "id": 1,
+    "tier": 0,
+    "reg": 0,
+    "name": "Redakan parkir liar dan got mampet",
+    "objective": "Redakan parkir liar dan got mampet",
+    "start": [
+      46,
+      53,
+      50,
+      52,
+      71
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 51
+      },
+      {
+        "i": 3,
+        "v": 50
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 2,
+    "tier": 0,
+    "reg": 1,
+    "name": "Jaga bansos tepat sasaran",
+    "objective": "Jaga bansos tepat sasaran",
+    "start": [
+      46,
+      49,
+      50,
+      49,
+      73
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 54
+      },
+      {
+        "i": 1,
+        "v": 48
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 3,
+    "tier": 0,
+    "reg": 2,
+    "name": "Rapikan ronda dan keamanan gang",
+    "objective": "Rapikan ronda dan keamanan gang",
+    "start": [
+      51,
+      54,
+      49,
+      47,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      2,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 49
+      },
+      {
+        "i": 3,
+        "v": 51
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 4,
+    "tier": 0,
+    "reg": 0,
+    "name": "Tenangkan konflik hajatan warga",
+    "objective": "Tenangkan konflik hajatan warga",
+    "start": [
+      46,
+      50,
+      47,
+      52,
+      68
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 59
+      },
+      {
+        "i": 0,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 5,
+    "tier": 0,
+    "reg": 1,
+    "name": "Bangun kas RT tanpa memicu protes",
+    "objective": "Bangun kas RT tanpa memicu protes",
+    "start": [
+      51,
+      53,
+      52,
+      46,
+      70
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 56
+      },
+      {
+        "i": 1,
+        "v": 52
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 6,
+    "tier": 0,
+    "reg": 2,
+    "name": "Selesaikan komplain sampah lingkungan",
+    "objective": "Selesaikan komplain sampah lingkungan",
+    "start": [
+      51,
+      55,
+      55,
+      47,
+      74
+    ],
+    "drift": [
+      3,
+      3,
+      2,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 47
+      },
+      {
+        "i": 3,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 7,
+    "tier": 0,
+    "reg": 0,
+    "name": "Stabilkan iuran dan layanan dasar",
+    "objective": "Stabilkan iuran dan layanan dasar",
+    "start": [
+      46,
+      50,
+      47,
+      45,
+      67
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 57
+      },
+      {
+        "i": 1,
+        "v": 47
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 8,
+    "tier": 0,
+    "reg": 1,
+    "name": "Atasi cemburu sosial antar warga",
+    "objective": "Atasi cemburu sosial antar warga",
+    "start": [
+      45,
+      49,
+      50,
+      55,
+      68
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 58
+      },
+      {
+        "i": 3,
+        "v": 51
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 9,
+    "tier": 0,
+    "reg": 2,
+    "name": "Tertibkan parkir ambulans",
+    "objective": "Tertibkan parkir ambulans",
+    "start": [
+      48,
+      51,
+      54,
+      45,
+      68
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 65
+      },
+      {
+        "i": 0,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 10,
+    "tier": 0,
+    "reg": 0,
+    "name": "Perbaiki drainase sebelum hujan",
+    "objective": "Perbaiki drainase sebelum hujan",
+    "start": [
+      48,
+      50,
+      45,
+      54,
+      67
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 56
+      },
+      {
+        "i": 1,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 11,
+    "tier": 0,
+    "reg": 1,
+    "name": "Jaga kepercayaan lewat musyawarah",
+    "objective": "Jaga kepercayaan lewat musyawarah",
+    "start": [
+      50,
+      45,
+      54,
+      47,
+      69
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 52
+      },
+      {
+        "i": 3,
+        "v": 57
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 12,
+    "tier": 0,
+    "reg": 2,
+    "name": "Amankan kas dan integritas RT",
+    "objective": "Amankan kas dan integritas RT",
+    "start": [
+      45,
+      47,
+      52,
+      47,
+      73
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 56
+      },
+      {
+        "i": 1,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 13,
+    "tier": 0,
+    "reg": 0,
+    "name": "Tingkatkan kesejahteraan blok rawan",
+    "objective": "Tingkatkan kesejahteraan blok rawan",
+    "start": [
+      52,
+      55,
+      49,
+      48,
+      71
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 58
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 14,
+    "tier": 0,
+    "reg": 1,
+    "name": "Lulus musyawarah warga RW",
+    "objective": "Lulus musyawarah warga RW",
+    "start": [
+      50,
+      52,
+      54,
+      45,
+      71
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 68
+      },
+      {
+        "i": 0,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 15,
+    "tier": 1,
+    "reg": 0,
+    "name": "Mediasi sengketa batas RT",
+    "objective": "Mediasi sengketa batas RT",
+    "start": [
+      49,
+      55,
+      48,
+      50,
+      67
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 49
+      },
+      {
+        "i": 1,
+        "v": 49
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 16,
+    "tier": 1,
+    "reg": 1,
+    "name": "Aktifkan ronda dan CCTV warga",
+    "objective": "Aktifkan ronda dan CCTV warga",
+    "start": [
+      54,
+      49,
+      47,
+      46,
+      75
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 54
+      },
+      {
+        "i": 3,
+        "v": 53
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 17,
+    "tier": 1,
+    "reg": 2,
+    "name": "Kelola dana 17-an secara transparan",
+    "objective": "Kelola dana 17-an secara transparan",
+    "start": [
+      50,
+      54,
+      45,
+      51,
+      70
+    ],
+    "drift": [
+      3,
+      3,
+      2,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 58
+      },
+      {
+        "i": 0,
+        "v": 52
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 18,
+    "tier": 1,
+    "reg": 0,
+    "name": "Satukan karang taruna dan senior",
+    "objective": "Satukan karang taruna dan senior",
+    "start": [
+      49,
+      54,
+      50,
+      46,
+      74
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 54
+      },
+      {
+        "i": 1,
+        "v": 55
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 19,
+    "tier": 1,
+    "reg": 1,
+    "name": "Atur pembagian air musim kering",
+    "objective": "Atur pembagian air musim kering",
+    "start": [
+      45,
+      54,
+      50,
+      48,
+      74
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 52
+      },
+      {
+        "i": 3,
+        "v": 52
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 20,
+    "tier": 1,
+    "reg": 2,
+    "name": "Rapikan proposal dana lingkungan",
+    "objective": "Rapikan proposal dana lingkungan",
+    "start": [
+      45,
+      49,
+      48,
+      54,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 55
+      },
+      {
+        "i": 1,
+        "v": 51
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 21,
+    "tier": 1,
+    "reg": 0,
+    "name": "Koordinasi dua RT rawan konflik",
+    "objective": "Koordinasi dua RT rawan konflik",
+    "start": [
+      55,
+      54,
+      52,
+      51,
+      69
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 57
+      },
+      {
+        "i": 3,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 22,
+    "tier": 1,
+    "reg": 1,
+    "name": "Jaga stabilitas antar blok",
+    "objective": "Jaga stabilitas antar blok",
+    "start": [
+      52,
+      50,
+      47,
+      49,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 63
+      },
+      {
+        "i": 0,
+        "v": 59
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 23,
+    "tier": 1,
+    "reg": 2,
+    "name": "Bangun jaringan RT yang kompak",
+    "objective": "Bangun jaringan RT yang kompak",
+    "start": [
+      54,
+      47,
+      51,
+      52,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 55
+      },
+      {
+        "i": 1,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 24,
+    "tier": 1,
+    "reg": 0,
+    "name": "Tingkatkan layanan warga RW",
+    "objective": "Tingkatkan layanan warga RW",
+    "start": [
+      47,
+      49,
+      50,
+      47,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 56
+      },
+      {
+        "i": 3,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 25,
+    "tier": 1,
+    "reg": 1,
+    "name": "Kendalikan kas kegiatan warga",
+    "objective": "Kendalikan kas kegiatan warga",
+    "start": [
+      49,
+      53,
+      53,
+      51,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 58
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 0,
+    "instrEvery": 8,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 26,
+    "tier": 1,
+    "reg": 2,
+    "name": "Selesaikan krisis ronda malam",
+    "objective": "Selesaikan krisis ronda malam",
+    "start": [
+      50,
+      53,
+      55,
+      55,
+      74
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 57
+      },
+      {
+        "i": 3,
+        "v": 57
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 1,
+    "instrEvery": 8,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 27,
+    "tier": 1,
+    "reg": 0,
+    "name": "Perkuat integritas pengurus RW",
+    "objective": "Perkuat integritas pengurus RW",
+    "start": [
+      48,
+      46,
+      47,
+      50,
+      69
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 61
+      },
+      {
+        "i": 0,
+        "v": 58
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 8,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 28,
+    "tier": 1,
+    "reg": 1,
+    "name": "Lulus musyawarah RW",
+    "objective": "Lulus musyawarah RW",
+    "start": [
+      45,
+      53,
+      46,
+      46,
+      73
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 63
+      },
+      {
+        "i": 1,
+        "v": 61
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 8,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 29,
+    "tier": 2,
+    "reg": 0,
+    "name": "Tangani banjir lokal kelurahan",
+    "objective": "Tangani banjir lokal kelurahan",
+    "start": [
+      55,
+      52,
+      45,
+      48,
+      67
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 52
+      },
+      {
+        "i": 3,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 30,
+    "tier": 2,
+    "reg": 1,
+    "name": "Tertibkan PKL tanpa rusuh",
+    "objective": "Tertibkan PKL tanpa rusuh",
+    "start": [
+      52,
+      50,
+      55,
+      47,
+      68
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 57
+      },
+      {
+        "i": 0,
+        "v": 53
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 31,
+    "tier": 2,
+    "reg": 2,
+    "name": "Bersihkan pungli layanan KTP",
+    "objective": "Bersihkan pungli layanan KTP",
+    "start": [
+      46,
+      54,
+      50,
+      53,
+      70
+    ],
+    "drift": [
+      3,
+      3,
+      2,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 54
+      },
+      {
+        "i": 1,
+        "v": 52
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 32,
+    "tier": 2,
+    "reg": 0,
+    "name": "Buka transparansi Dana Desa",
+    "objective": "Buka transparansi Dana Desa",
+    "start": [
+      47,
+      52,
+      52,
+      48,
+      75
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 48
+      },
+      {
+        "i": 3,
+        "v": 52
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 33,
+    "tier": 2,
+    "reg": 1,
+    "name": "Audit menara BTS bermasalah",
+    "objective": "Audit menara BTS bermasalah",
+    "start": [
+      49,
+      48,
+      50,
+      53,
+      69
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 58
+      },
+      {
+        "i": 1,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 34,
+    "tier": 2,
+    "reg": 2,
+    "name": "Percepat surat domisili warga",
+    "objective": "Percepat surat domisili warga",
+    "start": [
+      55,
+      50,
+      52,
+      47,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 59
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 35,
+    "tier": 2,
+    "reg": 0,
+    "name": "Perbaiki saluran dan posko",
+    "objective": "Perbaiki saluran dan posko",
+    "start": [
+      53,
+      46,
+      51,
+      45,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 60
+      },
+      {
+        "i": 0,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 36,
+    "tier": 2,
+    "reg": 1,
+    "name": "Seimbangkan pedagang dan trotoar",
+    "objective": "Seimbangkan pedagang dan trotoar",
+    "start": [
+      49,
+      53,
+      46,
+      51,
+      68
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 64
+      },
+      {
+        "i": 1,
+        "v": 55
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 37,
+    "tier": 2,
+    "reg": 2,
+    "name": "Bangun layanan publik cepat",
+    "objective": "Bangun layanan publik cepat",
+    "start": [
+      45,
+      52,
+      51,
+      46,
+      67
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 50
+      },
+      {
+        "i": 3,
+        "v": 51
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 38,
+    "tier": 2,
+    "reg": 0,
+    "name": "Jaga integritas loket layanan",
+    "objective": "Jaga integritas loket layanan",
+    "start": [
+      49,
+      49,
+      55,
+      50,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 57
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 39,
+    "tier": 2,
+    "reg": 1,
+    "name": "Tingkatkan kesejahteraan warga",
+    "objective": "Tingkatkan kesejahteraan warga",
+    "start": [
+      48,
+      49,
+      55,
+      46,
+      72
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 40,
+    "tier": 2,
+    "reg": 2,
+    "name": "Stabilkan wilayah padat",
+    "objective": "Stabilkan wilayah padat",
+    "start": [
+      48,
+      45,
+      55,
+      49,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 67
+      },
+      {
+        "i": 0,
+        "v": 59
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 41,
+    "tier": 2,
+    "reg": 0,
+    "name": "Kelola keluhan layanan harian",
+    "objective": "Kelola keluhan layanan harian",
+    "start": [
+      45,
+      52,
+      47,
+      45,
+      74
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 59
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 42,
+    "tier": 2,
+    "reg": 1,
+    "name": "Siap Pilkades/Penunjukan",
+    "objective": "Siap Pilkades/Penunjukan",
+    "start": [
+      52,
+      49,
+      49,
+      45,
+      70
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 58
+      },
+      {
+        "i": 3,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 43,
+    "tier": 3,
+    "reg": 0,
+    "name": "Urai macet pasar kecamatan",
+    "objective": "Urai macet pasar kecamatan",
+    "start": [
+      54,
+      46,
+      48,
+      47,
+      68
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 61
+      },
+      {
+        "i": 0,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 44,
+    "tier": 3,
+    "reg": 1,
+    "name": "Audit sengketa izin bangunan",
+    "objective": "Audit sengketa izin bangunan",
+    "start": [
+      53,
+      55,
+      45,
+      49,
+      69
+    ],
+    "drift": [
+      2,
+      2,
+      3,
+      4,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 54
+      },
+      {
+        "i": 1,
+        "v": 58
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 45,
+    "tier": 3,
+    "reg": 2,
+    "name": "Amankan bantuan bencana tepat sasaran",
+    "objective": "Amankan bantuan bencana tepat sasaran",
+    "start": [
+      55,
+      47,
+      54,
+      55,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 55
+      },
+      {
+        "i": 3,
+        "v": 50
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 46,
+    "tier": 3,
+    "reg": 0,
+    "name": "Atur konflik air irigasi desa",
+    "objective": "Atur konflik air irigasi desa",
+    "start": [
+      48,
+      48,
+      49,
+      55,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 52
+      },
+      {
+        "i": 1,
+        "v": 51
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 47,
+    "tier": 3,
+    "reg": 1,
+    "name": "Serap anggaran dengan proyek nyata",
+    "objective": "Serap anggaran dengan proyek nyata",
+    "start": [
+      50,
+      55,
+      52,
+      49,
+      73
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 52
+      },
+      {
+        "i": 3,
+        "v": 55
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 48,
+    "tier": 3,
+    "reg": 2,
+    "name": "Mediasi warga vs investor lahan",
+    "objective": "Mediasi warga vs investor lahan",
+    "start": [
+      52,
+      54,
+      50,
+      47,
+      69
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 69
+      },
+      {
+        "i": 0,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 49,
+    "tier": 3,
+    "reg": 0,
+    "name": "Koordinasi lurah/desa rawan",
+    "objective": "Koordinasi lurah/desa rawan",
+    "start": [
+      53,
+      53,
+      54,
+      50,
+      71
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 62
+      },
+      {
+        "i": 1,
+        "v": 57
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 50,
+    "tier": 3,
+    "reg": 1,
+    "name": "Jaga stabilitas lintas desa",
+    "objective": "Jaga stabilitas lintas desa",
+    "start": [
+      54,
+      54,
+      50,
+      49,
+      72
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 53
+      },
+      {
+        "i": 3,
+        "v": 55
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 51,
+    "tier": 3,
+    "reg": 2,
+    "name": "Percepat layanan perizinan",
+    "objective": "Percepat layanan perizinan",
+    "start": [
+      52,
+      50,
+      49,
+      47,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 54
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 5,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 52,
+    "tier": 3,
+    "reg": 0,
+    "name": "Kendalikan risiko bencana",
+    "objective": "Kendalikan risiko bencana",
+    "start": [
+      47,
+      50,
+      45,
+      46,
+      74
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 55
+      },
+      {
+        "i": 3,
+        "v": 62
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 0,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 53,
+    "tier": 3,
+    "reg": 1,
+    "name": "Bangun kinerja kecamatan",
+    "objective": "Bangun kinerja kecamatan",
+    "start": [
+      52,
+      50,
+      52,
+      53,
+      70
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 71
+      },
+      {
+        "i": 0,
+        "v": 60
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 1,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 54,
+    "tier": 3,
+    "reg": 2,
+    "name": "Jaga integritas penyaluran bantuan",
+    "objective": "Jaga integritas penyaluran bantuan",
+    "start": [
+      51,
+      47,
+      53,
+      50,
+      75
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 65
+      },
+      {
+        "i": 1,
+        "v": 56
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 2,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 55,
+    "tier": 3,
+    "reg": 0,
+    "name": "Sinkronkan program kab/kota",
+    "objective": "Sinkronkan program kab/kota",
+    "start": [
+      52,
+      45,
+      47,
+      55,
+      67
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 56
+      },
+      {
+        "i": 3,
+        "v": 62
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 56,
+    "tier": 3,
+    "reg": 1,
+    "name": "Siap promosi kepala daerah",
+    "objective": "Siap promosi kepala daerah",
+    "start": [
+      49,
+      46,
+      53,
+      54,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 59
+      },
+      {
+        "i": 1,
+        "v": 61
+      }
+    ],
+    "term": 30,
+    "gov": 24,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 57,
+    "tier": 4,
+    "reg": 0,
+    "name": "Negosiasi UMK tanpa chaos",
+    "objective": "Negosiasi UMK tanpa chaos",
+    "start": [
+      47,
+      52,
+      49,
+      48,
+      73
+    ],
+    "drift": [
+      3,
+      2,
+      4,
+      2,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 54
+      },
+      {
+        "i": 1,
+        "v": 56
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 58,
+    "tier": 4,
+    "reg": 1,
+    "name": "Perbaiki jalan rusak viral",
+    "objective": "Perbaiki jalan rusak viral",
+    "start": [
+      52,
+      48,
+      52,
+      46,
+      67
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 56
+      },
+      {
+        "i": 3,
+        "v": 50
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 59,
+    "tier": 4,
+    "reg": 2,
+    "name": "Atasi krisis TPA dan sampah",
+    "objective": "Atasi krisis TPA dan sampah",
+    "start": [
+      48,
+      45,
+      44,
+      51,
+      65
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 59
+      },
+      {
+        "i": 1,
+        "v": 53
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 60,
+    "tier": 4,
+    "reg": 0,
+    "name": "Tangani demo sopir angkot",
+    "objective": "Tangani demo sopir angkot",
+    "start": [
+      52,
+      46,
+      52,
+      43,
+      67
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 56
+      },
+      {
+        "i": 3,
+        "v": 55
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 61,
+    "tier": 4,
+    "reg": 1,
+    "name": "Perbaiki irigasi pertanian kota/kab",
+    "objective": "Perbaiki irigasi pertanian kota/kab",
+    "start": [
+      46,
+      47,
+      50,
+      43,
+      72
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 69
+      },
+      {
+        "i": 0,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 62,
+    "tier": 4,
+    "reg": 2,
+    "name": "Audit limbah pabrik baru",
+    "objective": "Audit limbah pabrik baru",
+    "start": [
+      44,
+      52,
+      50,
+      48,
+      65
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 57
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 63,
+    "tier": 4,
+    "reg": 0,
+    "name": "Jaga stabilitas buruh-pengusaha",
+    "objective": "Jaga stabilitas buruh-pengusaha",
+    "start": [
+      52,
+      47,
+      51,
+      48,
+      66
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 53
+      },
+      {
+        "i": 3,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 64,
+    "tier": 4,
+    "reg": 1,
+    "name": "Pulihkan kepercayaan publik",
+    "objective": "Pulihkan kepercayaan publik",
+    "start": [
+      49,
+      50,
+      44,
+      52,
+      69
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 55
+      },
+      {
+        "i": 1,
+        "v": 53
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 65,
+    "tier": 4,
+    "reg": 2,
+    "name": "Dorong kesejahteraan warga",
+    "objective": "Dorong kesejahteraan warga",
+    "start": [
+      47,
+      52,
+      48,
+      51,
+      68
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 66,
+    "tier": 4,
+    "reg": 0,
+    "name": "Kendalikan kas daerah",
+    "objective": "Kendalikan kas daerah",
+    "start": [
+      52,
+      43,
+      47,
+      45,
+      74
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 71
+      },
+      {
+        "i": 0,
+        "v": 57
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 67,
+    "tier": 4,
+    "reg": 1,
+    "name": "Bersihkan layanan perizinan",
+    "objective": "Bersihkan layanan perizinan",
+    "start": [
+      48,
+      53,
+      43,
+      43,
+      74
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 58
+      },
+      {
+        "i": 1,
+        "v": 56
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 68,
+    "tier": 4,
+    "reg": 2,
+    "name": "Tangani krisis harga lokal",
+    "objective": "Tangani krisis harga lokal",
+    "start": [
+      44,
+      45,
+      43,
+      50,
+      66
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 58
+      },
+      {
+        "i": 3,
+        "v": 56
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 69,
+    "tier": 4,
+    "reg": 0,
+    "name": "Bangun program unggulan daerah",
+    "objective": "Bangun program unggulan daerah",
+    "start": [
+      45,
+      48,
+      47,
+      47,
+      67
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 63
+      },
+      {
+        "i": 1,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 70,
+    "tier": 4,
+    "reg": 1,
+    "name": "Lulus audit dan siap Pilgub",
+    "objective": "Lulus audit dan siap Pilgub",
+    "start": [
+      46,
+      45,
+      48,
+      48,
+      71
+    ],
+    "drift": [
+      4,
+      4,
+      5,
+      6,
+      2
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 63
+      },
+      {
+        "i": 3,
+        "v": 61
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 71,
+    "tier": 5,
+    "reg": 0,
+    "name": "Koordinasi banjir kiriman lintas daerah",
+    "objective": "Koordinasi banjir kiriman lintas daerah",
+    "start": [
+      43,
+      43,
+      43,
+      44,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 51
+      },
+      {
+        "i": 3,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 72,
+    "tier": 5,
+    "reg": 1,
+    "name": "Mediasi tambang vs masyarakat adat",
+    "objective": "Mediasi tambang vs masyarakat adat",
+    "start": [
+      46,
+      46,
+      51,
+      49,
+      65
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 56
+      },
+      {
+        "i": 1,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 73,
+    "tier": 5,
+    "reg": 2,
+    "name": "Redam ancaman pemekaran wilayah",
+    "objective": "Redam ancaman pemekaran wilayah",
+    "start": [
+      50,
+      44,
+      43,
+      50,
+      73
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 53
+      },
+      {
+        "i": 3,
+        "v": 53
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 74,
+    "tier": 5,
+    "reg": 0,
+    "name": "Lobi anggaran ke pusat dengan bersih",
+    "objective": "Lobi anggaran ke pusat dengan bersih",
+    "start": [
+      53,
+      43,
+      48,
+      51,
+      65
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 66
+      },
+      {
+        "i": 0,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 75,
+    "tier": 5,
+    "reg": 1,
+    "name": "Perbaiki jalan provinsi strategis",
+    "objective": "Perbaiki jalan provinsi strategis",
+    "start": [
+      47,
+      47,
+      48,
+      46,
+      73
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 54
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 76,
+    "tier": 5,
+    "reg": 2,
+    "name": "Kendalikan karhutla lintas kabupaten",
+    "objective": "Kendalikan karhutla lintas kabupaten",
+    "start": [
+      48,
+      44,
+      49,
+      45,
+      74
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 52
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 77,
+    "tier": 5,
+    "reg": 0,
+    "name": "Sinkronkan program kab/kota",
+    "objective": "Sinkronkan program kab/kota",
+    "start": [
+      46,
+      49,
+      52,
+      49,
+      69
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 61
+      },
+      {
+        "i": 1,
+        "v": 53
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 78,
+    "tier": 5,
+    "reg": 1,
+    "name": "Jaga stabilitas politik provinsi",
+    "objective": "Jaga stabilitas politik provinsi",
+    "start": [
+      50,
+      45,
+      53,
+      52,
+      74
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 58
+      },
+      {
+        "i": 3,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 79,
+    "tier": 5,
+    "reg": 2,
+    "name": "Amankan ekonomi daerah",
+    "objective": "Amankan ekonomi daerah",
+    "start": [
+      51,
+      45,
+      48,
+      47,
+      65
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 72
+      },
+      {
+        "i": 0,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 80,
+    "tier": 5,
+    "reg": 0,
+    "name": "Tangani konflik sumber daya",
+    "objective": "Tangani konflik sumber daya",
+    "start": [
+      52,
+      49,
+      46,
+      43,
+      72
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 64
+      },
+      {
+        "i": 1,
+        "v": 62
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 81,
+    "tier": 5,
+    "reg": 1,
+    "name": "Bangun prestasi provinsi",
+    "objective": "Bangun prestasi provinsi",
+    "start": [
+      48,
+      53,
+      45,
+      45,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 3,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 82,
+    "tier": 5,
+    "reg": 2,
+    "name": "Jaga integritas birokrasi",
+    "objective": "Jaga integritas birokrasi",
+    "start": [
+      43,
+      43,
+      50,
+      52,
+      67
+    ],
+    "drift": [
+      5,
+      5,
+      4,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 63
+      },
+      {
+        "i": 1,
+        "v": 57
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 83,
+    "tier": 5,
+    "reg": 0,
+    "name": "Perkuat dukungan publik",
+    "objective": "Perkuat dukungan publik",
+    "start": [
+      48,
+      49,
+      43,
+      44,
+      69
+    ],
+    "drift": [
+      5,
+      4,
+      6,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 65
+      },
+      {
+        "i": 3,
+        "v": 65
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 84,
+    "tier": 5,
+    "reg": 1,
+    "name": "Siap maju Pilpres",
+    "objective": "Siap maju Pilpres",
+    "start": [
+      51,
+      46,
+      44,
+      49,
+      68
+    ],
+    "drift": [
+      4,
+      4,
+      5,
+      6,
+      2
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 71
+      },
+      {
+        "i": 0,
+        "v": 64
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 85,
+    "tier": 6,
+    "reg": 0,
+    "name": "Kendalikan subsidi BBM dan defisit",
+    "objective": "Kendalikan subsidi BBM dan defisit",
+    "start": [
+      50,
+      49,
+      52,
+      52,
+      66
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 59
+      },
+      {
+        "i": 1,
+        "v": 54
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 86,
+    "tier": 6,
+    "reg": 1,
+    "name": "Stabilkan harga pangan nasional",
+    "objective": "Stabilkan harga pangan nasional",
+    "start": [
+      50,
+      45,
+      46,
+      52,
+      70
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 57
+      },
+      {
+        "i": 3,
+        "v": 61
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 87,
+    "tier": 6,
+    "reg": 2,
+    "name": "Atasi karhutla dan diplomasi",
+    "objective": "Atasi karhutla dan diplomasi",
+    "start": [
+      50,
+      43,
+      51,
+      50,
+      68
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 65
+      },
+      {
+        "i": 0,
+        "v": 57
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 88,
+    "tier": 6,
+    "reg": 0,
+    "name": "Hadapi demo mahasiswa nasional",
+    "objective": "Hadapi demo mahasiswa nasional",
+    "start": [
+      43,
+      45,
+      49,
+      45,
+      75
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 61
+      },
+      {
+        "i": 1,
+        "v": 57
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 89,
+    "tier": 6,
+    "reg": 1,
+    "name": "Atur kebijakan TKA dan lapangan kerja",
+    "objective": "Atur kebijakan TKA dan lapangan kerja",
+    "start": [
+      49,
+      44,
+      44,
+      50,
+      75
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 90,
+    "tier": 6,
+    "reg": 2,
+    "name": "Jaga koalisi kabinet tetap solid",
+    "objective": "Jaga koalisi kabinet tetap solid",
+    "start": [
+      49,
+      50,
+      44,
+      44,
+      74
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 58
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  },
+  {
+    "id": 91,
+    "tier": 6,
+    "reg": 0,
+    "name": "Amankan ketahanan pangan",
+    "objective": "Amankan ketahanan pangan",
+    "start": [
+      44,
+      48,
+      48,
+      49,
+      71
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 62
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      6,
+      9,
+      2
+    ]
+  },
+  {
+    "id": 92,
+    "tier": 6,
+    "reg": 1,
+    "name": "Jaga stabilitas keamanan nasional",
+    "objective": "Jaga stabilitas keamanan nasional",
+    "start": [
+      44,
+      43,
+      53,
+      49,
+      69
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      1
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 71
+      },
+      {
+        "i": 0,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      7,
+      0,
+      3
+    ]
+  },
+  {
+    "id": 93,
+    "tier": 6,
+    "reg": 2,
+    "name": "Kelola krisis ekonomi global",
+    "objective": "Kelola krisis ekonomi global",
+    "start": [
+      48,
+      50,
+      49,
+      44,
+      72
+    ],
+    "drift": [
+      4,
+      4,
+      3,
+      3,
+      1
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 67
+      },
+      {
+        "i": 1,
+        "v": 61
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      8,
+      1,
+      4
+    ]
+  },
+  {
+    "id": 94,
+    "tier": 6,
+    "reg": 0,
+    "name": "Bangun kepercayaan publik nasional",
+    "objective": "Bangun kepercayaan publik nasional",
+    "start": [
+      48,
+      46,
+      48,
+      48,
+      73
+    ],
+    "drift": [
+      4,
+      3,
+      5,
+      3,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 57
+      },
+      {
+        "i": 3,
+        "v": 59
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      9,
+      2,
+      5
+    ]
+  },
+  {
+    "id": 95,
+    "tier": 6,
+    "reg": 1,
+    "name": "Jaga integritas pemerintahan",
+    "objective": "Jaga integritas pemerintahan",
+    "start": [
+      51,
+      43,
+      50,
+      53,
+      71
+    ],
+    "drift": [
+      3,
+      3,
+      4,
+      5,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 60
+      },
+      {
+        "i": 1,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 4,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      0,
+      3,
+      6
+    ]
+  },
+  {
+    "id": 96,
+    "tier": 6,
+    "reg": 2,
+    "name": "Dorong kesejahteraan nasional",
+    "objective": "Dorong kesejahteraan nasional",
+    "start": [
+      50,
+      51,
+      44,
+      47,
+      74
+    ],
+    "drift": [
+      5,
+      5,
+      4,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 2,
+        "v": 59
+      },
+      {
+        "i": 3,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 5,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      1,
+      4,
+      7
+    ]
+  },
+  {
+    "id": 97,
+    "tier": 6,
+    "reg": 0,
+    "name": "Lindungi kas negara",
+    "objective": "Lindungi kas negara",
+    "start": [
+      45,
+      47,
+      45,
+      47,
+      74
+    ],
+    "drift": [
+      5,
+      4,
+      6,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 4,
+        "v": 67
+      },
+      {
+        "i": 0,
+        "v": 64
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 0,
+    "reportBias": 0,
+    "instrEvery": 6,
+    "janjiPick": [
+      2,
+      5,
+      8
+    ]
+  },
+  {
+    "id": 98,
+    "tier": 6,
+    "reg": 1,
+    "name": "Satukan koalisi politik",
+    "objective": "Satukan koalisi politik",
+    "start": [
+      49,
+      52,
+      47,
+      46,
+      67
+    ],
+    "drift": [
+      4,
+      4,
+      5,
+      6,
+      2
+    ],
+    "missions": [
+      {
+        "i": 3,
+        "v": 67
+      },
+      {
+        "i": 1,
+        "v": 66
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 1,
+    "reportBias": 1,
+    "instrEvery": 6,
+    "janjiPick": [
+      3,
+      6,
+      9
+    ]
+  },
+  {
+    "id": 99,
+    "tier": 6,
+    "reg": 2,
+    "name": "Wariskan prestasi nasional",
+    "objective": "Wariskan prestasi nasional",
+    "start": [
+      50,
+      43,
+      52,
+      45,
+      72
+    ],
+    "drift": [
+      5,
+      5,
+      4,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 58
+      },
+      {
+        "i": 3,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 2,
+    "reportBias": 2,
+    "instrEvery": 6,
+    "janjiPick": [
+      4,
+      7,
+      0
+    ]
+  },
+  {
+    "id": 100,
+    "tier": 6,
+    "reg": 0,
+    "name": "Akhiri masa jabatan dengan legacy",
+    "objective": "Akhiri masa jabatan dengan legacy",
+    "start": [
+      46,
+      50,
+      51,
+      50,
+      66
+    ],
+    "drift": [
+      5,
+      4,
+      6,
+      4,
+      2
+    ],
+    "missions": [
+      {
+        "i": 0,
+        "v": 63
+      },
+      {
+        "i": 1,
+        "v": 60
+      }
+    ],
+    "term": 24,
+    "gov": 18,
+    "eventBias": 3,
+    "reportBias": 3,
+    "instrEvery": 6,
+    "janjiPick": [
+      5,
+      8,
+      1
+    ]
+  }
+];
+
+
 /* ---------- Util ---------- */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (n) => Math.floor(Math.random() * n);
@@ -390,19 +4504,67 @@ function saveRank(r) {
     try { localStorage.setItem(RANK_KEY, String(r)); } catch { }
 }
 
+function defaultProgress() {
+    return { schemaVersion: SCHEMA_VERSION, unlockedLevel: 1, currentLevel: 1, lastResult: null };
+}
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return defaultProgress();
+        const p = JSON.parse(raw);
+        if (!p || p.schemaVersion !== SCHEMA_VERSION) return defaultProgress();
+        return {
+            schemaVersion: SCHEMA_VERSION,
+            unlockedLevel: clamp(+p.unlockedLevel || 1, 1, 9999),
+            currentLevel: clamp(+p.currentLevel || 1, 1, 9999),
+            lastResult: p.lastResult && typeof p.lastResult === "object" ? p.lastResult : null,
+        };
+    } catch {
+        return defaultProgress();
+    }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch { }
+}
+function clearLegacyProgress() {
+    try {
+        for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+    } catch { }
+}
+
+// Deterministic RNG for campaign/generator levels.
+function makeRng(seed) {
+    let t = (seed >>> 0) || 1;
+    return () => {
+        t += 0x6d2b79f5;
+        let x = Math.imul(t ^ (t >>> 15), 1 | t);
+        x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function pickRng(rng, n) { return Math.floor(rng() * n); }
+function shuffleRng(a, rng) {
+    a = [...a];
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+}
+
 /* ---------- Generator level (beam search, aman untuk 36 giliran) ---------- */
-function makeDeck(tier, n) {
+function makeDeck(tier, n, rng = Math.random) {
     const pool = [...TIER_EV[tier], ...SHARED];
     const deck = [];
     let last = -1;
     for (let i = 0; i < n; i++) {
-        let k = rnd(pool.length);
-        if (pool.length > 1) while (k === last) k = rnd(pool.length);
+        let k = Math.floor(rng() * pool.length);
+        if (pool.length > 1) while (k === last) k = Math.floor(rng() * pool.length);
         last = k;
         deck.push({
             h: pool[k].h,
             o: pool[k].o.map((o) => {
-                const e = o.e.map((v) => (v ? v + rnd(5) - 2 : 0));
+                const e = o.e.map((v) => (v ? v + Math.floor(rng() * 5) - 2 : 0));
                 e.push(SHADY.test(o.l) ? -12 : CLEAN.test(o.l) ? 3 : 0);
                 return { l: o.l, e };
             }),
@@ -412,8 +4574,8 @@ function makeDeck(tier, n) {
 }
 
 // Simpan state terbaik saja (kuantisasi 5 poin) agar kompleksitas tetap linear.
-function beamSolve(deck, d) {
-    let beam = [{ s: [...START], v: 0 }];
+function beamSolve(deck, d, startStats = START) {
+    let beam = [{ s: [...startStats], v: 0 }];
     for (const ev of deck) {
         const next = new Map();
         for (const st of beam) {
@@ -436,43 +4598,98 @@ function beamSolve(deck, d) {
     return beam.map((b) => b.s);
 }
 
-function genLevel(tier, regIdx) {
-    const ri = regIdx == null ? rnd(REG.length) : regIdx;
-    const [reg, d0] = REG[ri];
-    const term = TIER_CFG[tier].term;
-    // Drift diskalakan terhadap panjang jabatan: masa jabatan 36 giliran tidak boleh
-    // memakai drift 8 giliran (kalau tidak, semua jalur pasti mati).
-    const scale = 12 / term;
-    const d = d0.map((x, j) => Math.max(1, Math.round(x * scale)) + (j === 4 ? 1 : 0));
-    const gov = term - 6;
-    let best = [];
-    for (let tries = 0; tries < 20; tries++) {
-        const deck = makeDeck(tier, gov);
-        const fin = beamSolve(deck, d);
-        if (fin.length > best.length) best = fin;
-        if (fin.length < 8) continue;
-        return finishLevel(tier, reg, d, deck, term, gov, fin);
-    }
-    return finishLevel(tier, reg, d, makeDeck(tier, gov), term, gov, best);
-}
-
-function finishLevel(tier, reg, d, deck, term, gov, fin) {
+function finishLevel(spec, reg, d, deck, term, gov, fin, rng = Math.random) {
     // Beam menyimpan jalur terbaik, jadi persentilnya bias ke atas. Ambang dibatasi
     // agar misi tetap realistis sekaligus terjamin bisa dicapai (fin.length > 0).
     const q = (i, p, cap) => {
         const v = fin.map((x) => x[i]).sort((a, b) => a - b);
         return Math.min(cap, v.length ? Math.max(35, v[Math.floor(v.length * p)]) : 40);
     };
-    const f = fin.length ? fin[Math.floor(fin.length * (0.12 + 0.45 * Math.random()))] : null;
-    const i2 = 1 + rnd(3);
-    const missions = f
+    const f = fin.length ? fin[Math.floor(fin.length * (0.12 + 0.45 * rng()))] : null;
+    const i2 = 1 + Math.floor(rng() * 3);
+    const fallbackMissions = f
         ? [{ i: 0, v: Math.min(75, Math.max(35, f[0] - 12)) }, { i: i2, v: Math.min(75, Math.max(35, f[i2] - 12)) }]
         : [{ i: 0, v: 40 }, { i: 1, v: 40 }];
+    const missions = (spec.missions && spec.missions.length ? spec.missions : fallbackMissions)
+        .map((m) => ({ i: clamp(m.i | 0, 0, 4), v: clamp(m.v | 0, 30, 90) }));
+    // If handcrafted missions are too hard for this deck, relax to feasible targets.
+    if (f) {
+        for (const m of missions) {
+            const feasible = q(m.i, 0.2, 90);
+            if (m.v > feasible) m.v = Math.max(35, feasible);
+        }
+    }
     return {
-        tier, name: TIERS[tier], reg, d, deck, term, gov,
-        missions, paths: fin.length,
+        id: spec.id,
+        tier: spec.tier,
+        name: TIERS[spec.tier],
+        title: spec.name || TIERS[spec.tier],
+        objective: spec.objective || "",
+        reg, d, deck, term, gov,
+        missions,
+        paths: fin.length,
         jn: JANJI.map((j) => q(j.i, j.bold ? 0.85 : 0.5, j.bold ? 78 : 65)),
+        start: (spec.start || START).map((v, i) => clamp((v | 0) || START[i], 30, 90)),
+        eventBias: spec.eventBias || 0,
+        reportBias: spec.reportBias || 0,
+        instrEvery: spec.instrEvery || 6,
+        source: spec.id > MAX_PREDEFINED_LEVEL ? "generator" : "predefined",
     };
+}
+
+function buildLevelFromSpec(spec) {
+    const rng = makeRng((spec.id * 2654435761) ^ (spec.tier * 1013904223) ^ (spec.reg * 1664525));
+    const ri = spec.reg == null ? Math.floor(rng() * REG.length) : clamp(spec.reg | 0, 0, REG.length - 1);
+    const [reg] = REG[ri];
+    const term = clamp(spec.term || TIER_CFG[spec.tier].term, 18, 40);
+    const gov = clamp(spec.gov || (term - 6), 10, term - 2);
+    const d = (spec.drift || REG[ri][1]).map((x) => Math.max(1, Math.round(x)));
+    let best = [];
+    let bestDeck = null;
+    for (let tries = 0; tries < 18; tries++) {
+        const deck = makeDeck(spec.tier, gov, rng);
+        const fin = beamSolve(deck, d, spec.start || START);
+        if (fin.length > (best?.length || 0)) { best = fin; bestDeck = deck; }
+        if (fin.length >= 6) return finishLevel(spec, reg, d, deck, term, gov, fin, rng);
+    }
+    return finishLevel(spec, reg, d, bestDeck || makeDeck(spec.tier, gov, rng), term, gov, best, rng);
+}
+
+function generateEndlessLevel(levelNum) {
+    const rng = makeRng(levelNum * 88675123);
+    const tier = Math.floor(rng() * TIERS.length);
+    const reg = Math.floor(rng() * REG.length);
+    const base = REG[reg][1];
+    const diff = Math.min(2.2, (levelNum - MAX_PREDEFINED_LEVEL) * 0.03);
+    const drift = base.map((x, i) => Math.max(1, Math.round(x + diff + (i === 4 ? 1 : 0))));
+    const term = [30, 30, 30, 30, 24, 24, 24][tier];
+    const gov = term - 6;
+    const start = START.map((b, i) => clamp(b + Math.floor(rng() * 9) - 4 - (i === 1 ? Math.floor(diff) : 0), 35, 75));
+    const missions = [
+        { i: Math.floor(rng() * 5), v: clamp(52 + Math.floor(diff * 4) + Math.floor(rng() * 8), 45, 82) },
+        { i: 1 + Math.floor(rng() * 4), v: clamp(50 + Math.floor(diff * 4) + Math.floor(rng() * 8), 45, 82) },
+    ];
+    if (missions[1].i === missions[0].i) missions[1].i = (missions[0].i + 2) % 5;
+    const spec = {
+        id: levelNum,
+        tier, reg,
+        name: `Krisis Endless #${levelNum - MAX_PREDEFINED_LEVEL}`,
+        objective: `Skenario generator endless: stabilkan ${TIERS[tier].toLowerCase()} di tengah krisis bergilir.`,
+        start, drift, missions, term, gov,
+        eventBias: levelNum % 6,
+        reportBias: levelNum % 4,
+        instrEvery: 6,
+    };
+    return buildLevelFromSpec(spec);
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, Math.floor(levelNum || 1));
+    if (n <= MAX_PREDEFINED_LEVEL) {
+        const spec = LEVELS[n - 1];
+        return buildLevelFromSpec({ ...spec, id: n });
+    }
+    return generateEndlessLevel(n);
 }
 
 /* ---------- Game ---------- */
@@ -481,13 +4698,15 @@ export function mount(root, context = {}) {
     const { playerName = "Player", onExit = () => { } } = context;
     const me = 0;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches;
+    clearLegacyProgress();
     let state = null, sel = 0, lastKey = "", saved = false;
     let career = loadCareer();
     let rank = loadRank();
+    let progress = loadProgress();
     const ui = {
         ov: "help", tab: "desk", nums: false, hint: false,
         jn: [], bud: [25, 25, 25, 25],
-        setup: { mode: "karier", tier: career.tier, reg: 0 },
+        setup: { mode: "karier", tier: career.tier, reg: 0, level: progress.currentLevel || 1 },
     };
 
     /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
@@ -589,7 +4808,7 @@ export function mount(root, context = {}) {
 
     const $ = (s) => root.querySelector(s);
     const stat = (t) => { const n = $('[data-hud="status"]'); if (n) n.textContent = t; };
-    const bestGet = () => { try { return +localStorage.getItem(META.bestKey) || 0; } catch { return 0; } };
+    const bestGet = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } catch { return 0; } };
 
     /* ---------- model ---------- */
     function mkP(name, useCareer = true) {
@@ -685,10 +4904,24 @@ export function mount(root, context = {}) {
     }
 
     function newState() {
-        const tier = clamp(ui.setup.tier || 0, 0, TIERS.length - 1);
-        const regIdx = clamp(ui.setup.reg || 0, 0, REG.length - 1);
-        const lv = genLevel(tier, regIdx);
-        const p = [mkP(playerName)];
+        const campaignLevel = ui.setup.mode === "karier"
+            ? clamp(ui.setup.level || progress.currentLevel || 1, 1, 9999)
+            : clamp(ui.setup.level || 1, 1, 9999);
+        const spec = getLevelDef(campaignLevel);
+        // Sandbox can override tier/reg but keeps campaign scenario shape.
+        const lv = ui.setup.mode === "sandbox"
+            ? buildLevelFromSpec({
+                ...spec,
+                tier: clamp(ui.setup.tier ?? spec.tier, 0, TIERS.length - 1),
+                reg: clamp(ui.setup.reg ?? spec.reg, 0, REG.length - 1),
+                name: spec.name,
+                objective: spec.objective,
+            })
+            : spec;
+        lv.levelNum = campaignLevel;
+        const p = [mkP(playerName, ui.setup.mode === "karier")];
+        // Apply curated starting conditions.
+        p.s = [...(lv.start || START)];
         const nm = shuffle(NAMES);
         const staffOpts = STAFF.flatMap((g, i) => [0, 1].map((k) => ({
             ty: g.ty, d: g.d, info: g.info,
@@ -702,9 +4935,12 @@ export function mount(root, context = {}) {
             lv, career: ui.setup.mode === "karier", phase: "staff", sub: "event",
             staffOpts, bd: false, round: 0, p,
             reports: [], instr: null, log: [], over: null,
+            levelNum: campaignLevel,
         };
         state = s;
-        if (!TIER_CFG[tier].staff) { state.phase = "janji"; }
+        state.log.push(`Level ${campaignLevel}: ${lv.title || lv.name}${lv.source === "generator" ? " (Endless)" : ""}.`);
+        if (lv.objective) state.log.push(`Objektif: ${lv.objective}`);
+        if (!TIER_CFG[lv.tier].staff) { state.phase = "janji"; }
         if (state.phase !== "staff") startRound();
         return s;
     }
@@ -729,7 +4965,10 @@ export function mount(root, context = {}) {
 
     function startRound() {
         state.sub = "event";
-        state.instr = state.round % 6 === 5 ? INSTR[Math.floor(state.round / 6) % INSTR.length] : null;
+        const every = Math.max(4, state.lv.instrEvery || 6);
+        state.instr = (state.round % every === every - 1)
+            ? INSTR[(Math.floor(state.round / every) + (state.lv.eventBias || 0)) % INSTR.length]
+            : null;
         state.p[0].sidak = 2;
         tickReports();
         addReport();
@@ -771,9 +5010,12 @@ export function mount(root, context = {}) {
         state.over = { win, why, sc: score(state.p[0]) };
         state.phase = "end";
         const p = state.p[0];
+        const levelNum = state.levelNum || state.lv?.levelNum || 1;
+        state.over.levelNum = levelNum;
+        state.over.nextLevel = win ? levelNum + 1 : levelNum;
         if (win && !saved) {
             saved = true;
-            try { if (state.over.sc > bestGet()) localStorage.setItem(META.bestKey, String(state.over.sc)); } catch { }
+            try { if (state.over.sc > bestGet()) localStorage.setItem(BEST_KEY, String(state.over.sc)); } catch { }
         }
         if (state.career) {
             const ok = win && gateMet(p, state.lv.tier);
@@ -787,6 +5029,17 @@ export function mount(root, context = {}) {
             for (const b of BADGES) if (b.c(p, win ? 0 : 1, state.lv) && !career.badge.includes(b.id)) career.badge.push(b.id);
             saveCareer(career);
             ui.setup.tier = career.tier;
+            // Campaign progress: predefined 1-100 then endless 101+.
+            if (win) {
+                progress.unlockedLevel = Math.max(progress.unlockedLevel || 1, levelNum + 1);
+                progress.currentLevel = levelNum + 1;
+                progress.lastResult = { levelNum, win: true, score: state.over.sc };
+                saveProgress(progress);
+            } else {
+                progress.currentLevel = levelNum;
+                progress.lastResult = { levelNum, win: false, score: state.over.sc };
+                saveProgress(progress);
+            }
         }
         rank = Math.max(0, rank + (win ? 10 : -3));
         saveRank(rank);
@@ -924,14 +5177,23 @@ export function mount(root, context = {}) {
         if (f) f.textContent = "Efek per giliran: " + (vecTxt(allocVec({ alloc: ui.bud })) || "netral");
     }
     function handleInput(e) {
+        const lvIn = e.target.closest?.("[data-lv-input]");
+        if (lvIn) { ui.setup.level = clamp(+lvIn.value || 1, 1, 9999); return; }
         const sl = e.target.closest?.("[data-sl]");
         if (!sl || !state || state.phase !== "budget" || state.bd) return;
         ui.bud = rebal(ui.bud, +sl.dataset.sl, +sl.value);
         paintBud();
     }
-    function newGame() {
+    function newGame(opts = {}) {
         career = loadCareer();
-        if (ui.setup.mode === "karier") ui.setup.tier = career.tier;
+        progress = loadProgress();
+        if (ui.setup.mode === "karier") {
+            ui.setup.tier = career.tier;
+            if (!opts.keepLevel) ui.setup.level = clamp(progress.currentLevel || 1, 1, 9999);
+        } else {
+            if (!opts.keepLevel) ui.setup.level = clamp(ui.setup.level || 1, 1, 9999);
+        }
+        if (opts.levelNum) ui.setup.level = clamp(opts.levelNum, 1, 9999);
         state = null; sel = 0; saved = false; ui.jn = []; ui.bud = [25, 25, 25, 25]; ui.tab = "desk";
         newState();
         publish();
@@ -942,7 +5204,9 @@ export function mount(root, context = {}) {
             const n = $(`[data-hud="${k}"]`);
             if (n && n.textContent !== String(v)) n.textContent = String(v);
         };
-        set("tier", state ? state.lv.name : TIERS[clamp(ui.setup.tier || 0, 0, TIERS.length - 1)]);
+        const lvNum = state?.levelNum || ui.setup.level || 1;
+        const tierName = state ? state.lv.name : TIERS[clamp(ui.setup.tier || 0, 0, TIERS.length - 1)];
+        set("tier", `L${lvNum} · ${tierName}${lvNum > MAX_PREDEFINED_LEVEL ? " · Endless" : ""}`);
         set("round", state ? `${Math.min(state.round + 1, state.lv.term)}/${state.lv.term}` : "—");
         set("score", state ? score(state.p[0]) : 0);
         const P = state?.p[0];
@@ -1091,13 +5355,20 @@ export function mount(root, context = {}) {
         if (o) {
             const best0 = bestGet();
             const naik = state.career && o.win && gateMet(P, L.tier);
+            const lvNum = state.levelNum || 1;
+            const nextNum = o.win ? lvNum + 1 : lvNum;
+            const nextLabel = nextNum > MAX_PREDEFINED_LEVEL ? `Level ${nextNum} (Endless)` : `Level ${nextNum}`;
             mid = `<div class="pn-ev"><h3>${o.win ? "Masa jabatan berhasil" : "Masa jabatan berakhir"}</h3>
+        <p class="pn-m">Level ${lvNum}${lvNum > MAX_PREDEFINED_LEVEL ? " (Endless Generator)" : " / 100"} · ${esc(L.title || L.name)}</p>
         <p class="pn-m">${esc(o.why)}${state.career ? (naik ? ` Naik ke ${TIERS[Math.min(TIERS.length - 1, L.tier + 1)]}.` : o.win ? " Syarat naik jabatan belum terpenuhi." : " Jeda 1 siklus, aset karier tetap.") : ""}</p>
         <p>Skor: <b>${o.sc}</b></p>
         <p class="pn-m">Janji: ${jshort(P) || "—"} (${JP(P) >= 0 ? "+" : ""}${JP(P)} poin)</p>
         <p class="pn-m">Modal: Sosial ${P.assets.sosial} · Jaringan ${P.assets.jaringan.length} · Logistik ${P.assets.logistik} · Prestasi ${P.assets.prestasi.length} · Skandal ${P.assets.skandal.length}</p>
         <p class="pn-m">Peringkat: ${rank} · Skor terbaik: ${Math.max(best0, o.sc)}</p>
-        <button class="pn-btn" type="button" data-new>Main lagi</button></div>`;
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          ${o.win ? `<button class="pn-btn" type="button" data-next="${nextNum}">Lanjut ${esc(nextLabel)}</button>` : `<button class="pn-btn" type="button" data-next="${lvNum}">Coba Lagi Level ${lvNum}</button>`}
+          <button class="pn-btn" type="button" data-new>Main dari Level Saat Ini</button>
+        </div></div>`;
         } else if (ph === "janji") {
             const done = P.janji != null, pick = done ? P.janji : ui.jn;
             mid = `<div class="pn-ev"><small>${done ? "Janji sudah diumumkan." : "Pilih 3 janji kampanye, ditagih di akhir masa jabatan"}</small><h3>Janji kampanye</h3><div class="pn-op">
@@ -1136,7 +5407,9 @@ export function mount(root, context = {}) {
 
         b.innerHTML = `
       <div class="pn-pl">${pCard()}</div>
-      <p class="pn-m" style="margin:6px 0 0">Misi (+20): ${L.missions.map((m) => `${ST[m.i][0]} ≥ ${m.v}`).join(" dan ")} · ${L.paths} jalur</p>
+      <p class="pn-m" style="margin:6px 0 0">Level ${state.levelNum || 1}${(state.levelNum||1) > MAX_PREDEFINED_LEVEL ? " (Endless)" : " / 100"} · ${esc(L.title || L.name)}</p>
+      <p class="pn-m" style="margin:2px 0 0">${esc(L.objective || "")}</p>
+      <p class="pn-m" style="margin:2px 0 0">Misi (+20): ${L.missions.map((m) => `${ST[m.i][0]} ≥ ${m.v}`).join(" dan ")} · ${L.paths} jalur</p>
       <div class="pn-tabs">${TAB.map((t, i) => `<button class="pn-tab${ui.tab === t ? " on" : ""}" type="button" data-tab="${t}">${["Meja Kerja", "Aspirasi", "Bawahan"][i]}${t === "aspirasi" ? `<b>${state.reports.filter((r) => r.p == null).length}</b>` : ""}</button>`).join("")}</div>
       ${mid}
       <ul class="pn-log">${state.log.slice(-3).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
@@ -1170,11 +5443,18 @@ export function mount(root, context = {}) {
             if (body) body.innerHTML = `
         <p class="pn-m">Mode:</p>
         ${[["karier", "Karier (RT \u2192 Presiden)"], ["sandbox", "Sandbox (pilih jabatan & wilayah)"]].map(([k, l]) => `<button class="gui-btn" type="button" data-md="${k}">${ui.setup.mode === k ? "\u25cf " : "\u25cb "}${l}</button>`).join("")}
-        <p class="pn-m">Jabatan:</p>
+        <p class="pn-m">Level campaign (1-100 handcrafted, 101+ endless generator):</p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="gui-btn" type="button" data-lv-d="-1">-1</button>
+          <input type="number" min="1" max="9999" value="${ui.setup.level || 1}" data-lv-input style="width:90px;border:1px solid var(--l);border-radius:8px;padding:8px;background:Canvas;color:CanvasText">
+          <button class="gui-btn" type="button" data-lv-d="1">+1</button>
+          <span class="pn-m">Terbuka: L${progress.unlockedLevel || 1}</span>
+        </div>
+        <p class="pn-m">Jabatan (sandbox override / info):</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${TIERS.map((t, i) => `<button class="gui-btn" type="button" data-tr="${i}" style="font-size:12px">${ui.setup.tier === i ? "\u25cf " : ""}${esc(t)}</button>`).join("")}</div>
         <p class="pn-m">Wilayah:</p>
         ${REG.map((r, i) => `<button class="gui-btn" type="button" data-rg="${i}">${ui.setup.reg === i ? "\u25cf " : ""}${r[0]}</button>`).join("")}
-        <p class="pn-m">Peringkat: ${rank} \u00b7 Jabatan tersimpan: ${TIERS[career.tier]} \u00b7 Siklus tunggu: ${career.cycle}</p>`;
+        <p class="pn-m">Peringkat: ${rank} \u00b7 Jabatan tersimpan: ${TIERS[career.tier]} \u00b7 Level tersimpan: ${progress.currentLevel || 1} \u00b7 Siklus tunggu: ${career.cycle}</p>`;
         }
         syncHud();
     }
@@ -1198,10 +5478,11 @@ export function mount(root, context = {}) {
             else { ui[c] = !ui[c]; render(); }
             return renderOv();
         }
-        const md = t("[data-md]"), tr = t("[data-tr]"), rg = t("[data-rg]");
-        if (md) { ui.setup.mode = md.dataset.md; if (ui.setup.mode === "karier") ui.setup.tier = career.tier; renderOv(); return; }
+        const md = t("[data-md]"), tr = t("[data-tr]"), rg = t("[data-rg]"), lvd = t("[data-lv-d]");
+        if (md) { ui.setup.mode = md.dataset.md; if (ui.setup.mode === "karier") { ui.setup.tier = career.tier; ui.setup.level = progress.currentLevel || 1; } renderOv(); return; }
+        if (lvd) { ui.setup.level = clamp((+ui.setup.level || 1) + (+lvd.dataset.lvD || 0), 1, 9999); renderOv(); return; }
         if (tr) { ui.setup.tier = +tr.dataset.tr; renderOv(); return; }
-        if (rg) { ui.setup.reg = +rg.dataset.rg; renderOv(); return; }
+        if (rg) { ui.setup.reg = +rg.dataset.reg; renderOv(); return; }
         if (t("[data-start]")) { setOv(null); return newGame(); }
         const tab = t("[data-tab]");
         if (tab) { ui.tab = tab.dataset.tab; sel = 0; return render(); }
@@ -1217,6 +5498,8 @@ export function mount(root, context = {}) {
         const jn = t("[data-jn]");
         if (jn) return toggleJn(+jn.dataset.jn);
         if (t("[data-janji]") || t("[data-budget]")) return confirm(0);
+        const next = t("[data-next]");
+        if (next) { ui.setup.level = +next.dataset.next || 1; if (state?.career) { progress.currentLevel = ui.setup.level; saveProgress(progress); } return newGame({ keepLevel: true, levelNum: ui.setup.level }); }
         if (t("[data-new]")) return newGame();
         if (t("[data-sidak]")) { if (canAct() && state.phase === "play") submitAction({ type: "respond", how: 0, id: state.reports.find((r) => r.p == null)?.id || "" }); return; }
         const op = t("[data-opt]");

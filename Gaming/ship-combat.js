@@ -46,6 +46,126 @@ const CHEATS = [
     { id: "slow", label: "Slow raiders - half speed, lazy guns" },
 ];
 
+/* ================= campaign: 100 handcrafted sea missions + endless 101+ =================
+   One level = one raider wave. foes/hp/gun/rate/aim/gap/torp are the handcrafted spawn
+   table (torp = seconds between raider torpedo salvos, 0 = no torpedoes). Bosses are
+   fewer but tougher hulls. Level 101+ hands off to the endless generator below. */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "shipCombatCampaignV1";
+const CAMPAIGN_VERSION = 1;
+const LEVELS = [
+    /* 1-10 - Coastal Patrol */
+    { name: "First Watch", foes: 1, hp: 52, gun: 8, rate: 2.4, aim: 0.4, gap: 28, torp: 0 },
+    { name: "Buoy Line", foes: 1, hp: 56, gun: 8.2, rate: 2.39, aim: 0.41, gap: 28, torp: 0 },
+    { name: "Twin Sails", foes: 2, hp: 41, gun: 8.4, rate: 2.38, aim: 0.42, gap: 28, torp: 0 },
+    { name: "Harbor Mouth", foes: 2, hp: 44, gun: 8.5, rate: 2.37, aim: 0.43, gap: 28, torp: 0 },
+    { name: "First Blood", foes: 2, hp: 47, gun: 8.7, rate: 2.36, aim: 0.44, gap: 28, torp: 10 },
+    { name: "Torpedo Wake", foes: 2, hp: 50, gun: 8.9, rate: 2.34, aim: 0.44, gap: 28, torp: 9.6 },
+    { name: "Crossfire", foes: 2, hp: 53, gun: 9.1, rate: 2.33, aim: 0.45, gap: 28, torp: 9.2 },
+    { name: "Three Hulls", foes: 3, hp: 40, gun: 9.2, rate: 2.32, aim: 0.46, gap: 28, torp: 8.8 },
+    { name: "Narrow Passage", foes: 3, hp: 47, gun: 9.4, rate: 2.31, aim: 0.47, gap: 28, torp: 8.4 },
+    { name: "Harbor Guardian", foes: 2, hp: 117, gun: 10.8, rate: 2.2, aim: 0.5, gap: 44, torp: 8, boss: true },
+    /* 11-20 - Blockade Runners */
+    { name: "Blockade", foes: 2, hp: 89, gun: 9.8, rate: 2.32, aim: 0.48, gap: 27, torp: 8.2 },
+    { name: "Fast Escort", foes: 3, hp: 60, gun: 10, rate: 2.31, aim: 0.49, gap: 27, torp: 8 },
+    { name: "Supply Line", foes: 3, hp: 62, gun: 10.1, rate: 2.3, aim: 0.5, gap: 27, torp: 7.8 },
+    { name: "Night Runner", foes: 3, hp: 63, gun: 10.3, rate: 2.29, aim: 0.51, gap: 27, torp: 7.7 },
+    { name: "Smoke Screen", foes: 3, hp: 65, gun: 10.4, rate: 2.28, aim: 0.52, gap: 27, torp: 7.5 },
+    { name: "Four Contacts", foes: 4, hp: 50, gun: 10.6, rate: 2.28, aim: 0.52, gap: 27, torp: 7.3 },
+    { name: "Tight Formation", foes: 4, hp: 52, gun: 10.7, rate: 2.27, aim: 0.53, gap: 27, torp: 7.1 },
+    { name: "Running Guns", foes: 4, hp: 53, gun: 10.9, rate: 2.26, aim: 0.54, gap: 27, torp: 7 },
+    { name: "Last Gap", foes: 4, hp: 56, gun: 11, rate: 2.25, aim: 0.55, gap: 27, torp: 6.8 },
+    { name: "Iron Net", foes: 2, hp: 127, gun: 12.4, rate: 2.14, aim: 0.58, gap: 44, torp: 6.3, boss: true },
+    /* 21-30 - Minefield Waters */
+    { name: "Minefield Edge", foes: 3, hp: 79, gun: 11.4, rate: 2.26, aim: 0.54, gap: 25, torp: 6.6 },
+    { name: "Sweeper", foes: 3, hp: 80, gun: 11.5, rate: 2.25, aim: 0.55, gap: 25, torp: 6.4 },
+    { name: "Drifting Mines", foes: 4, hp: 61, gun: 11.7, rate: 2.24, aim: 0.55, gap: 25, torp: 6.2 },
+    { name: "Narrow Channel", foes: 4, hp: 62, gun: 11.8, rate: 2.23, aim: 0.56, gap: 25, torp: 6.1 },
+    { name: "Magnetic Wake", foes: 4, hp: 63, gun: 11.9, rate: 2.22, aim: 0.57, gap: 25, torp: 5.9 },
+    { name: "Deep Charge", foes: 4, hp: 64, gun: 12.1, rate: 2.22, aim: 0.57, gap: 25, torp: 5.7 },
+    { name: "Five Shadows", foes: 5, hp: 53, gun: 12.2, rate: 2.21, aim: 0.58, gap: 25, torp: 5.5 },
+    { name: "Pressure Hull", foes: 5, hp: 54, gun: 12.3, rate: 2.2, aim: 0.59, gap: 25, torp: 5.4 },
+    { name: "Chain Reaction", foes: 5, hp: 55, gun: 12.5, rate: 2.19, aim: 0.59, gap: 25, torp: 5.2 },
+    { name: "Minelayer", foes: 3, hp: 106, gun: 13.8, rate: 2.08, aim: 0.62, gap: 44, torp: 4.7, boss: true },
+    /* 31-40 - Storm Front */
+    { name: "Squall", foes: 4, hp: 74, gun: 12.6, rate: 2.2, aim: 0.58, gap: 24, torp: 5.2 },
+    { name: "Rough Seas", foes: 4, hp: 74, gun: 12.8, rate: 2.19, aim: 0.59, gap: 24, torp: 5.1 },
+    { name: "Crosswind", foes: 4, hp: 74, gun: 12.9, rate: 2.18, aim: 0.59, gap: 24, torp: 5 },
+    { name: "Heavy Swell", foes: 5, hp: 59, gun: 13.1, rate: 2.17, aim: 0.6, gap: 24, torp: 4.9 },
+    { name: "White Caps", foes: 5, hp: 60, gun: 13.2, rate: 2.16, aim: 0.6, gap: 24, torp: 4.8 },
+    { name: "Thunderhead", foes: 5, hp: 60, gun: 13.4, rate: 2.16, aim: 0.61, gap: 24, torp: 4.7 },
+    { name: "Eye Wall", foes: 5, hp: 61, gun: 13.5, rate: 2.15, aim: 0.61, gap: 24, torp: 4.6 },
+    { name: "Lightning Run", foes: 5, hp: 61, gun: 13.7, rate: 2.14, aim: 0.62, gap: 24, torp: 4.5 },
+    { name: "Capsize", foes: 5, hp: 61, gun: 13.8, rate: 2.13, aim: 0.62, gap: 24, torp: 4.4 },
+    { name: "Storm Admiral", foes: 3, hp: 115, gun: 15.2, rate: 2.02, aim: 0.65, gap: 44, torp: 4, boss: true },
+    /* 41-50 - Deep Fog */
+    { name: "Fog Bank", foes: 4, hp: 74, gun: 14, rate: 2.12, aim: 0.6, gap: 22, torp: 4.5 },
+    { name: "Blind Radar", foes: 4, hp: 75, gun: 14.1, rate: 2.11, aim: 0.6, gap: 22, torp: 4.4 },
+    { name: "Ghost Contact", foes: 5, hp: 60, gun: 14.2, rate: 2.1, aim: 0.61, gap: 22, torp: 4.3 },
+    { name: "Silent Running", foes: 5, hp: 61, gun: 14.2, rate: 2.09, aim: 0.61, gap: 22, torp: 4.2 },
+    { name: "Echo Sounder", foes: 5, hp: 62, gun: 14.3, rate: 2.08, aim: 0.62, gap: 22, torp: 4.1 },
+    { name: "No Horizon", foes: 5, hp: 63, gun: 14.4, rate: 2.08, aim: 0.62, gap: 22, torp: 4.1 },
+    { name: "Dead Reckoning", foes: 5, hp: 63, gun: 14.5, rate: 2.07, aim: 0.63, gap: 22, torp: 4 },
+    { name: "Fathom Line", foes: 5, hp: 64, gun: 14.5, rate: 2.06, aim: 0.63, gap: 22, torp: 3.9 },
+    { name: "Zero Visibility", foes: 5, hp: 65, gun: 14.6, rate: 2.05, aim: 0.64, gap: 22, torp: 3.8 },
+    { name: "Fog Phantom", foes: 3, hp: 123, gun: 15.9, rate: 1.94, aim: 0.66, gap: 44, torp: 3.4, boss: true },
+    /* 51-60 - Iron Armada */
+    { name: "Iron Line", foes: 5, hp: 61, gun: 14.7, rate: 2.04, aim: 0.62, gap: 21, torp: 3.9 },
+    { name: "Gun Deck", foes: 5, hp: 62, gun: 14.8, rate: 2.03, aim: 0.62, gap: 21, torp: 3.8 },
+    { name: "Armor Belt", foes: 5, hp: 63, gun: 14.9, rate: 2.02, aim: 0.63, gap: 21, torp: 3.7 },
+    { name: "Heavy Cruiser", foes: 5, hp: 64, gun: 14.9, rate: 2.01, aim: 0.63, gap: 21, torp: 3.7 },
+    { name: "Salvo Line", foes: 5, hp: 65, gun: 15, rate: 2, aim: 0.63, gap: 21, torp: 3.6 },
+    { name: "Six Guns", foes: 6, hp: 55, gun: 15.1, rate: 2, aim: 0.64, gap: 21, torp: 3.5 },
+    { name: "Broadside", foes: 6, hp: 56, gun: 15.2, rate: 1.99, aim: 0.64, gap: 21, torp: 3.4 },
+    { name: "Steel Rain", foes: 6, hp: 57, gun: 15.2, rate: 1.98, aim: 0.64, gap: 21, torp: 3.4 },
+    { name: "Dreadnought Wake", foes: 6, hp: 58, gun: 15.3, rate: 1.97, aim: 0.65, gap: 21, torp: 3.3 },
+    { name: "Armada Flagship", foes: 4, hp: 100, gun: 16.6, rate: 1.86, aim: 0.67, gap: 44, torp: 3, boss: true },
+    /* 61-70 - Riptide */
+    { name: "Riptide", foes: 5, hp: 67, gun: 15.4, rate: 1.96, aim: 0.64, gap: 19, torp: 3.4 },
+    { name: "Undertow", foes: 5, hp: 67, gun: 15.5, rate: 1.95, aim: 0.64, gap: 19, torp: 3.3 },
+    { name: "Whirlpool", foes: 6, hp: 57, gun: 15.5, rate: 1.95, aim: 0.65, gap: 19, torp: 3.2 },
+    { name: "Maul", foes: 6, hp: 58, gun: 15.6, rate: 1.94, aim: 0.65, gap: 19, torp: 3.2 },
+    { name: "Breakwater", foes: 6, hp: 59, gun: 15.7, rate: 1.93, aim: 0.65, gap: 19, torp: 3.1 },
+    { name: "Spring Tide", foes: 6, hp: 61, gun: 15.7, rate: 1.93, aim: 0.66, gap: 19, torp: 3 },
+    { name: "Overfall", foes: 6, hp: 62, gun: 15.8, rate: 1.92, aim: 0.66, gap: 19, torp: 3 },
+    { name: "Ebb and Flow", foes: 6, hp: 63, gun: 15.9, rate: 1.91, aim: 0.66, gap: 19, torp: 3 },
+    { name: "The Race", foes: 6, hp: 64, gun: 15.9, rate: 1.91, aim: 0.67, gap: 19, torp: 3 },
+    { name: "Riptide Warlord", foes: 4, hp: 111, gun: 17.2, rate: 1.8, aim: 0.69, gap: 44, torp: 3, boss: true },
+    /* 71-80 - Hurricane */
+    { name: "Hurricane Eye", foes: 6, hp: 61, gun: 16, rate: 1.9, aim: 0.66, gap: 18, torp: 3 },
+    { name: "Gale Force", foes: 6, hp: 62, gun: 16.1, rate: 1.89, aim: 0.66, gap: 18, torp: 3 },
+    { name: "Storm Surge", foes: 6, hp: 63, gun: 16.1, rate: 1.89, aim: 0.67, gap: 18, torp: 3 },
+    { name: "Crescent", foes: 6, hp: 64, gun: 16.2, rate: 1.88, aim: 0.67, gap: 18, torp: 3 },
+    { name: "Seven Seas", foes: 7, hp: 56, gun: 16.2, rate: 1.88, aim: 0.67, gap: 18, torp: 3 },
+    { name: "Monsoon", foes: 7, hp: 57, gun: 16.3, rate: 1.87, aim: 0.68, gap: 18, torp: 3 },
+    { name: "Typhoon", foes: 7, hp: 59, gun: 16.3, rate: 1.87, aim: 0.68, gap: 18, torp: 3 },
+    { name: "Cyclone", foes: 7, hp: 60, gun: 16.4, rate: 1.86, aim: 0.68, gap: 18, torp: 3 },
+    { name: "Perfect Storm", foes: 7, hp: 62, gun: 16.4, rate: 1.86, aim: 0.69, gap: 18, torp: 3 },
+    { name: "Hurricane Tyrant", foes: 4, hp: 124, gun: 17.7, rate: 1.75, aim: 0.71, gap: 44, torp: 3, boss: true },
+    /* 81-90 - The Abyss */
+    { name: "Abyss Gate", foes: 6, hp: 69, gun: 16.5, rate: 1.85, aim: 0.68, gap: 16, torp: 3 },
+    { name: "Black Water", foes: 6, hp: 69, gun: 16.6, rate: 1.84, aim: 0.68, gap: 16, torp: 3 },
+    { name: "Pressure Drop", foes: 6, hp: 71, gun: 16.6, rate: 1.84, aim: 0.69, gap: 16, torp: 3 },
+    { name: "Drowned Fleet", foes: 6, hp: 72, gun: 16.7, rate: 1.83, aim: 0.69, gap: 16, torp: 3 },
+    { name: "Kraken Wake", foes: 7, hp: 63, gun: 16.7, rate: 1.83, aim: 0.69, gap: 16, torp: 3 },
+    { name: "Tentacle", foes: 7, hp: 64, gun: 16.8, rate: 1.82, aim: 0.7, gap: 16, torp: 3 },
+    { name: "Sunless Sea", foes: 7, hp: 66, gun: 16.8, rate: 1.82, aim: 0.7, gap: 16, torp: 3 },
+    { name: "Midnight Trench", foes: 7, hp: 67, gun: 16.9, rate: 1.81, aim: 0.7, gap: 16, torp: 3 },
+    { name: "The Maw", foes: 7, hp: 69, gun: 16.9, rate: 1.81, aim: 0.71, gap: 16, torp: 3 },
+    { name: "Abyss Sovereign", foes: 5, hp: 112, gun: 18.2, rate: 1.7, aim: 0.73, gap: 44, torp: 3, boss: true },
+    /* 91-100 - Kraken Fleet */
+    { name: "Kraken Gate", foes: 6, hp: 76, gun: 17, rate: 1.8, aim: 0.7, gap: 15, torp: 3 },
+    { name: "Leviathan", foes: 6, hp: 77, gun: 17.1, rate: 1.79, aim: 0.7, gap: 15, torp: 3 },
+    { name: "Behemoth", foes: 6, hp: 79, gun: 17.1, rate: 1.79, aim: 0.71, gap: 15, torp: 3 },
+    { name: "Tidal Horror", foes: 6, hp: 80, gun: 17.2, rate: 1.78, aim: 0.71, gap: 15, torp: 3 },
+    { name: "Dread Tide", foes: 7, hp: 71, gun: 17.2, rate: 1.78, aim: 0.71, gap: 15, torp: 3 },
+    { name: "Black Armada", foes: 7, hp: 72, gun: 17.3, rate: 1.77, aim: 0.72, gap: 15, torp: 3 },
+    { name: "Crown of Waves", foes: 7, hp: 74, gun: 17.3, rate: 1.77, aim: 0.72, gap: 15, torp: 3 },
+    { name: "Kraken Chosen", foes: 7, hp: 76, gun: 17.4, rate: 1.76, aim: 0.72, gap: 15, torp: 3 },
+    { name: "The Last Watch", foes: 7, hp: 78, gun: 17.4, rate: 1.76, aim: 0.73, gap: 15, torp: 3 },
+    { name: "Kraken Heart", foes: 5, hp: 126, gun: 18.7, rate: 1.65, aim: 0.75, gap: 44, torp: 3, boss: true },
+];
+
 function rng(seed) {
     let a = seed >>> 0;
     return function () {
@@ -132,6 +252,39 @@ function generateWave(wave, seed, shipKey) {
     return { foes, hp, gun, rate, count, solvable: b.ok, margin: b.margin };
 }
 
+/* Turn one handcrafted LEVELS row into the same wave shape generateWave returns. */
+function buildCampaignWave(L, n) {
+    const count = clamp(Math.round(num(L.foes, 1)), 1, 12);
+    const hp = Math.max(1, Math.round(num(L.hp, 50)));
+    const torp = Math.max(0, num(L.torp, 0));
+    const gap = num(L.gap, 24);
+    const foes = [];
+    let x = 620;
+    for (let i = 0; i < count; i++) {
+        foes.push({
+            x: clamp(x, 600, SEA_W - 60), hp, maxHp: hp,
+            aim: clamp(num(L.aim, 0.45) + i * 0.015, 0.12, 1.25),
+            cd: 1.2 + i * 0.55,
+            torpCd: torp > 0 ? torp + i * 0.9 : 0,
+            wake: i * 1.7,
+            boss: Boolean(L.boss),
+        });
+        x += 90 + gap;
+    }
+    return {
+        foes, hp, gun: num(L.gun, 10), rate: Math.max(0.8, num(L.rate, 2.2)), count,
+        solvable: true, margin: Infinity, torp,
+        name: L.name || "Mission " + n, endless: false, boss: Boolean(L.boss),
+    };
+}
+/* Levels 1-100 are the static campaign; 101+ keeps the seeded endless generator. */
+function waveDef(n, shipKey) {
+    const wv = Math.max(1, Math.floor(Number(n) || 1));
+    if (wv <= CAMPAIGN_TOTAL) return buildCampaignWave(LEVELS[wv - 1], wv);
+    const gen = generateWave(wv, (wv * 2654435761) >>> 0, shipKey);
+    return Object.assign(gen, { name: "Endless " + (wv - CAMPAIGN_TOTAL), endless: true, torp: wv >= 3 ? 6 : 0 });
+}
+
 function fullPlayer(ship, name, side, x) {
     const s = SHIPS[ship] || SHIPS.frigate;
     return { ship, name, side, x, hp: s.hp, maxHp: s.hp, aim: 0.5, cd: 0, sCd: 0, dived: false, diveT: 0, diveCd: 0, wake: 0, sailFrom: x, sailTo: x };
@@ -141,9 +294,9 @@ function blankArrays(st) {
 }
 function newSoloState(name) {
     const st = {
-        mode: "solo", phase: "lobby", wave: 0, score: 0, best: 0, newBest: false,
+        mode: "solo", phase: "lobby", wave: 0, levelName: "", endless: false, score: 0, best: 0, newBest: false,
         nid: 1, camX: 0, sailT: 0, wakeAcc: 0, toast: null, first: null, winner: null,
-        reason: "", lastBonus: 0, waveStats: { gun: 10, rate: 2.2 },
+        reason: "", lastBonus: 0, waveStats: { gun: 10, rate: 2.2, torp: 0 },
         players: [{ ship: "frigate", name: name || "Player" }],
         cheats: { god: false, rapid: false, instant: false, power: false, slow: false },
         cheatUsed: false,
@@ -165,21 +318,23 @@ function fx(st, x, y, kind, color) {
     if (st.effects.length > 60) st.effects.shift();
     st.effects.push({ x, y, t: 0, kind, color });
 }
-function beginWave(st, n, seed, r) {
+function beginWave(st, n, r) {
     const prev = st.players[0] || {};
     const ship = prev.ship || "frigate";
-    const gen = generateWave(n, seed, ship);
+    const wv = Math.max(1, Math.floor(Number(n) || 1));
+    const gen = waveDef(wv, ship);
     const oldWave = st.wave;
     blankArrays(st);
-    st.wave = n; st.waveStats = { gun: gen.gun, rate: gen.rate };
+    st.wave = wv; st.levelName = gen.name || ""; st.endless = Boolean(gen.endless);
+    st.waveStats = { gun: gen.gun, rate: gen.rate, torp: gen.torp || 0 };
     st.foes = gen.foes.map(function (f) { return Object.assign({ id: st.nid++ }, f); });
     const p = fullPlayer(ship, prev.name || "Player", 0, 40);
-    if (n === oldWave + 1 && typeof prev.hp === "number" && prev.hp > 0) p.hp = Math.min(p.maxHp, Math.round(prev.hp));
+    if (wv === oldWave + 1 && typeof prev.hp === "number" && prev.hp > 0) p.hp = Math.min(p.maxHp, Math.round(prev.hp));
     p.sailFrom = 40; p.sailTo = 260;
     st.players = [p];
     st.phase = "sailing"; st.sailT = SAIL_DUR; st.camX = 0; st.wakeAcc = 0;
     st.first = rollFirst(r); st.winner = null; st.reason = ""; st.newBest = false;
-    st.toast = { text: "WAVE " + n + " - SET SAIL", t: 0, dur: 2.0 };
+    st.toast = { text: "LEVEL " + wv + " - " + (gen.endless ? "ENDLESS" : String(gen.name || "SET SAIL").toUpperCase()), t: 0, dur: 2.0 };
 }
 function beginDuel(st, r) {
     st.sides = rollSides(r); st.first = rollFirst(r);
@@ -323,7 +478,9 @@ function stepFoes(st, dt, r, ch) {
     const slow = ch && ch.slow;
     const spd = ENEMY.spd * (slow ? 0.5 : 1);
     const rate = ws.rate * (slow ? 1.8 : 1);
-    for (const f of st.foes) {
+    const torpBase = Math.max(0, ws.torp || 0);
+    for (let fi = 0; fi < st.foes.length; fi++) {
+        const f = st.foes[fi];
         if (f.dead) continue;
         f.wake = Math.max(0, (f.wake || 0) - dt);
         const dist = Math.abs(f.x - p.x);
@@ -336,10 +493,11 @@ function stepFoes(st, dt, r, ch) {
             f.aim += clamp(des - f.aim, -dt, dt);
             foeShell(st, f, ws.gun, r);
         }
-        if (st.wave >= 3) {
+        /* only the two lead raiders carry torpedo tubes - keeps salvos dodgeable */
+        if (torpBase > 0 && fi < 2) {
             f.torpCd -= dt;
             if (f.wake <= 0 && f.torpCd <= 0 && dist < 520) {
-                f.torpCd = 6 + r() * 3;
+                f.torpCd = torpBase + r() * 2.5;
                 st.torps.push({ id: st.nid++, x: f.x - 30, vx: -240, arm: 0, who: "e", dmg: Math.round(ws.gun * 1.3) });
             }
         }
@@ -483,7 +641,7 @@ function stepBattle(st, inputs, dt, r) {
         const p = st.players[0];
         if (p.hp <= 0) {
             st.phase = "over"; st.winner = null;
-            st.reason = "Your " + SHIPS[p.ship].label + " sank on wave " + st.wave + ".";
+            st.reason = "Your " + SHIPS[p.ship].label + " sank on level " + st.wave + (st.endless ? " (endless)" : " - " + (st.levelName || "unknown waters")) + ".";
             fx(st, p.x, WATER, "boom", "#f97316");
         } else if (st.foes.length === 0) {
             st.phase = "cleared";
@@ -608,7 +766,7 @@ export function mount(root, context = {}) {
       overlays: {
         lobby: {
           title: "Choose your ship",
-          body: '<p data-lobby-sub>Arcade mode - endless raider waves, each one generated to be beatable.</p><div class="sc-ships" data-ships></div><p data-duel-info hidden></p>',
+          body: '<p data-lobby-sub>Campaign - 100 handcrafted sea missions, then endless waters.</p><div class="sc-ships" data-ships></div><p data-duel-info hidden></p>',
           footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" data-start>Set sail</button><button class="gui-btn" type="button" data-help>How to play</button></div></div>',
         },
         help: {
@@ -628,7 +786,8 @@ export function mount(root, context = {}) {
               "Drag on the sea to aim, hold to fire",
             ] },
             { title: "Rules", items: [
-              "Sink every raider to clear the wave. Bonus points and +20% hull repair between waves.",
+              "Sink every raider to clear the level. Bonus points and +20% hull repair between levels.",
+              "Campaign: 100 handcrafted sea missions, then endless generated waters from level 101.",
               "A coin flip decides who fires the opening salvo.",
               "Online duel: your side (left/right) is shuffled at random every match.",
               "Shells arc over the sea; torpedoes run at the waterline and hit dived subs too.",
@@ -652,7 +811,7 @@ export function mount(root, context = {}) {
         clear: {
           title: '<span data-clear-title>Wave cleared</span>',
           body: '<p data-clear-sub></p>',
-          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="next">Next wave</button><button class="gui-btn" type="button" data-act="lobby">Change ship</button></div></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="next">Next level</button><button class="gui-btn" type="button" data-act="lobby">Change ship</button></div></div>',
         },
         over: {
           title: '<span data-over-title>Sunk</span>',
@@ -772,13 +931,42 @@ export function mount(root, context = {}) {
         renderNow();
     }
 
-    function loadBest() { try { return parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { return 0; } }
-    function saveBest() {
-        if (!state || state.mode !== "solo" || state.cheatUsed) return;
-        if (state.score > (state.best || 0)) {
-            state.best = state.score; state.newBest = true;
-            try { localStorage.setItem(META.bestKey, String(state.best)); } catch (e) { }
-        }
+    /* ---------- campaign progress (versioned: old endless best does not carry over) ---------- */
+    function freshCampaign() { return { version: CAMPAIGN_VERSION, unlocked: 1, best: 0 }; }
+    function loadCampaign() {
+        try {
+            const raw = localStorage.getItem(CAMPAIGN_KEY);
+            if (!raw) {
+                /* Pre-campaign endless best is intentionally dropped, not migrated. */
+                localStorage.removeItem(META.bestKey);
+                return freshCampaign();
+            }
+            const d = JSON.parse(raw);
+            if (!d || d.version !== CAMPAIGN_VERSION) {
+                localStorage.removeItem(META.bestKey);
+                return freshCampaign();
+            }
+            return {
+                version: CAMPAIGN_VERSION,
+                unlocked: clamp(d.unlocked | 0 || 1, 1, 9999),
+                best: Math.max(0, Number(d.best) || 0),
+            };
+        } catch (e) { return freshCampaign(); }
+    }
+    function saveCampaign() {
+        try {
+            localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ version: CAMPAIGN_VERSION, unlocked: campaign.unlocked, best: campaign.best }));
+            localStorage.setItem(META.bestKey, String(campaign.best));
+        } catch (e) { }
+    }
+    let campaign = loadCampaign();
+    /* Once per clear/sink: unlock the next level and keep the best score. */
+    function recordProgress(cleared) {
+        if (!state || state.mode !== "solo") return;
+        if (cleared && state.wave + 1 > campaign.unlocked) campaign.unlocked = Math.min(9999, state.wave + 1);
+        if (!state.cheatUsed && state.score > campaign.best) { campaign.best = state.score; state.newBest = true; }
+        state.best = campaign.best;
+        saveCampaign();
     }
     function curState() { return isHost ? state : netState; }
     function publish() { if (online && isHost && state && room.publishState) room.publishState(state).catch(console.warn); }
@@ -888,9 +1076,9 @@ export function mount(root, context = {}) {
         if (ds && (phase === "sailing" || phase === "battle" || phase === "cleared" || phase === "over")) {
             for (const f of ds.foes) {
                 if (f.hp <= 0) continue;
-                world.push('<g transform="translate(' + f.x.toFixed(1) + ',' + WATER + ')">' + shipShape("raider", ENEMY.col, false) + '</g>');
+                world.push('<g transform="translate(' + f.x.toFixed(1) + ',' + WATER + ')">' + shipShape("raider", ENEMY.col, Boolean(f.boss)) + '</g>');
                 world.push(turretSvg(f.x, f.aim, true));
-                world.push(hpBar(f.x, WATER - 40, 52, f.hp / f.maxHp, ENEMY.col));
+                world.push(hpBar(f.x, WATER - 40, f.boss ? 72 : 52, f.hp / f.maxHp, ENEMY.col));
             }
             for (let i = 0; i < ds.players.length; i++) {
                 const p = ds.players[i];
@@ -985,14 +1173,14 @@ export function mount(root, context = {}) {
     function updateHud(ds) {
         const me = ds ? ds.players[myIdx] : null;
         const solo = !ds || ds.mode === "solo";
-        hud.wave.textContent = solo ? (ds && ds.wave > 0 ? String(ds.wave) : "-") : "duel";
+        hud.wave.textContent = solo ? (ds && ds.wave > 0 ? (ds.wave > CAMPAIGN_TOTAL ? ds.wave + "+" : ds.wave + "/" + CAMPAIGN_TOTAL) : "-") : "duel";
         hud.ship.textContent = me && me.ship ? SHIPS[me.ship].label + (me.dived ? " (dived)" : "") : "-";
         const hp = me && typeof me.hp === "number" ? Math.max(0, Math.ceil(me.hp)) : null;
         hud.hp.textContent = hp === null ? "-" : hp + "/" + me.maxHp;
         hud.hpbar.style.width = (hp === null ? 0 : clamp(hp / me.maxHp, 0, 1) * 100).toFixed(1) + "%";
         hud.spec.textContent = specText(me);
         hud.score.textContent = ds ? String(ds.score) : "0";
-        hud.best.textContent = ds && typeof ds.best === "number" ? String(ds.best) : String(loadBest());
+        hud.best.textContent = ds && typeof ds.best === "number" ? String(ds.best) : String(campaign.best);
         const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
@@ -1011,7 +1199,7 @@ export function mount(root, context = {}) {
     }
     function renderPickers(ds) {
         const myShip = ds && ds.players[myIdx] ? ds.players[myIdx].ship : null;
-        const sig = JSON.stringify([myShip, online, ds ? ds.players.map(function (p) { return [p.ship, p.name]; }) : null]);
+        const sig = JSON.stringify([myShip, online, campaign.unlocked, ds ? ds.players.map(function (p) { return [p.ship, p.name]; }) : null]);
         if (sig === pickSig) return;
         pickSig = sig;
         let s = "";
@@ -1028,7 +1216,9 @@ export function mount(root, context = {}) {
             duelInfo.hidden = false;
             duelInfo.textContent = (myShip ? "You are ready. " : "Pick your ship. ") + (other && other.ship ? other.name + " is ready." : "Waiting for " + (other ? other.name : "opponent") + "...");
         } else {
-            lobbySub.textContent = "Arcade mode - endless raider waves, each one generated to be beatable.";
+            lobbySub.textContent = campaign.unlocked > CAMPAIGN_TOTAL
+                ? "Endless waters - level " + campaign.unlocked + ". Pick your ship and keep sailing."
+                : "Campaign level " + campaign.unlocked + "/" + CAMPAIGN_TOTAL + " unlocked. Pick your ship.";
             duelInfo.hidden = true;
         }
         startBtn.hidden = online;
@@ -1064,8 +1254,12 @@ export function mount(root, context = {}) {
         if (sig === ovSig) return;
         ovSig = sig;
         if (phase === "cleared" && ds) {
-            clearTitle.textContent = "Wave " + ds.wave + " cleared";
-            clearSub.textContent = "+" + ds.lastBonus + " bonus points - hull patched +20%. The next wave is generated to be fair.";
+            const n = ds.wave;
+            clearTitle.textContent = n === CAMPAIGN_TOTAL ? "Campaign complete" : "Level " + n + " cleared";
+            clearSub.textContent = "+" + ds.lastBonus + " bonus points - hull patched +20%. " +
+                (n < CAMPAIGN_TOTAL ? "Next: level " + (n + 1) + " - " + LEVELS[n].name + "."
+                    : n === CAMPAIGN_TOTAL ? "Endless waters unlocked - level 101 and beyond."
+                        : "Endless level " + (n + 1) + " ahead.");
         }
         if (phase === "over" && ds) {
             if (solo) {
@@ -1160,12 +1354,13 @@ export function mount(root, context = {}) {
             if (t === "start" && state.phase !== "lobby") return;
             state.score = 0; state.cheatUsed = false; state.newBest = false;
             for (const ck of Object.keys(state.cheats)) state.cheats[ck] = false;
-            beginWave(state, 1, (Math.random() * 1e9) | 0, rngBattle);
+            const lvl = t === "retry" && state.wave > 0 ? state.wave : campaign.unlocked;
+            beginWave(state, lvl, rngBattle);
             afterAction(); return;
         }
         if (t === "next") {
             if (state.mode !== "solo" || state.phase !== "cleared") return;
-            beginWave(state, state.wave + 1, (Math.random() * 1e9) | 0, rngBattle);
+            beginWave(state, state.wave + 1, rngBattle);
             afterAction(); return;
         }
         if (t === "rematch") {
@@ -1347,7 +1542,8 @@ export function mount(root, context = {}) {
                 const prev = state.phase;
                 const frozen = !online && (paused || helpOpen || cheatsOpen);
                 if (!frozen) stepWorld(state, inputs, dt, rngBattle);
-                if (prev !== "over" && state.phase === "over") saveBest();
+                if (prev !== "cleared" && state.phase === "cleared") recordProgress(true);
+                if (prev !== "over" && state.phase === "over") recordProgress(false);
                 render(state);
                 if (online && !helpOpen && t - lastPub > 120 && (state.phase === "sailing" || state.phase === "battle")) { lastPub = t; publish(); }
             } else render(null);
@@ -1381,7 +1577,7 @@ export function mount(root, context = {}) {
         }
     } else {
         state = newSoloState(playerName);
-        state.best = loadBest();
+        state.best = campaign.best;
         render(state);
     }
     raf = requestAnimationFrame(frame);
@@ -1411,8 +1607,8 @@ export function mount(root, context = {}) {
 
 /* exposed for unit tests / tooling */
 export const LOGIC = {
-    W, H, WATER, GRAV, SEA_W, SAIL_DUR, SHIPS, ENEMY, CHEATS,
+    W, H, WATER, GRAV, SEA_W, SAIL_DUR, SHIPS, ENEMY, CHEATS, CAMPAIGN_TOTAL, LEVELS,
     rng, clamp, aimClamp, effDamage, canHit, bandDir, shellStep, torpedoStep,
-    generateWave, rollFirst, rollSides, fullPlayer, newSoloState, newDuelState,
+    generateWave, buildCampaignWave, waveDef, rollFirst, rollSides, fullPlayer, newSoloState, newDuelState,
     beginWave, beginDuel, startBattle, doSpecial, firePrimary, stepWorld,
 };

@@ -54,8 +54,10 @@ const PIP = {
     6: [[20, 20], [40, 20], [20, 30], [40, 30], [20, 40], [40, 40]],
 };
 
-const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-const rollDie = () => 1 + Math.floor(Math.random() * 6);
+let activeRng = null;
+const rand = () => (activeRng ? activeRng() : Math.random());
+const randInt = (a, b) => a + Math.floor(rand() * (b - a + 1));
+const rollDie = () => 1 + Math.floor(rand() * 6);
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const cleanName = (s) => String(s || "").trim().slice(0, 16);
 
@@ -177,7 +179,153 @@ function keepMask(d, cat) {
     return keep;
 }
 
+/* ---------------- campaign levels (100 handcrafted) + endless 101+ ---------------- */
+const CAMPAIGN_KEY = "yahtzeeCampaign_v1"; // versioned: resets old random/pre-campaign progress
 const BEST_KEY = "yahtzeeBest";
+
+const LEVELS = [
+  { id:1, modalAwal:15, target:77, batasRonde:13, seed:1103527590, bot:{ skill:0.13, blunder:0.5, name:'Rookie' } },
+  { id:2, modalAwal:15, target:78, batasRonde:13, seed:2207042835, bot:{ skill:0.14, blunder:0.49, name:'Rookie' } },
+  { id:3, modalAwal:15, target:80, batasRonde:13, seed:3310558080, bot:{ skill:0.14, blunder:0.49, name:'Rookie' } },
+  { id:4, modalAwal:15, target:81, batasRonde:13, seed:119106029, bot:{ skill:0.15, blunder:0.48, name:'Rookie' } },
+  { id:5, modalAwal:15, target:83, batasRonde:13, seed:1222621274, bot:{ skill:0.16, blunder:0.48, name:'Rookie' } },
+  { id:6, modalAwal:15, target:84, batasRonde:13, seed:2326136519, bot:{ skill:0.17, blunder:0.47, name:'Rookie' } },
+  { id:7, modalAwal:15, target:86, batasRonde:13, seed:3429651764, bot:{ skill:0.18, blunder:0.47, name:'Rookie' } },
+  { id:8, modalAwal:15, target:87, batasRonde:13, seed:238199713, bot:{ skill:0.18, blunder:0.46, name:'Rookie' } },
+  { id:9, modalAwal:15, target:89, batasRonde:13, seed:1341714958, bot:{ skill:0.19, blunder:0.46, name:'Rookie' } },
+  { id:10, modalAwal:15, target:91, batasRonde:13, seed:2445230203, bot:{ skill:0.2, blunder:0.46, name:'Rookie' } },
+  { id:11, modalAwal:10, target:92, batasRonde:13, seed:3548745448, bot:{ skill:0.21, blunder:0.45, name:'Rookie' } },
+  { id:12, modalAwal:10, target:94, batasRonde:13, seed:357293397, bot:{ skill:0.22, blunder:0.45, name:'Novice' } },
+  { id:13, modalAwal:10, target:95, batasRonde:13, seed:1460808642, bot:{ skill:0.22, blunder:0.44, name:'Novice' } },
+  { id:14, modalAwal:10, target:97, batasRonde:13, seed:2564323887, bot:{ skill:0.23, blunder:0.44, name:'Novice' } },
+  { id:15, modalAwal:10, target:98, batasRonde:13, seed:3667839132, bot:{ skill:0.24, blunder:0.43, name:'Novice' } },
+  { id:16, modalAwal:10, target:100, batasRonde:13, seed:476387081, bot:{ skill:0.25, blunder:0.43, name:'Novice' } },
+  { id:17, modalAwal:10, target:101, batasRonde:13, seed:1579902326, bot:{ skill:0.26, blunder:0.42, name:'Novice' } },
+  { id:18, modalAwal:10, target:103, batasRonde:13, seed:2683417571, bot:{ skill:0.26, blunder:0.42, name:'Novice' } },
+  { id:19, modalAwal:10, target:104, batasRonde:13, seed:3786932816, bot:{ skill:0.27, blunder:0.41, name:'Novice' } },
+  { id:20, modalAwal:10, target:106, batasRonde:13, seed:595480765, bot:{ skill:0.28, blunder:0.41, name:'Novice' } },
+  { id:21, modalAwal:10, target:108, batasRonde:13, seed:1698996010, bot:{ skill:0.29, blunder:0.41, name:'Novice' } },
+  { id:22, modalAwal:10, target:109, batasRonde:13, seed:2802511255, bot:{ skill:0.3, blunder:0.4, name:'Novice' } },
+  { id:23, modalAwal:10, target:111, batasRonde:13, seed:3906026500, bot:{ skill:0.3, blunder:0.4, name:'Casual' } },
+  { id:24, modalAwal:10, target:112, batasRonde:13, seed:714574449, bot:{ skill:0.31, blunder:0.39, name:'Casual' } },
+  { id:25, modalAwal:10, target:114, batasRonde:13, seed:1818089694, bot:{ skill:0.32, blunder:0.39, name:'Casual' } },
+  { id:26, modalAwal:5, target:115, batasRonde:13, seed:2921604939, bot:{ skill:0.33, blunder:0.38, name:'Casual' } },
+  { id:27, modalAwal:5, target:117, batasRonde:13, seed:4025120184, bot:{ skill:0.34, blunder:0.38, name:'Casual' } },
+  { id:28, modalAwal:5, target:118, batasRonde:13, seed:833668133, bot:{ skill:0.34, blunder:0.37, name:'Casual' } },
+  { id:29, modalAwal:5, target:120, batasRonde:13, seed:1937183378, bot:{ skill:0.35, blunder:0.37, name:'Casual' } },
+  { id:30, modalAwal:5, target:122, batasRonde:13, seed:3040698623, bot:{ skill:0.36, blunder:0.36, name:'Casual' } },
+  { id:31, modalAwal:5, target:123, batasRonde:13, seed:4144213868, bot:{ skill:0.37, blunder:0.36, name:'Casual' } },
+  { id:32, modalAwal:5, target:125, batasRonde:13, seed:952761817, bot:{ skill:0.38, blunder:0.36, name:'Casual' } },
+  { id:33, modalAwal:5, target:126, batasRonde:13, seed:2056277062, bot:{ skill:0.38, blunder:0.35, name:'Casual' } },
+  { id:34, modalAwal:5, target:128, batasRonde:13, seed:3159792307, bot:{ skill:0.39, blunder:0.35, name:'Player' } },
+  { id:35, modalAwal:5, target:129, batasRonde:13, seed:4263307552, bot:{ skill:0.4, blunder:0.34, name:'Player' } },
+  { id:36, modalAwal:5, target:131, batasRonde:13, seed:1071855501, bot:{ skill:0.41, blunder:0.34, name:'Player' } },
+  { id:37, modalAwal:5, target:132, batasRonde:13, seed:2175370746, bot:{ skill:0.42, blunder:0.33, name:'Player' } },
+  { id:38, modalAwal:5, target:134, batasRonde:13, seed:3278885991, bot:{ skill:0.42, blunder:0.33, name:'Player' } },
+  { id:39, modalAwal:5, target:135, batasRonde:13, seed:87433940, bot:{ skill:0.43, blunder:0.32, name:'Player' } },
+  { id:40, modalAwal:5, target:137, batasRonde:13, seed:1190949185, bot:{ skill:0.44, blunder:0.32, name:'Player' } },
+  { id:41, modalAwal:0, target:139, batasRonde:13, seed:2294464430, bot:{ skill:0.45, blunder:0.32, name:'Player' } },
+  { id:42, modalAwal:0, target:140, batasRonde:13, seed:3397979675, bot:{ skill:0.46, blunder:0.31, name:'Player' } },
+  { id:43, modalAwal:0, target:142, batasRonde:13, seed:206527624, bot:{ skill:0.46, blunder:0.31, name:'Player' } },
+  { id:44, modalAwal:0, target:143, batasRonde:13, seed:1310042869, bot:{ skill:0.47, blunder:0.3, name:'Player' } },
+  { id:45, modalAwal:0, target:145, batasRonde:13, seed:2413558114, bot:{ skill:0.48, blunder:0.3, name:'Sharp' } },
+  { id:46, modalAwal:0, target:146, batasRonde:13, seed:3517073359, bot:{ skill:0.49, blunder:0.29, name:'Sharp' } },
+  { id:47, modalAwal:0, target:148, batasRonde:13, seed:325621308, bot:{ skill:0.5, blunder:0.29, name:'Sharp' } },
+  { id:48, modalAwal:0, target:149, batasRonde:13, seed:1429136553, bot:{ skill:0.5, blunder:0.28, name:'Sharp' } },
+  { id:49, modalAwal:0, target:151, batasRonde:13, seed:2532651798, bot:{ skill:0.51, blunder:0.28, name:'Sharp' } },
+  { id:50, modalAwal:0, target:153, batasRonde:13, seed:3636167043, bot:{ skill:0.52, blunder:0.28, name:'Sharp' } },
+  { id:51, modalAwal:0, target:154, batasRonde:13, seed:444714992, bot:{ skill:0.53, blunder:0.27, name:'Sharp' } },
+  { id:52, modalAwal:0, target:156, batasRonde:13, seed:1548230237, bot:{ skill:0.54, blunder:0.27, name:'Sharp' } },
+  { id:53, modalAwal:0, target:157, batasRonde:13, seed:2651745482, bot:{ skill:0.54, blunder:0.26, name:'Sharp' } },
+  { id:54, modalAwal:0, target:159, batasRonde:13, seed:3755260727, bot:{ skill:0.55, blunder:0.26, name:'Sharp' } },
+  { id:55, modalAwal:0, target:160, batasRonde:13, seed:563808676, bot:{ skill:0.56, blunder:0.25, name:'Sharp' } },
+  { id:56, modalAwal:0, target:162, batasRonde:13, seed:1667323921, bot:{ skill:0.57, blunder:0.25, name:'Pro' } },
+  { id:57, modalAwal:0, target:163, batasRonde:13, seed:2770839166, bot:{ skill:0.58, blunder:0.24, name:'Pro' } },
+  { id:58, modalAwal:0, target:165, batasRonde:13, seed:3874354411, bot:{ skill:0.58, blunder:0.24, name:'Pro' } },
+  { id:59, modalAwal:0, target:166, batasRonde:13, seed:682902360, bot:{ skill:0.59, blunder:0.23, name:'Pro' } },
+  { id:60, modalAwal:0, target:168, batasRonde:13, seed:1786417605, bot:{ skill:0.6, blunder:0.23, name:'Pro' } },
+  { id:61, modalAwal:0, target:170, batasRonde:13, seed:2889932850, bot:{ skill:0.61, blunder:0.23, name:'Pro' } },
+  { id:62, modalAwal:0, target:172, batasRonde:13, seed:3993448095, bot:{ skill:0.62, blunder:0.22, name:'Pro' } },
+  { id:63, modalAwal:0, target:174, batasRonde:13, seed:801996044, bot:{ skill:0.62, blunder:0.22, name:'Pro' } },
+  { id:64, modalAwal:0, target:176, batasRonde:13, seed:1905511289, bot:{ skill:0.63, blunder:0.21, name:'Pro' } },
+  { id:65, modalAwal:0, target:178, batasRonde:13, seed:3009026534, bot:{ skill:0.64, blunder:0.21, name:'Pro' } },
+  { id:66, modalAwal:0, target:180, batasRonde:13, seed:4112541779, bot:{ skill:0.65, blunder:0.2, name:'Pro' } },
+  { id:67, modalAwal:0, target:182, batasRonde:13, seed:921089728, bot:{ skill:0.66, blunder:0.2, name:'Ace' } },
+  { id:68, modalAwal:0, target:184, batasRonde:13, seed:2024604973, bot:{ skill:0.66, blunder:0.19, name:'Ace' } },
+  { id:69, modalAwal:0, target:186, batasRonde:13, seed:3128120218, bot:{ skill:0.67, blunder:0.19, name:'Ace' } },
+  { id:70, modalAwal:0, target:189, batasRonde:13, seed:4231635463, bot:{ skill:0.68, blunder:0.18, name:'Ace' } },
+  { id:71, modalAwal:0, target:191, batasRonde:13, seed:1040183412, bot:{ skill:0.69, blunder:0.18, name:'Ace' } },
+  { id:72, modalAwal:0, target:193, batasRonde:13, seed:2143698657, bot:{ skill:0.7, blunder:0.18, name:'Ace' } },
+  { id:73, modalAwal:0, target:195, batasRonde:13, seed:3247213902, bot:{ skill:0.7, blunder:0.17, name:'Ace' } },
+  { id:74, modalAwal:0, target:197, batasRonde:13, seed:55761851, bot:{ skill:0.71, blunder:0.17, name:'Ace' } },
+  { id:75, modalAwal:0, target:199, batasRonde:13, seed:1159277096, bot:{ skill:0.72, blunder:0.16, name:'Ace' } },
+  { id:76, modalAwal:0, target:201, batasRonde:13, seed:2262792341, bot:{ skill:0.73, blunder:0.16, name:'Ace' } },
+  { id:77, modalAwal:0, target:203, batasRonde:13, seed:3366307586, bot:{ skill:0.74, blunder:0.15, name:'Ace' } },
+  { id:78, modalAwal:0, target:205, batasRonde:13, seed:174855535, bot:{ skill:0.74, blunder:0.15, name:'Master' } },
+  { id:79, modalAwal:0, target:207, batasRonde:13, seed:1278370780, bot:{ skill:0.75, blunder:0.14, name:'Master' } },
+  { id:80, modalAwal:0, target:209, batasRonde:13, seed:2381886025, bot:{ skill:0.76, blunder:0.14, name:'Master' } },
+  { id:81, modalAwal:0, target:211, batasRonde:13, seed:3485401270, bot:{ skill:0.77, blunder:0.14, name:'Master' } },
+  { id:82, modalAwal:0, target:213, batasRonde:13, seed:293949219, bot:{ skill:0.78, blunder:0.13, name:'Master' } },
+  { id:83, modalAwal:0, target:215, batasRonde:13, seed:1397464464, bot:{ skill:0.78, blunder:0.13, name:'Master' } },
+  { id:84, modalAwal:0, target:217, batasRonde:13, seed:2500979709, bot:{ skill:0.79, blunder:0.12, name:'Master' } },
+  { id:85, modalAwal:0, target:219, batasRonde:13, seed:3604494954, bot:{ skill:0.8, blunder:0.12, name:'Master' } },
+  { id:86, modalAwal:0, target:221, batasRonde:13, seed:413042903, bot:{ skill:0.81, blunder:0.11, name:'Master' } },
+  { id:87, modalAwal:0, target:223, batasRonde:13, seed:1516558148, bot:{ skill:0.82, blunder:0.11, name:'Master' } },
+  { id:88, modalAwal:0, target:225, batasRonde:13, seed:2620073393, bot:{ skill:0.82, blunder:0.1, name:'Master' } },
+  { id:89, modalAwal:0, target:227, batasRonde:13, seed:3723588638, bot:{ skill:0.83, blunder:0.1, name:'Grandmaster' } },
+  { id:90, modalAwal:0, target:230, batasRonde:13, seed:532136587, bot:{ skill:0.84, blunder:0.1, name:'Grandmaster' } },
+  { id:91, modalAwal:0, target:232, batasRonde:13, seed:1635651832, bot:{ skill:0.85, blunder:0.09, name:'Grandmaster' } },
+  { id:92, modalAwal:0, target:234, batasRonde:13, seed:2739167077, bot:{ skill:0.86, blunder:0.09, name:'Grandmaster' } },
+  { id:93, modalAwal:0, target:236, batasRonde:13, seed:3842682322, bot:{ skill:0.86, blunder:0.08, name:'Grandmaster' } },
+  { id:94, modalAwal:0, target:238, batasRonde:13, seed:651230271, bot:{ skill:0.87, blunder:0.08, name:'Grandmaster' } },
+  { id:95, modalAwal:0, target:240, batasRonde:13, seed:1754745516, bot:{ skill:0.88, blunder:0.07, name:'Grandmaster' } },
+  { id:96, modalAwal:0, target:240, batasRonde:13, seed:2858260761, bot:{ skill:0.89, blunder:0.07, name:'Grandmaster' } },
+  { id:97, modalAwal:0, target:240, batasRonde:13, seed:3961776006, bot:{ skill:0.9, blunder:0.06, name:'Grandmaster' } },
+  { id:98, modalAwal:0, target:240, batasRonde:13, seed:770323955, bot:{ skill:0.9, blunder:0.06, name:'Grandmaster' } },
+  { id:99, modalAwal:0, target:240, batasRonde:13, seed:1873839200, bot:{ skill:0.91, blunder:0.05, name:'Grandmaster' } },
+  { id:100, modalAwal:0, target:240, batasRonde:13, seed:2977354445, bot:{ skill:0.92, blunder:0.05, name:'Legend' } }
+];
+
+function makeRng(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let x = t;
+        x = Math.imul(x ^ (x >>> 15), x | 1);
+        x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function levelDef(n) {
+    const num = Math.max(1, Math.floor(n || 1));
+    if (num <= LEVELS.length) return { ...LEVELS[num - 1], endless: false };
+    // 101+ endless generator: deterministic scenario/seed, escalating target & bot.
+    const over = num - 100;
+    const target = Math.min(300, 240 + Math.floor(over * 1.5));
+    const seed = ((num * 1103515245 + 12345) >>> 0);
+    const skill = Math.min(0.98, 0.92 + over * 0.002);
+    const blunder = Math.max(0.01, 0.05 - over * 0.001);
+    const names = ["Legend", "Mythic", "Oracle", "Titan", "Immortal"];
+    return {
+        id: num, modalAwal: 0, target, batasRonde: 13, seed,
+        bot: { skill: +skill.toFixed(2), blunder: +blunder.toFixed(2), name: names[Math.min(names.length - 1, Math.floor(over / 25))] },
+        endless: true,
+    };
+}
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { version: 1, unlocked: 1 };
+        const d = JSON.parse(raw);
+        if (!d || d.version !== 1) return { version: 1, unlocked: 1 };
+        const unlocked = Math.max(1, Math.min(9999, Math.floor(+d.unlocked || 1)));
+        return { version: 1, unlocked };
+    } catch (e) { return { version: 1, unlocked: 1 }; }
+}
+function saveCampaign(c) { try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (e) { /* abaikan */ } }
+
 function loadNum(k, d) {
     try { const v = +localStorage.getItem(k); return Number.isFinite(v) && v > 0 ? v : d; } catch (e) { return d; }
 }
@@ -188,7 +336,7 @@ function saveNum(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {
 /* ===================================================================== */
 
 const GAME_CSS = `/* =============================================================
-   YAHTZEE (.yz-*) â€” dice scorecard vs bot / online
+   YAHTZEE (.yz-*) — dice scorecard vs bot / online
    ============================================================= */
 .game-app[data-yz].game-fill > .game-panel.yz-panel[data-board]{
   position:relative;display:flex;flex:1 1 auto;min-width:0;min-height:0;width:100%;
@@ -350,6 +498,8 @@ export function mount(root, context = {}) {
     const participantIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+    let campaign = loadCampaign();
+    let currentLevel = campaign.unlocked;
 
     /* lokal (tidak disinkronkan) */
     let destroyed = false, helpOpen = true, cheatOpen = false, paused = false; // "How to play" muncul lebih dulu setiap kali masuk game
@@ -371,7 +521,9 @@ export function mount(root, context = {}) {
         values: { score: "0" },
       },
       info: [
+        { raw: '<span class="gui-chip">LVL <b data-el="lvl">1</b></span>' },
         { raw: '<span class="gui-chip">ROUND <b data-el="round">1</b>/' + ROUNDS + '</span>' },
+        { raw: '<span class="gui-chip">TARGET <b data-el="target">0</b></span>' },
         { raw: '<span class="gui-chip" data-el="youlab">You</span>' },
         { raw: '<span class="gui-chip"><span data-el="rivallab">Bot</span> <b data-el="rival">0</b></span>' },
         { raw: '<span class="gui-chip">ROLLS <b data-el="rolls">3</b></span>' },
@@ -411,11 +563,14 @@ export function mount(root, context = {}) {
         intro: {
           title: "Yahtzee",
           paragraphs: [
-            "Classic dice scorecard duel against a bot. Fill all 13 categories; highest total wins. A coin toss decides who starts.",
-            'Best total: <b data-el="introbest">0</b>',
+            "Campaign: clear 100 handcrafted scenarios, then endless 101+. Reach the target score to clear each level.",
+            '<span data-el="introlevel">Level 1</span> · Target <b data-el="introtarget">0</b> · <span data-el="introbank">Bankroll bonus 0</span>',
+            'Best total: <b data-el="introbest">0</b> · Unlocked: <b data-el="introunlocked">1</b>',
           ],
           actions: [
-            { label: "Play vs Bot", attrs: ' data-act="start-ai"' },
+            { label: "Play Level", attrs: ' data-act="start-ai"' },
+            { label: "Prev", attrs: ' data-act="level-prev"' },
+            { label: "Next", attrs: ' data-act="level-next"' },
           ],
           note: "Press H for the full rules",
         },
@@ -516,8 +671,13 @@ export function mount(root, context = {}) {
     const ovOver = $('[data-ov="over"]');
     const overBody = $('[data-el="overbody"]');
     const cheatBody = $('[data-el="cheatbody"]');
+    const introLevelEl = $('[data-el="introlevel"]');
+    const introTargetEl = $('[data-el="introtarget"]');
+    const introBankEl = $('[data-el="introbank"]');
+    const introUnlockedEl = $('[data-el="introunlocked"]');
     const hud = {
-        round: $('[data-el="round"]'), you: $('[data-el="you"]'), rival: $('[data-el="rival"]'),
+        lvl: $('[data-el="lvl"]'), round: $('[data-el="round"]'), target: $('[data-el="target"]'),
+        you: $('[data-el="you"]'), rival: $('[data-el="rival"]'),
         rolls: $('[data-el="rolls"]'), youlab: $('[data-el="youlab"]'), rivallab: $('[data-el="rivallab"]'),
     };
     const prog = [0, 1].map((i) => ({
@@ -636,20 +796,27 @@ export function mount(root, context = {}) {
     }
 
     function newGame(gmode, opts = {}) {
+        const lv = gmode === "ai" ? (opts.levelDef || levelDef(currentLevel)) : null;
+        if (lv) activeRng = makeRng(lv.seed);
+        else activeRng = null;
         const first = randInt(0, 1); // kocok giliran pertama
         const seatOf = gmode === "online" ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1]; // acak kursi
         const pnames = gmode === "online"
             ? [cleanName(opts.hostName) || "Player 1", "Player 2"]
-            : [cleanName(opts.playerName) || "You", "Bot"];
+            : [cleanName(opts.playerName) || "You", (lv && lv.bot && lv.bot.name) ? lv.bot.name : "Bot"];
         const s = {
-            v: 1, mode: gmode, status: "playing",
+            v: 2, mode: gmode, status: "playing",
             round: 1, first, turn: first, seatOf, pnames,
             dice: [0, 0, 0, 0, 0], held: [false, false, false, false, false], rolls: 0,
             scores: [{}, {}], bonuses: [0, 0],
             rollId: 0, lastRoll: null, lastScore: null,
             result: null, msg: "",
+            level: lv ? { ...lv, bot: { ...(lv.bot || {}) } } : null,
         };
-        s.msg = (gmode === "online" ? "Seats drawn. " : "") + "Coin toss \u2014 " + nameIn(s, first) + " goes first.";
+        if (lv && lv.modalAwal) s.bonuses[0] += lv.modalAwal; // modal awal (bonus start) fits casino scenario
+        s.msg = (gmode === "online" ? "Seats drawn. " : "") +
+            (lv ? "Level " + lv.id + " target " + lv.target + ". " : "") +
+            "Coin toss \u2014 " + nameIn(s, first) + " goes first.";
         return s;
     }
 
@@ -670,7 +837,7 @@ export function mount(root, context = {}) {
         if (!idx.length) return;
         anim.active = true;
         for (const i of idx) dieEls[i].classList.add("rolling");
-        anim.flick = setInterval(() => { for (const i of idx) setFace(dieEls[i], rollDie()); }, 90);
+        anim.flick = setInterval(() => { for (const i of idx) setFace(dieEls[i], 1 + Math.floor(Math.random() * 6)); }, 90);
         anim.timer = setTimeout(() => { stopAnim(); render(); }, 560);
     }
 
@@ -693,7 +860,10 @@ export function mount(root, context = {}) {
         const my = mySeat();
         const myTurn = s.status === "playing" && s.turn === my;
 
+        const lv = s.level;
+        hud.lvl.textContent = lv ? String(lv.id) : "-";
         hud.round.textContent = String(Math.min(s.round, ROUNDS));
+        hud.target.textContent = lv ? String(lv.target) : "-";
         hud.youlab.textContent = nameOf(0);
         hud.rivallab.textContent = nameOf(1);
         hud.you.textContent = String(grand(s.scores[0], s.bonuses[0]));
@@ -746,24 +916,33 @@ export function mount(root, context = {}) {
 
     function renderEmpty() {
         stopAnim(); anim.id = 0;
+        const lv = levelDef(currentLevel);
+        hud.lvl.textContent = String(lv.id);
         hud.round.textContent = "1"; hud.you.textContent = "0"; hud.rival.textContent = "0"; hud.rolls.textContent = "3";
-        hud.youlab.textContent = "You"; hud.rivallab.textContent = "Bot";
+        hud.target.textContent = String(lv.target);
+        hud.youlab.textContent = "You"; hud.rivallab.textContent = lv.bot ? lv.bot.name : "Bot";
         msgEl.textContent = "Press Play vs Bot to begin.";
         turnlineEl.textContent = "";
         statusEl.textContent = "Ready";
         for (const el of dieEls) { setFace(el, 0); el.classList.remove("held"); el.classList.add("locked"); }
         cardEl.classList.remove("yz-solo");
-        thYou.textContent = "You"; thAi.textContent = "Bot";
+        thYou.textContent = "You"; thAi.textContent = lv.bot ? lv.bot.name : "Bot";
         for (const c of CATS) {
             rowEls[c.id].classList.remove("last");
             for (const td of cells[c.id]) { td.textContent = ""; td.className = "c"; td.title = ""; }
         }
         for (const k of ["upper", "bonus", "ybonus", "total"]) for (const td of subCells[k]) td.textContent = "\u2013";
+        prog[0].name.textContent = "You";
+        prog[1].name.textContent = lv.bot ? lv.bot.name : "Bot";
         for (const p of prog) { p.fill.style.width = "0%"; p.val.textContent = "0/63"; }
         show(prog[1].row, true);
         show(jokerEl, false);
         show(cheatBadge, !online && isCheated());
         $('[data-el="introbest"]').textContent = String(loadNum(BEST_KEY, 0));
+        if (introLevelEl) introLevelEl.textContent = "Level " + lv.id + (lv.endless ? " (Endless)" : " / 100");
+        if (introTargetEl) introTargetEl.textContent = String(lv.target);
+        if (introBankEl) introBankEl.textContent = "Bankroll bonus " + (lv.modalAwal || 0) + " · Rounds " + (lv.batasRonde || 13);
+        if (introUnlockedEl) introUnlockedEl.textContent = String(campaign.unlocked);
         updateControls();
         if (cheatOpen && !online) renderCheat();
     }
@@ -858,10 +1037,16 @@ export function mount(root, context = {}) {
         const s = state, r = s.result;
         if (!r) return;
         const my = mySeat();
+        const lv = s.level;
         let title, cls;
-        if (r.winner === -1) { title = "It\u2019s a tie!"; cls = ""; }
-        else if (r.winner === my) { title = "You win!"; cls = "yz-win"; }
-        else { title = (online ? esc(nameOf(r.winner)) : "Bot") + " wins!"; cls = "yz-lose"; }
+        if (lv && !online) {
+            if (r.cleared) { title = "Level " + lv.id + " Clear!"; cls = "yz-win"; }
+            else { title = "Level " + lv.id + " Failed"; cls = "yz-lose"; }
+        } else {
+            if (r.winner === -1) { title = "It\u2019s a tie!"; cls = ""; }
+            else if (r.winner === my) { title = "You win!"; cls = "yz-win"; }
+            else { title = (online ? esc(nameOf(r.winner)) : "Bot") + " wins!"; cls = "yz-lose"; }
+        }
         const sub = esc(nameOf(0)) + " <b>" + r.a + "</b> \u2014 " + esc(nameOf(1)) + " <b>" + r.b + "</b> after 13 rounds.";
         let breakHtml = '<table class="yz-break"><tr><td></td><td>' + esc(nameOf(0)) + "</td><td>" + esc(nameOf(1)) + "</td></tr>";
         const rows = [
@@ -874,11 +1059,25 @@ export function mount(root, context = {}) {
             breakHtml += "<tr><td>" + lab + "</td><td>" + fn(0) + "</td><td>" + fn(1) + "</td></tr>";
         }
         breakHtml += '<tr class="t"><td>Total</td><td>' + r.a + "</td><td>" + r.b + "</td></tr></table>";
-        const note = !online && isCheated() ? '<div class="yz-note">Cheats were used \u2014 best score not saved.</div>' :
-            lastNewBest ? "<p><b>New personal best!</b></p>" : "";
-        const btns = online
-            ? '<button class="yz-btn primary big" type="button" data-act="restart">Rematch (re-draw seats)</button>'
-            : '<button class="yz-btn primary big" type="button" data-act="restart">Play again</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
+        let note = "";
+        if (!online && isCheated()) note = '<div class="yz-note">Cheats were used \u2014 best score not saved and level progress not recorded.</div>';
+        else if (lastNewBest) note = "<p><b>New personal best!</b></p>";
+        if (lv && !online) {
+            const targetLine = '<div class="yz-note">Target: <b>' + lv.target + '</b> · Your score: <b>' + r.a + '</b>' + (lv.modalAwal ? ' · Bankroll bonus: +' + lv.modalAwal : '') + (lv.endless ? ' · Endless mode' : ' · Level ' + lv.id + '/100') + '</div>';
+            note = targetLine + note;
+        }
+        let btns;
+        if (online) {
+            btns = '<button class="yz-btn primary big" type="button" data-act="restart">Rematch (re-draw seats)</button>';
+        } else if (lv) {
+            const nextId = lv.id + 1;
+            const canNext = !!r.cleared;
+            btns = (canNext ? '<button class="yz-btn primary big" type="button" data-act="next-level">Next Level (' + nextId + ')</button>' : '') +
+                '<button class="yz-btn big" type="button" data-act="restart">Retry Level</button>' +
+                '<button class="yz-btn big" type="button" data-act="menu">Menu</button>';
+        } else {
+            btns = '<button class="yz-btn primary big" type="button" data-act="restart">Play again</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
+        }
         overBody.innerHTML = '<div class="yz-body"><h3 class="' + cls + '">' + title + "</h3><p>" + sub + "</p>" + breakHtml + note + '</div><div class="yz-foot yz-ovbtns">' + btns + "</div>";
     }
 
@@ -902,12 +1101,26 @@ export function mount(root, context = {}) {
         const a = grand(s.scores[0], s.bonuses[0]);
         const b = grand(s.scores[1], s.bonuses[1]);
         const winner = a > b ? 0 : b > a ? 1 : -1;
-        s.result = { a, b, winner };
-        s.msg = winner === -1 ? "It\u2019s a tie!" : nameOf(winner) + " wins!";
+        const lv = s.level;
+        const targetMet = lv ? a >= lv.target : false;
+        const cleared = lv ? targetMet : (winner === 0);
+        s.result = { a, b, winner, target: lv ? lv.target : null, cleared, levelId: lv ? lv.id : null, endless: !!(lv && lv.endless) };
+        if (lv) {
+            s.msg = cleared
+                ? "Level " + lv.id + " clear! " + a + " / " + lv.target + "."
+                : "Level " + lv.id + " failed \u2014 " + a + " / " + lv.target + ".";
+        } else {
+            s.msg = winner === -1 ? "It\u2019s a tie!" : nameOf(winner) + " wins!";
+        }
         if (!online) {
             lastNewBest = false;
             if (!isCheated()) {
                 if (a > loadNum(BEST_KEY, 0)) { saveNum(BEST_KEY, a); lastNewBest = true; }
+                if (cleared && lv) {
+                    const next = Math.max(campaign.unlocked, lv.id + 1);
+                    if (next !== campaign.unlocked) { campaign = { version: 1, unlocked: next }; saveCampaign(campaign); }
+                    currentLevel = lv.id + 1;
+                }
             }
         }
     }
@@ -1055,15 +1268,28 @@ export function mount(root, context = {}) {
         if (state.rolls === 0) { applyAction({ type: "roll" }, 1); return; }
         const cats = legalCats(sc, state.dice);
         if (!cats.length) return;
-        if (cheats.dumb) {
-            if (state.rolls < 3) { applyAction({ type: "roll" }, 1); return; }
+        const lv = state.level;
+        const blunder = cheats.dumb ? 1 : (lv && lv.bot ? (lv.bot.blunder || 0) : 0);
+        const skill = cheats.dumb ? 0 : (lv && lv.bot ? (lv.bot.skill || 0.75) : 0.75);
+        const roll = rand();
+        if (cheats.dumb || roll < blunder) {
+            if (state.rolls < 3 && rand() < 0.5) { applyAction({ type: "roll" }, 1); return; }
+            if (state.rolls < 3) { applyAction({ type: "score", cat: worstCategory(state.dice, cats, sc).cat }, 1); return; }
             applyAction({ type: "score", cat: worstCategory(state.dice, cats, sc).cat }, 1);
             return;
         }
         const b = bestCategory(state.dice, cats, sc);
-        if (state.rolls >= 3 || b.pts >= 40) { applyAction({ type: "score", cat: b.cat }, 1); return; }
+        const threshold = 40 - Math.floor((1 - skill) * 10); // better bot holds out for better scores
+        if (state.rolls >= 3 || b.pts >= threshold) { applyAction({ type: "score", cat: b.cat }, 1); return; }
         const mask = keepMask(state.dice, b.cat);
         if (mask.every(Boolean)) { applyAction({ type: "score", cat: b.cat }, 1); return; }
+        // lower skill bots sometimes reroll suboptimally by keeping only the modal dice
+        if (skill < 0.4 && rand() > skill) {
+            const simpleMask = keepMask(state.dice, b.cat).map((k, i) => k && (state.dice[i] >= 4 || rand() < skill + 0.3));
+            const hasAny = simpleMask.some(Boolean);
+            applyAction({ type: "aiTurn", mask: hasAny ? simpleMask : mask, chase: b.cat }, 1);
+            return;
+        }
         applyAction({ type: "aiTurn", mask, chase: b.cat }, 1);
     }
 
@@ -1116,6 +1342,10 @@ export function mount(root, context = {}) {
         render();
     }
 
+    function startLevel(n) {
+        currentLevel = Math.max(1, Math.floor(n || 1));
+        submitAction({ type: "restart", mode: "ai" });
+    }
     function act(a, btn) {
         if (a === "roll") doRoll();
         else if (a === "hold") toggleHold(+btn.dataset.i);
@@ -1125,14 +1355,31 @@ export function mount(root, context = {}) {
         else if (a === "help") toggleHelp();
         else if (a === "cheat") toggleCheats();
         else if (a === "pause") setPaused();
-        else if (a === "start-ai") submitAction({ type: "restart", mode: "ai" });
+        else if (a === "start-ai") startLevel(currentLevel);
         else if (a === "restart") {
             if (online) submitAction({ type: "restart" });
-            else if (state) submitAction({ type: "restart", mode: "ai" });
+            else if (state) startLevel(state.level ? state.level.id : currentLevel);
+            else startLevel(currentLevel);
+        }
+        else if (a === "next-level") {
+            if (online) return;
+            const next = state && state.level ? state.level.id + 1 : currentLevel + 1;
+            startLevel(next);
+        }
+        else if (a === "level-prev") {
+            if (online) return;
+            currentLevel = Math.max(1, currentLevel - 1);
+            render();
+        }
+        else if (a === "level-next") {
+            if (online) return;
+            currentLevel = Math.min(campaign.unlocked, currentLevel + 1);
+            render();
         }
         else if (a === "menu") {
             if (online) return;
             state = null; helpOpen = false; cheatOpen = false; paused = false;
+            activeRng = null;
             if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
             stopAnim(); anim.id = 0;
             render();

@@ -89,7 +89,13 @@ const SUDDEN_T = 150, SUDDEN_DPS = 3;
 const SPEED_MOB = 92, SPEED_CHAMP = 78, SPEED_BULLET = 150, SPEED_CANNON = 150;
 const FIRE_INT = 0.30, CHAMP_CD = 12, CHAMP_LEFT = 3;
 const GATE_HW = 34;
-const LEVEL_COUNT = 3;
+/* Campaign 1-100 handcrafted + endless generator 101+. Progress is versioned
+   so runs from the old random 3-level mode never leak into the campaign. */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "mobControlCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const BEST_MIRROR_KEY = "mobControlBest";
+const LEGACY_PROGRESS_KEYS = [BEST_MIRROR_KEY];
 const PUB_MS = 250, INPUT_MS = 100;
 const GATE_LABEL = { x2: "\u00d72", x3: "\u00d73", add5: "+5", add10: "+10", sub3: "\u22123" };
 const GATE_WEIGHT = { x3: 3.2, x2: 2.2, add10: 2.6, add5: 1.6, sub3: -5 };
@@ -161,8 +167,8 @@ function genLevel(li, seed) {
     }
     return fallbackCfg(li);
 }
-function isSolvable(cfg, seed) {
-    const sim = createSim(0, cfg, seed, { first: 1 }); // worst case: musuh duluan
+function isSolvable(cfg, seed, first = 1) {
+    const sim = createSim(0, cfg, seed, { first }); // default worst case: musuh duluan
     sim.phase = "opening";
     let t = 0;
     while (sim.phase !== "end" && t < 240) {
@@ -177,23 +183,274 @@ function isSolvable(cfg, seed) {
     return sim.winner === 0;
 }
 
+/* =====================================================================
+   CAMPAIGN 1-100 (handcrafted static data) + ENDLESS 101+
+
+   Level shape:
+     { id, name, hp, turretEvery, skill, botFire, first, seed, gates, mods }
+   - hp          : HP markas musuh = target misi (hancurkan base lawan).
+   - turretEvery : jeda turret base musuh menembak.
+   - skill       : akurasi/tempo bot musuh.
+   - botFire     : jeda tembak bot musuh (kecil = lebih cepat).
+   - first       : 0 = pemain menembak duluan, 1 = bot (head start opening).
+   - seed        : seed simulasi deterministik untuk level ini.
+   - gates       : 3 gate [op, baseX, range, omega, phase]; minimal 2 positif.
+   - mods        : modifier opsional (playerFire, champLeft, champCd, opening, sudden).
+===================================================================== */
+const LEVELS = [
+  // 1-10 · Warm-up: kenali gate, banyak head start.
+  { id:1, name:"First Push", hp:200, turretEvery:2.60, skill:0.22, botFire:0.62, first:0, seed:1301, gates:[["x2",80,14,0.25,0],["add5",200,16,-0.22,2.1],["x2",320,12,0.2,4.2]], mods:{opening:4} },
+  { id:2, name:"Sliding Lanes", hp:206, turretEvery:2.55, skill:0.23, botFire:0.61, first:0, seed:1373, gates:[["add5",78,15,-0.24,1.1],["x2",198,14,0.2,3.2],["x2",318,16,-0.26,5.1]] },
+  { id:3, name:"Twin Multipliers", hp:212, turretEvery:2.50, skill:0.24, botFire:0.60, first:0, seed:1447, gates:[["x2",82,13,0.28,0.6],["x2",202,15,-0.2,2.8],["add5",322,14,0.24,5.4]] },
+  { id:4, name:"Hold the Line", hp:218, turretEvery:2.45, skill:0.25, botFire:0.59, first:0, seed:1511, gates:[["x2",80,14,0.25,0],["add5",200,16,-0.22,2.1],["x2",320,12,0.2,4.2]] },
+  { id:5, name:"Extra Champion", hp:224, turretEvery:2.40, skill:0.26, botFire:0.58, first:0, seed:1583, gates:[["add5",78,15,-0.24,1.1],["x2",198,14,0.2,3.2],["x2",318,16,-0.26,5.1]], mods:{champLeft:4} },
+  { id:6, name:"Narrow Gap", hp:230, turretEvery:2.35, skill:0.27, botFire:0.57, first:0, seed:1657, gates:[["x2",82,13,0.28,0.6],["x2",202,15,-0.2,2.8],["add5",322,14,0.24,5.4]] },
+  { id:7, name:"Fast Hands", hp:236, turretEvery:2.30, skill:0.28, botFire:0.56, first:0, seed:1721, gates:[["x3",80,14,-0.24,0.9],["add5",200,16,0.22,3.0],["x2",320,13,-0.2,5.2]] },
+  { id:8, name:"Birth Rush", hp:242, turretEvery:2.25, skill:0.29, botFire:0.55, first:0, seed:1789, gates:[["x2",80,16,0.22,0],["add10",200,14,-0.26,2.4],["x2",320,15,0.18,4.8]] },
+  { id:9, name:"Double Trouble", hp:248, turretEvery:2.20, skill:0.30, botFire:0.54, first:0, seed:1861, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:10, name:"First Wall", hp:258, turretEvery:2.15, skill:0.31, botFire:0.52, first:0, seed:1933, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{opening:4} },
+
+  // 11-20 · Gate math: campur x3, add10, dan sub3 pertama.
+  { id:11, name:"Triple Threat", hp:270, turretEvery:2.10, skill:0.32, botFire:0.51, first:0, seed:2011, gates:[["x2",80,16,0.22,0],["add10",200,14,-0.26,2.4],["x2",320,15,0.18,4.8]] },
+  { id:12, name:"Eat the Weak", hp:282, turretEvery:2.05, skill:0.33, botFire:0.50, first:0, seed:2083, gates:[["x3",80,14,-0.24,0.9],["add5",200,16,0.22,3.0],["x2",320,13,-0.2,5.2]] },
+  { id:13, name:"Swing Shift", hp:294, turretEvery:2.00, skill:0.34, botFire:0.49, first:1, seed:2153, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:14, name:"Cross Stream", hp:306, turretEvery:1.96, skill:0.35, botFire:0.48, first:0, seed:2221, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:15, name:"Champion Drill", hp:318, turretEvery:1.92, skill:0.36, botFire:0.47, first:0, seed:2297, gates:[["x3",80,14,-0.24,0.9],["add5",200,16,0.22,3.0],["x2",320,13,-0.2,5.2]], mods:{playerFire:0.27} },
+  { id:16, name:"Quick Gates", hp:330, turretEvery:1.88, skill:0.37, botFire:0.46, first:0, seed:2371, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:17, name:"Heavy Base", hp:342, turretEvery:1.84, skill:0.38, botFire:0.45, first:1, seed:2447, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:18, name:"Split Focus", hp:354, turretEvery:1.80, skill:0.39, botFire:0.44, first:0, seed:2521, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:19, name:"Pressure Cooker", hp:366, turretEvery:1.76, skill:0.40, botFire:0.43, first:1, seed:2593, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]] },
+  { id:20, name:"Hungry Gate", hp:384, turretEvery:1.72, skill:0.41, botFire:0.42, first:1, seed:2663, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{sudden:120} },
+
+  // 21-30 · Pressure: bot lebih rajin, gate bergerak lebih liar.
+  { id:21, name:"Gauntlet I", hp:396, turretEvery:1.70, skill:0.42, botFire:0.42, first:0, seed:2741, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:22, name:"Gauntlet II", hp:408, turretEvery:1.68, skill:0.43, botFire:0.41, first:0, seed:2819, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:23, name:"Gauntlet III", hp:420, turretEvery:1.66, skill:0.44, botFire:0.41, first:1, seed:2897, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:24, name:"Gauntlet IV", hp:432, turretEvery:1.64, skill:0.45, botFire:0.40, first:0, seed:2971, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:25, name:"Short Bench", hp:444, turretEvery:1.62, skill:0.46, botFire:0.40, first:1, seed:3049, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]], mods:{champLeft:2} },
+  { id:26, name:"Rapid Gates", hp:456, turretEvery:1.60, skill:0.47, botFire:0.39, first:0, seed:3121, gates:[["x3",80,14,-0.24,0.9],["add5",200,16,0.22,3.0],["x2",320,13,-0.2,5.2]] },
+  { id:27, name:"The Eater", hp:468, turretEvery:1.58, skill:0.48, botFire:0.39, first:1, seed:3191, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:28, name:"Swing Hard", hp:480, turretEvery:1.56, skill:0.49, botFire:0.38, first:0, seed:3271, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:29, name:"Tight Lane", hp:492, turretEvery:1.54, skill:0.50, botFire:0.38, first:1, seed:3347, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:30, name:"Gatekeeper", hp:510, turretEvery:1.52, skill:0.51, botFire:0.37, first:1, seed:3433, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{playerFire:0.27} },
+
+  // 31-40 · Midway: base lebih tebal, gate negatif mulai sering.
+  { id:31, name:"Midway I", hp:522, turretEvery:1.50, skill:0.52, botFire:0.37, first:0, seed:3511, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:32, name:"Midway II", hp:534, turretEvery:1.49, skill:0.53, botFire:0.36, first:1, seed:3583, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:33, name:"Midway III", hp:546, turretEvery:1.48, skill:0.54, botFire:0.36, first:0, seed:3659, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:34, name:"Midway IV", hp:558, turretEvery:1.47, skill:0.55, botFire:0.35, first:1, seed:3733, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:35, name:"Quick Start", hp:570, turretEvery:1.46, skill:0.56, botFire:0.35, first:0, seed:3803, gates:[["x3",80,14,-0.24,0.9],["add5",200,16,0.22,3.0],["x2",320,13,-0.2,5.2]], mods:{opening:2} },
+  { id:36, name:"Long Push", hp:582, turretEvery:1.45, skill:0.57, botFire:0.34, first:1, seed:3881, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:37, name:"The Grinder", hp:594, turretEvery:1.44, skill:0.58, botFire:0.34, first:0, seed:3947, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:38, name:"Crossfire", hp:606, turretEvery:1.43, skill:0.59, botFire:0.34, first:0, seed:4021, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:39, name:"Hard Swing", hp:618, turretEvery:1.42, skill:0.60, botFire:0.33, first:0, seed:4099, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:40, name:"Forty Walls", hp:636, turretEvery:1.41, skill:0.61, botFire:0.33, first:1, seed:4177, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{champLeft:4} },
+
+  // 41-50 · Halfway: kurva naik, milestone 50 dengan modifier penuh.
+  { id:41, name:"Halfway I", hp:648, turretEvery:1.40, skill:0.62, botFire:0.33, first:0, seed:4253, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:42, name:"Halfway II", hp:660, turretEvery:1.40, skill:0.63, botFire:0.32, first:1, seed:4327, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:43, name:"Halfway III", hp:672, turretEvery:1.39, skill:0.64, botFire:0.32, first:0, seed:4409, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:44, name:"Halfway IV", hp:684, turretEvery:1.39, skill:0.65, botFire:0.32, first:1, seed:4481, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:45, name:"Short Fuse", hp:696, turretEvery:1.38, skill:0.66, botFire:0.32, first:0, seed:4553, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{sudden:120} },
+  { id:46, name:"Halfway V", hp:708, turretEvery:1.38, skill:0.67, botFire:0.31, first:1, seed:4637, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:47, name:"Halfway VI", hp:720, turretEvery:1.37, skill:0.68, botFire:0.31, first:0, seed:4703, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:48, name:"Halfway VII", hp:732, turretEvery:1.37, skill:0.69, botFire:0.31, first:0, seed:4789, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:49, name:"Halfway VIII", hp:744, turretEvery:1.36, skill:0.70, botFire:0.31, first:0, seed:4861, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:50, name:"Halfway Fortress", hp:762, turretEvery:1.36, skill:0.71, botFire:0.30, first:1, seed:4937, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{opening:4,champLeft:4} },
+
+  // 51-60 · Hard: bot cepat, gerbang sempit, sesekali tempo pemain ditahan.
+  { id:51, name:"Hard I", hp:774, turretEvery:1.35, skill:0.72, botFire:0.30, first:0, seed:5011, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:52, name:"Hard II", hp:786, turretEvery:1.35, skill:0.72, botFire:0.30, first:1, seed:5087, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:53, name:"Hard III", hp:798, turretEvery:1.35, skill:0.73, botFire:0.30, first:0, seed:5167, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:54, name:"Hard IV", hp:810, turretEvery:1.35, skill:0.73, botFire:0.30, first:1, seed:5237, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:55, name:"Slow Trigger", hp:822, turretEvery:1.35, skill:0.74, botFire:0.30, first:0, seed:5311, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{playerFire:0.34} },
+  { id:56, name:"Hard V", hp:834, turretEvery:1.35, skill:0.74, botFire:0.30, first:1, seed:5393, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:57, name:"Hard VI", hp:846, turretEvery:1.35, skill:0.75, botFire:0.30, first:0, seed:5467, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:58, name:"Hard VII", hp:858, turretEvery:1.35, skill:0.75, botFire:0.30, first:0, seed:5531, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:59, name:"Hard VIII", hp:870, turretEvery:1.35, skill:0.76, botFire:0.30, first:0, seed:5617, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:60, name:"Sixty Gate", hp:888, turretEvery:1.35, skill:0.76, botFire:0.30, first:1, seed:5689, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{sudden:120} },
+
+  // 61-70 · Elite: skill maksimum, variasi layout dan modifier.
+  { id:61, name:"Elite I", hp:900, turretEvery:1.35, skill:0.76, botFire:0.30, first:0, seed:5779, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:62, name:"Elite II", hp:910, turretEvery:1.35, skill:0.76, botFire:0.30, first:1, seed:5851, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:63, name:"Elite III", hp:920, turretEvery:1.35, skill:0.77, botFire:0.30, first:0, seed:5923, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:64, name:"Elite IV", hp:930, turretEvery:1.35, skill:0.77, botFire:0.30, first:1, seed:6007, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:65, name:"Thin Bench", hp:940, turretEvery:1.35, skill:0.77, botFire:0.30, first:0, seed:6089, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{champLeft:2} },
+  { id:66, name:"Elite V", hp:950, turretEvery:1.35, skill:0.78, botFire:0.30, first:1, seed:6163, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:67, name:"Elite VI", hp:960, turretEvery:1.35, skill:0.78, botFire:0.30, first:0, seed:6247, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:68, name:"Elite VII", hp:970, turretEvery:1.35, skill:0.78, botFire:0.30, first:0, seed:6329, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:69, name:"Elite VIII", hp:980, turretEvery:1.35, skill:0.79, botFire:0.30, first:0, seed:6397, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:70, name:"Elite Gate", hp:995, turretEvery:1.35, skill:0.79, botFire:0.30, first:1, seed:6473, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{opening:2} },
+
+  // 71-80 · Master: semua tekanan, sesekali pemain ditahan.
+  { id:71, name:"Master I", hp:1000, turretEvery:1.35, skill:0.79, botFire:0.30, first:0, seed:6551, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:72, name:"Master II", hp:1000, turretEvery:1.35, skill:0.79, botFire:0.30, first:1, seed:6637, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:73, name:"Master III", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:6709, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:74, name:"Master IV", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:6781, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:75, name:"Quick Trigger", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:6863, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{playerFire:0.27} },
+  { id:76, name:"Master V", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:6949, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:77, name:"Master VI", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7019, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:78, name:"Master VII", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7093, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:79, name:"Master VIII", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7177, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:80, name:"Master Gate", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:7247, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{champLeft:4} },
+
+  // 81-90 · Nightmare: base tebal, gate liar, margin tipis.
+  { id:81, name:"Nightmare I", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7321, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:82, name:"Nightmare II", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:7409, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:83, name:"Nightmare III", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7481, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:84, name:"Nightmare IV", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:7559, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:85, name:"Short Fuse II", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7639, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{sudden:120} },
+  { id:86, name:"Nightmare V", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:7717, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:87, name:"Nightmare VI", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7793, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:88, name:"Nightmare VII", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7879, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:89, name:"Nightmare VIII", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:7951, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:90, name:"Nightmare Gate", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:8023, gates:[["x3",80,15,-0.22,0.4],["add10",200,14,0.26,2.9],["sub3",320,16,-0.2,5.3]], mods:{opening:2} },
+
+  // 91-99 · Final ascent + level 100 milestone.
+  { id:91, name:"Final Ascent I", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8101, gates:[["x2",80,13,0.3,0.2],["x3",200,15,-0.28,2.5],["add10",320,14,0.26,5.0]] },
+  { id:92, name:"Final Ascent II", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:8179, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:93, name:"Final Ascent III", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8263, gates:[["add10",82,14,-0.26,0.5],["x3",202,15,0.2,2.7],["sub3",322,13,-0.22,5.2]] },
+  { id:94, name:"Final Ascent IV", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:8339, gates:[["x3",78,15,0.22,1.0],["add10",198,14,-0.24,3.3],["x2",318,16,0.2,5.7]] },
+  { id:95, name:"Thin Bench II", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8419, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]], mods:{champLeft:2} },
+  { id:96, name:"Final Ascent V", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:8497, gates:[["x2",78,15,0.26,0.3],["add10",198,15,-0.2,2.6],["x3",318,14,0.24,5.0]] },
+  { id:97, name:"Final Ascent VI", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8573, gates:[["x3",82,16,0.2,1.5],["sub3",202,14,-0.26,3.6],["add10",322,15,0.24,5.8]] },
+  { id:98, name:"Final Ascent VII", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8647, gates:[["add10",78,14,0.24,0.8],["x3",198,15,-0.22,3.1],["x2",318,14,0.2,5.5]] },
+  { id:99, name:"The Brink", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:0, seed:8731, gates:[["x3",82,14,0.2,1.2],["add10",202,16,-0.24,3.4],["x2",322,13,0.22,5.6]] },
+  { id:100, name:"Last Stand", hp:1000, turretEvery:1.35, skill:0.80, botFire:0.30, first:1, seed:8819, gates:[["x3",80,16,0.24,1.3],["add10",200,14,-0.2,3.5],["sub3",320,15,0.26,5.9]], mods:{opening:4,champLeft:4} },
+];
+
+function levelToCfg(def) {
+    return {
+        hp: def.hp,
+        turretEvery: def.turretEvery,
+        skill: def.skill,
+        botFire: def.botFire,
+        gates: def.gates.map((g) => Array.isArray(g)
+            ? { op: g[0], baseX: g[1], range: g[2], omega: g[3], phase: g[4] }
+            : { ...g }),
+        seed: def.seed >>> 0,
+        mods: def.mods ? { ...def.mods } : undefined,
+    };
+}
+
+/* Endless 101+: seeded, deterministic, tetap dicek solvable seperti generator lama. */
+const endlessCache = new Map();
+function rollEndlessCfg(tier, seed) {
+    const r = rng(seed);
+    const strong = r() < 0.5 ? "x3" : "x2";
+    const add = r() < 0.5 ? "add5" : "add10";
+    const third = ["x2", "x3", "add10", "sub3"][(r() * 4) | 0];
+    const ops = shuffle([strong, add, third], r);
+    const gates = ops.map((op, i) => ({
+        op, baseX: 78 + i * 122,
+        range: 16 + r() * 8,
+        omega: (0.24 + r() * 0.3) * (r() < 0.5 ? -1 : 1),
+        phase: r() * 6.2832,
+    }));
+    return {
+        hp: Math.min(1400, Math.round(520 + tier * 16 + r() * 40)),
+        turretEvery: Math.max(1.35, 2.0 - tier * 0.012 - r() * 0.1),
+        skill: Math.min(0.85, 0.68 + tier * 0.003 + r() * 0.03),
+        botFire: Math.max(0.3, 0.46 - tier * 0.002),
+        gates, seed,
+        mods: { playerFire: FIRE_INT, champLeft: 3, opening: 3 },
+    };
+}
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_TOTAL + 1, levelNum | 0);
+    if (endlessCache.has(n)) return endlessCache.get(n);
+    const tier = n - CAMPAIGN_TOTAL;
+    const first = tier % 4 === 0 ? 1 : 0;
+    const seed = (n * 2654435761) >>> 0;
+    let cfg = null;
+    for (let k = 0; k < 6; k++) {
+        const s = (seed + k * 7919) >>> 0;
+        const cand = rollEndlessCfg(tier, s);
+        if (isSolvable(cand, (s ^ 0x51ab) >>> 0, first)) { cfg = cand; break; }
+    }
+    if (!cfg) {
+        cfg = fallbackCfg(Math.min(9, 1 + ((tier / 15) | 0)));
+        cfg.seed = seed;
+        cfg.skill = Math.min(0.8, cfg.skill);
+    }
+    const def = {
+        id: n, name: "Endless " + tier, endless: true,
+        hp: cfg.hp, turretEvery: cfg.turretEvery, skill: cfg.skill, botFire: cfg.botFire,
+        first,
+        seed: cfg.seed,
+        gates: cfg.gates.map((g) => [g.op, g.baseX, g.range, g.omega, g.phase]),
+        mods: cfg.mods,
+    };
+    endlessCache.set(n, def);
+    return def;
+}
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    return n <= CAMPAIGN_TOTAL ? LEVELS[n - 1] : generateEndlessLevel(n);
+}
+
+/* Progress campaign versioned. Save lama (best score random) diabaikan & dibersihkan. */
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (raw) {
+            const p = JSON.parse(raw);
+            if (p && p.schema === CAMPAIGN_SCHEMA) {
+                return {
+                    schema: CAMPAIGN_SCHEMA,
+                    unlocked: Math.max(1, Math.min(9999, p.unlocked | 0)),
+                    bestLevel: Math.max(0, p.bestLevel | 0),
+                    bestScore: Math.max(0, p.bestScore | 0),
+                };
+            }
+        }
+    } catch (e) { /* abaikan */ }
+    try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (e) { /* abaikan */ }
+    return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, c.unlocked | 0),
+            bestLevel: Math.max(0, c.bestLevel | 0),
+            bestScore: Math.max(0, c.bestScore | 0),
+        }));
+        // Mirror ke bestKey manifest supaya chip "best" di launcher tetap terisi.
+        localStorage.setItem(BEST_MIRROR_KEY, String(Math.max(0, c.bestScore | 0)));
+    } catch (e) { /* abaikan */ }
+}
+function recordCampaignResult(levelNum, score, advance) {
+    const prog = loadCampaign();
+    if (advance) {
+        if (levelNum >= prog.unlocked) prog.unlocked = Math.min(9999, levelNum + 1);
+        if (levelNum > prog.bestLevel) prog.bestLevel = levelNum;
+    }
+    if (score > prog.bestScore) prog.bestScore = score;
+    saveCampaign(prog);
+    return prog;
+}
+
 /* ---------- dunia / simulasi ---------- */
-function mkCannon() { return { x: 200, aim: 0, left: CHAMP_LEFT, cd: 0, fireT: 0 }; }
+function mkCannon(left) { return { x: 200, aim: 0, left: left === undefined ? CHAMP_LEFT : left, cd: 0, fireT: 0 }; }
 function mkBot() { return { decideT: 0, gate: 0, jit: 0, cycleT: 0, on: true }; }
 function mkInput() { return { move: 0, aim: 0, firing: false }; }
 
+const DEFAULT_MODS = { playerFire: FIRE_INT, champLeft: CHAMP_LEFT, champCd: CHAMP_CD, opening: OPENING, sudden: SUDDEN_T };
+
 function createSim(li, cfg, seed, opts = {}) {
     const score = opts.score || [0, 0];
+    const mods = Object.assign({}, DEFAULT_MODS, cfg.mods || {});
     return {
         li, cfg, rnd: rng(seed),
         sides: opts.sides || [0, 1],   // sides[actor] -> side di papan (acak saat online)
         first: opts.first || 0,        // pemenang coin toss "jalan duluan"
         pvp: !!opts.pvp, cheats: opts.cheats || null, mySide: opts.mySide || 0,
-        phase: "ready", t: 0, openT: OPENING, winner: null,
+        phase: "ready", t: 0, openT: mods.opening, winner: null, mods,
         hp: [cfg.hp, cfg.hp], score: [...score], baseScore: [...score],
         gates: cfg.gates.map((g) => ({ ...g, x: g.baseX, budget: 3 })),
         units: [], bullets: [], uid: 1, bid: 1,
-        cannons: [mkCannon(), mkCannon()],
+        cannons: [mkCannon(mods.champLeft), mkCannon(mods.champLeft)],
         inputs: [mkInput(), mkInput()],
         bots: [mkBot(), mkBot()],
         turretT: [1.0, 1.4],
@@ -220,7 +477,7 @@ function tryChamp(sim, side) {
     const inf = ch.inchamp && side === sim.mySide;
     if (!inf && (c.left <= 0 || c.cd > 0)) return false;
     fireCannon(sim, side, true);
-    if (!inf) { c.left--; c.cd = CHAMP_CD; }
+    if (!inf) { c.left--; c.cd = sim.mods.champCd; }
     return true;
 }
 function homeDir(sim, u) {
@@ -309,7 +566,7 @@ function stepSim(sim, dt, maxSub = 0.02) {
             if (allowed && c.fireT <= 0) {
                 fireCannon(sim, s, false);
                 c.fireT = my && ch.rapid ? 0.1
-                    : (s === 1 && !sim.pvp ? sim.cfg.botFire : FIRE_INT);
+                    : (s === 1 && !sim.pvp ? sim.cfg.botFire : sim.mods.playerFire);
             }
         }
         /* turret kedua base */
@@ -392,7 +649,7 @@ function stepSim(sim, dt, maxSub = 0.02) {
         sim.units = sim.units.filter((u) => !u.dead);
         sim.bullets = sim.bullets.filter((b) => !b.dead && b.y > -10 && b.y < H + 10);
         /* sudden death: mencegah stalemate (PvP dua pemain pasif) */
-        if (sim.t > SUDDEN_T) {
+        if (sim.t > sim.mods.sudden) {
             for (let s = 0; s < 2; s++)
                 if (!(ch.god && s === sim.mySide)) sim.hp[s] -= SUDDEN_DPS * sub;
         }
@@ -408,7 +665,7 @@ function stepSim(sim, dt, maxSub = 0.02) {
 function makeSnapshot(sim) {
     return {
         v: 1, li: sim.li, ph: sim.phase, t: Math.round(sim.t), op: +sim.openT.toFixed(1),
-        first: sim.first, sides: sim.sides.slice(), max: sim.cfg.hp, sd: sim.t > SUDDEN_T,
+        first: sim.first, sides: sim.sides.slice(), max: sim.cfg.hp, sd: sim.t > sim.mods.sudden,
         hp: [Math.round(sim.hp[0]), Math.round(sim.hp[1])], sc: [sim.score[0], sim.score[1]],
         gt: sim.gates.map((g) => [Math.round(g.x), g.op, +g.budget.toFixed(1)]),
         un: sim.units.map((u) => [u.id, Math.round(u.x), Math.round(u.y), u.side, u.champ ? 1 : 0, u.hp]),
@@ -422,6 +679,8 @@ function makeSnapshot(sim) {
 export const __test = {
     W, H, GATE_Y, rng, rollCfg, fallbackCfg, genLevel, isSolvable,
     createSim, stepSim, botThink, tryChamp, spawnMob, makeSnapshot,
+    LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, getLevelDef, generateEndlessLevel,
+    levelToCfg, loadCampaign, saveCampaign, recordCampaignResult,
 };
 
 /* =====================================================================
@@ -446,8 +705,8 @@ export function mount(root, context = {}) {
     let wasPaused = false, pausedAnchor = 0;
     let lastPubPhase = "", endSaved = false, staticKey = "";
     let sides = [0, 1], mySide = 0;
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* abaikan */ }
+    let campaign = loadCampaign();
+    let best = campaign.bestScore || 0;
 
     const cheats = { god: false, freeze: false, rapid: false, infchamp: false, slowmo: false, power: false };
     let manualPause = false, helpOpen = true, cheatsOpen = false;
@@ -478,7 +737,8 @@ export function mount(root, context = {}) {
   <li><b>Fire</b> — hold click / <span class="mc-key">Space</span> / the FIRE pad. Each mob deals 1 damage.</li>
   <li><b>Gates slide &amp; spawn troops!</b> \u00d72 / \u00d73 clone every mob that touches them, +5 / +10 birth extra troops, \u22123 eats 3 mobs per second (it fades while recharging).</li>
   <li><b>Champion</b> — <span class="mc-key">X</span> or the CHAMP pad: a 3-HP tank worth 6 damage. 3 per level, 12s cooldown.</li>
-  <li><b>Win</b> — flatten the enemy base first. A coin toss decides who fires first (3s head start). Sudden death drains both bases after 2:30.</li>
+  <li><b>Win</b> — flatten the enemy base first. Who fires first (3s head start) is set by the level; online it is a coin toss. Sudden death drains both bases after 2:30.</li>
+  <li><b>Campaign</b> — 100 handcrafted levels, then endless 101+. Win to unlock the next level; progress is saved in this browser.</li>
   <li><b>Panels</b> — <span class="mc-key">H</span> help · <span class="mc-key">C</span> cheats · <span class="mc-key">P</span> pause/resume · <span class="mc-key">R</span> restart · <span class="mc-key">Esc</span> close.</li>
 </ul>`;
 
@@ -523,8 +783,9 @@ export function mount(root, context = {}) {
               "Gates slide & spawn troops: ×2 / ×3 clone every mob that touches them, +5 / +10 birth extra troops, −3 eats 3 mobs per second (it fades while recharging).",
             ] },
             { title: "Rules", items: [
-              "Flatten the enemy base first. A coin toss decides who fires first (3s head start).",
+              "Flatten the enemy base first. Who fires first (3s head start) is set by the level; online it is a coin toss.",
               "Sudden death drains both bases after 2:30.",
+              "Campaign: 100 handcrafted levels, then an endless 101+ generator. Win to unlock the next level; progress is saved in this browser.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -605,6 +866,7 @@ export function mount(root, context = {}) {
     const endReason = $('[data-ov="endreason"]');
     const retryBtn = $('[data-btn="retry"]');
     const againBtn = $('[data-btn="again"]');
+    const nextBtn = $('[data-act="next"]');
     const hud = {
         level: $('[data-hud="level"]'), score: $('[data-hud="score"]'),
         best: $('[data-hud="best"]'), army: $('[data-hud="army"]'),
@@ -625,16 +887,26 @@ export function mount(root, context = {}) {
 
     /* ---------- alur pertandingan ---------- */
     function newMatch() {
-        const seed = (Math.random() * 1e9) >>> 0;
         // posisi pemain diacak saat multiplayer (host bisa atas atau bawah)
         sides = online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1];
         mySide = sides[playerIndex];
-        startLevel(0, [0, 0], seed);
+        const startLi = online ? 0 : Math.max(0, (campaign.unlocked || 1) - 1);
+        startLevel(startLi, [0, 0], online ? (Math.random() * 1e9) >>> 0 : undefined);
     }
     function startLevel(li, score, seed) {
-        const s = seed === undefined ? (Math.random() * 1e9) >>> 0 : seed >>> 0;
-        const cfg = genLevel(li, s); // dijamin solvable (lihat komentar generator)
-        const first = Math.random() < 0.5 ? 0 : 1; // coin toss: siapa jalan duluan
+        let s, cfg, first;
+        if (online) {
+            // Online tetap memakai generator lama (mode duel bebas, bukan campaign).
+            s = seed === undefined ? (Math.random() * 1e9) >>> 0 : seed >>> 0;
+            cfg = genLevel(li, s);
+            first = Math.random() < 0.5 ? 0 : 1;
+        } else {
+            // Campaign offline deterministik: layout, seed & giliran tembak dari data level.
+            const def = getLevelDef(li + 1);
+            cfg = levelToCfg(def);
+            s = seed === undefined ? (def.seed >>> 0) : seed >>> 0;
+            first = def.first | 0;
+        }
         sim = createSim(li, cfg, (s ^ 0x51ab) >>> 0, {
             sides, first, pvp: online, cheats: online ? null : cheats, mySide, score,
         });
@@ -675,7 +947,7 @@ export function mount(root, context = {}) {
             }
             case "champ": if (tryChamp(sim, side)) publish(); return;
             case "start": if (sim.phase === "ready") { sim.phase = "opening"; publish(); } return;
-            case "next": if (sim.phase === "end" && sim.li + 1 < LEVEL_COUNT) { startLevel(sim.li + 1, sim.score); sim.phase = "opening"; publish(); } return;
+            case "next": if (sim.phase === "end") { startLevel(sim.li + 1, sim.score); sim.phase = "opening"; publish(); } return;
             case "retry": if (sim.phase === "end") { startLevel(sim.li, sim.baseScore); sim.phase = "opening"; publish(); } return;
             case "again": if (sim.phase === "end") { newMatch(); sim.phase = "opening"; publish(); } return;
             case "restart": if (!online || actor === 0) { newMatch(); publish(); } return;
@@ -691,7 +963,7 @@ export function mount(root, context = {}) {
     function viewFromSim(s) {
         return {
             li: s.li, phase: s.phase, openT: s.openT, first: s.first, sides: s.sides,
-            max: s.cfg.hp, hp: s.hp, score: s.score, sudden: s.t > SUDDEN_T, winner: s.winner,
+            max: s.cfg.hp, hp: s.hp, score: s.score, sudden: s.t > s.mods.sudden, winner: s.winner,
             gates: s.gates.map((g) => ({ x: g.x, op: g.op, budget: g.budget })),
             units: s.units, bullets: s.bullets,
             cannons: s.cannons.map((c) => ({ x: c.x, aim: c.aim, left: c.left, cd: c.cd })),
@@ -777,7 +1049,7 @@ export function mount(root, context = {}) {
         dynG.innerHTML = s;
     }
     function updateHud(view) {
-        hud.level.textContent = view.li + 1;
+        hud.level.textContent = view.li + 1 > CAMPAIGN_TOTAL ? (view.li + 1) + " \u221e" : view.li + 1;
         hud.score.textContent = view.score[mySide];
         hud.best.textContent = best;
         let army = 0; for (const u of view.units) if (u.side === mySide) army++;
@@ -818,38 +1090,42 @@ export function mount(root, context = {}) {
     function updateOverlays(view) {
         ovStart.hidden = view.phase !== "ready" || cheatsOpen || helpOpen;
         if (view.phase === "ready") {
-            sideInfo.textContent = playerName + " · you are " + SIDE_NAME[mySide] + " (" + (mySide === 0 ? "bottom" : "top") + " cannon). "
-                + (online ? "Sides are drawn at random. " : "")
-                + "Coin toss: " + (view.first === mySide ? "you" : online ? "the rival" : "the bot") + " fire first.";
+            let tag = "Online duel";
+            if (!online) {
+                const def = getLevelDef(view.li + 1);
+                tag = def.endless ? "Endless " + (view.li + 1) : "Level " + (view.li + 1) + " \u00b7 " + def.name;
+            }
+            sideInfo.textContent = tag + " \u00b7 " + playerName + " \u00b7 you are " + SIDE_NAME[mySide] + " (" + (mySide === 0 ? "bottom" : "top") + " cannon). "
+                + (online
+                    ? "Sides are drawn at random. Coin toss: " + (view.first === mySide ? "you" : "the rival") + " fire first."
+                    : (view.first === mySide ? "You" : "The bot") + " fire first.");
         }
         const ended = view.phase === "end";
         const iWon = ended && view.winner === mySide;
-        const hasNext = ended && view.li + 1 < LEVEL_COUNT;
-        ovClear.hidden = !(iWon && hasNext) || cheatsOpen || helpOpen;
-        ovEnd.hidden = !(ended && !(iWon && hasNext)) || cheatsOpen || helpOpen;
-        if (iWon && hasNext)
-            clearMsg.textContent = "Level bonus +" + (200 + Math.round(Math.max(0, view.hp[mySide]) / view.max * 100)) + " · Score " + view.score[mySide] + ". Tougher gates ahead.";
-        if (ended && !(iWon && hasNext)) {
-            if (iWon) {
-                endTitle.textContent = "All bases crushed!";
-                endTitle.className = "mc-win";
-                endReason.textContent = "Final score " + view.score[mySide] + (online ? "" : " · Best " + best) + ".";
-                retryBtn.hidden = true;
-                againBtn.textContent = "Play again";
-            } else {
-                endTitle.textContent = "Your base fell";
-                endTitle.className = "mc-lose";
-                endReason.textContent = (online ? "Rival" : "Bot") + " base still had " + Math.max(0, Math.ceil(view.hp[1 - mySide])) + " HP.";
-                retryBtn.hidden = false;
-                againBtn.textContent = "New run";
-            }
+        const assisted = !online && Object.keys(cheats).some((k) => cheats[k]);
+        ovClear.hidden = !iWon || cheatsOpen || helpOpen;
+        ovEnd.hidden = !(ended && !iWon) || cheatsOpen || helpOpen;
+        if (iWon) {
+            const n = view.li + 1, nextNum = n + 1;
+            clearMsg.textContent = "Level " + n + " cleared \u00b7 +" + (200 + Math.round(Math.max(0, view.hp[mySide]) / view.max * 100))
+                + " bonus \u00b7 Score " + view.score[mySide] + ". "
+                + (nextNum > CAMPAIGN_TOTAL ? "Endless generator unlocked: level " + nextNum + "+." : "Next: level " + nextNum + ".")
+                + (assisted ? " Assisted run: campaign progress not saved." : "");
+            nextBtn.textContent = nextNum > CAMPAIGN_TOTAL ? "Enter Endless" : "Next level";
+        }
+        if (ended && !iWon) {
+            endTitle.textContent = "Your base fell";
+            endTitle.className = "mc-lose";
+            endReason.textContent = (online ? "Rival" : "Bot") + " base still had " + Math.max(0, Math.ceil(view.hp[1 - mySide])) + " HP."
+                + (online ? "" : " Retry level " + (view.li + 1) + ".");
+            retryBtn.hidden = false;
+            againBtn.textContent = "New run";
         }
         if (ended && !online && !endSaved) {
             endSaved = true;
-            if (view.score[0] > best) {
-                best = view.score[0];
-                try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* abaikan */ }
-            }
+            const score = Math.max(view.score[0], view.score[mySide]);
+            if (score > best) best = score;
+            campaign = recordCampaignResult(view.li + 1, best, iWon && !assisted);
         }
         ovPause.hidden = !manualPause || cheatsOpen || helpOpen;
         ovCheats.hidden = !cheatsOpen || helpOpen || online;
@@ -1037,7 +1313,7 @@ export function mount(root, context = {}) {
         else if (a === "resume") togglePause(false);
         else if (a === "heal") { if (!online && sim) sim.hp[mySide] = sim.cfg.hp; }
         else if (a === "winmap") { if (!online && sim && sim.phase !== "ready" && sim.phase !== "end") sim.hp[1 - mySide] = 0; }
-        else if (a === "reroll") { if (!online && sim) { startLevel(sim.li, sim.baseScore); sim.phase = "opening"; } }
+        else if (a === "reroll") { if (!online && sim) { startLevel(sim.li, sim.baseScore, (Math.random() * 1e9) >>> 0); sim.phase = "opening"; } }
         else if (a === "start" || a === "next" || a === "retry" || a === "again" || a === "restart") submitAction({ type: a });
     }
     function handleChange(e) {

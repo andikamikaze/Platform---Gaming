@@ -1,5 +1,5 @@
 ﻿/*
- * pattern-party.js â€” Pattern Party (kids)
+ * pattern-party.js — Pattern Party (kids)
  * ---------------------------------------------------------------
  * Mengikuti template game baru:
  *   1. META di bawah (id harus sama dengan nama file tanpa .js).
@@ -1180,7 +1180,7 @@ export function mount(root, context = {}) {
         const t = e.target;
         if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !root.contains(t)) return;
         const k = e.key;
-        /* prioritas: help â†’ cheats â†’ pause â†’ Escape â†’ aksi game (H/C/P/R) */
+        /* prioritas: help → cheats → pause → Escape → aksi game (H/C/P/R) */
         if (k === "h" || k === "H" || k === "?") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c" || k === "C") { toggleCheats(); e.preventDefault(); return; }
         if (k === "p" || k === "P") {

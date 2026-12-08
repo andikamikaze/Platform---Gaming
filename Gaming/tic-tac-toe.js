@@ -1,6 +1,6 @@
 ﻿/* ==== GAME: tic-tac-toe.js ==== */
 /*
-  Tic Tac Toe â€” minimalist red vs blue.
+  Tic Tac Toe — minimalist red vs blue.
   - Solo vs bot (perfect minimax / easy), sisi X/O diacak tiap ronde.
   - Room mode: host-authoritative, mark diacak host lalu di-publish.
   - Puzzle generator acak yang diverifikasi minimax (selalu solvable).
@@ -98,7 +98,7 @@ export const META = {
     name: "Tic Tac Toe",
     category: "board",
     catLabel: "Board",
-    desc: "Line up three marks. Blue X versus red O â€” solo against a minimax bot or a friend in a room.",
+    desc: "Line up three marks. Blue X versus red O — solo against a minimax bot or a friend in a room.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6v36M31 6v36M6 17h36M6 31h36" stroke="#94a3b8" stroke-width="2.5"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#2563eb" stroke-width="3.4"/><circle cx="24" cy="24" r="4.6" stroke="#dc2626" stroke-width="3.4"/><path d="M32.5 32.5l7 7M39.5 32.5l-7 7" stroke="#2563eb" stroke-width="3.4"/></svg>',
     bg: ["#bfdbfe", "#fecaca"],
     bestKey: "ticTacToeBestStreak",
@@ -135,7 +135,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip"><i class="ttt-dot" data-hud="dot"></i><b data-hud="status">Ready</b></span>' },
         { raw: '<span class="gui-chip">YOU <b data-hud="role">Ready</b></span>' },
         { raw: '<span class="gui-chip">STREAK <b data-hud="streak">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="puzzlechip" hidden>PUZZLES <b data-hud="puzzles">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="puzzlechip" hidden>LEVEL <b data-hud="puzzles">1</b></span>' },
       ],
       controls: [
         { label: "Perfect", icon: "brain", attrs: ' data-act="diff" data-btn="diff" aria-label="Bot difficulty" title="Toggle bot difficulty (Perfect / Easy)"' },
@@ -171,7 +171,7 @@ export function mount(root, context = {}) {
             { key: "act", value: "cheat-undo", label: "Undo my last move" },
             { key: "act", value: "cheat-skip", label: "Freeze bot: skip its next turn" },
           ],
-          note: "Solo only Â· assisted rounds don't count",
+          note: "Solo only · assisted rounds don't count",
         },
         result: {
           title: '<span data-el="resTitle">Round over</span>',
@@ -189,14 +189,14 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Rules", items: [
               "Place your mark on an empty cell. Three in a row, column or diagonal wins.",
-              "Marks are drawn randomly every round: blue X always opens, so you may start or answer â€” versus the bot or versus a friend in a room.",
-              "<b>Puzzle</b> deals a random mid-game position verified solvable: find the forced win against perfect defense. Retry keeps the same position.",
+              "Marks are drawn randomly every round: blue X always opens, so you may start or answer — versus the bot or versus a friend in a room.",
+              "<b>Campaign</b>: 100 handcrafted levels (puzzle setups with forced wins) then endless level 101+ from a deterministic generator. <b>Puzzle</b> gives a random practice position. Retry keeps the same position.",
               "<b>Cheats</b> (solo only) can hint, auto-play, undo or freeze the bot. Assisted rounds are not counted.",
             ] },
             { title: "Controls", items: [
-              'Mouse: click a cell, hover previews your mark. Keyboard: <span class="gui-kbd">1</span>â€“<span class="gui-kbd">9</span> place (left to right, top to bottom), arrows + <span class="gui-kbd">Enter</span> move and place.',
-              '<span class="gui-kbd">N</span> puzzle Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">Esc</span> close.',
-              "On touch devices a 3Ã—3 keypad appears under the board.",
+              'Mouse: click a cell, hover previews your mark. Keyboard: <span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> place (left to right, top to bottom), arrows + <span class="gui-kbd">Enter</span> move and place.',
+              '<span class="gui-kbd">N</span> puzzle · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">H</span> help · <span class="gui-kbd">Esc</span> close.',
+              "On touch devices a 3×3 keypad appears under the board.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -260,9 +260,11 @@ export function mount(root, context = {}) {
         [0, 4, 8], [2, 4, 6],
     ];
 
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
-    const saveBest = () => { try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { } };
+    // Campaign progress (v1) replaces old random/streak progress.
+    let best = 0; // best = highest campaign level unlocked (displayed)
+    const syncBestFromCampaign = () => { best = Math.max(best, campaign.unlocked | 0); };
+    const saveBest = () => { /* legacy no-op: campaign storage is authoritative */ };
+    syncBestFromCampaign();
 
     /* UI lokal (tidak diserialisasi ke room) */
     const ui = {
@@ -358,36 +360,207 @@ export function mount(root, context = {}) {
         return pool.length ? pool[(Math.random() * pool.length) | 0] : -1;
     }
 
-    /* ---------- puzzle generator: dijamin solvable via verifikasi minimax ---------- */
-    function generatePuzzle() {
+    /* ---------- campaign: 100 handcrafted levels + endless 101+ ---------- */
+    // Shape: { id, name, board:[9] (0 empty,1 X,2 O), mover:1|2, ai:'easy'|'perfect', objective:'win' }
+    // Player is always the mover mark and must find the forced win. Board is 3x3 (core mechanic preserved).
+    const LEVELS = [
+        { id: 1, name: "Garis Atas", board: [1, 1, 0, 2, 2, 0, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 2, name: "Garis Tengah", board: [2, 0, 1, 2, 2, 0, 0, 1, 0], mover: 2, ai: "easy", objective: "win" },
+        { id: 3, name: "Diagonal", board: [1, 0, 2, 0, 1, 0, 2, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 4, name: "Kolom Kiri", board: [1, 2, 0, 1, 0, 2, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 5, name: "Kolom Tengah", board: [2, 1, 2, 0, 1, 0, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 6, name: "Tengah Baris", board: [0, 2, 2, 1, 0, 1, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 7, name: "Diagonal Balik", board: [0, 2, 0, 0, 0, 0, 0, 0, 1], mover: 1, ai: "easy", objective: "win" },
+        { id: 8, name: "Kolom Kanan", board: [0, 2, 1, 0, 2, 1, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 9, name: "Tangkap Tengah", board: [1, 2, 1, 0, 0, 0, 0, 2, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 10, name: "Tutup Baris", board: [0, 0, 2, 1, 1, 0, 2, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 11, name: "Fork Sudut", board: [0, 0, 2, 1, 0, 0, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 12, name: "Fork Sayap", board: [0, 0, 2, 1, 0, 0, 0, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 13, name: "Sudut Ganda", board: [0, 0, 1, 0, 0, 1, 2, 0, 0], mover: 2, ai: "easy", objective: "win" },
+        { id: 14, name: "Pancingan", board: [0, 2, 0, 0, 1, 0, 1, 0, 2], mover: 1, ai: "easy", objective: "win" },
+        { id: 15, name: "L Fork", board: [1, 0, 0, 0, 1, 2, 0, 0, 2], mover: 1, ai: "easy", objective: "win" },
+        { id: 16, name: "Jepit Tengah", board: [0, 1, 0, 0, 0, 0, 2, 0, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 17, name: "Dua Arah", board: [0, 0, 1, 2, 1, 0, 0, 0, 2], mover: 1, ai: "easy", objective: "win" },
+        { id: 18, name: "Tebar Tekanan", board: [1, 2, 0, 0, 0, 0, 0, 2, 1], mover: 1, ai: "easy", objective: "win" },
+        { id: 19, name: "O Menyerang", board: [0, 1, 0, 0, 2, 0, 2, 0, 1], mover: 1, ai: "easy", objective: "win" },
+        { id: 20, name: "Pojok Cerdik", board: [2, 0, 0, 0, 2, 1, 0, 1, 0], mover: 1, ai: "easy", objective: "win" },
+        { id: 21, name: "Uji Sempurna", board: [0, 0, 0, 1, 0, 0, 0, 1, 2], mover: 2, ai: "perfect", objective: "win" },
+        { id: 22, name: "Fork Tenang", board: [0, 1, 0, 1, 2, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 23, name: "Sudut Paksa", board: [0, 1, 0, 2, 0, 0, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 24, name: "Tengah Emas", board: [0, 2, 0, 0, 1, 0, 1, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 25, name: "L Sempurna", board: [1, 0, 0, 0, 1, 2, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 26, name: "Penjepit", board: [0, 0, 0, 0, 0, 1, 2, 1, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 27, name: "Dua Jalan", board: [0, 0, 1, 2, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 28, name: "Tekanan Penuh", board: [1, 2, 0, 0, 0, 0, 0, 2, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 29, name: "O Memaksa", board: [0, 1, 0, 0, 2, 0, 2, 0, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 30, name: "Pojok Presisi", board: [2, 0, 0, 0, 2, 1, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 31, name: "Pembuka Tengah", board: [1, 2, 2, 0, 0, 1, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 32, name: "Sudut vs Tengah", board: [2, 0, 1, 2, 0, 0, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 33, name: "Sisi vs Tengah", board: [0, 0, 0, 0, 1, 0, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 34, name: "Balik Sudut", board: [1, 0, 2, 0, 0, 0, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 35, name: "O Membalas", board: [0, 0, 1, 0, 0, 1, 0, 2, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 36, name: "Garis Tersembunyi", board: [1, 0, 2, 0, 2, 0, 1, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 37, name: "Pancing Tengah", board: [1, 0, 0, 2, 0, 0, 2, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 38, name: "Sayap Kiri", board: [0, 1, 0, 2, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 39, name: "Sayap Kanan", board: [0, 0, 2, 1, 1, 0, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 40, name: "Jebakan Sisi", board: [2, 0, 0, 0, 1, 0, 0, 1, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 41, name: "Fork Lanjutan", board: [1, 2, 0, 0, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 42, name: "Putar Arah", board: [1, 0, 0, 1, 0, 0, 0, 0, 2], mover: 2, ai: "perfect", objective: "win" },
+        { id: 43, name: "Tangga", board: [0, 2, 1, 0, 1, 0, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 44, name: "Silang", board: [0, 0, 0, 1, 0, 1, 0, 0, 2], mover: 2, ai: "perfect", objective: "win" },
+        { id: 45, name: "Kunci Sudut", board: [0, 0, 1, 2, 1, 0, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 46, name: "Celah Tengah", board: [1, 0, 2, 2, 1, 0, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 47, name: "Tekan Kanan", board: [0, 2, 0, 1, 1, 2, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 48, name: "Tekan Kiri", board: [0, 2, 0, 2, 1, 1, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 49, name: "Umpan Bawah", board: [0, 0, 0, 1, 1, 2, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 50, name: "Separuh Jalan", board: [0, 0, 0, 0, 1, 2, 1, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 51, name: "O Mulai", board: [0, 0, 1, 0, 0, 1, 2, 0, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 52, name: "O Fork", board: [2, 0, 1, 0, 2, 0, 0, 0, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 53, name: "O Diagonal", board: [0, 2, 0, 0, 0, 1, 1, 1, 2], mover: 2, ai: "perfect", objective: "win" },
+        { id: 54, name: "O Sudut", board: [0, 0, 1, 1, 2, 2, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 55, name: "O Sayap", board: [0, 0, 2, 1, 2, 0, 0, 0, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 56, name: "O Tekanan", board: [1, 0, 0, 2, 2, 1, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 57, name: "O Balik", board: [0, 0, 1, 0, 2, 1, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 58, name: "O Jepit", board: [1, 2, 0, 0, 2, 0, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 59, name: "O Lurus", board: [2, 1, 1, 0, 0, 0, 0, 0, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 60, name: "O Puncak", board: [1, 0, 2, 0, 2, 0, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 61, name: "Lubang Kecil", board: [1, 2, 0, 0, 1, 0, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 62, name: "Titik Buta", board: [0, 0, 2, 1, 1, 0, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 63, name: "Gunting", board: [2, 0, 0, 0, 1, 2, 1, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 64, name: "Rantai", board: [0, 0, 0, 0, 0, 0, 2, 1, 1], mover: 2, ai: "perfect", objective: "win" },
+        { id: 65, name: "Pojok Dalam", board: [0, 2, 1, 0, 1, 2, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 66, name: "Sisi Dalam", board: [0, 0, 1, 1, 0, 2, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 67, name: "Putar Balik", board: [0, 0, 1, 2, 1, 2, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 68, name: "Buka Jalan", board: [1, 0, 0, 2, 1, 0, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 69, name: "Tutup Pintu", board: [0, 2, 0, 0, 1, 0, 1, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 70, name: "Mata Panah", board: [0, 1, 0, 2, 1, 2, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 71, name: "Empat Sudut", board: [1, 0, 2, 0, 0, 0, 2, 0, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 72, name: "Pusat Tekanan", board: [2, 0, 1, 0, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 73, name: "Diagonal Ganda", board: [1, 2, 0, 0, 0, 0, 0, 2, 1], mover: 1, ai: "perfect", objective: "win" },
+        { id: 74, name: "Koridor", board: [0, 0, 1, 0, 0, 1, 0, 2, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 75, name: "Pisau", board: [2, 0, 0, 1, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 76, name: "Cermin", board: [0, 0, 2, 1, 1, 0, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 77, name: "Tepi Tajam", board: [0, 2, 1, 0, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 78, name: "Siku", board: [2, 0, 0, 1, 0, 1, 0, 0, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 79, name: "Tangkap", board: [0, 0, 0, 0, 0, 0, 2, 1, 1], mover: 2, ai: "perfect", objective: "win" },
+        { id: 80, name: "Jalur Emas", board: [0, 0, 1, 2, 0, 0, 0, 1, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 81, name: "Akhir Cerdas", board: [1, 2, 1, 2, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 82, name: "Satu Nafas", board: [0, 0, 1, 0, 0, 2, 0, 1, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 83, name: "Hampir Penuh", board: [1, 2, 0, 0, 1, 2, 2, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 84, name: "Pola Langka", board: [2, 0, 1, 1, 1, 2, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 85, name: "Ujung Tanduk", board: [0, 2, 1, 2, 1, 0, 0, 1, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 86, name: "O Bertahan", board: [0, 2, 2, 0, 0, 1, 1, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 87, name: "O Menutup", board: [1, 2, 0, 2, 2, 1, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 88, name: "O Presisi", board: [0, 0, 0, 2, 0, 1, 2, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 89, name: "Pilih Tepat", board: [0, 1, 0, 2, 0, 1, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 90, name: "Langkah Sunyi", board: [1, 0, 0, 0, 0, 1, 0, 2, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 91, name: "Master Fork", board: [0, 1, 0, 1, 0, 0, 0, 2, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 92, name: "Master Sudut", board: [1, 0, 0, 0, 0, 1, 0, 2, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 93, name: "Master Sisi", board: [0, 1, 0, 0, 2, 0, 0, 1, 0], mover: 2, ai: "perfect", objective: "win" },
+        { id: 94, name: "Master O", board: [2, 0, 0, 2, 0, 1, 0, 1, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 95, name: "Master Balik", board: [0, 0, 1, 1, 0, 0, 2, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 96, name: "Master Tengah", board: [0, 2, 0, 1, 1, 0, 0, 0, 2], mover: 1, ai: "perfect", objective: "win" },
+        { id: 97, name: "Master Tekan", board: [2, 0, 0, 0, 1, 1, 0, 2, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 98, name: "Master Jebak", board: [0, 0, 2, 2, 1, 0, 1, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 99, name: "Master Akhir", board: [1, 2, 0, 2, 1, 0, 0, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+        { id: 100, name: "Grand Master", board: [0, 0, 1, 0, 1, 2, 2, 0, 0], mover: 1, ai: "perfect", objective: "win" },
+    ];
+
+    function makeRng(seed) {
+        let s = (seed >>> 0) || 1;
+        return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    }
+
+    const CAMPAIGN_KEY = "ticTacToeCampaign_v1";
+    const CAMPAIGN_SCHEMA = 1;
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+            if (raw && raw.schema === CAMPAIGN_SCHEMA && Number.isInteger(raw.unlocked) && raw.unlocked >= 1) {
+                return { schema: CAMPAIGN_SCHEMA, unlocked: Math.max(1, raw.unlocked | 0), solved: Math.max(0, raw.solved | 0) };
+            }
+        } catch (_) { }
+        // Reset/migrate old progress (ticTacToeBestStreak etc.) by ignoring it.
+        try { localStorage.removeItem("ticTacToeBestStreak"); } catch (_) { }
+        return { schema: CAMPAIGN_SCHEMA, unlocked: 1, solved: 0 };
+    }
+    function saveCampaign(prog) {
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(prog)); } catch (_) { }
+    }
+
+    function cloneLevel(def, levelNum) {
+        return {
+            id: def.id || levelNum,
+            name: def.name || ("Level " + levelNum),
+            board: def.board.slice(),
+            mover: def.mover,
+            ai: def.ai || "perfect",
+            objective: def.objective || "win",
+            levelNum,
+        };
+    }
+
+    function generatePuzzleFromRng(rand, minPlies) {
         const cands = [];
-        for (let t = 0; t < 300; t++) {
+        for (let t = 0; t < 400; t++) {
             const b = new Array(9).fill(0);
-            const plies = 2 + ((Math.random() * 3) | 0); // 2..4 langkah pembuka acak
+            const plies = 2 + ((rand() * 4) | 0); // 2..5
             let mover = 1, dead = false;
             for (let k = 0; k < plies; k++) {
                 const e = emptyCells(b);
-                b[e[(Math.random() * e.length) | 0]] = mover;
+                b[e[(rand() * e.length) | 0]] = mover;
                 if (winnerOf(b)) { dead = true; break; }
                 mover = 3 - mover;
             }
-            if (dead || emptyCells(b).length < 4) continue;
+            if (dead || emptyCells(b).length < 3) continue;
             const v = scoreBoard(b, mover, 0, -Infinity, Infinity);
-            const forced = mover === 1 ? v > 0 : v < 0; // sisi jalan punya forced win
+            const forced = mover === 1 ? v > 0 : v < 0;
             if (!forced) continue;
-            cands.push({ board: b, mover, winPlies: 10 - Math.abs(v) });
+            cands.push({ board: b.slice(), mover, winPlies: 10 - Math.abs(v) });
         }
-        const deep = cands.filter((c) => c.winPlies >= 3); // hindari puzzle "tinggal klik menang"
-        const pool = deep.length ? deep : cands;
+        const deep = cands.filter((c) => c.winPlies >= minPlies);
+        const pool = deep.length ? deep : (cands.length ? cands : []);
         if (pool.length) {
-            const c = pool[(Math.random() * pool.length) | 0];
-            return { board: c.board.slice(), mover: c.mover };
+            const c = pool[(rand() * pool.length) | 0];
+            return { board: c.board, mover: c.mover };
         }
         return { board: [1, 0, 0, 0, 2, 0, 0, 0, 1], mover: 1 }; // fallback fork klasik (terverifikasi)
     }
 
+    function generateEndlessLevel(levelNum) {
+        const rand = makeRng((levelNum * 2654435761) >>> 0);
+        // difficulty ramps slowly after 100: deeper forced wins, perfect AI always.
+        const minPlies = Math.min(7, 3 + Math.floor((levelNum - 101) / 25));
+        const p = generatePuzzleFromRng(rand, minPlies);
+        return {
+            id: levelNum,
+            name: "Endless " + (levelNum - 100),
+            board: p.board.slice(),
+            mover: p.mover,
+            ai: "perfect",
+            objective: "win",
+            levelNum,
+        };
+    }
+
+    function getLevel(levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        if (n <= LEVELS.length) return cloneLevel(LEVELS[n - 1], n);
+        return generateEndlessLevel(n);
+    }
+
+    // Back-compat random puzzle (used by Quick Puzzle / fallback). Non-deterministic by design.
+    function generatePuzzle() {
+        const p = generatePuzzleFromRng(Math.random, 3);
+        return { board: p.board.slice(), mover: p.mover };
+    }
+
     /* ---------- state (serializable, host-authoritative) ---------- */
     const freshMarks = () => (Math.random() < 0.5 ? [1, 2] : [2, 1]); // undian X/O tiap ronde
+    let campaign = loadCampaign();
+    let currentLevelNum = Math.max(1, campaign.unlocked | 0);
+    let currentLevelDef = null;
+
     function initialState() {
         return {
             board: new Array(9).fill(0), base: new Array(9).fill(0), moves: [],
@@ -395,6 +568,8 @@ export function mount(root, context = {}) {
             round: 1, marks: freshMarks(), score: { x: 0, o: 0, d: 0 }, streak: 0,
             difficulty: "perfect", cheated: false, skipAI: false,
             puzzle: null, puzzleCount: 0, puzzlesSolved: 0,
+            levelNum: currentLevelNum, levelName: "", levelAi: "perfect", levelObjective: "win",
+            campaignMode: true,
         };
     }
     const myMark = () => (state ? state.marks[playerIndex] : 0);
@@ -478,19 +653,19 @@ export function mount(root, context = {}) {
             const dLabel = btnDiff.querySelector(".gui-btn-label");
             if (dLabel) dLabel.textContent = state && state.difficulty === "easy" ? "Easy" : "Perfect";
             btnDiff.setAttribute("aria-label", state && state.difficulty === "easy"
-                ? "Bot: Easy â€” click for Perfect" : "Bot: Perfect â€” click for Easy");
+                ? "Bot: Easy — click for Perfect" : "Bot: Perfect — click for Easy");
         }
     }
 
     function render() {
         syncOverlays();
         if (!state) { // guest menunggu state pertama dari host
-            hud.status.textContent = "Waiting for hostâ€¦";
+            hud.status.textContent = "Waiting for host…";
             hud.dot.className = "ttt-dot";
-            hud.role.textContent = "â€”";
-            hud.round.textContent = "â€”";
-            hud.score.textContent = "â€”";
-            hud.streak.textContent = "â€”";
+            hud.role.textContent = "—";
+            hud.round.textContent = "—";
+            hud.score.textContent = "—";
+            hud.streak.textContent = "—";
             hud.best.textContent = String(best);
             hud.puzzleChip.hidden = true;
             return;
@@ -539,27 +714,33 @@ export function mount(root, context = {}) {
         if (over) { hud.status.textContent = "Round over"; }
         else if (myTurn) { hud.status.textContent = "Your turn"; hud.dot.classList.add("is-you"); }
         else {
-            hud.status.textContent = online ? "Opponent's turn" : "Bot thinkingâ€¦";
+            hud.status.textContent = online ? "Opponent's turn" : "Bot thinking…";
             hud.dot.classList.add("is-opp");
             if (!online) hud.dot.classList.add("is-think");
         }
 
         const badge = (m) => `<b class="ttt-badge ${m === 1 ? "is-x" : "is-o"}">${m === 1 ? "X" : "O"}</b>`;
+        const isCampaign = Boolean(state.puzzle && state.puzzle.campaign);
         if (state.puzzle) {
-            hud.role.innerHTML = `Puzzle ${badge(my)} â€” find the forced win.`;
+            if (isCampaign) {
+                const tag = state.levelNum > 100 ? "ENDLESS" : "CAMPAIGN";
+                hud.role.innerHTML = `${badge(my)} ${tag} ${state.levelNum}${state.levelName ? " - " + esc(state.levelName) : ""}. Find the forced win.`;
+            } else {
+                hud.role.innerHTML = `Puzzle ${badge(my)} - find the forced win.`;
+            }
         } else if (online) {
             hud.role.innerHTML = `${badge(my)} vs ${esc(nameOf(1 - playerIndex))} ${badge(opp)}`;
         } else {
             hud.role.innerHTML = `${badge(my)} / ${badge(opp)}`;
         }
-        hud.round.textContent = state.puzzle ? "P#" + state.puzzle.num : String(state.round);
+        hud.round.textContent = isCampaign ? String(state.levelNum) : (state.puzzle ? "P#" + state.puzzle.num : String(state.round));
         hud.score.textContent = online
-            ? `${scoreOf(0)}â€“${scoreOf(1)} Â· D${state.score.d}`
-            : `${scoreOf(0)}â€“${scoreOf(1)} Â· D${state.score.d}`;
+            ? `${scoreOf(0)}-${scoreOf(1)} | D${state.score.d}`
+            : `${scoreOf(0)}-${scoreOf(1)} | D${state.score.d}`;
         hud.streak.textContent = String(state.streak);
-        hud.best.textContent = String(best);
-        hud.puzzleChip.hidden = !state.puzzle;
-        hud.puzzles.textContent = String(state.puzzlesSolved);
+        hud.best.textContent = String(Math.max(best, campaign.unlocked | 0));
+        hud.puzzleChip.hidden = false;
+        hud.puzzles.textContent = isCampaign ? (state.levelNum > 100 ? "101+" : `${state.levelNum}/100`) : String(state.puzzlesSolved);
 
         /* keypad virtual */
         for (let i = 0; i < 9; i++) {
@@ -594,19 +775,28 @@ export function mount(root, context = {}) {
 
     function renderResult() {
         const my = myMark(), w = state.winner;
-        const cheatNote = state.cheated ? " Cheat-assisted round â€” not counted." : "";
+        const cheatNote = state.cheated ? " Cheat-assisted round - not counted." : "";
         const sess = online
-            ? `Session: ${nameOf(0)} ${scoreOf(0)} Â· ${nameOf(1)} ${scoreOf(1)} Â· ${state.score.d} draws.`
+            ? `Session: ${nameOf(0)} ${scoreOf(0)} - ${nameOf(1)} ${scoreOf(1)} - ${state.score.d} draws.`
             : `Session: ${scoreOf(0)}W / ${scoreOf(1)}L / ${state.score.d}D.`;
         let title, sub, tone = "";
+        const isCampaign = Boolean(state.puzzle && state.puzzle.campaign);
+        const lvlLabel = isCampaign ? `Level ${state.levelNum}${state.levelName ? " - " + state.levelName : ""}` : (state.puzzle ? "Puzzle" : "Round");
         if (state.puzzle) {
             if (state.puzzle.result === "solved") {
-                title = "Puzzle solved"; tone = "ttt-good";
-                sub = `You found the forced win. Solved ${state.puzzlesSolved} this session.` + cheatNote;
+                title = isCampaign ? (state.levelNum >= 100 ? "Level 100 cleared!" : "Level cleared") : "Puzzle solved";
+                tone = "ttt-good";
+                if (isCampaign) {
+                    const nextN = state.levelNum + 1;
+                    sub = `${lvlLabel} solved. ${nextN > 100 ? "Endless mode unlocked from level 101+." : "Next: Level " + nextN + "."}` + cheatNote;
+                } else {
+                    sub = `You found the forced win. Solved ${state.puzzlesSolved} this session.` + cheatNote;
+                }
             } else {
-                title = "Puzzle failed"; tone = "ttt-bad";
-                sub = (w === 0 ? "The win slipped away â€” perfect defense holds a draw."
-                    : "The bot punished the mistake.") + " Retry the same position or deal a new one." + cheatNote;
+                title = isCampaign ? "Level failed" : "Puzzle failed";
+                tone = "ttt-bad";
+                const why = (w === 0 ? "The win slipped away - perfect defense holds a draw." : "The bot punished the mistake.");
+                sub = why + (isCampaign ? " Retry the same level." : " Retry the same position or deal a new one.") + cheatNote;
             }
         } else if (w === 0) {
             title = "Draw"; sub = "Board full, no line of three. " + sess + cheatNote;
@@ -625,11 +815,22 @@ export function mount(root, context = {}) {
         resTitle.textContent = title;
         resTitle.className = tone;
         resSub.textContent = sub;
-        resAgain.textContent = state.puzzle ? "New round" : "Play again";
-        resRetry.hidden = !state.puzzle;
-        resNew.hidden = !state.puzzle;
+        if (isCampaign) {
+            const solved = state.puzzle.result === "solved";
+            resAgain.textContent = solved ? "Next level" : "Retry level";
+            resAgain.setAttribute("data-act", solved ? "next" : "restart");
+            resRetry.hidden = true;
+            resNew.textContent = "Quick puzzle";
+            resNew.hidden = false;
+        } else {
+            resAgain.textContent = state.puzzle ? "Back to level" : "Play again";
+            resAgain.setAttribute("data-act", "restart");
+            resRetry.hidden = !state.puzzle;
+            resRetry.textContent = "Retry puzzle";
+            resNew.hidden = !state.puzzle;
+            resNew.textContent = "New puzzle";
+        }
     }
-
     function publish() {
         render();
         if (online && room.isHost) room.publishState(state).catch(console.warn);
@@ -645,7 +846,20 @@ export function mount(root, context = {}) {
         const human = state.marks[0];
         if (state.puzzle) {
             state.puzzle.result = w.p === human ? "solved" : "failed";
-            if (w.p === human && !state.cheated) state.puzzlesSolved++;
+            if (w.p === human && !state.cheated) {
+                state.puzzlesSolved++;
+                if (state.puzzle.campaign) {
+                    // Advance campaign (level 100 -> 101+ endless). No old-progress leak: versioned key only.
+                    campaign.solved = Math.max(campaign.solved | 0, currentLevelNum);
+                    campaign.unlocked = Math.max(campaign.unlocked | 0, currentLevelNum + 1);
+                    saveCampaign(campaign);
+                    syncBestFromCampaign();
+                }
+            }
+            if (w.p === human) {
+                state.streak++;
+                if (state.streak > best) { best = Math.max(best, campaign.unlocked | 0); }
+            } else if (w.p === 3 - human) state.streak = 0;
         } else if (!state.cheated) {
             if (w.p === 1) state.score.x++;
             else if (w.p === 2) state.score.o++;
@@ -677,37 +891,88 @@ export function mount(root, context = {}) {
         state.skipAI = false;
     }
 
-    function startRound() {
+    function applyLevelDef(def) {
+        currentLevelDef = def;
+        currentLevelNum = def.levelNum;
+        state.board = def.board.slice();
+        state.base = def.board.slice();
+        state.turn = def.mover;
+        state.marks = [def.mover, 3 - def.mover]; // kamu selalu sisi yang harus menang
+        state.difficulty = def.ai || "perfect";
+        state.levelNum = def.levelNum;
+        state.levelName = def.name || ("Level " + def.levelNum);
+        state.levelAi = def.ai || "perfect";
+        state.levelObjective = def.objective || "win";
+        state.campaignMode = true;
+        state.puzzle = { board: def.board.slice(), mover: def.mover, num: def.levelNum, result: null, campaign: true, name: def.name || "" };
+    }
+
+    function startCampaignLevel(levelNum) {
         resetRoundUi();
-        state.board = new Array(9).fill(0);
-        state.base = new Array(9).fill(0);
-        state.turn = 1;
-        state.round++;
-        state.marks = freshMarks(); // undian lagi: siapa X (jalan dulu) siapa O
-        state.puzzle = null;
+        const def = getLevel(levelNum);
+        applyLevelDef(def);
         publish();
-        if (!online && state.marks[1] === 1) later(aiTurn, 650); // bot kebagian X â†’ bot buka
+    }
+
+    function startRound() {
+        // Campaign: restart current level. (Online room keeps legacy random round.)
+        if (online) {
+            resetRoundUi();
+            state.board = new Array(9).fill(0);
+            state.base = new Array(9).fill(0);
+            state.turn = 1;
+            state.round++;
+            state.marks = freshMarks();
+            state.puzzle = null;
+            state.campaignMode = false;
+            publish();
+            if (state.marks[1] === 1) later(aiTurn, 650);
+            return;
+        }
+        startCampaignLevel(currentLevelNum);
     }
 
     function startPuzzle() {
+        // Quick random practice puzzle (non-campaign). Keeps existing puzzle feature.
+        if (online) return;
         resetRoundUi();
         const p = generatePuzzle();
         state.puzzleCount++;
-        state.puzzle = { board: p.board.slice(), mover: p.mover, num: state.puzzleCount, result: null };
+        state.campaignMode = false;
+        state.puzzle = { board: p.board.slice(), mover: p.mover, num: state.puzzleCount, result: null, campaign: false, name: "Latihan" };
         state.base = p.board.slice();
         state.board = p.board.slice();
-        state.marks = [p.mover, 3 - p.mover]; // kamu selalu sisi yang harus menang
+        state.marks = [p.mover, 3 - p.mover];
         state.turn = p.mover;
+        state.difficulty = "perfect";
+        state.levelName = "Latihan";
         publish();
     }
 
     function retryPuzzle() {
         resetRoundUi();
-        state.board = state.puzzle.board.slice();
-        state.base = state.puzzle.board.slice();
-        state.turn = state.puzzle.mover;
-        state.puzzle.result = null;
-        publish();
+        if (state.puzzle && state.puzzle.campaign) {
+            startCampaignLevel(currentLevelNum);
+            return;
+        }
+        if (state.puzzle) {
+            state.board = state.puzzle.board.slice();
+            state.base = state.puzzle.board.slice();
+            state.turn = state.puzzle.mover;
+            state.puzzle.result = null;
+            state.marks = [state.puzzle.mover, 3 - state.puzzle.mover];
+            state.difficulty = "perfect";
+            state.campaignMode = false;
+            state.levelName = "Latihan";
+            publish();
+            return;
+        }
+        startCampaignLevel(currentLevelNum);
+    }
+
+    function nextCampaignLevel() {
+        if (online) { startRound(); return; }
+        startCampaignLevel(currentLevelNum + 1);
     }
 
     function aiTurn() {
@@ -791,6 +1056,7 @@ export function mount(root, context = {}) {
                 break;
             }
             case "restart": startRound(); break;
+            case "next": if (!online) nextCampaignLevel(); else startRound(); break;
             case "puzzle": if (!online) startPuzzle(); break;
             case "retry": if (!online && state.puzzle) retryPuzzle(); break;
             case "difficulty":
@@ -864,6 +1130,7 @@ export function mount(root, context = {}) {
         if (!actEl) return;
         switch (actEl.getAttribute("data-act")) {
             case "restart": submitAction({ type: "restart" }); break;
+            case "next": submitAction({ type: "next" }); break;
             case "puzzle": submitAction({ type: "puzzle" }); break;
             case "retry": submitAction({ type: "retry" }); break;
             case "diff": submitAction({ type: "difficulty" }); break;
@@ -903,7 +1170,7 @@ export function mount(root, context = {}) {
         const k = e.key;
         if ((k === "Enter" || k === " ") && t && t.closest && t.closest("button,summary,a")) return;
 
-        /* prioritas: help â†’ cheats â†’ pause/Escape â†’ aksi game */
+        /* prioritas: help → cheats → pause/Escape → aksi game */
         if (k === "h" || k === "H") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c" || k === "C") { toggleCheats(); e.preventDefault(); return; }
         if (k === "p" || k === "P" || k === "Escape") {
@@ -954,7 +1221,9 @@ export function mount(root, context = {}) {
     if (online) {
         subs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
         if (room.isHost) {
-            state = initialState(); // host mengundi mark lalu publish ke semua pemain
+            state = initialState(); // host online round
+            state.campaignMode = false;
+            state.levelName = 'Online';
             publish();
             subs.push(room.onAction((action) => applyAction(action, 1)));
         } else {
@@ -969,8 +1238,7 @@ export function mount(root, context = {}) {
         }
     } else {
         state = initialState();
-        render();
-        if (state.marks[1] === 1) later(aiTurn, 700); // bot kebagian X â†’ bot jalan duluan
+        startCampaignLevel(currentLevelNum);
     }
     syncFreeze();
 

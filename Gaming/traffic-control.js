@@ -147,6 +147,2527 @@ export function mount(root, context = {}) {
     ];
     const NAME_A = ["Maple", "Harbor", "Cedar", "Union", "King", "Elm", "Bay", "North", "Willow", "Granite"];
     const NAME_B = ["Junction", "Crossing", "Square", "Gate", "Yard", "Corners"];
+    const PROGRESS_KEY = "trafficControlCampaign_v1";
+    const BEST_KEY = META.bestKey + "_v2"; // reset old best/progress (campaign migration)
+    const MAX_PREDEFINED = 100;
+
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (raw && raw.v === 1 && Number.isFinite(raw.maxLevel)) {
+                return { v: 1, maxLevel: Math.max(1, Math.min(MAX_PREDEFINED + 9999, Math.floor(raw.maxLevel))) };
+            }
+        } catch (e) { /* ignore */ }
+        return { v: 1, maxLevel: 1 };
+    }
+    function saveProgress(p) { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ } }
+
+    /* ---------------- campaign levels (100 handcrafted, static) ---------------- */
+    /* Simulation mechanic: each level = traffic-day scenario with KPI target (cars passed)
+       + survivability (no crash/gridlock). Conditions: map/road/spawn/event script. 101+ endless generator. */
+    const LEVELS = [
+    {
+        "id": 1,
+        "name": "Maple Junction",
+        "theme": 0,
+        "seed": 2654435761,
+        "roadW": 136,
+        "pad": 17,
+        "cx": 507,
+        "cy": 404,
+        "cruise": 59.6,
+        "yellow": 1035,
+        "gridlock": 7,
+        "target": 10,
+        "bases": {
+            "sb": 8894,
+            "nb": 9280,
+            "wb": 11066,
+            "eb": 11936
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 2,
+        "name": "Union Square",
+        "theme": 1,
+        "seed": 1013904226,
+        "roadW": 136,
+        "pad": 13,
+        "cx": 501,
+        "cy": 422,
+        "cruise": 61.1,
+        "yellow": 1048,
+        "gridlock": 7,
+        "target": 10,
+        "bases": {
+            "sb": 9488,
+            "nb": 8590,
+            "wb": 11672,
+            "eb": 10769
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 3,
+        "name": "Bay Yard",
+        "theme": 2,
+        "seed": 3668339987,
+        "roadW": 136,
+        "pad": 20,
+        "cx": 495,
+        "cy": 389,
+        "cruise": 62.6,
+        "yellow": 1061,
+        "gridlock": 7,
+        "target": 10,
+        "bases": {
+            "sb": 10169,
+            "nb": 10101,
+            "wb": 9232,
+            "eb": 9370
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 4,
+        "name": "Granite Circle",
+        "theme": 3,
+        "seed": 2027808452,
+        "roadW": 136,
+        "pad": 16,
+        "cx": 489,
+        "cy": 407,
+        "cruise": 64,
+        "yellow": 1073,
+        "gridlock": 7,
+        "target": 13,
+        "bases": {
+            "sb": 8461,
+            "nb": 10704,
+            "wb": 9985,
+            "eb": 9965
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 5,
+        "name": "River Plaza",
+        "theme": 0,
+        "seed": 387276917,
+        "roadW": 136,
+        "pad": 12,
+        "cx": 483,
+        "cy": 425,
+        "cruise": 65.5,
+        "yellow": 1011,
+        "gridlock": 7,
+        "target": 11,
+        "bases": {
+            "sb": 9617,
+            "nb": 8164,
+            "wb": 9584,
+            "eb": 11575
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 6,
+        "name": "Park Junction",
+        "theme": 1,
+        "seed": 3041712678,
+        "roadW": 136,
+        "pad": 19,
+        "cx": 477,
+        "cy": 392,
+        "cruise": 67,
+        "yellow": 1024,
+        "gridlock": 7,
+        "target": 11,
+        "bases": {
+            "sb": 7562,
+            "nb": 9656,
+            "wb": 10811,
+            "eb": 9794
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 7,
+        "name": "Mill Square",
+        "theme": 2,
+        "seed": 1401181143,
+        "roadW": 136,
+        "pad": 15,
+        "cx": 471,
+        "cy": 410,
+        "cruise": 60.1,
+        "yellow": 1037,
+        "gridlock": 7,
+        "target": 12,
+        "bases": {
+            "sb": 9959,
+            "nb": 7939,
+            "wb": 9909,
+            "eb": 10874
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 8,
+        "name": "Garden Yard",
+        "theme": 3,
+        "seed": 4055616904,
+        "roadW": 136,
+        "pad": 11,
+        "cx": 465,
+        "cy": 428,
+        "cruise": 61.6,
+        "yellow": 1049,
+        "gridlock": 7,
+        "target": 14,
+        "bases": {
+            "sb": 9174,
+            "nb": 9094,
+            "wb": 8185,
+            "eb": 10974
+        },
+        "burstChance": 0,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 9,
+        "name": "Summit Circle",
+        "theme": 0,
+        "seed": 2415085369,
+        "roadW": 136,
+        "pad": 18,
+        "cx": 459,
+        "cy": 395,
+        "cruise": 63.1,
+        "yellow": 1062,
+        "gridlock": 7,
+        "target": 12,
+        "bases": {
+            "sb": 8494,
+            "nb": 9221,
+            "wb": 10716,
+            "eb": 11572
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 10,
+        "name": "Crystal Plaza",
+        "theme": 1,
+        "seed": 774553834,
+        "roadW": 136,
+        "pad": 14,
+        "cx": 453,
+        "cy": 413,
+        "cruise": 64.5,
+        "yellow": 1000,
+        "gridlock": 7,
+        "target": 13,
+        "bases": {
+            "sb": 9069,
+            "nb": 8532,
+            "wb": 11308,
+            "eb": 10779
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 11,
+        "name": "Iron Junction",
+        "theme": 2,
+        "seed": 3428989595,
+        "roadW": 136,
+        "pad": 10,
+        "cx": 510,
+        "cy": 431,
+        "cruise": 66,
+        "yellow": 1013,
+        "gridlock": 7,
+        "target": 13,
+        "bases": {
+            "sb": 10109,
+            "nb": 9645,
+            "wb": 8940,
+            "eb": 9063
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 12,
+        "name": "Hawk Square",
+        "theme": 3,
+        "seed": 1788458060,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 504,
+        "cy": 398,
+        "cruise": 67.5,
+        "yellow": 1026,
+        "gridlock": 7,
+        "target": 15,
+        "bases": {
+            "sb": 8080,
+            "nb": 10229,
+            "wb": 9663,
+            "eb": 9643
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 13,
+        "name": "Ash Yard",
+        "theme": 0,
+        "seed": 147926525,
+        "roadW": 136,
+        "pad": 13,
+        "cx": 498,
+        "cy": 416,
+        "cruise": 69,
+        "yellow": 1038,
+        "gridlock": 7,
+        "target": 14,
+        "bases": {
+            "sb": 9539,
+            "nb": 8107,
+            "wb": 9276,
+            "eb": 11211
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 14,
+        "name": "Coral Circle",
+        "theme": 1,
+        "seed": 2802362286,
+        "roadW": 136,
+        "pad": 20,
+        "cx": 492,
+        "cy": 434,
+        "cruise": 62.1,
+        "yellow": 1051,
+        "gridlock": 7,
+        "target": 14,
+        "bases": {
+            "sb": 7507,
+            "nb": 9219,
+            "wb": 10823,
+            "eb": 9473
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 15,
+        "name": "Ruby Plaza",
+        "theme": 2,
+        "seed": 1161830751,
+        "roadW": 120,
+        "pad": 16,
+        "cx": 486,
+        "cy": 401,
+        "cruise": 63.6,
+        "yellow": 989,
+        "gridlock": 7,
+        "target": 14,
+        "bases": {
+            "sb": 9502,
+            "nb": 7577,
+            "wb": 9587,
+            "eb": 10524
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 16,
+        "name": "Cobalt Junction",
+        "theme": 3,
+        "seed": 3816266512,
+        "roadW": 136,
+        "pad": 12,
+        "cx": 480,
+        "cy": 419,
+        "cruise": 65,
+        "yellow": 1002,
+        "gridlock": 6,
+        "target": 17,
+        "bases": {
+            "sb": 8755,
+            "nb": 9035,
+            "wb": 7906,
+            "eb": 10625
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 17,
+        "name": "Slate Square",
+        "theme": 0,
+        "seed": 2175734977,
+        "roadW": 136,
+        "pad": 19,
+        "cx": 474,
+        "cy": 386,
+        "cruise": 66.5,
+        "yellow": 1014,
+        "gridlock": 6,
+        "target": 15,
+        "bases": {
+            "sb": 8437,
+            "nb": 8803,
+            "wb": 10368,
+            "eb": 11210
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 18,
+        "name": "Harbor Yard",
+        "theme": 1,
+        "seed": 535203442,
+        "roadW": 120,
+        "pad": 15,
+        "cx": 468,
+        "cy": 404,
+        "cruise": 68,
+        "yellow": 1027,
+        "gridlock": 7,
+        "target": 15,
+        "bases": {
+            "sb": 8651,
+            "nb": 8492,
+            "wb": 10946,
+            "eb": 10430
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 19,
+        "name": "King Circle",
+        "theme": 2,
+        "seed": 3189639203,
+        "roadW": 136,
+        "pad": 11,
+        "cx": 462,
+        "cy": 422,
+        "cruise": 69.5,
+        "yellow": 1040,
+        "gridlock": 6,
+        "target": 16,
+        "bases": {
+            "sb": 9652,
+            "nb": 9584,
+            "wb": 8647,
+            "eb": 9116
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 20,
+        "name": "North Plaza",
+        "theme": 3,
+        "seed": 1549107668,
+        "roadW": 136,
+        "pad": 18,
+        "cx": 456,
+        "cy": 389,
+        "cruise": 71,
+        "yellow": 978,
+        "gridlock": 6,
+        "target": 18,
+        "bases": {
+            "sb": 8023,
+            "nb": 9754,
+            "wb": 9342,
+            "eb": 9322
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 21,
+        "name": "Pine Junction",
+        "theme": 0,
+        "seed": 4203543429,
+        "roadW": 120,
+        "pad": 14,
+        "cx": 450,
+        "cy": 407,
+        "cruise": 64.1,
+        "yellow": 991,
+        "gridlock": 7,
+        "target": 16,
+        "bases": {
+            "sb": 9102,
+            "nb": 7727,
+            "wb": 8969,
+            "eb": 10848
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 22,
+        "name": "Hill Square",
+        "theme": 1,
+        "seed": 2563011894,
+        "roadW": 136,
+        "pad": 10,
+        "cx": 507,
+        "cy": 425,
+        "cruise": 65.5,
+        "yellow": 1003,
+        "gridlock": 6,
+        "target": 17,
+        "bases": {
+            "sb": 7505,
+            "nb": 9159,
+            "wb": 10473,
+            "eb": 9152
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 23,
+        "name": "Market Yard",
+        "theme": 2,
+        "seed": 922480359,
+        "roadW": 136,
+        "pad": 17,
+        "cx": 501,
+        "cy": 392,
+        "cruise": 67,
+        "yellow": 1016,
+        "gridlock": 6,
+        "target": 17,
+        "bases": {
+            "sb": 9442,
+            "nb": 7216,
+            "wb": 9627,
+            "eb": 10175
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 24,
+        "name": "Bridge Circle",
+        "theme": 3,
+        "seed": 3576916120,
+        "roadW": 120,
+        "pad": 13,
+        "cx": 495,
+        "cy": 410,
+        "cruise": 68.5,
+        "yellow": 1029,
+        "gridlock": 7,
+        "target": 19,
+        "bases": {
+            "sb": 8337,
+            "nb": 8617,
+            "wb": 7628,
+            "eb": 10276
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 25,
+        "name": "Valley Plaza",
+        "theme": 0,
+        "seed": 1936384585,
+        "roadW": 136,
+        "pad": 20,
+        "cx": 489,
+        "cy": 428,
+        "cruise": 70,
+        "yellow": 967,
+        "gridlock": 6,
+        "target": 18,
+        "bases": {
+            "sb": 8037,
+            "nb": 8744,
+            "wb": 10018,
+            "eb": 10846
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 26,
+        "name": "Sunset Junction",
+        "theme": 1,
+        "seed": 295853050,
+        "roadW": 120,
+        "pad": 16,
+        "cx": 483,
+        "cy": 395,
+        "cruise": 71.5,
+        "yellow": 979,
+        "gridlock": 6,
+        "target": 18,
+        "bases": {
+            "sb": 8592,
+            "nb": 8092,
+            "wb": 10582,
+            "eb": 10080
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 27,
+        "name": "Silver Square",
+        "theme": 2,
+        "seed": 2950288811,
+        "roadW": 120,
+        "pad": 12,
+        "cx": 477,
+        "cy": 413,
+        "cruise": 73,
+        "yellow": 992,
+        "gridlock": 7,
+        "target": 18,
+        "bases": {
+            "sb": 9196,
+            "nb": 9488,
+            "wb": 8354,
+            "eb": 8809
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 28,
+        "name": "Stone Yard",
+        "theme": 3,
+        "seed": 1309757276,
+        "roadW": 136,
+        "pad": 19,
+        "cx": 471,
+        "cy": 431,
+        "cruise": 66,
+        "yellow": 1005,
+        "gridlock": 6,
+        "target": 20,
+        "bases": {
+            "sb": 7642,
+            "nb": 9692,
+            "wb": 9021,
+            "eb": 9361
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.9,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 29,
+        "name": "Raven Circle",
+        "theme": 0,
+        "seed": 3964193037,
+        "roadW": 120,
+        "pad": 15,
+        "cx": 465,
+        "cy": 398,
+        "cruise": 67.5,
+        "yellow": 1018,
+        "gridlock": 6,
+        "target": 19,
+        "bases": {
+            "sb": 9042,
+            "nb": 7346,
+            "wb": 8662,
+            "eb": 10484
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 30,
+        "name": "Spruce Plaza",
+        "theme": 1,
+        "seed": 2323661502,
+        "roadW": 120,
+        "pad": 11,
+        "cx": 459,
+        "cy": 416,
+        "cruise": 69,
+        "yellow": 956,
+        "gridlock": 7,
+        "target": 19,
+        "bases": {
+            "sb": 7144,
+            "nb": 8722,
+            "wb": 10124,
+            "eb": 8831
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 31,
+        "name": "Amber Junction",
+        "theme": 2,
+        "seed": 683129967,
+        "roadW": 120,
+        "pad": 18,
+        "cx": 453,
+        "cy": 434,
+        "cruise": 70.5,
+        "yellow": 968,
+        "gridlock": 6,
+        "target": 19,
+        "bases": {
+            "sb": 9345,
+            "nb": 7160,
+            "wb": 9305,
+            "eb": 9826
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 32,
+        "name": "Onyx Square",
+        "theme": 3,
+        "seed": 3337565728,
+        "roadW": 136,
+        "pad": 14,
+        "cx": 510,
+        "cy": 401,
+        "cruise": 72,
+        "yellow": 981,
+        "gridlock": 6,
+        "target": 22,
+        "bases": {
+            "sb": 8278,
+            "nb": 8198,
+            "wb": 7708,
+            "eb": 9926
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 33,
+        "name": "Copper Yard",
+        "theme": 0,
+        "seed": 1697034193,
+        "roadW": 120,
+        "pad": 10,
+        "cx": 504,
+        "cy": 419,
+        "cruise": 73.5,
+        "yellow": 994,
+        "gridlock": 7,
+        "target": 20,
+        "bases": {
+            "sb": 7638,
+            "nb": 8326,
+            "wb": 9669,
+            "eb": 10483
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 34,
+        "name": "Quartz Circle",
+        "theme": 1,
+        "seed": 56502658,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 498,
+        "cy": 386,
+        "cruise": 74.9,
+        "yellow": 1007,
+        "gridlock": 6,
+        "target": 20,
+        "bases": {
+            "sb": 8173,
+            "nb": 8034,
+            "wb": 10218,
+            "eb": 9731
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 35,
+        "name": "Cedar Plaza",
+        "theme": 2,
+        "seed": 2710938419,
+        "roadW": 120,
+        "pad": 13,
+        "cx": 492,
+        "cy": 404,
+        "cruise": 68,
+        "yellow": 944,
+        "gridlock": 6,
+        "target": 21,
+        "bases": {
+            "sb": 9135,
+            "nb": 9031,
+            "wb": 8060,
+            "eb": 8502
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 36,
+        "name": "Elm Junction",
+        "theme": 3,
+        "seed": 1070406884,
+        "roadW": 136,
+        "pad": 20,
+        "cx": 486,
+        "cy": 422,
+        "cruise": 69.5,
+        "yellow": 957,
+        "gridlock": 7,
+        "target": 23,
+        "bases": {
+            "sb": 7262,
+            "nb": 9577,
+            "wb": 8700,
+            "eb": 9040
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 37,
+        "name": "Willow Square",
+        "theme": 0,
+        "seed": 3724842645,
+        "roadW": 120,
+        "pad": 16,
+        "cx": 480,
+        "cy": 389,
+        "cruise": 71,
+        "yellow": 970,
+        "gridlock": 6,
+        "target": 21,
+        "bases": {
+            "sb": 8604,
+            "nb": 7288,
+            "wb": 8354,
+            "eb": 10480
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 38,
+        "name": "Oak Yard",
+        "theme": 1,
+        "seed": 2084311110,
+        "roadW": 120,
+        "pad": 12,
+        "cx": 474,
+        "cy": 407,
+        "cruise": 72.5,
+        "yellow": 983,
+        "gridlock": 6,
+        "target": 22,
+        "bases": {
+            "sb": 7087,
+            "nb": 8284,
+            "wb": 9774,
+            "eb": 8509
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 39,
+        "name": "Lake Circle",
+        "theme": 2,
+        "seed": 443779575,
+        "roadW": 120,
+        "pad": 19,
+        "cx": 468,
+        "cy": 425,
+        "cruise": 73.9,
+        "yellow": 996,
+        "gridlock": 7,
+        "target": 22,
+        "bases": {
+            "sb": 8889,
+            "nb": 6798,
+            "wb": 8985,
+            "eb": 9477
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 40,
+        "name": "School Plaza",
+        "theme": 3,
+        "seed": 3098215336,
+        "roadW": 136,
+        "pad": 15,
+        "cx": 462,
+        "cy": 392,
+        "cruise": 75.4,
+        "yellow": 933,
+        "gridlock": 6,
+        "target": 24,
+        "bases": {
+            "sb": 8219,
+            "nb": 8139,
+            "wb": 7429,
+            "eb": 9577
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 41,
+        "name": "Station Junction",
+        "theme": 0,
+        "seed": 1457683801,
+        "roadW": 120,
+        "pad": 11,
+        "cx": 456,
+        "cy": 410,
+        "cruise": 76.9,
+        "yellow": 946,
+        "gridlock": 5,
+        "target": 23,
+        "bases": {
+            "sb": 7580,
+            "nb": 7907,
+            "wb": 9679,
+            "eb": 10119
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 42,
+        "name": "Forest Square",
+        "theme": 1,
+        "seed": 4112119562,
+        "roadW": 120,
+        "pad": 18,
+        "cx": 450,
+        "cy": 428,
+        "cruise": 70,
+        "yellow": 959,
+        "gridlock": 6,
+        "target": 23,
+        "bases": {
+            "sb": 7755,
+            "nb": 7635,
+            "wb": 9856,
+            "eb": 9382
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 43,
+        "name": "Dawn Yard",
+        "theme": 2,
+        "seed": 2471588027,
+        "roadW": 120,
+        "pad": 14,
+        "cx": 507,
+        "cy": 395,
+        "cruise": 71.5,
+        "yellow": 972,
+        "gridlock": 5,
+        "target": 23,
+        "bases": {
+            "sb": 8678,
+            "nb": 8970,
+            "wb": 7767,
+            "eb": 8194
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 44,
+        "name": "Golden Circle",
+        "theme": 3,
+        "seed": 831056492,
+        "roadW": 136,
+        "pad": 10,
+        "cx": 501,
+        "cy": 413,
+        "cruise": 73,
+        "yellow": 984,
+        "gridlock": 6,
+        "target": 26,
+        "bases": {
+            "sb": 7205,
+            "nb": 9102,
+            "wb": 8379,
+            "eb": 8719
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 45,
+        "name": "Fox Plaza",
+        "theme": 0,
+        "seed": 3485492253,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 495,
+        "cy": 431,
+        "cruise": 74.4,
+        "yellow": 922,
+        "gridlock": 5,
+        "target": 24,
+        "bases": {
+            "sb": 8167,
+            "nb": 7268,
+            "wb": 8048,
+            "eb": 10117
+        },
+        "burstChance": 0.1,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 46,
+        "name": "Birch Junction",
+        "theme": 1,
+        "seed": 1844960718,
+        "roadW": 120,
+        "pad": 13,
+        "cx": 489,
+        "cy": 398,
+        "cruise": 75.9,
+        "yellow": 935,
+        "gridlock": 6,
+        "target": 24,
+        "bases": {
+            "sb": 6725,
+            "nb": 8224,
+            "wb": 9424,
+            "eb": 8548
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 47,
+        "name": "Pearl Square",
+        "theme": 2,
+        "seed": 204429183,
+        "roadW": 120,
+        "pad": 20,
+        "cx": 483,
+        "cy": 416,
+        "cruise": 77.4,
+        "yellow": 948,
+        "gridlock": 5,
+        "target": 25,
+        "bases": {
+            "sb": 8828,
+            "nb": 6436,
+            "wb": 8663,
+            "eb": 9127
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 48,
+        "name": "Jade Yard",
+        "theme": 3,
+        "seed": 2858864944,
+        "roadW": 136,
+        "pad": 16,
+        "cx": 477,
+        "cy": 434,
+        "cruise": 78.9,
+        "yellow": 961,
+        "gridlock": 6,
+        "target": 27,
+        "bases": {
+            "sb": 7801,
+            "nb": 7721,
+            "wb": 7150,
+            "eb": 9228
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 49,
+        "name": "Ivory Circle",
+        "theme": 0,
+        "seed": 1218333409,
+        "roadW": 120,
+        "pad": 12,
+        "cx": 471,
+        "cy": 401,
+        "cruise": 72,
+        "yellow": 973,
+        "gridlock": 5,
+        "target": 25,
+        "bases": {
+            "sb": 7540,
+            "nb": 7848,
+            "wb": 9329,
+            "eb": 9755
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 50,
+        "name": "Zinc Plaza",
+        "theme": 1,
+        "seed": 3872769170,
+        "roadW": 120,
+        "pad": 19,
+        "cx": 465,
+        "cy": 419,
+        "cruise": 73.5,
+        "yellow": 911,
+        "gridlock": 6,
+        "target": 26,
+        "bases": {
+            "sb": 7696,
+            "nb": 7235,
+            "wb": 9852,
+            "eb": 9032
+        },
+        "burstChance": 0.1,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 51,
+        "name": "Maple Junction",
+        "theme": 2,
+        "seed": 2232237635,
+        "roadW": 104,
+        "pad": 15,
+        "cx": 459,
+        "cy": 386,
+        "cruise": 74.9,
+        "yellow": 924,
+        "gridlock": 5,
+        "target": 26,
+        "bases": {
+            "sb": 8222,
+            "nb": 8514,
+            "wb": 7474,
+            "eb": 7887
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 52,
+        "name": "Union Square",
+        "theme": 3,
+        "seed": 591706100,
+        "roadW": 120,
+        "pad": 11,
+        "cx": 453,
+        "cy": 404,
+        "cruise": 76.4,
+        "yellow": 937,
+        "gridlock": 6,
+        "target": 28,
+        "bases": {
+            "sb": 6825,
+            "nb": 9041,
+            "wb": 8058,
+            "eb": 8398
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 53,
+        "name": "Bay Yard",
+        "theme": 0,
+        "seed": 3246141861,
+        "roadW": 120,
+        "pad": 18,
+        "cx": 510,
+        "cy": 422,
+        "cruise": 77.9,
+        "yellow": 949,
+        "gridlock": 5,
+        "target": 26,
+        "bases": {
+            "sb": 8107,
+            "nb": 6887,
+            "wb": 7740,
+            "eb": 9754
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 54,
+        "name": "Granite Circle",
+        "theme": 1,
+        "seed": 1605610326,
+        "roadW": 104,
+        "pad": 14,
+        "cx": 504,
+        "cy": 389,
+        "cruise": 79.4,
+        "yellow": 962,
+        "gridlock": 6,
+        "target": 27,
+        "bases": {
+            "sb": 6364,
+            "nb": 8147,
+            "wb": 9076,
+            "eb": 8227
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 55,
+        "name": "River Plaza",
+        "theme": 2,
+        "seed": 4260046087,
+        "roadW": 120,
+        "pad": 10,
+        "cx": 498,
+        "cy": 407,
+        "cruise": 80.9,
+        "yellow": 900,
+        "gridlock": 5,
+        "target": 27,
+        "bases": {
+            "sb": 8373,
+            "nb": 6381,
+            "wb": 8342,
+            "eb": 9139
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 56,
+        "name": "Park Junction",
+        "theme": 3,
+        "seed": 2619514552,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 492,
+        "cy": 425,
+        "cruise": 74,
+        "yellow": 913,
+        "gridlock": 6,
+        "target": 29,
+        "bases": {
+            "sb": 7742,
+            "nb": 7302,
+            "wb": 6871,
+            "eb": 8878
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.8,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 57,
+        "name": "Mill Square",
+        "theme": 0,
+        "seed": 978983017,
+        "roadW": 104,
+        "pad": 13,
+        "cx": 486,
+        "cy": 392,
+        "cruise": 75.4,
+        "yellow": 926,
+        "gridlock": 5,
+        "target": 28,
+        "bases": {
+            "sb": 7141,
+            "nb": 7430,
+            "wb": 8981,
+            "eb": 9392
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 58,
+        "name": "Garden Yard",
+        "theme": 1,
+        "seed": 3633418778,
+        "roadW": 120,
+        "pad": 20,
+        "cx": 480,
+        "cy": 410,
+        "cruise": 76.9,
+        "yellow": 938,
+        "gridlock": 6,
+        "target": 28,
+        "bases": {
+            "sb": 7638,
+            "nb": 7178,
+            "wb": 9489,
+            "eb": 8683
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 59,
+        "name": "Summit Circle",
+        "theme": 2,
+        "seed": 1992887243,
+        "roadW": 120,
+        "pad": 16,
+        "cx": 474,
+        "cy": 428,
+        "cruise": 78.4,
+        "yellow": 951,
+        "gridlock": 5,
+        "target": 28,
+        "bases": {
+            "sb": 8162,
+            "nb": 8058,
+            "wb": 7541,
+            "eb": 7580
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 60,
+        "name": "Crystal Plaza",
+        "theme": 3,
+        "seed": 352355708,
+        "roadW": 104,
+        "pad": 12,
+        "cx": 468,
+        "cy": 395,
+        "cruise": 79.9,
+        "yellow": 889,
+        "gridlock": 6,
+        "target": 31,
+        "bases": {
+            "sb": 6444,
+            "nb": 8565,
+            "wb": 7736,
+            "eb": 8076
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 61,
+        "name": "Iron Junction",
+        "theme": 0,
+        "seed": 3006791469,
+        "roadW": 120,
+        "pad": 19,
+        "cx": 462,
+        "cy": 413,
+        "cruise": 81.4,
+        "yellow": 902,
+        "gridlock": 5,
+        "target": 29,
+        "bases": {
+            "sb": 7670,
+            "nb": 6831,
+            "wb": 7434,
+            "eb": 9391
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 62,
+        "name": "Hawk Square",
+        "theme": 1,
+        "seed": 1366259934,
+        "roadW": 120,
+        "pad": 15,
+        "cx": 456,
+        "cy": 431,
+        "cruise": 82.9,
+        "yellow": 914,
+        "gridlock": 6,
+        "target": 29,
+        "bases": {
+            "sb": 6308,
+            "nb": 7709,
+            "wb": 8726,
+            "eb": 7905
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 63,
+        "name": "Ash Yard",
+        "theme": 2,
+        "seed": 4020695695,
+        "roadW": 104,
+        "pad": 11,
+        "cx": 450,
+        "cy": 398,
+        "cruise": 75.9,
+        "yellow": 927,
+        "gridlock": 5,
+        "target": 30,
+        "bases": {
+            "sb": 7916,
+            "nb": 6379,
+            "wb": 8021,
+            "eb": 8789
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 64,
+        "name": "Coral Circle",
+        "theme": 3,
+        "seed": 2380164160,
+        "roadW": 120,
+        "pad": 18,
+        "cx": 507,
+        "cy": 416,
+        "cruise": 77.4,
+        "yellow": 940,
+        "gridlock": 6,
+        "target": 32,
+        "bases": {
+            "sb": 7324,
+            "nb": 7244,
+            "wb": 6592,
+            "eb": 8889
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 65,
+        "name": "Ruby Plaza",
+        "theme": 0,
+        "seed": 739632625,
+        "roadW": 120,
+        "pad": 14,
+        "cx": 501,
+        "cy": 434,
+        "cruise": 78.9,
+        "yellow": 878,
+        "gridlock": 5,
+        "target": 30,
+        "bases": {
+            "sb": 7082,
+            "nb": 7011,
+            "wb": 8631,
+            "eb": 9029
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 66,
+        "name": "Cobalt Junction",
+        "theme": 1,
+        "seed": 3394068386,
+        "roadW": 104,
+        "pad": 10,
+        "cx": 495,
+        "cy": 401,
+        "cruise": 80.4,
+        "yellow": 891,
+        "gridlock": 6,
+        "target": 31,
+        "bases": {
+            "sb": 7219,
+            "nb": 6778,
+            "wb": 9125,
+            "eb": 8334
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 67,
+        "name": "Slate Square",
+        "theme": 2,
+        "seed": 1753536851,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 489,
+        "cy": 419,
+        "cruise": 81.9,
+        "yellow": 903,
+        "gridlock": 5,
+        "target": 31,
+        "bases": {
+            "sb": 8066,
+            "nb": 7998,
+            "wb": 7248,
+            "eb": 7273
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 68,
+        "name": "Harbor Yard",
+        "theme": 3,
+        "seed": 113005316,
+        "roadW": 120,
+        "pad": 13,
+        "cx": 483,
+        "cy": 386,
+        "cruise": 83.3,
+        "yellow": 916,
+        "gridlock": 6,
+        "target": 33,
+        "bases": {
+            "sb": 6387,
+            "nb": 8089,
+            "wb": 7775,
+            "eb": 7755
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 69,
+        "name": "King Circle",
+        "theme": 0,
+        "seed": 2767441077,
+        "roadW": 104,
+        "pad": 20,
+        "cx": 477,
+        "cy": 404,
+        "cruise": 84.8,
+        "yellow": 929,
+        "gridlock": 5,
+        "target": 32,
+        "bases": {
+            "sb": 7232,
+            "nb": 6450,
+            "wb": 7126,
+            "eb": 9027
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 70,
+        "name": "North Plaza",
+        "theme": 1,
+        "seed": 1126909542,
+        "roadW": 120,
+        "pad": 16,
+        "cx": 471,
+        "cy": 422,
+        "cruise": 77.9,
+        "yellow": 867,
+        "gridlock": 6,
+        "target": 32,
+        "bases": {
+            "sb": 5947,
+            "nb": 7651,
+            "wb": 8377,
+            "eb": 7585
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 71,
+        "name": "Pine Junction",
+        "theme": 2,
+        "seed": 3781345303,
+        "roadW": 120,
+        "pad": 12,
+        "cx": 465,
+        "cy": 389,
+        "cruise": 79.4,
+        "yellow": 879,
+        "gridlock": 5,
+        "target": 32,
+        "bases": {
+            "sb": 7855,
+            "nb": 6016,
+            "wb": 7699,
+            "eb": 8439
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 72,
+        "name": "Hill Square",
+        "theme": 3,
+        "seed": 2140813768,
+        "roadW": 104,
+        "pad": 19,
+        "cx": 459,
+        "cy": 407,
+        "cruise": 80.9,
+        "yellow": 892,
+        "gridlock": 6,
+        "target": 35,
+        "bases": {
+            "sb": 6905,
+            "nb": 7185,
+            "wb": 6313,
+            "eb": 8540
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 73,
+        "name": "Market Yard",
+        "theme": 0,
+        "seed": 500282233,
+        "roadW": 120,
+        "pad": 15,
+        "cx": 453,
+        "cy": 425,
+        "cruise": 82.4,
+        "yellow": 905,
+        "gridlock": 5,
+        "target": 33,
+        "bases": {
+            "sb": 6683,
+            "nb": 6953,
+            "wb": 8282,
+            "eb": 9026
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 74,
+        "name": "Bridge Circle",
+        "theme": 1,
+        "seed": 3154717994,
+        "roadW": 120,
+        "pad": 11,
+        "cx": 510,
+        "cy": 392,
+        "cruise": 83.8,
+        "yellow": 918,
+        "gridlock": 6,
+        "target": 33,
+        "bases": {
+            "sb": 7160,
+            "nb": 6378,
+            "wb": 8761,
+            "eb": 7984
+        },
+        "burstChance": 0.2,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 75,
+        "name": "Valley Plaza",
+        "theme": 2,
+        "seed": 1514186459,
+        "roadW": 104,
+        "pad": 18,
+        "cx": 504,
+        "cy": 410,
+        "cruise": 85.3,
+        "yellow": 856,
+        "gridlock": 5,
+        "target": 34,
+        "bases": {
+            "sb": 7609,
+            "nb": 7541,
+            "wb": 6955,
+            "eb": 6966
+        },
+        "burstChance": 0.2,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 76,
+        "name": "Sunset Junction",
+        "theme": 3,
+        "seed": 4168622220,
+        "roadW": 104,
+        "pad": 14,
+        "cx": 498,
+        "cy": 428,
+        "cruise": 86.8,
+        "yellow": 868,
+        "gridlock": 6,
+        "target": 36,
+        "bases": {
+            "sb": 6366,
+            "nb": 8028,
+            "wb": 7454,
+            "eb": 7434
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 77,
+        "name": "Silver Square",
+        "theme": 0,
+        "seed": 2528090685,
+        "roadW": 104,
+        "pad": 10,
+        "cx": 492,
+        "cy": 395,
+        "cruise": 79.9,
+        "yellow": 881,
+        "gridlock": 5,
+        "target": 34,
+        "bases": {
+            "sb": 7172,
+            "nb": 6069,
+            "wb": 7179,
+            "eb": 8663
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 78,
+        "name": "Stone Yard",
+        "theme": 1,
+        "seed": 887559150,
+        "roadW": 104,
+        "pad": 17,
+        "cx": 486,
+        "cy": 413,
+        "cruise": 81.4,
+        "yellow": 894,
+        "gridlock": 6,
+        "target": 34,
+        "bases": {
+            "sb": 5584,
+            "nb": 7213,
+            "wb": 8028,
+            "eb": 7263
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 79,
+        "name": "Raven Circle",
+        "theme": 2,
+        "seed": 3541994911,
+        "roadW": 104,
+        "pad": 13,
+        "cx": 480,
+        "cy": 431,
+        "cruise": 82.9,
+        "yellow": 907,
+        "gridlock": 5,
+        "target": 35,
+        "bases": {
+            "sb": 7399,
+            "nb": 5961,
+            "wb": 7379,
+            "eb": 8090
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 80,
+        "name": "Spruce Plaza",
+        "theme": 3,
+        "seed": 1901463376,
+        "roadW": 120,
+        "pad": 20,
+        "cx": 474,
+        "cy": 398,
+        "cruise": 84.3,
+        "yellow": 844,
+        "gridlock": 6,
+        "target": 37,
+        "bases": {
+            "sb": 6846,
+            "nb": 6766,
+            "wb": 6034,
+            "eb": 8190
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 81,
+        "name": "Amber Junction",
+        "theme": 0,
+        "seed": 260931841,
+        "roadW": 104,
+        "pad": 16,
+        "cx": 468,
+        "cy": 416,
+        "cruise": 85.8,
+        "yellow": 857,
+        "gridlock": 5,
+        "target": 35,
+        "bases": {
+            "sb": 6283,
+            "nb": 6894,
+            "wb": 7933,
+            "eb": 8662
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 82,
+        "name": "Onyx Square",
+        "theme": 1,
+        "seed": 2915367602,
+        "roadW": 104,
+        "pad": 12,
+        "cx": 462,
+        "cy": 434,
+        "cruise": 87.3,
+        "yellow": 870,
+        "gridlock": 6,
+        "target": 36,
+        "bases": {
+            "sb": 6742,
+            "nb": 6321,
+            "wb": 8398,
+            "eb": 7995
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 83,
+        "name": "Copper Yard",
+        "theme": 2,
+        "seed": 1274836067,
+        "roadW": 104,
+        "pad": 19,
+        "cx": 456,
+        "cy": 401,
+        "cruise": 88.8,
+        "yellow": 883,
+        "gridlock": 5,
+        "target": 36,
+        "bases": {
+            "sb": 7548,
+            "nb": 7084,
+            "wb": 6661,
+            "eb": 6658
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 84,
+        "name": "Quartz Circle",
+        "theme": 3,
+        "seed": 3929271828,
+        "roadW": 104,
+        "pad": 15,
+        "cx": 450,
+        "cy": 419,
+        "cruise": 81.9,
+        "yellow": 896,
+        "gridlock": 6,
+        "target": 38,
+        "bases": {
+            "sb": 5985,
+            "nb": 7553,
+            "wb": 7132,
+            "eb": 7112
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.7,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 85,
+        "name": "Cedar Plaza",
+        "theme": 0,
+        "seed": 2288740293,
+        "roadW": 120,
+        "pad": 11,
+        "cx": 507,
+        "cy": 386,
+        "cruise": 83.4,
+        "yellow": 833,
+        "gridlock": 5,
+        "target": 37,
+        "bases": {
+            "sb": 7095,
+            "nb": 6013,
+            "wb": 6872,
+            "eb": 8300
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 86,
+        "name": "Elm Junction",
+        "theme": 1,
+        "seed": 648208758,
+        "roadW": 104,
+        "pad": 18,
+        "cx": 501,
+        "cy": 404,
+        "cruise": 84.8,
+        "yellow": 846,
+        "gridlock": 6,
+        "target": 37,
+        "bases": {
+            "sb": 5529,
+            "nb": 6776,
+            "wb": 8039,
+            "eb": 6943
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 87,
+        "name": "Willow Square",
+        "theme": 2,
+        "seed": 3302644519,
+        "roadW": 104,
+        "pad": 14,
+        "cx": 495,
+        "cy": 422,
+        "cruise": 86.3,
+        "yellow": 859,
+        "gridlock": 5,
+        "target": 37,
+        "bases": {
+            "sb": 6942,
+            "nb": 5599,
+            "wb": 7057,
+            "eb": 7740
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 88,
+        "name": "Oak Yard",
+        "theme": 3,
+        "seed": 1662112984,
+        "roadW": 104,
+        "pad": 10,
+        "cx": 489,
+        "cy": 389,
+        "cruise": 87.8,
+        "yellow": 872,
+        "gridlock": 6,
+        "target": 40,
+        "bases": {
+            "sb": 6428,
+            "nb": 6708,
+            "wb": 5755,
+            "eb": 7841
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 89,
+        "name": "Lake Circle",
+        "theme": 0,
+        "seed": 21581449,
+        "roadW": 104,
+        "pad": 17,
+        "cx": 483,
+        "cy": 407,
+        "cruise": 89.3,
+        "yellow": 884,
+        "gridlock": 5,
+        "target": 38,
+        "bases": {
+            "sb": 6226,
+            "nb": 6476,
+            "wb": 7584,
+            "eb": 8299
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 90,
+        "name": "School Plaza",
+        "theme": 1,
+        "seed": 2676017210,
+        "roadW": 120,
+        "pad": 13,
+        "cx": 477,
+        "cy": 425,
+        "cruise": 90.8,
+        "yellow": 822,
+        "gridlock": 6,
+        "target": 38,
+        "bases": {
+            "sb": 6323,
+            "nb": 6281,
+            "wb": 8035,
+            "eb": 7645
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    },
+    {
+        "id": 91,
+        "name": "Station Junction",
+        "theme": 2,
+        "seed": 1035485675,
+        "roadW": 104,
+        "pad": 20,
+        "cx": 471,
+        "cy": 392,
+        "cruise": 83.9,
+        "yellow": 835,
+        "gridlock": 5,
+        "target": 39,
+        "bases": {
+            "sb": 7092,
+            "nb": 7024,
+            "wb": 6369,
+            "eb": 6712
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 92,
+        "name": "Forest Square",
+        "theme": 3,
+        "seed": 3689921436,
+        "roadW": 104,
+        "pad": 16,
+        "cx": 465,
+        "cy": 410,
+        "cruise": 85.3,
+        "yellow": 848,
+        "gridlock": 6,
+        "target": 41,
+        "bases": {
+            "sb": 5929,
+            "nb": 7078,
+            "wb": 6812,
+            "eb": 6792
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 93,
+        "name": "Dawn Yard",
+        "theme": 0,
+        "seed": 2049389901,
+        "roadW": 104,
+        "pad": 12,
+        "cx": 459,
+        "cy": 428,
+        "cruise": 86.8,
+        "yellow": 861,
+        "gridlock": 5,
+        "target": 39,
+        "bases": {
+            "sb": 6657,
+            "nb": 5631,
+            "wb": 6565,
+            "eb": 7937
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 94,
+        "name": "Golden Circle",
+        "theme": 1,
+        "seed": 408858366,
+        "roadW": 104,
+        "pad": 19,
+        "cx": 453,
+        "cy": 395,
+        "cruise": 88.3,
+        "yellow": 873,
+        "gridlock": 6,
+        "target": 40,
+        "bases": {
+            "sb": 5527,
+            "nb": 6716,
+            "wb": 7689,
+            "eb": 6621
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 95,
+        "name": "Fox Plaza",
+        "theme": 2,
+        "seed": 3063294127,
+        "roadW": 120,
+        "pad": 15,
+        "cx": 510,
+        "cy": 413,
+        "cruise": 89.8,
+        "yellow": 811,
+        "gridlock": 5,
+        "target": 40,
+        "bases": {
+            "sb": 6882,
+            "nb": 5238,
+            "wb": 7096,
+            "eb": 7392
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "cross-surge"
+    },
+    {
+        "id": 96,
+        "name": "Birch Junction",
+        "theme": 3,
+        "seed": 1422762592,
+        "roadW": 104,
+        "pad": 11,
+        "cx": 504,
+        "cy": 431,
+        "cruise": 91.3,
+        "yellow": 824,
+        "gridlock": 6,
+        "target": 42,
+        "bases": {
+            "sb": 6009,
+            "nb": 6289,
+            "wb": 5476,
+            "eb": 7491
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "staggered"
+    },
+    {
+        "id": 97,
+        "name": "Pearl Square",
+        "theme": 0,
+        "seed": 4077198353,
+        "roadW": 104,
+        "pad": 18,
+        "cx": 498,
+        "cy": 398,
+        "cruise": 92.8,
+        "yellow": 837,
+        "gridlock": 5,
+        "target": 41,
+        "bases": {
+            "sb": 5826,
+            "nb": 6417,
+            "wb": 7234,
+            "eb": 7935
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 98,
+        "name": "Jade Yard",
+        "theme": 1,
+        "seed": 2436666818,
+        "roadW": 104,
+        "pad": 14,
+        "cx": 492,
+        "cy": 416,
+        "cruise": 85.8,
+        "yellow": 849,
+        "gridlock": 6,
+        "target": 41,
+        "bases": {
+            "sb": 6265,
+            "nb": 5882,
+            "wb": 7672,
+            "eb": 7297
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "platoon"
+    },
+    {
+        "id": 99,
+        "name": "Ivory Circle",
+        "theme": 2,
+        "seed": 796135283,
+        "roadW": 104,
+        "pad": 10,
+        "cx": 486,
+        "cy": 434,
+        "cruise": 87.3,
+        "yellow": 862,
+        "gridlock": 5,
+        "target": 41,
+        "bases": {
+            "sb": 6635,
+            "nb": 6927,
+            "wb": 6075,
+            "eb": 6404
+        },
+        "burstChance": 0.3,
+        "burstMax": 2,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "steady"
+    },
+    {
+        "id": 100,
+        "name": "Zinc Plaza",
+        "theme": 3,
+        "seed": 3450571044,
+        "roadW": 120,
+        "pad": 17,
+        "cx": 480,
+        "cy": 401,
+        "cruise": 88.8,
+        "yellow": 800,
+        "gridlock": 6,
+        "target": 44,
+        "bases": {
+            "sb": 5548,
+            "nb": 7016,
+            "wb": 6490,
+            "eb": 6830
+        },
+        "burstChance": 0.3,
+        "burstMax": 3,
+        "rampMin": 0.6,
+        "timeLimitMs": 0,
+        "event": "rush-hour"
+    }
+];
+
 
     /* ---------------- seeded rng ---------------- */
     function mulberry32(a) {
@@ -183,34 +2704,66 @@ export function mount(root, context = {}) {
             a.y < b.y + b.h - tol && b.y < a.y + a.h - tol;
     }
 
-    /* ---------------- random map generator (validated solvable) ---------------- */
-    function genMap(seed, rng, level) {
-        const roadW = [104, 120, 136][Math.floor(rng() * 3)];
+    /* ---------------- map builders (predefined 1-100, endless generator 101+) ---------------- */
+    function mapFromDef(def, level) {
+        return {
+            seed: def.seed >>> 0, level,
+            name: def.name,
+            theme: def.theme % THEMES.length,
+            w: VIEW_W, h: VIEW_H,
+            roadW: def.roadW,
+            pad: def.pad,
+            cx: def.cx, cy: def.cy,
+            cruise: def.cruise,
+            yellow: def.yellow,
+            gridlock: def.gridlock,
+            target: def.target,
+            burstChance: def.burstChance,
+            burstMax: def.burstMax,
+            rampMin: def.rampMin,
+            bases: { sb: def.bases.sb, nb: def.bases.nb, wb: def.bases.wb, eb: def.bases.eb },
+            event: def.event || "steady",
+            timeLimitMs: def.timeLimitMs || 0,
+            tries: 0,
+            predefined: level <= MAX_PREDEFINED,
+        };
+    }
+
+    function genEndlessMap(level) {
+        /* Endless 101+: deterministic seed from level, escalating scenario generator. */
+        const seed = ((level * 1103515245 + 12345) >>> 0);
+        const rng = mulberry32(seed);
+        const t = Math.min(1, (level - 101) / 120);
+        const roadW = [104, 120][Math.floor(rng() * 2)];
         const m = {
             seed, level,
             name: NAME_A[Math.floor(rng() * NAME_A.length)] + " " + NAME_B[Math.floor(rng() * NAME_B.length)],
             theme: Math.floor(rng() * THEMES.length),
             w: VIEW_W, h: VIEW_H,
             roadW,
-            pad: Math.round((10 + rng() * 10) * 10) / 10,
-            cx: Math.round((480 + (rng() - 0.5) * 140) * 10) / 10,
-            cy: Math.round((410 + (rng() - 0.5) * 100) * 10) / 10,
-            cruise: Math.round((72 + rng() * 20) * 10) / 10,
-            yellow: Math.round(850 + rng() * 250),
-            gridlock: roadW >= 136 ? 6 : (rng() < 0.5 ? 6 : 7),
-            target: Math.min(40, 22 + Math.floor(rng() * 8) + 2 * (level - 1)),
-            burstChance: 0.16,
-            burstMax: rng() < 0.25 ? 3 : 2,
-            rampMin: 0.8,
+            pad: Math.round((10 + rng() * 8) * 10) / 10,
+            cx: Math.round((480 + (rng() - 0.5) * 120) * 10) / 10,
+            cy: Math.round((410 + (rng() - 0.5) * 90) * 10) / 10,
+            cruise: Math.round((84 + rng() * 10 + t * 8) * 10) / 10,
+            yellow: Math.round(860 - t * 60 - rng() * 40),
+            gridlock: rng() < 0.35 ? 5 : 6,
+            target: Math.min(70, 42 + Math.floor((level - 101) * 0.6) + Math.floor(rng() * 6)),
+            burstChance: Math.min(0.38, 0.24 + t * 0.1 + rng() * 0.04),
+            burstMax: rng() < 0.4 ? 3 : 2,
+            rampMin: Math.max(0.5, 0.68 - t * 0.1),
             bases: {}, tries: 0,
+            event: ["rush-hour", "platoon", "cross-surge", "staggered"][Math.floor(rng() * 4)],
+            timeLimitMs: 0,
+            predefined: false,
         };
-        const bias = 0.75 + rng() * 0.7;
+        const bias = 0.72 + rng() * 0.7;
         const hot = LANE_KEYS[Math.floor(rng() * 4)];
+        const baseMin = Math.round(6200 - t * 900);
         LANE_KEYS.forEach((k) => {
-            let b = 5600 + rng() * 3400;
+            let b = baseMin + rng() * 1800;
             if (k === "sb" || k === "nb") b *= bias;
-            if (k === hot) b *= 0.8;
-            m.bases[k] = Math.round(b);
+            if (k === hot) b *= 0.78;
+            m.bases[k] = Math.max(3800, Math.round(b));
         });
         return m;
     }
@@ -221,26 +2774,33 @@ export function mount(root, context = {}) {
         const lanes = lanesFor(m);
         const st = makeState(m, { mode: "solo", phase: "running", level: m.level });
         let cd = 0;
-        while (st.time < 240000) {
+        while (st.time < 300000) {
             stepSpawns(st, m, lanes, 60, rng);
             stepSim(st, m, lanes, 60);
             cd -= 60;
-            if (cd <= 0) { decideSwitch(st, m, lanes, 1, rng); cd = 320; }
+            if (cd <= 0) { decideSwitch(st, m, lanes, 1, rng); cd = 300; }
             if (st.crash || st.gridlock) return false;
             if (st.passed >= m.target) return true;
         }
         return false;
     }
-    function genValidatedMap(level) {
-        const seed = (Math.random() * 0x7fffffff) >>> 0;
-        const m = genMap(seed, mulberry32(seed), level);
-        for (let i = 0; i < 10; i++) {
-            if (validateMap(m)) { m.tries = i; return m; }
-            LANE_KEYS.forEach((k) => { m.bases[k] = Math.round(m.bases[k] * 1.15); });
-            m.burstChance *= 0.75;
+
+    function buildMapForLevel(level) {
+        if (level <= MAX_PREDEFINED) {
+            const def = LEVELS[level - 1];
+            return mapFromDef(def, level);
         }
-        m.bases = { sb: 8200, nb: 8200, wb: 8200, eb: 8200 };
-        m.burstChance = 0; m.tries = 10;
+        // Endless 101+: validated generated scenario
+        let m = genEndlessMap(level);
+        for (let i = 0; i < 12; i++) {
+            if (validateMap(m)) { m.tries = i; return m; }
+            LANE_KEYS.forEach((k) => { m.bases[k] = Math.round(m.bases[k] * 1.12); });
+            m.burstChance *= 0.8;
+            m.cruise = Math.max(70, m.cruise - 2);
+        }
+        // fallback: relax to guaranteed-safe
+        m.bases = { sb: 8600, nb: 8600, wb: 8600, eb: 8600 };
+        m.burstChance = 0; m.burstMax = 2; m.gridlock = Math.max(m.gridlock, 6); m.tries = 12;
         return m;
     }
 
@@ -413,10 +2973,15 @@ export function mount(root, context = {}) {
         return false;
     }
 
-    /* ---------------- best score ---------------- */
+    /* ---------------- progress / best (versioned; old progress reset) ---------------- */
     let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { /* ignore */ }
-    function saveBest() { try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ } }
+    try { best = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch (e) { /* ignore */ }
+    function saveBest() { try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { /* ignore */ } }
+    let progress = loadProgress();
+    function unlockLevel(level) {
+        const next = Math.max(1, Math.floor(level));
+        if (next > progress.maxLevel) { progress = { v: 1, maxLevel: next }; saveProgress(progress); }
+    }
 
     function evaluateEnd(st) {
         if (st.phase !== "running") return;
@@ -429,7 +2994,10 @@ export function mount(root, context = {}) {
         if (!over) return;
         st.over = over;
         st.phase = "over";
-        if (st.mode === "solo" && !st.cheated && st.passed > best) { best = st.passed; saveBest(); }
+        if (st.mode === "solo") {
+            if (!st.cheated && st.passed > best) { best = st.passed; saveBest(); }
+            if (over.kind === "win") unlockLevel(st.level + 1);
+        }
     }
 
     /* ---------------- authority step ---------------- */
@@ -719,20 +3287,23 @@ export function mount(root, context = {}) {
 
         hudTarget.textContent = String(m.target);
         hudQLimit.textContent = String(m.gridlock - 1);
-        chipMap.textContent = "Lv " + state.level + " · " + m.name;
+        chipMap.textContent = (state.level <= MAX_PREDEFINED ? "Lv " + state.level + "/100" : "Endless " + state.level) + " · " + m.name;
         chipBest.hidden = state.mode !== "solo" || best <= 0;
         hudBest.textContent = String(best);
         chipTurn.hidden = state.mode === "solo";
         chipCheat.hidden = online || !(state.cheated || Object.values(state.cheats).some(Boolean));
 
         /* intro */
+        const levelLabel = state.level <= MAX_PREDEFINED ? ("Level " + state.level + " / " + MAX_PREDEFINED) : ("Endless " + state.level);
+        const eventLabel = m.event ? String(m.event).replace(/-/g, " ") : "steady";
         introInfo.innerHTML =
+            `<span class="tc-chip"><b>${levelLabel}</b></span>` +
             `<span class="tc-chip"><b>${m.name}</b></span>` +
-            `<span class="tc-chip">${THEMES[m.theme].name} · seed ${m.seed}</span>` +
+            `<span class="tc-chip">${THEMES[m.theme].name} · ${eventLabel}</span>` +
             `<span class="tc-chip">Target <b>${m.target}</b> cars</span>` +
             `<span class="tc-chip">Jam at <b>${m.gridlock}</b></span>` +
             `<span class="tc-chip">Demand <b>${demandStars(m)}</b></span>` +
-            `<span class="tc-chip">✓ verified solvable</span>`;
+            `<span class="tc-chip">${state.level <= MAX_PREDEFINED ? "✓ handcrafted scenario" : "✓ endless scenario"}</span>`;
         modeRow.hidden = online;
         modeRow.querySelectorAll("[data-mode]").forEach((b) =>
             b.classList.toggle("on", b.dataset.mode === state.mode));
@@ -746,6 +3317,7 @@ export function mount(root, context = {}) {
                 "</b> takes the first 12-second shift. Only the controller can switch.";
         btnStart.hidden = guest;
         btnReroll.hidden = guest;
+        btnReroll.textContent = state.level > MAX_PREDEFINED ? "New map" : "Restart level";
         guestNote.hidden = !guest;
 
         /* over */
@@ -772,9 +3344,11 @@ export function mount(root, context = {}) {
             overTitle.style.color = iWin ? "#16a34a" : (duel && o.winner === -1 ? "#d97706" : "#dc2626");
             overScores.textContent = duel
                 ? nameOf(0) + " " + state.scores[0] + " — " + state.scores[1] + " " + nameOf(1)
-                : "Level " + state.level + " · " + state.passed + " passed";
+                : (state.level <= MAX_PREDEFINED ? "Level " + state.level + " / 100" : "Endless " + state.level) + " · " + state.passed + " passed";
             btnNext.hidden = !(o.kind === "win" && state.mode === "solo" && authority);
+            btnNext.textContent = state.level >= MAX_PREDEFINED ? (state.level === MAX_PREDEFINED ? "Start Endless (101+)" : "Next Endless") : "Next level";
             btnReroll2.hidden = guest;
+            btnReroll2.textContent = state.level > MAX_PREDEFINED ? "New map" : "Retry level";
         }
 
         /* cheats panel */
@@ -890,10 +3464,45 @@ export function mount(root, context = {}) {
         }
     }
     function newGame(level, md, phase) {
-        state = makeState(genValidatedMap(level), { mode: md, phase: phase || "intro", level });
+        const lv = Math.max(1, Math.floor(level || 1));
+        state = makeState(buildMapForLevel(lv), { mode: md, phase: phase || "intro", level: lv });
         pausedAt = 0;
         lastT = performance.now();
         recvT = lastT;
+    }
+    function newGameRandomEndless(level, md, phase) {
+        const lv = Math.max(MAX_PREDEFINED + 1, Math.floor(level || MAX_PREDEFINED + 1));
+        // random-seeded endless variant (reroll)
+        const seed = (Math.random() * 0x7fffffff) >>> 0;
+        const rng = mulberry32(seed);
+        const t = Math.min(1, (lv - 101) / 120);
+        const roadW = [104, 120][Math.floor(rng() * 2)];
+        const m = {
+            seed, level: lv,
+            name: NAME_A[Math.floor(rng() * NAME_A.length)] + " " + NAME_B[Math.floor(rng() * NAME_B.length)],
+            theme: Math.floor(rng() * THEMES.length),
+            w: VIEW_W, h: VIEW_H, roadW,
+            pad: Math.round((10 + rng() * 8) * 10) / 10,
+            cx: Math.round((480 + (rng() - 0.5) * 120) * 10) / 10,
+            cy: Math.round((410 + (rng() - 0.5) * 90) * 10) / 10,
+            cruise: Math.round((84 + rng() * 10 + t * 8) * 10) / 10,
+            yellow: Math.round(860 - t * 60 - rng() * 40),
+            gridlock: rng() < 0.35 ? 5 : 6,
+            target: Math.min(70, 42 + Math.floor((lv - 101) * 0.6) + Math.floor(rng() * 6)),
+            burstChance: Math.min(0.38, 0.24 + t * 0.1 + rng() * 0.04),
+            burstMax: rng() < 0.4 ? 3 : 2,
+            rampMin: Math.max(0.5, 0.68 - t * 0.1),
+            bases: {}, tries: 0,
+            event: ["rush-hour", "platoon", "cross-surge", "staggered"][Math.floor(rng() * 4)],
+            timeLimitMs: 0, predefined: false,
+        };
+        const bias = 0.72 + rng() * 0.7;
+        const hot = LANE_KEYS[Math.floor(rng() * 4)];
+        const baseMin = Math.round(6200 - t * 900);
+        LANE_KEYS.forEach((k) => { let b = baseMin + rng() * 1800; if (k === "sb" || k === "nb") b *= bias; if (k === hot) b *= 0.78; m.bases[k] = Math.max(3800, Math.round(b)); });
+        for (let i = 0; i < 12; i++) { if (validateMap(m)) { m.tries = i; break; } LANE_KEYS.forEach((k) => { m.bases[k] = Math.round(m.bases[k] * 1.12); }); m.burstChance *= 0.8; m.cruise = Math.max(70, m.cruise - 2); if (i === 11) { m.bases = { sb: 8600, nb: 8600, wb: 8600, eb: 8600 }; m.burstChance = 0; m.burstMax = 2; m.gridlock = Math.max(m.gridlock, 6); m.tries = 12; } }
+        state = makeState(m, { mode: md, phase: phase || "intro", level: lv });
+        pausedAt = 0; lastT = performance.now(); recvT = lastT;
     }
     function applyAction(action, actorSeat) {
         if (!state || !action) return;
@@ -910,8 +3519,10 @@ export function mount(root, context = {}) {
                 newGame(st.level, st.mode, "running");
                 break;
             case "reroll":
-                if (authority && (st.phase === "intro" || st.phase === "over"))
-                    newGame(st.level, st.mode, "intro");
+                if (authority && (st.phase === "intro" || st.phase === "over")) {
+                    if (st.level > MAX_PREDEFINED) newGameRandomEndless(st.level, st.mode, "intro");
+                    else newGame(st.level, st.mode, "intro"); // predefined reloads same handcrafted level
+                }
                 break;
             case "next":
                 if (authority && st.phase === "over" && st.over && st.over.kind === "win" && st.mode === "solo")
@@ -1056,7 +3667,8 @@ export function mount(root, context = {}) {
             });
         }
     } else {
-        newGame(1, "solo", "intro");
+        const startLevel = Math.max(1, Math.min(progress.maxLevel || 1, MAX_PREDEFINED + 9999));
+        newGame(startLevel, "solo", "intro");
     }
     ensureStruct();
     renderDynamic(performance.now());

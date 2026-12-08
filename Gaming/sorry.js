@@ -2,7 +2,7 @@
 import { createGameShell } from "../JS/game-ui.js";
 
 /* =====================================================================
-   SORRY! â€” Ludo x UNO hybrid (template baru: META + mount)
+   SORRY! — Ludo x UNO hybrid (template baru: META + mount)
    - Mode "ai"  : kamu (human) vs bot Blue, giliran pertama acak.
    - Mode "room": multiplayer. Host = pemegang state kanonik.
                   Kursi Red/Blue diacak oleh host saat game mulai.
@@ -137,6 +137,235 @@ function removeSorryStyle() {
     const COLOR_NAME = ["Red", "Blue"];
     /* encoding progres: -1 = pen, 0..39 = loop, 40..41 = cabang, 42 = home */
 
+    /* ---------------- campaign: 100 handcrafted levels + endless 101+ ---------------- */
+    const SORRY_PROGRESS_KEY = "sorryCampaign_v1";
+    const SORRY_OLD_KEYS = ["sorryProgress", "sorryLevel", "sorryBest"]; // legacy keys (none shipped) – cleared on migration
+
+    const SORRY_DECK_RECIPES = {
+        starter:   [{t:"n",v:1},{t:"n",v:1},{t:"n",v:2},{t:"n",v:2},{t:"n",v:3},{t:"n",v:3},{t:"n",v:4},{t:"swipe"},{t:"sorry"},{t:"split"},{t:"n",v:1}],
+        balanced:  [{t:"n",v:1},{t:"n",v:1},{t:"n",v:2},{t:"n",v:2},{t:"n",v:3},{t:"n",v:3},{t:"n",v:4},{t:"n",v:4},{t:"swipe"},{t:"sorry"},{t:"split"},{t:"n",v:2}],
+        moveHeavy: [{t:"n",v:1},{t:"n",v:2},{t:"n",v:2},{t:"n",v:3},{t:"n",v:3},{t:"n",v:4},{t:"n",v:4},{t:"n",v:4},{t:"split"},{t:"n",v:1},{t:"n",v:3},{t:"swipe"}],
+        tactical:  [{t:"n",v:1},{t:"n",v:1},{t:"n",v:2},{t:"n",v:3},{t:"n",v:4},{t:"swipe"},{t:"swipe"},{t:"sorry"},{t:"split"},{t:"n",v:2},{t:"n",v:3},{t:"split"}],
+        swipey:    [{t:"n",v:1},{t:"n",v:2},{t:"n",v:3},{t:"n",v:4},{t:"swipe"},{t:"swipe"},{t:"swipe"},{t:"n",v:2},{t:"n",v:3},{t:"split"},{t:"sorry"},{t:"n",v:1}],
+        sorryHeavy:[{t:"n",v:1},{t:"n",v:2},{t:"n",v:3},{t:"n",v:4},{t:"sorry"},{t:"sorry"},{t:"swipe"},{t:"n",v:2},{t:"n",v:3},{t:"split"},{t:"n",v:1},{t:"sorry"}],
+        splitty:   [{t:"n",v:1},{t:"n",v:2},{t:"n",v:3},{t:"n",v:4},{t:"split"},{t:"split"},{t:"split"},{t:"n",v:2},{t:"n",v:3},{t:"swipe"},{t:"sorry"},{t:"n",v:1}],
+        chaos:     [{t:"n",v:1},{t:"n",v:2},{t:"n",v:3},{t:"n",v:4},{t:"swipe"},{t:"swipe"},{t:"sorry"},{t:"sorry"},{t:"split"},{t:"split"},{t:"n",v:2},{t:"n",v:4}],
+        master:    [{t:"n",v:1},{t:"n",v:2},{t:"n",v:2},{t:"n",v:3},{t:"n",v:3},{t:"n",v:4},{t:"swipe"},{t:"swipe"},{t:"sorry"},{t:"sorry"},{t:"split"},{t:"split"},{t:"n",v:1},{t:"n",v:4}]
+    };
+
+    const SORRY_LEVELS = [
+        { id:1, name:"Opening Bell", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:0, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:2, name:"First Draw", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:1, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:3, name:"Home Stretch", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:0, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:4, name:"Early Bird", scenario:"headstart", starts:[[0,0,-1],[0,0,-1]], deck:"starter", first:1, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:5, name:"Clean Slate", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:6, name:"Jump Start", scenario:"headstart", starts:[[0,0,-1],[0,0,-1]], deck:"starter", first:1, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:7, name:"Simple Race", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:8, name:"Front Runner", scenario:"headstart", starts:[[0,0,-1],[-1,-1,-1]], deck:"starter", first:1, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:9, name:"Easy Does It", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:10, name:"One Step In", scenario:"headstart", starts:[[0,0,0],[-1,-1,-1]], deck:"balanced", first:1, ai:{skill:0.1,jitter:5}, objective:"race_home" },
+        { id:11, name:"Opening Bell", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:1, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:12, name:"Head Start", scenario:"headstart", starts:[[0,-1,-1],[0,-1,-1]], deck:"balanced", first:0, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:13, name:"Home Stretch", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:1, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:14, name:"Early Bird", scenario:"headstart", starts:[[0,0,-1],[0,0,-1]], deck:"balanced", first:0, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:15, name:"Middle Game", scenario:"midfield", starts:[[14,-1,-1],[12,-1,-1]], deck:"starter", first:1, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:16, name:"Warm Up", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"moveHeavy", first:0, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:17, name:"Lead Off", scenario:"headstart", starts:[[0,-1,-1],[0,-1,-1]], deck:"balanced", first:1, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:18, name:"Field Trip", scenario:"midfield", starts:[[20,6,-1],[18,4,-1]], deck:"starter", first:0, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:19, name:"Open Road", scenario:"headstart", starts:[[0,0,-1],[-1,-1,-1]], deck:"moveHeavy", first:1, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:20, name:"Level Ground", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.18,jitter:4}, objective:"race_home" },
+        { id:21, name:"Quick Foot", scenario:"headstart", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:22, name:"First Draw", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"starter", first:1, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:23, name:"Center Push", scenario:"midfield", starts:[[10,-1,-1],[12,-1,-1]], deck:"balanced", first:0, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:24, name:"Early Bird", scenario:"headstart", starts:[[0,0,-1],[0,0,-1]], deck:"moveHeavy", first:1, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:25, name:"Clean Slate", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:26, name:"On Track", scenario:"midfield", starts:[[16,4,-1],[18,6,-1]], deck:"starter", first:1, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:27, name:"Lead Off", scenario:"headstart", starts:[[0,-1,-1],[0,-1,-1]], deck:"tactical", first:0, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:28, name:"Far Flung", scenario:"scatter", starts:[[12,22,32],[10,20,30]], deck:"balanced", first:1, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:29, name:"Mid March", scenario:"midfield", starts:[[22,8,-1],[24,10,-1]], deck:"moveHeavy", first:0, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:30, name:"One Step In", scenario:"headstart", starts:[[0,0,0],[-1,-1,-1]], deck:"tactical", first:1, ai:{skill:0.28,jitter:3.5}, objective:"race_home" },
+        { id:31, name:"Midway", scenario:"midfield", starts:[[6,-1,-1],[6,-1,-1]], deck:"moveHeavy", first:1, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:32, name:"Head Start", scenario:"headstart", starts:[[0,-1,-1],[0,-1,-1]], deck:"balanced", first:0, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:33, name:"Three Roads", scenario:"scatter", starts:[[8,22,-1],[10,24,-1]], deck:"tactical", first:1, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:34, name:"Halfway There", scenario:"midfield", starts:[[12,0,-1],[12,0,-1]], deck:"moveHeavy", first:0, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:35, name:"Clean Slate", scenario:"classic", starts:[[-1,-1,-1],[-1,-1,-1]], deck:"balanced", first:1, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:36, name:"All Over", scenario:"scatter", starts:[[5,18,28],[7,20,30]], deck:"moveHeavy", first:0, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:37, name:"Bridge Run", scenario:"midfield", starts:[[18,0,-1],[18,0,-1]], deck:"tactical", first:1, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:38, name:"Front Runner", scenario:"headstart", starts:[[0,0,-1],[-1,-1,-1]], deck:"balanced", first:0, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:39, name:"Spread Out", scenario:"scatter", starts:[[0,14,28],[2,16,30]], deck:"swipey", first:1, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:40, name:"Lane Split", scenario:"midfield", starts:[[24,10,0],[24,10,0]], deck:"tactical", first:0, ai:{skill:0.38,jitter:3}, objective:"race_home" },
+        { id:41, name:"Scatter Shot", scenario:"scatter", starts:[[4,18,-1],[4,18,-1]], deck:"tactical", first:0, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:42, name:"Crossroads", scenario:"midfield", starts:[[8,-1,-1],[6,-1,-1]], deck:"moveHeavy", first:1, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:43, name:"Step Ahead", scenario:"headstart", starts:[[0,-1,-1],[0,-1,-1]], deck:"balanced", first:0, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:44, name:"Split Field", scenario:"scatter", starts:[[10,24,-1],[10,24,-1]], deck:"tactical", first:1, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:45, name:"Near Finish", scenario:"sprint", starts:[[34,22,10],[32,20,8]], deck:"moveHeavy", first:0, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:46, name:"On Track", scenario:"midfield", starts:[[16,4,-1],[18,6,-1]], deck:"swipey", first:1, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:47, name:"Triangle", scenario:"scatter", starts:[[8,20,26],[8,20,26]], deck:"tactical", first:0, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:48, name:"Hot Pursuit", scenario:"sprint", starts:[[34,20,8],[32,18,6]], deck:"moveHeavy", first:1, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:49, name:"Spread Out", scenario:"scatter", starts:[[0,14,28],[2,16,30]], deck:"sorryHeavy", first:0, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:50, name:"Lane Split", scenario:"midfield", starts:[[24,10,0],[24,10,0]], deck:"splitty", first:1, ai:{skill:0.48,jitter:2.5}, objective:"race_home" },
+        { id:51, name:"Final Push", scenario:"sprint", starts:[[28,16,4],[28,16,4]], deck:"moveHeavy", first:1, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:52, name:"Wide Spread", scenario:"scatter", starts:[[6,20,-1],[4,18,-1]], deck:"tactical", first:0, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:53, name:"Center Push", scenario:"midfield", starts:[[10,-1,-1],[12,-1,-1]], deck:"swipey", first:1, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:54, name:"Last Mile", scenario:"sprint", starts:[[30,16,0],[30,16,0]], deck:"splitty", first:0, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:55, name:"Open Board", scenario:"scatter", starts:[[2,16,30],[0,14,28]], deck:"sorryHeavy", first:1, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:56, name:"On Track", scenario:"midfield", starts:[[16,4,-1],[18,6,-1]], deck:"tactical", first:0, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:57, name:"Closing In", scenario:"sprint", starts:[[36,26,14],[36,26,14]], deck:"moveHeavy", first:1, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:58, name:"Far Flung", scenario:"scatter", starts:[[12,22,32],[10,20,30]], deck:"chaos", first:0, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:59, name:"Finish Line", scenario:"sprint", starts:[[38,28,16],[39,30,18]], deck:"splitty", first:1, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:60, name:"Big Map", scenario:"scatter", starts:[[6,18,34],[6,18,34]], deck:"tactical", first:0, ai:{skill:0.58,jitter:2}, objective:"race_home" },
+        { id:61, name:"Scatter Shot", scenario:"scatter", starts:[[4,18,-1],[4,18,-1]], deck:"swipey", first:0, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:62, name:"Home Run", scenario:"sprint", starts:[[30,18,6],[28,16,4]], deck:"splitty", first:1, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:63, name:"Three Roads", scenario:"scatter", starts:[[8,22,-1],[10,24,-1]], deck:"sorryHeavy", first:0, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:64, name:"Last Mile", scenario:"sprint", starts:[[30,16,0],[30,16,0]], deck:"chaos", first:1, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:65, name:"Middle Game", scenario:"midfield", starts:[[14,-1,-1],[12,-1,-1]], deck:"tactical", first:0, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:66, name:"Dash Home", scenario:"sprint", starts:[[32,24,12],[34,26,14]], deck:"swipey", first:1, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:67, name:"Triangle", scenario:"scatter", starts:[[8,20,26],[8,20,26]], deck:"splitty", first:0, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:68, name:"Hot Pursuit", scenario:"sprint", starts:[[34,20,8],[32,18,6]], deck:"sorryHeavy", first:1, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:69, name:"Spread Out", scenario:"scatter", starts:[[0,14,28],[2,16,30]], deck:"chaos", first:0, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:70, name:"Endgame", scenario:"sprint", starts:[[36,24,12],[36,24,12]], deck:"master", first:1, ai:{skill:0.68,jitter:1.5}, objective:"race_home" },
+        { id:71, name:"Final Push", scenario:"sprint", starts:[[28,16,4],[28,16,4]], deck:"splitty", first:1, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:72, name:"Wide Spread", scenario:"scatter", starts:[[6,20,-1],[4,18,-1]], deck:"sorryHeavy", first:0, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:73, name:"Sprint", scenario:"sprint", starts:[[32,20,8],[34,22,10]], deck:"chaos", first:1, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:74, name:"Split Field", scenario:"scatter", starts:[[10,24,-1],[10,24,-1]], deck:"swipey", first:0, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:75, name:"Near Finish", scenario:"sprint", starts:[[34,22,10],[32,20,8]], deck:"master", first:1, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:76, name:"Dash Home", scenario:"sprint", starts:[[32,24,12],[34,26,14]], deck:"chaos", first:0, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:77, name:"Triangle", scenario:"scatter", starts:[[8,20,26],[8,20,26]], deck:"sorryHeavy", first:1, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:78, name:"Hot Pursuit", scenario:"sprint", starts:[[34,20,8],[32,18,6]], deck:"splitty", first:0, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:79, name:"Finish Line", scenario:"sprint", starts:[[38,28,16],[39,30,18]], deck:"master", first:1, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:80, name:"Big Map", scenario:"scatter", starts:[[6,18,34],[6,18,34]], deck:"chaos", first:0, ai:{skill:0.78,jitter:1.1}, objective:"race_home" },
+        { id:81, name:"Final Push", scenario:"sprint", starts:[[28,16,4],[28,16,4]], deck:"chaos", first:0, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:82, name:"Home Run", scenario:"sprint", starts:[[30,18,6],[28,16,4]], deck:"master", first:1, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:83, name:"Three Roads", scenario:"scatter", starts:[[8,22,-1],[10,24,-1]], deck:"swipey", first:0, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:84, name:"Last Mile", scenario:"sprint", starts:[[30,16,0],[30,16,0]], deck:"sorryHeavy", first:1, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:85, name:"Near Finish", scenario:"sprint", starts:[[34,22,10],[32,20,8]], deck:"master", first:0, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:86, name:"All Over", scenario:"scatter", starts:[[5,18,28],[7,20,30]], deck:"splitty", first:1, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:87, name:"Closing In", scenario:"sprint", starts:[[36,26,14],[36,26,14]], deck:"chaos", first:0, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:88, name:"Hot Pursuit", scenario:"sprint", starts:[[34,20,8],[32,18,6]], deck:"master", first:1, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:89, name:"Finish Line", scenario:"sprint", starts:[[38,28,16],[39,30,18]], deck:"sorryHeavy", first:0, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:90, name:"Endgame", scenario:"sprint", starts:[[36,24,12],[36,24,12]], deck:"master", first:1, ai:{skill:0.88,jitter:0.7}, objective:"race_home" },
+        { id:91, name:"Final Push", scenario:"sprint", starts:[[28,16,4],[28,16,4]], deck:"master", first:1, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:92, name:"Wide Spread", scenario:"scatter", starts:[[6,20,-1],[4,18,-1]], deck:"chaos", first:0, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:93, name:"Sprint", scenario:"sprint", starts:[[32,20,8],[34,22,10]], deck:"master", first:1, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:94, name:"Last Mile", scenario:"sprint", starts:[[30,16,0],[30,16,0]], deck:"sorryHeavy", first:0, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:95, name:"Near Finish", scenario:"sprint", starts:[[34,22,10],[32,20,8]], deck:"splitty", first:1, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:96, name:"Dash Home", scenario:"sprint", starts:[[32,24,12],[34,26,14]], deck:"master", first:0, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:97, name:"Closing In", scenario:"sprint", starts:[[36,26,14],[36,26,14]], deck:"chaos", first:1, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:98, name:"Hot Pursuit", scenario:"sprint", starts:[[34,20,8],[32,18,6]], deck:"master", first:0, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:99, name:"Finish Line", scenario:"sprint", starts:[[38,28,16],[39,30,18]], deck:"master", first:1, ai:{skill:0.96,jitter:0.3}, objective:"race_home" },
+        { id:100, name:"Endgame", scenario:"sprint", starts:[[36,24,12],[36,24,12]], deck:"master", first:0, ai:{skill:0.96,jitter:0.3}, objective:"race_home" }
+    ];
+
+    function loadSorryProgress() {
+        try {
+            SORRY_OLD_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch (_) { /* ignore */ } });
+            const raw = localStorage.getItem(SORRY_PROGRESS_KEY);
+            if (!raw) return { version: 1, unlocked: 1, lastLevel: 1 };
+            const data = JSON.parse(raw);
+            if (!data || data.version !== 1) return { version: 1, unlocked: 1, lastLevel: 1 };
+            const unlocked = Math.max(1, Math.min(9999, Number(data.unlocked) || 1));
+            const lastLevel = Math.max(1, Math.min(unlocked, Number(data.lastLevel) || 1));
+            return { version: 1, unlocked, lastLevel };
+        } catch (_) {
+            return { version: 1, unlocked: 1, lastLevel: 1 };
+        }
+    }
+    function saveSorryProgress(prog) {
+        try { localStorage.setItem(SORRY_PROGRESS_KEY, JSON.stringify({ version: 1, unlocked: prog.unlocked, lastLevel: prog.lastLevel })); } catch (_) { /* storage blocked */ }
+    }
+    function unlockSorryLevel(n) {
+        const prog = loadSorryProgress();
+        const next = Math.max(1, Math.floor(n));
+        if (next > prog.unlocked) prog.unlocked = next;
+        prog.lastLevel = next;
+        saveSorryProgress(prog);
+        return prog;
+    }
+
+    function resolveDeck(recipe) {
+        const base = SORRY_DECK_RECIPES[recipe] || SORRY_DECK_RECIPES.balanced;
+        return base.map((c) => ({ ...c }));
+    }
+
+    function buildLevelFromDef(def, levelNum) {
+        const deck = resolveDeck(def.deck);
+        const stepSet = () => [...new Set(deck.flatMap((c) => c.t === "n" ? [c.v] : c.t === "split" ? [1, 2, 3] : []))];
+        let guard = 0;
+        while (guard++ < 8) {
+            const steps = stepSet();
+            if (def.starts.every((arr) => arr.every((p) => reachable(p, steps)))) break;
+            deck.push({ t: "n", v: 1 });
+        }
+        return {
+            levelNum,
+            seed: levelNum,
+            scenario: def.scenario,
+            name: def.name || ("Level " + levelNum),
+            starts: def.starts.map((arr) => arr.slice()),
+            deck,
+            first: def.first,
+            label: String(levelNum),
+            deckSize: deck.length,
+            ai: { skill: def.ai?.skill ?? 0.5, jitter: def.ai?.jitter ?? 2 },
+            objective: def.objective || "race_home",
+            endless: levelNum > SORRY_LEVELS.length,
+        };
+    }
+
+    function generateEndlessLevel(levelNum) {
+        // Deterministic/seeded endless generator for 101+ (and fallback). Reuses solvable validation.
+        const seed = (levelNum * 2654435761) >>> 0;
+        const rnd = mulberry32(seed ^ 0xA5C3);
+        const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+        const scenarios = ["classic", "headstart", "midfield", "scatter", "sprint"];
+        const scenario = scenarios[Math.floor(rnd() * scenarios.length)];
+        let rel;
+        if (scenario === "classic") rel = [-1, -1, -1];
+        else if (scenario === "headstart") rel = [0, -1, -1];
+        else if (scenario === "midfield") rel = [ri(6, 24), ri(-1, 10), -1];
+        else if (scenario === "scatter") rel = [ri(0, 12), ri(16, 30), -1];
+        else rel = [ri(28, 38), ri(16, 28), ri(0, 14)];
+        rel = rel.map((v) => (v < -1 ? -1 : v > 39 ? 39 : v));
+        const starts = [rel.slice(), rel.slice().sort(() => rnd() - 0.5)];
+        const deck = [];
+        [1, 2, 3, 4].forEach((v) => { deck.push({ t: "n", v }); deck.push({ t: "n", v }); });
+        ["swipe", "sorry", "split"].forEach((t) => { deck.push({ t }); if (rnd() < 0.5) deck.push({ t }); });
+        const pool = [{ t: "n", v: 1 }, { t: "n", v: 2 }, { t: "n", v: 3 }, { t: "n", v: 4 }, { t: "swipe" }, { t: "sorry" }, { t: "split" }];
+        const extra = Math.floor(rnd() * 6);
+        for (let k = 0; k < extra; k++) deck.push(pool[Math.floor(rnd() * pool.length)]);
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1));[deck[i], deck[j]] = [deck[j], deck[i]]; }
+        const stepSet = () => [...new Set(deck.flatMap((c) => c.t === "n" ? [c.v] : c.t === "split" ? [1, 2, 3] : []))];
+        let guard = 0;
+        while (guard++ < 8) {
+            const steps = stepSet();
+            if (starts.every((arr) => arr.every((p) => reachable(p, steps)))) break;
+            deck.push({ t: "n", v: 1 });
+        }
+        const first = rnd() < 0.5 ? 0 : 1;
+        const tier = Math.min(1, (levelNum - 101) / 80);
+        const ai = { skill: Math.min(0.99, 0.72 + tier * 0.27), jitter: Math.max(0.15, 1.2 - tier * 1.0) };
+        return {
+            levelNum,
+            seed,
+            scenario,
+            name: "Endless " + (levelNum - 100),
+            starts,
+            deck,
+            first,
+            label: String(levelNum),
+            deckSize: deck.length,
+            ai,
+            objective: "race_home",
+            endless: true,
+        };
+    }
+
+    function loadSorryLevel(levelNum) {
+        const n = Math.max(1, Math.floor(Number(levelNum) || 1));
+        if (n <= SORRY_LEVELS.length) return buildLevelFromDef(SORRY_LEVELS[n - 1], n);
+        return generateEndlessLevel(n);
+    }
+
     /* ---------------- shell (design minimalis) ---------------- */
     ensureSorryStyle();
     /* ---------------- shell (UI kit) ---------------- */
@@ -148,15 +377,15 @@ function removeSorryStyle() {
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
         { raw: '<span class="gui-chip s-chip" data-hud="turn"><i class="s-dot" data-el="turndot"></i>TURN <b data-el="turn">Ready</b></span>' },
-        { raw: '<span class="gui-chip s-chip" data-hud="seat">YOU <b data-el="seat">â€“</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="seat">YOU <b data-el="seat">–</b></span>' },
         { raw: '<span class="gui-chip s-chip" data-hud="h0">HOME <b data-el="h0">0/3</b></span>' },
         { raw: '<span class="gui-chip s-chip" data-hud="h1">FOE <b data-el="h1">0/3</b></span>' },
         { raw: '<span class="gui-chip s-chip" data-hud="cards">CARDS <b data-el="cards">0</b></span>' },
-        { raw: '<span class="gui-chip s-chip" data-hud="level">LV <b data-el="level">â€“</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="level">LV <b data-el="level">–</b></span>' },
         { raw: '<span class="gui-chip s-chip" data-el="statusChip"><span data-status>Ready</span></span>' },
       ],
       controls: [
-        { label: "New level", icon: "sparkles", attrs: ' data-newlevel aria-label="New level" title="New level (N)"' },
+        { label: "Next level", icon: "sparkles", attrs: ' data-newlevel aria-label="Next level" title="Next level (N)"' },
       ],
       board: {
         type: "builder",
@@ -172,30 +401,30 @@ function removeSorryStyle() {
           const split = mk("div", { class: "s-split", "data-el": "split", hidden: "" }, side);
           mk("button", { class: "s-btn", type: "button", "data-split": "1+3", text: "1 + 3" }, split);
           mk("button", { class: "s-btn", type: "button", "data-split": "2+2", text: "2 + 2" }, split);
-          mk("div", { class: "s-tip", text: "Kartu angka menggerakkan pawn (dari pen, langkah 1 masuk track). Harus mendarat tepat di bendera â€” kelebihan langkah memantul mundur." }, side);
+          mk("div", { class: "s-tip", text: "Kartu angka menggerakkan pawn (dari pen, langkah 1 masuk track). Harus mendarat tepat di bendera — kelebihan langkah memantul mundur." }, side);
           const keys = mk("div", { class: "s-keys" }, side);
-          keys.innerHTML = '<span class="s-kbd">Space</span> draw / play Â· <span class="s-kbd">1â€“3</span> pilih pawn<br><span class="s-kbd">Z</span>/<span class="s-kbd">X</span> split 1+3 / 2+2 Â· <span class="s-kbd">H</span> help<br><span class="s-kbd">C</span> cheats Â· <span class="s-kbd">R</span> restart Â· <span class="s-kbd">N</span> level baru';
+          keys.innerHTML = '<span class="s-kbd">Space</span> draw / play · <span class="s-kbd">1–3</span> pilih pawn<br><span class="s-kbd">Z</span>/<span class="s-kbd">X</span> split 1+3 / 2+2 · <span class="s-kbd">H</span> help<br><span class="s-kbd">C</span> cheats · <span class="s-kbd">R</span> restart · <span class="s-kbd">N</span> level baru';
           return {};
         },
       },
       overlays: {
         wait: {
-          title: "Menunggu hostâ€¦",
+          title: "Menunggu host…",
           paragraphs: ["Host sedang menyiapkan level dan mengacak kursi."],
         },
         card: {
           title: '<span data-el="cardTitle">You drew</span>',
-          body: '<div class="s-bigic" data-el="cardIcon"></div><p><b data-el="cardName"></b><br><span data-el="cardHint"></span></p><button class="s-btn primary" type="button" data-act="play" data-el="cardBtn">Play card</button><p data-el="cardWait" hidden>Menunggu lawan memainkan kartuâ€¦ (otomatis lanjut)</p>',
+          body: '<div class="s-bigic" data-el="cardIcon"></div><p><b data-el="cardName"></b><br><span data-el="cardHint"></span></p><button class="s-btn primary" type="button" data-act="play" data-el="cardBtn">Play card</button><p data-el="cardWait" hidden>Menunggu lawan memainkan kartu… (otomatis lanjut)</p>',
         },
         help: {
           title: "How to play",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Cards", paragraphs: ["Bawa ketiga pawn kamu dari pen ke bendera HOME sebelum lawan. Setiap giliran: draw 1 kartu, lalu mainkan."], items: [
-              "<b>Move 1â€“4</b> â€” majukan 1 pawn sejumlah angka. Dari pen, langkah pertama masuk track.",
-              "<b>Swipe</b> â€” tukar posisi pawn kamu di track dengan pawn lawan terdekat.",
-              "<b>Sorry</b> â€” kirim 1 pawn lawan (track / cabang) kembali ke pen.",
-              "<b>Split</b> â€” bagi 4 langkah: 1+3 atau 2+2, boleh pada pawn yang sama.",
+              "<b>Move 1–4</b> — majukan 1 pawn sejumlah angka. Dari pen, langkah pertama masuk track.",
+              "<b>Swipe</b> — tukar posisi pawn kamu di track dengan pawn lawan terdekat.",
+              "<b>Sorry</b> — kirim 1 pawn lawan (track / cabang) kembali ke pen.",
+              "<b>Split</b> — bagi 4 langkah: 1+3 atau 2+2, boleh pada pawn yang sama.",
             ] },
             { title: "Movement", items: [
               "Masuk jalur HOME hanya lewat gate berwarna kamu.",
@@ -203,13 +432,14 @@ function removeSorryStyle() {
               "Kartu tanpa sasaran valid otomatis dibuang (giliran lewat).",
             ] },
             { title: "Levels", items: [
-              "Tiap level = seed acak: komposisi deck, posisi awal, dan giliran pertama.",
-              "Generator memvalidasi via BFS bahwa semua pawn <b>pasti bisa</b> mencapai HOME.",
-              'Tekan <span class="gui-kbd">N</span> / tombol <b>New level</b> untuk level baru.',
+              "Campaign: 100 level handcrafted (setup/deck/giliran/AI) dengan objective race-home vs AI.",
+              "Level 1-100 dimuat dari data statis; level 101+ pakai generator endless deterministik (seeded).",
+              "Generator/validator BFS memastikan semua pawn <b>pasti bisa</b> mencapai HOME (solvable/fair).",
+              'Menang membuka level berikutnya. Tekan <span class="gui-kbd">N</span> / tombol <b>Next level</b> untuk lanjut, <span class="gui-kbd">R</span> untuk ulang level.',
             ] },
             { title: "Controls", items: [
-              'Desktop: klik deck / pawn, <span class="gui-kbd">Space</span> draw, <span class="gui-kbd">1â€“3</span> pilih pawn (pawn lawan saat Sorry), <span class="gui-kbd">Z</span>/<span class="gui-kbd">X</span> split.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> tutup overlay.',
+              'Desktop: klik deck / pawn, <span class="gui-kbd">Space</span> draw, <span class="gui-kbd">1–3</span> pilih pawn (pawn lawan saat Sorry), <span class="gui-kbd">Z</span>/<span class="gui-kbd">X</span> split.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> tutup overlay.',
               "Mobile: gunakan virtual button di bawah papan.",
               "Multiplayer: kursi Red/Blue diacak; giliran pertama acak. Cheat hanya untuk mode AI.",
             ] },
@@ -228,9 +458,9 @@ function removeSorryStyle() {
             { key: "cheat", value: "next-split", label: "Split" },
           ],
           cardActions: [
-            { key: "cheat", value: "home-0", label: "Pawn 1 â†’ Home" },
-            { key: "cheat", value: "home-1", label: "Pawn 2 â†’ Home" },
-            { key: "cheat", value: "home-2", label: "Pawn 3 â†’ Home" },
+            { key: "cheat", value: "home-0", label: "Pawn 1 → Home" },
+            { key: "cheat", value: "home-1", label: "Pawn 2 → Home" },
+            { key: "cheat", value: "home-2", label: "Pawn 3 → Home" },
             { key: "cheat", value: "resetfoe", label: "Reset Blue" },
             { key: "cheat", value: "skipfoe", label: "Skip giliran Blue" },
             { key: "cheat", value: "win", label: "Instant win" },
@@ -238,7 +468,7 @@ function removeSorryStyle() {
         },
         over: {
           title: '<span data-el="ovTitle">Game over</span>',
-          body: '<p data-el="ovSub"></p><div class="s-row"><button class="s-btn primary" type="button" data-act="restart" data-el="ovRestart">Play again</button><button class="s-btn" type="button" data-act="newlevel" data-el="ovNew">New level</button></div><p data-el="ovWait" hidden>Host yang mengontrol restart.</p>',
+          body: '<p data-el="ovSub"></p><div class="s-row"><button class="s-btn primary" type="button" data-act="restart" data-el="ovRestart">Play again</button><button class="s-btn" type="button" data-act="newlevel" data-el="ovNew">Next level</button></div><p data-el="ovWait" hidden>Host yang mengontrol restart.</p>',
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
       },
@@ -576,9 +806,11 @@ function removeSorryStyle() {
     const nameOf = (seat) => seat === mySeat() ? youName : (online ? "Opponent" : "Blue");
 
     /* ---------------- alur giliran (mutator state, host-only) ---------------- */
-    function startGame(seed) {
+    function startGame(levelNum, opts = {}) {
         clearLogic(); cancelHops(); lastMoveId = 0;
-        const level = genLevel(seed);
+        const n = Math.max(1, Math.floor(Number(levelNum) || 1));
+        currentLevelNum = n;
+        const level = loadSorryLevel(n);
         const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // kursi multiplayer diacak
         state = {
             seq: 0, level,
@@ -591,9 +823,10 @@ function removeSorryStyle() {
             winner: null,
             seats: { host: hostSeat, guest: 1 - hostSeat },
             forcedCard: null, extraTurn: false, cheated: false,
-            msg: "Coin flip â€” " + COLOR_NAME[level.first] + " jalan duluan.",
+            msg: (level.endless ? "Endless " : "Level ") + n + ": " + (level.name || level.scenario) + " — " + COLOR_NAME[level.first] + " jalan duluan.",
         };
         ui.cheats = false;
+        if (!online) { try { const prog = loadSorryProgress(); prog.lastLevel = n; saveSorryProgress(prog); } catch (_) {} }
         publish();
     }
 
@@ -609,7 +842,7 @@ function removeSorryStyle() {
     }
     function discard(reason) {
         state.phase = "discard"; state.pick = null;
-        state.msg = reason + " â€” kartu dibuang.";
+        state.msg = reason + " — kartu dibuang.";
         publish();
     }
     function doPlay() {
@@ -620,23 +853,23 @@ function removeSorryStyle() {
         } else if (c.t === "swipe") {
             if (hasLoopPawns(seat) && hasLoopPawns(1 - seat)) {
                 state.phase = "choose"; state.pick = { kind: "swipe" };
-                state.msg = "Swipe â€” pilih pawn kamu untuk ditukar dengan lawan terdekat.";
+                state.msg = "Swipe — pilih pawn kamu untuk ditukar dengan lawan terdekat.";
             } else return discard("Swipe butuh pawn kedua pihak di track");
         } else if (c.t === "sorry") {
             if (state.pawns[1 - seat].some((p) => p >= 0 && p <= 41)) {
                 state.phase = "choose"; state.pick = { kind: "sorry" };
-                state.msg = "Sorry â€” pilih pawn lawan untuk dipulangkan ke pen.";
+                state.msg = "Sorry — pilih pawn lawan untuk dipulangkan ke pen.";
             } else return discard("Sorry butuh pawn lawan di papan");
         } else {
             state.phase = "splitpick";
-            state.msg = "Split 4 â€” pilih 1+3 atau 2+2.";
+            state.msg = "Split 4 — pilih 1+3 atau 2+2.";
         }
         publish();
     }
     function setLegs(mode) {
         state.legs = mode === "1+3" ? [1, 3] : mode === "3+1" ? [3, 1] : [2, 2];
         state.legIdx = 0; state.phase = "leg";
-        state.msg = "Split â€” pilih pawn pertama (maju " + state.legs[0] + ").";
+        state.msg = "Split — pilih pawn pertama (maju " + state.legs[0] + ").";
         publish();
     }
     function commitMove(seat, pi, path, after, msg) {
@@ -655,7 +888,7 @@ function removeSorryStyle() {
         state.swaps[seat]++;
         state.moves = { id: ++state.moveId, list: [{ pl: seat, pi, path: [a] }, { pl: op, pi: j, path: [b] }] };
         state.afterAnim = "end"; state.phase = "anim"; state.pick = null;
-        state.msg = "Swipe â€” " + COLOR_NAME[seat] + " bertukar posisi dengan " + COLOR_NAME[op] + ".";
+        state.msg = "Swipe — " + COLOR_NAME[seat] + " bertukar posisi dengan " + COLOR_NAME[op] + ".";
         publish();
     }
     function performKill(seat, j) {
@@ -663,7 +896,7 @@ function removeSorryStyle() {
         state.pawns[op][j] = -1; state.kills[seat]++;
         state.moves = { id: ++state.moveId, list: [{ pl: op, pi: j, path: [-1] }] };
         state.afterAnim = "end"; state.phase = "anim"; state.pick = null;
-        state.msg = "Sorry â€” pawn " + COLOR_NAME[op] + " kembali ke pen.";
+        state.msg = "Sorry — pawn " + COLOR_NAME[op] + " kembali ke pen.";
         publish();
     }
     function handlePick(seat, pl, pi) {
@@ -708,17 +941,17 @@ function removeSorryStyle() {
         if (isWin(mover)) return gameOver(mover);
         if (state.afterAnim === "leg") {
             state.phase = "leg";
-            state.msg = "Split â€” pilih pawn berikutnya (maju " + state.legs[state.legIdx] + ").";
+            state.msg = "Split — pilih pawn berikutnya (maju " + state.legs[state.legIdx] + ").";
             publish();
         } else endTurn();
     }
     function endTurn() {
         if (state.extraTurn && state.turn === 0) {
             state.extraTurn = false;
-            state.msg = "Cheat â€” giliran ekstra untuk kamu!";
+            state.msg = "Cheat — giliran ekstra untuk kamu!";
         } else {
             state.turn = 1 - state.turn;
-            state.msg = "Giliran " + COLOR_NAME[state.turn] + " â€” draw kartu.";
+            state.msg = "Giliran " + COLOR_NAME[state.turn] + " — draw kartu.";
         }
         state.phase = "draw"; state.card = null; state.cardBy = null;
         state.pick = null; state.moves = null; state.afterAnim = null;
@@ -726,13 +959,22 @@ function removeSorryStyle() {
     }
     function gameOver(pl) {
         state.phase = "over"; state.winner = pl; state.pick = null;
-        state.msg = COLOR_NAME[pl] + " menang!";
+        const me = online ? (room.isHost ? state.seats.host : state.seats.guest) : 0;
+        const won = pl === me;
+        if (won && !online) {
+            const next = (state.level?.levelNum || currentLevelNum || 1) + 1;
+            unlockSorryLevel(next);
+            state.msg = COLOR_NAME[pl] + " menang! Level " + next + " terbuka.";
+        } else {
+            state.msg = COLOR_NAME[pl] + " menang!" + (won ? " Level berikutnya terbuka." : "");
+        }
         publish();
     }
 
     /* ---------------- AI (mode ai, bot = seat 1) ---------------- */
     function aiBest(arr, n) {
-        let best = null;
+        const ai = state?.level?.ai || { skill: 0.6, jitter: 2 };
+        const candidates = [];
         for (let pi = 0; pi < 3; pi++) {
             const pos = arr[pi];
             if (pos === 42) continue;
@@ -742,10 +984,16 @@ function removeSorryStyle() {
             if (fin === 42) sc += 60;
             if (pos > -1 && pos < 40 && fin >= 40) sc += 15;
             if (pos >= 40) sc += 5;
-            sc += Math.random() * 3;
-            if (!best || sc > best.sc) best = { pi, path, fin, sc };
+            sc += Math.random() * (ai.jitter ?? 2);
+            candidates.push({ pi, path, fin, sc });
         }
-        return best;
+        if (!candidates.length) return null;
+        candidates.sort((a, b) => b.sc - a.sc);
+        // skill: probability of picking best; otherwise pick a weaker random candidate
+        if (Math.random() > (ai.skill ?? 0.6) && candidates.length > 1) {
+            return candidates[1 + Math.floor(Math.random() * (candidates.length - 1))];
+        }
+        return candidates[0];
     }
     function aiSwipe() {
         let best = null;
@@ -806,7 +1054,7 @@ function removeSorryStyle() {
         if (op.startsWith("next-")) {
             const k = op.slice(5);
             state.forcedCard = k === "swipe" ? { t: "swipe" } : k === "sorry" ? { t: "sorry" } : k === "split" ? { t: "split" } : { t: "n", v: +k };
-            state.msg = "Cheat â€” kartu berikutnya: " + cardName(state.forcedCard) + ".";
+            state.msg = "Cheat — kartu berikutnya: " + cardName(state.forcedCard) + ".";
             return publish();
         }
         if (op.startsWith("home-")) {
@@ -814,19 +1062,19 @@ function removeSorryStyle() {
             state.pawns[0][i] = 42;
             state.moves = { id: ++state.moveId, list: [{ pl: 0, pi: i, path: [42] }] };
             if (isWin(0)) return gameOver(0);
-            state.msg = "Cheat â€” pawn " + (i + 1) + " langsung Home.";
+            state.msg = "Cheat — pawn " + (i + 1) + " langsung Home.";
             return publish();
         }
         if (op === "resetfoe") {
             state.pawns[1] = [-1, -1, -1];
             state.moves = { id: ++state.moveId, list: [0, 1, 2].map((j) => ({ pl: 1, pi: j, path: [-1] })) };
             if (state.phase === "choose" && state.pick?.kind === "sorry") return discard("Tidak ada pawn Blue tersisa");
-            state.msg = "Cheat â€” semua pawn Blue kembali ke pen.";
+            state.msg = "Cheat — semua pawn Blue kembali ke pen.";
             return publish();
         }
         if (op === "skipfoe") {
             if (state.turn !== 1 || state.phase === "anim") return;
-            state.msg = "Cheat â€” giliran Blue dilewati.";
+            state.msg = "Cheat — giliran Blue dilewati.";
             return endTurn();
         }
         if (op === "win") { state.pawns[0] = [42, 42, 42]; return gameOver(0); }
@@ -840,7 +1088,12 @@ function removeSorryStyle() {
         switch (action.type) {
             case "restart":
                 if (online && slot !== 0) return; // hanya host yang boleh restart
-                startGame(action.newLevel ? newSeed() : state.level.seed);
+                if (action.newLevel) {
+                    const next = (state?.level?.levelNum || currentLevelNum || 1) + 1;
+                    startGame(next);
+                } else {
+                    startGame(state?.level?.levelNum || currentLevelNum || 1);
+                }
                 return;
             case "cheat":
                 if (online) return;
@@ -927,7 +1180,7 @@ function removeSorryStyle() {
         if (!state) {
             ov.card.hidden = true;
             ov.over.hidden = true;
-            statusEl.textContent = online ? "Menunggu hostâ€¦" : "Ready";
+            statusEl.textContent = online ? "Menunggu host…" : "Ready";
             return;
         }
         const me = mySeat(), foe = 1 - me, mine = state.turn === me;
@@ -947,22 +1200,22 @@ function removeSorryStyle() {
         });
 
         // HUD
-        el.turn.textContent = nameOf(state.turn) + " Â· " + COLOR_NAME[state.turn];
+        el.turn.textContent = nameOf(state.turn) + " · " + COLOR_NAME[state.turn];
         el.turndot.style.background = COLS[state.turn];
         el.seat.textContent = COLOR_NAME[me];
         el.seat.style.color = DARK[me];
         el.h0.textContent = countHome(me) + "/3";
         el.h1.textContent = countHome(foe) + "/3";
         el.cards.textContent = state.cards[0] + state.cards[1];
-        el.level.textContent = state.level.label + " Â· " + state.level.scenario;
+        el.level.textContent = state.level.label + " · " + state.level.scenario;
         el.msg.textContent = state.msg;
         const lvS = svg.querySelector('[data-el="lvScenario"]');
         const lvN = svg.querySelector('[data-el="lvSeed"]');
-        if (lvS) lvS.textContent = "Level " + state.level.label + " Â· " + state.level.scenario;
-        if (lvN) lvN.textContent = "deck " + state.level.deckSize + " cards Â· solvable âœ“";
+        if (lvS) lvS.textContent = "Level " + state.level.label + " · " + state.level.scenario;
+        if (lvN) lvN.textContent = "deck " + state.level.deckSize + " cards · solvable ✓";
         statusEl.textContent = online
-            ? (room.isHost ? "Room Â· host Â· " : "Room Â· guest Â· ") + "You are " + COLOR_NAME[me]
-            : "Solo vs AI Â· You are " + COLOR_NAME[me];
+            ? (room.isHost ? "Room · host · " : "Room · guest · ") + "You are " + COLOR_NAME[me]
+            : "Solo vs AI · You are " + COLOR_NAME[me];
 
         // deck & kartu mini
         deckEl.classList.toggle("hot", state.phase === "draw" && mine);
@@ -1017,10 +1270,10 @@ function removeSorryStyle() {
             el.ovTitle.textContent = win ? "You win!" : nameOf(state.winner) + " wins!";
             el.ovTitle.className = win ? "s-win" : "s-lose";
             el.ovSub.textContent = "Level " + state.level.label + " (" + state.level.scenario + "). " +
-                "Kartu: " + COLOR_NAME[me] + " " + state.cards[me] + " â€“ " + COLOR_NAME[foe] + " " + state.cards[foe] +
-                ". Kills " + state.kills[me] + "â€“" + state.kills[foe] +
-                ". Swaps " + state.swaps[me] + "â€“" + state.swaps[foe] +
-                (state.cheated ? " Â· (cheats used)" : "");
+                "Kartu: " + COLOR_NAME[me] + " " + state.cards[me] + " – " + COLOR_NAME[foe] + " " + state.cards[foe] +
+                ". Kills " + state.kills[me] + "–" + state.kills[foe] +
+                ". Swaps " + state.swaps[me] + "–" + state.swaps[foe] +
+                (state.cheated ? " · (cheats used)" : "");
             const guestLocked = online && !room.isHost;
             el.ovRestart.disabled = guestLocked;
             el.ovNew.disabled = guestLocked;
@@ -1138,13 +1391,14 @@ function removeSorryStyle() {
         keep(room.onRoom?.((nextRoom) => { roomData = nextRoom; render(); }));
         if (room.isHost) {
             keep(room.onAction?.((action) => applyAction(action, 1)));
-            startGame(newSeed()); // host: acak kursi + giliran pertama, lalu publish
+            startGame(1); // host: mulai dari level 1 campaign (kursi/giliran tetap dari data level)
         } else {
             keep(room.onState?.((nextState) => { state = nextState; render(); }));
             render(); // tampilkan "menunggu host"
         }
     } else {
-        startGame(newSeed()); // mode AI: giliran pertama acak (coin flip)
+        const prog = loadSorryProgress();
+        startGame(prog.lastLevel || 1); // mode AI: lanjut campaign, progress di-reset/versioned
     }
 
     return {

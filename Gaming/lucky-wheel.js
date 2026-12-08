@@ -81,12 +81,297 @@ const SEGMENTS = [
 ];
 const COLLECT_KEYS = ["star", "candy", "gem", "ticket", "coin", "mystery"];
 const COLLECT_LABELS = { star: "Star", candy: "Candy", gem: "Gem", ticket: "Ticket", coin: "Coin", mystery: "Mystery" };
-const TOTAL_SPINS = 12;
-const START_BALANCE = 100;
-const SPIN_COST = 10;
 const SPIN_MS = 3700;
-/* Mystery: [delta, weight] — can grow or shrink the balance */
+const CAMPAIGN_SCHEMA_VERSION = 2;
+const PROGRESS_KEY = "luckyWheelCampaign_v2";
+const LEGACY_KEYS = ["luckyWheelBest", "luckyWheelCampaign", "luckyWheelCampaign_v1"];
+/* Mystery: [delta, weight] - can grow or shrink the balance */
 const MYSTERY_OUTCOMES = [[-20, 2], [-10, 3], [5, 3], [15, 2], [30, 1]];
+const SCRIPTED_MYSTERY_PAY = 15; // deterministic, fair payout used for handcrafted scripted mystery spins
+
+function makeRng(seed) {
+    let t = (seed >>> 0) || 1;
+    return function rng() {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), t | 1);
+        r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+const LEVELS = [
+  {id:1,name:"First Spin",modal:120,spinCost:10,maxSpins:10,target:{type:'balance',value:140},seed:1101,script:[4,0,4,1,4,2,3,4,0,4]},
+  {id:2,name:"Coin Warmup",modal:100,spinCost:10,maxSpins:10,target:{type:'balance',value:130},seed:1102,script:[4,1,4,2,0,4,3,0,4,1]},
+  {id:3,name:"Lucky Start",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:140},seed:1103,script:[4,4,2,4,1,4,3,0,4,0,4,2]},
+  {id:4,name:"Steady Gain",modal:110,spinCost:10,maxSpins:12,target:{type:'balance',value:150},seed:1104,script:[4,4,0,4,4,2,3,4,0,0,1,4]},
+  {id:5,name:"Prize Peek",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:2},seed:1105,script:[0,4,1,3,2,3,4,0,1,2,3,4]},
+  {id:6,name:"Triple Pick",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:3},seed:1106,script:[0,1,2,4,3,3,4,0,1,2,3,4]},
+  {id:7,name:"Safe Balance",modal:130,spinCost:10,maxSpins:10,target:{type:'balance',value:160},seed:1107,script:[4,4,0,4,1,2,3,4,0,4]},
+  {id:8,name:"Gem Hunt",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:3},seed:1108,script:[2,4,0,1,4,3,0,2,0,1,3,4]},
+  {id:9,name:"Coin Boost",modal:90,spinCost:10,maxSpins:12,target:{type:'balance',value:130},seed:1109,script:[4,4,4,1,4,2,4,3,0,0,4,1]},
+  {id:10,name:"Warmup Finale",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:160},seed:1110,script:[5,0,4,1,2,4,3,0,4,0,1,2]},
+  {id:11,name:"Budget Spin",modal:100,spinCost:10,maxSpins:11,target:{type:'balance',value:140},seed:1201,script:[4,4,0,4,1,4,2,4,3,0,1]},
+  {id:12,name:"Small Steps",modal:90,spinCost:10,maxSpins:12,target:{type:'balance',value:130},seed:1202,script:[4,4,0,4,1,4,2,4,3,0,1,2]},
+  {id:13,name:"Candy Cash",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:3},seed:1203,script:[1,0,4,2,3,3,4,1,0,2,3,4]},
+  {id:14,name:"Tight Purse",modal:80,spinCost:10,maxSpins:12,target:{type:'balance',value:120},seed:1204,script:[4,4,4,4,4,1,2,3,0,1,2,4]},
+  {id:15,name:"Four of a Kind",modal:100,spinCost:10,maxSpins:14,target:{type:'collect',count:4},seed:1205,script:[0,1,2,3,4,0,4,0,1,2,3,4,0,0]},
+  {id:16,name:"Coin Route",modal:100,spinCost:10,maxSpins:10,target:{type:'balance',value:150},seed:1206,script:[4,4,4,0,4,1,4,2,3,4]},
+  {id:17,name:"Mystery Walk",modal:110,spinCost:10,maxSpins:12,target:{type:'balance',value:150},seed:1207,script:[4,4,0,4,1,2,4,3,0,4,0,1]},
+  {id:18,name:"Ticket Dash",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:3},seed:1208,script:[3,4,0,1,2,0,4,3,0,1,2,4]},
+  {id:19,name:"Lean Budget",modal:80,spinCost:10,maxSpins:10,target:{type:'balance',value:110},seed:1209,script:[4,0,4,1,4,2,3,0,4,0]},
+  {id:20,name:"Double Five",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:170},seed:1210,script:[5,5,4,0,1,2,3,4,0,1,2,4]},
+  {id:21,name:"Collector",modal:110,spinCost:10,maxSpins:14,target:{type:'collect',count:4},seed:1211,script:[0,2,4,1,3,0,4,0,2,1,3,4,0,0]},
+  {id:22,name:"Narrow Margin",modal:90,spinCost:10,maxSpins:10,target:{type:'balance',value:130},seed:1212,script:[4,4,4,4,0,2,3,0,4,1]},
+  {id:23,name:"Star Saver",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:3},seed:1213,script:[0,4,2,1,3,3,4,0,2,1,3,4]},
+  {id:24,name:"Coin Ladder",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:160},seed:1214,script:[5,4,0,4,1,4,2,3,0,1,4,2]},
+  {id:25,name:"Checkpoint",modal:120,spinCost:10,maxSpins:12,target:{type:'balance',value:180},seed:1215,script:[5,4,4,1,2,3,4,0,0,1,2,4]},
+  {id:26,name:"Tighter Spins",modal:90,spinCost:10,maxSpins:9,target:{type:'balance',value:130},seed:1301,script:[4,4,4,4,1,2,3,0,4]},
+  {id:27,name:"Risky Bet",modal:80,spinCost:10,maxSpins:10,target:{type:'balance',value:130},seed:1302,script:[5,0,1,4,2,3,0,4,0,1]},
+  {id:28,name:"Four Corners",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:4},seed:1303,script:[0,3,4,1,2,0,4,0,3,1,2,4]},
+  {id:29,name:"Mystery Budget",modal:90,spinCost:10,maxSpins:11,target:{type:'balance',value:130},seed:1304,script:[4,4,0,4,1,2,4,3,0,4,0]},
+  {id:30,name:"Gem Rush",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:4},seed:1305,script:[2,0,1,3,4,0,2,0,1,3,4,0]},
+  {id:31,name:"High Cost",modal:140,spinCost:15,maxSpins:10,target:{type:'balance',value:170},seed:1306,script:[4,5,0,1,2,4,3,0,4,0]},
+  {id:32,name:"Slim Wallet",modal:70,spinCost:10,maxSpins:10,target:{type:'balance',value:110},seed:1307,script:[4,4,4,4,1,2,3,0,4,1]},
+  {id:33,name:"Five Hunt",modal:110,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1308,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1]},
+  {id:34,name:"Big Push",modal:100,spinCost:10,maxSpins:10,target:{type:'balance',value:170},seed:1309,script:[5,5,0,1,4,2,3,0,4,1]},
+  {id:35,name:"Candy Storm",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:4},seed:1310,script:[1,2,0,3,4,0,1,2,0,3,4,0]},
+  {id:36,name:"Nerve Test",modal:80,spinCost:10,maxSpins:9,target:{type:'balance',value:120},seed:1311,script:[4,4,4,4,1,2,3,0,4]},
+  {id:37,name:"Prize Streak",modal:110,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1312,script:[3,0,1,2,4,7,3,0,1,2,4,0,3,0]},
+  {id:38,name:"Costly Spins",modal:160,spinCost:20,maxSpins:10,target:{type:'balance',value:200},seed:1313,script:[5,4,5,0,1,2,3,0,4,1]},
+  {id:39,name:"Balance Beam",modal:90,spinCost:10,maxSpins:10,target:{type:'balance',value:140},seed:1314,script:[5,0,4,1,2,3,0,4,0,1]},
+  {id:40,name:"Midway Mark",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:170},seed:1315,script:[5,5,4,0,1,2,3,0,4,1,2,4]},
+  {id:41,name:"Collector II",modal:120,spinCost:10,maxSpins:14,target:{type:'collect',count:4},seed:1401,script:[0,1,2,3,4,0,4,0,1,2,3,4,0,0]},
+  {id:42,name:"Five Pieces",modal:120,spinCost:10,maxSpins:16,target:{type:'collect',count:5},seed:1402,script:[0,1,2,3,4,7,4,0,1,2,3,4,0,0,1,2]},
+  {id:43,name:"Full Set Chase",modal:130,spinCost:10,maxSpins:18,target:{type:'all'},seed:1403,script:[0,1,2,3,4,7,4,0,1,2,3,4,0,0,1,2,3,4]},
+  {id:44,name:"Ticket Run",modal:100,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1404,script:[3,0,2,1,4,7,3,0,2,1,4,0,3,0]},
+  {id:45,name:"Mystery Set",modal:110,spinCost:10,maxSpins:16,target:{type:'collect',count:5},seed:1405,script:[7,0,1,2,3,4,0,0,1,2,3,4,0,0,1,2]},
+  {id:46,name:"Coin Collector",modal:100,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1406,script:[4,0,1,2,3,7,4,0,1,2,3,0,4,0]},
+  {id:47,name:"All Six",modal:140,spinCost:10,maxSpins:18,target:{type:'all'},seed:1407,script:[0,4,1,2,3,7,4,0,1,2,3,0,4,0,1,2,3,4]},
+  {id:48,name:"Tight Collection",modal:90,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1408,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1]},
+  {id:49,name:"Jackpot Dream",modal:120,spinCost:10,maxSpins:15,target:{type:'jackpot'},seed:1409,script:[4,0,1,2,3,0,4,0,1,2,3,4,0,0,6]},
+  {id:50,name:"Halfway Jackpot",modal:150,spinCost:10,maxSpins:12,target:{type:'jackpot'},seed:1410,script:[4,0,1,2,3,0,4,0,1,2,3,6]},
+  {id:51,name:"Pressure",modal:80,spinCost:10,maxSpins:10,target:{type:'balance',value:120},seed:1501,script:[4,4,4,4,1,2,3,0,4,1]},
+  {id:52,name:"Expensive Wheel",modal:150,spinCost:15,maxSpins:12,target:{type:'balance',value:190},seed:1502,script:[5,4,0,1,2,4,3,0,4,0,1,2]},
+  {id:53,name:"Five Under",modal:100,spinCost:10,maxSpins:13,target:{type:'collect',count:5},seed:1503,script:[0,1,2,3,7,4,0,1,2,3,4,0,0]},
+  {id:54,name:"Balance Push",modal:90,spinCost:10,maxSpins:10,target:{type:'balance',value:150},seed:1504,script:[5,4,0,1,4,2,3,0,4,0]},
+  {id:55,name:"All or Nothing",modal:140,spinCost:10,maxSpins:16,target:{type:'all'},seed:1505,script:[0,1,2,3,4,7,4,0,1,2,3,4,0,0,1,2]},
+  {id:56,name:"Lean Collect",modal:90,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1506,script:[0,2,1,3,4,7,0,2,1,3,4,0,0,2]},
+  {id:57,name:"High Stakes",modal:200,spinCost:25,maxSpins:10,target:{type:'balance',value:260},seed:1507,script:[5,5,5,0,1,2,3,0,4,1]},
+  {id:58,name:"Quick Jackpot",modal:120,spinCost:10,maxSpins:10,target:{type:'jackpot'},seed:1508,script:[4,0,1,2,3,0,4,0,1,6]},
+  {id:59,name:"Scrimp",modal:70,spinCost:10,maxSpins:10,target:{type:'balance',value:100},seed:1509,script:[4,4,0,1,2,4,3,0,4,0]},
+  {id:60,name:"Prize Marathon",modal:130,spinCost:10,maxSpins:18,target:{type:'all'},seed:1510,script:[1,0,2,3,4,7,1,0,2,3,4,0,1,0,2,3,4,0]},
+  {id:61,name:"Coin Squeeze",modal:80,spinCost:10,maxSpins:9,target:{type:'balance',value:120},seed:1511,script:[5,0,4,1,2,3,0,4,0]},
+  {id:62,name:"Four Fast",modal:100,spinCost:10,maxSpins:10,target:{type:'collect',count:4},seed:1512,script:[0,1,2,3,4,0,4,0,1,2]},
+  {id:63,name:"Bankroll Build",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:180},seed:1513,script:[5,5,0,4,1,2,3,0,4,1,2,3]},
+  {id:64,name:"Mystery Marathon",modal:110,spinCost:10,maxSpins:16,target:{type:'collect',count:5},seed:1514,script:[7,0,1,2,3,4,0,0,1,2,3,4,0,0,1,2]},
+  {id:65,name:"Edge Balance",modal:70,spinCost:10,maxSpins:9,target:{type:'balance',value:110},seed:1515,script:[5,4,0,1,2,3,0,4,0]},
+  {id:66,name:"Costly Hunt",modal:140,spinCost:15,maxSpins:12,target:{type:'collect',count:5},seed:1601,script:[0,1,2,3,4,7,0,1,2,3,4,0]},
+  {id:67,name:"Big Target",modal:100,spinCost:10,maxSpins:12,target:{type:'balance',value:190},seed:1602,script:[5,5,5,1,2,3,4,0,0,1,2,4]},
+  {id:68,name:"All Six Tight",modal:120,spinCost:10,maxSpins:16,target:{type:'all'},seed:1603,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2,3]},
+  {id:69,name:"Jackpot Mid",modal:130,spinCost:10,maxSpins:12,target:{type:'jackpot'},seed:1604,script:[4,0,1,2,3,0,4,0,1,2,6,4]},
+  {id:70,name:"Thin Margin",modal:70,spinCost:10,maxSpins:8,target:{type:'balance',value:110},seed:1605,script:[5,4,0,1,2,3,0,4]},
+  {id:71,name:"Premium Spin",modal:180,spinCost:20,maxSpins:10,target:{type:'balance',value:240},seed:1606,script:[5,5,0,1,4,2,3,0,4,1]},
+  {id:72,name:"Five Sprint",modal:100,spinCost:10,maxSpins:12,target:{type:'collect',count:5},seed:1607,script:[0,1,2,3,4,7,0,1,2,3,4,0]},
+  {id:73,name:"Balance Grind",modal:90,spinCost:10,maxSpins:12,target:{type:'balance',value:160},seed:1608,script:[5,5,0,1,4,2,3,0,4,0,1,2]},
+  {id:74,name:"Full House",modal:140,spinCost:10,maxSpins:18,target:{type:'all'},seed:1609,script:[2,0,1,3,4,7,2,0,1,3,4,0,2,0,1,3,4,0]},
+  {id:75,name:"Jackpot Pressure",modal:100,spinCost:10,maxSpins:10,target:{type:'jackpot'},seed:1610,script:[4,0,1,2,3,0,4,0,1,6]},
+  {id:76,name:"No Room",modal:70,spinCost:10,maxSpins:9,target:{type:'balance',value:120},seed:1611,script:[5,4,0,4,1,2,3,0,0]},
+  {id:77,name:"Collector III",modal:110,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1612,script:[3,1,0,2,4,7,3,1,0,2,4,0,3,1]},
+  {id:78,name:"High Roller",modal:250,spinCost:25,maxSpins:12,target:{type:'balance',value:330},seed:1613,script:[5,5,5,5,0,1,2,3,0,4,1,2]},
+  {id:79,name:"All Six Rush",modal:120,spinCost:10,maxSpins:15,target:{type:'all'},seed:1614,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2]},
+  {id:80,name:"Late Jackpot",modal:140,spinCost:10,maxSpins:14,target:{type:'jackpot'},seed:1615,script:[4,0,1,2,3,0,4,0,1,2,3,4,0,6]},
+  {id:81,name:"Crunch Time",modal:70,spinCost:10,maxSpins:8,target:{type:'balance',value:110},seed:1701,script:[5,4,0,4,1,2,3,0]},
+  {id:82,name:"Costly Collect",modal:150,spinCost:15,maxSpins:14,target:{type:'collect',count:5},seed:1702,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1]},
+  {id:83,name:"Banker",modal:100,spinCost:10,maxSpins:10,target:{type:'balance',value:180},seed:1703,script:[5,5,4,0,1,2,3,0,4,0]},
+  {id:84,name:"Full Set Pro",modal:130,spinCost:10,maxSpins:16,target:{type:'all'},seed:1704,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2,3]},
+  {id:85,name:"Jackpot Hunt",modal:110,spinCost:10,maxSpins:11,target:{type:'jackpot'},seed:1705,script:[4,0,1,2,3,0,4,0,1,2,6]},
+  {id:86,name:"Tight Bankroll",modal:80,spinCost:10,maxSpins:9,target:{type:'balance',value:130},seed:1706,script:[5,4,0,4,1,2,3,0,4]},
+  {id:87,name:"Expensive All",modal:180,spinCost:15,maxSpins:18,target:{type:'all'},seed:1707,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2,3,4,0]},
+  {id:88,name:"Big Balance",modal:120,spinCost:10,maxSpins:12,target:{type:'balance',value:210},seed:1708,script:[5,5,4,0,1,2,3,0,4,0,1,2]},
+  {id:89,name:"Mystery Master",modal:100,spinCost:10,maxSpins:14,target:{type:'collect',count:5},seed:1709,script:[7,0,1,2,3,4,0,0,1,2,3,4,0,0]},
+  {id:90,name:"Final Sprint",modal:90,spinCost:10,maxSpins:10,target:{type:'balance',value:160},seed:1710,script:[5,5,0,1,4,2,3,0,4,0]},
+  {id:91,name:"Master Budget",modal:70,spinCost:10,maxSpins:8,target:{type:'balance',value:120},seed:1801,script:[5,5,0,1,2,3,0,4]},
+  {id:92,name:"Master Collect",modal:110,spinCost:10,maxSpins:14,target:{type:'all'},seed:1802,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1]},
+  {id:93,name:"Master Jackpot",modal:120,spinCost:10,maxSpins:12,target:{type:'jackpot'},seed:1803,script:[4,0,1,2,3,0,4,0,1,2,3,6]},
+  {id:94,name:"High Fee",modal:200,spinCost:25,maxSpins:10,target:{type:'balance',value:280},seed:1804,script:[5,5,5,5,0,1,2,3,4,0]},
+  {id:95,name:"Lean All",modal:100,spinCost:10,maxSpins:15,target:{type:'all'},seed:1805,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2]},
+  {id:96,name:"Grand Balance",modal:100,spinCost:10,maxSpins:11,target:{type:'balance',value:190},seed:1806,script:[5,5,4,0,1,2,3,0,4,0,1]},
+  {id:97,name:"Grand Collect",modal:120,spinCost:10,maxSpins:16,target:{type:'all'},seed:1807,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2,3]},
+  {id:98,name:"Grand Jackpot",modal:150,spinCost:15,maxSpins:12,target:{type:'jackpot'},seed:1808,script:[4,0,1,2,3,0,4,0,1,2,3,6]},
+  {id:99,name:"Penalty Wheel",modal:90,spinCost:10,maxSpins:10,target:{type:'balance',value:150},seed:1809,script:[5,4,4,0,1,2,3,0,4,0]},
+  {id:100,name:"Grand Finale",modal:130,spinCost:10,maxSpins:18,target:{type:'all'},seed:1810,script:[0,1,2,3,4,7,0,1,2,3,4,0,0,1,2,3,4,7]}
+];
+
+function targetText(target) {
+    if (!target) return "Reach the goal";
+    if (target.type === "balance") return "Reach balance >= " + target.value + " coins";
+    if (target.type === "collect") return "Collect " + target.count + " prize types";
+    if (target.type === "all") return "Collect all 6 prize types";
+    if (target.type === "jackpot") return "Hit the Jackpot";
+    return "Reach the goal";
+}
+
+function isTargetMet(target, p) {
+    if (!target) return false;
+    if (target.type === "balance") return p.coins >= target.value;
+    if (target.type === "collect") return p.collected.length >= target.count;
+    if (target.type === "all") return collectionComplete(p.collected);
+    if (target.type === "jackpot") return !!p.hitJackpot;
+    return false;
+}
+
+function generateLevel(levelNum) {
+    // 101+ endless generator: deterministic seeded scenario/target.
+    // Keeps casino mechanic: initial bankroll, target, round limit, seed/script event.
+    const n = levelNum - 100; // 1-based endless index
+    const seed = 900000 + levelNum * 1013;
+    const rng = makeRng(seed);
+    const tier = Math.floor(n / 10);
+    const spinCost = [10, 10, 10, 15, 15, 20, 20, 25][Math.min(7, Math.floor(tier / 2))] || 10;
+    const modalBase = 90 + Math.min(120, tier * 6) + Math.floor(rng() * 30);
+    const modal = Math.round(modalBase / 5) * 5;
+    const roll = rng();
+    let target;
+    let maxSpins;
+    if (roll < 0.45) {
+        const gain = 40 + Math.min(140, tier * 6) + Math.floor(rng() * 30);
+        target = { type: "balance", value: modal + gain };
+        maxSpins = 10 + Math.min(8, Math.floor(tier / 3)) + Math.floor(rng() * 3);
+    } else if (roll < 0.75) {
+        const count = Math.min(6, 4 + Math.floor(rng() * 2) + (tier > 8 ? 1 : 0));
+        if (count >= 6) {
+            target = { type: "all" };
+            maxSpins = 16 + Math.min(4, Math.floor(tier / 4));
+        } else {
+            target = { type: "collect", count: Math.max(4, count) };
+            maxSpins = 12 + Math.min(5, Math.floor(tier / 3)) + Math.floor(rng() * 2);
+        }
+    } else {
+        target = { type: "jackpot" };
+        maxSpins = 10 + Math.min(6, Math.floor(tier / 4)) + Math.floor(rng() * 3);
+    }
+    // Build a fair scripted sequence so generated scenario is solvable.
+    const script = buildFairScript({ modal, spinCost, maxSpins, target, seed });
+    return {
+        id: levelNum,
+        name: "Endless " + n,
+        modal,
+        spinCost,
+        maxSpins,
+        target,
+        seed,
+        script,
+        endless: true,
+    };
+}
+
+function buildFairScript(cfg) {
+    const { modal, spinCost, maxSpins, target, seed } = cfg;
+    const rng = makeRng(seed ^ 0xA5A5A5A5);
+    const script = [];
+    let coins = modal;
+    const collected = [];
+    const pickCollectIdx = () => {
+        const order = [0,1,2,3,4,7]; // star,candy,gem,ticket,coin,mystery
+        for (const i of order) { const k = SEGMENTS[i].collect; if (k && !collected.includes(k)) return i; }
+        return 4;
+    };
+    for (let i = 0; i < maxSpins; i++) {
+        if (coins < spinCost) { script.push(4); coins = Math.max(0, coins - spinCost + 20); continue; }
+        let idx;
+        const remaining = maxSpins - i;
+        const met = isTargetMet(target, { coins, collected, hitJackpot: false });
+        if (met) {
+            idx = [0,1,2,3,4,7,4,0,1,2,3,4][Math.floor(rng() * 12)];
+        } else if (target.type === "jackpot") {
+            if (remaining <= 2 || (coins >= spinCost + 10 && rng() < 0.25)) idx = 6;
+            else idx = (coins < spinCost + 20) ? 4 : [4,0,1,2,3,7,4][Math.floor(rng()*7)];
+        } else if (target.type === "all" || target.type === "collect") {
+            const need = target.type === "all" ? 6 : target.count;
+            const missing = need - collected.length;
+            if (missing >= remaining) idx = pickCollectIdx();
+            else if (missing === remaining - 1 && rng() < 0.7) idx = pickCollectIdx();
+            else if (coins < spinCost + 15 && !collected.includes("coin")) idx = 4;
+            else if (rng() < 0.55) idx = pickCollectIdx();
+            else idx = [4,4,5,0,1,2,3,7][Math.floor(rng()*8)];
+        } else { // balance
+            const deficit = target.value - coins;
+            if (deficit <= 40 && coins - spinCost + 50 >= target.value) idx = 5;
+            else if (deficit <= 10 && coins - spinCost + 20 >= target.value) idx = 4;
+            else if (coins < spinCost + 20) idx = 4;
+            else idx = [4,4,5,4,0,1,2,3,4,7][Math.floor(rng()*10)];
+        }
+        coins -= spinCost;
+        const seg = SEGMENTS[idx];
+        const pay = (idx === 7) ? SCRIPTED_MYSTERY_PAY : seg.pay;
+        coins = Math.max(0, coins + pay);
+        if (seg.collect && !collected.includes(seg.collect)) collected.push(seg.collect);
+        script.push(idx);
+        if (isTargetMet(target, { coins, collected, hitJackpot: idx === 6 })) {
+            while (script.length < maxSpins) {
+                const fill = (coins < spinCost + 10) ? 4 : [0,1,2,3,4,7,4,0,1,2,3,4][Math.floor(rng()*12)];
+                coins -= spinCost;
+                const p2 = (fill === 7) ? SCRIPTED_MYSTERY_PAY : SEGMENTS[fill].pay;
+                coins = Math.max(0, coins + p2);
+                if (SEGMENTS[fill].collect && !collected.includes(SEGMENTS[fill].collect)) collected.push(SEGMENTS[fill].collect);
+                script.push(fill);
+            }
+            break;
+        }
+    }
+    // Ensure solvability; if not, patch.
+    let c = modal; const col = [];
+    let met = false;
+    for (let i=0;i<script.length;i++){ c-=spinCost; const idx=script[i]; c=Math.max(0,c+(idx===7?SCRIPTED_MYSTERY_PAY:SEGMENTS[idx].pay)); if(SEGMENTS[idx].collect && !col.includes(SEGMENTS[idx].collect)) col.push(SEGMENTS[idx].collect); if(isTargetMet(target,{coins:c,collected:col,hitJackpot:idx===6})){ met=true; break; } }
+    if (!met) {
+        if (target.type === 'jackpot') { script[script.length-1] = 6; }
+        else if (target.type === 'balance') {
+            for (let i=script.length-1;i>=0;i--) { script[i]=5; c = simCoins(modal,spinCost,script); if(c>=target.value) break; }
+        } else {
+            const seen = new Set();
+            for (const idx of script){ const k=SEGMENTS[idx].collect; if(k) seen.add(k); }
+            const missing = [];
+            for (const i of [0,1,2,3,4,7]){ const k=SEGMENTS[i].collect; if(k && !seen.has(k)) missing.push(i); }
+            for (let i=0;i<script.length && missing.length;i++){ const idx=script[i]; const k=SEGMENTS[idx].collect; if(!k || seen.has(k)) { script[i]=missing.shift(); } }
+        }
+    }
+    return script;
+}
+function simCoins(modal, spinCost, script){
+    let c=modal; for(const idx of script){ c-=spinCost; c=Math.max(0,c+(idx===7?SCRIPTED_MYSTERY_PAY:SEGMENTS[idx].pay)); } return c;
+}
+
+function getLevel(levelNum) {
+    if (levelNum <= LEVELS.length) return LEVELS[levelNum - 1];
+    return generateLevel(levelNum);
+}
+
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { version: CAMPAIGN_SCHEMA_VERSION, maxUnlocked: 1, bestLevel: 0, bestCoins: 0 };
+        const data = JSON.parse(raw);
+        if (!data || data.version !== CAMPAIGN_SCHEMA_VERSION) return { version: CAMPAIGN_SCHEMA_VERSION, maxUnlocked: 1, bestLevel: 0, bestCoins: 0 };
+        return {
+            version: CAMPAIGN_SCHEMA_VERSION,
+            maxUnlocked: Math.max(1, Math.min(9999, Number(data.maxUnlocked) || 1)),
+            bestLevel: Math.max(0, Number(data.bestLevel) || 0),
+            bestCoins: Math.max(0, Number(data.bestCoins) || 0),
+        };
+    } catch (_) {
+        return { version: CAMPAIGN_SCHEMA_VERSION, maxUnlocked: 1, bestLevel: 0, bestCoins: 0 };
+    }
+}
+
+function saveProgress(progress) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (_) { /* ignore */ }
+}
+
+function clearLegacyProgress() {
+    for (const k of LEGACY_KEYS) {
+        try { localStorage.removeItem(k); } catch (_) { /* ignore */ }
+    }
+}
 
 function spinIndex(rng = Math.random) {
     let total = 0;
@@ -204,15 +489,18 @@ export function mount(root, context = {}) {
         hud: {
             keys: { score: "coins", best: "best" },
             hiddenChips: ["bet", "turn"],
-            values: { coins: String(START_BALANCE), best: "0" },
+            values: { coins: "100", best: "0" },
         },
         info: [
             { raw: '<span class="gui-chip" data-status>Ready</span>' },
-            { raw: '<span class="gui-chip">SPINS <b data-hud="spins">' + TOTAL_SPINS + '</b></span>' },
-            { raw: '<span class="gui-chip">PRIZES <b data-hud="prizes">0/6</b></span>' },
+            { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1</b></span>' },
+            { raw: '<span class="gui-chip">SPINS <b data-hud="spins">12</b></span>' },
+            { raw: '<span class="gui-chip">TARGET <b data-hud="target">?</b></span>' },
         ],
         controls: [
             { label: "Spin", attrs: ' data-act="spin" data-spin-btn title="Space / Enter"' },
+            { label: "Prev", attrs: ' data-act="prev" title="Previous level"' },
+            { label: "Next", attrs: ' data-act="next" title="Next level"' },
         ],
         board: {
             type: "builder",
@@ -225,7 +513,7 @@ export function mount(root, context = {}) {
                 const hub = mk("div", { class: "lw-hub" }, wrap);
                 const spin = mk("button", { class: "lw-spin", type: "button", "data-act": "spin", disabled: "" }, hub);
                 mk("b", { text: "SPIN" }, spin);
-                mk("small", { text: "−" + SPIN_COST }, spin);
+                mk("small", { text: "-10", "data-el": "spinCost" }, spin);
                 const side = mk("div", { class: "lw-side" }, layout);
                 mk("div", { "data-el": "player" }, side);
                 mk("div", { class: "lw-banner", "data-el": "banner", "aria-live": "polite" }, side);
@@ -236,8 +524,11 @@ export function mount(root, context = {}) {
                 title: '<span data-el="overTitle"></span>',
                 body: '<p><span data-el="overSub"></span></p><p class="gui-note"><span data-el="overStats"></span></p>',
                 note: "R to restart",
-                primary: "Play again", primaryAction: "restart",
-                actions: [{ label: "Exit game", attrs: " data-exit" }],
+                primary: "Next level", primaryAction: "next",
+                actions: [
+                    { label: "Retry level", attrs: " data-act=\"restart\"" },
+                    { label: "Exit game", attrs: " data-exit" },
+                ],
             },
             pause: {
                 title: "Paused",
@@ -267,11 +558,12 @@ export function mount(root, context = {}) {
                     { title: "Mobile", items: [
                         "Tap SPIN in the controls or the wheel hub to spin.",
                     ] },
-                    { title: "Rules", items: [
-                        "Every spin costs " + SPIN_COST + " coins. Prizes pay coins; Mystery can take them away.",
-                        "Collect all 6 prize types or land the Jackpot to win.",
-                        "If you run out of spins or coins, the game ends.",
-                        "Your best balance is saved on this device.",
+                                        { title: "Rules", items: [
+                        "Each level gives a scenario: starting coins (modal), spin cost, spin limit, and a target.",
+                        "Reach the level target to clear it. Targets can be balance, collecting prize types, collecting all 6, or hitting Jackpot.",
+                        "Every spin costs coins shown on the wheel hub. Prizes pay coins; Mystery gives a fixed bonus in campaign scenarios.",
+                        "Levels 1-100 are handcrafted predefined scenarios. Level 101+ uses an endless generated scenario/seed.",
+                        "Progress is saved per campaign version on this device.",
                     ] },
                 ],
                 note: "Press H to reopen this guide",
@@ -333,7 +625,10 @@ export function mount(root, context = {}) {
         spins: $('[data-hud="spins"]'),
         prizes: $('[data-hud="prizes"]'),
         best: $('[data-hud="best"]'),
+        level: $('[data-hud="level"]'),
+        target: $('[data-hud="target"]'),
     };
+    const spinCostEl = $('[data-el="spinCost"]');
 
     /* ---------------- icons ---------------- */
     const ICONS = {
@@ -347,6 +642,7 @@ export function mount(root, context = {}) {
     };
     const icon = (key, size) =>
         '<svg viewBox="-14 -14 28 28" width="' + size + '" height="' + size + '" aria-hidden="true">' + ICONS[key] + "</svg>";
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
     /* ---------------- static wheel art (fixed layout, muted flat wedges) ---------------- */
     {
@@ -372,17 +668,24 @@ export function mount(root, context = {}) {
         wheelSvg.innerHTML = s;
     }
 
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { /* ignore */ }
+    clearLegacyProgress();
+    let progress = loadProgress();
+    saveProgress(progress);
+    let best = progress.bestCoins || 0;
     let savedGame = null;
 
     /* ---------------- state ---------------- */
-    function newPlayer() {
-        return { coins: START_BALANCE, spins: TOTAL_SPINS, collected: [], forced: null };
+    function newPlayer(level) {
+        return { coins: level.modal, spins: level.maxSpins, collected: [], forced: null, hitJackpot: false };
     }
-    function freshState() {
+    function freshState(levelNum) {
+        const n = Math.max(1, Number(levelNum) || 1);
+        const level = getLevel(n);
+        const rng = makeRng((level.seed || n) ^ 0xC0FFEE);
         return {
             gameId: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+            levelNum: n,
+            level,
             phase: "idle",            // idle | spinning | over
             wheelRot: 0,
             spinId: 0,
@@ -390,18 +693,29 @@ export function mount(root, context = {}) {
             last: null,               // { idx, pay, isNew, label }
             won: false,
             reason: "",
-            player: newPlayer(),
+            rng,
+            spinCount: 0,
+            player: newPlayer(level),
         };
     }
-    function canSpin(p) { return p.spins > 0 && p.coins >= SPIN_COST; }
+    function canSpin(s, p) { return p.spins > 0 && p.coins >= s.level.spinCost; }
 
     /* ---------------- rules engine ---------------- */
     function startSpin() {
         const p = state.player;
-        p.coins -= SPIN_COST;
+        const level = state.level;
+        p.coins -= level.spinCost;
         p.spins -= 1;
-        const idx = p.forced != null ? p.forced : spinIndex();
-        p.forced = null;
+        let idx;
+        if (p.forced != null) {
+            idx = p.forced;
+            p.forced = null;
+        } else if (Array.isArray(level.script) && state.spinCount < level.script.length) {
+            idx = level.script[state.spinCount];
+        } else {
+            idx = spinIndex(state.rng);
+        }
+        state.spinCount += 1;
         const target = (360 - idx * 45) % 360;
         const cur = ((state.wheelRot % 360) + 360) % 360;
         let delta = target - cur;
@@ -421,8 +735,15 @@ export function mount(root, context = {}) {
         const idx = state.pendingIdx;
         state.pendingIdx = null;
         const p = state.player;
+        const level = state.level;
         const seg = SEGMENTS[idx];
-        let pay = seg.icon === "mystery" ? mysteryDelta() : seg.pay;
+        let pay;
+        if (seg.icon === "mystery") {
+            // Scripted/predefined levels use deterministic fair mystery payout.
+            pay = (Array.isArray(level.script)) ? SCRIPTED_MYSTERY_PAY : mysteryDelta(state.rng);
+        } else {
+            pay = seg.pay;
+        }
         const before = p.coins;
         p.coins = Math.max(0, p.coins + pay); // balance can shrink but never below 0
         pay = p.coins - before;
@@ -431,11 +752,16 @@ export function mount(root, context = {}) {
             p.collected.push(seg.collect);
             isNew = true;
         }
+        if (seg.icon === "jackpot") p.hitJackpot = true;
         state.last = { idx, pay, isNew, label: seg.label };
         state.phase = "idle";
-        if (seg.icon === "jackpot") return endGame(true, "Jackpot — instant grand prize.");
-        if (collectionComplete(p.collected)) return endGame(true, "Collection complete — all 6 prizes collected.");
-        if (!canSpin(p)) return endGame(false, "Out of spins or coins. Collect prizes and manage your balance to win.");
+
+        if (isTargetMet(level.target, p)) {
+            return endGame(true, "Level " + state.levelNum + " clear! " + targetText(level.target) + ".");
+        }
+        if (!canSpin(state, p)) {
+            return endGame(false, "Out of spins or coins. " + targetText(level.target) + ".");
+        }
         publish();
     }
 
@@ -443,6 +769,14 @@ export function mount(root, context = {}) {
         state.phase = "over";
         state.won = won;
         state.reason = reason;
+        if (won) {
+            const next = state.levelNum + 1;
+            if (next > progress.maxUnlocked) progress.maxUnlocked = next;
+            if (state.levelNum > progress.bestLevel) progress.bestLevel = state.levelNum;
+        }
+        if (state.player.coins > progress.bestCoins) progress.bestCoins = state.player.coins;
+        best = progress.bestCoins;
+        saveProgress(progress);
         publish();
     }
 
@@ -463,17 +797,27 @@ export function mount(root, context = {}) {
     function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
         if (action.type === "spin") {
-            if (state.phase !== "idle" || !canSpin(state.player)) return;
+            if (state.phase !== "idle" || !canSpin(state, state.player)) return;
             startSpin();
         } else if (action.type === "restart") {
             cancelTimer(spinTimer);
-            state = freshState();
+            state = freshState(state ? state.levelNum : 1);
+            publish();
+        } else if (action.type === "next") {
+            cancelTimer(spinTimer);
+            const next = (state ? state.levelNum : 1) + 1;
+            state = freshState(next);
+            publish();
+        } else if (action.type === "prev") {
+            cancelTimer(spinTimer);
+            const prev = Math.max(1, (state ? state.levelNum : 1) - 1);
+            state = freshState(prev);
             publish();
         } else if (action.type === "cheat") {
             if (state.phase !== "idle") return; // no cheats mid-spin / after game over
             applyCheat(action.cheat);
-            if (collectionComplete(state.player.collected)) {
-                endGame(true, "Collection complete — all 6 prizes collected.");
+            if (isTargetMet(state.level.target, state.player)) {
+                endGame(true, "Level " + state.levelNum + " clear! " + targetText(state.level.target) + ".");
             } else {
                 publish();
             }
@@ -496,15 +840,16 @@ export function mount(root, context = {}) {
     }
 
     function playerPanelHTML(p) {
-        const stuck = state.phase !== "over" && !canSpin(p);
+        const stuck = state.phase !== "over" && !canSpin(state, p);
         const cells = COLLECT_KEYS.map((k) =>
             '<span class="lw-cell' + (p.collected.includes(k) ? " got" : "") + '">' + icon(k, 18) + "</span>"
         ).join("");
         const next = p.forced != null ? '<span class="lw-next">next: ' + SEGMENTS[p.forced].short + "</span>" : "";
         return '<div class="lw-player active">' +
-            '<div class="lw-p-head"><span class="lw-pos">YOU</span><span>Your run</span>' +
+            '<div class="lw-p-head"><span class="lw-pos">LV ' + state.levelNum + '</span><span>' + esc(state.level.name) + '</span>' +
             (stuck ? '<span class="lw-tag">stuck</span>' : "") + '<span class="lw-dot"></span></div>' +
-            '<div class="lw-nums"><span>Coins <b>' + p.coins + "</b></span><span>Spins <b>" + p.spins + "</b></span>" + next + "</div>" +
+            '<div class="lw-nums"><span>Coins <b>' + p.coins + "</b></span><span>Spins <b>" + p.spins + "</b></span><span>Cost <b>-" + state.level.spinCost + "</b></span>" + next + "</div>" +
+            '<div class="lw-nums"><span>Goal <b>' + esc(targetText(state.level.target)) + '</b></span></div>' +
             '<div class="lw-coll">' + cells + "</div></div>";
     }
 
@@ -513,9 +858,11 @@ export function mount(root, context = {}) {
         const frozen = paused || helpOpen || cheatOpen;
         if (!state) {
             statusEl.textContent = "Ready";
-            hud.coins.textContent = String(START_BALANCE);
-            hud.spins.textContent = String(TOTAL_SPINS);
+            hud.coins.textContent = "100";
+            hud.spins.textContent = "12";
             hud.prizes.textContent = "0/6";
+            if (hud.level) hud.level.textContent = "1";
+            if (hud.target) hud.target.textContent = "?";
             bestChip.hidden = best <= 0;
             hud.best.textContent = String(best);
             spinBtn.disabled = true;
@@ -533,6 +880,9 @@ export function mount(root, context = {}) {
         hud.coins.textContent = String(p.coins);
         hud.spins.textContent = String(p.spins);
         hud.prizes.textContent = p.collected.length + "/6";
+        if (hud.level) hud.level.textContent = String(state.levelNum);
+        if (hud.target) hud.target.textContent = targetText(state.level.target);
+        if (spinCostEl) spinCostEl.textContent = "-" + state.level.spinCost;
         bestChip.hidden = best <= 0;
         hud.best.textContent = String(best);
 
@@ -541,7 +891,7 @@ export function mount(root, context = {}) {
         } else if (state.phase === "spinning") {
             statusEl.textContent = "Spinning…";
         } else {
-            statusEl.textContent = canSpin(p) ? "Ready to spin" : "No spins left";
+            statusEl.textContent = canSpin(state, p) ? "Ready to spin" : "No spins left";
         }
 
         playerEl.innerHTML = playerPanelHTML(p);
@@ -553,7 +903,7 @@ export function mount(root, context = {}) {
             const sign = L.pay > 0 ? "+" + L.pay : L.pay < 0 ? "−" + -L.pay : "±0";
             bannerEl.textContent = L.label + " " + sign + (L.isNew ? " · NEW prize!" : "");
         } else {
-            bannerEl.textContent = "Spin the wheel to collect prizes. Every spin costs " + SPIN_COST + " coins.";
+            bannerEl.textContent = "Level " + state.levelNum + ": " + targetText(state.level.target) + ". Each spin costs " + state.level.spinCost + " coins.";
         }
 
         if (state.wheelRot !== shownRot) {
@@ -564,7 +914,7 @@ export function mount(root, context = {}) {
             shownRot = state.wheelRot;
         }
 
-        const canSpinNow = state.phase === "idle" && canSpin(p) && !frozen;
+        const canSpinNow = state.phase === "idle" && canSpin(state, p) && !frozen;
         spinBtn.disabled = !canSpinNow;
         hudSpinBtn.disabled = !canSpinNow;
         wheelSvg.classList.toggle("off", !canSpinNow);
@@ -583,15 +933,17 @@ export function mount(root, context = {}) {
         syncPauseButton();
 
         if (state.phase === "over") {
-            overTitle.textContent = state.won ? "You win!" : "Game over";
+            overTitle.textContent = state.won ? "Level " + state.levelNum + " Clear!" : "Level " + state.levelNum + " Failed";
             overSub.textContent = state.reason;
-            overStats.textContent = "Balance " + p.coins + " · Prizes " + p.collected.length + "/6 · Spins used " + Math.max(0, TOTAL_SPINS - p.spins);
+            overStats.textContent = "Balance " + p.coins + " | " + targetText(state.level.target) + " | Prizes " + p.collected.length + "/6 | Spins used " + Math.max(0, state.level.maxSpins - p.spins);
+            const primary = overEl.querySelector('.gui-btn-primary');
+            if (primary) {
+                primary.textContent = state.won ? "Next level" : "Retry level";
+                primary.setAttribute('data-ui-action', state.won ? 'next' : 'restart');
+                primary.dataset.act = state.won ? 'next' : 'restart';
+            }
             if (savedGame !== state.gameId) {
                 savedGame = state.gameId;
-                if (p.coins > best) {
-                    best = p.coins;
-                    try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { /* ignore */ }
-                }
             }
         }
 
@@ -604,7 +956,7 @@ export function mount(root, context = {}) {
     /* ---------------- input ---------------- */
     function trySpin() {
         if (!state || paused || helpOpen || cheatOpen || state.phase !== "idle") return;
-        if (!canSpin(state.player)) return;
+        if (!canSpin(state, state.player)) return;
         applyAction({ type: "spin" });
     }
     function toggleHelp(on) {
@@ -631,6 +983,20 @@ export function mount(root, context = {}) {
         syncFreeze();
         applyAction({ type: "restart" });
     }
+    function nextLevel() {
+        paused = false;
+        helpOpen = false;
+        cheatOpen = false;
+        syncFreeze();
+        applyAction({ type: "next" });
+    }
+    function prevLevel() {
+        paused = false;
+        helpOpen = false;
+        cheatOpen = false;
+        syncFreeze();
+        applyAction({ type: "prev" });
+    }
 
     function handleClick(event) {
         if (destroyed) return;
@@ -646,6 +1012,8 @@ export function mount(root, context = {}) {
             const a = btn.dataset.act;
             if (a === "spin") trySpin();
             else if (a === "restart") restartGame();
+            else if (a === "next") nextLevel();
+            else if (a === "prev") prevLevel();
             else if (a === "pause" || a === "resume") togglePause(false);
             else if (a === "cheats") toggleCheats();
             else if (a === "cheats-close") toggleCheats(false);
@@ -674,6 +1042,8 @@ export function mount(root, context = {}) {
             event.preventDefault(); return;
         }
         if (code === "KeyR" || k === "r") { if (state) restartGame(); event.preventDefault(); return; }
+        if (code === "KeyN" || k === "n") { if (state) nextLevel(); event.preventDefault(); return; }
+        if (code === "KeyB" || k === "b") { if (state) prevLevel(); event.preventDefault(); return; }
         if (helpOpen || cheatOpen || !state) return;
         if (paused) {
             if (code === "Space" || code === "Enter") { togglePause(false); event.preventDefault(); }
@@ -687,7 +1057,7 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
     syncFreeze();
 
-    state = freshState();
+    state = freshState(1);
     publish();
     render();
 

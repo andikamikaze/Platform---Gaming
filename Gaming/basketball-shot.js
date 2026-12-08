@@ -1,4 +1,4 @@
-/* ==== games/basketball-shot.js ==== */
+﻿/* ==== games/basketball-shot.js ==== */
 import { iconSVG } from "../JS/icons.js";
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
@@ -67,6 +67,7 @@ const DT = 1 / 240, MAX_STEPS = 240 * 8, REST_STEPS = 90, REST_SPEED = 18;
 const PREVIEW_SAMPLES = 36; /* shorter dotted guide, and far fewer physics steps */
 const THREE_X = 950;
 const ROUNDS = 5, MAX_ROUNDS = 8;
+let activeThreeX = THREE_X;
 const BANDS = [
     { label: "Near", lo: 1120, hi: 1200 },
     { label: "Mid", lo: 980, hi: 1070 },
@@ -75,7 +76,7 @@ const BANDS = [
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function clamp01(v) { return clamp(v, 0, 1); }
-function pointsFor(x) { return x < THREE_X ? 3 : 2; }
+function pointsFor(x, threeX = activeThreeX) { return x < threeX ? 3 : 2; }
 function launchSpeed(p) { return V_MIN + (V_MAX - V_MIN) * clamp01(p); }
 
 function mulberry32(seed) {
@@ -232,20 +233,235 @@ function makeCourse(rng, n) {
     return spots;
 }
 
+
+/* --------------------------- campaign levels --------------------------- */
+const CAMPAIGN_KEY = "basketballShotCampaignV1";
+const CAMPAIGN_VER = 1;
+const CAMPAIGN_TOTAL = 100;
+
+const LEVELS = [
+  {"id":1,"name":"Layup Drill","rounds":3,"ai":{"make":0.165,"thinkMin":1200,"thinkMax":1700,"jitterA":11.7,"jitterP":0.156},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":945},"target":{"kind":"win"},"spots":[{"x":1140},{"x":1015},{"x":1170}]},
+  {"id":2,"name":"Free Throw","rounds":3,"ai":{"make":0.18,"thinkMin":1200,"thinkMax":1700,"jitterA":11.4,"jitterP":0.152},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":940},"target":{"kind":"win"},"spots":[{"x":1155},{"x":1030},{"x":1185}]},
+  {"id":3,"name":"Corner Shot","rounds":3,"ai":{"make":0.195,"thinkMin":1200,"thinkMax":1700,"jitterA":11.1,"jitterP":0.148},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":935},"target":{"kind":"win"},"spots":[{"x":1170},{"x":1045},{"x":1200}]},
+  {"id":4,"name":"Mid Range","rounds":3,"ai":{"make":0.21,"thinkMin":1200,"thinkMax":1700,"jitterA":10.8,"jitterP":0.144},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":930},"target":{"kind":"win"},"spots":[{"x":1185},{"x":1060},{"x":1125}]},
+  {"id":5,"name":"Arc Test","rounds":3,"ai":{"make":0.225,"thinkMin":1200,"thinkMax":1700,"jitterA":10.5,"jitterP":0.14},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":950},"target":{"kind":"win"},"spots":[{"x":1200},{"x":1070},{"x":1140}]},
+  {"id":6,"name":"Warmup","rounds":3,"ai":{"make":0.24,"thinkMin":1200,"thinkMax":1700,"jitterA":10.2,"jitterP":0.136},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":945},"target":{"kind":"win"},"spots":[{"x":1125},{"x":985},{"x":1155}]},
+  {"id":7,"name":"Bank Shot","rounds":3,"ai":{"make":0.255,"thinkMin":1200,"thinkMax":1700,"jitterA":9.9,"jitterP":0.132},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":940},"target":{"kind":"win"},"spots":[{"x":1140},{"x":1000},{"x":1170}]},
+  {"id":8,"name":"Rhythm","rounds":3,"ai":{"make":0.27,"thinkMin":1200,"thinkMax":1700,"jitterA":9.6,"jitterP":0.128},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":935},"target":{"kind":"win"},"spots":[{"x":1155},{"x":1015},{"x":1185}]},
+  {"id":9,"name":"Step Back","rounds":3,"ai":{"make":0.285,"thinkMin":1200,"thinkMax":1700,"jitterA":9.3,"jitterP":0.124},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":930},"target":{"kind":"win"},"spots":[{"x":1170},{"x":1030},{"x":1200}]},
+  {"id":10,"name":"Baseline","rounds":3,"ai":{"make":0.3,"thinkMin":1200,"thinkMax":1700,"jitterA":9,"jitterP":0.12},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":950},"target":{"kind":"win"},"spots":[{"x":1185},{"x":1045},{"x":1125}]},
+  {"id":11,"name":"Pickup Game","rounds":3,"ai":{"make":0.288,"thinkMin":1100,"thinkMax":1600,"jitterA":8.85,"jitterP":0.128},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":945},"target":{"kind":"win"},"spots":[{"x":1200},{"x":1060},{"x":1140}]},
+  {"id":12,"name":"Fast Break","rounds":3,"ai":{"make":0.296,"thinkMin":1100,"thinkMax":1600,"jitterA":8.7,"jitterP":0.126},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":940},"target":{"kind":"win"},"spots":[{"x":1125},{"x":1070},{"x":1155}]},
+  {"id":13,"name":"Paint Attack","rounds":3,"ai":{"make":0.304,"thinkMin":1100,"thinkMax":1600,"jitterA":8.55,"jitterP":0.124},"handicap":{"player":0,"bot":0},"arena":{"label":"Street Court","threeX":935},"target":{"kind":"win"},"spots":[{"x":1140},{"x":985},{"x":1170}]},
+  {"id":14,"name":"Wing Shot","rounds":3,"ai":{"make":0.312,"thinkMin":1100,"thinkMax":1600,"jitterA":8.4,"jitterP":0.122},"handicap":{"player":0,"bot":1},"arena":{"label":"School Gym","threeX":930},"target":{"kind":"win"},"spots":[{"x":1155},{"x":1000},{"x":1185}]},
+  {"id":15,"name":"Top Key","rounds":3,"ai":{"make":0.32,"thinkMin":1100,"thinkMax":1600,"jitterA":8.25,"jitterP":0.12},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":950},"target":{"kind":"win"},"spots":[{"x":1170},{"x":1015},{"x":1200}]},
+  {"id":16,"name":"Elbow Jumper","rounds":3,"ai":{"make":0.328,"thinkMin":1100,"thinkMax":1600,"jitterA":8.1,"jitterP":0.118},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":945},"target":{"kind":"win"},"spots":[{"x":1185},{"x":1030},{"x":1125}]},
+  {"id":17,"name":"Pocket Three","rounds":3,"ai":{"make":0.336,"thinkMin":1100,"thinkMax":1600,"jitterA":7.95,"jitterP":0.116},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":940},"target":{"kind":"win"},"spots":[{"x":1200},{"x":1045},{"x":1140}]},
+  {"id":18,"name":"Drive By","rounds":3,"ai":{"make":0.344,"thinkMin":1100,"thinkMax":1600,"jitterA":7.8,"jitterP":0.114},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":935},"target":{"kind":"win"},"spots":[{"x":1125},{"x":1060},{"x":1155}]},
+  {"id":19,"name":"Pull Up","rounds":4,"ai":{"make":0.352,"thinkMin":1100,"thinkMax":1600,"jitterA":7.65,"jitterP":0.112},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":930},"target":{"kind":"win"},"spots":[{"x":1140},{"x":1070},{"x":1170},{"x":1000}]},
+  {"id":20,"name":"Fade Away","rounds":4,"ai":{"make":0.36,"thinkMin":1100,"thinkMax":1600,"jitterA":7.5,"jitterP":0.11},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":950},"target":{"kind":"win"},"spots":[{"x":1155},{"x":985},{"x":1185},{"x":1015}]},
+  {"id":21,"name":"Spot Up","rounds":4,"ai":{"make":0.368,"thinkMin":1100,"thinkMax":1600,"jitterA":7.35,"jitterP":0.108},"handicap":{"player":0,"bot":1},"arena":{"label":"School Gym","threeX":945},"target":{"kind":"win"},"spots":[{"x":1170},{"x":1000},{"x":1200},{"x":1030}]},
+  {"id":22,"name":"Catch Shoot","rounds":4,"ai":{"make":0.376,"thinkMin":1100,"thinkMax":1600,"jitterA":7.2,"jitterP":0.106},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":940},"target":{"kind":"win"},"spots":[{"x":1185},{"x":1015},{"x":1125},{"x":1045}]},
+  {"id":23,"name":"Transition","rounds":4,"ai":{"make":0.384,"thinkMin":1100,"thinkMax":1600,"jitterA":7.05,"jitterP":0.104},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":935},"target":{"kind":"win"},"spots":[{"x":1200},{"x":1030},{"x":1140},{"x":1060}]},
+  {"id":24,"name":"Second Chance","rounds":4,"ai":{"make":0.392,"thinkMin":1100,"thinkMax":1600,"jitterA":6.9,"jitterP":0.102},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":930},"target":{"kind":"win"},"spots":[{"x":1125},{"x":1045},{"x":1155},{"x":1070}]},
+  {"id":25,"name":"Clutch Time","rounds":4,"ai":{"make":0.4,"thinkMin":1100,"thinkMax":1600,"jitterA":6.75,"jitterP":0.1},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":950},"target":{"kind":"win"},"spots":[{"x":1140},{"x":1060},{"x":1170},{"x":985}]},
+  {"id":26,"name":"Pressure Cooker","rounds":4,"ai":{"make":0.406,"thinkMin":1000,"thinkMax":1500,"jitterA":6.9,"jitterP":0.099},"handicap":{"player":0,"bot":0},"arena":{"label":"School Gym","threeX":945},"target":{"kind":"win"},"spots":[{"x":1070},{"x":1185},{"x":840},{"x":1015}]},
+  {"id":27,"name":"Cross Court","rounds":4,"ai":{"make":0.412,"thinkMin":1000,"thinkMax":1500,"jitterA":6.8,"jitterP":0.097},"handicap":{"player":1,"bot":0},"arena":{"label":"Rooftop","threeX":940},"target":{"kind":"win"},"spots":[{"x":985},{"x":1200},{"x":855},{"x":1030}]},
+  {"id":28,"name":"Deep Range","rounds":4,"ai":{"make":0.418,"thinkMin":1000,"thinkMax":1500,"jitterA":6.7,"jitterP":0.096},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":935},"target":{"kind":"win"},"spots":[{"x":1000},{"x":1125},{"x":870},{"x":1045}]},
+  {"id":29,"name":"No Man Land","rounds":4,"ai":{"make":0.424,"thinkMin":1000,"thinkMax":1500,"jitterA":6.6,"jitterP":0.094},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":930},"target":{"kind":"win"},"spots":[{"x":1015},{"x":1140},{"x":885},{"x":1060}]},
+  {"id":30,"name":"Triple Threat","rounds":4,"ai":{"make":0.43,"thinkMin":1000,"thinkMax":1500,"jitterA":6.5,"jitterP":0.093},"handicap":{"player":0,"bot":1},"arena":{"label":"Rooftop","threeX":950},"target":{"kind":"win"},"spots":[{"x":1030},{"x":1155},{"x":900},{"x":1070}]},
+  {"id":31,"name":"Box Out","rounds":4,"ai":{"make":0.436,"thinkMin":1000,"thinkMax":1500,"jitterA":6.4,"jitterP":0.091},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":945},"target":{"kind":"win"},"spots":[{"x":1045},{"x":1170},{"x":915},{"x":985}]},
+  {"id":32,"name":"Glass Work","rounds":4,"ai":{"make":0.442,"thinkMin":1000,"thinkMax":1500,"jitterA":6.3,"jitterP":0.09},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":940},"target":{"kind":"win"},"spots":[{"x":1060},{"x":1185},{"x":825},{"x":1000}]},
+  {"id":33,"name":"Swish Run","rounds":4,"ai":{"make":0.448,"thinkMin":1000,"thinkMax":1500,"jitterA":6.2,"jitterP":0.088},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":935},"target":{"kind":"win"},"spots":[{"x":1070},{"x":1200},{"x":840},{"x":1015}]},
+  {"id":34,"name":"Net Burner","rounds":4,"ai":{"make":0.454,"thinkMin":1000,"thinkMax":1500,"jitterA":6.1,"jitterP":0.087},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":930},"target":{"kind":"win"},"spots":[{"x":985},{"x":1125},{"x":855},{"x":1030}]},
+  {"id":35,"name":"Rim Rattle","rounds":4,"ai":{"make":0.46,"thinkMin":1000,"thinkMax":1500,"jitterA":6,"jitterP":0.085},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":950},"target":{"kind":"win"},"spots":[{"x":1000},{"x":1140},{"x":870},{"x":1045}]},
+  {"id":36,"name":"Backboard","rounds":4,"ai":{"make":0.466,"thinkMin":1000,"thinkMax":1500,"jitterA":5.9,"jitterP":0.084},"handicap":{"player":1,"bot":1},"arena":{"label":"Rooftop","threeX":945},"target":{"kind":"win"},"spots":[{"x":1015},{"x":1155},{"x":885},{"x":1060}]},
+  {"id":37,"name":"Arc Master","rounds":4,"ai":{"make":0.472,"thinkMin":1000,"thinkMax":1500,"jitterA":5.8,"jitterP":0.082},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":940},"target":{"kind":"win"},"spots":[{"x":1030},{"x":1170},{"x":900},{"x":1070}]},
+  {"id":38,"name":"Long Bomb","rounds":4,"ai":{"make":0.478,"thinkMin":1000,"thinkMax":1500,"jitterA":5.7,"jitterP":0.081},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":935},"target":{"kind":"win"},"spots":[{"x":1045},{"x":1185},{"x":915},{"x":985}]},
+  {"id":39,"name":"Sniper","rounds":4,"ai":{"make":0.484,"thinkMin":1000,"thinkMax":1500,"jitterA":5.6,"jitterP":0.079},"handicap":{"player":0,"bot":0},"arena":{"label":"Rooftop","threeX":930},"target":{"kind":"win"},"spots":[{"x":1060},{"x":1200},{"x":825},{"x":1000}]},
+  {"id":40,"name":"Deadeye","rounds":4,"ai":{"make":0.49,"thinkMin":1000,"thinkMax":1500,"jitterA":5.5,"jitterP":0.078},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":950},"target":{"kind":"win"},"spots":[{"x":1070},{"x":1125},{"x":840},{"x":1015}]},
+  {"id":41,"name":"Hot Hand","rounds":4,"ai":{"make":0.496,"thinkMin":1000,"thinkMax":1500,"jitterA":5.4,"jitterP":0.076},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":945},"target":{"kind":"win"},"spots":[{"x":985},{"x":1140},{"x":855},{"x":1030}]},
+  {"id":42,"name":"On Fire","rounds":4,"ai":{"make":0.502,"thinkMin":1000,"thinkMax":1500,"jitterA":5.3,"jitterP":0.075},"handicap":{"player":0,"bot":1},"arena":{"label":"Beachside","threeX":940},"target":{"kind":"win"},"spots":[{"x":1000},{"x":1155},{"x":870},{"x":1045}]},
+  {"id":43,"name":"Ice Veins","rounds":4,"ai":{"make":0.508,"thinkMin":1000,"thinkMax":1500,"jitterA":5.2,"jitterP":0.073},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":935},"target":{"kind":"win"},"spots":[{"x":1015},{"x":1170},{"x":885},{"x":1060}]},
+  {"id":44,"name":"Buzzer Beater","rounds":4,"ai":{"make":0.514,"thinkMin":1000,"thinkMax":1500,"jitterA":5.1,"jitterP":0.072},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":930},"target":{"kind":"win"},"spots":[{"x":1030},{"x":1185},{"x":900},{"x":1070}]},
+  {"id":45,"name":"Full Court","rounds":4,"ai":{"make":0.52,"thinkMin":1000,"thinkMax":1500,"jitterA":5,"jitterP":0.07},"handicap":{"player":1,"bot":0},"arena":{"label":"Beachside","threeX":950},"target":{"kind":"win"},"spots":[{"x":1045},{"x":1200},{"x":915},{"x":985}]},
+  {"id":46,"name":"Half Court","rounds":4,"ai":{"make":0.505,"thinkMin":900,"thinkMax":1400,"jitterA":4.92,"jitterP":0.079},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":945},"target":{"kind":"win"},"spots":[{"x":1070},{"x":825},{"x":1155},{"x":855}]},
+  {"id":47,"name":"Paint Battle","rounds":4,"ai":{"make":0.51,"thinkMin":900,"thinkMax":1400,"jitterA":4.84,"jitterP":0.078},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":940},"target":{"kind":"win"},"spots":[{"x":985},{"x":840},{"x":1170},{"x":870}]},
+  {"id":48,"name":"Perimeter","rounds":4,"ai":{"make":0.515,"thinkMin":900,"thinkMax":1400,"jitterA":4.76,"jitterP":0.077},"handicap":{"player":1,"bot":1},"arena":{"label":"Beachside","threeX":935},"target":{"kind":"win"},"spots":[{"x":1000},{"x":855},{"x":1185},{"x":885}]},
+  {"id":49,"name":"Downtown","rounds":4,"ai":{"make":0.52,"thinkMin":900,"thinkMax":1400,"jitterA":4.68,"jitterP":0.076},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":930},"target":{"kind":"win"},"spots":[{"x":1015},{"x":870},{"x":1200},{"x":900}]},
+  {"id":50,"name":"Money Ball","rounds":4,"ai":{"make":0.525,"thinkMin":900,"thinkMax":1400,"jitterA":4.6,"jitterP":0.075},"handicap":{"player":0,"bot":2},"arena":{"label":"Beachside","threeX":950},"target":{"kind":"win"},"spots":[{"x":1030},{"x":885},{"x":1125},{"x":915}]},
+  {"id":51,"name":"And One","rounds":4,"ai":{"make":0.53,"thinkMin":900,"thinkMax":1400,"jitterA":4.52,"jitterP":0.074},"handicap":{"player":0,"bot":1},"arena":{"label":"Beachside","threeX":945},"target":{"kind":"win"},"spots":[{"x":1045},{"x":900},{"x":1140},{"x":825}]},
+  {"id":52,"name":"Double Team","rounds":4,"ai":{"make":0.535,"thinkMin":900,"thinkMax":1400,"jitterA":4.44,"jitterP":0.073},"handicap":{"player":0,"bot":0},"arena":{"label":"Beachside","threeX":940},"target":{"kind":"win"},"spots":[{"x":1060},{"x":915},{"x":1155},{"x":840}]},
+  {"id":53,"name":"Zone Break","rounds":4,"ai":{"make":0.54,"thinkMin":900,"thinkMax":1400,"jitterA":4.36,"jitterP":0.072},"handicap":{"player":0,"bot":0},"arena":{"label":"Downtown","threeX":935},"target":{"kind":"win"},"spots":[{"x":1070},{"x":825},{"x":1170},{"x":855}]},
+  {"id":54,"name":"Press Break","rounds":4,"ai":{"make":0.545,"thinkMin":900,"thinkMax":1400,"jitterA":4.28,"jitterP":0.071},"handicap":{"player":0,"bot":1},"arena":{"label":"Downtown","threeX":930},"target":{"kind":"win"},"spots":[{"x":985},{"x":840},{"x":1185},{"x":870}]},
+  {"id":55,"name":"Fast Hands","rounds":4,"ai":{"make":0.55,"thinkMin":900,"thinkMax":1400,"jitterA":4.2,"jitterP":0.07},"handicap":{"player":0,"bot":2},"arena":{"label":"Downtown","threeX":950},"target":{"kind":"win"},"spots":[{"x":1000},{"x":855},{"x":1200},{"x":885}]},
+  {"id":56,"name":"Quick Release","rounds":5,"ai":{"make":0.555,"thinkMin":900,"thinkMax":1400,"jitterA":4.12,"jitterP":0.069},"handicap":{"player":1,"bot":0},"arena":{"label":"Downtown","threeX":945},"target":{"kind":"win"},"spots":[{"x":1015},{"x":870},{"x":1125},{"x":900},{"x":1070}]},
+  {"id":57,"name":"High Arc","rounds":5,"ai":{"make":0.56,"thinkMin":900,"thinkMax":1400,"jitterA":4.04,"jitterP":0.068},"handicap":{"player":0,"bot":1},"arena":{"label":"Downtown","threeX":940},"target":{"kind":"win"},"spots":[{"x":1030},{"x":885},{"x":1140},{"x":915},{"x":985}]},
+  {"id":58,"name":"Soft Touch","rounds":5,"ai":{"make":0.565,"thinkMin":900,"thinkMax":1400,"jitterA":3.96,"jitterP":0.067},"handicap":{"player":0,"bot":0},"arena":{"label":"Downtown","threeX":935},"target":{"kind":"win"},"spots":[{"x":1045},{"x":900},{"x":1155},{"x":825},{"x":1000}]},
+  {"id":59,"name":"Iron Will","rounds":5,"ai":{"make":0.57,"thinkMin":900,"thinkMax":1400,"jitterA":3.88,"jitterP":0.066},"handicap":{"player":0,"bot":0},"arena":{"label":"Downtown","threeX":930},"target":{"kind":"win"},"spots":[{"x":1060},{"x":915},{"x":1170},{"x":840},{"x":1015}]},
+  {"id":60,"name":"Steady Aim","rounds":5,"ai":{"make":0.575,"thinkMin":900,"thinkMax":1400,"jitterA":3.8,"jitterP":0.065},"handicap":{"player":0,"bot":2},"arena":{"label":"Downtown","threeX":950},"target":{"kind":"win"},"spots":[{"x":1070},{"x":825},{"x":1185},{"x":855},{"x":1030}]},
+  {"id":61,"name":"Sharp Shooter","rounds":5,"ai":{"make":0.58,"thinkMin":900,"thinkMax":1400,"jitterA":3.72,"jitterP":0.064},"handicap":{"player":0,"bot":0},"arena":{"label":"Downtown","threeX":945},"target":{"kind":"win"},"spots":[{"x":985},{"x":840},{"x":1200},{"x":870},{"x":1045}]},
+  {"id":62,"name":"Pure Stroke","rounds":5,"ai":{"make":0.585,"thinkMin":900,"thinkMax":1400,"jitterA":3.64,"jitterP":0.063},"handicap":{"player":0,"bot":0},"arena":{"label":"Downtown","threeX":940},"target":{"kind":"win"},"spots":[{"x":1000},{"x":855},{"x":1125},{"x":885},{"x":1060}]},
+  {"id":63,"name":"Clean Release","rounds":5,"ai":{"make":0.59,"thinkMin":900,"thinkMax":1400,"jitterA":3.56,"jitterP":0.062},"handicap":{"player":0,"bot":1},"arena":{"label":"Downtown","threeX":935},"target":{"kind":"win"},"spots":[{"x":1015},{"x":870},{"x":1140},{"x":900},{"x":1070}]},
+  {"id":64,"name":"Sweet Spot","rounds":5,"ai":{"make":0.595,"thinkMin":900,"thinkMax":1400,"jitterA":3.48,"jitterP":0.061},"handicap":{"player":1,"bot":0},"arena":{"label":"Downtown","threeX":930},"target":{"kind":"win"},"spots":[{"x":1030},{"x":885},{"x":1155},{"x":915},{"x":985}]},
+  {"id":65,"name":"Nothing But Net","rounds":5,"ai":{"make":0.6,"thinkMin":900,"thinkMax":1400,"jitterA":3.4,"jitterP":0.06},"handicap":{"player":0,"bot":2},"arena":{"label":"Downtown","threeX":950},"target":{"kind":"win"},"spots":[{"x":1045},{"x":900},{"x":1170},{"x":825},{"x":1000}]},
+  {"id":66,"name":"Hoop Dreams","rounds":5,"ai":{"make":0.585,"thinkMin":800,"thinkMax":1250,"jitterA":3.45,"jitterP":0.059},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":945},"target":{"kind":"win"},"spots":[{"x":870},{"x":1045},{"x":900},{"x":1170},{"x":825}]},
+  {"id":67,"name":"Court Vision","rounds":5,"ai":{"make":0.59,"thinkMin":800,"thinkMax":1250,"jitterA":3.4,"jitterP":0.058},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":940},"target":{"kind":"win"},"spots":[{"x":885},{"x":1060},{"x":915},{"x":1185},{"x":840}]},
+  {"id":68,"name":"Floor General","rounds":5,"ai":{"make":0.595,"thinkMin":800,"thinkMax":1250,"jitterA":3.35,"jitterP":0.058},"handicap":{"player":1,"bot":2},"arena":{"label":"Neon Arena","threeX":935},"target":{"kind":"win"},"spots":[{"x":900},{"x":1070},{"x":825},{"x":1200},{"x":855}]},
+  {"id":69,"name":"Point Guard","rounds":5,"ai":{"make":0.6,"thinkMin":800,"thinkMax":1250,"jitterA":3.3,"jitterP":0.057},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":930},"target":{"kind":"win"},"spots":[{"x":915},{"x":985},{"x":840},{"x":1125},{"x":870}]},
+  {"id":70,"name":"Shooting Guard","rounds":5,"ai":{"make":0.605,"thinkMin":800,"thinkMax":1250,"jitterA":3.25,"jitterP":0.056},"handicap":{"player":2,"bot":1},"arena":{"label":"Neon Arena","threeX":950},"target":{"kind":"win"},"spots":[{"x":825},{"x":1000},{"x":855},{"x":1140},{"x":885}]},
+  {"id":71,"name":"Small Forward","rounds":5,"ai":{"make":0.61,"thinkMin":800,"thinkMax":1250,"jitterA":3.2,"jitterP":0.055},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":945},"target":{"kind":"win"},"spots":[{"x":840},{"x":1015},{"x":870},{"x":1155},{"x":900}]},
+  {"id":72,"name":"Power Move","rounds":5,"ai":{"make":0.615,"thinkMin":800,"thinkMax":1250,"jitterA":3.15,"jitterP":0.054},"handicap":{"player":1,"bot":2},"arena":{"label":"Neon Arena","threeX":940},"target":{"kind":"win"},"spots":[{"x":855},{"x":1030},{"x":885},{"x":1170},{"x":915}]},
+  {"id":73,"name":"Center Stage","rounds":5,"ai":{"make":0.62,"thinkMin":800,"thinkMax":1250,"jitterA":3.1,"jitterP":0.054},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":935},"target":{"kind":"win"},"spots":[{"x":870},{"x":1045},{"x":900},{"x":1185},{"x":825}]},
+  {"id":74,"name":"All Star","rounds":5,"ai":{"make":0.625,"thinkMin":800,"thinkMax":1250,"jitterA":3.05,"jitterP":0.053},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":930},"target":{"kind":"win"},"spots":[{"x":885},{"x":1060},{"x":915},{"x":1200},{"x":840}]},
+  {"id":75,"name":"Pro Circuit","rounds":5,"ai":{"make":0.63,"thinkMin":800,"thinkMax":1250,"jitterA":3,"jitterP":0.052},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":950},"target":{"kind":"win"},"spots":[{"x":900},{"x":1070},{"x":825},{"x":1125},{"x":855}]},
+  {"id":76,"name":"Elite Eight","rounds":5,"ai":{"make":0.635,"thinkMin":800,"thinkMax":1250,"jitterA":2.95,"jitterP":0.051},"handicap":{"player":1,"bot":2},"arena":{"label":"Neon Arena","threeX":945},"target":{"kind":"win"},"spots":[{"x":915},{"x":985},{"x":840},{"x":1140},{"x":870}]},
+  {"id":77,"name":"Final Four","rounds":5,"ai":{"make":0.64,"thinkMin":800,"thinkMax":1250,"jitterA":2.9,"jitterP":0.05},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":940},"target":{"kind":"win"},"spots":[{"x":825},{"x":1000},{"x":855},{"x":1155},{"x":885}]},
+  {"id":78,"name":"Semi Final","rounds":5,"ai":{"make":0.645,"thinkMin":800,"thinkMax":1250,"jitterA":2.85,"jitterP":0.05},"handicap":{"player":0,"bot":1},"arena":{"label":"Neon Arena","threeX":935},"target":{"kind":"win"},"spots":[{"x":840},{"x":1015},{"x":870},{"x":1170},{"x":900}]},
+  {"id":79,"name":"Championship","rounds":5,"ai":{"make":0.65,"thinkMin":800,"thinkMax":1250,"jitterA":2.8,"jitterP":0.049},"handicap":{"player":0,"bot":1},"arena":{"label":"Arena Pro","threeX":930},"target":{"kind":"win"},"spots":[{"x":855},{"x":1030},{"x":885},{"x":1185},{"x":915}]},
+  {"id":80,"name":"Grand Final","rounds":5,"ai":{"make":0.655,"thinkMin":800,"thinkMax":1250,"jitterA":2.75,"jitterP":0.048},"handicap":{"player":2,"bot":2},"arena":{"label":"Arena Pro","threeX":950},"target":{"kind":"win"},"spots":[{"x":870},{"x":1045},{"x":900},{"x":1200},{"x":825}]},
+  {"id":81,"name":"Street Legend","rounds":5,"ai":{"make":0.66,"thinkMin":800,"thinkMax":1250,"jitterA":2.7,"jitterP":0.047},"handicap":{"player":0,"bot":1},"arena":{"label":"Arena Pro","threeX":945},"target":{"kind":"win"},"spots":[{"x":885},{"x":1060},{"x":915},{"x":1125},{"x":840}]},
+  {"id":82,"name":"Gym Rat","rounds":5,"ai":{"make":0.665,"thinkMin":800,"thinkMax":1250,"jitterA":2.65,"jitterP":0.046},"handicap":{"player":0,"bot":1},"arena":{"label":"Arena Pro","threeX":940},"target":{"kind":"win"},"spots":[{"x":900},{"x":1070},{"x":825},{"x":1140},{"x":855}]},
+  {"id":83,"name":"Court King","rounds":5,"ai":{"make":0.67,"thinkMin":800,"thinkMax":1250,"jitterA":2.6,"jitterP":0.046},"handicap":{"player":0,"bot":1},"arena":{"label":"Arena Pro","threeX":935},"target":{"kind":"win"},"spots":[{"x":915},{"x":985},{"x":840},{"x":1155},{"x":870}]},
+  {"id":84,"name":"Rim Reaper","rounds":5,"ai":{"make":0.675,"thinkMin":800,"thinkMax":1250,"jitterA":2.55,"jitterP":0.045},"handicap":{"player":1,"bot":2},"arena":{"label":"Arena Pro","threeX":930},"target":{"kind":"win"},"spots":[{"x":825},{"x":1000},{"x":855},{"x":1170},{"x":885}]},
+  {"id":85,"name":"Net Sniper","rounds":5,"ai":{"make":0.68,"thinkMin":800,"thinkMax":1250,"jitterA":2.5,"jitterP":0.044},"handicap":{"player":0,"bot":1},"arena":{"label":"Arena Pro","threeX":950},"target":{"kind":"win"},"spots":[{"x":840},{"x":1015},{"x":870},{"x":1185},{"x":900}]},
+  {"id":86,"name":"Arc Angel","rounds":5,"ai":{"make":0.686,"thinkMin":700,"thinkMax":1100,"jitterA":2.44,"jitterP":0.044},"handicap":{"player":1,"bot":1},"arena":{"label":"Arena Pro","threeX":945},"target":{"kind":"win"},"spots":[{"x":900},{"x":915},{"x":985},{"x":840},{"x":855}]},
+  {"id":87,"name":"Triple Crown","rounds":5,"ai":{"make":0.692,"thinkMin":700,"thinkMax":1100,"jitterA":2.38,"jitterP":0.043},"handicap":{"player":1,"bot":2},"arena":{"label":"Arena Pro","threeX":940},"target":{"kind":"win"},"spots":[{"x":915},{"x":825},{"x":1000},{"x":855},{"x":870}]},
+  {"id":88,"name":"Back Court","rounds":5,"ai":{"make":0.698,"thinkMin":700,"thinkMax":1100,"jitterA":2.32,"jitterP":0.043},"handicap":{"player":1,"bot":1},"arena":{"label":"Arena Pro","threeX":935},"target":{"kind":"win"},"spots":[{"x":825},{"x":840},{"x":1015},{"x":870},{"x":885}]},
+  {"id":89,"name":"Front Court","rounds":5,"ai":{"make":0.704,"thinkMin":700,"thinkMax":1100,"jitterA":2.26,"jitterP":0.042},"handicap":{"player":1,"bot":1},"arena":{"label":"Arena Pro","threeX":930},"target":{"kind":"win"},"spots":[{"x":840},{"x":855},{"x":1030},{"x":885},{"x":900}]},
+  {"id":90,"name":"Full Pressure","rounds":5,"ai":{"make":0.71,"thinkMin":700,"thinkMax":1100,"jitterA":2.2,"jitterP":0.041},"handicap":{"player":2,"bot":2},"arena":{"label":"Arena Pro","threeX":950},"target":{"kind":"win"},"spots":[{"x":855},{"x":870},{"x":1045},{"x":900},{"x":915}]},
+  {"id":91,"name":"Sudden Death","rounds":5,"ai":{"make":0.716,"thinkMin":700,"thinkMax":1100,"jitterA":2.14,"jitterP":0.04},"handicap":{"player":1,"bot":1},"arena":{"label":"Arena Pro","threeX":945},"target":{"kind":"win"},"spots":[{"x":870},{"x":885},{"x":1060},{"x":915},{"x":825}]},
+  {"id":92,"name":"Overtime","rounds":5,"ai":{"make":0.722,"thinkMin":700,"thinkMax":1100,"jitterA":2.08,"jitterP":0.039},"handicap":{"player":1,"bot":1},"arena":{"label":"Championship","threeX":940},"target":{"kind":"win"},"spots":[{"x":885},{"x":900},{"x":1070},{"x":825},{"x":840}]},
+  {"id":93,"name":"Double OT","rounds":6,"ai":{"make":0.728,"thinkMin":700,"thinkMax":1100,"jitterA":2.02,"jitterP":0.039},"handicap":{"player":1,"bot":2},"arena":{"label":"Championship","threeX":935},"target":{"kind":"win"},"spots":[{"x":900},{"x":915},{"x":985},{"x":840},{"x":855},{"x":870}]},
+  {"id":94,"name":"Last Shot","rounds":6,"ai":{"make":0.734,"thinkMin":700,"thinkMax":1100,"jitterA":1.96,"jitterP":0.038},"handicap":{"player":1,"bot":1},"arena":{"label":"Championship","threeX":930},"target":{"kind":"win"},"spots":[{"x":915},{"x":825},{"x":1000},{"x":855},{"x":870},{"x":885}]},
+  {"id":95,"name":"Final Buzzer","rounds":6,"ai":{"make":0.74,"thinkMin":700,"thinkMax":1100,"jitterA":1.9,"jitterP":0.037},"handicap":{"player":2,"bot":1},"arena":{"label":"Championship","threeX":950},"target":{"kind":"win"},"spots":[{"x":825},{"x":840},{"x":1015},{"x":870},{"x":885},{"x":900}]},
+  {"id":96,"name":"Match Point","rounds":6,"ai":{"make":0.746,"thinkMin":700,"thinkMax":1100,"jitterA":1.84,"jitterP":0.036},"handicap":{"player":1,"bot":2},"arena":{"label":"Championship","threeX":945},"target":{"kind":"win"},"spots":[{"x":840},{"x":855},{"x":1030},{"x":885},{"x":900},{"x":915}]},
+  {"id":97,"name":"Game Winner","rounds":6,"ai":{"make":0.752,"thinkMin":700,"thinkMax":1100,"jitterA":1.78,"jitterP":0.035},"handicap":{"player":1,"bot":1},"arena":{"label":"Championship","threeX":940},"target":{"kind":"win"},"spots":[{"x":855},{"x":870},{"x":1045},{"x":900},{"x":915},{"x":825}]},
+  {"id":98,"name":"Clutch King","rounds":6,"ai":{"make":0.758,"thinkMin":700,"thinkMax":1100,"jitterA":1.72,"jitterP":0.035},"handicap":{"player":1,"bot":1},"arena":{"label":"Championship","threeX":935},"target":{"kind":"win"},"spots":[{"x":870},{"x":885},{"x":1060},{"x":915},{"x":825},{"x":840}]},
+  {"id":99,"name":"Legend Mode","rounds":6,"ai":{"make":0.764,"thinkMin":700,"thinkMax":1100,"jitterA":1.66,"jitterP":0.034},"handicap":{"player":1,"bot":2},"arena":{"label":"Championship","threeX":930},"target":{"kind":"win"},"spots":[{"x":885},{"x":900},{"x":1070},{"x":825},{"x":840},{"x":855}]},
+  {"id":100,"name":"Hall of Fame","rounds":6,"ai":{"make":0.77,"thinkMin":700,"thinkMax":1100,"jitterA":1.6,"jitterP":0.033},"handicap":{"player":2,"bot":1},"arena":{"label":"Championship","threeX":950},"target":{"kind":"win"},"spots":[{"x":900},{"x":915},{"x":985},{"x":840},{"x":855},{"x":870}]}
+];
+
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return { ver: CAMPAIGN_VER, unlocked: 1, best: {} };
+    const data = JSON.parse(raw);
+    if (!data || data.ver !== CAMPAIGN_VER) return { ver: CAMPAIGN_VER, unlocked: 1, best: {} };
+    const unlocked = clamp(Math.floor(Number(data.unlocked) || 1), 1, 9999);
+    const best = (data.best && typeof data.best === "object") ? data.best : {};
+    return { ver: CAMPAIGN_VER, unlocked, best };
+  } catch (_) {
+    return { ver: CAMPAIGN_VER, unlocked: 1, best: {} };
+  }
+}
+function saveCampaign(prog) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(prog)); } catch (_) { /* ignore */ }
+}
+function campaignBest(prog, levelNum) {
+  const v = prog.best[String(levelNum)];
+  return Number.isFinite(v) ? v : 0;
+}
+function markCampaignWin(levelNum, score) {
+  const prog = loadCampaign();
+  const k = String(levelNum);
+  const prev = campaignBest(prog, levelNum);
+  if (score > prev) prog.best[k] = score;
+  if (levelNum >= prog.unlocked && levelNum < 9999) prog.unlocked = Math.max(prog.unlocked, levelNum + 1);
+  saveCampaign(prog);
+  return prog;
+}
+function getLevelDef(levelNum) {
+  if (levelNum <= CAMPAIGN_TOTAL) return LEVELS[levelNum - 1];
+  return makeEndlessLevel(levelNum);
+}
+function makeEndlessLevel(levelNum) {
+  const n = levelNum - CAMPAIGN_TOTAL;
+  const rng = mulberry32((levelNum * 2654435761) >>> 0);
+  const rounds = n < 20 ? 5 : 6;
+  const make = clamp(0.72 + n * 0.002, 0.72, 0.9);
+  const thinkMin = Math.max(520, 760 - n * 4);
+  const thinkMax = Math.max(820, 1150 - n * 5);
+  const jitterA = Math.max(0.8, 2.2 - n * 0.02);
+  const jitterP = Math.max(0.015, 0.04 - n * 0.0004);
+  const arenas = ["Street Court","School Gym","Rooftop","Beachside","Downtown","Neon Arena","Arena Pro","Championship"];
+  const arena = { label: arenas[Math.floor(rng() * arenas.length)] + " +" + n, threeX: 930 + Math.floor(rng() * 5) * 5 };
+  const pool = [BANDS[2], BANDS[1], BANDS[0], BANDS[2], BANDS[1], BANDS[2]];
+  const spots = [];
+  let prev = -1;
+  for (let i = 0; i < rounds; i++) {
+    const bandIdx = Math.floor(rng() * 3);
+    const B = BANDS[bandIdx];
+    let x = B.lo + Math.floor(rng() * (B.hi - B.lo + 1));
+    for (let t = 0; t < 8 && !findSolution(x); t++) x = clamp(x + (rng() < 0.5 ? -12 : 12), B.lo, B.hi);
+    if (!findSolution(x)) x = Math.round((B.lo + B.hi) / 2);
+    spots.push({ x });
+    prev = bandIdx;
+  }
+  const botStart = n % 5 === 0 ? 2 : (n % 3 === 0 ? 1 : 0);
+  const playerStart = n % 7 === 0 ? 1 : 0;
+  return {
+    id: levelNum,
+    name: "Endless " + n,
+    rounds,
+    ai: { make: Math.round(make * 1000) / 1000, thinkMin, thinkMax, jitterA: Math.round(jitterA * 100) / 100, jitterP: Math.round(jitterP * 1000) / 1000 },
+    handicap: { player: playerStart, bot: botStart },
+    arena,
+    target: { kind: "win" },
+    spots,
+    endless: true,
+  };
+}
+function levelTotalRounds(def) {
+  return Math.max(1, (def && def.rounds) || ROUNDS);
+}
+function spotsForLevel(def) {
+  const src = (def && Array.isArray(def.spots) && def.spots.length) ? def.spots : [];
+  const n = levelTotalRounds(def);
+  const threeX = (def && def.arena && Number.isFinite(Number(def.arena.threeX))) ? clamp(Number(def.arena.threeX), 900, 1000) : THREE_X;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const raw = src[i % Math.max(1, src.length)];
+    let x = raw && Number.isFinite(Number(raw.x)) ? Math.round(Number(raw.x)) : 1000;
+    x = clamp(x, 760, 1240);
+    for (let t = 0; t < 10 && !findSolution(x); t++) x = clamp(x + (t % 2 === 0 ? -12 : 12), 760, 1240);
+    if (!findSolution(x)) {
+      const rng = mulberry32((x * 97 + i * 131) >>> 0);
+      const B = BANDS[i % 3];
+      x = Math.round((B.lo + B.hi) / 2);
+      for (let t = 0; t < 8 && !findSolution(x); t++) x = clamp(x + (rng() < 0.5 ? -10 : 10), B.lo, B.hi);
+    }
+    out.push({ x, band: x < threeX ? 2 : (x < 1080 ? 1 : 0), label: x < threeX ? "Far" : (x < 1080 ? "Mid" : "Near"), pts: pointsFor(x, threeX) });
+  }
+  return out;
+}
 /* Firebase-safe state: no null fields that matter (winner: -1 = playing) */
-function freshState(names, hostSlot) {
+function freshState(names, hostSlot, levelNum) {
+    const lvl = clamp(Math.floor(Number(levelNum) || 1), 1, 9999);
+    const def = getLevelDef(lvl);
     const seed = Math.floor(Math.random() * 2147483647);
     const first = Math.random() < 0.5 ? 0 : 1;
+    const spots = spotsForLevel(def);
+    const hs = def.handicap || { player: 0, bot: 0 };
+    const scores = [clamp(Number(hs.player) || 0, 0, 99), clamp(Number(hs.bot) || 0, 0, 99)];
     return {
-        v: 1,
-        gid: seed.toString(36) + "-" + Math.floor(Math.random() * 1e6).toString(36),
+        v: 2,
+        gid: "L" + lvl + "-" + seed.toString(36) + "-" + Math.floor(Math.random() * 1e6).toString(36),
         phase: "aim",
         hostSlot: hostSlot,
         first: first,
         names: [names[0], names[1]],
         seed: seed,
-        spots: makeCourse(mulberry32(seed), ROUNDS),
-        shots: [0, 0], scores: [0, 0], makes: [0, 0],
+        levelNum: lvl,
+        levelName: def.name || ("Level " + lvl),
+        arena: def.arena || { label: "Street Court", threeX: 950 },
+        ai: def.ai || { make: 0.5, thinkMin: 1000, thinkMax: 1500, jitterA: 6, jitterP: 0.08 },
+        target: def.target || { kind: "win" },
+        totalRounds: levelTotalRounds(def),
+        maxRounds: levelTotalRounds(def) + 3,
+        spots: spots,
+        shots: [0, 0], scores: scores, makes: [0, 0],
         turn: first, shot: null, last: null, winner: -1, seq: 0,
     };
 }
@@ -265,6 +481,7 @@ export function mount(root, context = {}) {
 
     /* local (non-synced) UI state */
     let gid = "";
+    let curLevelNum = 1;
     let myAngle = 52, phase = 0, power = 0, angleLocked = false;
     let pending = false, pendingTO = 0;
     let botTimer = 0, botPlan = null, resolveTimer = 0;
@@ -305,9 +522,9 @@ export function mount(root, context = {}) {
           board.insertAdjacentHTML("beforeend", `        <svg class="bsh-svg" data-svg viewBox="0 0 ${VW} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Basketball court">
           <rect x="0" y="${FLOOR}" width="${WORLD}" height="${H - FLOOR}" fill="#131f3a"/>
           <line x1="0" y1="${FLOOR}" x2="${WORLD}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2"/>
-          <line x1="${THREE_X}" y1="336" x2="${THREE_X}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2" stroke-dasharray="6 8"/>
-          <text x="${THREE_X - 14}" y="352" text-anchor="end" font-size="11" fill="#5c6f96" letter-spacing="2">3 PTS</text>
-          <text x="${THREE_X + 14}" y="352" text-anchor="start" font-size="11" fill="#5c6f96" letter-spacing="2">2 PTS</text>
+          <line data-el="threeLine" x1="${THREE_X}" y1="336" x2="${THREE_X}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2" stroke-dasharray="6 8"/>
+          <text data-el="threeTxtL" x="${THREE_X - 14}" y="352" text-anchor="end" font-size="11" fill="#5c6f96" letter-spacing="2">3 PTS</text>
+          <text data-el="threeTxtR" x="${THREE_X + 14}" y="352" text-anchor="start" font-size="11" fill="#5c6f96" letter-spacing="2">2 PTS</text>
           <rect x="${BOARD_X + 8}" y="120" width="10" height="${FLOOR - 120}" fill="#22304f"/>
           <rect x="${BOARD_X}" y="${BOARD_TOP}" width="8" height="${BOARD_BOT - BOARD_TOP}" fill="#0f1830" stroke="#94a3b8" stroke-width="2"/>
           <rect x="${BOARD_X + 1.5}" y="252" width="5" height="48" fill="none" stroke="#ef4444" stroke-width="1.5"/>
@@ -361,8 +578,8 @@ export function mount(root, context = {}) {
       overlays: {
         over: {
           title: '<span data-over-title></span>',
-          body: '<p class="bsh-sub" data-over-sub></p>',
-          footHTML: '<div class="gui-foot"><span class="gui-note" data-over-wait hidden>Waiting for host&hellip;</span><button class="gui-btn gui-primary" type="button" data-ui-action="rematch" data-act="rematch" data-over-rematch>Rematch</button></div>',
+          body: '<p class="bsh-sub" data-over-sub></p><p class="bsh-sub" data-over-level style="margin-top:6px;opacity:.85"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-over-wait hidden>Waiting for host&hellip;</span><button class="gui-btn" type="button" data-act="retry-level" data-over-retry>Retry</button><button class="gui-btn gui-primary" type="button" data-act="next-level" data-over-next>Next Level</button></div>',
         },
         cheat: {
           title: "Cheats",
@@ -435,6 +652,9 @@ export function mount(root, context = {}) {
     const powerG = $('[data-el="powerG"]');
     const powerFillEl = $('[data-el="powerFill"]');
     const powerMarkEl = $('[data-el="powerMark"]');
+    const threeLineEl = $('[data-el="threeLine"]');
+    const threeTxtLEl = $('[data-el="threeTxtL"]');
+    const threeTxtREl = $('[data-el="threeTxtR"]');
     const angleVal = $("[data-angle]");
     const shootBtn = $("[data-shoot]");
     const holdDn = $('[data-hold="dn"]');
@@ -443,7 +663,9 @@ export function mount(root, context = {}) {
     const overEl = $("[data-over]");
     const overTitle = $("[data-over-title]");
     const overSub = $("[data-over-sub]");
-    const overRematch = $("[data-over-rematch]");
+    const overLevel = $("[data-over-level]");
+    const overNext = $("[data-over-next]");
+    const overRetry = $("[data-over-retry]");
     const overWait = $("[data-over-wait]");
     const cheatsEl = $('[data-ov="cheat"]');
     const cheatsBtn = $("[data-cheats]");
@@ -610,13 +832,26 @@ export function mount(root, context = {}) {
     }
 
     /* ------------------------- state watch + anim ------------------------- */
+    function applyArena() {
+        const ax = (state && state.arena && Number.isFinite(Number(state.arena.threeX))) ? clamp(Number(state.arena.threeX), 900, 1000) : THREE_X;
+        activeThreeX = ax;
+        if (threeLineEl) { threeLineEl.setAttribute("x1", String(ax)); threeLineEl.setAttribute("x2", String(ax)); }
+        if (threeTxtLEl) threeTxtLEl.setAttribute("x", String(ax - 14));
+        if (threeTxtREl) threeTxtREl.setAttribute("x", String(ax + 14));
+    }
+
     function watchGame() {
         if (!state) return;
+        if (state.levelNum) curLevelNum = state.levelNum;
         if (state.gid !== gid) {
             gid = state.gid;
+            applyArena();
             resetLocal();
             const f = state.first;
-            toast(f === mySlot() ? "You shoot first" : state.names[f] + " shoots first", 1.8);
+            const lvl = state.levelNum || 1;
+            const nm = state.levelName || ("Level " + lvl);
+            const arena = (state.arena && state.arena.label) ? " [" + state.arena.label + "]" : "";
+            toast("L" + lvl + " " + nm + arena + " - " + (f === mySlot() ? "You shoot first" : state.names[f] + " shoots first"), 2.2);
         }
     }
     function maybeStartAnim() {
@@ -685,10 +920,9 @@ export function mount(root, context = {}) {
         if (action.type === "restart") {
             if (actor !== (online ? state.hostSlot : 0)) return;
             clearRoundTimers();
-            const prevHost = state.hostSlot, prevNames = state.names;
-            
-                state = freshState([meName, "Bot"], 0);
-            
+            const lvl = clamp(Math.floor(Number(action.levelNum) || (state && state.levelNum) || curLevelNum || 1), 1, 9999);
+            curLevelNum = lvl;
+            state = freshState([meName, "Bot"], 0, lvl);
             publish();
             return;
         }
@@ -722,11 +956,12 @@ export function mount(root, context = {}) {
         state.last = { id: id, by: by, made: sim.made, points: pts, rim: sim.hitRim, board: sim.hitBoard };
         state.shot = null;
         const total = state.shots[0] + state.shots[1];
+        const maxRounds = Math.max((state.totalRounds || ROUNDS) + 3, state.maxRounds || MAX_ROUNDS);
         if (total >= state.spots.length * 2) {
             if (state.scores[0] !== state.scores[1]) {
                 state.winner = state.scores[0] > state.scores[1] ? 0 : 1;
                 state.phase = "over";
-            } else if (state.spots.length < MAX_ROUNDS) {
+            } else if (state.spots.length < maxRounds) {
                 /* sudden death: one more verified-solvable spot */
                 const rng = mulberry32((state.seed + state.spots.length * 7919) >>> 0);
                 state.spots.push(makeSpot(rng, state.spots[state.spots.length - 1].band));
@@ -739,6 +974,12 @@ export function mount(root, context = {}) {
         } else {
             state.phase = "aim";
             state.turn = total % 2 === 0 ? state.first : 1 - state.first;
+        }
+        if (state.phase === "over") {
+            const mine = mySlot();
+            if (!online && state.winner === mine) {
+                markCampaignWin(state.levelNum || 1, state.scores[mine] || 0);
+            }
         }
         publish();
     }
@@ -765,12 +1006,16 @@ export function mount(root, context = {}) {
         if (!spot) return null;
         const sol = findSolution(spot.x);
         if (!sol) return { angle: 75, power: 0.25 };
-        if (!cheats.blind && Math.random() < 0.62) {
+        const ai = (state && state.ai) || { make: 0.62, jitterA: 8, jitterP: 0.12 };
+        const makeChance = clamp(Number(ai.make) || 0.62, 0.05, 0.95);
+        if (!cheats.blind && Math.random() < makeChance) {
             return { angle: sol.angle, power: sol.power };
         }
-        for (let i = 0; i < 8; i++) {
-            const a = clamp(sol.angle + (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 8), 15, 80);
-            const p = clamp01(sol.power + (Math.random() < 0.5 ? -1 : 1) * (0.06 + Math.random() * 0.12));
+        const ja = Math.max(2, Number(ai.jitterA) || 8);
+        const jp = Math.max(0.03, Number(ai.jitterP) || 0.12);
+        for (let i = 0; i < 10; i++) {
+            const a = clamp(sol.angle + (Math.random() < 0.5 ? -1 : 1) * (ja * 0.4 + Math.random() * ja), 15, 80);
+            const p = clamp01(sol.power + (Math.random() < 0.5 ? -1 : 1) * (jp * 0.4 + Math.random() * jp));
             if (!simulateShot(spot.x, HAND_Y, a, p).made) {
                 return { angle: Math.round(a * 10) / 10, power: Math.round(p * 1000) / 1000 };
             }
@@ -782,13 +1027,16 @@ export function mount(root, context = {}) {
         if (state.phase !== "aim" || state.winner !== -1 || state.turn !== 1) return;
         if (anim.active || botTimer || pending) return;
         botPlan = planBot();
+        const ai = state.ai || {};
+        const tMin = Math.max(350, Number(ai.thinkMin) || 1000);
+        const tMax = Math.max(tMin, Number(ai.thinkMax) || 1500);
         botTimer = later(() => {
             botTimer = 0;
             if (destroyed || !state || state.phase !== "aim" || state.turn !== 1) { botPlan = null; return; }
             const plan = botPlan || planBot();
             botPlan = null;
             if (plan) applyAction({ type: "shoot", angle: plan.angle, power: plan.power }, 1);
-        }, 1000 + Math.random() * 1100);
+        }, tMin + Math.random() * (tMax - tMin));
     }
 
     /* ------------------------------ rendering ------------------------------ */
@@ -801,13 +1049,17 @@ export function mount(root, context = {}) {
             sideEls[i].classList.toggle("on", !!st && st.winner === -1 && st.turn === i);
         }
         const r = roundOf();
+        const lvlNum = st ? (st.levelNum || 1) : curLevelNum;
+        const totalR = st ? (st.totalRounds || ROUNDS) : ROUNDS;
         const roundTxt = !st ? "-" :
-            st.phase === "over" ? "Final" :
-                r < ROUNDS ? "Round " + (r + 1) + "/" + ROUNDS : "Sudden death";
+            st.phase === "over" ? "L" + lvlNum + " Final" :
+                r < totalR ? "L" + lvlNum + "  R" + (r + 1) + "/" + totalR : "L" + lvlNum + "  Sudden death";
         setHud("round", roundTxt);
         setHud("score", st ? String(st.scores[mine]) : "0");
-        setHud("best", st ? String(Math.max(st.scores[0], st.scores[1])) : "0");
-        setHud("time", st && st.phase === "over" ? "Final" : st && (st.phase === "flight" || anim.active) ? "Flight" : "Aim");
+        const prog = loadCampaign();
+        setHud("best", String(campaignBest(prog, lvlNum)));
+        const arenaLabel = st && st.arena && st.arena.label ? st.arena.label : "";
+        setHud("time", st && st.phase === "over" ? "Final" : st && (st.phase === "flight" || anim.active) ? "Flight" : (arenaLabel || "Aim"));
 
         const spot = curSpot();
         const showField = !!st && !!spot && st.phase !== "over";
@@ -833,12 +1085,16 @@ export function mount(root, context = {}) {
         overEl.hidden = !over || cheatOpen || helpOpen || paused;
         if (over) {
             const w = st.winner;
+            const lvlNum = st.levelNum || 1;
+            const won = w === mine;
             overTitle.textContent = w === "draw" ? "Draw" :
-                w === mine ? "You win!" : st.names[w] + " wins";
-            overTitle.className = w === "draw" ? "" : w === mine ? "win" : "lose";
+                won ? "Level Clear!" : (st.names[w] || "Bot") + " wins";
+            overTitle.className = w === "draw" ? "" : won ? "win" : "lose";
             overSub.textContent = st.names[0] + "  " + st.scores[0] + " - " + st.scores[1] + "  " + st.names[1];
+            if (overLevel) overLevel.textContent = "Level " + lvlNum + " - " + (st.levelName || "") + (lvlNum > CAMPAIGN_TOTAL ? " (Endless)" : " / " + CAMPAIGN_TOTAL);
             const canRestart = !online || room.isHost;
-            overRematch.hidden = !canRestart;
+            if (overRetry) { overRetry.hidden = !canRestart; }
+            if (overNext) { overNext.hidden = !canRestart; overNext.textContent = (won || w === "draw") ? "Next Level" : "Retry Level"; }
             overWait.hidden = canRestart;
         }
         cheatsBtn.hidden = online;
@@ -1090,7 +1346,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) {
-            if (!online || room.isHost) submitAction({ type: "restart" });
+            if (!online || room.isHost) submitAction({ type: "restart", levelNum: curLevelNum });
             return;
         }
         if (t.closest("[data-shoot]")) { tapAction(); return; }
@@ -1115,8 +1371,18 @@ export function mount(root, context = {}) {
         const btn = t.closest("[data-act]");
         if (!btn) return;
         const a = btn.dataset.act;
-        if (a === "rematch") {
-            if (!online || room.isHost) submitAction({ type: "restart" });
+        if (a === "rematch" || a === "retry-level") {
+            if (!online || room.isHost) submitAction({ type: "restart", levelNum: curLevelNum });
+        } else if (a === "next-level") {
+            if (!online || room.isHost) {
+                const lvl = (state && state.levelNum) || curLevelNum || 1;
+                const w = state ? state.winner : -1;
+                const mine = mySlot();
+                const won = w === mine || w === "draw";
+                const next = won ? Math.min(9999, lvl + 1) : lvl;
+                curLevelNum = next;
+                submitAction({ type: "restart", levelNum: next });
+            }
         } else if (a === "cheats") {
             toggleCheats();
         } else if (a === "closeCheats") {
@@ -1126,10 +1392,11 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
 
     /* ------------------------------ bootstrap ------------------------------ */
-    
-        state = freshState([meName, "Bot"], 0);
-        afterState();
-    
+    const _prog = loadCampaign();
+    curLevelNum = clamp(_prog.unlocked || 1, 1, 9999);
+    state = freshState([meName, "Bot"], 0, curLevelNum);
+    afterState();
+
     renderStatic();
     raf = requestAnimationFrame(frame);
 
@@ -1147,3 +1414,4 @@ export function mount(root, context = {}) {
         },
     };
 }
+

@@ -1,15 +1,12 @@
-﻿/* ==== GAME: dots-and-boxes.js ==== */
-/* Dots and Boxes — 4x4 boxes. You vs bot (mode "ai") or online (mode "room").
-   Minimalist UI, no tutorial text in the board area, no level generator
-   (always a fresh, completable empty board). A point counts ONLY when the 4th
-   side of a box is drawn; the closer keeps the turn. Random starter every
-   round; random seat/color mapping in multiplayer (stored in state.swap so
-   both clients agree). Cheats are AI-mode only. Controls: hover/tap edges,
-   arrows/WASD + Enter/Space, H help, C cheats, P pause, R restart, U undo,
-   Esc close; virtual D-pad appears automatically on touch devices. Layout:
-   single HUD bar + fill-height board + internal How-to-play modal. */
+﻿import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
-import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+/* ==== GAME: dots-and-boxes.js ==== */
+/* Dots and Boxes - campaign 100 handcrafted levels + endless 101+.
+   Board category: each level = curated position/setup vs AI with objective.
+   Level 101+ uses deterministic seeded generator (position/setup/AI/objective).
+   Progress is versioned and reset from old pre-campaign rounds.
+   Controls: hover/tap edges, arrows/WASD + Enter/Space, H help, C cheats,
+   P pause, R restart, U undo, N next level, Esc close. */
 
 const GAME_CSS = `
 /* ---- dots-and-boxes (.dab-) ---- */
@@ -28,33 +25,256 @@ const GAME_CSS = `
 @media (prefers-reduced-motion:reduce){.game-app[data-dab] .dab-pulse{animation:none}}
 `;
 
-
 export const META = {
-    id: "dots-and-boxes", // harus sama dengan nama file (tanpa .js)
+    id: "dots-and-boxes",
     name: "Dots and Boxes",
     category: "board",
     catLabel: "Board",
-    desc: "Draw lines and close boxes to outscore your rival on a 4x4 grid.",
+    desc: "Draw lines and close boxes to outscore your rival. 100 campaign levels + endless positions from 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M10 10h28M10 10v28M38 10v28M10 38h28"/><rect x="13" y="13" width="18" height="18" rx="3" fill="currentColor" fill-opacity=".25" stroke="none"/><circle cx="10" cy="10" r="3" fill="currentColor" stroke="none"/><circle cx="38" cy="10" r="3" fill="currentColor" stroke="none"/><circle cx="24" cy="24" r="3" fill="currentColor" stroke="none"/><circle cx="10" cy="38" r="3" fill="currentColor" stroke="none"/><circle cx="38" cy="38" r="3" fill="currentColor" stroke="none"/></svg>',
     bg: ["#e0e7ff", "#818cf8"],
 };
+/* ---------- campaign data (static, handcrafted) ---------- */
+const CAMPAIGN_SCHEMA = "dots-boxes-campaign-v1";
+const CAMPAIGN_KEY = "dotsBoxesCampaignV1";
+const LEGACY_KEYS = ["dotsBoxesBest", "dotsBoxesProgress", "dots-and-boxes-best"]; // no old progress existed, but guard
+const MAX_PREDEF = 100;
 
+function L(id, name, size, aiDumb, turn, objective, preEdges, preBoxes) {
+    return { id, name, size, aiDumb, turn, objective, preEdges: preEdges || [], preBoxes: preBoxes || [] };
+}
+// objective: { type: "win" } | { type: "winBy", n } | { type: "minScore", n } | { type: "maxDiff", n } (lose by at most n? no, not fun)
+// turn: "p" player, "b" bot, "r" random
+// preEdges: [ [key, seat], ... ] seat 1=player-color owner drawn, 2=bot-color owner drawn
+// preBoxes: [ [r,c,seat], ... ]
+
+const LEVELS = [
+    // 1-10: Tutorial / easy (empty boards, dumb bot, just win)
+    L(1,  "First Dots",      3, 0.95, "p", {type:"win"}, [], []),
+    L(2,  "Tiny Square",     3, 0.90, "p", {type:"win"}, [], []),
+    L(3,  "Open Grid",       3, 0.85, "r", {type:"win"}, [], []),
+    L(4,  "Warm Up",         4, 0.90, "p", {type:"win"}, [], []),
+    L(5,  "Easy Lines",      4, 0.85, "p", {type:"win"}, [], []),
+    L(6,  "First Corner",    3, 0.80, "p", {type:"win"}, [["h-0-0",1],["v-0-0",1]], []),
+    L(7,  "Bot Sleeps",      4, 0.85, "b", {type:"win"}, [], []),
+    L(8,  "Wide Open",       4, 0.80, "r", {type:"win"}, [], []),
+    L(9,  "Gifted Edge",     3, 0.75, "p", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1]], [[0,0,1]]),
+    L(10, "First Win",       4, 0.75, "p", {type:"win"}, [], []),
+
+    // 11-20: Learn positions (small pre-setups, bot slightly smarter)
+    L(11, "Half Done",       3, 0.70, "p", {type:"win"}, [["h-0-1",2],["h-1-1",2],["v-0-2",2],["v-0-1",1]], [[0,1,2]]),
+    L(12, "Corner Fight",    4, 0.70, "p", {type:"win"}, [["h-0-0",1],["v-0-0",1],["h-1-0",2]], []),
+    L(13, "Two Boxes",      3, 0.65, "r", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1]], [[0,0,1]]),
+    L(14, "Split Start",     4, 0.65, "b", {type:"win"}, [["h-0-1",1],["h-0-2",2],["v-1-0",2],["v-2-4",1]], []),
+    L(15, "Chain Seed",      4, 0.60, "p", {type:"win"}, [["h-1-1",1],["h-2-1",1],["v-1-1",2],["v-1-2",2]], []),
+    L(16, "Three Corners",   3, 0.60, "p", {type:"win"}, [["h-0-0",1],["v-0-0",1],["h-0-2",2],["v-0-3",2],["h-3-0",2],["v-3-0",2]], []),
+    L(17, "Middle Push",     4, 0.60, "r", {type:"win"}, [["h-2-1",1],["h-2-2",1],["v-1-2",2],["v-2-2",2],["v-3-2",1]], []),
+    L(18, "Bot Ahead",       3, 0.55, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-2",1],["v-0-3",1]], [[0,0,2]]),
+    L(19, "Neat Rows",       4, 0.55, "p", {type:"win"}, [["h-0-0",1],["h-0-1",2],["h-0-2",1],["h-0-3",2]], []),
+    L(20, "Steady Hand",     4, 0.55, "b", {type:"win"}, [], []),
+
+    // 21-35: Basic tactics (pre-claimed boxes, need to win)
+    L(21, "One Behind",      4, 0.50, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2]], [[0,0,2]]),
+    L(22, "Trade Off",       4, 0.50, "p", {type:"win"}, [["h-0-3",1],["h-1-3",1],["v-0-3",1],["v-0-4",1],["h-3-0",2],["h-4-0",2],["v-3-0",2],["v-3-1",2]], [[0,3,1],[3,0,2]]),
+    L(23, "Center Box",      4, 0.50, "r", {type:"win"}, [["h-1-1",1],["h-2-1",2],["v-1-1",2],["v-1-2",1],["h-1-2",2],["h-2-2",1],["v-1-3",1],["v-2-1",2]], []),
+    L(24, "Edge Race",       3, 0.45, "p", {type:"win"}, [["h-0-1",1],["h-1-1",2],["h-2-1",1],["h-3-1",2]], []),
+    L(25, "Two Ahead",       4, 0.45, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-1",2],["h-1-1",2],["v-0-2",2]], [[0,0,2],[0,1,2]]),
+    L(26, "L Shape",         4, 0.45, "b", {type:"win"}, [["h-2-0",1],["v-2-0",1],["v-3-0",1],["h-4-0",2],["v-2-1",2],["v-3-1",1],["h-2-1",2]], []),
+    L(27, "Box Hunt",        4, 0.45, "p", {type:"minScore", n:9}, [], []),
+    L(28, "Mirror",          4, 0.40, "r", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-3-3",2],["h-4-3",2],["v-3-3",2],["v-3-4",2]], [[0,0,1],[3,3,2]]),
+    L(29, "Snaking",         4, 0.40, "p", {type:"win"}, [["h-1-0",1],["h-1-1",2],["h-1-2",1],["h-1-3",2],["h-3-0",2],["h-3-1",1],["h-3-2",2],["h-3-3",1]], []),
+    L(30, "Close Call",      3, 0.40, "b", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-2-2",1],["h-3-2",1],["v-2-2",1],["v-2-3",1]], [[0,0,2],[2,2,1]]),
+    L(31, "Open Middle",     4, 0.40, "p", {type:"win"}, [["v-0-2",1],["v-1-2",2],["v-2-2",1],["v-3-2",2]], []),
+    L(32, "Four Corners",    4, 0.35, "r", {type:"win"}, [["h-0-0",1],["v-0-0",1],["h-0-3",2],["v-0-4",2],["h-4-0",2],["v-4-0",1],["h-4-3",1],["v-4-4",2]], []),
+    L(33, "Bot's Turn",      4, 0.35, "b", {type:"win"}, [["h-1-1",1],["h-1-2",2],["v-1-1",1],["v-2-3",2]], []),
+    L(34, "Score Nine",      4, 0.35, "p", {type:"minScore", n:9}, [], []),
+    L(35, "Narrow Lead",     4, 0.35, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-3",1],["h-1-3",1],["v-0-3",1],["v-0-4",1]], [[0,0,2],[0,3,1]]),
+    // 36-50: Intermediate (mixed setups, objectives)
+    L(36, "Margin Two",      4, 0.35, "p", {type:"winBy", n:2}, [], []),
+    L(37, "Bot Grabs",       4, 0.30, "b", {type:"win"}, [["h-3-3",2],["h-4-3",2],["v-3-3",2],["v-3-4",2]], [[3,3,2]]),
+    L(38, "Clean Board",     4, 0.30, "p", {type:"win"}, [], []),
+    L(39, "Side Lines",      4, 0.30, "r", {type:"win"}, [["v-0-0",1],["v-1-0",2],["v-2-0",1],["v-3-0",2],["v-0-4",2],["v-1-4",1],["v-2-4",2],["v-3-4",1]], []),
+    L(40, "Score Ten",       4, 0.30, "p", {type:"minScore", n:10}, [], []),
+    L(41, "Tight Game",      4, 0.28, "b", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-0-3",2],["h-1-3",2],["v-0-3",2],["v-0-4",2]], [[0,0,1],[0,3,2]]),
+    L(42, "Cross Roads",     4, 0.28, "p", {type:"win"}, [["h-2-0",1],["h-2-1",2],["h-2-2",1],["h-2-3",2],["v-0-2",2],["v-1-2",1],["v-2-2",2],["v-3-2",1]], []),
+    L(43, "Bot Smartens",    4, 0.25, "r", {type:"win"}, [], []),
+    L(44, "Corner Trap",     4, 0.25, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-3-3",2],["h-4-3",2],["v-3-3",2],["v-3-4",2]], [[0,0,2],[3,3,2]]),
+    L(45, "Win By Two",      4, 0.25, "p", {type:"winBy", n:2}, [], []),
+    L(46, "Zigzag",          4, 0.25, "b", {type:"win"}, [["h-0-1",1],["h-1-2",2],["h-2-1",1],["h-3-2",2],["v-1-1",2],["v-2-3",1]], []),
+    L(47, "Three Claimed",   4, 0.22, "p", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-0-2",2],["h-1-2",2],["v-0-2",2],["v-0-3",2],["h-3-1",2],["h-4-1",2],["v-3-1",2],["v-3-2",2]], [[0,0,1],[0,2,2],[3,1,2]]),
+    L(48, "Patient Play",    4, 0.22, "r", {type:"win"}, [], []),
+    L(49, "Score Eleven",    4, 0.22, "p", {type:"minScore", n:11}, [], []),
+    L(50, "Midpoint",        4, 0.20, "b", {type:"winBy", n:2}, [], []),
+
+    // 51-65: Challenging (bot smarter, tricky positions)
+    L(51, "Smart Bot",       4, 0.18, "p", {type:"win"}, [], []),
+    L(52, "Behind Start",    4, 0.18, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-1",2],["h-1-1",2],["v-0-2",2]], [[0,0,2],[0,1,2]]),
+    L(53, "Diagonal",        4, 0.18, "r", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-1-1",2],["h-2-1",2],["v-1-1",2],["v-1-2",2],["h-2-2",1],["h-3-2",1],["v-2-2",1],["v-2-3",1],["h-3-3",2],["h-4-3",2],["v-3-3",2],["v-3-4",2]], [[0,0,1],[1,1,2],[2,2,1],[3,3,2]]),
+    L(54, "Thin Margin",     4, 0.16, "b", {type:"win"}, [], []),
+    L(55, "Win By Two+",     4, 0.16, "p", {type:"winBy", n:2}, [], []),
+    L(56, "Trap Door",       4, 0.16, "p", {type:"win"}, [["h-1-1",1],["h-1-2",1],["h-2-1",2],["h-2-2",2],["v-1-1",2],["v-1-3",2],["v-2-1",1],["v-2-3",1]], []),
+    L(57, "Bot Pressure",    4, 0.15, "b", {type:"win"}, [["h-2-3",2],["h-3-3",2],["v-2-3",2],["v-2-4",2]], [[2,3,2]]),
+    L(58, "Score Ten+",      4, 0.15, "p", {type:"minScore", n:10}, [["h-0-2",2],["h-1-2",2],["v-0-2",2],["v-0-3",2]], [[0,2,2]]),
+    L(59, "Long Chain",      4, 0.14, "r", {type:"win"}, [["h-1-0",1],["h-1-1",1],["h-1-2",1],["h-1-3",2],["h-3-0",2],["h-3-1",2],["h-3-2",2],["h-3-3",1]], []),
+    L(60, "Even Fight",      4, 0.14, "p", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-3-3",2],["h-4-3",2],["v-3-3",2],["v-3-4",2]], [[0,0,1],[3,3,2]]),
+    L(61, "No Mistakes",     4, 0.12, "b", {type:"win"}, [], []),
+    L(62, "Late Push",       4, 0.12, "p", {type:"win"}, [["h-0-1",1],["h-0-2",2],["h-4-1",2],["h-4-2",1],["v-1-0",2],["v-2-0",1],["v-1-4",1],["v-2-4",2]], []),
+    L(63, "Margin Three",    4, 0.12, "p", {type:"winBy", n:3}, [], []),
+    L(64, "Bot Lead",        4, 0.10, "r", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-3",2],["h-1-3",2],["v-0-3",2],["v-0-4",2]], [[0,0,2],[0,3,2]]),
+    L(65, "Sharp Mind",      4, 0.10, "p", {type:"win"}, [], []),
+    // 66-80: Hard (pre-disadvantage, must play well)
+    L(66, "Comeback",        4, 0.10, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-2-0",2],["h-3-0",2],["v-2-0",2],["v-2-1",2]], [[0,0,2],[2,0,2]]),
+    L(67, "Tiny Tactics",    3, 0.08, "b", {type:"win"}, [], []),
+    L(68, "Big Board",       5, 0.20, "p", {type:"win"}, [], []),
+    L(69, "Score Twelve",    4, 0.10, "p", {type:"minScore", n:12}, [], []),
+    L(70, "Bot First",       4, 0.08, "b", {type:"win"}, [], []),
+    L(71, "Split Field",     4, 0.08, "r", {type:"win"}, [["h-2-0",2],["h-2-1",1],["h-2-2",2],["h-2-3",1],["v-0-2",1],["v-1-2",2],["v-2-2",1],["v-3-2",2]], []),
+    L(72, "Margin Three+",   4, 0.08, "p", {type:"winBy", n:3}, [], []),
+    L(73, "Big Board II",    5, 0.15, "r", {type:"win"}, [], []),
+    L(74, "Corner Siege",    4, 0.08, "p", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-3",2],["h-1-3",2],["v-0-3",2],["v-0-4",2],["h-3-0",1],["h-4-0",1],["v-3-0",1],["v-3-1",1]], [[0,0,2],[0,3,2],[3,0,1]]),
+    L(75, "No Gifts",        4, 0.06, "b", {type:"win"}, [], []),
+    L(76, "Score Thirteen",  5, 0.15, "p", {type:"minScore", n:13}, [], []),
+    L(77, "Tight Grid",      3, 0.05, "p", {type:"winBy", n:2}, [], []),
+    L(78, "Bot Fortress",    4, 0.06, "r", {type:"win"}, [["h-3-2",2],["h-4-2",2],["v-3-2",2],["v-3-3",2],["h-3-3",2],["h-4-3",2],["v-3-4",2]], [[3,2,2],[3,3,2]]),
+    L(79, "Endgame Drill",   4, 0.06, "p", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-0-1",2],["h-1-1",2],["v-0-2",2],["h-0-2",1],["h-1-2",1],["v-0-3",1],["h-0-3",2],["h-1-3",2],["v-0-4",2],["h-2-0",2],["h-3-0",2],["v-2-0",2],["v-2-1",2]], [[0,0,1],[0,1,2],[0,2,1],[0,3,2],[2,0,2]]),
+    L(80, "Big Board III",   5, 0.12, "b", {type:"win"}, [], []),
+
+    // 81-95: Expert (tight positions, smart bot)
+    L(81, "Expert Entry",    4, 0.05, "p", {type:"win"}, [], []),
+    L(82, "Margin Four",     4, 0.05, "p", {type:"winBy", n:4}, [], []),
+    L(83, "Bot Starts",      4, 0.05, "b", {type:"win"}, [], []),
+    L(84, "Big Score",       5, 0.12, "p", {type:"minScore", n:14}, [], []),
+    L(85, "Last Stand",      4, 0.04, "r", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-3",2],["h-1-3",2],["v-0-3",2],["v-0-4",2],["h-3-0",2],["h-4-0",2],["v-3-0",2],["v-3-1",2]], [[0,0,2],[0,3,2],[3,0,2]]),
+    L(86, "Five By Five",    5, 0.10, "p", {type:"win"}, [], []),
+    L(87, "Minimal Slip",    4, 0.04, "p", {type:"winBy", n:2}, [["h-2-2",2],["h-3-2",2],["v-2-2",2],["v-2-3",2]], [[2,2,2]]),
+    L(88, "Counterplay",     4, 0.04, "b", {type:"win"}, [["h-1-0",1],["h-1-3",1],["h-3-0",2],["h-3-3",2],["v-0-1",2],["v-0-3",1],["v-3-1",1],["v-3-3",2]], []),
+    L(89, "Big Board IV",    5, 0.10, "r", {type:"winBy", n:2}, [], []),
+    L(90, "Precision",       4, 0.03, "p", {type:"minScore", n:10}, [], []),
+    L(91, "Hard Corner",     3, 0.03, "b", {type:"win"}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2]], [[0,0,2]]),
+    L(92, "Endurance",       5, 0.08, "b", {type:"win"}, [], []),
+    L(93, "Almost Perfect",  4, 0.03, "p", {type:"winBy", n:4}, [], []),
+    L(94, "Master Grid",     5, 0.08, "p", {type:"win"}, [["h-0-0",1],["h-1-0",1],["v-0-0",1],["v-0-1",1],["h-4-4",2],["h-5-4",2],["v-4-4",2],["v-4-5",2]], [[0,0,1],[4,4,2]]),
+    L(95, "The Gauntlet",    4, 0.02, "b", {type:"win"}, [["h-1-1",2],["h-2-1",2],["v-1-1",2],["v-1-2",2]], [[1,1,2]]),
+
+    // 96-100: Milestone
+    L(96, "Penultimate",     4, 0.02, "p", {type:"winBy", n:2}, [], []),
+    L(97, "Big Finale Setup",5, 0.06, "r", {type:"win"}, [], []),
+    L(98, "No Mercy",        4, 0.01, "b", {type:"winBy", n:2}, [], []),
+    L(99, "Grand Master",    5, 0.05, "p", {type:"minScore", n:15}, [], []),
+    L(100,"Centennial Box",  5, 0.04, "b", {type:"winBy", n:3}, [["h-0-0",2],["h-1-0",2],["v-0-0",2],["v-0-1",2],["h-0-4",1],["h-1-4",1],["v-0-4",1],["v-0-5",1]], [[0,0,2],[0,4,1]]),
+];
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function seededRand(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), t | 1);
+        r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function generateLevel(levelNum) {
+    // Endless 101+: deterministic seeded positions. Difficulty ramps slowly.
+    const n = levelNum - 100; // 1-based endless index
+    const r = seededRand(((levelNum * 1103515245) + 12345) >>> 0);
+    const sizeRoll = r();
+    const size = sizeRoll < 0.25 ? 3 : sizeRoll < 0.75 ? 4 : 5;
+    const aiDumb = clamp(0.18 - n * 0.002, 0.01, 0.18);
+    const turns = ["p", "b", "r"];
+    const turn = turns[(levelNum + ((r() * 3) | 0)) % 3];
+    const objRoll = r();
+    let objective;
+    if (objRoll < 0.45) objective = { type: "win" };
+    else if (objRoll < 0.7) objective = { type: "winBy", n: 2 + (((n / 10) | 0) % 3) }; // 2-4
+    else objective = { type: "minScore", n: Math.ceil(size * size * (0.56 + Math.min(0.12, n * 0.002))) };
+
+    // Pre-setup: place a few complete boxes (balanced-ish) to create a position.
+    const totalBoxes = size * size;
+    const preCount = Math.min(totalBoxes - 2, 2 + ((r() * Math.min(6, 2 + ((n / 8) | 0))) | 0));
+    const indices = [];
+    for (let i = 0; i < totalBoxes; i++) indices.push(i);
+    for (let i = indices.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; const t = indices[i]; indices[i] = indices[j]; indices[j] = t; }
+    const preBoxes = [];
+    let pCount = 0, bCount = 0;
+    for (let k = 0; k < preCount && k < indices.length; k++) {
+        const idx = indices[k];
+        const rr = (idx / size) | 0, cc = idx % size;
+        let seat;
+        if (bCount < pCount) seat = 2;
+        else if (pCount < bCount) seat = 1;
+        else seat = (k % 2 === 0) ? 2 : 1; // slight bot bias on ties
+        if (seat === 2 && bCount >= Math.ceil(preCount / 2) + 1) seat = 1;
+        if (seat === 1 && pCount >= Math.ceil(preCount / 2)) seat = 2;
+        preBoxes.push([rr, cc, seat]);
+        if (seat === 1) pCount++; else bCount++;
+    }
+    // A few loose edges for texture (kept sparse; loader will ignore conflicts).
+    const preEdges = [];
+    const looseCount = (r() * 4) | 0;
+    for (let i = 0; i < looseCount; i++) {
+        const horiz = r() < 0.5;
+        const er = horiz ? ((r() * (size + 1)) | 0) : ((r() * size) | 0);
+        const ec = horiz ? ((r() * size) | 0) : ((r() * (size + 1)) | 0);
+        const key = `${horiz ? "h" : "v"}-${er}-${ec}`;
+        const seat = r() < 0.5 ? 1 : 2;
+        if (!preEdges.some((e) => e[0] === key)) preEdges.push([key, seat]);
+    }
+
+    const names = ["Endless Grid", "Endless Duel", "Endless Box", "Endless Lines", "Endless Trap", "Endless Edge"];
+    return {
+        id: levelNum,
+        name: `${names[levelNum % names.length]} ${n}`,
+        size, aiDumb, turn, objective, preEdges, preBoxes,
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    if (levelNum <= MAX_PREDEF) return LEVELS[levelNum - 1];
+    return generateLevel(levelNum);
+}
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0, bestLevel: 0 };
+        const data = JSON.parse(raw);
+        if (!data || data.schema !== CAMPAIGN_SCHEMA) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0, bestLevel: 0 };
+        return {
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: clamp(Number(data.unlocked) || 1, 1, 9999),
+            completed: clamp(Number(data.completed) || 0, 0, 9999),
+            bestLevel: clamp(Number(data.bestLevel) || 0, 0, 9999),
+        };
+    } catch {
+        return { schema: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0, bestLevel: 0 };
+    }
+}
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(prog)); } catch { /* ignore */ }
+}
+function resetLegacyProgress() {
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch { /* ignore */ }
+}
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"dots-and-boxes"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
 
-    /* ---------- board constants & pure helpers ---------- */
-    const NB = 4, GAP = 72, PAD = 36;
-    const COL = { 1: "#6366f1", 2: "#f43f5e" }; // seat 1 = indigo, seat 2 = rose
+    /* ---------- board state (dynamic per level) ---------- */
+    let NB = 4, GAP = 72, PAD = 36;
+    let KEYS = [];
+    let COL = { 1: "#6366f1", 2: "#f43f5e" };
     const NAME = { 1: "indigo", 2: "rose" };
     const dx = (c) => PAD + GAP * c;
     const dy = (r) => PAD + GAP * r;
     const eKey = (t, r, c) => `${t}-${r}-${c}`;
-    const KEYS = [];
-    for (let r = 0; r <= NB; r++) for (let c = 0; c < NB; c++) KEYS.push(eKey("h", r, c));
-    for (let r = 0; r < NB; r++) for (let c = 0; c <= NB; c++) KEYS.push(eKey("v", r, c));
+    function rebuildKeys() {
+        KEYS = [];
+        for (let r = 0; r <= NB; r++) for (let c = 0; c < NB; c++) KEYS.push(eKey("h", r, c));
+        for (let r = 0; r < NB; r++) for (let c = 0; c <= NB; c++) KEYS.push(eKey("v", r, c));
+    }
     const parse = (k) => { const [t, r, c] = k.split("-"); return { t, r: +r, c: +c }; };
     const ends = (k) => { const { t, r, c } = parse(k); return { x1: dx(c), y1: dy(r), x2: dx(c) + (t === "h" ? GAP : 0), y2: dy(r) + (t === "v" ? GAP : 0) }; };
     const mid = (k) => { const { t, r, c } = parse(k); return { x: dx(c) + (t === "h" ? GAP / 2 : 0), y: dy(r) + (t === "v" ? GAP / 2 : 0) }; };
@@ -65,20 +285,26 @@ export function mount(root, context = {}) {
         else { if (c > 0) out.push([r, c - 1]); if (c < NB) out.push([r, c]); }
         return out;
     };
+    rebuildKeys();
+
+    /* ---------- campaign / progress ---------- */
+    resetLegacyProgress();
+    let campaign = loadCampaign();
+    let currentLevel = clamp(campaign.unlocked || 1, 1, 9999);
+    let levelDef = null;
+    let levelClear = false;
 
     /* ---------- local state ---------- */
-    let state = null;          // canonical, serializable (host-owned when online)
-    let history = [];          // undo snapshots (AI mode only)
+    let state = null;
+    let history = [];
     let destroyed = false;
     let cursor = KEYS[0], hoverKey = null, hintKey = null;
     let cheatOpen = false, dumbBot = false, showCounts = false, flashMsg = "";
-    let helpOpen = true, paused = false; // "How to play" tampil lebih dulu setiap kali masuk game
+    let helpOpen = true, paused = false;
     let pauseStart = 0, pauseOffset = 0;
     const nowMs = () => Date.now() - pauseOffset;
 
-    /* Pause-aware timers: due anchors use the shifted clock, and only the
-       remaining delay is replayed on resume so flashes / bot moves never
-       jump ahead after a pause. */
+    /* Pause-aware timers */
     const timers = new Map();
     let deferredTimers = [];
     function later(key, fn, ms) {
@@ -116,22 +342,91 @@ export function mount(root, context = {}) {
         deferredTimers = [];
         for (const t of queue) later(t.key, t.fn, t.wait);
     }
-
     const sideCount = (r, c) => boxEdges(r, c).reduce((n, k) => n + (state.edges[k] ? 1 : 0), 0);
     const gainOf = (k) => adjBoxes(k).reduce((n, [r, c]) => n + (!state.boxes[r * NB + c] && sideCount(r, c) === 3 ? 1 : 0), 0);
     const givesThird = (k) => adjBoxes(k).some(([r, c]) => !state.boxes[r * NB + c] && sideCount(r, c) === 2);
     const freeKeys = () => KEYS.filter((k) => !state.edges[k]);
 
-    function freshState() {
+    function objectiveText(def) {
+        if (!def || !def.objective) return "Win the round";
+        const o = def.objective;
+        if (o.type === "winBy") return `Win by ${o.n}+ boxes`;
+        if (o.type === "minScore") return `Score at least ${o.n} boxes`;
+        return "Win the round";
+    }
+    function meetsObjective(def, st, me) {
+        if (!st) return false;
+        const you = st.scores[me - 1];
+        const them = st.scores[(3 - me) - 1];
+        const o = (def && def.objective) || { type: "win" };
+        if (o.type === "winBy") return (you - them) >= (Number(o.n) || 1);
+        if (o.type === "minScore") return you >= (Number(o.n) || 1) && you > them;
+        return you > them;
+    }
+
+    function freshStateFromLevel(def) {
         const edges = {}; KEYS.forEach((k) => (edges[k] = 0));
+        const boxes = Array(NB * NB).fill(0);
+        const scores = [0, 0];
+        let claimed = 0;
+
+        // Apply pre-claimed boxes first (and force their 4 edges).
+        for (const pb of (def.preBoxes || [])) {
+            const r = Number(pb[0]), c = Number(pb[1]), seat = Number(pb[2]) === 2 ? 2 : 1;
+            if (r < 0 || c < 0 || r >= NB || c >= NB) continue;
+            const i = r * NB + c;
+            if (boxes[i]) continue;
+            for (const k of boxEdges(r, c)) edges[k] = seat;
+            boxes[i] = seat;
+            scores[seat - 1]++;
+            claimed++;
+        }
+        // Apply loose pre-edges (do not override box edges; do not auto-claim new boxes unfairly).
+        for (const pe of (def.preEdges || [])) {
+            const k = String(pe[0]);
+            const seat = Number(pe[1]) === 2 ? 2 : 1;
+            if (!(k in edges)) continue;
+            if (edges[k]) continue;
+            edges[k] = seat;
+        }
+        // Auto-claim any boxes completed by loose edges (consistent state).
+        for (let r = 0; r < NB; r++) for (let c = 0; c < NB; c++) {
+            const i = r * NB + c;
+            if (boxes[i]) continue;
+            const bEdges = boxEdges(r, c);
+            if (bEdges.every((k) => edges[k])) {
+                // owner: majority of edge owners, fallback seat 2
+                const c1 = bEdges.filter((k) => edges[k] === 1).length;
+                const c2 = bEdges.filter((k) => edges[k] === 2).length;
+                const owner = c1 > c2 ? 1 : 2;
+                boxes[i] = owner;
+                scores[owner - 1]++;
+                claimed++;
+            }
+        }
+
+        // Starter
+        let turn;
+        if (online) {
+            turn = Math.random() < 0.5 ? 1 : 2;
+        } else {
+            const t = def.turn || "r";
+            if (t === "p") turn = 1; // player is seat 1 in solo
+            else if (t === "b") turn = 2;
+            else turn = Math.random() < 0.5 ? 1 : 2;
+        }
+        // If board somehow already full (shouldn't happen), mark over.
+        const over = claimed >= NB * NB;
         return {
-            edges, boxes: Array(NB * NB).fill(0), scores: [0, 0], claimed: 0,
-            turn: Math.random() < 0.5 ? 1 : 2,            // random starter (bot & online)
-            swap: online ? Math.random() < 0.5 : false,   // random seat mapping (online)
-            over: false, last: null,
+            edges, boxes, scores, claimed,
+            turn,
+            swap: online ? Math.random() < 0.5 : false,
+            over,
+            last: null,
         };
     }
-    function normalize(s) { // defensive against DB serialization quirks
+
+    function normalize(s) {
         const edges = {}; KEYS.forEach((k) => (edges[k] = Number(s?.edges?.[k]) || 0));
         return {
             edges,
@@ -148,7 +443,6 @@ export function mount(root, context = {}) {
     const oppSeat = () => 3 - mySeat();
     const myTurn = () => Boolean(state) && !state.over && state.turn === mySeat();
     const canPlay = () => myTurn() && !paused && !helpOpen && !cheatOpen;
-
     /* ---------- shell (UI kit) ---------- */
     const ui = createGameShell(root, {
       prefix: "dab",
@@ -156,46 +450,33 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
+        { raw: '<span class="gui-chip">Level <b data-level>1</b><span data-level-total> / 100</span></span>' },
         { raw: '<span class="gui-chip"><i class="dab-cdot" data-turn-dot></i><b data-turn>Ready</b></span>' },
         { raw: '<span class="gui-chip"><span data-status>Ready</span></span>' },
         { raw: '<span class="gui-chip"><i class="dab-cdot" data-you-dot></i>You <b data-you>0</b></span>' },
         { raw: '<span class="gui-chip"><i class="dab-cdot" data-opp-dot></i><span data-opp-name>Bot</span> <b data-opp>0</b></span>' },
         { raw: '<span class="gui-chip">Left <b data-left>16</b></span>' },
+        { raw: '<span class="gui-chip" data-objective>Win the round</span>' },
         { raw: '<span class="gui-chip" data-mode>Solo</span>' },
       ],
       controls: [
         { label: "Hint", icon: "lightbulb", hidden: online, attrs: ' data-hint aria-label="Best move hint" title="Best move hint"' },
+        { label: "Next", icon: "arrow-right", hidden: online, attrs: ' data-next aria-label="Next level" title="Next level (N)"' },
       ],
       board: {
         type: "builder",
         build(board, { mk }) {
           const svg = mk("svg", { class: "dab-svg", viewBox: "0 0 360 360", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Dots and Boxes board" }, board);
-          const gBoxes = mk("g", {}, svg), gCounts = mk("g", {}, svg), gGuides = mk("g", {}, svg), gLines = mk("g", {}, svg);
-          const cursor = mk("line", { "data-cursor": "", stroke: "#6366f1", "stroke-width": 6, "stroke-linecap": "round", "stroke-dasharray": "1 11", opacity: 0 }, svg);
-          const gDots = mk("g", {}, svg), gHits = mk("g", {}, svg);
-          for (let r = 0; r < NB; r++) for (let c = 0; c < NB; c++) {
-            const i = r * NB + c;
-            mk("rect", { "data-box": i, x: dx(c) + 7, y: dy(r) + 7, width: GAP - 14, height: GAP - 14, rx: 10, fill: "#fff", "fill-opacity": 0 }, gBoxes);
-            mk("text", { "data-count": i, x: dx(c) + GAP / 2, y: dy(r) + GAP / 2 + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 600, fill: "#94a3b8", opacity: 0 }, gCounts);
-          }
-          for (const k of KEYS) {
-            const { x1, y1, x2, y2 } = ends(k);
-            const geo = { x1, y1, x2, y2 };
-            mk("line", { ...geo, stroke: "#e2e8f0", "stroke-width": 3, "stroke-linecap": "round" }, gGuides);
-            mk("line", { "data-line": k, ...geo, stroke: "transparent", "stroke-width": 5, "stroke-linecap": "round", opacity: 0 }, gLines);
-            mk("line", { "data-hit": k, class: "dab-hit", ...geo, stroke: "#000", "stroke-opacity": 0, "stroke-width": 26, "stroke-linecap": "round", style: "pointer-events:stroke" }, gHits);
-          }
-          for (let r = 0; r <= NB; r++) for (let c = 0; c <= NB; c++)
-            mk("circle", { cx: dx(c), cy: dy(r), r: 5.5, fill: "#64748b" }, gDots);
           return { svg };
         },
       },
       overlays: {
         result: {
           title: '<span data-el="resultTitle">Draw</span>',
-          body: '<p data-el="resultScore">0 – 0</p>',
-          note: "Press R for a new round",
-          primary: "Play again", primaryAction: "restart",
+          body: '<p data-el="resultScore">0 - 0</p><p data-el="resultObj" style="margin-top:6px;font-size:12px;opacity:.85"></p>',
+          note: "Press R to retry · N for next level",
+          primary: "Next level", primaryAction: "next",
+          secondary: "Retry", secondaryAction: "restart",
         },
         cheat: {
           title: "Cheats",
@@ -217,18 +498,17 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               "Click an edge between two dots to draw a line.",
-              '<span class="gui-kbd">← ↑ → ↓</span> / <span class="gui-kbd">WASD</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> draw.',
-              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">U</span> undo · <span class="gui-kbd">Esc</span> close',
+              '<span class="gui-kbd">↑ ↓ ← →</span> / <span class="gui-kbd">WASD</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> draw.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">N</span> next · <span class="gui-kbd">U</span> undo · <span class="gui-kbd">Esc</span> close',
             ] },
             { title: "Mobile", items: [
               "Tap an edge to draw; the D-pad below the board aims and OK draws.",
               "Use the HUD buttons for Hint, Help, Cheats, Pause, Restart and Exit.",
             ] },
             { title: "Rules", items: [
-              "The 4×4 grid has 16 boxes. Draw a box's 4th side to claim it.",
-              "Claiming a box scores a point and grants another turn; otherwise the turn passes.",
-              "Most boxes wins. Who starts is random; in Room mode your colour is random too.",
-              "Turn, status, scores, boxes left and mode live in the HUD / info bar.",
+              "Draw a box's 4th side to claim it and score a point.",
+              "Claiming a box grants another turn; otherwise the turn passes.",
+              "Meet the level objective to clear the level. Levels 1-100 are handcrafted; 101+ are endless generated positions.",
               "Cheats (hint, auto-claim, undo, skip, random bot, side counts) are AI-mode only.",
             ] },
           ],
@@ -245,38 +525,76 @@ export function mount(root, context = {}) {
         const mapped = PAD_ALIAS[b.getAttribute("data-pad")];
         if (mapped) b.setAttribute("data-pad", mapped);
     });
-
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
-    const lineEls = {}, hitEls = {};
-    root.querySelectorAll("[data-line]").forEach((el) => (lineEls[el.getAttribute("data-line")] = el));
-    root.querySelectorAll("[data-hit]").forEach((el) => (hitEls[el.getAttribute("data-hit")] = el));
-    const boxEls = [...root.querySelectorAll("[data-box]")];
-    const countEls = [...root.querySelectorAll("[data-count]")];
-    const cursorEl = $("[data-cursor]");
+    const svg = $(".dab-svg");
+    let lineEls = {}, hitEls = {}, boxEls = [], countEls = [], cursorEl = null;
+    let gBoxes, gCounts, gGuides, gLines, gDots, gHits;
+
     const statusEl = $("[data-status]");
     const turnEl = $("[data-turn]"), turnDot = $("[data-turn-dot]");
     const hudYou = $("[data-you]"), hudOpp = $("[data-opp]"), hudLeft = $("[data-left]");
     const youDot = $("[data-you-dot]"), oppDot = $("[data-opp-dot]"), oppName = $("[data-opp-name]");
     const modeEl = $("[data-mode]");
-    const resultTitle = $('[data-el="resultTitle"]'), resultScore = $('[data-el="resultScore"]');
+    const levelEl = $("[data-level]"), levelTotalEl = $("[data-level-total]");
+    const objectiveEl = $("[data-objective]");
+    const resultTitle = $('[data-el="resultTitle"]'), resultScore = $('[data-el="resultScore"]'), resultObj = $('[data-el="resultObj"]');
     const ov = {
         result: $('[data-ov="result"]'), cheat: $('[data-ov="cheat"]'),
         pause: $('[data-ov="pause"]'), help: $('[data-ov="help"]'),
     };
     const padOk = $('[data-pad="ok"]');
     const cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]");
+    const nextBtn = $("[data-next]");
     const cheatBtns = {};
     ["hint", "claim", "undo", "skip", "dumb", "counts"].forEach((id) => (cheatBtns[id] = $(`[data-cheat="${id}"]`)));
 
+    function mk(tag, attrs, parent) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+        if (parent) parent.appendChild(el);
+        return el;
+    }
+
+    function buildBoardSvg() {
+        if (!svg) return;
+        while (svg.firstChild) svg.removeChild(svg.firstChild);
+        lineEls = {}; hitEls = {}; boxEls = []; countEls = [];
+        const sizePx = PAD * 2 + GAP * NB;
+        svg.setAttribute("viewBox", `0 0 ${sizePx} ${sizePx}`);
+        gBoxes = mk("g", {}, svg);
+        gCounts = mk("g", {}, svg);
+        gGuides = mk("g", {}, svg);
+        gLines = mk("g", {}, svg);
+        cursorEl = mk("line", { "data-cursor": "", stroke: "#6366f1", "stroke-width": 6, "stroke-linecap": "round", "stroke-dasharray": "1 11", opacity: 0 }, svg);
+        gDots = mk("g", {}, svg);
+        gHits = mk("g", {}, svg);
+
+        for (let r = 0; r < NB; r++) for (let c = 0; c < NB; c++) {
+            const i = r * NB + c;
+            const rect = mk("rect", { "data-box": i, x: dx(c) + 7, y: dy(r) + 7, width: GAP - 14, height: GAP - 14, rx: 10, fill: "#fff", "fill-opacity": 0 }, gBoxes);
+            const txt = mk("text", { "data-count": i, x: dx(c) + GAP / 2, y: dy(r) + GAP / 2 + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 600, fill: "#94a3b8", opacity: 0 }, gCounts);
+            txt.textContent = "0";
+            boxEls[i] = rect; countEls[i] = txt;
+        }
+        for (const k of KEYS) {
+            const { x1, y1, x2, y2 } = ends(k);
+            const geo = { x1, y1, x2, y2 };
+            mk("line", { ...geo, stroke: "#e2e8f0", "stroke-width": 3, "stroke-linecap": "round" }, gGuides);
+            const line = mk("line", { "data-line": k, ...geo, stroke: "transparent", "stroke-width": 5, "stroke-linecap": "round", opacity: 0 }, gLines);
+            const hit = mk("line", { "data-hit": k, class: "dab-hit", ...geo, stroke: "#000", "stroke-opacity": 0, "stroke-width": 26, "stroke-linecap": "round", style: "pointer-events:stroke" }, gHits);
+            lineEls[k] = line; hitEls[k] = hit;
+        }
+        for (let r = 0; r <= NB; r++) for (let c = 0; c <= NB; c++)
+            mk("circle", { cx: dx(c), cy: dy(r), r: 5.5, fill: "#64748b" }, gDots);
+    }
     /* ---------- core rules ---------- */
     function playEdge(k, seat) {
-        if (!state || state.over || state.turn !== seat || state.edges[k]) return false;
+        if (!state || state.over || state.turn !== seat || !state.edges.hasOwnProperty(k) || state.edges[k]) return false;
         state.edges[k] = seat;
         let gained = 0;
         for (const [r, c] of adjBoxes(k)) {
             const i = r * NB + c;
-            // Point counts ONLY when all 4 sides of the box are drawn.
             if (!state.boxes[i] && boxEdges(r, c).every((bk) => state.edges[bk])) {
                 state.boxes[i] = seat;
                 state.scores[seat - 1]++;
@@ -286,23 +604,28 @@ export function mount(root, context = {}) {
         state.claimed += gained;
         state.last = k;
         if (state.claimed === NB * NB) state.over = true;
-        else if (!gained) state.turn = 3 - seat; // closing a box keeps the turn
+        else if (!gained) state.turn = 3 - seat;
         return true;
     }
 
-    function pickMove(dumb) {
+    function effectiveDumb() {
+        if (dumbBot) return 1;
+        const base = levelDef ? Number(levelDef.aiDumb) : 0.2;
+        return clamp(base, 0, 1);
+    }
+
+    function pickMove(dumbRate) {
         const free = freeKeys();
         if (!free.length) return null;
-        if (dumb) return free[(Math.random() * free.length) | 0];
+        if (Math.random() < dumbRate) return free[(Math.random() * free.length) | 0];
         let best = null, bg = 0;
         for (const k of free) { const g = gainOf(k); if (g > bg) { bg = g; best = k; } }
-        if (best) return best; // take available boxes (double-box first)
+        if (best) return best;
         const safe = free.filter((k) => !givesThird(k));
         const pool = safe.length ? safe : free;
         return pool[(Math.random() * pool.length) | 0];
     }
 
-    /* ---------- render ---------- */
     function ensureCursor() {
         if (!state || !state.edges[cursor]) return;
         const free = freeKeys();
@@ -317,76 +640,95 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         const st = state, me = mySeat(), opp = oppSeat(), canAct = canPlay();
         KEYS.forEach((k) => {
-            const el = lineEls[k], o = st ? st.edges[k] : 0;
+            const el = lineEls[k]; if (!el) return;
+            const o = st ? st.edges[k] : 0;
             if (o) { el.setAttribute("stroke", COL[o]); el.setAttribute("opacity", "1"); }
             else if (canAct && k === hoverKey) { el.setAttribute("stroke", COL[me]); el.setAttribute("opacity", ".4"); }
             else el.setAttribute("opacity", "0");
-            hitEls[k].style.pointerEvents = o ? "none" : "stroke";
-            hitEls[k].style.cursor = canAct && !o ? "pointer" : "default";
+            const hit = hitEls[k];
+            if (hit) {
+                hit.style.pointerEvents = o ? "none" : "stroke";
+                hit.style.cursor = canAct && !o ? "pointer" : "default";
+            }
         });
         for (let i = 0; i < NB * NB; i++) {
             const o = st ? st.boxes[i] : 0;
-            boxEls[i].setAttribute("fill", o ? COL[o] : "#fff");
-            boxEls[i].setAttribute("fill-opacity", o ? ".16" : "0");
-            const r = (i / NB) | 0, c = i % NB;
-            const n = st && !o ? sideCount(r, c) : 0;
-            countEls[i].textContent = String(n);
-            countEls[i].setAttribute("opacity", showCounts && st && !o && !st.over ? "1" : "0");
+            const bEl = boxEls[i], cEl = countEls[i];
+            if (bEl) { bEl.setAttribute("fill", o ? COL[o] : "#fff"); bEl.setAttribute("fill-opacity", o ? ".16" : "0"); }
+            if (cEl) {
+                const r = (i / NB) | 0, c = i % NB;
+                const n = st && !o ? sideCount(r, c) : 0;
+                cEl.textContent = String(n);
+                cEl.setAttribute("opacity", showCounts && st && !o && !st.over ? "1" : "0");
+            }
         }
-        if (canAct && !st.edges[cursor]) {
-            const { x1, y1, x2, y2 } = ends(cursor);
-            cursorEl.setAttribute("x1", x1); cursorEl.setAttribute("y1", y1);
-            cursorEl.setAttribute("x2", x2); cursorEl.setAttribute("y2", y2);
-            cursorEl.setAttribute("stroke", COL[me]);
-            cursorEl.setAttribute("opacity", ".55");
-            cursorEl.classList.toggle("dab-pulse", hintKey === cursor);
-        } else cursorEl.setAttribute("opacity", "0");
+        if (cursorEl) {
+            if (canAct && st && !st.edges[cursor]) {
+                const { x1, y1, x2, y2 } = ends(cursor);
+                cursorEl.setAttribute("x1", x1); cursorEl.setAttribute("y1", y1);
+                cursorEl.setAttribute("x2", x2); cursorEl.setAttribute("y2", y2);
+                cursorEl.setAttribute("stroke", COL[me]);
+                cursorEl.setAttribute("opacity", ".55");
+                cursorEl.classList.toggle("dab-pulse", hintKey === cursor);
+            } else cursorEl.setAttribute("opacity", "0");
+        }
 
         const you = st ? st.scores[me - 1] : 0, them = st ? st.scores[opp - 1] : 0;
-        const outcome = you > them ? "You win" : you < them ? (online ? "Rival wins" : "Bot wins") : "Draw";
+        const win = meetsObjective(levelDef, st, me);
+        const outcome = !st ? "Ready" : (!st.over ? "In progress" : (win ? "Level Clear!" : (you === them ? "Draw" : "You lose")));
         hudYou.textContent = you; hudOpp.textContent = them;
         hudLeft.textContent = st ? NB * NB - st.claimed : NB * NB;
         youDot.style.background = COL[me]; oppDot.style.background = COL[opp];
         oppName.textContent = online ? "Rival" : "Bot";
-        modeEl.textContent = online ? "Room" : "Solo";
-        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "—";
+        modeEl.textContent = online ? "Room" : (currentLevel > MAX_PREDEF ? "Endless" : "Campaign");
+        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "-";
+        if (levelEl) levelEl.textContent = String(currentLevel);
+        if (levelTotalEl) levelTotalEl.textContent = currentLevel > MAX_PREDEF ? " / ∞" : " / 100";
+        if (objectiveEl) objectiveEl.textContent = online ? "Win the round" : objectiveText(levelDef);
 
         let msg, pulse = false;
-        if (!st) msg = online ? "Waiting for host…" : "Ready";
+        if (!st) msg = online ? "Waiting for host." : "Ready";
         else if (paused) msg = "Paused";
         else if (helpOpen) msg = "How to play";
         else if (cheatOpen) msg = "Cheats";
-        else if (st.over) msg = outcome;
+        else if (st.over) msg = online ? (you > them ? "You win" : you < them ? "Rival wins" : "Draw") : (win ? "Level clear!" : (you === them ? "Draw - try again" : "Objective failed - try again"));
         else if (canAct) msg = "Your turn";
-        else { msg = online ? "Rival's turn" : "Bot thinking…"; pulse = true; }
+        else { msg = online ? "Rival's turn" : "Bot thinking."; pulse = true; }
         if (flashMsg && !paused && !helpOpen) msg = flashMsg;
         statusEl.textContent = msg;
         turnDot.style.background = st && !st.over ? COL[st.turn] : "#94a3b8";
         turnDot.classList.toggle("dab-pulse", pulse);
 
-        if (st && st.over) { resultTitle.textContent = outcome; resultScore.textContent = `${you} – ${them}`; }
-        syncUI();
-        cheatBtns.hint.disabled = !myTurn();
-        cheatBtns.claim.disabled = !myTurn();
-        cheatBtns.undo.disabled = !history.length;
-        cheatBtns.skip.disabled = !(st && !st.over && st.turn === 2);
-        cheatBtns.dumb.setAttribute("aria-pressed", String(dumbBot));
-        cheatBtns.counts.setAttribute("aria-pressed", String(showCounts));
-        for (const [id, on] of [["dumb", dumbBot], ["counts", showCounts]]) {
-            const el = cheatBtns[id];
-            el.classList.toggle("on", on);
-            const em = el.querySelector("em");
-            if (em) em.textContent = on ? "ON" : "OFF";
+        if (st && st.over) {
+            const onlineOutcome = you > them ? "You win" : you < them ? "Rival wins" : "Draw";
+            resultTitle.textContent = online ? onlineOutcome : outcome;
+            resultScore.textContent = `${you} - ${them}`;
+            if (resultObj) resultObj.textContent = online ? "" : `Objective: ${objectiveText(levelDef)}${win ? " ✓" : ""}`;
+        } else {
+            if (resultObj) resultObj.textContent = "";
         }
-        padOk.disabled = !canAct;
+
+        // show next button only when solo and cleared
+        if (nextBtn) {
+            const showNext = !online && st && st.over && win;
+            nextBtn.disabled = !showNext;
+            nextBtn.style.opacity = showNext ? "1" : ".5";
+        }
+
+        syncUI();
+        if (cheatBtns.hint) cheatBtns.hint.disabled = !myTurn();
+        if (cheatBtns.claim) cheatBtns.claim.disabled = !myTurn();
+        if (cheatBtns.undo) cheatBtns.undo.disabled = !history.length;
+        if (cheatBtns.skip) cheatBtns.skip.disabled = !(st && !st.over && st.turn === 2);
+        if (cheatBtns.dumb) { cheatBtns.dumb.setAttribute("aria-pressed", String(dumbBot)); cheatBtns.dumb.classList.toggle("on", dumbBot); const em = cheatBtns.dumb.querySelector("em"); if (em) em.textContent = dumbBot ? "ON" : "OFF"; }
+        if (cheatBtns.counts) { cheatBtns.counts.setAttribute("aria-pressed", String(showCounts)); cheatBtns.counts.classList.toggle("on", showCounts); const em = cheatBtns.counts.querySelector("em"); if (em) em.textContent = showCounts ? "ON" : "OFF"; }
+        if (padOk) padOk.disabled = !canAct;
 
         scheduleAI();
     }
 
     function flash(msg) { flashMsg = msg; later("flash", () => { flashMsg = ""; render(); }, 1600); }
-
     /* ---------- overlays + pause ---------- */
-    /* Help > cheats > pause > result; HUD label spans keep the icons intact. */
     function syncUI() {
         ov.result.hidden = !(state && state.over) || cheatOpen || helpOpen || paused;
         ov.cheat.hidden = !cheatOpen || helpOpen;
@@ -394,7 +736,7 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatOpen);
         ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
-        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        if (pauseBtn) pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
     }
 
     function toggleHelp(on) {
@@ -418,7 +760,7 @@ export function mount(root, context = {}) {
         if (next === paused) return;
         paused = next;
         if (paused) {
-            cheatsBtn.classList.remove("on");
+            if (cheatsBtn) cheatsBtn.classList.remove("on");
             cheatOpen = false;
             pauseStart = Date.now();
             pauseTimers();
@@ -431,33 +773,96 @@ export function mount(root, context = {}) {
         root.focus?.({ preventScroll: true });
     }
 
-    function restartRound() {
+    function loadLevel(levelNum, opts = {}) {
         helpOpen = false;
         cheatOpen = false;
         if (paused) togglePause(false);
-        submitAction({ type: "restart" });
+        clearTimers();
+        history = []; hintKey = null; hoverKey = null; levelClear = false;
+        currentLevel = clamp(Number(levelNum) || 1, 1, 9999);
+        levelDef = online ? { id: 0, name: "Room", size: 4, aiDumb: 0.2, turn: "r", objective: { type: "win" }, preEdges: [], preBoxes: [] } : getLevelDef(currentLevel);
+
+        const nextSize = clamp(Number(levelDef.size) || 4, 3, 6);
+        if (nextSize !== NB || KEYS.length === 0 || !svg || !svg.firstChild) {
+            NB = nextSize;
+            // adjust gap/pad for readability across sizes
+            if (NB <= 3) { GAP = 84; PAD = 42; }
+            else if (NB === 4) { GAP = 72; PAD = 36; }
+            else if (NB === 5) { GAP = 58; PAD = 30; }
+            else { GAP = 48; PAD = 26; }
+            rebuildKeys();
+            buildBoardSvg();
+        }
+        cursor = KEYS[0];
+        state = freshStateFromLevel(levelDef);
+        ensureCursor();
+        const me = mySeat();
+        const who = state.turn === me ? "you start" : (online ? "rival starts" : "bot starts");
+        flash(online ? `You play ${NAME[me]} · ${who}` : `Level ${currentLevel}: ${levelDef.name} · ${who}`);
+        publish();
+    }
+
+    function restartRound() {
+        if (online) {
+            submitAction({ type: "restart" });
+            return;
+        }
+        loadLevel(currentLevel);
+    }
+
+    function nextLevel() {
+        if (online) return;
+        const target = currentLevel + 1;
+        if (state && state.over && meetsObjective(levelDef, state, mySeat())) {
+            loadLevel(target);
+        } else if (campaign.unlocked >= target) {
+            loadLevel(target);
+        } else {
+            flash("Clear this level first");
+            render();
+        }
+    }
+
+    function onLevelCleared() {
+        if (online || !state || !levelDef) return;
+        const me = mySeat();
+        if (!state.over || !meetsObjective(levelDef, state, me)) return;
+        if (levelClear) return;
+        levelClear = true;
+        const cleared = currentLevel;
+        if (campaign.completed < cleared) campaign.completed = cleared;
+        if (campaign.bestLevel < cleared) campaign.bestLevel = cleared;
+        if (campaign.unlocked < cleared + 1) campaign.unlocked = cleared + 1;
+        campaign.schema = CAMPAIGN_SCHEMA;
+        saveCampaign(campaign);
+        flash(cleared >= MAX_PREDEF ? `Level ${cleared} clear! Endless unlocked.` : `Level ${cleared} clear!`);
     }
 
     /* ---------- sync (host-authoritative when online) ---------- */
     function publish() {
         ensureCursor();
         render();
+        if (!online) onLevelCleared();
         if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
-
-    function newRound() {
-        clearTimers();
-        history = []; hintKey = null; hoverKey = null;
-        state = freshState();
-        cursor = KEYS[0];
-        const me = mySeat();
-        flash(`You play ${NAME[me]} · ${state.turn === me ? "you start" : (online ? "rival" : "bot") + " starts"}`);
-        publish();
     }
 
     function applyAction(action, seat) {
         if (destroyed || !action || !state) return;
-        if (action.type === "restart") { newRound(); return; }
+        if (action.type === "restart") {
+            if (online) {
+                // online: fresh random round (keep original behavior)
+                clearTimers();
+                history = []; hintKey = null; hoverKey = null;
+                state = freshStateFromLevel({ size: NB, turn: "r", preEdges: [], preBoxes: [] });
+                cursor = KEYS[0];
+                const me = mySeat();
+                flash(`You play ${NAME[me]} · ${state.turn === me ? "you start" : "rival starts"}`);
+                publish();
+            } else {
+                loadLevel(currentLevel);
+            }
+            return;
+        }
         if (action.type !== "edge") return;
         const k = action.key;
         if (typeof k !== "string" || !(k in state.edges)) return;
@@ -469,31 +874,29 @@ export function mount(root, context = {}) {
         if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
         applyAction(action, mySeat());
     }
-
     /* ---------- bot (AI mode only) ---------- */
     function scheduleAI() {
         if (online || destroyed || paused || helpOpen || cheatOpen || !state || state.over || state.turn !== 2) return;
         if (timers.has("ai") || deferredTimers.some((t) => t.key === "ai")) return;
-        later("ai", () => { aiMove(); }, dumbBot ? 320 : 560);
+        const delay = dumbBot ? 320 : (effectiveDumb() > 0.5 ? 380 : 560);
+        later("ai", () => { aiMove(); }, delay);
     }
     function aiMove() {
         if (destroyed || paused || helpOpen || cheatOpen || !state || state.over || state.turn !== 2) return;
-        const k = pickMove(dumbBot);
+        const k = pickMove(effectiveDumb());
         if (!k) { state.over = true; publish(); return; }
         playEdge(k, 2);
-        publish(); // render() chains extra turns via scheduleAI()
+        publish();
     }
 
     /* ---------- cheats (AI mode only) ---------- */
-    const pushHistory = () => { history.push(JSON.stringify(state)); if (history.length > 80) history.shift(); };
+    const pushHistory = () => { history.push(JSON.stringify(state)); if (history.length > 120) history.shift(); };
     function cheat(id) {
         if (online || !state || paused || helpOpen) return;
-        /* Action cheats close the panel so their effect is visible on the board;
-           toggles stay open so their ON/OFF cards remain readable. */
         if (id === "hint" || id === "claim" || id === "undo" || id === "skip") cheatOpen = false;
         if (id === "hint") {
             if (!myTurn()) return;
-            const k = pickMove(false);
+            const k = pickMove(0);
             if (k) { hintKey = k; cursor = k; flash("Best move highlighted"); }
             render(); return;
         }
@@ -526,7 +929,7 @@ export function mount(root, context = {}) {
             flash("Bot turn skipped");
             publish(); return;
         }
-        if (id === "dumb") { dumbBot = !dumbBot; flash(dumbBot ? "Bot: random moves" : "Bot: smart moves"); render(); return; }
+        if (id === "dumb") { dumbBot = !dumbBot; flash(dumbBot ? "Bot: random moves" : "Bot: level AI"); render(); return; }
         if (id === "counts") { showCounts = !showCounts; render(); return; }
     }
 
@@ -549,12 +952,12 @@ export function mount(root, context = {}) {
             }
             return best;
         };
-        const best = scan(freeKeys()) || scan(KEYS); // prefer free edges
+        const best = scan(freeKeys()) || scan(KEYS);
         if (best) { cursor = best; hintKey = null; render(); }
     }
 
     function humanPlay(k) {
-        if (!canPlay() || state.edges[k]) return;
+        if (!canPlay() || !state.edges.hasOwnProperty(k) || state.edges[k]) return;
         if (!online) pushHistory();
         hintKey = null; hoverKey = null;
         submitAction({ type: "edge", key: k });
@@ -572,6 +975,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartRound(); return; }
+        if (t.closest("[data-next]")) { nextLevel(); return; }
         if (t.closest("[data-hint]")) { cheat("hint"); return; }
         const ch = t.closest("[data-cheat]");
         if (ch) { cheat(ch.getAttribute("data-cheat")); return; }
@@ -594,7 +998,6 @@ export function mount(root, context = {}) {
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
         const code = e.code || "";
         const k = e.key, low = k.toLowerCase();
-        /* priority: help -> cheats -> pause -> escape -> restart -> game actions */
         if (code === "KeyH" || k === "?") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
         if (code === "KeyC") { if (!e.repeat && !online) toggleCheats(); e.preventDefault(); return; }
         if (code === "KeyP") { if (!e.repeat && !online && !helpOpen && !cheatOpen) togglePause(); e.preventDefault(); return; }
@@ -605,7 +1008,8 @@ export function mount(root, context = {}) {
             e.preventDefault(); return;
         }
         if (code === "KeyR") { if (!e.repeat) restartRound(); e.preventDefault(); return; }
-        if (tag === "BUTTON") return; /* keep native Enter/Space on HUD buttons */
+        if (code === "KeyN") { if (!e.repeat && !online) nextLevel(); e.preventDefault(); return; }
+        if (tag === "BUTTON") return;
         if (helpOpen || cheatOpen || paused) { e.preventDefault(); return; }
         const dir = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", w: "up", s: "down", a: "left", d: "right" }[k] ||
             { w: "up", s: "down", a: "left", d: "right" }[low];
@@ -613,7 +1017,6 @@ export function mount(root, context = {}) {
         if (k === "Enter" || k === " ") { placeCursor(); e.preventDefault(); return; }
         if (code === "KeyU") { cheat("undo"); e.preventDefault(); }
     }
-
     /* ---------- boot ---------- */
     root.addEventListener("click", handleClick);
     root.addEventListener("pointerover", handleOver);
@@ -623,14 +1026,23 @@ export function mount(root, context = {}) {
     if (online) {
         room.onRoom((nextRoom) => { if (destroyed) return; roomData = nextRoom; render(); });
         if (room.isHost) {
-            newRound(); // host owns canonical state; random swap + starter
+            loadLevel(1); // host owns canonical state; random swap + starter
             room.onAction((action) => { if (!destroyed) applyAction(action, 3 - hostSeat()); });
         } else {
-            room.onState((nextState) => { if (destroyed || !nextState) return; state = normalize(nextState); ensureCursor(); render(); });
-            render(); // waiting for host…
+            // guest waits for host state; still build a board
+            loadLevel(1);
+            state = null;
+            render();
+            room.onState((nextState) => {
+                if (destroyed || !nextState) return;
+                // If host sends a different board size in future, we keep 4x4 (current online contract).
+                state = normalize(nextState);
+                ensureCursor();
+                render();
+            });
         }
     } else {
-        newRound(); // random starter vs bot
+        loadLevel(currentLevel);
     }
 
     return {

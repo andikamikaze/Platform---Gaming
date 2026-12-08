@@ -119,6 +119,199 @@ const DIRS8 = DIRS4.concat([[1, 1], [1, -1], [-1, 1], [-1, -1]]);
 const COL = { 0: "#4f8df0", 1: "#ef6a5e", "-1": "#aeb6c2" };
 const ZOOMS = [1, 1.4, 1.9, 2.5];
 
+/* ================= CAMPAIGN 100 LEVELS (handcrafted, static) ================= */
+const CAMPAIGN_KEY = "polyTribesCampaign_v1";
+const LEGACY_KEYS = ["polyTribesHelpSeen"]; // help-only legacy; campaign uses versioned key
+
+const LEVELS = (() => {
+  // 100 handcrafted campaign scenarios. Each row:
+  // [name, size, playerTribe, aiTribe, first, objType, objN, turnLimit, bonusStars, aiAggr, aiTrain, aiTechRush]
+  // objType: capture_capital | capture_cities(count) | survive_turns(turns) | eliminate_units
+  // aiAggr 0=pasif 1=normal 2=agresif; aiTrain 0=pelan 1=normal 2=cepat; aiTechRush 0/1
+  const D = [
+    ["Pantai Pertama","s","imperius","bardur",0,"capture_capital",0,0,3,0,0,0],
+    ["Hutan Pagi","s","imperius","xinxi",0,"capture_capital",0,0,2,0,0,0],
+    ["Bukit Tenang","s","xinxi","bardur",0,"capture_capital",0,0,2,0,0,0],
+    ["Danau Cermin","s","bardur","imperius",0,"capture_capital",0,0,2,0,0,0],
+    ["Lembah Awal","s","imperius","bardur",0,"capture_cities",2,0,2,0,0,0],
+    ["Jalur Kabut","s","xinxi","imperius",0,"capture_capital",0,0,1,0,1,0],
+    ["Reruntuhan Kecil","s","bardur","xinxi",0,"capture_capital",0,30,2,0,0,0],
+    ["Padang Buah","s","imperius","xinxi",0,"capture_cities",2,0,1,0,1,0],
+    ["Tebing Merah","s","xinxi","bardur",1,"capture_capital",0,0,2,0,0,0],
+    ["Gerbang Desa","s","bardur","imperius",0,"capture_capital",0,25,2,1,0,0],
+    ["Dua Sungai","s","imperius","xinxi",0,"capture_capital",0,0,1,1,1,0],
+    ["Hutan Pinus","m","xinxi","bardur",0,"capture_capital",0,0,2,0,1,0],
+    ["Pesisir Kabut","s","bardur","imperius",1,"capture_cities",2,0,1,1,0,0],
+    ["Jembatan Batu","m","imperius","bardur",0,"capture_capital",0,0,1,1,1,0],
+    ["Ladang Terbuka","m","xinxi","imperius",0,"capture_cities",3,0,2,1,0,0],
+    ["Rawa Kelabu","s","bardur","xinxi",0,"survive_turns",18,0,2,1,1,0],
+    ["Benteng Kayu","m","imperius","xinxi",0,"capture_capital",0,28,1,1,1,0],
+    ["Teluk Bintang","s","xinxi","bardur",0,"capture_cities",3,0,1,1,1,0],
+    ["Gunung Pecah","m","bardur","imperius",1,"capture_capital",0,0,1,1,1,0],
+    ["Jejak Rusa","s","imperius","bardur",0,"eliminate_units",0,30,1,1,1,0],
+    ["Perbukitan Angin","m","xinxi","xinxi",0,"capture_capital",0,0,1,1,1,0],
+    ["Hutan Tua","m","bardur","bardur",0,"capture_capital",0,0,1,1,1,0],
+    ["Delta Tiga","m","imperius","imperius",0,"capture_cities",3,0,1,1,1,0],
+    ["Padang Rumput","m","xinxi","bardur",1,"capture_capital",0,0,1,1,1,0],
+    ["Karang Laut","m","bardur","xinxi",0,"survive_turns",20,0,1,1,2,0],
+    ["Lembah Emas","m","imperius","xinxi",0,"capture_cities",4,0,1,1,1,0],
+    ["Celah Gunung","m","xinxi","imperius",0,"capture_capital",0,26,1,1,1,1],
+    ["Hutan Kabut","m","bardur","bardur",0,"capture_capital",0,0,1,1,2,0],
+    ["Danau Besar","m","imperius","bardur",1,"capture_cities",3,0,1,1,1,0],
+    ["Jalur Perdagangan","m","xinxi","xinxi",0,"capture_capital",0,24,0,1,2,0],
+    ["Benteng Pasir","m","bardur","imperius",0,"eliminate_units",0,28,1,1,1,0],
+    ["Puncak Berkabut","m","imperius","xinxi",0,"capture_capital",0,0,0,1,2,1],
+    ["Rimba Buah","m","xinxi","bardur",0,"capture_cities",4,0,1,1,1,0],
+    ["Muara Sungai","m","bardur","xinxi",1,"capture_capital",0,0,1,2,1,0],
+    ["Dataran Tinggi","m","imperius","imperius",0,"survive_turns",22,0,1,1,1,0],
+    ["Badai Gurun","m","xinxi","bardur",0,"capture_capital",0,0,0,2,1,0],
+    ["Hutan Berduri","m","bardur","imperius",0,"capture_capital",0,22,0,2,1,1],
+    ["Tebing Serigala","m","imperius","xinxi",1,"capture_cities",4,0,0,2,1,0],
+    ["Lembah Petir","m","xinxi","xinxi",0,"capture_capital",0,0,0,2,2,0],
+    ["Rawa Gelap","m","bardur","bardur",0,"eliminate_units",0,26,0,2,1,0],
+    ["Garis Depan","m","imperius","bardur",0,"capture_capital",0,20,0,2,2,1],
+    ["Bukit Bara","m","xinxi","imperius",0,"capture_cities",4,0,0,2,1,0],
+    ["Kota Tua","m","bardur","xinxi",1,"capture_capital",0,0,0,2,2,0],
+    ["Padang Es","m","imperius","imperius",0,"survive_turns",24,0,0,2,1,0],
+    ["Lereng Merah","m","xinxi","bardur",0,"capture_capital",0,22,0,2,2,1],
+    ["Sungai Darah","m","bardur","imperius",0,"capture_cities",5,0,0,2,1,0],
+    ["Benteng Batu","m","imperius","xinxi",0,"capture_capital",0,0,0,2,2,0],
+    ["Hutan Malam","m","xinxi","bardur",1,"eliminate_units",0,24,0,2,2,0],
+    ["Punggung Naga","m","bardur","xinxi",0,"capture_capital",0,20,0,2,2,1],
+    ["Gerbang Besi","m","imperius","bardur",0,"capture_cities",5,0,0,2,2,0],
+    ["Kerajaan Utara","l","xinxi","imperius",0,"capture_capital",0,0,1,1,2,0],
+    ["Samudra Kabut","l","bardur","xinxi",0,"capture_cities",4,0,1,1,1,0],
+    ["Dataran Luas","l","imperius","bardur",0,"capture_capital",0,0,1,1,2,1],
+    ["Pulau Tiga","l","xinxi","bardur",1,"capture_cities",5,0,1,2,1,0],
+    ["Hutan Raksasa","l","bardur","imperius",0,"survive_turns",26,0,1,1,2,0],
+    ["Lembah Raja","l","imperius","xinxi",0,"capture_capital",0,28,0,2,2,0],
+    ["Peta Perang","l","xinxi","xinxi",0,"capture_cities",5,0,0,2,2,1],
+    ["Gurun Batu","l","bardur","bardur",0,"capture_capital",0,0,0,2,2,0],
+    ["Teluk Naga","l","imperius","imperius",1,"eliminate_units",0,30,0,2,2,0],
+    ["Perbatasan","l","xinxi","bardur",0,"capture_capital",0,24,0,2,2,1],
+    ["Kepulauan","l","bardur","xinxi",0,"capture_cities",5,0,0,2,2,0],
+    ["Hutan Petir","l","imperius","bardur",0,"capture_capital",0,0,0,2,2,1],
+    ["Dunia Lama","l","xinxi","imperius",0,"survive_turns",28,0,0,2,2,0],
+    ["Benteng Agung","l","bardur","xinxi",1,"capture_capital",0,22,0,2,2,1],
+    ["Lautan Rumput","l","imperius","xinxi",0,"capture_cities",6,0,0,2,2,0],
+    ["Pegunungan Es","l","xinxi","bardur",0,"capture_capital",0,0,0,2,2,1],
+    ["Rawa Raksasa","l","bardur","imperius",0,"eliminate_units",0,28,0,2,2,0],
+    ["Sabuk Hijau","l","imperius","bardur",0,"capture_cities",6,0,0,2,2,0],
+    ["Tanduk Naga","l","xinxi","xinxi",1,"capture_capital",0,22,0,2,2,1],
+    ["Kota Tujuh","l","bardur","bardur",0,"capture_cities",6,0,0,2,2,0],
+    ["Medan Baja","l","imperius","xinxi",0,"capture_capital",0,0,0,2,2,1],
+    ["Badai Utara","l","xinxi","imperius",1,"capture_capital",0,22,0,2,2,1],
+    ["Rimba Gelap","l","bardur","bardur",0,"capture_cities",6,0,0,2,2,1],
+    ["Puncak Dunia","l","imperius","bardur",0,"survive_turns",30,0,0,2,2,0],
+    ["Lembah Tulang","l","xinxi","xinxi",0,"capture_capital",0,20,0,2,2,1],
+    ["Jurang Api","l","bardur","imperius",0,"eliminate_units",0,26,0,2,2,1],
+    ["Benteng Terakhir","l","imperius","xinxi",1,"capture_capital",0,0,0,2,2,1],
+    ["Laut Badai","l","xinxi","bardur",0,"capture_cities",6,0,0,2,2,1],
+    ["Kerajaan Kabut","l","bardur","xinxi",0,"capture_capital",0,20,0,2,2,1],
+    ["Padang Perang","l","imperius","imperius",0,"capture_cities",7,0,0,2,2,1],
+    ["Gunung Api","l","xinxi","bardur",0,"capture_capital",0,0,0,2,2,1],
+    ["Hutan Abadi","l","bardur","imperius",1,"survive_turns",30,0,0,2,2,0],
+    ["Kota Besi","l","imperius","xinxi",0,"capture_capital",0,20,0,2,2,1],
+    ["Sungai Beku","l","xinxi","xinxi",0,"capture_cities",7,0,0,2,2,1],
+    ["Gerbang Akhir","l","bardur","bardur",0,"capture_capital",0,18,0,2,2,1],
+    ["Murka Bardur","l","imperius","bardur",1,"capture_capital",0,0,0,2,2,1],
+    ["Badai Xin-Xi","l","bardur","xinxi",0,"capture_capital",0,18,0,2,2,1],
+    ["Imperium Bangkit","l","xinxi","imperius",0,"capture_cities",7,0,0,2,2,1],
+    ["Dunia Pecah","l","imperius","bardur",0,"eliminate_units",0,24,0,2,2,1],
+    ["Tanah Asing","l","bardur","xinxi",1,"capture_capital",0,18,0,2,2,1],
+    ["Pusaran Perang","l","xinxi","imperius",0,"survive_turns",32,0,0,2,2,1],
+    ["Mahkota Terakhir","l","imperius","xinxi",0,"capture_cities",7,0,0,2,2,1],
+    ["Api Abadi","l","bardur","bardur",0,"capture_capital",0,16,0,2,2,1],
+    ["Kabut Penutup","l","xinxi","xinxi",1,"capture_capital",0,18,0,2,2,1],
+    ["Tujuh Benteng","l","imperius","imperius",0,"capture_cities",7,0,0,2,2,1],
+    ["Malam Panjang","l","bardur","xinxi",0,"eliminate_units",0,24,0,2,2,1],
+    ["Raja Gunung","l","xinxi","bardur",0,"capture_capital",0,16,0,2,2,1],
+    ["Pertempuran Agung","l","imperius","bardur",1,"capture_cities",7,0,0,2,2,1],
+    ["Akhir Musim","l","bardur","imperius",0,"capture_capital",0,16,0,2,2,1],
+    ["Penakluk Polytopia","l","imperius","xinxi",0,"capture_capital",0,15,0,2,2,1],
+  ];
+  return D.map((d, i) => {
+    const id = i + 1;
+    const objType = d[5];
+    const objN = d[6];
+    const objective = objType === "survive_turns" ? { type: objType, turns: objN }
+      : objType === "capture_cities" ? { type: objType, count: objN }
+      : { type: objType };
+    const seed = "PT" + String(id).padStart(3, "0") + "-" + d[0].replace(/[^A-Za-z0-9]/g, "").slice(0, 10).toUpperCase();
+    return {
+      id, name: d[0], size: d[1], seed,
+      playerTribe: d[2], aiTribe: d[3], first: d[4],
+      objective, turnLimit: d[7], bonusStars: d[8],
+      ai: { aggr: d[9], train: d[10], techRush: !!d[11] },
+    };
+  });
+})();
+
+function getLevelDef(levelNum) {
+  const n = Math.max(1, Math.floor(levelNum));
+  if (n <= LEVELS.length) return { ...LEVELS[n - 1], levelNum: n, endless: false };
+  return generateEndlessLevel(n);
+}
+
+function generateEndlessLevel(levelNum) {
+  // 101+ endless: deterministic seeded generator, escalating difficulty/variety
+  const n = levelNum;
+  const k = n - 100;
+  const tribes = ["imperius", "xinxi", "bardur"];
+  const sizes = ["m", "l", "l"];
+  const size = sizes[k % sizes.length];
+  const playerTribe = tribes[(k + Math.floor(k / 3)) % tribes.length];
+  const aiTribe = tribes[(k + 1 + Math.floor(k / 2)) % tribes.length];
+  const first = k % 3 === 0 ? 1 : 0;
+  const pool = ["capture_capital", "capture_cities", "capture_capital", "eliminate_units", "survive_turns"];
+  const objType = pool[k % pool.length];
+  const objective = objType === "capture_cities" ? { type: objType, count: Math.min(8, 4 + Math.floor(k / 6)) }
+    : objType === "survive_turns" ? { type: objType, turns: Math.min(40, 24 + Math.floor(k / 5)) }
+    : { type: objType };
+  const turnLimit = objType === "capture_capital" ? Math.max(14, 26 - Math.floor(k / 8)) : (objType === "eliminate_units" ? Math.max(18, 30 - Math.floor(k / 10)) : 0);
+  const bonusStars = Math.max(0, 2 - Math.floor(k / 10));
+  const seed = "PTEND-" + n + "-" + ((n * 2654435761) >>> 0).toString(36).toUpperCase();
+  return {
+    id: n, levelNum: n, endless: true,
+    name: "Endless #" + k,
+    size, seed, playerTribe, aiTribe, first,
+    objective, turnLimit, bonusStars,
+    ai: { aggr: 2, train: 2, techRush: k % 2 === 0 },
+  };
+}
+
+function objectiveText(obj) {
+  if (!obj) return "Rebut ibu kota lawan.";
+  if (obj.type === "capture_cities") return "Kuasai " + obj.count + " kota (termasuk yang sudah kamu punya).";
+  if (obj.type === "survive_turns") return "Bertahan sampai giliran " + obj.turns + " (ibu kota jangan jatuh).";
+  if (obj.type === "eliminate_units") return "Hancurkan semua unit lawan.";
+  return "Rebut ibu kota lawan.";
+}
+
+function objectiveShort(obj) {
+  if (!obj) return "Rebut ibu kota";
+  if (obj.type === "capture_cities") return "Kuasai " + obj.count + " kota";
+  if (obj.type === "survive_turns") return "Bertahan " + obj.turns + " giliran";
+  if (obj.type === "eliminate_units") return "Hancurkan semua unit lawan";
+  return "Rebut ibu kota";
+}
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return { maxUnlocked: 1, selected: 1 };
+    const d = JSON.parse(raw);
+    if (!d || d.v !== 1) return { maxUnlocked: 1, selected: 1 };
+    const maxUnlocked = Math.max(1, Math.floor(d.maxUnlocked || 1));
+    const selected = clamp(Math.floor(d.selected || maxUnlocked), 1, maxUnlocked);
+    return { maxUnlocked, selected };
+  } catch (_) { return { maxUnlocked: 1, selected: 1 }; }
+}
+
+function saveCampaign(prog) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ v: 1, maxUnlocked: prog.maxUnlocked, selected: prog.selected })); } catch (_) { /* storage blocked */ }
+}
+
 const slotName = (i) => (i === 0 ? "Biru" : "Merah");
 const dist = (ax, ay, bx, by) => Math.abs(ax - bx) + Math.abs(ay - by);
 const isPassable = (ch) => ch !== "m" && ch !== "w";
@@ -345,6 +538,7 @@ function doMove(st, u, x, y) {
     const c = cityAt(st, x, y);
     if (c && c.owner !== u.owner && !unitAt(st, x, y)) capture(st, c, u.owner);
     reveal(st, u.owner, x, y, REVEAL);
+    checkObjective(st);
 }
 function doAttack(st, a, d) {
     const A = UNITS[a.t], D = UNITS[d.t];
@@ -360,6 +554,7 @@ function doAttack(st, a, d) {
         pushLog(st, `Balasan! ${A.label} ${slotName(a.owner)} -${back}.`);
         if (a.hp <= 0) { removeUnit(st, a); pushLog(st, `${A.label} ${slotName(a.owner)} gugur.`); }
     }
+    checkObjective(st);
 }
 function beginTurn(st, slot) {
     const inc = incomeOf(st, slot);
@@ -371,15 +566,17 @@ function endTurnFor(st) {
     st.active = 1 - st.active;
     if (st.active === st.first) st.turn++;
     beginTurn(st, st.active);
+    checkObjective(st);
 }
 
-function newState({ seed, size, mode, tribes, slotOf, first }) {
+function newState({ seed, size, mode, tribes, slotOf, first, levelNum = 0, levelName = "", objective = { type: "capture_capital" }, turnLimit = 0, bonusStars = 0, ai = { aggr: 1, train: 1, techRush: false }, endless = false }) {
     const m = generateMap(seed, size);
     const st = {
-        v: 1, mode, seed, size,
+        v: 2, mode, seed, size,
+        levelNum, levelName, objective, turnLimit, bonusStars, ai, endless,
         w: m.w, h: m.h, rows: m.rows, cities: m.cities,
         units: [], nextId: 1,
-        stars: [START_STARS + TRIBES[tribes[0]].start, START_STARS + TRIBES[tribes[1]].start],
+        stars: [START_STARS + TRIBES[tribes[0]].start + bonusStars, START_STARS + TRIBES[tribes[1]].start],
         techs: [{}, {}],
         explored: [zeros(m.w, m.h), zeros(m.w, m.h)],
         tribes, slotOf, first, active: first,
@@ -391,6 +588,8 @@ function newState({ seed, size, mode, tribes, slotOf, first }) {
         st.units.push(mkUnit(st, c.owner, "warrior", c.x, c.y));
         reveal(st, c.owner, c.x, c.y, REVEAL);
     }
+    pushLog(st, `Level ${levelNum || "?"}: ${levelName || "Skenario"}.`);
+    pushLog(st, `Target: ${objectiveShort(objective)}.`);
     pushLog(st, `Undian koin: ${slotName(first)} jalan lebih dulu.`);
     beginTurn(st, first);
     return st;
@@ -412,16 +611,66 @@ function normState(s) {
         if (!arr) return zeros(s.w, s.h);
         return Array.from({ length: s.h }, (_, y) => String(arr[y] || "0".repeat(s.w)));
     });
+    s.objective = s.objective || { type: "capture_capital" };
+    s.ai = s.ai || { aggr: 1, train: 1, techRush: false };
+    s.levelNum = s.levelNum || 0;
+    s.levelName = s.levelName || "";
+    s.turnLimit = s.turnLimit || 0;
+    s.bonusStars = s.bonusStars || 0;
+    s.endless = !!s.endless;
     return s;
+}
+
+function myCityCount(st, slot) { return st.cities.filter((c) => c.owner === slot).length; }
+
+function checkObjective(st) {
+    if (!st || st.phase !== "playing") return;
+    // Campaign objectives are defined for AI mode (player=slot0, bot=slot1).
+    // Online mode keeps default capital-capture rules handled by capture().
+    if (st.mode === "online") return;
+    const me = 0, foe = 1;
+    const obj = st.objective || { type: "capture_capital" };
+    const myCities = myCityCount(st, me);
+    const foeUnits = st.units.filter((u) => u.owner === foe).length;
+    const foeCities = myCityCount(st, foe);
+    const myUnits = st.units.filter((u) => u.owner === me).length;
+
+    // Win conditions by objective
+    if (obj.type === "capture_cities") {
+        if (myCities >= (obj.count || 2)) { st.phase = "over"; st.winner = me; st.reason = `Kamu menguasai ${myCities} kota (target ${obj.count}).`; return; }
+    } else if (obj.type === "survive_turns") {
+        if (st.turn > (obj.turns || 20)) { st.phase = "over"; st.winner = me; st.reason = `Bertahan sampai giliran ${obj.turns}. Target tercapai!`; return; }
+    } else if (obj.type === "eliminate_units") {
+        if (foeUnits === 0) { st.phase = "over"; st.winner = me; st.reason = foeCities === 0 ? "Semua pasukan dan kota lawan tumbang." : "Semua unit lawan dieliminasi."; return; }
+    }
+
+    // Turn limit loss (unless survive_turns which is handled above)
+    if (st.turnLimit > 0 && st.turn > st.turnLimit) {
+        if (obj.type === "survive_turns") {
+            st.phase = "over"; st.winner = me; st.reason = `Bertahan sampai giliran ${obj.turns || st.turnLimit}.`; return;
+        }
+        st.phase = "over"; st.winner = foe; st.reason = `Batas ${st.turnLimit} giliran terlewati.`; return;
+    }
+
+    // Loss: player wiped out
+    if (myUnits === 0 && myCities === 0) { st.phase = "over"; st.winner = foe; st.reason = "Semua unit dan kotamu hilang."; return; }
 }
 
 /* ================= Bot sederhana (mode AI, slot 1) ================= */
 
 function runBot(st) {
     const me = 1, foe = 0;
+    const ai = st.ai || { aggr: 1, train: 1, techRush: false };
+    const aggr = clamp(ai.aggr ?? 1, 0, 2);
+    const trainPace = clamp(ai.train ?? 1, 0, 2);
+    const techRush = !!ai.techRush;
+    const reserve = techRush ? 0 : (aggr === 0 ? 3 : 2);
+    const trainReserve = trainPace === 0 ? 3 : trainPace === 1 ? 1 : 0;
+
     // riset satu teknologi per giliran
-    for (const k of ["riding", "archery", "smithery", "farming"]) {
-        if (!st.techs[me][k] && st.stars[me] >= TECHS[k].cost + 2) {
+    const techOrder = techRush ? ["riding", "smithery", "archery", "farming"] : ["riding", "archery", "smithery", "farming"];
+    for (const k of techOrder) {
+        if (!st.techs[me][k] && st.stars[me] >= TECHS[k].cost + reserve) {
             st.techs[me][k] = true; st.stars[me] -= TECHS[k].cost;
             pushLog(st, `${slotName(me)} meriset ${TECHS[k].label}.`);
             break;
@@ -429,15 +678,15 @@ function runBot(st) {
     }
     // latih unit di kota
     const myCities = st.cities.filter((c) => c.owner === me);
-    const limit = myCities.length * 3 + 1;
+    const limit = myCities.length * (trainPace === 0 ? 2 : trainPace === 1 ? 3 : 4) + (aggr >= 1 ? 1 : 0);
+    const trainOrder = aggr === 0 ? ["warrior", "archer", "rider", "swordsman"] : ["swordsman", "rider", "archer", "warrior"];
     for (const c of myCities) {
         if (st.units.filter((u) => u.owner === me).length >= limit) break;
-        const order = ["swordsman", "rider", "archer", "warrior"];
-        const type = order.find((t) => (!UNITS[t].tech || st.techs[me][UNITS[t].tech]) && st.stars[me] >= UNITS[t].cost);
+        const type = trainOrder.find((t) => (!UNITS[t].tech || st.techs[me][UNITS[t].tech]) && st.stars[me] >= unitCostFor(st, me, t) + trainReserve);
         if (!type) continue;
         const sp = spawnSpot(st, c);
         if (!sp) continue;
-        st.stars[me] -= UNITS[type].cost;
+        st.stars[me] -= unitCostFor(st, me, type);
         const u = mkUnit(st, me, type, sp.x, sp.y);
         u.moved = u.attacked = true; // siap giliran depan
         pushLog(st, `${slotName(me)} melatih ${UNITS[type].label} di ${c.name}.`);
@@ -445,7 +694,8 @@ function runBot(st) {
     // workshop ibu kota
     if (st.techs[me].farming) {
         const cap = myCities.find((c) => c.cap);
-        if (cap && cap.level < MAX_LEVEL && st.stars[me] >= WORKSHOP_COST + 3) {
+        const wsReserve = aggr >= 2 ? 1 : 3;
+        if (cap && cap.level < MAX_LEVEL && st.stars[me] >= WORKSHOP_COST + wsReserve) {
             st.stars[me] -= WORKSHOP_COST; cap.level++;
             pushLog(st, `${cap.name} tumbuh ke level ${cap.level}.`);
         }
@@ -466,24 +716,35 @@ function runBot(st) {
         const t0 = pickTarget(u);
         if (t0) { doAttack(st, u, t0); continue; }
         const foes = st.units.filter((f) => f.owner === foe);
-        const goals = st.cities.filter((c) => c.owner !== me).map((c) => ({ x: c.x, y: c.y }))
-            .concat(foes.map((f) => ({ x: f.x, y: f.y })));
+        const myCap = st.cities.find((c) => c.cap && c.owner === me);
+        const goals = st.cities.filter((c) => c.owner !== me).map((c) => ({ x: c.x, y: c.y, w: c.cap ? 3 : 2 }))
+            .concat(foes.map((f) => ({ x: f.x, y: f.y, w: 1 })));
+        // passive AI: also weigh defending own capital
+        if (aggr === 0 && myCap) goals.push({ x: myCap.x, y: myCap.y, w: 1.5 });
         if (!goals.length) continue;
-        const gd = (x, y) => Math.min(...goals.map((g) => dist(x, y, g.x, g.y)));
+        const gd = (x, y) => {
+            let best = Infinity;
+            for (const g of goals) { const d = dist(x, y, g.x, g.y) - (g.w || 0) * 0.2; if (d < best) best = d; }
+            return best;
+        };
         let best = null, bestScore = -gd(u.x, u.y) * 2;
         for (const p of reachableTiles(st, u)) {
             let sc = -gd(p.x, p.y) * 2;
             const c = cityAt(st, p.x, p.y);
-            if (c && c.owner !== me && !unitAt(st, p.x, p.y)) sc += 100 + (c.cap ? 50 : 0);
+            if (c && c.owner !== me && !unitAt(st, p.x, p.y)) sc += 100 + (c.cap ? 60 : 0);
             for (const f of foes) {
                 if (dist(p.x, p.y, f.x, f.y) <= UNITS[u.t].range) {
-                    sc += 30;
-                    if (previewDamage(st, u, f).hit >= f.hp) sc += 40;
+                    sc += aggr >= 2 ? 45 : 30;
+                    if (previewDamage(st, u, f).hit >= f.hp) sc += 50;
                 }
             }
+            // passive: avoid overextending far from own cities
+            if (aggr === 0 && myCap && dist(p.x, p.y, myCap.x, myCap.y) > 6) sc -= 8;
             if (sc > bestScore + 0.01) { bestScore = sc; best = p; }
         }
-        if (best) {
+        // passive AI sometimes holds position
+        if (aggr === 0 && best && bestScore < -gd(u.x, u.y) * 2 + 2 && t0 == null) { /* hold */ }
+        else if (best) {
             doMove(st, u, best.x, best.y);
             if (st.phase !== "playing") return;
             if (!u.attacked) { const t2 = pickTarget(u); if (t2) doAttack(st, u, t2); }
@@ -510,7 +771,8 @@ export function mount(root, context = {}) {
     let pauseAt = 0, timeShift = 0;   // penanda waktu di-geser saat resume dari jeda
     let overShown = false, lastActive = null, lastKey = "";
     let toastTimer = null, toastDue = 0, toastRemain = 0, pan = null, dragSuppress = false, mounted = true;
-    const setupPick = { tribe: "imperius", size: "m", seed: "" };
+    let campaign = loadCampaign();
+    let currentLevelNum = campaign.selected || 1;
 
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("polyTribesHelpSeen") === "1"; } catch (_) { seenHelp = true; }
@@ -571,7 +833,8 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Tujuan", paragraphs: [
-              "Rebut ibu kota lawan (bendera). Kamu kalah jika ibu kotamu direbut.",
+              "Campaign 100 level handcrafted, lalu endless dari level 101+. Setiap level punya target objektif (rebut ibu kota, kuasai kota, bertahan, atau eliminasi).",
+              "Rebut ibu kota lawan (bendera). Kamu kalah jika ibu kotamu direbut atau batas giliran habis (sesuai level).",
             ] },
             { title: "Alur giliran", items: [
               "Awal giliran: bintang otomatis masuk dari kota (level kota = bintang/giliran).",
@@ -883,21 +1146,32 @@ export function mount(root, context = {}) {
 
     /* ---------------- mulai permainan ---------------- */
 
-    function startAI() {
-        const seed = (setupPick.seed || "").trim() || randomSeed();
-        const others = Object.keys(TRIBES).filter((k) => k !== setupPick.tribe);
-        const botTribe = others[Math.floor(Math.random() * others.length)];
-        const first = Math.random() < 0.5 ? 0 : 1; // undian siapa duluan vs bot
+    function startCampaignLevel(levelNum) {
+        currentLevelNum = Math.max(1, Math.floor(levelNum));
+        const def = getLevelDef(currentLevelNum);
         state = newState({
-            seed, size: setupPick.size, mode: "ai",
-            tribes: [setupPick.tribe, botTribe], slotOf: [0, 1], first,
+            seed: def.seed,
+            size: def.size,
+            mode: "ai",
+            tribes: [def.playerTribe, def.aiTribe],
+            slotOf: [0, 1],
+            first: def.first,
+            levelNum: def.levelNum,
+            levelName: def.name,
+            objective: def.objective,
+            turnLimit: def.turnLimit,
+            bonusStars: def.bonusStars,
+            ai: def.ai,
+            endless: !!def.endless,
         });
         adoptState();
-        lastKey = state.seed + "|" + state.first;
+        lastKey = state.seed + "|" + state.levelNum;
+        campaign.selected = currentLevelNum;
+        saveCampaign(campaign);
         closeModal(true);
         if (state.active === 1) { runBot(state); if (state.phase === "playing") endTurnFor(state); }
         publish();
-        toast(first === 0 ? "Undian koin: kamu jalan duluan!" : "Undian koin: Bot jalan duluan.");
+        toast(`Level ${def.levelNum}: ${def.name}`);
     }
     function startOnline(isRematch) {
         const keys = Object.keys(TRIBES);
@@ -1055,7 +1329,7 @@ export function mount(root, context = {}) {
             hud.stars.textContent = "0"; hud.income.textContent = ""; hud.turn.textContent = "0";
             hud.who.textContent = online ? "Menunggu…" : "Siap"; hud.dot.style.background = "#556";
             endBtn.disabled = true;
-            ticker.textContent = online ? "Menunggu state dari host…" : "Tekan H untuk cara bermain.";
+            ticker.textContent = online ? "Menunggu state dari host…" : "Pilih level campaign untuk mulai.";
             return;
         }
         const me = mySlot();
@@ -1063,14 +1337,16 @@ export function mount(root, context = {}) {
         hud.income.textContent = `+${incomeOf(state, me)}/gil`;
         hud.turn.textContent = String(state.turn);
         hud.dot.style.background = COL[state.active];
+        const lvlPrefix = state.levelNum ? `L${state.levelNum}${state.endless ? "+" : ""} • ` : "";
         hud.who.textContent = state.phase === "over" ? "Selesai"
-            : myTurn() ? "Giliranmu" : online ? "Giliran lawan…" : "Giliran Bot…";
+            : myTurn() ? `${lvlPrefix}Giliranmu` : `${lvlPrefix}${online ? "Giliran lawan…" : "Giliran Bot…"}`;
         const ready = state.units.filter((u) => u.owner === me && !u.attacked).length;
         const endLabel = endBtn.querySelector(".gui-btn-label");
         if (endLabel) endLabel.textContent = myTurn() ? `End (${ready})` : "End";
         endBtn.setAttribute("aria-label", myTurn() ? `Akhiri giliran (${ready} unit siap)` : "Akhiri giliran");
         endBtn.disabled = !myTurn() || overlayOpen();
-        ticker.textContent = state.log[0] || "";
+        const obj = state.objective ? `Target: ${objectiveShort(state.objective)}${state.turnLimit ? ` (${state.turn}/${state.turnLimit})` : ""}` : "";
+        ticker.textContent = (obj ? obj + " • " : "") + (state.log[0] || "");
     }
 
     function render() {
@@ -1089,7 +1365,15 @@ export function mount(root, context = {}) {
         renderSelbar();
         renderModalHtml(false);
         // modal kemenangan/kekalahan otomatis
-        if (state && state.phase === "over" && !overShown) { overShown = true; openModal("over"); }
+        if (state && state.phase === "over" && !overShown) {
+            overShown = true;
+            if (!online && state.winner === mySlot() && state.levelNum > 0) {
+                const next = state.levelNum + 1;
+                if (next > (campaign.maxUnlocked || 1)) { campaign.maxUnlocked = next; campaign.selected = next; saveCampaign(campaign); }
+                else { campaign.selected = next; saveCampaign(campaign); }
+            }
+            openModal("over");
+        }
         if (state && state.phase === "playing" && modalKind === "over") closeModal(true);
     }
 
@@ -1099,21 +1383,48 @@ export function mount(root, context = {}) {
         const kind = view || modalKind;
         const me = state ? mySlot() : 0;
         if (kind === "setup") {
-            let h = "<h3>Poly Tribes</h3><p>Strategi bergiliran ala Polytopia. Rebut <b>ibu kota lawan</b> sebelum ibu kotamu jatuh. Peta acak dijamin terhubung dan bisa diselesaikan.</p><h4>Pilih suku</h4>";
-            for (const k of Object.keys(TRIBES)) {
-                const t = TRIBES[k];
-                h += `<button class="pt-tribe${k === setupPick.tribe ? " on" : ""}" type="button" data-act="picktribe" data-tribe="${k}"><b>${t.label}</b><small>${t.desc}</small></button>`;
+            const maxU = Math.max(1, campaign.maxUnlocked || 1);
+            const selLvl = clamp(currentLevelNum || maxU, 1, maxU);
+            const def = getLevelDef(selLvl);
+            const pageSize = 20;
+            const page = clamp(Math.floor((selLvl - 1) / pageSize), 0, Math.floor((Math.max(maxU, 100) - 1) / pageSize));
+            const start = page * pageSize + 1;
+            const end = Math.min(100, start + pageSize - 1);
+            let h = "<h3>Poly Tribes — Campaign</h3>";
+            h += `<p>100 level handcrafted, lalu endless dari level 101+. Progress tersimpan (v1). Pilih level lalu mulai.</p>`;
+            h += `<div class="pt-row"><div class="pt-rl"><b>Level ${selLvl}${def.endless ? " (Endless)" : ""}: ${def.name}</b>`
+                + `<small>${objectiveText(def.objective)}${def.turnLimit ? " • Batas " + def.turnLimit + " giliran" : ""}</small>`
+                + `<small>Peta: ${SIZES[def.size]?.label || def.size} • Kamu: ${TRIBES[def.playerTribe].label} • Lawan: ${TRIBES[def.aiTribe].label} • ${def.first === 0 ? "Kamu duluan" : "Lawan duluan"}</small></div></div>`;
+            h += `<h4>Pilih level (terbuka: ${maxU}${maxU>100?" + endless":""})</h4>`;
+            h += "<div class='pt-chips'>";
+            const pages = Math.max(5, Math.ceil(Math.max(maxU, 100) / pageSize));
+            for (let p = 0; p < pages; p++) {
+                const a = p * pageSize + 1, b = Math.min(100, a + pageSize - 1);
+                const label = b >= 100 && p === pages - 1 ? `${a}+` : `${a}-${b}`;
+                const active = p === page;
+                h += `<button class="pt-pick${active ? " on" : ""}" type="button" data-act="pickpage" data-page="${p}">${label}</button>`;
             }
-            h += "<h4>Ukuran peta</h4><div class='pt-chips'>";
-            for (const k of Object.keys(SIZES)) {
-                const s = SIZES[k];
-                h += `<button class="pt-pick${k === setupPick.size ? " on" : ""}" type="button" data-act="picksize" data-size="${k}">${s.label} ${s.w}×${s.h}</button>`;
+            h += "</div>";
+            h += "<div class='pt-chips' style='margin-top:8px'>";
+            for (let n = start; n <= end; n++) {
+                const locked = n > maxU;
+                const on = n === selLvl;
+                h += `<button class="pt-pick${on ? " on" : ""}" type="button" data-act="picklevel" data-level="${n}"${locked ? " disabled" : ""}>${n}</button>`;
             }
-            h += `</div><h4>Seed peta (opsional)</h4><input class="pt-input" id="pt-seed" type="text" maxlength="12" placeholder="kosong = acak" value="${setupPick.seed || ""}">`
-                + '<div class="pt-modalbtns"><button class="pt-btn primary" type="button" data-act="start">Mulai</button>'
+            // Endless entry
+            if (maxU >= 101) {
+                const endN = Math.max(101, maxU);
+                h += `<button class="pt-pick${selLvl>=101?" on":""}" type="button" data-act="picklevel" data-level="${selLvl>=101?selLvl:endN}">Endless ${Math.max(101, selLvl>=101?selLvl:101)}</button>`;
+            }
+            h += "</div>";
+            if (maxU >= 101) {
+                h += `<p class="pt-note">Endless terbuka! Level saat ini: ${selLvl}. Pilih 101+ untuk lanjut generator.</p>`;
+            }
+            h += '<div class="pt-modalbtns">'
+                + `<button class="pt-btn primary" type="button" data-act="startlevel" data-level="${selLvl}">Mulai Level ${selLvl}</button>`
                 + '<button class="pt-btn ghost" type="button" data-act="help">Cara Bermain</button>'
-                + '<button class="pt-btn ghost" type="button" data-act="exit">Keluar</button></div>'
-                + '<p class="pt-note">Undian koin menentukan siapa jalan duluan.</p>';
+                + '<button class="pt-btn ghost" type="button" data-act="exit">Keluar</button></div>';
+            h += '<p class="pt-note">Setiap level punya peta/skenario, suku, dan target objektif terkurasi. Level 101+ dibuat deterministik oleh generator.</p>';
             return h;
         }
         if (kind === "help") {
@@ -1222,29 +1533,43 @@ export function mount(root, context = {}) {
             return h;
         }
         if (kind === "menu") {
-            let h = `<h3>Menu</h3><p>Pemain: <b>${playerName}</b> • Mode: <b>${online ? "Online" : "vs Bot"}</b>`
-                + (state ? ` • Kamu: <b>${slotName(me)}</b> (${TRIBES[state.tribes[me]].label})<br>Seed: <span class="pt-kbd">${state.seed}</span> • Peta ${SIZES[state.size]?.label || state.size}` : "")
+            let h = `<h3>Menu</h3><p>Pemain: <b>${playerName}</b> • Mode: <b>${online ? "Online" : "Campaign vs Bot"}</b>`
+                + (state ? ` • Kamu: <b>${slotName(me)}</b> (${TRIBES[state.tribes[me]].label})<br>`
+                    + (state.levelNum ? `Level: <b>${state.levelNum}${state.endless ? " (Endless)" : "/100"}</b> — ${state.levelName}<br>Target: <b>${objectiveShort(state.objective)}</b>${state.turnLimit ? ` • Batas ${state.turnLimit} giliran` : ""}<br>` : "")
+                    + `Seed: <span class="pt-kbd">${state.seed}</span> • Peta ${SIZES[state.size]?.label || state.size}` : "")
+                + (!online ? `<br>Progress campaign: <b>${campaign.maxUnlocked || 1}</b> terbuka` : "")
                 + "</p><div class='pt-modalbtns'>"
                 + '<button class="pt-btn primary" type="button" data-act="closemodal">Lanjutkan</button>'
                 + '<button class="pt-btn" type="button" data-act="help">Bantuan</button></div>'
                 + "<div class='pt-modalbtns'>"
                 + (online
                     ? (room.isHost ? '<button class="pt-btn" type="button" data-act="rematch">Rematch (acak ulang)</button>' : '<button class="pt-btn" type="button" disabled>Rematch (hanya host)</button>')
-                    : '<button class="pt-btn" type="button" data-act="newsetup">Mulai Ulang / Ganti Suku</button>')
+                    : '<button class="pt-btn" type="button" data-act="newsetup">Pilih Level</button><button class="pt-btn" type="button" data-act="retrylevel">Ulangi Level</button>')
                 + '<button class="pt-btn ghost" type="button" data-act="exit">Keluar Game</button></div>';
             return h;
         }
         if (kind === "over") {
             const win = state.winner === me;
             const title = online ? `${slotName(state.winner)} Menang!${win ? " (Kamu)" : ""}` : win ? "Menang!" : "Kalah…";
-            let h = `<h3>${title}</h3><p>${state.reason}</p>`
-                + `<p>Giliran ${state.turn} • Kotamu ${state.cities.filter((c) => c.owner === me).length} • Unitmu ${state.units.filter((u) => u.owner === me).length}</p>`
-                + "<div class='pt-modalbtns'>";
-            if (online) h += room.isHost
-                ? '<button class="pt-btn primary" type="button" data-act="rematch">Main Lagi</button>'
-                : '<button class="pt-btn" type="button" disabled>Menunggu host…</button>';
-            else h += '<button class="pt-btn primary" type="button" data-act="newsetup">Main Lagi</button>';
+            const lvl = state.levelNum || currentLevelNum || 0;
+            const def = lvl ? getLevelDef(lvl) : null;
+            let h = `<h3>${title}</h3><p>${state.reason}</p>`;
+            if (def && !online) {
+                h += `<p><b>Level ${lvl}${def.endless ? " (Endless)" : ""}:</b> ${def.name}<br><small>Target: ${objectiveText(def.objective)}</small></p>`;
+            }
+            h += `<p>Giliran ${state.turn} • Kotamu ${state.cities.filter((c) => c.owner === me).length} • Unitmu ${state.units.filter((u) => u.owner === me).length}</p>`;
+            h += "<div class='pt-modalbtns'>";
+            if (online) {
+                h += room.isHost
+                    ? '<button class="pt-btn primary" type="button" data-act="rematch">Main Lagi</button>'
+                    : '<button class="pt-btn" type="button" disabled>Menunggu host…</button>';
+            } else {
+                if (win) h += `<button class="pt-btn primary" type="button" data-act="nextlevel">Level Berikutnya</button>`;
+                h += `<button class="pt-btn${win ? "" : " primary"}" type="button" data-act="retrylevel">Ulangi Level</button>`;
+                h += '<button class="pt-btn ghost" type="button" data-act="newsetup">Pilih Level</button>';
+            }
             h += '<button class="pt-btn ghost" type="button" data-act="exit">Keluar</button></div>';
+            if (!online && win && lvl >= 100) h += '<p class="pt-note">Level 100 selesai! Level 101+ adalah mode endless generator (deterministik).</p>';
             return h;
         }
         return "";
@@ -1323,12 +1648,28 @@ export function mount(root, context = {}) {
             if (a === "zoomout") { setZoom(zoomIdx - 1); return; }
             if (a === "nextunit") { cycleUnit(); return; }
             if (a === "deselect") { sel = null; render(); return; }
-            if (a === "picktribe") { setupPick.tribe = b.dataset.tribe; renderModalHtml(true); return; }
-            if (a === "picksize") { setupPick.size = b.dataset.size; renderModalHtml(true); return; }
-            if (a === "start") {
-                const inp = $("#pt-seed");
-                setupPick.seed = inp ? inp.value : "";
-                startAI(); return;
+            if (a === "pickpage") {
+                const page = Number(b.dataset.page || 0);
+                const target = page * 20 + 1;
+                currentLevelNum = clamp(target, 1, Math.max(1, campaign.maxUnlocked || 1));
+                renderModalHtml(true); return;
+            }
+            if (a === "picklevel") {
+                const n = Number(b.dataset.level || 1);
+                if (n <= (campaign.maxUnlocked || 1)) { currentLevelNum = n; campaign.selected = n; saveCampaign(campaign); }
+                renderModalHtml(true); return;
+            }
+            if (a === "startlevel") {
+                const n = Number(b.dataset.level || currentLevelNum || 1);
+                startCampaignLevel(n); return;
+            }
+            if (a === "nextlevel") {
+                const n = Math.max(1, (state && state.levelNum || currentLevelNum) + 1);
+                startCampaignLevel(n); return;
+            }
+            if (a === "retrylevel") {
+                const n = Math.max(1, (state && state.levelNum || currentLevelNum));
+                startCampaignLevel(n); return;
             }
             if (a === "newsetup") { openModal("setup", { locked: true }); return; }
             if (!state) return;

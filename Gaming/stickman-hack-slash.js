@@ -68,6 +68,174 @@ const SPEC = {
 };
 const SLOT_COLOR = ["#7dd3fc", "#fda4af"]; // P1 biru, P2 merah
 
+/* ---------- campaign (100 handcrafted + endless 101+) ---------- */
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "stickmanHackSlashCampaignV1";
+const LEGACY_PROGRESS_KEYS = ["stickmanHsBest", "stickmanHsHelpSeen"];
+
+// Shape: { id, name, seed, target, maxFoes, bruteChance, hpMul, hearts, gapMax, riseMax, botSpd }
+// target = panjang rute (px), gapMax/riseMax = kesulitan platform, bruteChance 0..1.
+const LEVELS = [
+  { id:1, name:"First Slash", seed:11021, target:1700, maxFoes:4, bruteChance:0.10, hpMul:0.80, hearts:3, gapMax:70, riseMax:70, botSpd:0.82 },
+  { id:2, name:"Wooden Gate", seed:12031, target:1800, maxFoes:4, bruteChance:0.10, hpMul:0.82, hearts:3, gapMax:75, riseMax:72, botSpd:0.83 },
+  { id:3, name:"Low Ridge", seed:13041, target:1850, maxFoes:5, bruteChance:0.12, hpMul:0.84, hearts:3, gapMax:78, riseMax:74, botSpd:0.84 },
+  { id:4, name:"Bridge Run", seed:14051, target:1900, maxFoes:5, bruteChance:0.12, hpMul:0.86, hearts:3, gapMax:80, riseMax:76, botSpd:0.84 },
+  { id:5, name:"Red Scout", seed:15061, target:1950, maxFoes:5, bruteChance:0.14, hpMul:0.88, hearts:3, gapMax:82, riseMax:78, botSpd:0.85 },
+  { id:6, name:"Twin Steps", seed:16071, target:2000, maxFoes:6, bruteChance:0.14, hpMul:0.90, hearts:3, gapMax:84, riseMax:80, botSpd:0.85 },
+  { id:7, name:"Gap Practice", seed:17081, target:2050, maxFoes:6, bruteChance:0.16, hpMul:0.92, hearts:3, gapMax:86, riseMax:82, botSpd:0.86 },
+  { id:8, name:"Hill Guard", seed:18091, target:2100, maxFoes:6, bruteChance:0.16, hpMul:0.94, hearts:3, gapMax:88, riseMax:84, botSpd:0.86 },
+  { id:9, name:"Pit Stop", seed:19101, target:2150, maxFoes:6, bruteChance:0.18, hpMul:0.96, hearts:3, gapMax:90, riseMax:86, botSpd:0.87 },
+  { id:10, name:"Checkpoint Rush", seed:20111, target:2200, maxFoes:7, bruteChance:0.18, hpMul:0.98, hearts:3, gapMax:92, riseMax:88, botSpd:0.87 },
+  { id:11, name:"Broken Road", seed:21121, target:2250, maxFoes:7, bruteChance:0.20, hpMul:1.00, hearts:3, gapMax:94, riseMax:90, botSpd:0.88 },
+  { id:12, name:"Cliff Path", seed:22131, target:2300, maxFoes:7, bruteChance:0.20, hpMul:1.02, hearts:3, gapMax:96, riseMax:92, botSpd:0.88 },
+  { id:13, name:"Brute Watch", seed:23141, target:2350, maxFoes:7, bruteChance:0.22, hpMul:1.04, hearts:3, gapMax:98, riseMax:94, botSpd:0.89 },
+  { id:14, name:"Long Sprint", seed:24151, target:2400, maxFoes:8, bruteChance:0.22, hpMul:1.06, hearts:3, gapMax:100, riseMax:95, botSpd:0.89 },
+  { id:15, name:"Blade Alley", seed:25161, target:2450, maxFoes:8, bruteChance:0.24, hpMul:1.08, hearts:3, gapMax:100, riseMax:96, botSpd:0.90 },
+  { id:16, name:"Dust Valley", seed:26171, target:2500, maxFoes:8, bruteChance:0.24, hpMul:1.10, hearts:3, gapMax:102, riseMax:96, botSpd:0.90 },
+  { id:17, name:"Stone Steps", seed:27181, target:2550, maxFoes:8, bruteChance:0.26, hpMul:1.12, hearts:3, gapMax:104, riseMax:97, botSpd:0.90 },
+  { id:18, name:"Raider Camp", seed:28191, target:2600, maxFoes:9, bruteChance:0.26, hpMul:1.14, hearts:3, gapMax:104, riseMax:98, botSpd:0.91 },
+  { id:19, name:"Night March", seed:29201, target:2650, maxFoes:9, bruteChance:0.28, hpMul:1.16, hearts:3, gapMax:106, riseMax:98, botSpd:0.91 },
+  { id:20, name:"Banner Hill", seed:30211, target:2700, maxFoes:9, bruteChance:0.28, hpMul:1.18, hearts:3, gapMax:106, riseMax:100, botSpd:0.92 },
+  { id:21, name:"Scarlet Pass", seed:31221, target:2750, maxFoes:9, bruteChance:0.30, hpMul:1.20, hearts:2, gapMax:108, riseMax:100, botSpd:0.92 },
+  { id:22, name:"Crimson Fork", seed:32231, target:2800, maxFoes:10, bruteChance:0.30, hpMul:1.22, hearts:2, gapMax:108, riseMax:100, botSpd:0.93 },
+  { id:23, name:"Boulder Gap", seed:33241, target:2850, maxFoes:10, bruteChance:0.31, hpMul:1.24, hearts:2, gapMax:110, riseMax:100, botSpd:0.93 },
+  { id:24, name:"Fang Ridge", seed:34251, target:2900, maxFoes:10, bruteChance:0.31, hpMul:1.26, hearts:2, gapMax:110, riseMax:102, botSpd:0.93 },
+  { id:25, name:"Iron Patrol", seed:35261, target:2950, maxFoes:10, bruteChance:0.32, hpMul:1.28, hearts:2, gapMax:112, riseMax:102, botSpd:0.94 },
+  { id:26, name:"Ash Plains", seed:36271, target:3000, maxFoes:10, bruteChance:0.32, hpMul:1.30, hearts:2, gapMax:112, riseMax:102, botSpd:0.94 },
+  { id:27, name:"Skull Bridge", seed:37281, target:3050, maxFoes:11, bruteChance:0.33, hpMul:1.32, hearts:2, gapMax:114, riseMax:104, botSpd:0.94 },
+  { id:28, name:"Double Trouble", seed:38291, target:3100, maxFoes:11, bruteChance:0.33, hpMul:1.34, hearts:2, gapMax:114, riseMax:104, botSpd:0.95 },
+  { id:29, name:"Spear Wind", seed:39301, target:3150, maxFoes:11, bruteChance:0.34, hpMul:1.36, hearts:2, gapMax:116, riseMax:104, botSpd:0.95 },
+  { id:30, name:"War Drums", seed:40311, target:3200, maxFoes:11, bruteChance:0.34, hpMul:1.38, hearts:2, gapMax:116, riseMax:104, botSpd:0.95 },
+  { id:31, name:"Rift Run", seed:41321, target:3250, maxFoes:11, bruteChance:0.35, hpMul:1.40, hearts:2, gapMax:118, riseMax:105, botSpd:0.96 },
+  { id:32, name:"Grunt Gauntlet", seed:42331, target:3300, maxFoes:12, bruteChance:0.35, hpMul:1.42, hearts:2, gapMax:118, riseMax:105, botSpd:0.96 },
+  { id:33, name:"Brute Parade", seed:43341, target:3350, maxFoes:12, bruteChance:0.36, hpMul:1.44, hearts:2, gapMax:120, riseMax:106, botSpd:0.96 },
+  { id:34, name:"Misty Cliff", seed:44351, target:3400, maxFoes:12, bruteChance:0.36, hpMul:1.46, hearts:2, gapMax:120, riseMax:106, botSpd:0.97 },
+  { id:35, name:"Shatter Pass", seed:45361, target:3450, maxFoes:12, bruteChance:0.37, hpMul:1.48, hearts:2, gapMax:120, riseMax:106, botSpd:0.97 },
+  { id:36, name:"Blood Trail", seed:46371, target:3500, maxFoes:12, bruteChance:0.37, hpMul:1.50, hearts:2, gapMax:122, riseMax:107, botSpd:0.97 },
+  { id:37, name:"Storm Step", seed:47381, target:3550, maxFoes:12, bruteChance:0.38, hpMul:1.52, hearts:2, gapMax:122, riseMax:107, botSpd:0.98 },
+  { id:38, name:"Razor Edge", seed:48391, target:3600, maxFoes:13, bruteChance:0.38, hpMul:1.54, hearts:2, gapMax:124, riseMax:108, botSpd:0.98 },
+  { id:39, name:"Siege Road", seed:49401, target:3650, maxFoes:13, bruteChance:0.39, hpMul:1.56, hearts:2, gapMax:124, riseMax:108, botSpd:0.98 },
+  { id:40, name:"Midway Fort", seed:50411, target:3700, maxFoes:13, bruteChance:0.39, hpMul:1.58, hearts:2, gapMax:124, riseMax:108, botSpd:0.99 },
+  { id:41, name:"Dark Trench", seed:51421, target:3720, maxFoes:13, bruteChance:0.40, hpMul:1.62, hearts:2, gapMax:126, riseMax:108, botSpd:0.99 },
+  { id:42, name:"Bone Yard", seed:52431, target:3740, maxFoes:13, bruteChance:0.40, hpMul:1.66, hearts:2, gapMax:126, riseMax:109, botSpd:0.99 },
+  { id:43, name:"Viper Nest", seed:53441, target:3760, maxFoes:13, bruteChance:0.41, hpMul:1.70, hearts:2, gapMax:128, riseMax:109, botSpd:1.00 },
+  { id:44, name:"Iron Gorge", seed:54451, target:3780, maxFoes:13, bruteChance:0.41, hpMul:1.74, hearts:2, gapMax:128, riseMax:109, botSpd:1.00 },
+  { id:45, name:"Blazing Mile", seed:55461, target:3800, maxFoes:14, bruteChance:0.42, hpMul:1.78, hearts:2, gapMax:128, riseMax:110, botSpd:1.00 },
+  { id:46, name:"Thunder Step", seed:56471, target:3820, maxFoes:14, bruteChance:0.42, hpMul:1.82, hearts:2, gapMax:130, riseMax:110, botSpd:1.01 },
+  { id:47, name:"Warlord Path", seed:57481, target:3840, maxFoes:14, bruteChance:0.43, hpMul:1.86, hearts:2, gapMax:130, riseMax:110, botSpd:1.01 },
+  { id:48, name:"Fallen Gate", seed:58491, target:3860, maxFoes:14, bruteChance:0.43, hpMul:1.90, hearts:2, gapMax:130, riseMax:110, botSpd:1.01 },
+  { id:49, name:"Savage Run", seed:59501, target:3880, maxFoes:14, bruteChance:0.44, hpMul:1.94, hearts:2, gapMax:132, riseMax:110, botSpd:1.02 },
+  { id:50, name:"Arena of Ash", seed:60511, target:3900, maxFoes:14, bruteChance:0.44, hpMul:1.98, hearts:2, gapMax:132, riseMax:110, botSpd:1.02 },
+  { id:51, name:"Crimson Siege", seed:61521, target:3920, maxFoes:14, bruteChance:0.44, hpMul:2.02, hearts:2, gapMax:132, riseMax:110, botSpd:1.02 },
+  { id:52, name:"Grave Sprint", seed:62531, target:3940, maxFoes:14, bruteChance:0.45, hpMul:2.06, hearts:2, gapMax:132, riseMax:112, botSpd:1.03 },
+  { id:53, name:"Hollow Pass", seed:63541, target:3960, maxFoes:14, bruteChance:0.45, hpMul:2.10, hearts:2, gapMax:134, riseMax:112, botSpd:1.03 },
+  { id:54, name:"Brute Valley", seed:64551, target:3980, maxFoes:14, bruteChance:0.45, hpMul:2.14, hearts:2, gapMax:134, riseMax:112, botSpd:1.03 },
+  { id:55, name:"Doom Bridge", seed:65561, target:4000, maxFoes:14, bruteChance:0.46, hpMul:2.18, hearts:2, gapMax:134, riseMax:112, botSpd:1.04 },
+  { id:56, name:"Night Raid", seed:66571, target:4020, maxFoes:14, bruteChance:0.46, hpMul:2.22, hearts:2, gapMax:134, riseMax:112, botSpd:1.04 },
+  { id:57, name:"Flame Road", seed:67581, target:4040, maxFoes:14, bruteChance:0.46, hpMul:2.26, hearts:2, gapMax:136, riseMax:112, botSpd:1.04 },
+  { id:58, name:"Spike Fields", seed:68591, target:4060, maxFoes:14, bruteChance:0.47, hpMul:2.30, hearts:2, gapMax:136, riseMax:112, botSpd:1.05 },
+  { id:59, name:"Chain Gorge", seed:69601, target:4080, maxFoes:14, bruteChance:0.47, hpMul:2.34, hearts:2, gapMax:136, riseMax:114, botSpd:1.05 },
+  { id:60, name:"Warden Line", seed:70611, target:4100, maxFoes:14, bruteChance:0.47, hpMul:2.38, hearts:1, gapMax:136, riseMax:114, botSpd:1.05 },
+  { id:61, name:"Hellstride", seed:71621, target:4100, maxFoes:14, bruteChance:0.48, hpMul:2.42, hearts:1, gapMax:136, riseMax:114, botSpd:1.06 },
+  { id:62, name:"Skull March", seed:72631, target:4110, maxFoes:14, bruteChance:0.48, hpMul:2.46, hearts:1, gapMax:138, riseMax:114, botSpd:1.06 },
+  { id:63, name:"Iron Storm", seed:73641, target:4120, maxFoes:14, bruteChance:0.48, hpMul:2.50, hearts:1, gapMax:138, riseMax:114, botSpd:1.06 },
+  { id:64, name:"Ruin Dash", seed:74651, target:4130, maxFoes:14, bruteChance:0.49, hpMul:2.54, hearts:1, gapMax:138, riseMax:114, botSpd:1.07 },
+  { id:65, name:"Blood Rampart", seed:75661, target:4140, maxFoes:14, bruteChance:0.49, hpMul:2.58, hearts:1, gapMax:138, riseMax:116, botSpd:1.07 },
+  { id:66, name:"Ashen War", seed:76671, target:4150, maxFoes:14, bruteChance:0.49, hpMul:2.62, hearts:1, gapMax:138, riseMax:116, botSpd:1.07 },
+  { id:67, name:"Void Step", seed:77681, target:4160, maxFoes:14, bruteChance:0.50, hpMul:2.66, hearts:1, gapMax:140, riseMax:116, botSpd:1.08 },
+  { id:68, name:"Dread Mile", seed:78691, target:4170, maxFoes:14, bruteChance:0.50, hpMul:2.70, hearts:1, gapMax:140, riseMax:116, botSpd:1.08 },
+  { id:69, name:"Titan Gate", seed:79701, target:4180, maxFoes:14, bruteChance:0.50, hpMul:2.74, hearts:1, gapMax:140, riseMax:116, botSpd:1.08 },
+  { id:70, name:"No Mercy", seed:80711, target:4190, maxFoes:14, bruteChance:0.50, hpMul:2.78, hearts:1, gapMax:140, riseMax:116, botSpd:1.09 },
+  { id:71, name:"Black Banner", seed:81721, target:4200, maxFoes:14, bruteChance:0.51, hpMul:2.82, hearts:1, gapMax:140, riseMax:116, botSpd:1.09 },
+  { id:72, name:"Fury Lane", seed:82731, target:4200, maxFoes:14, bruteChance:0.51, hpMul:2.86, hearts:1, gapMax:140, riseMax:118, botSpd:1.09 },
+  { id:73, name:"Grim Crossing", seed:83741, target:4200, maxFoes:14, bruteChance:0.51, hpMul:2.90, hearts:1, gapMax:140, riseMax:118, botSpd:1.10 },
+  { id:74, name:"Bone Storm", seed:84751, target:4200, maxFoes:14, bruteChance:0.52, hpMul:2.94, hearts:1, gapMax:140, riseMax:118, botSpd:1.10 },
+  { id:75, name:"Scar Frontier", seed:85761, target:4200, maxFoes:14, bruteChance:0.52, hpMul:2.98, hearts:1, gapMax:140, riseMax:118, botSpd:1.10 },
+  { id:76, name:"Rage Plateau", seed:86771, target:4200, maxFoes:14, bruteChance:0.52, hpMul:3.02, hearts:1, gapMax:140, riseMax:118, botSpd:1.11 },
+  { id:77, name:"Wreck Route", seed:87781, target:4200, maxFoes:14, bruteChance:0.53, hpMul:3.06, hearts:1, gapMax:140, riseMax:118, botSpd:1.11 },
+  { id:78, name:"Death Sprint", seed:88791, target:4200, maxFoes:14, bruteChance:0.53, hpMul:3.10, hearts:1, gapMax:140, riseMax:118, botSpd:1.11 },
+  { id:79, name:"Chaos Ridge", seed:89801, target:4200, maxFoes:14, bruteChance:0.53, hpMul:3.14, hearts:1, gapMax:140, riseMax:118, botSpd:1.12 },
+  { id:80, name:"Last Charge", seed:90811, target:4200, maxFoes:14, bruteChance:0.54, hpMul:3.18, hearts:1, gapMax:140, riseMax:120, botSpd:1.12 },
+  { id:81, name:"Nightmare Mile", seed:91821, target:4200, maxFoes:14, bruteChance:0.54, hpMul:3.24, hearts:1, gapMax:140, riseMax:120, botSpd:1.12 },
+  { id:82, name:"Brute Dominion", seed:92831, target:4200, maxFoes:14, bruteChance:0.55, hpMul:3.30, hearts:1, gapMax:140, riseMax:120, botSpd:1.13 },
+  { id:83, name:"Shattered Sky", seed:93841, target:4200, maxFoes:14, bruteChance:0.55, hpMul:3.36, hearts:1, gapMax:140, riseMax:120, botSpd:1.13 },
+  { id:84, name:"Red Horizon", seed:94851, target:4200, maxFoes:14, bruteChance:0.56, hpMul:3.42, hearts:1, gapMax:140, riseMax:120, botSpd:1.13 },
+  { id:85, name:"Iron Tyrant", seed:95861, target:4200, maxFoes:14, bruteChance:0.56, hpMul:3.48, hearts:1, gapMax:140, riseMax:120, botSpd:1.14 },
+  { id:86, name:"Grave Horizon", seed:96871, target:4200, maxFoes:14, bruteChance:0.57, hpMul:3.54, hearts:1, gapMax:140, riseMax:120, botSpd:1.14 },
+  { id:87, name:"Vengeance Run", seed:97881, target:4200, maxFoes:14, bruteChance:0.57, hpMul:3.60, hearts:1, gapMax:140, riseMax:120, botSpd:1.14 },
+  { id:88, name:"Doom March", seed:98891, target:4200, maxFoes:14, bruteChance:0.58, hpMul:3.66, hearts:1, gapMax:140, riseMax:120, botSpd:1.15 },
+  { id:89, name:"Abyss Road", seed:99901, target:4200, maxFoes:14, bruteChance:0.58, hpMul:3.72, hearts:1, gapMax:140, riseMax:120, botSpd:1.15 },
+  { id:90, name:"Hell Banner", seed:100911, target:4200, maxFoes:14, bruteChance:0.59, hpMul:3.78, hearts:1, gapMax:140, riseMax:120, botSpd:1.15 },
+  { id:91, name:"Crimson Abyss", seed:101921, target:4200, maxFoes:14, bruteChance:0.60, hpMul:3.86, hearts:1, gapMax:140, riseMax:120, botSpd:1.16 },
+  { id:92, name:"Bone Emperor", seed:102931, target:4200, maxFoes:14, bruteChance:0.60, hpMul:3.94, hearts:1, gapMax:140, riseMax:120, botSpd:1.16 },
+  { id:93, name:"Ruin King", seed:103941, target:4200, maxFoes:14, bruteChance:0.61, hpMul:4.02, hearts:1, gapMax:140, riseMax:120, botSpd:1.16 },
+  { id:94, name:"Scar Warlord", seed:104951, target:4200, maxFoes:14, bruteChance:0.62, hpMul:4.10, hearts:1, gapMax:140, riseMax:120, botSpd:1.17 },
+  { id:95, name:"Ash Tyrant", seed:105961, target:4200, maxFoes:14, bruteChance:0.63, hpMul:4.18, hearts:1, gapMax:140, riseMax:120, botSpd:1.17 },
+  { id:96, name:"Final Gauntlet", seed:106971, target:4200, maxFoes:14, bruteChance:0.64, hpMul:4.26, hearts:1, gapMax:140, riseMax:120, botSpd:1.17 },
+  { id:97, name:"Blood Crown", seed:107981, target:4200, maxFoes:14, bruteChance:0.65, hpMul:4.34, hearts:1, gapMax:140, riseMax:120, botSpd:1.18 },
+  { id:98, name:"Doom Sovereign", seed:108991, target:4200, maxFoes:14, bruteChance:0.66, hpMul:4.42, hearts:1, gapMax:140, riseMax:120, botSpd:1.18 },
+  { id:99, name:"Last Bastion", seed:110001, target:4200, maxFoes:14, bruteChance:0.68, hpMul:4.52, hearts:1, gapMax:140, riseMax:120, botSpd:1.19 },
+  { id:100, name:"Grand Champion", seed:111011, target:4200, maxFoes:14, bruteChance:0.70, hpMul:4.64, hearts:1, gapMax:140, riseMax:120, botSpd:1.20 }
+];
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {}, bestScore: 0 };
+        const p = JSON.parse(raw);
+        if (!p || p.schema !== CAMPAIGN_SCHEMA) return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {}, bestScore: 0 };
+        return {
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.min(9999, p.unlocked | 0)),
+            best: (p.best && typeof p.best === "object") ? p.best : {},
+            bestScore: Math.max(0, Number(p.bestScore) || 0),
+        };
+    } catch (e) { return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {}, bestScore: 0 }; }
+}
+function saveCampaign(prog) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: prog.unlocked | 0,
+            best: prog.best || {},
+            bestScore: Math.max(0, Number(prog.bestScore) || 0),
+        }));
+    } catch (e) { /* ignore */ }
+}
+function clearLegacyProgress() {
+    try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (e) { /* ignore */ }
+}
+function campaignBestScore(prog) { return Math.max(0, Number(prog && prog.bestScore) || 0); }
+function markCampaignWin(n, score) {
+    const prog = loadCampaign();
+    const k = String(n);
+    const prev = Number(prog.best[k]) || 0;
+    if (score > prev) prog.best[k] = score;
+    if (score > (Number(prog.bestScore) || 0)) prog.bestScore = score;
+    if (n >= prog.unlocked) prog.unlocked = Math.min(9999, n + 1);
+    saveCampaign(prog);
+    return prog;
+}
+function generateCampaignLevel(n) {
+    // Deterministic endless generator for 101+. Stable per level number.
+    const i = n - 100;
+    const seed = ((n * 1103515245 + 12345) >>> 0);
+    const target = 4200;
+    const maxFoes = 14;
+    const bruteChance = Math.min(0.85, 0.60 + i * 0.003);
+    const hpMul = Math.min(8, +(4.4 + i * 0.06).toFixed(2));
+    const hearts = i % 5 === 0 ? 2 : 1;
+    const gapMax = 140;
+    const riseMax = 120;
+    const botSpd = Math.min(1.35, +(1.15 + i * 0.002).toFixed(2));
+    return { id: n, name: "Endless Siege " + i, seed, target, maxFoes, bruteChance, hpMul, hearts, gapMax, riseMax, botSpd, endless: true };
+}
+function getLevelDef(n) {
+    const num = Math.max(1, n | 0);
+    if (num <= LEVELS.length) return LEVELS[num - 1];
+    return generateCampaignLevel(num);
+}
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -100,18 +268,24 @@ function canReachPath(plats) {
     return true;
 }
 
-/* Generator level acak yang pasti bisa diselesaikan. */
-function genLevel(seed, level) {
+/* Generator level: deterministik dari def (handcrafted 1-100 / endless 101+). */
+function genLevel(def) {
+    const levelNum = Math.max(1, def.id | 0);
+    const target = clamp(def.target || 2200, 1200, 4200);
+    const maxFoes = clamp(def.maxFoes || 6, 2, 14);
+    const bruteChance = clamp(def.bruteChance || 0.2, 0, 0.85);
+    const heartCount = clamp(def.hearts || 2, 1, 5);
+    const gapMax = clamp(def.gapMax || 100, 60, 140);
+    const riseMax = clamp(def.riseMax || 100, 60, 120);
     for (let attempt = 0; attempt < 6; attempt++) {
-        const rnd = mulberry32((seed + attempt * 7919) ^ (level * 0x9e3779b9));
-        const target = Math.min(2200 + level * 350, 4200);
+        const rnd = mulberry32(((def.seed | 0) + attempt * 7919) ^ (levelNum * 0x9e3779b9));
         const plats = [{ x: 0, y: 470, w: 360 }];
         let x = 360, y = 470;
         while (x < target) {
-            const gap = rnd() < 0.42 ? 0 : 40 + rnd() * 100;      // 0..140
-            let rise = (rnd() * 2 - 1) * 100;                     // -100..100
-            if (gap > 90) rise = Math.min(rise, 30);              // lubang lebar => tanjakan kecil
-            if (gap === 0) rise = Math.min(rise, 95);             // tangga dinding <= apex
+            const gap = rnd() < 0.42 ? 0 : 40 + rnd() * gapMax;      // 0..(40+gapMax)
+            let rise = (rnd() * 2 - 1) * riseMax;                     // -riseMax..riseMax
+            if (gap > 90) rise = Math.min(rise, 30);                 // lubang lebar => tanjakan kecil
+            if (gap === 0) rise = Math.min(rise, 95);                // tangga dinding <= apex
             const ny = clamp(y - rise, 280, 470);
             const w = 150 + rnd() * 220;
             plats.push({ x: x + gap, y: ny, w });
@@ -128,12 +302,11 @@ function genLevel(seed, level) {
 
         // Musuh: hanya di platform yang bisa dipijak, jauh dari spawn.
         const foes = [];
-        const maxFoes = Math.min(5 + level * 2, 14);
         for (let i = 1; i < plats.length && foes.length < maxFoes; i++) {
             const p = plats[i];
             if (p.x < 420) continue;
-            if (rnd() < 0.5 + Math.min(level * 0.05, 0.3)) {
-                const type = rnd() < Math.min(0.2 + level * 0.04, 0.45) ? "brute" : "grunt";
+            if (rnd() < 0.5 + Math.min(levelNum * 0.003, 0.25)) {
+                const type = rnd() < bruteChance ? "brute" : "grunt";
                 foes.push({ type, pi: i, x: p.x + 30 + rnd() * (p.w - 60) });
             }
         }
@@ -143,12 +316,11 @@ function genLevel(seed, level) {
         }
         // Hati (penyembuh) di platform tengah.
         const hearts = [];
-        const nHearts = Math.min(2 + Math.floor(level / 2), 5);
-        for (let k = 0; k < nHearts; k++) {
+        for (let k = 0; k < heartCount; k++) {
             const i = 1 + Math.floor(rnd() * (plats.length - 2));
             hearts.push({ pi: i, x: plats[i].x + 24 + rnd() * (plats[i].w - 48) });
         }
-        return { w, plats, foes, hearts, cpX, cpY: plats[cpPi].y, cpPi, flagX, flagY: last.y, lastPi: plats.length - 1 };
+        return { w, plats, foes, hearts, cpX, cpY: plats[cpPi].y, cpPi, flagX, flagY: last.y, lastPi: plats.length - 1, def };
     }
     // Fallback super aman: satu tanah datar.
     const w = 2600;
@@ -156,7 +328,7 @@ function genLevel(seed, level) {
         w, plats: [{ x: 0, y: 470, w: w - 40 }],
         foes: [{ type: "grunt", pi: 0, x: 900 }, { type: "grunt", pi: 0, x: 1600 }],
         hearts: [{ pi: 0, x: 1200 }],
-        cpX: 1300, cpY: 470, cpPi: 0, flagX: w - 120, flagY: 470, lastPi: 0,
+        cpX: 1300, cpY: 470, cpPi: 0, flagX: w - 120, flagY: 470, lastPi: 0, def,
     };
 }
 
@@ -169,7 +341,11 @@ function genStars(seed) {
 }
 
 /* Diekspor untuk keperluan unit test (opsional, tidak dipakai platform). */
-export const __test = { clamp, lerp, comboMul, mulberry32, genLevel, canReachPath, G, JUMP, SPD };
+export const __test = {
+    clamp, lerp, comboMul, mulberry32, genLevel, canReachPath, G, JUMP, SPD,
+    LEVELS, getLevelDef, generateCampaignLevel,
+    genLevelCompat(seed, level) { return genLevel(getLevelDef((level | 0) + 1)); },
+};
 
 /* ============================================================
    MOUNT — seluruh UI, simulasi, input, jaringan, dan render.
@@ -329,13 +505,15 @@ export function mount(root, context = {}) {
     let soundOn = true, AC = null;
     let pauseAnchor = 0, visualT = 0, bannerUntil = 0;
     const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    clearLegacyProgress();
+    let campaign = loadCampaign();
     let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    try { best = campaignBestScore(campaign); } catch (e) { best = 0; }
     let seenHelp = true;
-    try { seenHelp = localStorage.getItem("stickmanHsHelpSeen") === "1"; } catch (e) { seenHelp = true; }
+    try { seenHelp = localStorage.getItem("stickmanHsHelpSeenV2") === "1"; } catch (e) { seenHelp = true; }
     if (!seenHelp) {
         helpOpen = true;
-        try { localStorage.setItem("stickmanHsHelpSeen", "1"); } catch (e) { /* storage blocked */ }
+        try { localStorage.setItem("stickmanHsHelpSeenV2", "1"); } catch (e) { /* storage blocked */ }
     }
 
     function getMySlot() {
@@ -411,30 +589,39 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- level & state ---------- */
-    function ensureLevel(seed, level) {
-        if (seed === ldSeed && level === ldLevel && levelData) return;
-        ldSeed = seed; ldLevel = level;
-        levelData = genLevel(seed, level);
-        stars = genStars(seed);
+    function ensureLevel(levelNum) {
+        const def = getLevelDef(levelNum);
+        const key = def.id;
+        if (key === ldLevel && levelData) return;
+        ldSeed = def.seed; ldLevel = key;
+        levelData = genLevel(def);
+        stars = genStars(def.seed);
         hud.cptick.style.left = clamp((levelData.cpX / levelData.flagX) * 100, 0, 100) + "%";
     }
-    function makeRacer(slot) {
+    function makeRacer(slot, def) {
         return {
             slot, x: 64 + slot * 44, y: 470, vx: 0, vy: 0, face: 1, hp: PLAYER_HP,
             run: 0, onGround: true, pi: 0, atkCd: 0, atkT: 0, combo: 0, comboT: 0,
             stun: 0, invuln: 0, hurtT: 0, landT: 0, airCd: 0, jPrev: false, blocked: false,
             dead: false, deadT: 0, cpSet: false, cp: null, kills: 0,
-            bot: !online && slot === 1, botSpd: 0.88 + Math.random() * 0.08,
+            bot: !online && slot === 1,
+            botSpd: !online && slot === 1 ? (def && def.botSpd ? def.botSpd : 0.9) : 0.9,
         };
     }
     function buildRound(keepSeed) {
-        if (!keepSeed) state.seed = (Math.random() * 0x7fffffff) | 0;
+        const def = getLevelDef(state.levelNum || 1);
+        state.levelNum = def.id;
+        state.level = Math.max(0, def.id - 1); // alias compat (0-based)
+        state.levelName = def.name || ("Level " + def.id);
+        state.endless = !!def.endless;
+        // Level 1-100 deterministik dari data; 101+ juga deterministik per levelNum.
+        state.seed = def.seed | 0;
         state.first = Math.random() < 0.5 ? 0 : 1; // 🎲 undian siapa jalan duluan
-        ensureLevel(state.seed, state.level);
-        state.players = [makeRacer(0), makeRacer(1)];
+        ensureLevel(state.levelNum);
+        state.players = [makeRacer(0, def), makeRacer(1, def)];
         state.enemies = levelData.foes.map((f) => {
             const s = SPEC[f.type], pl = levelData.plats[f.pi];
-            const hp = Math.round(s.hp * (1 + state.level * 0.12));
+            const hp = Math.max(1, Math.round(s.hp * (def.hpMul || 1)));
             return { id: eid++, type: f.type, pi: f.pi, x: f.x, y: pl.y, hp, maxHp: hp, spd: s.spd, dmg: s.dmg, face: -1, dir: Math.random() < 0.5 ? -1 : 1, run: 0, atkCd: 0.6, atkT: 0, hurtT: 0, kb: 0 };
         });
         state.hearts = levelData.hearts.map((h) => ({ id: hid++, x: h.x, y: levelData.plats[h.pi].y, taken: false }));
@@ -442,9 +629,11 @@ export function mount(root, context = {}) {
         particles = []; floaters = []; cam = 0;
     }
     function freshState() {
+        const startLevel = Math.max(1, (campaign && campaign.unlocked) || 1);
+        const def = getLevelDef(startLevel);
         state = {
-            v: 1, seed: (Math.random() * 0x7fffffff) | 0, level: 0, score: 0,
-            phase: "menu", countT: 0, winner: -1, first: 0,
+            v: 2, seed: def.seed | 0, level: Math.max(0, def.id - 1), levelNum: def.id, levelName: def.name, score: 0,
+            phase: "menu", countT: 0, winner: -1, first: 0, endless: !!def.endless,
             // 🎲 posisi P1/P2 diacak (host yang mengundi, lalu dipublish)
             assign: online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1],
             players: [], enemies: [], hearts: [], ev: [],
@@ -494,6 +683,10 @@ export function mount(root, context = {}) {
         state.winner = slot; state.phase = "end";
         state.score += 100 + Math.ceil(state.players[slot].hp);
         pushEv("win", levelData.flagX, levelData.flagY - 50, { slot });
+        if (slot === getMySlot() || (!online && slot === 0)) {
+            campaign = markCampaignWin(state.levelNum || 1, state.score);
+            best = Math.max(best, campaignBestScore(campaign));
+        }
         publish();
     }
     function stepRacer(p, inp, dt) {
@@ -632,10 +825,14 @@ export function mount(root, context = {}) {
     function publish() {
         if (online && isHost && state) room.publishState(state).catch(console.warn);
     }
-    function startRun() {
-        const fromMenu = state.phase === "menu";
-        state.level = 0; state.score = 0;
-        buildRound(fromMenu); // dari menu: pertahankan seed pratinjau
+    function startRun(resetToUnlocked) {
+        if (resetToUnlocked) {
+            campaign = loadCampaign();
+            state.levelNum = Math.max(1, (campaign && campaign.unlocked) || 1);
+        }
+        if (!state.levelNum) state.levelNum = 1;
+        state.score = 0;
+        buildRound(true);
         publish();
     }
     function applyAction(a, actor) {
@@ -645,9 +842,9 @@ export function mount(root, context = {}) {
             case "in":
                 if (a.in) inputs[actor] = { l: !!a.in.l, r: !!a.in.r, j: !!a.in.j, a: !!a.in.a };
                 break;
-            case "start": startRun(); break;
+            case "start": startRun(true); break;
             case "next":
-                if (state.phase === "end") { state.level++; buildRound(false); publish(); }
+                if (state.phase === "end") { state.levelNum = Math.max(1, (state.levelNum || 1) + 1); buildRound(true); publish(); }
                 break;
             case "retry":
                 if (state.phase === "end") { buildRound(true); publish(); }
@@ -683,7 +880,8 @@ export function mount(root, context = {}) {
     }
     function onSnap(s) {
         if (destroyed || !s || !s.players) return;
-        ensureLevel(s.seed, s.level);
+        const ln = Math.max(1, (s.levelNum | 0) || ((s.level | 0) + 1) || 1);
+        ensureLevel(ln);
         snaps.push({ t: performance.now(), s });
         if (snaps.length > 8) snaps.shift();
     }
@@ -1125,23 +1323,28 @@ export function mount(root, context = {}) {
         if (!s || !vis) return;
         const me = vis.players[getMySlot()] || vis.players[0];
         const hp = Math.max(0, Math.ceil(me.hp));
+        const ln = Math.max(1, (s.levelNum | 0) || ((s.level | 0) + 1) || 1);
+        const lname = s.levelName || (getLevelDef(ln).name);
+        const isEndless = !!s.endless || ln > 100;
         setText(hud.hp, "hp", String(hp));
         hud.hpfill.style.width = clamp(hp, 0, 100) + "%";
         hud.hpfill.style.background = hp > 55 ? "#34d399" : hp > 25 ? "#fbbf24" : "#f87171";
-        setText(hud.lv, "lv", String(s.level + 1));
+        setText(hud.lv, "lv", String(ln) + (isEndless ? "+" : ""));
         setText(hud.score, "score", String(s.score));
         setText(hud.kills, "kills", String(me.kills));
         setText(hud.best, "best", String(best));
         setText(hud.combo, "combo", "x" + comboMul(me.combo).toFixed(2).replace(/0+$/, "").replace(/\.$/, ""));
-        hud.dot0.style.left = clamp((vis.players[0].x / levelData.flagX) * 100, 0, 100) + "%";
-        hud.dot1.style.left = clamp((vis.players[1].x / levelData.flagX) * 100, 0, 100) + "%";
+        if (levelData) {
+            hud.dot0.style.left = clamp((vis.players[0].x / levelData.flagX) * 100, 0, 100) + "%";
+            hud.dot1.style.left = clamp((vis.players[1].x / levelData.flagX) * 100, 0, 100) + "%";
+        }
         const statusTxt = { menu: "Siap", count: "Bersiap…", play: online ? "Online • Main" : "Main", paused: "Jeda", end: "Selesai" }[s.phase] || "Siap";
         setText(hud.status, "status", statusTxt);
 
         // transisi fase => banner & overlay
         if (s.phase !== prevPhase) {
             if (s.phase === "count") {
-                showBanner("LEVEL " + (s.level + 1) + (online ? " • Kamu P" + (getMySlot() + 1) : ""), 1400);
+                showBanner("LEVEL " + ln + " • " + lname + (online ? " • Kamu P" + (getMySlot() + 1) : ""), 1500);
             }
             if (s.phase === "play" && prevPhase === "count") {
                 const mineFirst = s.first === getMySlot();
@@ -1152,15 +1355,22 @@ export function mount(root, context = {}) {
                 const title = qs('[data-el="endtitle"]');
                 title.textContent = win ? "Menang!" : online ? "P" + (s.winner + 1) + " sampai duluan" : "Bot sampai duluan!";
                 title.className = win ? "win" : "lose";
-                qs('[data-el="endlv"]').textContent = "LV " + (s.level + 1);
-                if (s.score > best) { best = s.score; try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { } }
+                qs('[data-el="endlv"]').textContent = "LV " + ln + (isEndless ? " ENDLESS" : "/100");
+                if (s.score > best) { best = s.score; campaign = loadCampaign(); if (s.score > (Number(campaign.bestScore) || 0)) { campaign.bestScore = s.score; saveCampaign(campaign); } }
+                const nextLn = ln + 1;
+                const nextName = getLevelDef(nextLn).name;
                 qs('[data-el="endmsg"]').textContent =
                     (win ? playerName + " mencapai bendera lebih dulu. " : "Lawanmu lebih cepat kali ini. ") +
-                    "Skor " + s.score + " • Kill " + me.kills + " • Best " + best + ".";
+                    "Stage: " + lname + ". Skor " + s.score + " • Kill " + me.kills + " • Best " + best + "." +
+                    (win ? (" Berikutnya: LV " + nextLn + " — " + nextName + ".") : "");
                 const canDrive = !online || isHost;
                 qs('[data-el="endbtns"]').hidden = !canDrive;
                 qs('[data-el="endwait"]').hidden = canDrive;
-                qs('[data-act="next"]').hidden = online ? false : win;
+                const nextBtn = qs('[data-act="next"]');
+                if (nextBtn) {
+                    nextBtn.hidden = online ? false : !win;
+                    nextBtn.textContent = (!isEndless && ln === 100 && win) ? "Masuk Endless (101+)" : "Level berikutnya";
+                }
                 qs('[data-act="retry"]').hidden = online ? false : !win;
                 showBanner("FINISH!", 1200);
             }

@@ -126,7 +126,7 @@ function lcg(seed) {
    Additions vs v1: oil pattern (less friction early, hook "bites" late),
    pins that rock and recover on light contact (wob), impact / down counters
    used by the renderer for sound & the live pin-deck chip. */
-function createSim(p, standing, cheat) {
+function createSim(p, standing, cheat, arena = null) {
     const rnd = lcg(p.seed);
     let events = (p.steerEvents || []).slice();
     let evIdx = 0, steer = Number(p.steer) || 0, steps = 0;
@@ -170,11 +170,13 @@ function createSim(p, standing, cheat) {
 
         if (ball.active) {
             if (!ball.gutter) {
-                const bite = clamp((ball.z - 140) / 200, 0, 1);   /* hook builds on dry backend */
+                const biteMult = (arena && arena.bite) || 1;
+                const bite = clamp((ball.z - 140) / 200, 0, 1) * biteMult;   /* hook builds on dry backend */
                 ball.vx += (ball.hook * 330 * bite + steer * 420) * DT;
             }
             const sp = Math.hypot(ball.vx, ball.vz);
-            const fr = ball.gutter ? 30 : (ball.z < 280 ? 10 : 24); /* oiled heads, dry backend */
+            const oilMult = (arena && arena.oil) || 1;
+            const fr = ball.gutter ? 30 : ((ball.z < 280 ? 10 : 24) * oilMult); /* oiled heads, dry backend */
             if (sp > 0) { const f = Math.max(0, sp - fr * DT) / sp; ball.vx *= f; ball.vz *= f; }
             ball.x += ball.vx * DT; ball.z += ball.vz * DT;
             if (!ball.gutter) {
@@ -239,6 +241,167 @@ function createSim(p, standing, cheat) {
         knocked: () => cheat ? standing.slice()
             : pins.filter((q) => q.down).map((q) => q.i).sort((a, b) => a - b),
     };
+}
+
+/* ================= campaign levels (sports mechanic) =================
+   100 handcrafted predefined levels (same-file static data), 101+ endless generator.
+   Level = match/drill challenge: target score, AI params, arena modifier.
+   Progress is versioned to reset old random/legacy progress. */
+const CAMPAIGN_KEY = "bowlingCampaignV1";
+const LEGACY_KEYS = ["bowlingBest", "bowlingProgress", "bowlingLevel"];
+
+const LEVELS = [
+  { id: 1,  name: "Open Lanes",        target: 40,  ai: { skill: 0.08, errX: 60, errP: 0.32, hook: 0.00 }, arena: { oil: 1.00, bite: 0.90 } },
+  { id: 2,  name: "First Spare",       target: 55,  ai: { skill: 0.10, errX: 56, errP: 0.30, hook: 0.02 }, arena: { oil: 1.00, bite: 0.92 } },
+  { id: 3,  name: "Straight Shot",     target: 65,  ai: { skill: 0.12, errX: 52, errP: 0.28, hook: 0.02 }, arena: { oil: 1.00, bite: 0.94 } },
+  { id: 4,  name: "Pocket Practice",   target: 70,  ai: { skill: 0.14, errX: 48, errP: 0.27, hook: 0.04 }, arena: { oil: 1.00, bite: 0.96 } },
+  { id: 5,  name: "Light Oil",         target: 75,  ai: { skill: 0.16, errX: 46, errP: 0.26, hook: 0.04 }, arena: { oil: 0.96, bite: 1.00 } },
+  { id: 6,  name: "Pin Scatter",       target: 80,  ai: { skill: 0.18, errX: 44, errP: 0.25, hook: 0.05 }, arena: { oil: 0.98, bite: 1.00 } },
+  { id: 7,  name: "Lane Warmup",       target: 85,  ai: { skill: 0.20, errX: 42, errP: 0.24, hook: 0.05 }, arena: { oil: 1.00, bite: 1.00 } },
+  { id: 8,  name: "Steady Roll",       target: 90,  ai: { skill: 0.22, errX: 40, errP: 0.23, hook: 0.06 }, arena: { oil: 1.02, bite: 1.00 } },
+  { id: 9,  name: "Corner Pin",        target: 95,  ai: { skill: 0.24, errX: 38, errP: 0.22, hook: 0.06 }, arena: { oil: 1.02, bite: 1.02 } },
+  { id: 10, name: "First Match",       target: 100, ai: { skill: 0.26, errX: 36, errP: 0.21, hook: 0.08 }, arena: { oil: 1.04, bite: 1.02 } },
+  { id: 11, name: "Alley Rookie",      target: 100, ai: { skill: 0.28, errX: 34, errP: 0.20, hook: 0.08 }, arena: { oil: 1.04, bite: 1.04 } },
+  { id: 12, name: "Clean Frames",      target: 105, ai: { skill: 0.30, errX: 33, errP: 0.20, hook: 0.08 }, arena: { oil: 1.00, bite: 1.05 } },
+  { id: 13, name: "Double Trouble",    target: 105, ai: { skill: 0.31, errX: 32, errP: 0.19, hook: 0.10 }, arena: { oil: 1.00, bite: 1.05 } },
+  { id: 14, name: "Oil Slick",         target: 110, ai: { skill: 0.32, errX: 31, errP: 0.19, hook: 0.10 }, arena: { oil: 1.10, bite: 0.96 } },
+  { id: 15, name: "Hook Lesson",       target: 110, ai: { skill: 0.33, errX: 30, errP: 0.18, hook: 0.12 }, arena: { oil: 1.06, bite: 1.08 } },
+  { id: 16, name: "Split Watch",       target: 115, ai: { skill: 0.34, errX: 29, errP: 0.18, hook: 0.12 }, arena: { oil: 1.04, bite: 1.06 } },
+  { id: 17, name: "Mid Lane",          target: 115, ai: { skill: 0.35, errX: 28, errP: 0.17, hook: 0.12 }, arena: { oil: 1.02, bite: 1.06 } },
+  { id: 18, name: "Spare Hunt",        target: 120, ai: { skill: 0.36, errX: 27, errP: 0.17, hook: 0.14 }, arena: { oil: 1.02, bite: 1.06 } },
+  { id: 19, name: "Dry Boards",        target: 120, ai: { skill: 0.37, errX: 27, errP: 0.16, hook: 0.14 }, arena: { oil: 0.92, bite: 1.12 } },
+  { id: 20, name: "League Night",      target: 125, ai: { skill: 0.38, errX: 26, errP: 0.16, hook: 0.14 }, arena: { oil: 1.00, bite: 1.08 } },
+  { id: 21, name: "Pin Deck",          target: 125, ai: { skill: 0.39, errX: 25, errP: 0.16, hook: 0.15 }, arena: { oil: 1.00, bite: 1.08 } },
+  { id: 22, name: "Fast Approach",     target: 130, ai: { skill: 0.40, errX: 24, errP: 0.15, hook: 0.15 }, arena: { oil: 0.98, bite: 1.10 } },
+  { id: 23, name: "Gutter Guard",      target: 130, ai: { skill: 0.41, errX: 24, errP: 0.15, hook: 0.15 }, arena: { oil: 1.06, bite: 1.00 } },
+  { id: 24, name: "Seven-Ten Scare",   target: 132, ai: { skill: 0.42, errX: 23, errP: 0.15, hook: 0.16 }, arena: { oil: 1.04, bite: 1.04 } },
+  { id: 25, name: "House Shot",        target: 135, ai: { skill: 0.43, errX: 22, errP: 0.14, hook: 0.16 }, arena: { oil: 1.00, bite: 1.10 } },
+  { id: 26, name: "Amateur Cup",       target: 135, ai: { skill: 0.44, errX: 22, errP: 0.14, hook: 0.16 }, arena: { oil: 1.00, bite: 1.10 } },
+  { id: 27, name: "Back End Bite",     target: 138, ai: { skill: 0.45, errX: 21, errP: 0.14, hook: 0.17 }, arena: { oil: 0.94, bite: 1.16 } },
+  { id: 28, name: "Heavy Oil",         target: 138, ai: { skill: 0.46, errX: 21, errP: 0.13, hook: 0.17 }, arena: { oil: 1.14, bite: 0.94 } },
+  { id: 29, name: "Pocket Angle",      target: 140, ai: { skill: 0.47, errX: 20, errP: 0.13, hook: 0.18 }, arena: { oil: 1.02, bite: 1.10 } },
+  { id: 30, name: "Spin Control",      target: 140, ai: { skill: 0.48, errX: 20, errP: 0.13, hook: 0.18 }, arena: { oil: 1.06, bite: 1.08 } },
+  { id: 31, name: "Frame Builder",     target: 142, ai: { skill: 0.49, errX: 19, errP: 0.13, hook: 0.18 }, arena: { oil: 1.00, bite: 1.10 } },
+  { id: 32, name: "Clean Sheet",       target: 145, ai: { skill: 0.50, errX: 19, errP: 0.12, hook: 0.19 }, arena: { oil: 1.00, bite: 1.10 } },
+  { id: 33, name: "Bumperless",        target: 145, ai: { skill: 0.51, errX: 18, errP: 0.12, hook: 0.19 }, arena: { oil: 1.08, bite: 1.02 } },
+  { id: 34, name: "Strike Line",       target: 148, ai: { skill: 0.52, errX: 18, errP: 0.12, hook: 0.20 }, arena: { oil: 1.00, bite: 1.12 } },
+  { id: 35, name: "Messenger Pin",     target: 150, ai: { skill: 0.53, errX: 17, errP: 0.12, hook: 0.20 }, arena: { oil: 1.02, bite: 1.12 } },
+  { id: 36, name: "Alley Echo",        target: 150, ai: { skill: 0.54, errX: 17, errP: 0.11, hook: 0.20 }, arena: { oil: 1.04, bite: 1.10 } },
+  { id: 37, name: "Pressure Frame",    target: 152, ai: { skill: 0.55, errX: 16, errP: 0.11, hook: 0.21 }, arena: { oil: 1.04, bite: 1.10 } },
+  { id: 38, name: "Lane Shift",        target: 154, ai: { skill: 0.56, errX: 16, errP: 0.11, hook: 0.21 }, arena: { oil: 1.10, bite: 1.00 } },
+  { id: 39, name: "Night Match",       target: 155, ai: { skill: 0.57, errX: 15, errP: 0.11, hook: 0.22 }, arena: { oil: 1.00, bite: 1.14 } },
+  { id: 40, name: "Amateur Final",     target: 158, ai: { skill: 0.58, errX: 15, errP: 0.10, hook: 0.22 }, arena: { oil: 1.00, bite: 1.12 } },
+  { id: 41, name: "League Opener",     target: 158, ai: { skill: 0.59, errX: 15, errP: 0.10, hook: 0.22 }, arena: { oil: 1.02, bite: 1.12 } },
+  { id: 42, name: "Oil Pattern A",     target: 160, ai: { skill: 0.60, errX: 14, errP: 0.10, hook: 0.22 }, arena: { oil: 1.12, bite: 0.98 } },
+  { id: 43, name: "Oil Pattern B",     target: 160, ai: { skill: 0.61, errX: 14, errP: 0.10, hook: 0.23 }, arena: { oil: 0.94, bite: 1.16 } },
+  { id: 44, name: "Spare Master",      target: 162, ai: { skill: 0.62, errX: 14, errP: 0.10, hook: 0.23 }, arena: { oil: 1.04, bite: 1.10 } },
+  { id: 45, name: "Strike Chase",      target: 164, ai: { skill: 0.63, errX: 13, errP: 0.09, hook: 0.23 }, arena: { oil: 1.00, bite: 1.14 } },
+  { id: 46, name: "Split Conversion",  target: 165, ai: { skill: 0.64, errX: 13, errP: 0.09, hook: 0.24 }, arena: { oil: 1.06, bite: 1.08 } },
+  { id: 47, name: "Power Roll",        target: 166, ai: { skill: 0.65, errX: 13, errP: 0.09, hook: 0.24 }, arena: { oil: 0.96, bite: 1.18 } },
+  { id: 48, name: "Finesse Roll",      target: 168, ai: { skill: 0.66, errX: 12, errP: 0.09, hook: 0.24 }, arena: { oil: 1.08, bite: 1.04 } },
+  { id: 49, name: "Lane Captain",      target: 170, ai: { skill: 0.67, errX: 12, errP: 0.09, hook: 0.25 }, arena: { oil: 1.02, bite: 1.12 } },
+  { id: 50, name: "Halfway Hero",      target: 172, ai: { skill: 0.68, errX: 12, errP: 0.08, hook: 0.25 }, arena: { oil: 1.00, bite: 1.14 } },
+  { id: 51, name: "League Pressure",   target: 172, ai: { skill: 0.69, errX: 12, errP: 0.08, hook: 0.25 }, arena: { oil: 1.04, bite: 1.10 } },
+  { id: 52, name: "Ten Pin Test",      target: 174, ai: { skill: 0.70, errX: 11, errP: 0.08, hook: 0.26 }, arena: { oil: 1.00, bite: 1.14 } },
+  { id: 53, name: "Kingpin Row",       target: 176, ai: { skill: 0.71, errX: 11, errP: 0.08, hook: 0.26 }, arena: { oil: 1.06, bite: 1.08 } },
+  { id: 54, name: "Dry Heat",          target: 176, ai: { skill: 0.72, errX: 11, errP: 0.08, hook: 0.26 }, arena: { oil: 0.90, bite: 1.20 } },
+  { id: 55, name: "League Final",      target: 178, ai: { skill: 0.73, errX: 11, errP: 0.08, hook: 0.26 }, arena: { oil: 1.00, bite: 1.14 } },
+  { id: 56, name: "Pro Trial",         target: 180, ai: { skill: 0.74, errX: 10, errP: 0.07, hook: 0.27 }, arena: { oil: 1.02, bite: 1.14 } },
+  { id: 57, name: "Pro Approach",      target: 182, ai: { skill: 0.75, errX: 10, errP: 0.07, hook: 0.27 }, arena: { oil: 1.04, bite: 1.12 } },
+  { id: 58, name: "Oil Wall",          target: 182, ai: { skill: 0.76, errX: 10, errP: 0.07, hook: 0.27 }, arena: { oil: 1.16, bite: 0.96 } },
+  { id: 59, name: "Sharp Hook",        target: 184, ai: { skill: 0.76, errX: 10, errP: 0.07, hook: 0.28 }, arena: { oil: 0.96, bite: 1.20 } },
+  { id: 60, name: "Pro Circuit",       target: 185, ai: { skill: 0.77, errX: 9,  errP: 0.07, hook: 0.28 }, arena: { oil: 1.00, bite: 1.16 } },
+  { id: 61, name: "Arena Lights",      target: 186, ai: { skill: 0.78, errX: 9,  errP: 0.07, hook: 0.28 }, arena: { oil: 1.02, bite: 1.16 } },
+  { id: 62, name: "Crowd Noise",       target: 188, ai: { skill: 0.78, errX: 9,  errP: 0.07, hook: 0.28 }, arena: { oil: 1.06, bite: 1.10 } },
+  { id: 63, name: "Precision Line",    target: 188, ai: { skill: 0.79, errX: 9,  errP: 0.06, hook: 0.29 }, arena: { oil: 1.00, bite: 1.18 } },
+  { id: 64, name: "Power House",       target: 190, ai: { skill: 0.79, errX: 9,  errP: 0.06, hook: 0.29 }, arena: { oil: 0.94, bite: 1.22 } },
+  { id: 65, name: "Pro Duel",          target: 192, ai: { skill: 0.80, errX: 8,  errP: 0.06, hook: 0.29 }, arena: { oil: 1.00, bite: 1.18 } },
+  { id: 66, name: "Slick Track",       target: 192, ai: { skill: 0.80, errX: 8,  errP: 0.06, hook: 0.30 }, arena: { oil: 1.14, bite: 1.00 } },
+  { id: 67, name: "Late Break",        target: 194, ai: { skill: 0.81, errX: 8,  errP: 0.06, hook: 0.30 }, arena: { oil: 1.08, bite: 1.12 } },
+  { id: 68, name: "Full Rack",         target: 195, ai: { skill: 0.81, errX: 8,  errP: 0.06, hook: 0.30 }, arena: { oil: 1.00, bite: 1.18 } },
+  { id: 69, name: "Pin Storm",         target: 196, ai: { skill: 0.82, errX: 8,  errP: 0.06, hook: 0.30 }, arena: { oil: 0.98, bite: 1.20 } },
+  { id: 70, name: "Pro Final",         target: 198, ai: { skill: 0.82, errX: 7,  errP: 0.06, hook: 0.30 }, arena: { oil: 1.02, bite: 1.18 } },
+  { id: 71, name: "Master Class",      target: 200, ai: { skill: 0.83, errX: 7,  errP: 0.05, hook: 0.31 }, arena: { oil: 1.00, bite: 1.20 } },
+  { id: 72, name: "Iron Nerves",       target: 200, ai: { skill: 0.83, errX: 7,  errP: 0.05, hook: 0.31 }, arena: { oil: 1.06, bite: 1.14 } },
+  { id: 73, name: "Tough Oil",         target: 202, ai: { skill: 0.84, errX: 7,  errP: 0.05, hook: 0.31 }, arena: { oil: 1.18, bite: 0.98 } },
+  { id: 74, name: "Dry Thunder",       target: 204, ai: { skill: 0.84, errX: 7,  errP: 0.05, hook: 0.32 }, arena: { oil: 0.90, bite: 1.24 } },
+  { id: 75, name: "Master Duel",       target: 205, ai: { skill: 0.85, errX: 7,  errP: 0.05, hook: 0.32 }, arena: { oil: 1.00, bite: 1.20 } },
+  { id: 76, name: "Frame by Frame",    target: 206, ai: { skill: 0.85, errX: 6,  errP: 0.05, hook: 0.32 }, arena: { oil: 1.04, bite: 1.16 } },
+  { id: 77, name: "No Mercy",          target: 208, ai: { skill: 0.86, errX: 6,  errP: 0.05, hook: 0.32 }, arena: { oil: 1.02, bite: 1.20 } },
+  { id: 78, name: "Pinpoint",          target: 210, ai: { skill: 0.86, errX: 6,  errP: 0.05, hook: 0.33 }, arena: { oil: 1.00, bite: 1.22 } },
+  { id: 79, name: "Crank Shot",        target: 210, ai: { skill: 0.87, errX: 6,  errP: 0.04, hook: 0.33 }, arena: { oil: 0.96, bite: 1.24 } },
+  { id: 80, name: "Master Final",      target: 212, ai: { skill: 0.87, errX: 6,  errP: 0.04, hook: 0.33 }, arena: { oil: 1.00, bite: 1.22 } },
+  { id: 81, name: "Champion Gate",     target: 214, ai: { skill: 0.88, errX: 6,  errP: 0.04, hook: 0.33 }, arena: { oil: 1.04, bite: 1.18 } },
+  { id: 82, name: "Arena Pro",         target: 215, ai: { skill: 0.88, errX: 5,  errP: 0.04, hook: 0.34 }, arena: { oil: 1.02, bite: 1.20 } },
+  { id: 83, name: "Cold Oil",          target: 216, ai: { skill: 0.89, errX: 5,  errP: 0.04, hook: 0.34 }, arena: { oil: 1.18, bite: 1.00 } },
+  { id: 84, name: "Hot Lanes",         target: 218, ai: { skill: 0.89, errX: 5,  errP: 0.04, hook: 0.34 }, arena: { oil: 0.92, bite: 1.24 } },
+  { id: 85, name: "Champion Duel",     target: 220, ai: { skill: 0.90, errX: 5,  errP: 0.04, hook: 0.34 }, arena: { oil: 1.00, bite: 1.22 } },
+  { id: 86, name: "Grand Series",      target: 222, ai: { skill: 0.90, errX: 5,  errP: 0.04, hook: 0.35 }, arena: { oil: 1.06, bite: 1.18 } },
+  { id: 87, name: "Pressure Cooker",   target: 224, ai: { skill: 0.91, errX: 5,  errP: 0.04, hook: 0.35 }, arena: { oil: 1.00, bite: 1.24 } },
+  { id: 88, name: "Elite Oil",         target: 225, ai: { skill: 0.91, errX: 4,  errP: 0.03, hook: 0.35 }, arena: { oil: 1.14, bite: 1.06 } },
+  { id: 89, name: "Elite Dry",         target: 226, ai: { skill: 0.92, errX: 4,  errP: 0.03, hook: 0.35 }, arena: { oil: 0.92, bite: 1.26 } },
+  { id: 90, name: "Champion Run",      target: 228, ai: { skill: 0.92, errX: 4,  errP: 0.03, hook: 0.36 }, arena: { oil: 1.00, bite: 1.24 } },
+  { id: 91, name: "Clutch Spare",      target: 230, ai: { skill: 0.92, errX: 4,  errP: 0.03, hook: 0.36 }, arena: { oil: 1.04, bite: 1.20 } },
+  { id: 92, name: "Strike Storm",      target: 232, ai: { skill: 0.93, errX: 4,  errP: 0.03, hook: 0.36 }, arena: { oil: 0.98, bite: 1.26 } },
+  { id: 93, name: "Golden Frame",      target: 234, ai: { skill: 0.93, errX: 4,  errP: 0.03, hook: 0.36 }, arena: { oil: 1.02, bite: 1.22 } },
+  { id: 94, name: "Champion Final",    target: 236, ai: { skill: 0.94, errX: 3,  errP: 0.03, hook: 0.37 }, arena: { oil: 1.00, bite: 1.24 } },
+  { id: 95, name: "Legend Entry",      target: 238, ai: { skill: 0.94, errX: 3,  errP: 0.03, hook: 0.37 }, arena: { oil: 1.06, bite: 1.18 } },
+  { id: 96, name: "Legend Oil",        target: 240, ai: { skill: 0.95, errX: 3,  errP: 0.02, hook: 0.37 }, arena: { oil: 1.16, bite: 1.04 } },
+  { id: 97, name: "Legend Dry",        target: 242, ai: { skill: 0.95, errX: 3,  errP: 0.02, hook: 0.38 }, arena: { oil: 0.90, bite: 1.28 } },
+  { id: 98, name: "Perfect Pace",      target: 245, ai: { skill: 0.96, errX: 3,  errP: 0.02, hook: 0.38 }, arena: { oil: 1.00, bite: 1.26 } },
+  { id: 99, name: "Almost Perfect",    target: 250, ai: { skill: 0.97, errX: 2,  errP: 0.02, hook: 0.38 }, arena: { oil: 1.02, bite: 1.24 } },
+  { id: 100,name: "Perfect Game",      target: 260, ai: { skill: 0.98, errX: 2,  errP: 0.02, hook: 0.40 }, arena: { oil: 1.00, bite: 1.28 } },
+];
+
+function getLevelDef(n) {
+  const num = Math.max(1, Math.floor(Number(n) || 1));
+  if (num <= LEVELS.length) return LEVELS[num - 1];
+  return generateLevel(num);
+}
+
+function generateLevel(n) {
+  // Endless 101+: deterministic generator from level number (same input => same challenge).
+  const k = Math.max(1, n - 100);
+  const seed = ((n * 1103515245 + 12345) >>> 0);
+  const rnd = lcg(seed);
+  const wave = Math.floor((k - 1) / 10);
+  const target = Math.min(285, 180 + Math.floor(k * 1.1) + Math.floor(rnd() * 18) + wave * 2);
+  const skill = clamp(0.55 + k * 0.0025 + rnd() * 0.08, 0.55, 0.99);
+  const errX = clamp(18 - k * 0.04 + rnd() * 4, 2, 20);
+  const errP = clamp(0.12 - k * 0.0004 + rnd() * 0.02, 0.015, 0.14);
+  const hook = clamp(0.18 + (k % 7) * 0.015 + rnd() * 0.05, 0.18, 0.45);
+  const oil = clamp(0.88 + rnd() * 0.32, 0.88, 1.22);
+  const bite = clamp(0.96 + rnd() * 0.34, 0.96, 1.32);
+  const names = ["Endless League", "Endless Oil", "Endless Dry", "Endless Duel", "Endless Pro", "Endless Master"];
+  return {
+    id: n,
+    name: `${names[k % names.length]} ${n}`,
+    target,
+    ai: { skill, errX, errP, hook },
+    arena: { oil, bite },
+    endless: true,
+  };
+}
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      const level = Math.max(1, Math.floor(Number(d.level) || 1));
+      const unlocked = Math.max(1, Math.floor(Number(d.unlocked) || level));
+      const bestLevel = Math.max(0, Math.floor(Number(d.bestLevel) || 0));
+      const bestScore = Math.max(0, Math.floor(Number(d.bestScore) || 0));
+      return { v: 1, level, unlocked: Math.max(level, unlocked), bestLevel, bestScore };
+    }
+  } catch (e) { }
+  // Versioned reset: wipe legacy keys so old random/progress does not leak in.
+  try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (e) { }
+  return { v: 1, level: 1, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+
+function saveCampaign(c) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (e) { }
 }
 
 /* classic ten-pin scoring; cum stays null until bonuses are known */
@@ -327,6 +490,22 @@ export function mount(root, context = {}) {
         ["strike", "Auto strike"], ["weak", "Weak bot"],
     ];
 
+    // Campaign (offline only). Room mode stays a normal free-play match.
+    const campaignMode = !online;
+    const campaign = loadCampaign();
+    let levelNum = campaign.level || 1;
+    let levelDef = getLevelDef(levelNum);
+    let lastResult = null; // { win, target, score, levelNum }
+    function currentLevelDef() { return levelDef; }
+    function setLevel(n) {
+        levelNum = Math.max(1, Math.floor(Number(n) || 1));
+        levelDef = getLevelDef(levelNum);
+        campaign.level = levelNum;
+        if (campaign.unlocked < levelNum) campaign.unlocked = levelNum;
+        saveCampaign(campaign);
+        lastResult = null;
+    }
+
     const dateNow = () => Date.now() - clockShift;
     const perfNow = () => performance.now() - perfShift;
 
@@ -339,9 +518,11 @@ export function mount(root, context = {}) {
             labels: {
                 help: "Help", cheats: "Cheats", pause: "Pause", restart: "Restart", exit: "Exit game",
             },
-            values: { round: "1/10", score: "0", bestChip: "—", time: "10F" },
+            values: { round: "L1", score: "0", bestChip: "L1", time: "10F" },
         },
         info: [
+            { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1</b></span>' },
+            { raw: '<span class="gui-chip">TARGET <b data-hud="target">60</b></span>' },
             { raw: '<span class="gui-chip">FRAME <b data-hud="frame">1/10</b></span>' },
             { raw: '<span class="gui-chip">TURN <b data-hud="turn" aria-live="polite">Ready</b></span>' },
             { raw: '<span class="gui-chip">YOU <b data-hud="p0">0</b></span>' },
@@ -387,8 +568,8 @@ export function mount(root, context = {}) {
         overlays: {
             over: {
                 title: '<span data-ov-title></span>',
-                body: '<p data-ov-score></p>',
-                footHTML: '<div class="gui-foot"><span class="gui-note">10 frames completed</span><button class="gui-btn" type="button" data-exit>Exit</button><button class="gui-btn gui-primary" type="button" data-act="rematch">Play again</button></div>',
+                body: '<p data-ov-score></p><p class="gui-sub" data-ov-level></p>',
+                footHTML: '<div class="gui-foot"><span class="gui-note" data-ov-note>10 frames completed</span><button class="gui-btn" type="button" data-exit>Exit</button><button class="gui-btn" type="button" data-act="rematch">Replay</button><button class="gui-btn gui-primary" type="button" data-act="next-level" hidden>Next level</button></div>',
             },
             pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
             cheat: {
@@ -458,12 +639,14 @@ export function mount(root, context = {}) {
         over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
-    const ovTitle = $('[data-ov-title]'), ovScore = $('[data-ov-score]');
+    const ovTitle = $('[data-ov-title]'), ovScore = $('[data-ov-score]'), ovLevel = $('[data-ov-level]'), ovNote = $('[data-ov-note]');
+    const nextLevelBtn = $('[data-act="next-level"]');
     const hud = {
         frame: $('[data-hud="frame"]'), turn: $('[data-hud="turn"]'),
         p0: $('[data-hud="p0"]'), p1: $('[data-hud="p1"]'),
         best: $('[data-hud="bestChip"]'), bestChip: $('[data-chip="bestChip"]'),
         rival: $('[data-hud="rivalLabel"]'),
+        level: $('[data-hud="level"]'), target: $('[data-hud="target"]'),
     };
     const deckDots = [...root.querySelectorAll("[data-pin]")];
     const cheatBtns = [...root.querySelectorAll('[data-cheat]')];
@@ -775,9 +958,10 @@ export function mount(root, context = {}) {
         if (!state) return null;
         const standing = state.standing[state.turn];
         const pb = Math.round(power * 20) / 20;   /* 5% buckets keep the cache warm */
-        const key = `${aimX.toFixed(1)}|${hookVal}|${pb}|${standing.join(",")}`;
+        const arena = (campaignMode && levelDef && levelDef.arena) ? levelDef.arena : null;
+        const key = `${aimX.toFixed(1)}|${hookVal}|${pb}|${standing.join(",")}|${arena ? arena.oil + ":" + arena.bite : "d"}`;
         if (guideCache.key === key) return guideCache.path;
-        const sim = createSim({ x0: aimX, hook: hookVal, power: pb, seed: 4242, steerEvents: [] }, standing, false);
+        const sim = createSim({ x0: aimX, hook: hookVal, power: pb, seed: 4242, steerEvents: [] }, standing, false, arena);
         const pts = [{ x: sim.ball.x, z: 0 }];
         let hit = false, gutter = false;
         for (let i = 0; i < 620 && !sim.done; i++) {
@@ -1071,6 +1255,7 @@ export function mount(root, context = {}) {
     function renderStatus() {
         if (!state) return;
         const me = mySeat();
+        const def = campaignMode ? levelDef : null;
         if (state.phase === "over") hud.turn.textContent = "Game over";
         else if (state.pending) hud.turn.textContent = `${state.names[state.pending.by]} rolls…`;
         else if (state.turn === me) hud.turn.textContent = "Your turn";
@@ -1079,7 +1264,9 @@ export function mount(root, context = {}) {
         hud.p0.textContent = scoreGame(state.rolls[0]).total;
         hud.p1.textContent = scoreGame(state.rolls[1]).total;
         hud.rival.textContent = online ? "P2" : "BOT";
-        setHud("round", hud.frame.textContent);
+        if (hud.level) hud.level.textContent = campaignMode ? String(levelNum) : "—";
+        if (hud.target) hud.target.textContent = campaignMode ? String(def.target) : "—";
+        setHud("round", campaignMode ? `L${levelNum}` : hud.frame.textContent);
         setHud("score", String(hud.p0.textContent));
         setHud("time", Math.max(0, 10 - state.frame) + "F");
         const dis = !canAct();
@@ -1096,14 +1283,44 @@ export function mount(root, context = {}) {
         updateDeck();
         if (state.phase === "over") {
             const a = scoreGame(state.rolls[0]).total, b = scoreGame(state.rolls[1]).total;
-            const win = a === b ? -1 : a > b ? 0 : 1;
-            ovTitle.textContent = win === -1 ? "Draw" : win === me ? "You win" : `${state.names[win]} wins`;
+            const matchWin = a === b ? -1 : a > b ? 0 : 1;
             const my = scoreGame(state.rolls[me]).frames.flatMap((fr) => frameMarks(fr));
             const nx = my.filter((m) => m.c === "x").length, ns = my.filter((m) => m.c === "sp").length;
+            const myScore = me === 0 ? a : b;
+            let win = matchWin === me;
+            let title = win ? "You win" : (matchWin === -1 ? "Draw" : `${state.names[matchWin]} wins`);
+            if (campaignMode) {
+                win = myScore >= def.target;
+                title = win ? `Level ${levelNum} cleared!` : `Level ${levelNum} failed`;
+                if (win) {
+                    campaign.bestLevel = Math.max(campaign.bestLevel || 0, levelNum);
+                    campaign.bestScore = Math.max(campaign.bestScore || 0, myScore);
+                    campaign.unlocked = Math.max(campaign.unlocked || 1, levelNum + 1);
+                    saveCampaign(campaign);
+                } else {
+                    campaign.bestScore = Math.max(campaign.bestScore || 0, myScore);
+                    saveCampaign(campaign);
+                }
+                lastResult = { win, target: def.target, score: myScore, levelNum };
+                if (ovLevel) ovLevel.textContent = `Target ${def.target} • Your score ${myScore} • ${def.name}${def.endless ? " (Endless)" : ""}`;
+                if (ovNote) ovNote.textContent = win ? "Challenge cleared" : "Reach target score to clear";
+                if (nextLevelBtn) { nextLevelBtn.hidden = !win; nextLevelBtn.disabled = !win; }
+            } else {
+                if (ovLevel) ovLevel.textContent = "";
+                if (ovNote) ovNote.textContent = "10 frames completed";
+                if (nextLevelBtn) { nextLevelBtn.hidden = true; nextLevelBtn.disabled = true; }
+            }
+            ovTitle.textContent = title;
             ovScore.innerHTML = `${esc(state.names[0])} <b>${a}</b> — <b>${b}</b> ${esc(state.names[1])}`
-                + `<span class="bw-ovstats">YOU · ${nx} STRIKE${nx === 1 ? "" : "S"} · ${ns} SPARE${ns === 1 ? "" : "S"}</span>`;
+                + `<span class="bw-ovstats">YOU · ${nx} STRIKE${nx === 1 ? "" : "S"} · ${ns} SPARE${ns === 1 ? "" : "S"}${campaignMode ? ` · TARGET ${def.target}` : ""}</span>`;
+        } else {
+            if (nextLevelBtn) { nextLevelBtn.hidden = !campaignMode; nextLevelBtn.disabled = true; }
         }
-        if (!online) {
+        if (campaignMode) {
+            if (hud.best) hud.best.textContent = `L${Math.max(campaign.unlocked || 1, 1)}`;
+            if (hud.bestChip) hud.bestChip.hidden = false;
+            setHud("bestChip", `L${Math.max(campaign.unlocked || 1, 1)}`);
+        } else if (!online) {
             let best = 0;
             try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
             if (hud.best) hud.best.textContent = best ? String(best) : "—";
@@ -1195,8 +1412,9 @@ export function mount(root, context = {}) {
     function startRollAnim(p) {
         stopAnim();
         animId = p.id;
+        const arena = (campaignMode && levelDef && levelDef.arena) ? levelDef.arena : null;
         animCtx = {
-            p, sim: createSim(p, p.standing, p.cheat), acc: 0, last: performance.now(),
+            p, sim: createSim(p, p.standing, p.cheat, arena), acc: 0, last: performance.now(),
             reported: false, trail: [], seenImpact: 0, seenDown: 0, seenGutter: false,
             doneAt: 0, knockedAt: 0,
         };
@@ -1328,7 +1546,8 @@ export function mount(root, context = {}) {
             state = newGame(names);
             lastTurnKey = "";
             publish();
-            banner(`${state.names[state.first]} first`, "good luck", "", 1100);
+            const msg = campaignMode ? `L${levelNum}: ${levelDef.name}` : `${state.names[state.first]} first`;
+            banner(msg, campaignMode ? `Target ${levelDef.target}` : "good luck", "", 1200);
             return;
         }
         if (a.type === "rematch") {
@@ -1337,7 +1556,8 @@ export function mount(root, context = {}) {
             const names = state.names;
             state = newGame(names);
             publish();
-            banner(`${state.names[state.first]} first`, "good luck", "", 1100);
+            const msg = campaignMode ? `L${levelNum}: ${levelDef.name}` : `${state.names[state.first]} first`;
+            banner(msg, campaignMode ? `Target ${levelDef.target}` : "good luck", "", 1200);
             return;
         }
         if (a.type === "roll") {
@@ -1380,12 +1600,26 @@ export function mount(root, context = {}) {
             state.phase = "aim";
         }
         state.pending = null;
-        if (state.phase === "over" && !online) {
+        if (state.phase === "over" && !online && !campaignMode) {
             const mine = scoreGame(state.rolls[0]).total;
             try {
                 const best = Number(localStorage.getItem(META.bestKey)) || 0;
                 if (mine > best) localStorage.setItem(META.bestKey, String(mine));
             } catch (e) { }
+        }
+        if (state.phase === "over" && campaignMode) {
+            const me = mySeat();
+            const myScore = scoreGame(state.rolls[me]).total;
+            const def = levelDef;
+            const win = myScore >= def.target;
+            campaign.bestScore = Math.max(campaign.bestScore || 0, myScore);
+            if (win) {
+                campaign.bestLevel = Math.max(campaign.bestLevel || 0, levelNum);
+                campaign.unlocked = Math.max(campaign.unlocked || 1, levelNum + 1);
+                campaign.level = levelNum; // keep current; next-level action advances
+            }
+            saveCampaign(campaign);
+            lastResult = { win, target: def.target, score: myScore, levelNum };
         }
         publish();
     }
@@ -1399,15 +1633,29 @@ export function mount(root, context = {}) {
     function botPlan() {
         const standing = state.standing[1];
         const weak = cheats.weak;
+        const ai = (campaignMode && levelDef && levelDef.ai) ? levelDef.ai : { skill: 0.72, errX: 12, errP: 0.08, hook: 0.22 };
+        const skill = weak ? Math.min(ai.skill, 0.18) : ai.skill;
+        const errX = weak ? Math.max(ai.errX, 50) : ai.errX;
+        const errP = weak ? Math.max(ai.errP, 0.25) : ai.errP;
+        const hookChance = weak ? 0.05 : (ai.hook || 0.2);
         let x0, hook = 0, power;
         if (standing.length === PINS) {
-            hook = Math.random() < .22 ? (Math.random() < .5 ? -1 : 1) : 0;
-            x0 = 7 - hook * 18 + (Math.random() - .5) * (weak ? 70 : 14);
-            power = weak ? .2 + Math.random() * .3 : .68 + Math.random() * .28;
+            hook = Math.random() < hookChance ? (Math.random() < .5 ? -1 : 1) : 0;
+            // Skill biases toward pocket; error scales with (1-skill).
+            const pocket = 7 - hook * 18;
+            const miss = (Math.random() - .5) * errX * (1.2 - skill * 0.6);
+            x0 = pocket + miss;
+            power = clamp(0.72 + (Math.random() - .5) * errP * 2 + (skill - 0.5) * 0.08, 0.18, 0.99);
         } else {
             const cx = standing.reduce((s, i) => s + PIN_POS[i].x, 0) / standing.length;
-            x0 = cx * .92 + (Math.random() - .5) * (weak ? 60 : 16);
-            power = weak ? .25 + Math.random() * .3 : .6 + Math.random() * .3;
+            x0 = cx * (0.86 + skill * 0.1) + (Math.random() - .5) * errX * (1.1 - skill * 0.5);
+            power = clamp(0.66 + (Math.random() - .5) * errP * 2, 0.2, 0.99);
+            hook = Math.random() < hookChance * 0.4 ? (cx < 0 ? -1 : 1) : 0;
+        }
+        // Small chance of intentional imperfection for low skill to keep early levels fair.
+        if (Math.random() > skill && standing.length === PINS) {
+            x0 += (Math.random() - .5) * 18;
+            power = clamp(power - Math.random() * 0.12, 0.18, 0.99);
         }
         return {
             x0: clamp(x0, -AIM_LIMIT, AIM_LIMIT), hook, power,
@@ -1573,6 +1821,13 @@ export function mount(root, context = {}) {
         if (btn.hasAttribute("data-resume")) { setPaused(false); return; }
         if (btn.hasAttribute("data-restart")) { restartGame(); return; }
         if (btn.dataset.act === "rematch") { submitAction({ type: "rematch" }); return; }
+        if (btn.dataset.act === "next-level") {
+            if (!campaignMode) return;
+            const next = (lastResult && lastResult.win) ? (levelNum + 1) : levelNum;
+            setLevel(next);
+            submitAction({ type: "restart" });
+            return;
+        }
         if (btn.dataset.cheat && !online) {
             const k = btn.dataset.cheat;
             cheats[k] = !cheats[k];
@@ -1613,7 +1868,7 @@ export function mount(root, context = {}) {
     } else {
         state = newGame();
         sync();
-        banner(`${state.names[state.first]} first`, "good luck", "", 1100);
+        banner(`L${levelNum}: ${levelDef.name}`, `Target ${levelDef.target}`, "", 1300);
     }
     refreshUI();
 

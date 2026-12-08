@@ -98,6 +98,38 @@ const CAM_DELAY = 2200, CAM_MIN = 0.30, CAM_MAX = 0.52; // baris per detik
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+/* ---------- campaign world config ----------
+   Satu level campaign = satu trek: target jarak, pola segmen (band), dan
+   modifier traffic/tekanan. Generator yang sama dipakai untuk 101+ dengan
+   konfigurasi deterministik dari nomor level. */
+const DEFAULT_WORLD = { key: "classic", target: TARGET, plan: null, traffic: 1, pressure: 1 };
+const BAND_ORDER = ["grass", "road", "river", "rail", "ice"];
+const BANDS = {
+    warm: [0.40, 0.40, 0.12, 0.04, 0.04],
+    safe: [0.86, 0.14, 0.00, 0.00, 0.00],
+    breather: [0.55, 0.25, 0.15, 0.03, 0.02],
+    road: [0.20, 0.55, 0.13, 0.08, 0.04],
+    traffic: [0.14, 0.68, 0.08, 0.08, 0.02],
+    river: [0.16, 0.22, 0.48, 0.08, 0.06],
+    rail: [0.20, 0.24, 0.10, 0.38, 0.08],
+    ice: [0.18, 0.24, 0.12, 0.08, 0.38],
+    mixed: [0.20, 0.32, 0.22, 0.16, 0.10],
+    gauntlet: [0.10, 0.34, 0.26, 0.20, 0.10],
+};
+function bandWeights(plan, i) {
+    if (!plan || !plan.length) return null;
+    let total = 0;
+    for (const seg of plan) total += seg[1];
+    if (!total) return null;
+    let idx = i - 3;
+    idx = ((idx % total) + total) % total;
+    for (const seg of plan) {
+        if (idx < seg[1]) return BANDS[seg[0]] || null;
+        idx -= seg[1];
+    }
+    return null;
+}
+
 function mulberry(seed) {
     let a = seed >>> 0;
     return function () {
@@ -121,19 +153,20 @@ function mulberry(seed) {
    - Rel: jendela aman antar kereta >= 2.4 detik + lampu peringatan 1.5 dtk.
 ------------------------------------------------------------------ */
 const levelCache = new Map();
-function rowFor(seed, i) {
+function rowFor(seed, i, world = DEFAULT_WORLD) {
     if (i < 0) i = 0;
-    let lv = levelCache.get(seed);
+    const cacheKey = seed + "|" + world.key;
+    let lv = levelCache.get(cacheKey);
     if (!lv) {
         if (levelCache.size > 40) levelCache.delete(levelCache.keys().next().value);
         lv = { rows: [], path: [] };
-        levelCache.set(seed, lv);
+        levelCache.set(cacheKey, lv);
     }
-    while (lv.rows.length <= i) lv.rows.push(genRow(seed, lv, lv.rows.length));
+    while (lv.rows.length <= i) lv.rows.push(genRow(seed, lv, lv.rows.length, world));
     return lv.rows[i];
 }
 
-function genRow(seed, lv, i) {
+function genRow(seed, lv, i, world = DEFAULT_WORLD) {
     const r = mulberry((seed ^ ((i * 0x9e3779b9) >>> 0)) >>> 0);
     const s0 = r();
     const path = clamp((i ? lv.path[i - 1] : 4) + (s0 < 0.33 ? -1 : s0 < 0.66 ? 0 : 1), 1, 8);
@@ -141,17 +174,29 @@ function genRow(seed, lv, i) {
     const rows = lv.rows, p1 = rows[i - 1];
     const back = (f) => { let n = 0; for (let j = i - 1; j >= 0 && f(rows[j]); j--) n++; return n; };
 
-    if (i < 3 || i % 7 === 6 || i >= TARGET) return { type: "grass", sub: "plain", path };
+    if (i < 3 || i % 7 === 6 || i >= world.target) return { type: "grass", sub: "plain", path };
+    /* Baris checkpoint selalu rumput aman: tempat bernapas + bonus nyawa. */
+    if (world.checkpoints && world.checkpoints.indexOf(i) >= 0) return { type: "grass", sub: "plain", path };
 
     const riverS = back((t) => t.type === "river");
     const roadS = back((t) => t.type === "road");
     const iceS = back((t) => t.type === "ice");
-    const d = Math.min(1, i / 55);
+    const d = Math.min(1, i / (55 / (world.pressure || 1)));
     let type;
     if (riverS >= 2 || iceS >= 2 || roadS >= 3) type = "grass";
     else {
         const roll = r();
-        type = roll < 0.24 ? "grass" : roll < 0.55 ? "road" : roll < 0.76 ? "river" : roll < 0.88 ? "rail" : "ice";
+        const weights = bandWeights(world.plan, i);
+        if (weights) {
+            let acc = 0;
+            type = "ice";
+            for (let k = 0; k < BAND_ORDER.length; k++) {
+                acc += weights[k];
+                if (roll < acc) { type = BAND_ORDER[k]; break; }
+            }
+        } else {
+            type = roll < 0.24 ? "grass" : roll < 0.55 ? "road" : roll < 0.76 ? "river" : roll < 0.88 ? "rail" : "ice";
+        }
     }
     if (type === "rail" && (p1.type === "rail" || p1.type === "river")) type = "road";
     if (type === "river" && p1.type === "rail") type = "grass";
@@ -172,10 +217,11 @@ function genRow(seed, lv, i) {
     if (type === "road") {
         const s = r();
         const sub = s < 0.18 + 0.1 * d ? "truck" : s < 0.36 + 0.2 * d ? "highway" : "cars";
+        const tr = world.traffic || 1;
         let len, speed, gapMin;
-        if (sub === "truck") { len = 88 + Math.floor(r() * 16); speed = 46 + Math.floor(r() * 26); gapMin = 132; }
-        else if (sub === "highway") { len = 44; speed = 135 + Math.floor(r() * 45); gapMin = 118; }
-        else { len = 46 + Math.floor(r() * 12); speed = 62 + Math.floor(r() * 50) + Math.floor(d * 30); gapMin = 112; }
+        if (sub === "truck") { len = 88 + Math.floor(r() * 16); speed = Math.round((46 + Math.floor(r() * 26)) * tr); gapMin = 132; }
+        else if (sub === "highway") { len = 44; speed = Math.round((135 + Math.floor(r() * 45)) * tr); gapMin = 118; }
+        else { len = 46 + Math.floor(r() * 12); speed = Math.round((62 + Math.floor(r() * 50) + Math.floor(d * 30)) * tr); gapMin = 112; }
         const span = W + len + 60;
         const n = clamp(Math.floor(span / (len + gapMin)), 1, 4);
         return { type: "road", sub, dir: r() < 0.5 ? 1 : -1, speed, n, len, off: r() * 600, gapMin, path };
@@ -183,14 +229,15 @@ function genRow(seed, lv, i) {
     if (type === "river") {
         const s = r();
         const sub = s < 0.22 ? "pads" : s < 0.40 + 0.1 * d ? "rapids" : "logs";
+        const tr = world.traffic || 1;
         if (sub === "pads") {
             const c2 = clamp((path + 5) % COLS, 1, COLS - 2);
             const pads = [...new Set([path - 1, path, path + 1, c2 - 1, c2, c2 + 1])].sort((a, b) => a - b);
-            return { type: "river", sub, len: 100, speed: 36, n: 2, dir: r() < 0.5 ? 1 : -1, off: r() * 600, pads, path };
+            return { type: "river", sub, len: 100, speed: Math.round(36 * tr), n: 2, dir: r() < 0.5 ? 1 : -1, off: r() * 600, pads, path };
         }
         let len, speed, gapMax;
-        if (sub === "rapids") { len = 118 + Math.floor(r() * 36); speed = 72 + Math.floor(r() * 24); gapMax = 78; }
-        else { len = 92 + Math.floor(r() * 40); speed = 34 + Math.floor(r() * 26); gapMax = 84; }
+        if (sub === "rapids") { len = 118 + Math.floor(r() * 36); speed = Math.round((72 + Math.floor(r() * 24)) * tr); gapMax = 78; }
+        else { len = 92 + Math.floor(r() * 40); speed = Math.round((34 + Math.floor(r() * 26)) * tr); gapMax = 84; }
         const span = W + len + 60;
         const n = clamp(Math.ceil(span / (len + gapMax)), 2, 4);
         return { type: "river", sub, len, speed, n, dir: r() < 0.5 ? 1 : -1, off: r() * 600, gapMax, path };
@@ -199,13 +246,13 @@ function genRow(seed, lv, i) {
 }
 
 /* Audit independen: memastikan semua constraint di atas terpenuhi. */
-function auditLevel(seed, upto) {
+function auditLevel(seed, upto, world = DEFAULT_WORLD) {
     const issues = [];
     const rows = [];
-    for (let i = 0; i < upto; i++) rows.push(rowFor(seed, i));
+    for (let i = 0; i < upto; i++) rows.push(rowFor(seed, i, world));
     for (let i = 0; i < upto; i++) {
         const sp = rows[i], p1 = rows[i - 1];
-        if (i >= 3 && i < TARGET && i % 7 === 6 && (sp.type !== "grass" || sp.sub !== "plain")) issues.push(i + ":rest");
+        if (i >= 3 && i < world.target && i % 7 === 6 && (sp.type !== "grass" || sp.sub !== "plain")) issues.push(i + ":rest");
         if (sp.type === "rail") {
             if (p1 && (p1.type === "rail" || p1.type === "river")) issues.push(i + ":rail-after");
             if (sp.period - (W + sp.len) / sp.speed - sp.warn < 2.4) issues.push(i + ":rail-window");
@@ -225,12 +272,22 @@ function auditLevel(seed, upto) {
     }
     return issues;
 }
-function pickSeed() {
+function pickSeed(world = DEFAULT_WORLD) {
     for (let t = 0; t < 8; t++) {
         const s = ((Math.random() * 0x7fffffff) >>> 0) || 1;
-        if (auditLevel(s, TARGET + VIS).length === 0) return s;
+        if (auditLevel(s, world.target + VIS, world).length === 0) return s;
     }
     return 1;
+}
+/* Seed campaign deterministik: pakai seed terkurasi bila valid, kalau tidak
+   cari kandidat berikutnya yang lolos audit (tidak pernah jatuh ke level tidak adil). */
+function resolveSeed(base, world) {
+    const b = (base >>> 0) || 1;
+    for (let t = 0; t < 24; t++) {
+        const s = (b + Math.imul(t, 0x9e3779b9)) >>> 0 || 1;
+        if (auditLevel(s, world.target + VIS, world).length === 0) return s;
+    }
+    return b;
 }
 
 /* ---------- fisika item bergerak ---------- */
@@ -265,6 +322,279 @@ const colOf = (p) => clamp(Math.round((p.x - 20) / CELL), 0, COLS - 1);
 export const _test = { COLS, CELL, VIS, TARGET, LIVES, W, rowFor, auditLevel, itemX, carHit, logAt, padAt, treeAt, trainState, railHit };
 
 /* =============================================================
+   CAMPAIGN — 100 trek handcrafted + endless 101+
+============================================================= */
+/*
+   Satu level = satu trek terukur:
+   - target   : jarak baris yang harus dicapai (baris finis).
+   - plan     : pola segmen berulang (band) yang mengarahkan komposisi baris;
+                generator tetap menjaga constraint keadilan (rest row, gap
+                kendaraan, jendela kereta, jalur aman sungai).
+   - mods     : cam (kecepatan kamera), traffic (kecepatan kendaraan/log),
+                pressure (ramp kesulitan), bot (pace rival).
+   - cp       : baris checkpoint; saat pertama kali dicapai pemain mendapat
+                grace singkat dan +1 nyawa (maks nyawa awal level).
+   Seed tiap trek ada di LEVEL_SEEDS dan diaudit ulang oleh resolveSeed().
+*/
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "roadCrossingCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_PROGRESS_KEYS = ["roadCrossingBest", "road-crossing-best", "roadCrossingProgress", "roadCrossingLevel"];
+const clampLevel = (v) => { const n = Math.floor(Number(v) || 1); return n < 1 ? 1 : n > 9999 ? 9999 : n; };
+
+const BAND_CODES = { w: "warm", b: "breather", s: "safe", d: "road", t: "traffic", r: "river", R: "rail", i: "ice", m: "mixed", g: "gauntlet" };
+function parsePlan(spec) {
+    return String(spec).trim().split(/\s+/).filter(Boolean).map((tok) => {
+        const kind = BAND_CODES[tok[0]] || "mixed";
+        return [kind, Math.max(1, parseInt(tok.slice(1), 10) || 4)];
+    });
+}
+
+function lv(name, def) {
+    const target = Math.max(12, def.target | 0);
+    return {
+        name, target,
+        lives: def.lives || 3,
+        checkpoints: def.cp || [Math.round(target / 2)],
+        plan: parsePlan(def.plan || ""),
+        mods: {
+            cam: def.cam ?? 1,
+            traffic: def.traffic ?? 1,
+            pressure: def.pressure ?? 1,
+            bot: def.bot ?? 1,
+        },
+        note: def.note || "",
+    };
+}
+
+const LEVELS = [
+    /* Tier 1 · 1-10 · First Hops */
+    lv("First Steps", { target: 16, plan: "w6 b4 w6", cam: 0.86, pressure: 0.65, bot: 0.65, lives: 4, cp: [8], note: "Warm-up: slow camera, quiet roads." }),
+    lv("Two-Way Street", { target: 18, plan: "w5 d5 b3 w5", cam: 0.88, pressure: 0.68, bot: 0.66, lives: 4, cp: [9], note: "First real traffic. Look both ways." }),
+    lv("Log Ride", { target: 20, plan: "w4 r5 b2 w4 m5", cam: 0.90, pressure: 0.70, bot: 0.67, lives: 4, cp: [10], note: "Ride the logs; the water never waits." }),
+    lv("Rail Yard", { target: 22, plan: "w4 R4 b3 w5 m6", cam: 0.92, pressure: 0.72, bot: 0.68, lives: 4, cp: [11], note: "Trains first: watch the blinking lights." }),
+    lv("Slippery When Iced", { target: 24, plan: "w4 i4 b3 m6 w7", cam: 0.94, pressure: 0.74, bot: 0.69, lives: 4, cp: [12], note: "Ice keeps you sliding. Plan the exit." }),
+    lv("Mixed Traffic", { target: 26, plan: "w4 t6 b2 r5 m9", cam: 0.96, traffic: 1.02, pressure: 0.76, bot: 0.70, cp: [13], note: "Every lane type, one short trek." }),
+    lv("Long Haul I", { target: 28, plan: "w5 m8 b3 t6 r6", cam: 0.98, traffic: 1.02, pressure: 0.78, bot: 0.71, cp: [14], note: "The first longer haul. Pace yourself." }),
+    lv("River Bend", { target: 30, plan: "w4 r7 b2 m7 R4 w6", cam: 1.00, traffic: 1.04, pressure: 0.80, bot: 0.72, cp: [15], note: "River-heavy bend with a rail chaser." }),
+    lv("Rail Runner", { target: 32, plan: "w4 R6 b3 m8 r5 t6", cam: 1.00, traffic: 1.04, pressure: 0.82, bot: 0.73, cp: [16], note: "Back-to-back tracks. Cross on clear." }),
+    lv("First Checkpoint", { target: 34, plan: "w4 m8 b2 t8 r6 g6", cam: 1.02, traffic: 1.05, pressure: 0.84, bot: 0.74, cp: [17, 28], note: "Checkpoint trek: mid-level refill." }),
+
+    /* Tier 2 · 11-20 · City Edges */
+    lv("Sidewalks", { target: 35, plan: "w4 t7 b2 r6 m7 g8", cam: 1.02, traffic: 1.05, pressure: 0.86, bot: 0.75, cp: [17] }),
+    lv("Crosswalk Rush", { target: 36, plan: "w4 t9 b2 r5 R5 m11", cam: 1.03, traffic: 1.06, pressure: 0.87, bot: 0.75, cp: [18] }),
+    lv("Canal Street", { target: 36, plan: "w4 r8 b2 t7 m7 g8", cam: 1.03, traffic: 1.06, pressure: 0.88, bot: 0.76, cp: [18] }),
+    lv("Freight Line", { target: 37, plan: "w4 R7 b2 m7 r6 t12", cam: 1.04, traffic: 1.06, pressure: 0.89, bot: 0.76, cp: [18] }),
+    lv("Ice Rink", { target: 38, plan: "w4 i6 b2 m8 t8 r10", cam: 1.04, traffic: 1.07, pressure: 0.90, bot: 0.77, cp: [19] }),
+    lv("Downtown", { target: 38, plan: "w4 t8 b2 m8 r6 R4 g8", cam: 1.05, traffic: 1.07, pressure: 0.91, bot: 0.77, cp: [19] }),
+    lv("Riverside", { target: 39, plan: "w4 r9 b2 m6 t8 r11", cam: 1.05, traffic: 1.08, pressure: 0.92, bot: 0.78, cp: [20] }),
+    lv("Overpass", { target: 40, plan: "w4 t8 b2 R5 m9 r6 g8", cam: 1.06, traffic: 1.08, pressure: 0.93, bot: 0.78, cp: [20] }),
+    lv("Night Shift", { target: 40, plan: "w4 m8 b2 t9 g7 r12", cam: 1.06, traffic: 1.09, pressure: 0.94, bot: 0.79, cp: [20] }),
+    lv("City Limit", { target: 41, plan: "w4 g8 b2 m8 t8 R6 r8", cam: 1.07, traffic: 1.09, pressure: 0.95, bot: 0.79, cp: [21, 34], note: "City edge behind you; the wilder roads begin." }),
+
+    /* Tier 3 · 21-30 · Highway Heat */
+    lv("Merge Lane", { target: 42, plan: "w4 t9 b2 r6 m8 g15", cam: 1.07, traffic: 1.10, pressure: 0.96, bot: 0.80, cp: [21] }),
+    lv("Truck Stop", { target: 42, plan: "w4 t10 b2 m8 r7 g15", cam: 1.08, traffic: 1.10, pressure: 0.97, bot: 0.80, cp: [21] }),
+    lv("Fast Lane", { target: 43, plan: "w3 t9 b2 m8 R5 r19", cam: 1.08, traffic: 1.11, pressure: 0.98, bot: 0.81, cp: [22] }),
+    lv("Toll Gate", { target: 44, plan: "w4 t8 b2 r7 m8 g19", cam: 1.09, traffic: 1.11, pressure: 0.99, bot: 0.81, cp: [22] }),
+    lv("Rest Area", { target: 44, plan: "w5 b3 m7 t8 r8 g17", cam: 1.09, traffic: 1.12, pressure: 1.00, bot: 0.82, cp: [22] }),
+    lv("Service Road", { target: 45, plan: "w4 t8 b2 r8 R4 m22", cam: 1.10, traffic: 1.12, pressure: 1.01, bot: 0.82, cp: [23] }),
+    lv("Rush Hour", { target: 46, plan: "w4 t10 b2 r7 m9 g18", cam: 1.10, traffic: 1.13, pressure: 1.02, bot: 0.83, cp: [23] }),
+    lv("Junction", { target: 46, plan: "w4 R6 b2 t8 m10 r20", cam: 1.11, traffic: 1.13, pressure: 1.03, bot: 0.83, cp: [23] }),
+    lv("Beltway", { target: 47, plan: "w4 t9 b2 m9 r8 g20", cam: 1.11, traffic: 1.14, pressure: 1.04, bot: 0.84, cp: [24] }),
+    lv("Highway King", { target: 48, plan: "w4 g8 b2 t10 m8 r20", cam: 1.12, traffic: 1.14, pressure: 1.05, bot: 0.84, cp: [24, 40], note: "Highway crown: trucks, gaps and no mercy." }),
+
+    /* Tier 4 · 31-40 · Wetlands */
+    lv("Marsh Trail", { target: 48, plan: "w4 r9 b2 m8 t10 g19", cam: 1.12, traffic: 1.15, pressure: 1.06, bot: 0.85, cp: [24] }),
+    lv("Lily Pads", { target: 49, plan: "w4 r10 b2 m8 t10 g20", cam: 1.13, traffic: 1.15, pressure: 1.07, bot: 0.85, cp: [25] }),
+    lv("Rapids", { target: 50, plan: "w4 r8 b2 g8 m10 t22", cam: 1.13, traffic: 1.16, pressure: 1.08, bot: 0.86, cp: [25] }),
+    lv("Delta", { target: 50, plan: "w4 r9 b2 R5 m8 t26", cam: 1.14, traffic: 1.16, pressure: 1.09, bot: 0.86, cp: [25] }),
+    lv("Floodplain", { target: 51, plan: "w4 r9 b2 m9 t10 g22", cam: 1.14, traffic: 1.17, pressure: 1.10, bot: 0.87, cp: [26] }),
+    lv("Ferry Crossing", { target: 52, plan: "w4 r10 b2 t9 m8 g23", cam: 1.15, traffic: 1.17, pressure: 1.11, bot: 0.87, cp: [26] }),
+    lv("Swamp Run", { target: 52, plan: "w4 r9 b2 g8 m10 r23", cam: 1.15, traffic: 1.18, pressure: 1.12, bot: 0.88, cp: [26] }),
+    lv("Estuary", { target: 53, plan: "w4 r8 b2 t9 m10 R5 g20", cam: 1.16, traffic: 1.18, pressure: 1.13, bot: 0.88, cp: [27] }),
+    lv("Tide Line", { target: 54, plan: "w4 r9 b2 m8 g9 t26", cam: 1.16, traffic: 1.19, pressure: 1.14, bot: 0.89, cp: [27] }),
+    lv("Wetland Crown", { target: 54, plan: "w4 g9 b2 r8 m10 t25", cam: 1.17, traffic: 1.19, pressure: 1.15, bot: 0.89, cp: [27, 46], note: "Wetland crown: logs, pads and fast water." }),
+
+    /* Tier 5 · 41-50 · Midpoint */
+    lv("Halfway Marker", { target: 55, plan: "w4 m9 b2 t9 r9 g27", cam: 1.17, traffic: 1.20, pressure: 1.16, bot: 0.90, cp: [28], note: "Halfway to the campaign crown." }),
+    lv("Split Trail", { target: 55, plan: "w4 r8 b2 R5 m10 t31", cam: 1.18, traffic: 1.20, pressure: 1.17, bot: 0.90, cp: [28] }),
+    lv("Old Bridge", { target: 56, plan: "w4 t9 b2 m9 r8 g28", cam: 1.18, traffic: 1.21, pressure: 1.18, bot: 0.91, cp: [28] }),
+    lv("Crosswind", { target: 57, plan: "w4 i5 b2 m9 t10 r30", cam: 1.19, traffic: 1.21, pressure: 1.19, bot: 0.91, cp: [29] }),
+    lv("Checkpoint City", { target: 57, plan: "w4 m9 b2 t10 g8 r29", cam: 1.19, traffic: 1.22, pressure: 1.20, bot: 0.92, cp: [29, 48], note: "Two checkpoints for a long city trek." }),
+    lv("Long Mile", { target: 58, plan: "w4 t9 b2 r8 m10 g29", cam: 1.20, traffic: 1.22, pressure: 1.21, bot: 0.92, cp: [29] }),
+    lv("River Mile", { target: 58, plan: "w4 r9 b2 m8 t10 r31", cam: 1.20, traffic: 1.23, pressure: 1.22, bot: 0.93, cp: [29] }),
+    lv("Rail Mile", { target: 59, plan: "w4 R6 b2 m9 t9 g30", cam: 1.21, traffic: 1.23, pressure: 1.23, bot: 0.93, cp: [30] }),
+    lv("Ice Mile", { target: 60, plan: "w4 i6 b2 m9 t10 g33", cam: 1.21, traffic: 1.24, pressure: 1.24, bot: 0.94, cp: [30] }),
+    lv("Midpoint Crown", { target: 60, plan: "w4 g9 b2 m9 r8 t32", cam: 1.22, traffic: 1.24, pressure: 1.25, bot: 0.94, cp: [30, 50], note: "Midpoint crown: the pace never drops." }),
+
+    /* Tier 6 · 51-60 · Outskirts */
+    lv("The Outskirts", { target: 61, plan: "w4 m9 b2 t9 g9 r31", cam: 1.22, traffic: 1.25, pressure: 1.26, bot: 0.95, cp: [31] }),
+    lv("Dust Road", { target: 61, plan: "w4 t9 b2 r8 m10 r31", cam: 1.23, traffic: 1.25, pressure: 1.27, bot: 0.95, cp: [31] }),
+    lv("Freight Yard", { target: 62, plan: "w4 R7 b2 m9 t9 g33", cam: 1.23, traffic: 1.26, pressure: 1.28, bot: 0.96, cp: [31] }),
+    lv("Warehouse Row", { target: 62, plan: "w4 t9 b2 m9 g10 r34", cam: 1.24, traffic: 1.26, pressure: 1.29, bot: 0.96, cp: [31] }),
+    lv("Canal Lock", { target: 63, plan: "w4 r9 b2 m8 t10 g35", cam: 1.24, traffic: 1.27, pressure: 1.30, bot: 0.97, cp: [32] }),
+    lv("Old Mill", { target: 63, plan: "w4 m9 b2 R5 t10 g36", cam: 1.25, traffic: 1.27, pressure: 1.31, bot: 0.97, cp: [32] }),
+    lv("Scrapyard", { target: 64, plan: "w4 g9 b2 t10 m8 r37", cam: 1.25, traffic: 1.28, pressure: 1.32, bot: 0.98, cp: [32] }),
+    lv("Quarry", { target: 64, plan: "w4 i6 b2 m9 g9 t38", cam: 1.26, traffic: 1.28, pressure: 1.33, bot: 0.98, cp: [32] }),
+    lv("Long Road", { target: 65, plan: "w4 t9 b2 m9 r9 g37", cam: 1.26, traffic: 1.29, pressure: 1.34, bot: 0.99, cp: [33] }),
+    lv("Outskirts Crown", { target: 65, plan: "w4 g9 b2 m9 t10 r36", cam: 1.27, traffic: 1.29, pressure: 1.35, bot: 0.99, cp: [33, 55], note: "Outskirts crown: traffic and water trade blows." }),
+
+    /* Tier 7 · 61-70 · Nightfall */
+    lv("Nightfall", { target: 66, plan: "w4 m9 b2 t10 g9 r34", cam: 1.27, traffic: 1.30, pressure: 1.36, bot: 1.00, cp: [33] }),
+    lv("Neon Road", { target: 66, plan: "w4 t9 b2 r8 m10 g37", cam: 1.28, traffic: 1.30, pressure: 1.37, bot: 1.00, cp: [33] }),
+    lv("Dark River", { target: 67, plan: "w4 r9 b2 m9 t10 r38", cam: 1.28, traffic: 1.31, pressure: 1.38, bot: 1.01, cp: [34] }),
+    lv("Ghost Train", { target: 67, plan: "w4 R7 b2 m9 g9 t41", cam: 1.29, traffic: 1.31, pressure: 1.39, bot: 1.01, cp: [34] }),
+    lv("Midnight Ice", { target: 68, plan: "w4 i7 b2 m9 t9 g41", cam: 1.29, traffic: 1.32, pressure: 1.40, bot: 1.02, cp: [34] }),
+    lv("Blackout", { target: 68, plan: "w4 m9 b2 t10 g9 r38", cam: 1.30, traffic: 1.32, pressure: 1.41, bot: 1.02, cp: [34] }),
+    lv("Moonlit Mile", { target: 69, plan: "w4 t9 b2 r9 m9 g41", cam: 1.30, traffic: 1.33, pressure: 1.42, bot: 1.03, cp: [35] }),
+    lv("Owl Run", { target: 69, plan: "w4 r9 b2 m9 t9 r41", cam: 1.31, traffic: 1.33, pressure: 1.43, bot: 1.03, cp: [35] }),
+    lv("Starless", { target: 70, plan: "w4 g9 b2 m9 t9 g41", cam: 1.31, traffic: 1.34, pressure: 1.44, bot: 1.04, cp: [35] }),
+    lv("Night Crown", { target: 70, plan: "w4 g9 b2 t10 m9 g42", cam: 1.32, traffic: 1.34, pressure: 1.45, bot: 1.04, cp: [35, 60], note: "Night crown: the dark hides nothing from the audit." }),
+
+    /* Tier 8 · 71-80 · Storm */
+    lv("Storm Front", { target: 71, plan: "w4 m9 b2 t10 g9 r40", cam: 1.32, traffic: 1.35, pressure: 1.46, bot: 1.05, cp: [36] }),
+    lv("Headwind", { target: 71, plan: "w4 t9 b2 r9 m9 g41", cam: 1.33, traffic: 1.35, pressure: 1.47, bot: 1.05, cp: [36] }),
+    lv("Lightning Row", { target: 72, plan: "w4 R6 b2 m9 g9 t44", cam: 1.33, traffic: 1.36, pressure: 1.48, bot: 1.06, cp: [36] }),
+    lv("Flash Flood", { target: 72, plan: "w4 r10 b2 m9 g10 r41", cam: 1.34, traffic: 1.36, pressure: 1.49, bot: 1.06, cp: [36] }),
+    lv("Gale", { target: 73, plan: "w4 m9 b2 t9 g9 i41", cam: 1.34, traffic: 1.37, pressure: 1.50, bot: 1.07, cp: [37] }),
+    lv("Hail Road", { target: 73, plan: "w4 t9 b2 g9 m9 r41", cam: 1.35, traffic: 1.37, pressure: 1.51, bot: 1.07, cp: [37] }),
+    lv("Thunder Pass", { target: 74, plan: "w4 g9 b2 m9 t9 g43", cam: 1.35, traffic: 1.38, pressure: 1.52, bot: 1.08, cp: [37] }),
+    lv("Whiteout", { target: 74, plan: "w4 i7 b2 m9 g9 t47", cam: 1.36, traffic: 1.38, pressure: 1.53, bot: 1.08, cp: [37] }),
+    lv("Eye of Storm", { target: 75, plan: "w4 m9 b2 g9 t9 r43", cam: 1.36, traffic: 1.39, pressure: 1.54, bot: 1.09, cp: [38] }),
+    lv("Storm Crown", { target: 75, plan: "w4 g9 b2 m9 t10 g44", cam: 1.37, traffic: 1.39, pressure: 1.55, bot: 1.09, cp: [38, 64], note: "Storm crown: the camera never blinks." }),
+
+    /* Tier 9 · 81-90 · Summit */
+    lv("Summit Gate", { target: 76, plan: "w4 m9 b2 g9 t9 r43", cam: 1.37, traffic: 1.40, pressure: 1.56, bot: 1.10, cp: [38] }),
+    lv("Thin Air", { target: 76, plan: "w4 t9 b2 g9 m10 g44", cam: 1.38, traffic: 1.40, pressure: 1.57, bot: 1.10, cp: [38] }),
+    lv("Cliff Edge", { target: 77, plan: "w4 g9 b2 r9 m9 g47", cam: 1.38, traffic: 1.41, pressure: 1.58, bot: 1.11, cp: [39] }),
+    lv("Ice Peak", { target: 77, plan: "w4 i7 b2 m9 g9 t49", cam: 1.39, traffic: 1.41, pressure: 1.59, bot: 1.11, cp: [39] }),
+    lv("Ridge Line", { target: 78, plan: "w4 m9 b2 t9 g9 r47", cam: 1.39, traffic: 1.42, pressure: 1.60, bot: 1.12, cp: [39] }),
+    lv("Avalanche", { target: 78, plan: "w4 g9 b2 m9 t10 g46", cam: 1.40, traffic: 1.42, pressure: 1.61, bot: 1.12, cp: [39] }),
+    lv("High Pass", { target: 79, plan: "w4 t9 b2 R6 m9 g50", cam: 1.40, traffic: 1.43, pressure: 1.62, bot: 1.13, cp: [40] }),
+    lv("Cold Snap", { target: 79, plan: "w4 i7 b2 g9 m9 t51", cam: 1.41, traffic: 1.43, pressure: 1.63, bot: 1.13, cp: [40] }),
+    lv("Final Ridge", { target: 80, plan: "w4 g9 b2 m9 t9 g49", cam: 1.41, traffic: 1.44, pressure: 1.64, bot: 1.14, cp: [40] }),
+    lv("Summit Crown", { target: 80, plan: "w4 g9 b2 m9 t10 g50", cam: 1.42, traffic: 1.44, pressure: 1.65, bot: 1.14, cp: [40, 68], note: "Summit crown: one tier left." }),
+
+    /* Tier 10 · 91-100 · Legend */
+    lv("Legend Gate", { target: 80, plan: "w4 m9 b2 g9 t10 g48", cam: 1.42, traffic: 1.45, pressure: 1.66, bot: 1.15, cp: [40] }),
+    lv("Last River", { target: 81, plan: "w4 r10 b2 m9 g9 r50", cam: 1.43, traffic: 1.45, pressure: 1.67, bot: 1.15, cp: [41] }),
+    lv("Last Rail", { target: 81, plan: "w4 R7 b2 m9 g9 t55", cam: 1.43, traffic: 1.45, pressure: 1.68, bot: 1.16, cp: [41] }),
+    lv("Last Ice", { target: 82, plan: "w4 i7 b2 g9 m9 t55", cam: 1.44, traffic: 1.45, pressure: 1.69, bot: 1.16, cp: [41] }),
+    lv("Longest Night", { target: 82, plan: "w4 g9 b2 m9 t9 g53", cam: 1.44, traffic: 1.45, pressure: 1.70, bot: 1.17, cp: [41] }),
+    lv("Ninety-Six", { target: 83, plan: "w4 m9 b2 g9 t9 r55", cam: 1.45, traffic: 1.45, pressure: 1.71, bot: 1.17, cp: [42] }),
+    lv("Ninety-Seven", { target: 83, plan: "w4 g9 b2 m9 t10 g53", cam: 1.45, traffic: 1.45, pressure: 1.72, bot: 1.18, cp: [42] }),
+    lv("Ninety-Eight", { target: 84, plan: "w4 t9 b2 g9 m9 g55", cam: 1.46, traffic: 1.45, pressure: 1.73, bot: 1.18, cp: [42] }),
+    lv("Ninety-Nine", { target: 84, plan: "w4 g9 b2 m9 g9 t55", cam: 1.47, traffic: 1.45, pressure: 1.74, bot: 1.19, cp: [42] }),
+    lv("The Long Walk", { target: 86, plan: "w4 g10 b2 m10 g10 t10 g40", cam: 1.47, traffic: 1.45, pressure: 1.75, bot: 1.20, cp: [43, 66, 80], note: "Level 100: beat it to unlock the endless generator." }),
+];
+
+/* Seed campaign terkurasi (satu per level, urutan sama dengan LEVELS).
+   resolveSeed() mengaudit ulang saat load supaya trek tidak pernah tidak adil. */
+const LEVEL_SEEDS = [
+    2654435769, 1013904242, 3668340011, 2027808484, 387276957, 3041712726, 1401181199, 4055616968, 2415085441, 774553914,
+    3428989683, 1788458156, 147926629, 2802362398, 1161830871, 3816266640, 2175735113, 535203586, 3189639355, 1549107828,
+    4203543597, 2563012070, 922480543, 3576916312, 1936384785, 295853258, 2950289027, 1309757500, 3964193269, 2323661742,
+    683130215, 3337565984, 1697034457, 56502930, 2710938699, 1070407172, 3724842941, 2084311414, 443779887, 3098215656,
+    1457684129, 4112119898, 2471588371, 831056844, 3485492613, 1844961086, 204429559, 2858865328, 1218333801, 3872769570,
+    2232238043, 591706516, 3246142285, 1605610758, 4260046527, 2619515000, 978983473, 3633419242, 1992887715, 352356188,
+    3006791957, 1366260430, 4020696199, 2380164672, 739633145, 3394068914, 1753537387, 113005860, 2767441629, 1126910102,
+    3781345871, 2140814344, 500282817, 3154718586, 1514187059, 4168622828, 2528091301, 887559774, 3541995543, 1901464016,
+    260932489, 2915368258, 1274836731, 3929272500, 2288740973, 648209446, 3302645215, 1662113688, 21582161, 2676017930,
+    1035486403, 3689922172, 2049390645, 408859118, 3063294887, 1422763360, 4077199129, 2436667602, 796136075, 3450571844,
+];
+LEVELS.forEach((l, i) => { l.id = i + 1; l.seed = LEVEL_SEEDS[i] || 0; });
+
+function worldFor(level) {
+    return {
+        key: (level.endless ? "endless" : "lv") + level.id,
+        target: level.target,
+        plan: level.plan,
+        checkpoints: level.checkpoints || [],
+        traffic: level.mods.traffic,
+        pressure: level.mods.pressure,
+    };
+}
+
+/* 101+ : generator segmen endless, deterministik dari nomor level. */
+function genEndlessLevel(num) {
+    const n = clampLevel(num);
+    const k = n - CAMPAIGN_TOTAL;
+    const tier = Math.floor((k - 1) / 10);
+    const cycle = (k - 1) % 5;
+    const themes = ["m8 b2 t8 g8", "w4 r9 b2 m9 g8", "w4 R6 b2 m9 g9", "w4 i6 b2 m9 g9", "w5 g10 b2 m10 g9"];
+    const target = Math.min(96, 84 + tier * 2 + cycle);
+    const level = {
+        id: n, idx: n, endless: true,
+        name: "Endless " + k + " · Tier " + (tier + 1),
+        target,
+        lives: 3,
+        checkpoints: [Math.round(target / 2)],
+        plan: parsePlan(themes[cycle]),
+        mods: {
+            cam: Math.min(1.6, 1.45 + tier * 0.01),
+            traffic: Math.min(1.6, 1.45 + tier * 0.01),
+            pressure: Math.min(1.9, 1.7 + tier * 0.02),
+            bot: Math.min(1.3, 1.2 + tier * 0.01),
+        },
+        note: "Endless generator · tier " + (tier + 1),
+    };
+    level.world = worldFor(level);
+    level.seed = resolveSeed(((n * 2654435761) ^ 0x9e3779b9) >>> 0, level.world);
+    return level;
+}
+
+function levelFor(num) {
+    const n = clampLevel(num);
+    if (n <= CAMPAIGN_TOTAL) {
+        const base = LEVELS[n - 1];
+        const world = worldFor(base);
+        return { ...base, idx: n, endless: false, world, seed: resolveSeed(base.seed, world) };
+    }
+    return genEndlessLevel(n);
+}
+
+function defaultCampaign() {
+    return { schemaVersion: CAMPAIGN_SCHEMA, level: 1, best: 1, bestRow: 0 };
+}
+
+function loadCampaign() {
+    try {
+        /* Progress lama (skor baris acak) tidak dipakai lagi: reset sekali. */
+        for (const key of LEGACY_PROGRESS_KEYS) localStorage.removeItem(key);
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return defaultCampaign();
+        const data = JSON.parse(raw);
+        if (!data || data.schemaVersion !== CAMPAIGN_SCHEMA) return defaultCampaign();
+        return {
+            schemaVersion: CAMPAIGN_SCHEMA,
+            level: clampLevel(data.level),
+            best: Math.max(1, clampLevel(data.best)),
+            bestRow: Math.max(0, Math.floor(Number(data.bestRow) || 0)),
+        };
+    } catch (_) {
+        return defaultCampaign();
+    }
+}
+
+function saveCampaign(prog) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schemaVersion: CAMPAIGN_SCHEMA,
+            level: clampLevel(prog.level),
+            best: Math.max(1, clampLevel(prog.best)),
+            bestRow: Math.max(0, Math.floor(Number(prog.bestRow) || 0)),
+        }));
+    } catch (_) { /* storage blocked */ }
+}
+
+Object.assign(_test, {
+    LEVELS, LEVEL_SEEDS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, CAMPAIGN_SCHEMA,
+    levelFor, worldFor, genEndlessLevel, loadCampaign, saveCampaign,
+    resolveSeed, parsePlan, bandWeights, DEFAULT_WORLD,
+});
+
+/* =============================================================
    MOUNT
 ============================================================= */
 export function mount(root, context = {}) {
@@ -274,6 +604,21 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = null;
     ensureGameStyle(META.id, GAME_CSS);
+
+    /* ---------- campaign (solo vs Bot) ----------
+       Online tetap race klasik tanpa campaign. Progress solo memakai key baru
+       (roadCrossingCampaign_v1) sehingga skor baris lama tidak bocor. */
+    let campaign = online ? null : loadCampaign();
+    let levelNum = campaign ? clampLevel(campaign.level) : 1;
+    let bestLevel = campaign ? campaign.best : 0;
+    const CLASSIC_LEVEL = {
+        id: 0, idx: 0, name: "Classic Race", target: TARGET, lives: LIVES,
+        checkpoints: [], plan: [], mods: { cam: 1, traffic: 1, pressure: 1, bot: 1 }, endless: false,
+    };
+    const currentLevelFor = (n) => online
+        ? { ...CLASSIC_LEVEL, world: { ...DEFAULT_WORLD, key: "online" } }
+        : levelFor(n);
+    let currentLevel = currentLevelFor(levelNum);
 
     /* ---------- state lokal (tidak diserialisasi) ---------- */
     let destroyed = false, paused = false, pausedAt = 0, raf = null, lastT = 0, forcePub = false;
@@ -286,8 +631,6 @@ export function mount(root, context = {}) {
     }
     const cheats = { god: false, slow: false, freeze: false, fast: false };
     let cheatsUsed = false;
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
     const view = {
         seed: -1, gt: 0, camY: 0, lastPhase: "", staticKey: "",
         disp: [{ x: 140, row: 0, lift: 0 }, { x: 260, row: 0, lift: 0 }],
@@ -306,14 +649,15 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: {
         hiddenChips: ["wave", "hp"],
-        keys: { score: "score", best: "best" },
+        keys: { level: "level", score: "score", best: "best" },
         keyAttrs: {},
-        values: { level: "—", score: 0, best: "—" },
+        values: { level: "Lv 1", score: 0, best: "1" },
       },
       info: [
         { raw: '<span class="rc-chip"><i class="rc-dot" data-dot="0"></i><span data-name="0">You</span><svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="0">' + LIVES + '</b><span class="rc-bar"><i data-bar="0"></i></span></span>' },
-        { raw: '<span class="rc-chip"><i class="rc-dot" data-dot="1"></i><span data-name="1">Rival</span><b data-score="1">0</b><small>/' + TARGET + '</small><svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="1">' + LIVES + '</b><span class="rc-bar"><i data-bar="1"></i></span></span>' },
+        { raw: '<span class="rc-chip"><i class="rc-dot" data-dot="1"></i><span data-name="1">Rival</span><b data-score="1">0</b><small>/<span data-target>' + TARGET + '</span></small><svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="1">' + LIVES + '</b><span class="rc-bar"><i data-bar="1"></i></span></span>' },
         { raw: '<span class="rc-chip"><small>TIME</small><b data-timer>0:00</b></span>' },
+        { raw: '<span class="rc-chip" data-levelchip><b data-levelname>Level 1</b></span>' },
         { raw: '<span class="rc-chip" data-status-wrap data-state="ready"><i class="rc-status-dot"></i><span data-status>Ready</span></span>' },
         { raw: '<span class="rc-chip" data-first-chip>FIRST <b data-first>—</b></span>' },
         { raw: '<span class="rc-chip rc-badge" data-cheatbadge hidden>CHEATS</span>' },
@@ -335,8 +679,8 @@ export function mount(root, context = {}) {
       overlays: {
         intro: {
           title: "Road Crossing",
-          body: `<span class="rc-role" data-role>Preparing the race…</span><ul class="rc-bullets"><li>Race to row <b>${TARGET}</b> before your rival. ${LIVES} lives each.</li><li>The camera <b>never stops</b> — fall behind and you lose a life.</li><li>Cross roads through gaps, ride logs, wait out trains.</li></ul><p class="rc-note">Your best row is shown in the info panel.</p>`,
-          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Start race</button><button class="gui-btn" type="button" data-help>How to play</button></div></div>',
+          body: `<span class="rc-role" data-role>Preparing the race…</span><ul class="rc-bullets"><li>Reach the checkered line at row <b data-target>${TARGET}</b> before your rival. <b data-lives-note>${LIVES}</b> lives each.</li><li>The camera <b>never stops</b> — fall behind and you lose a life.</li><li>Cross roads through gaps, ride logs, wait out trains.</li></ul><p class="rc-note" data-levelnote></p>`,
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Start level</button><button class="gui-btn" type="button" data-act="prev" data-prev hidden>Previous level</button><button class="gui-btn" type="button" data-help>How to play</button></div></div>',
         },
         count: {
           title: "",
@@ -349,14 +693,16 @@ export function mount(root, context = {}) {
         end: {
           title: '<span data-endtitle>Finished</span>',
           body: '<p data-endreason></p><div class="rc-stats" data-endstats></div><p class="rc-note" data-endbest></p>',
-          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart">Rematch</button><button class="gui-btn" type="button" data-exit>Exit game</button></div></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart" data-restart-label>Rematch</button><button class="gui-btn" type="button" data-exit>Exit game</button></div></div>',
         },
         help: {
           title: "How to play",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", items: [
-              `Be the first to reach row <b>${TARGET}</b> (checkered line). ${LIVES} lives each; losing all lives eliminates you.`,
+              "Be the first to reach the checkered finish line (the row target is shown in the HUD). Losing all lives eliminates you.",
+              "Campaign: clear a trek to unlock the next level. 100 handcrafted treks, then the endless generator from 101+.",
+              "Checkpoints on the trek grant a short grace and +1 life (up to the level's starting lives).",
               "A coin flip decides who moves first — the other joins 0.7s later.",
               "Your character, P1/P2 slot and spawn side are randomized every match (also in multiplayer).",
             ] },
@@ -438,6 +784,7 @@ export function mount(root, context = {}) {
         lives: [$('[data-lives="0"]'), $('[data-lives="1"]')],
         dot: [$('[data-dot="0"]'), $('[data-dot="1"]')],
         bar: [$('[data-bar="0"]'), $('[data-bar="1"]')],
+        level: $('[data-hud="level"]'), levelName: $("[data-levelname]"),
         timer: $("[data-timer]"), status: $("[data-status]"), statusWrap: $("[data-status-wrap]"),
         cheatBadge: $("[data-cheatbadge]"), first: $("[data-first]"),
         pauseLabel: $("[data-pause-label]"), pauseIcon: $("[data-pause-ico]"),
@@ -446,6 +793,7 @@ export function mount(root, context = {}) {
     const el = {
         role: $("[data-role]"), best: $('[data-hud="best"]'), count: $("[data-count]"), countNote: $("[data-countnote]"),
         endTitle: $("[data-endtitle]"), endReason: $("[data-endreason]"), endStats: $("[data-endstats]"), endBest: $("[data-endbest]"),
+        levelNote: $("[data-levelnote]"), livesNote: $("[data-lives-note]"), restartLabel: $("[data-restart-label]"), prev: $("[data-prev]"),
         toast: $("[data-toast]"),
     };
     if (online) { $('[data-btncheats]').style.display = "none"; $('[data-btnpause]').style.display = "none"; }
@@ -461,24 +809,33 @@ export function mount(root, context = {}) {
     const slotOf = (i) => (state ? state.slots[i] : i);
 
     /* ---------- state serializable ---------- */
-    function mkPlayer(slot) {
+    function mkPlayer(slot, lives) {
         const x = (slot === 0 ? 3 : 6) * CELL + 20;
-        return { row: 0, x, lives: LIVES, maxRow: 0, alive: true, invulnUntil: 0, nextHopAt: 0, releaseAt: 0, slide: null, fx: null };
+        return { row: 0, x, lives, maxRow: 0, alive: true, invulnUntil: 0, nextHopAt: 0, releaseAt: 0, slide: null, fx: null, cpNext: 0 };
     }
     function initState() {
-        const seed = pickSeed();
+        const lvl = currentLevel;
+        const world = lvl.world || worldFor(lvl);
+        /* Online: trek klasik dengan seed acak yang diaudit. Solo: seed level campaign. */
+        const seed = online ? pickSeed(world) : lvl.seed;
         const flip = Math.random() < 0.5;
         return {
-            seed,
+            seed, world,
+            level: { idx: lvl.idx || 1, name: lvl.name, target: lvl.target, endless: !!lvl.endless, mods: lvl.mods },
+            target: lvl.target,
+            livesMax: lvl.lives,
+            checkpoints: online ? [] : (lvl.checkpoints || []).slice(),
+            nextLevel: null, cleared: false,
             phase: "intro", // intro | countdown | running | finished
             gt: 0, camY: 0, cdEnd: 0, camStartAt: 0, finishGt: 0,
             firstMover: Math.random() < 0.5 ? 0 : 1, // koin: siapa jalan duluan
             slots: flip ? [0, 1] : [1, 0],           // karakter + sisi spawn acak
             pnum: Math.random() < 0.5 ? [1, 2] : [2, 1], // posisi P1/P2 acak (multiplayer & vs bot)
-            players: [mkPlayer(flip ? 0 : 1), mkPlayer(flip ? 1 : 0)],
+            players: [mkPlayer(flip ? 0 : 1, lvl.lives), mkPlayer(flip ? 1 : 0, lvl.lives)],
             winner: null, reason: "",
         };
     }
+    const rowAt = (i) => rowFor(state.seed, i, state.world);
     function beginCountdown() {
         state.phase = "countdown";
         state.cdEnd = state.gt + COUNTDOWN_MS;
@@ -488,14 +845,21 @@ export function mount(root, context = {}) {
         state.players[1 - f].releaseAt = state.cdEnd + RELEASE_STAGGER;
         publish();
     }
-    function newGame() {
+    function loadLevel(n, start = true) {
+        if (!online) levelNum = clampLevel(n);
+        currentLevel = currentLevelFor(levelNum);
         state = initState();
         cheatsUsed = cheats.god || cheats.slow || cheats.freeze || cheats.fast;
         paused = false; pausedAt = 0;
         ui.help = false; ui.cheats = false;
         view.anim = [null, null];
         view.botNext = 0; view.botFwd = 0;
-        beginCountdown();
+        view.staticKey = "";
+        if (start) beginCountdown();
+        else publish();
+    }
+    function newGame(n) {
+        loadLevel(typeof n === "number" ? n : levelNum, true);
     }
 
     /* ---------- aksi (template pattern) ---------- */
@@ -506,7 +870,12 @@ export function mount(root, context = {}) {
         if (destroyed || !state || !action || typeof action.type !== "string") return;
         actor = actor === 1 ? 1 : 0;
         if (action.type === "start") { if (state.phase === "intro") beginCountdown(); return; }
-        if (action.type === "restart") { newGame(); return; }
+        if (action.type === "prev") { if (!online) loadLevel(Math.max(1, levelNum - 1), false); return; }
+        if (action.type === "restart") {
+            if (!online && state.phase === "finished" && state.cleared && state.nextLevel) newGame(state.nextLevel);
+            else newGame(levelNum);
+            return;
+        }
         if (action.type !== "hop" || state.phase !== "running") return;
         const p = state.players[actor];
         if (!p || !p.alive) return;
@@ -525,7 +894,7 @@ export function mount(root, context = {}) {
         const p = state.players[a];
         const nr = p.row + dr, nc = clamp(colOf(p) + dc, 0, COLS - 1);
         if (nr < 0 || nr < Math.floor(state.camY)) return;
-        const sp = rowFor(state.seed, nr);
+        const sp = rowAt(nr);
         if (treeAt(sp, nc)) { p.nextHopAt = state.gt + 120; return; } // terhalang pohon/batu
         const x0 = p.x, r0 = p.row;
         p.row = nr; p.x = nc * CELL + 20;
@@ -533,9 +902,22 @@ export function mount(root, context = {}) {
         p.nextHopAt = state.gt + (!online && cheats.fast && a === playerIndex ? FAST_HOP_MS : HOP_MS);
         p.slide = sp.type === "ice" ? { dr, dc, nextAt: state.gt + SLIDE_MS } : null;
         view.anim[a] = { x0, r0, x1: p.x, r1: nr, t0: performance.now(), dur: 90, arc: dr !== 0 };
+        updateCheckpoint(a);
         stepPlayer(a, 0); // cek pendaratan langsung
-        if (p.alive && p.maxRow >= TARGET) return finish(a, nameOf(a) + " reached row " + TARGET + ".");
+        if (p.alive && p.maxRow >= state.target) return finish(a, nameOf(a) + " reached row " + state.target + ".");
         forcePub = true;
+    }
+
+    function updateCheckpoint(a) {
+        if (online || a !== playerIndex || !state) return;
+        const p = state.players[a], cps = state.checkpoints || [];
+        while (p.cpNext < cps.length && p.maxRow >= cps[p.cpNext]) {
+            const row = cps[p.cpNext++];
+            p.lives = Math.min(state.livesMax, p.lives + 1);
+            p.invulnUntil = Math.max(p.invulnUntil, state.gt + 1200);
+            toast("Checkpoint row " + row + " · +1 life");
+            forcePub = true;
+        }
     }
 
     function stepPlayer(a, wdt) {
@@ -545,16 +927,17 @@ export function mount(root, context = {}) {
         if (p.slide && state.gt >= p.slide.nextAt) {
             const { dr, dc } = p.slide;
             const nr = p.row + dr, nc = clamp(colOf(p) + dc, 0, COLS - 1);
-            const sp = rowFor(state.seed, nr);
+            const sp = rowAt(nr);
             if (sp.type === "ice" && !treeAt(sp, nc) && nr >= Math.floor(state.camY) && (nr !== p.row || nc !== colOf(p))) {
                 const x0 = p.x, r0 = p.row;
                 p.row = nr; p.x = nc * CELL + 20; p.maxRow = Math.max(p.maxRow, nr);
                 view.anim[a] = { x0, r0, x1: p.x, r1: nr, t0: performance.now(), dur: 70, arc: false };
                 p.slide.nextAt = state.gt + SLIDE_MS;
-                if (p.maxRow >= TARGET) return finish(a, nameOf(a) + " reached row " + TARGET + ".");
+                updateCheckpoint(a);
+                if (p.maxRow >= state.target) return finish(a, nameOf(a) + " reached row " + state.target + ".");
             } else p.slide = null;
         }
-        const spec = rowFor(state.seed, p.row);
+        const spec = rowAt(p.row);
         const inv = state.gt < p.invulnUntil || god(a);
         if (spec.type === "river") {
             if (!padAt(spec, p.x)) {
@@ -573,8 +956,8 @@ export function mount(root, context = {}) {
     function respawn(a, startRow, invMs) {
         const p = state.players[a];
         let r = Math.max(startRow ?? p.row, Math.floor(state.camY) + 2);
-        while (r < TARGET) {
-            const sp = rowFor(state.seed, r);
+        while (r < state.target) {
+            const sp = rowAt(r);
             if (sp.type === "grass" || sp.type === "ice") {
                 const cands = [sp.path, sp.path - 1, sp.path + 1, ...Array(COLS).keys()];
                 const c = cands.find((c) => c >= 0 && c < COLS && !treeAt(sp, c));
@@ -582,7 +965,7 @@ export function mount(root, context = {}) {
             }
             r++;
         }
-        if (r >= TARGET) { p.row = TARGET - 1; p.x = rowFor(state.seed, TARGET - 1).path * CELL + 20; }
+        if (r >= state.target) { p.row = state.target - 1; p.x = rowAt(state.target - 1).path * CELL + 20; }
         p.maxRow = Math.max(p.maxRow, p.row);
         p.invulnUntil = state.gt + (invMs ?? INVULN_MS);
         p.slide = null;
@@ -614,10 +997,22 @@ export function mount(root, context = {}) {
         state.winner = winner;
         state.reason = reason;
         state.finishGt = state.gt;
-        if (!online && !cheatsUsed) {
+        const won = winner === playerIndex;
+        state.cleared = !online && won && !cheatsUsed;
+        if (!online && !cheatsUsed && campaign) {
             const mine = state.players[playerIndex].maxRow;
-            if (mine > best) { best = mine; try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { } }
+            campaign.bestRow = Math.max(campaign.bestRow, mine);
+            if (state.cleared) {
+                const next = levelNum + 1;
+                /* Replay level lama tidak boleh menurunkan progres campaign. */
+                campaign.level = Math.max(campaign.level, next);
+                campaign.best = Math.max(campaign.best, next);
+                state.nextLevel = next;
+            }
+            saveCampaign(campaign);
+            bestLevel = campaign.best;
         }
+        view.staticKey = "";
         publish();
     }
 
@@ -625,7 +1020,7 @@ export function mount(root, context = {}) {
     function botSafe(p, dr, dc, look) {
         const nr = p.row + dr, nc = clamp(colOf(p) + dc, 0, COLS - 1);
         if (nr < 0 || nr < Math.floor(state.camY)) return false;
-        const sp = rowFor(state.seed, nr), nx = nc * CELL + 20, t = state.gt;
+        const sp = rowAt(nr), nx = nc * CELL + 20, t = state.gt;
         if (sp.type === "grass") return !treeAt(sp, nc);
         if (sp.type === "ice") return true;
         if (sp.type === "road") return !carHit(sp, nx, t) && (look === 0 || !carHit(sp, nx, t + look));
@@ -640,7 +1035,8 @@ export function mount(root, context = {}) {
         if (online || state.phase !== "running") return;
         const p = state.players[1];
         if (!p.alive || state.gt < p.releaseAt || p.slide || state.gt < view.botNext) return;
-        const sp = rowFor(state.seed, p.row);
+        const sp = rowAt(p.row);
+        const botMult = Math.max(0.4, state.level?.mods?.bot || 1);
         const urgent = p.row - state.camY < 2.0;
         let danger = false;
         if (sp.type === "road") danger = carHit(sp, p.x, state.gt + 300);
@@ -649,12 +1045,12 @@ export function mount(root, context = {}) {
             const lg = logAt(sp, p.x, state.gt);
             danger = !lg || !logAt(sp, p.x + lg.vx * 0.2, state.gt + 200);
         }
-        const idle = () => { view.botNext = state.gt + 300 + Math.random() * 260; };
+        const idle = () => { view.botNext = state.gt + (300 + Math.random() * 260) / botMult; };
         const tryHop = (dr, dc) => {
             if (dr === 1 && state.gt < view.botFwd && !urgent && !danger) return false;
             applyAction({ type: "hop", dr, dc }, 1);
-            if (dr === 1) view.botFwd = state.gt + 480 + Math.random() * 340; // pace bot bisa dikalahkan
-            view.botNext = state.gt + 180 + Math.random() * 160;
+            if (dr === 1) view.botFwd = state.gt + (480 + Math.random() * 340) / botMult; // pace bot bisa dikalahkan
+            view.botNext = state.gt + (180 + Math.random() * 160) / botMult;
             return true;
         };
         if (Math.random() < 0.12 && !urgent && !danger) return idle();
@@ -666,7 +1062,7 @@ export function mount(root, context = {}) {
             if (botSafe(p, -1, 0, 120) && tryHop(-1, 0)) return;
             if (botSafe(p, 1, 0, 0) && tryHop(1, 0)) return;
         } else {
-            const nxt = rowFor(state.seed, p.row + 1), c = colOf(p);
+            const nxt = rowAt(p.row + 1), c = colOf(p);
             if ((sp.type === "grass" || sp.type === "ice") && nxt.type === "river" && !padAt(nxt, p.x) && !logAt(nxt, p.x, state.gt + 300)) {
                 for (const dc of [-1, 1]) {
                     const nc = c + dc;
@@ -688,7 +1084,7 @@ export function mount(root, context = {}) {
         const p = state.players[playerIndex];
         cheatsUsed = true;
         if (kind === "lives") { p.lives = Math.min(9, p.lives + 3); toast("+3 lives"); }
-        if (kind === "warp" && state.phase === "running" && p.alive) { respawn(playerIndex, Math.min(p.row + 5, TARGET - 1), 900); toast("Warped +5 rows"); }
+        if (kind === "warp" && state.phase === "running" && p.alive) { respawn(playerIndex, Math.min(p.row + 5, state.target - 1), 900); toast("Warped +5 rows"); }
         forcePub = true;
     }
 
@@ -702,7 +1098,7 @@ export function mount(root, context = {}) {
         let s = "";
         const i0 = Math.floor(camY) - 1, i1 = i0 + VIS + 2;
         for (let i = i0; i <= i1; i++) {
-            const spec = rowFor(state.seed, Math.max(0, i));
+            const spec = rowAt(Math.max(0, i));
             const y = rowY(i, camY);
             if (spec.type === "grass") {
                 s += `<rect x="0" y="${y.toFixed(1)}" width="${W}" height="${CELL + 0.5}" fill="${i % 2 ? "#96d15c" : "#9fd964"}"/>`;
@@ -715,7 +1111,7 @@ export function mount(root, context = {}) {
                         else s += `<rect x="${cx - 3}" y="${y + 26}" width="6" height="9" fill="#8a5a3b"/><polygon points="${cx - 14},${y + 28} ${cx + 14},${y + 28} ${cx},${y + 4}" fill="#2f7a3d"/>`;
                     }
                 }
-                if (i === TARGET) {
+                if (i === state.target) {
                     for (let c = 0; c < COLS; c++) {
                         s += `<rect x="${c * 40}" y="${y + 8}" width="20" height="12" fill="#0f172a"/><rect x="${c * 40 + 20}" y="${y + 8}" width="20" height="12" fill="#ffffff"/>`;
                         s += `<rect x="${c * 40}" y="${y + 20}" width="20" height="12" fill="#ffffff"/><rect x="${c * 40 + 20}" y="${y + 20}" width="20" height="12" fill="#0f172a"/>`;
@@ -749,7 +1145,7 @@ export function mount(root, context = {}) {
         const i0 = Math.floor(camY) - 1, i1 = i0 + VIS + 2;
         const CAR_COLS = ["#ef6461", "#f4a259", "#5aa9e6", "#9b5de5", "#43aa8b"];
         for (let i = i0; i <= i1; i++) {
-            const spec = rowFor(state.seed, Math.max(0, i));
+            const spec = rowAt(Math.max(0, i));
             const y = rowY(i, camY);
             if (spec.type === "road") {
                 for (let k = 0; k < spec.n; k++) {
@@ -854,17 +1250,24 @@ export function mount(root, context = {}) {
     }
 
     function renderStatic() {
-        const key = [state.phase, state.seed, state.winner, rivalName(), ui.help, ui.cheats, paused, cheatsUsed, best].join("|");
+        const key = [state.phase, state.seed, state.winner, rivalName(), ui.help, ui.cheats, paused, cheatsUsed, bestLevel, levelNum, state.cleared].join("|");
         if (key === view.staticKey) return;
         view.staticKey = key;
-        const mine = state.players[playerIndex], slot = slotOf(playerIndex);
+        const slot = slotOf(playerIndex);
         for (let a = 0; a < 2; a++) {
             hud.name[a].textContent = nameOf(a) + " · P" + state.pnum[a];
             hud.dot[a].style.background = SLOT_COLOR[slotOf(a)];
             hud.bar[a].style.background = SLOT_COLOR[slotOf(a)];
         }
-        el.role.textContent = `You are the ${SLOT_NAME[slot]} · P${state.pnum[playerIndex]} · ${slot === 0 ? "left" : "right"} spawn — coin flip: ${nameOf(state.firstMover)} moves first`;
-        el.best.textContent = best > 0 ? String(best) : "—";
+        hud.level.textContent = online ? "Online" : (levelNum > CAMPAIGN_TOTAL ? "Endless " + levelNum : "Lv " + levelNum + "/" + CAMPAIGN_TOTAL);
+        hud.levelName.textContent = state.level.name;
+        root.querySelectorAll("[data-target]").forEach((n) => { n.textContent = String(state.target); });
+        const lvTag = online ? "Online race" : `Level ${levelNum} · ${state.level.name}`;
+        el.role.textContent = `${lvTag} · reach row ${state.target} — you are the ${SLOT_NAME[slot]} · P${state.pnum[playerIndex]} · coin flip: ${nameOf(state.firstMover)} moves first`;
+        el.best.textContent = bestLevel > 0 ? String(bestLevel) : "—";
+        el.levelNote.textContent = online ? "Online race: host simulates the world." : (currentLevel.note || "Clear the trek to unlock the next level.");
+        if (el.livesNote) el.livesNote.textContent = String(state.livesMax);
+        el.prev.hidden = online || levelNum <= 1;
         hud.first.textContent = nameOf(state.firstMover);
         el.countNote.textContent = nameOf(state.firstMover) + " moves first, " + nameOf(1 - state.firstMover) + " joins 0.7s later";
         /* overlay visibility: help > cheats > phase overlays */
@@ -885,16 +1288,24 @@ export function mount(root, context = {}) {
         /* hasil akhir */
         if (state.phase === "finished") {
             const win = state.winner === playerIndex, draw = state.winner == null;
-            el.endTitle.textContent = draw ? "Draw" : win ? "You win!" : nameOf(state.winner) + " wins";
+            el.endTitle.textContent = draw ? "Draw" : win ? (state.cleared ? "Level clear!" : "You win!") : nameOf(state.winner) + " wins";
             el.endTitle.className = draw ? "" : win ? "rc-win" : "rc-lose";
             el.endReason.textContent = state.reason;
             const t = Math.max(0, (state.finishGt - state.cdEnd) / 1000);
             el.endStats.innerHTML =
-                `<div>${nameOf(0)}<b>${state.players[0].maxRow} rows</b>${state.players[0].lives} lives left</div>` +
-                `<div>${nameOf(1)}<b>${state.players[1].maxRow} rows</b>${state.players[1].lives} lives left</div>` +
+                `<div>${nameOf(0)}<b>${state.players[0].maxRow}/${state.target}</b>${state.players[0].lives} lives left</div>` +
+                `<div>${nameOf(1)}<b>${state.players[1].maxRow}/${state.target}</b>${state.players[1].lives} lives left</div>` +
                 `<div>Race time<b>${fmtTime(t)}</b></div>` +
-                `<div>Best row<b>${best}</b></div>`;
-            el.endBest.textContent = online ? "Online race — host simulates the world." : cheatsUsed ? "Cheats were used — best score not saved." : "Best score saved locally.";
+                `<div>Best level<b>${bestLevel || "—"}</b></div>` +
+                (!online && campaign ? `<div>Best row<b>${campaign.bestRow}</b></div>` : "");
+            el.endBest.textContent = online
+                ? "Online race — host simulates the world."
+                : cheatsUsed
+                    ? "Cheats were used — campaign progress not saved."
+                    : state.cleared
+                        ? (state.nextLevel > CAMPAIGN_TOTAL ? "Level 100 cleared! Endless 101+ unlocked." : `Level ${state.nextLevel} unlocked.`)
+                        : "Level not cleared. Retry the trek.";
+            if (el.restartLabel) el.restartLabel.textContent = online ? "Rematch" : state.cleared ? (state.nextLevel > CAMPAIGN_TOTAL ? "Start endless" : "Next level") : "Retry level";
         }
     }
     const fmtTime = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
@@ -911,7 +1322,7 @@ export function mount(root, context = {}) {
             const p = state.players[a];
             hud.score[a].textContent = p.maxRow;
             hud.lives[a].textContent = p.lives;
-            hud.bar[a].style.width = Math.min(100, (p.maxRow / TARGET) * 100) + "%";
+            hud.bar[a].style.width = Math.min(100, (p.maxRow / state.target) * 100) + "%";
         }
         const endT = state.phase === "finished" ? state.finishGt : view.gt;
         hud.timer.textContent = fmtTime(Math.max(0, (endT - state.cdEnd) / 1000));
@@ -962,7 +1373,7 @@ export function mount(root, context = {}) {
             if (state.gt >= state.camStartAt) {
                 let leader = 0;
                 for (const p of state.players) if (p.alive) leader = Math.max(leader, p.row, p.maxRow);
-                let spd = CAM_MIN + (CAM_MAX - CAM_MIN) * clamp(leader / TARGET, 0, 1);
+                let spd = (CAM_MIN + (CAM_MAX - CAM_MIN) * clamp(leader / state.target, 0, 1)) * (state.level?.mods?.cam || 1);
                 if (!online && cheats.freeze) spd = 0;
                 state.camY += wdt * spd; // kamera SELALU maju (anti-AFK)
                 const follow = leader - (VIS - 3);
@@ -1127,7 +1538,7 @@ export function mount(root, context = {}) {
         }
         const b = event.target.closest("[data-act],[data-restart],[data-help],[data-cheats],[data-pause],[data-close],[data-cheatbtn]");
         if (!b) return;
-        if (b.dataset.act === "start" || b.dataset.act === "restart") submitAction({ type: b.dataset.act });
+        if (b.dataset.act === "start" || b.dataset.act === "restart" || b.dataset.act === "prev") submitAction({ type: b.dataset.act });
         else if (b.hasAttribute("data-restart")) submitAction({ type: "restart" });
         else if (b.hasAttribute("data-help")) toggleHelp();
         else if (b.hasAttribute("data-cheats")) toggleCheats();

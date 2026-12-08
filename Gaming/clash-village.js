@@ -86,7 +86,9 @@ export function mount(root, context = {}) {
   const { onExit = () => {} } = context;
   const NS = "http://www.w3.org/2000/svg";
   const ATK_TIME = 90, DEF_TIME = 75;
-  const CAMPAIGN_STORE = "cv_campaign_v2";
+  const CAMPAIGN_STORE = "cv_campaign_v3";
+  const BEST_KEY = "clashVillageBest_v2";
+  const CAMPAIGN_SCHEMA = 3;
 
   /* ---------------- helpers ---------------- */
   const $ = (s) => root.querySelector(s);
@@ -126,13 +128,13 @@ export function mount(root, context = {}) {
   /* ---------------- state ---------------- */
   let state = null;
   let gbis = loadGbisState();
-  let best = 0; try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch {}
+  let best = 0; try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch {}
   let cheated = false;
   const flags = { god:false, onehit:false, freeze:false };
 
   function freshState() {
     return {
-      v: 2, phase: "build", round: 1, mode: "hv", levels: { hv: 6, bb: 6, cc: 2 }, district: "peak", stage: 1,
+      v: CAMPAIGN_SCHEMA, schema: CAMPAIGN_SCHEMA, phase: "build", round: 1, mission: 1, mode: "hv", levels: { hv: 6, bb: 6, cc: 2 }, district: "peak", stage: 1,
       gold: 1200, elixir: 1200, army: { barb: 0, arch: 0, giant: 0 },
       layouts: {}, battle: null, enemy: null, aiArmy: null, lastResult: null,
       heat: 0, showRanges: false,
@@ -142,21 +144,43 @@ export function mount(root, context = {}) {
   function loadState() {
     try {
       const raw = localStorage.getItem(CAMPAIGN_STORE);
-      if (raw) { const p = JSON.parse(raw); if (p && p.v === 2) { state = { ...freshState(), ...p }; state.layouts = p.layouts || {}; state.levels = { ...freshState().levels, ...(p.levels||{}) }; return; } }
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && (p.v === CAMPAIGN_SCHEMA || p.schema === CAMPAIGN_SCHEMA)) {
+          state = { ...freshState(), ...p };
+          state.layouts = p.layouts || {};
+          state.levels = { ...freshState().levels, ...(p.levels||{}) };
+          state.mission = Math.max(1, (+p.mission || 1));
+          seedStarter();
+          return;
+        }
+      }
     } catch {}
+    // Old v2/legacy progress is intentionally ignored (campaign reset to predefined missions).
+    try { localStorage.removeItem("cv_campaign_v2"); } catch {}
     state = freshState();
     seedStarter();
   }
   function seedStarter() {
     const hvKey = layoutKey("hv", 6, "peak");
-    if (state.layouts[hvKey]?.buildings?.length) return;
-    const b = generateLayout("hv", 6, "peak", "ring", "cv-starter-hv6");
-    state.layouts[hvKey] = { buildings: b };
+    if (!state.layouts[hvKey]?.buildings?.length) {
+      const b = generateLayout("hv", 6, "peak", "ring", "cv-starter-hv6");
+      state.layouts[hvKey] = { buildings: b };
+    }
+    // Ensure a basic layout exists for modes that missions may target (so defense isn't empty).
+    const bbKey = layoutKey("bb", 6, "peak");
+    if (!state.layouts[bbKey]?.buildings?.length) {
+      state.layouts[bbKey] = { buildings: generateLayout("bb", 6, "peak", "ring", "cv-starter-bb6") };
+    }
+    const ccKey = layoutKey("cc", 2, "peak");
+    if (!state.layouts[ccKey]?.buildings?.length) {
+      state.layouts[ccKey] = { buildings: generateLayout("cc", 2, "peak", "ring", "cv-starter-cc2") };
+    }
   }
 
   function updateBest() {
     const score = thLvl() * 100 + bhLvl() * 10 + chLvl();
-    if (!cheated && score > best) { best = score; try { localStorage.setItem(META.bestKey, String(best)); } catch {} }
+    if (!cheated && score > best) { best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch {} }
   }
 
   /* ---------------- dynamic board ---------------- */
@@ -319,22 +343,1775 @@ export function mount(root, context = {}) {
   }
   function finishBattle(b) { if (b.done) return; b.done=true; b.pct = b.totalW ? Math.round(100*b.deadW/b.totalW) : 0; b.stars = starsFor(b.pct, b.thDown); }
 
+
+
+  /* ---------------- campaign missions (100 handcrafted + 101+ endless) ---------------- */
+  const CAMPAIGN_LEVELS = [
+  {
+    id: 1,
+    name: "Village Scout",
+    mode: "hv",
+    hall: 1,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m01-ring-hv1",
+    objective: {
+      starsMin: 1,
+      pctMin: 20
+    },
+    startGold: 1030,
+    startElixir: 1030,
+    lootMult: 0.91,
+    enemyScale: 0.61
+  },
+  {
+    id: 2,
+    name: "Farmyard Raid",
+    mode: "hv",
+    hall: 1,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m02-comp-hv1",
+    objective: {
+      starsMin: 1,
+      pctMin: 25
+    },
+    startGold: 1060,
+    startElixir: 1060,
+    lootMult: 0.92,
+    enemyScale: 0.63
+  },
+  {
+    id: 3,
+    name: "Broken Fence",
+    mode: "hv",
+    hall: 1,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m03-anti2-hv1",
+    objective: {
+      starsMin: 1,
+      pctMin: 30
+    },
+    startGold: 1090,
+    startElixir: 1090,
+    lootMult: 0.93,
+    enemyScale: 0.65
+  },
+  {
+    id: 4,
+    name: "Goblin Outpost",
+    mode: "hv",
+    hall: 1,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m04-antiground-hv1",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 1120,
+    startElixir: 1120,
+    lootMult: 0.94,
+    enemyScale: 0.66
+  },
+  {
+    id: 5,
+    name: "Cannon Yard",
+    mode: "hv",
+    hall: 2,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m05-ring-hv2",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 1150,
+    startElixir: 1150,
+    lootMult: 0.95,
+    enemyScale: 0.67
+  },
+  {
+    id: 6,
+    name: "Storehouse Hit",
+    mode: "hv",
+    hall: 2,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m06-comp-hv2",
+    objective: {
+      starsMin: 1,
+      pctMin: 20
+    },
+    startGold: 1180,
+    startElixir: 1180,
+    lootMult: 0.96,
+    enemyScale: 0.69
+  },
+  {
+    id: 7,
+    name: "Wall Gap",
+    mode: "hv",
+    hall: 2,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m07-anti2-hv2",
+    objective: {
+      starsMin: 1,
+      pctMin: 25
+    },
+    startGold: 1210,
+    startElixir: 1210,
+    lootMult: 0.97,
+    enemyScale: 0.7
+  },
+  {
+    id: 8,
+    name: "Archer Post",
+    mode: "hv",
+    hall: 2,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m08-antiground-hv2",
+    objective: {
+      starsMin: 1,
+      pctMin: 30
+    },
+    startGold: 1240,
+    startElixir: 1240,
+    lootMult: 0.98,
+    enemyScale: 0.72
+  },
+  {
+    id: 9,
+    name: "River Camp",
+    mode: "hv",
+    hall: 3,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m09-ring-hv3",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 1270,
+    startElixir: 1270,
+    lootMult: 0.99,
+    enemyScale: 0.73
+  },
+  {
+    id: 10,
+    name: "Supply Run",
+    mode: "hv",
+    hall: 3,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m10-comp-hv3",
+    objective: {
+      starsMin: 2,
+      pctMin: 40
+    },
+    startGold: 1300,
+    startElixir: 1300,
+    lootMult: 1,
+    enemyScale: 0.75
+  },
+  {
+    id: 11,
+    name: "Twin Cannons",
+    mode: "hv",
+    hall: 3,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m11-anti2-hv3",
+    objective: {
+      starsMin: 2,
+      pctMin: 20
+    },
+    startGold: 1330,
+    startElixir: 1330,
+    lootMult: 1.01,
+    enemyScale: 0.76
+  },
+  {
+    id: 12,
+    name: "Mortar Hill",
+    mode: "hv",
+    hall: 3,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m12-antiground-hv3",
+    objective: {
+      starsMin: 2,
+      pctMin: 25
+    },
+    startGold: 1360,
+    startElixir: 1360,
+    lootMult: 1.02,
+    enemyScale: 0.78
+  },
+  {
+    id: 13,
+    name: "Gold Grab",
+    mode: "hv",
+    hall: 4,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m13-ring-hv4",
+    objective: {
+      starsMin: 2,
+      pctMin: 30
+    },
+    startGold: 1390,
+    startElixir: 1390,
+    lootMult: 1.03,
+    enemyScale: 0.79
+  },
+  {
+    id: 14,
+    name: "Elixir Rush",
+    mode: "hv",
+    hall: 4,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m14-comp-hv4",
+    objective: {
+      starsMin: 2,
+      pctMin: 35
+    },
+    startGold: 1420,
+    startElixir: 1420,
+    lootMult: 1.04,
+    enemyScale: 0.81
+  },
+  {
+    id: 15,
+    name: "Watchtower",
+    mode: "hv",
+    hall: 4,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m15-anti2-hv4",
+    objective: {
+      starsMin: 2,
+      pctMin: 40
+    },
+    startGold: 1450,
+    startElixir: 1450,
+    lootMult: 1.05,
+    enemyScale: 0.82
+  },
+  {
+    id: 16,
+    name: "Barracks Raid",
+    mode: "hv",
+    hall: 4,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m16-antiground-hv4",
+    objective: {
+      starsMin: 2,
+      pctMin: 20
+    },
+    startGold: 1480,
+    startElixir: 1480,
+    lootMult: 1.06,
+    enemyScale: 0.84
+  },
+  {
+    id: 17,
+    name: "Stone Ring",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m17-ring-hv5",
+    objective: {
+      starsMin: 2,
+      pctMin: 25
+    },
+    startGold: 1510,
+    startElixir: 1510,
+    lootMult: 1.07,
+    enemyScale: 0.85
+  },
+  {
+    id: 18,
+    name: "Hidden Trap",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m18-comp-hv5",
+    objective: {
+      starsMin: 2,
+      pctMin: 30
+    },
+    startGold: 1540,
+    startElixir: 1540,
+    lootMult: 1.08,
+    enemyScale: 0.87
+  },
+  {
+    id: 19,
+    name: "Outer Yard",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m19-anti2-hv5",
+    objective: {
+      starsMin: 2,
+      pctMin: 35
+    },
+    startGold: 1570,
+    startElixir: 1570,
+    lootMult: 1.09,
+    enemyScale: 0.89
+  },
+  {
+    id: 20,
+    name: "Hall Probe",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m20-antiground-hv5",
+    objective: {
+      starsMin: 2,
+      pctMin: 40
+    },
+    startGold: 1600,
+    startElixir: 1600,
+    lootMult: 1.1,
+    enemyScale: 0.9
+  },
+  {
+    id: 21,
+    name: "Northern Ridge",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m21-noring-hv5",
+    objective: {
+      starsMin: 1,
+      pctMin: 30
+    },
+    startGold: 1440,
+    startElixir: 1440,
+    lootMult: 1.01,
+    enemyScale: 0.76
+  },
+  {
+    id: 22,
+    name: "Sand Wall",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m22-df-hv5",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 1480,
+    startElixir: 1480,
+    lootMult: 1.02,
+    enemyScale: 0.77
+  },
+  {
+    id: 23,
+    name: "Bomb Alley",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m23-ring-hv5",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 1520,
+    startElixir: 1520,
+    lootMult: 1.03,
+    enemyScale: 0.79
+  },
+  {
+    id: 24,
+    name: "Air Scout",
+    mode: "hv",
+    hall: 5,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m24-comp-hv5",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 1560,
+    startElixir: 1560,
+    lootMult: 1.04,
+    enemyScale: 0.8
+  },
+  {
+    id: 25,
+    name: "Spring Trap",
+    mode: "hv",
+    hall: 6,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m25-anti2-hv6",
+    objective: {
+      starsMin: 1,
+      pctMin: 50
+    },
+    startGold: 1600,
+    startElixir: 1600,
+    lootMult: 1.05,
+    enemyScale: 0.81
+  },
+  {
+    id: 26,
+    name: "Tesla Corner",
+    mode: "hv",
+    hall: 6,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m26-antiground-hv6",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 1640,
+    startElixir: 1640,
+    lootMult: 1.06,
+    enemyScale: 0.82
+  },
+  {
+    id: 27,
+    name: "Wizard Post",
+    mode: "hv",
+    hall: 6,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m27-antiair-hv6",
+    objective: {
+      starsMin: 1,
+      pctMin: 30
+    },
+    startGold: 1680,
+    startElixir: 1680,
+    lootMult: 1.07,
+    enemyScale: 0.83
+  },
+  {
+    id: 28,
+    name: "Crossfire",
+    mode: "hv",
+    hall: 6,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m28-spread-hv6",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 1720,
+    startElixir: 1720,
+    lootMult: 1.08,
+    enemyScale: 0.85
+  },
+  {
+    id: 29,
+    name: "Split Base",
+    mode: "hv",
+    hall: 7,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m29-noring-hv7",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 1760,
+    startElixir: 1760,
+    lootMult: 1.09,
+    enemyScale: 0.86
+  },
+  {
+    id: 30,
+    name: "Balloon Bait",
+    mode: "hv",
+    hall: 7,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m30-df-hv7",
+    objective: {
+      starsMin: 2,
+      pctMin: 45
+    },
+    startGold: 1800,
+    startElixir: 1800,
+    lootMult: 1.1,
+    enemyScale: 0.87
+  },
+  {
+    id: 31,
+    name: "Giant Push",
+    mode: "hv",
+    hall: 7,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m31-ring-hv7",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 1840,
+    startElixir: 1840,
+    lootMult: 1.11,
+    enemyScale: 0.88
+  },
+  {
+    id: 32,
+    name: "Archer Rain",
+    mode: "hv",
+    hall: 7,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m32-comp-hv7",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 1880,
+    startElixir: 1880,
+    lootMult: 1.12,
+    enemyScale: 0.89
+  },
+  {
+    id: 33,
+    name: "Mining Camp",
+    mode: "hv",
+    hall: 8,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m33-anti2-hv8",
+    objective: {
+      starsMin: 2,
+      pctMin: 30
+    },
+    startGold: 1920,
+    startElixir: 1920,
+    lootMult: 1.13,
+    enemyScale: 0.91
+  },
+  {
+    id: 34,
+    name: "Storages Out",
+    mode: "hv",
+    hall: 8,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m34-antiground-hv8",
+    objective: {
+      starsMin: 2,
+      pctMin: 35
+    },
+    startGold: 1960,
+    startElixir: 1960,
+    lootMult: 1.14,
+    enemyScale: 0.92
+  },
+  {
+    id: 35,
+    name: "Ring Trap",
+    mode: "hv",
+    hall: 8,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m35-antiair-hv8",
+    objective: {
+      starsMin: 2,
+      pctMin: 40
+    },
+    startGold: 2000,
+    startElixir: 2000,
+    lootMult: 1.15,
+    enemyScale: 0.93
+  },
+  {
+    id: 36,
+    name: "Open Core",
+    mode: "hv",
+    hall: 8,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m36-spread-hv8",
+    objective: {
+      starsMin: 2,
+      pctMin: 45
+    },
+    startGold: 2040,
+    startElixir: 2040,
+    lootMult: 1.16,
+    enemyScale: 0.94
+  },
+  {
+    id: 37,
+    name: "Double Mortar",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m37-noring-hv9",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2080,
+    startElixir: 2080,
+    lootMult: 1.17,
+    enemyScale: 0.95
+  },
+  {
+    id: 38,
+    name: "Sweeper Lane",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m38-df-hv9",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 2120,
+    startElixir: 2120,
+    lootMult: 1.18,
+    enemyScale: 0.97
+  },
+  {
+    id: 39,
+    name: "XBow Test",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m39-ring-hv9",
+    objective: {
+      starsMin: 2,
+      pctMin: 30
+    },
+    startGold: 2160,
+    startElixir: 2160,
+    lootMult: 1.19,
+    enemyScale: 0.98
+  },
+  {
+    id: 40,
+    name: "Queen Yard",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m40-comp-hv9",
+    objective: {
+      starsMin: 2,
+      pctMin: 35
+    },
+    startGold: 2200,
+    startElixir: 2200,
+    lootMult: 1.2,
+    enemyScale: 0.99
+  },
+  {
+    id: 41,
+    name: "War Entry",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m41-antiair-hv9",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 1835,
+    startElixir: 1835,
+    lootMult: 1.21,
+    enemyScale: 0.96
+  },
+  {
+    id: 42,
+    name: "Anti Hog",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m42-spread-hv9",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 1870,
+    startElixir: 1870,
+    lootMult: 1.22,
+    enemyScale: 0.97
+  },
+  {
+    id: 43,
+    name: "Lava Bait",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m43-noring-hv9",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 1905,
+    startElixir: 1905,
+    lootMult: 1.24,
+    enemyScale: 0.98
+  },
+  {
+    id: 44,
+    name: "Inferno Edge",
+    mode: "hv",
+    hall: 9,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m44-df-hv9",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 1940,
+    startElixir: 1940,
+    lootMult: 1.25,
+    enemyScale: 0.99
+  },
+  {
+    id: 45,
+    name: "Core Vault",
+    mode: "bb",
+    hall: 2,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m45-ring-bb2",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 1975,
+    startElixir: 1975,
+    lootMult: 1.26,
+    enemyScale: 1
+  },
+  {
+    id: 46,
+    name: "Scatter Shot",
+    mode: "hv",
+    hall: 10,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m46-comp-hv10",
+    objective: {
+      starsMin: 1,
+      pctMin: 60
+    },
+    startGold: 2010,
+    startElixir: 2010,
+    lootMult: 1.27,
+    enemyScale: 1.01
+  },
+  {
+    id: 47,
+    name: "Eagle Nest",
+    mode: "hv",
+    hall: 10,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m47-anti2-hv10",
+    objective: {
+      starsMin: 1,
+      pctMin: 65
+    },
+    startGold: 2045,
+    startElixir: 2045,
+    lootMult: 1.28,
+    enemyScale: 1.02
+  },
+  {
+    id: 48,
+    name: "Hero Dive",
+    mode: "hv",
+    hall: 10,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m48-antiground-hv10",
+    objective: {
+      starsMin: 2,
+      pctMin: 35
+    },
+    startGold: 2080,
+    startElixir: 2080,
+    lootMult: 1.3,
+    enemyScale: 1.03
+  },
+  {
+    id: 49,
+    name: "Grand Warden",
+    mode: "hv",
+    hall: 10,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m49-antiair-hv10",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 2115,
+    startElixir: 2115,
+    lootMult: 1.31,
+    enemyScale: 1.04
+  },
+  {
+    id: 50,
+    name: "Capital Gate",
+    mode: "bb",
+    hall: 2,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m50-spread-bb2",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2150,
+    startElixir: 2150,
+    lootMult: 1.32,
+    enemyScale: 1.05
+  },
+  {
+    id: 51,
+    name: "Builder Trial",
+    mode: "hv",
+    hall: 11,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m51-noring-hv11",
+    objective: {
+      starsMin: 1,
+      pctMin: 50
+    },
+    startGold: 2185,
+    startElixir: 2185,
+    lootMult: 1.33,
+    enemyScale: 1.06
+  },
+  {
+    id: 52,
+    name: "Clockwork Yard",
+    mode: "hv",
+    hall: 11,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m52-df-hv11",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 2220,
+    startElixir: 2220,
+    lootMult: 1.34,
+    enemyScale: 1.07
+  },
+  {
+    id: 53,
+    name: "Crusher Lane",
+    mode: "hv",
+    hall: 11,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m53-ring-hv11",
+    objective: {
+      starsMin: 1,
+      pctMin: 60
+    },
+    startGold: 2255,
+    startElixir: 2255,
+    lootMult: 1.36,
+    enemyScale: 1.08
+  },
+  {
+    id: 54,
+    name: "Gem Mine",
+    mode: "hv",
+    hall: 11,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m54-comp-hv11",
+    objective: {
+      starsMin: 1,
+      pctMin: 65
+    },
+    startGold: 2290,
+    startElixir: 2290,
+    lootMult: 1.37,
+    enemyScale: 1.09
+  },
+  {
+    id: 55,
+    name: "Double Perimeter",
+    mode: "bb",
+    hall: 3,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m55-anti2-bb3",
+    objective: {
+      starsMin: 1,
+      pctMin: 35
+    },
+    startGold: 2325,
+    startElixir: 2325,
+    lootMult: 1.38,
+    enemyScale: 1.1
+  },
+  {
+    id: 56,
+    name: "Raged Barb",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m56-antiground-hv12",
+    objective: {
+      starsMin: 2,
+      pctMin: 40
+    },
+    startGold: 2360,
+    startElixir: 2360,
+    lootMult: 1.39,
+    enemyScale: 1.11
+  },
+  {
+    id: 57,
+    name: "Archer Tower Duo",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m57-antiair-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2395,
+    startElixir: 2395,
+    lootMult: 1.4,
+    enemyScale: 1.12
+  },
+  {
+    id: 58,
+    name: "Multi Mortar",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m58-spread-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 50
+    },
+    startGold: 2430,
+    startElixir: 2430,
+    lootMult: 1.42,
+    enemyScale: 1.13
+  },
+  {
+    id: 59,
+    name: "Air Bomb Run",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m59-noring-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 2465,
+    startElixir: 2465,
+    lootMult: 1.43,
+    enemyScale: 1.14
+  },
+  {
+    id: 60,
+    name: "Builder Hall Push",
+    mode: "bb",
+    hall: 3,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m60-df-bb3",
+    objective: {
+      starsMin: 2,
+      pctMin: 60
+    },
+    startGold: 2500,
+    startElixir: 2500,
+    lootMult: 1.44,
+    enemyScale: 1.15
+  },
+  {
+    id: 61,
+    name: "Capital Peak",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m61-anti2-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 2230,
+    startElixir: 2230,
+    lootMult: 1.51,
+    enemyScale: 1.06
+  },
+  {
+    id: 62,
+    name: "Barbarian Camp",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m62-antiground-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2260,
+    startElixir: 2260,
+    lootMult: 1.53,
+    enemyScale: 1.07
+  },
+  {
+    id: 63,
+    name: "Dragon Cliffs",
+    mode: "bb",
+    hall: 5,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m63-antiair-bb5",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2290,
+    startElixir: 2290,
+    lootMult: 1.54,
+    enemyScale: 1.08
+  },
+  {
+    id: 64,
+    name: "Balloon Lagoon",
+    mode: "cc",
+    hall: 2,
+    district: "balloon",
+    arch: "spread",
+    seed: "cv-m64-spread-cc2",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 2320,
+    startElixir: 2320,
+    lootMult: 1.56,
+    enemyScale: 1.09
+  },
+  {
+    id: 65,
+    name: "Builder Workshop",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m65-noring-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 60
+    },
+    startGold: 2350,
+    startElixir: 2350,
+    lootMult: 1.57,
+    enemyScale: 1.1
+  },
+  {
+    id: 66,
+    name: "Goblin Valley",
+    mode: "bb",
+    hall: 5,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m66-df-bb5",
+    objective: {
+      starsMin: 2,
+      pctMin: 65
+    },
+    startGold: 2380,
+    startElixir: 2380,
+    lootMult: 1.59,
+    enemyScale: 1.11
+  },
+  {
+    id: 67,
+    name: "Capital Forge",
+    mode: "hv",
+    hall: 12,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m67-ring-hv12",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 2410,
+    startElixir: 2410,
+    lootMult: 1.6,
+    enemyScale: 1.12
+  },
+  {
+    id: 68,
+    name: "Clan Barracks",
+    mode: "cc",
+    hall: 2,
+    district: "barbarian",
+    arch: "comp",
+    seed: "cv-m68-comp-cc2",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2440,
+    startElixir: 2440,
+    lootMult: 1.62,
+    enemyScale: 1.13
+  },
+  {
+    id: 69,
+    name: "Super Giant",
+    mode: "bb",
+    hall: 6,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m69-anti2-bb6",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2470,
+    startElixir: 2470,
+    lootMult: 1.64,
+    enemyScale: 1.14
+  },
+  {
+    id: 70,
+    name: "Rocket Spear",
+    mode: "hv",
+    hall: 13,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m70-antiground-hv13",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 2500,
+    startElixir: 2500,
+    lootMult: 1.65,
+    enemyScale: 1.15
+  },
+  {
+    id: 71,
+    name: "Inferno Capital",
+    mode: "hv",
+    hall: 13,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m71-antiair-hv13",
+    objective: {
+      starsMin: 1,
+      pctMin: 60
+    },
+    startGold: 2530,
+    startElixir: 2530,
+    lootMult: 1.67,
+    enemyScale: 1.16
+  },
+  {
+    id: 72,
+    name: "Raid Capital",
+    mode: "cc",
+    hall: 3,
+    district: "goblin",
+    arch: "spread",
+    seed: "cv-m72-spread-cc3",
+    objective: {
+      starsMin: 2,
+      pctMin: 65
+    },
+    startGold: 2560,
+    startElixir: 2560,
+    lootMult: 1.68,
+    enemyScale: 1.17
+  },
+  {
+    id: 73,
+    name: "Mega Mine",
+    mode: "hv",
+    hall: 13,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m73-noring-hv13",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 2590,
+    startElixir: 2590,
+    lootMult: 1.7,
+    enemyScale: 1.18
+  },
+  {
+    id: 74,
+    name: "Hog Raider",
+    mode: "hv",
+    hall: 13,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m74-df-hv13",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2620,
+    startElixir: 2620,
+    lootMult: 1.71,
+    enemyScale: 1.19
+  },
+  {
+    id: 75,
+    name: "Power PEKKA",
+    mode: "bb",
+    hall: 7,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m75-ring-bb7",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2650,
+    startElixir: 2650,
+    lootMult: 1.73,
+    enemyScale: 1.2
+  },
+  {
+    id: 76,
+    name: "War Base Alpha",
+    mode: "cc",
+    hall: 3,
+    district: "balloon",
+    arch: "comp",
+    seed: "cv-m76-comp-cc3",
+    objective: {
+      starsMin: 1,
+      pctMin: 55
+    },
+    startGold: 2680,
+    startElixir: 2680,
+    lootMult: 1.74,
+    enemyScale: 1.21
+  },
+  {
+    id: 77,
+    name: "War Base Beta",
+    mode: "hv",
+    hall: 14,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m77-anti2-hv14",
+    objective: {
+      starsMin: 1,
+      pctMin: 60
+    },
+    startGold: 2710,
+    startElixir: 2710,
+    lootMult: 1.75,
+    enemyScale: 1.22
+  },
+  {
+    id: 78,
+    name: "War Base Gamma",
+    mode: "bb",
+    hall: 7,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m78-antiground-bb7",
+    objective: {
+      starsMin: 2,
+      pctMin: 65
+    },
+    startGold: 2740,
+    startElixir: 2740,
+    lootMult: 1.77,
+    enemyScale: 1.23
+  },
+  {
+    id: 79,
+    name: "War Base Delta",
+    mode: "hv",
+    hall: 14,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m79-antiair-hv14",
+    objective: {
+      starsMin: 1,
+      pctMin: 40
+    },
+    startGold: 2770,
+    startElixir: 2770,
+    lootMult: 1.78,
+    enemyScale: 1.24
+  },
+  {
+    id: 80,
+    name: "War Base Epsilon",
+    mode: "cc",
+    hall: 4,
+    district: "barbarian",
+    arch: "spread",
+    seed: "cv-m80-spread-cc4",
+    objective: {
+      starsMin: 1,
+      pctMin: 45
+    },
+    startGold: 2800,
+    startElixir: 2800,
+    lootMult: 1.8,
+    enemyScale: 1.25
+  },
+  {
+    id: 81,
+    name: "Siege Yard",
+    mode: "cc",
+    hall: 6,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m81-antiground-cc6",
+    objective: {
+      starsMin: 2,
+      pctMin: 45
+    },
+    startGold: 2625,
+    startElixir: 2625,
+    lootMult: 1.82,
+    enemyScale: 1.16
+  },
+  {
+    id: 82,
+    name: "Dark Elixir",
+    mode: "bb",
+    hall: 8,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m82-antiair-bb8",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2650,
+    startElixir: 2650,
+    lootMult: 1.84,
+    enemyScale: 1.17
+  },
+  {
+    id: 83,
+    name: "Scatter Maze",
+    mode: "hv",
+    hall: 14,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m83-spread-hv14",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 2675,
+    startElixir: 2675,
+    lootMult: 1.86,
+    enemyScale: 1.19
+  },
+  {
+    id: 84,
+    name: "Monolith Gate",
+    mode: "cc",
+    hall: 6,
+    district: "balloon",
+    arch: "noring",
+    seed: "cv-m84-noring-cc6",
+    objective: {
+      starsMin: 2,
+      pctMin: 60
+    },
+    startGold: 2700,
+    startElixir: 2700,
+    lootMult: 1.88,
+    enemyScale: 1.2
+  },
+  {
+    id: 85,
+    name: "Spell Tower",
+    mode: "hv",
+    hall: 14,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m85-df-hv14",
+    objective: {
+      starsMin: 2,
+      pctMin: 65
+    },
+    startGold: 2725,
+    startElixir: 2725,
+    lootMult: 1.9,
+    enemyScale: 1.21
+  },
+  {
+    id: 86,
+    name: "Hero Hall",
+    mode: "bb",
+    hall: 8,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m86-ring-bb8",
+    objective: {
+      starsMin: 2,
+      pctMin: 70
+    },
+    startGold: 2750,
+    startElixir: 2750,
+    lootMult: 1.92,
+    enemyScale: 1.22
+  },
+  {
+    id: 87,
+    name: "Multi Inferno",
+    mode: "cc",
+    hall: 6,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m87-comp-cc6",
+    objective: {
+      starsMin: 2,
+      pctMin: 75
+    },
+    startGold: 2775,
+    startElixir: 2775,
+    lootMult: 1.94,
+    enemyScale: 1.23
+  },
+  {
+    id: 88,
+    name: "Ricochet Lane",
+    mode: "bb",
+    hall: 8,
+    district: "peak",
+    arch: "anti2",
+    seed: "cv-m88-anti2-bb8",
+    objective: {
+      starsMin: 2,
+      pctMin: 80
+    },
+    startGold: 2800,
+    startElixir: 2800,
+    lootMult: 1.96,
+    enemyScale: 1.25
+  },
+  {
+    id: 89,
+    name: "Firespitter",
+    mode: "hv",
+    hall: 14,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m89-antiground-hv14",
+    objective: {
+      starsMin: 2,
+      pctMin: 45
+    },
+    startGold: 2825,
+    startElixir: 2825,
+    lootMult: 1.98,
+    enemyScale: 1.26
+  },
+  {
+    id: 90,
+    name: "Poison Trap",
+    mode: "cc",
+    hall: 7,
+    district: "balloon",
+    arch: "antiair",
+    seed: "cv-m90-antiair-cc7",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 2850,
+    startElixir: 2850,
+    lootMult: 2,
+    enemyScale: 1.27
+  },
+  {
+    id: 91,
+    name: "Champion Yard",
+    mode: "hv",
+    hall: 15,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m91-spread-hv15",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 2875,
+    startElixir: 2875,
+    lootMult: 2.02,
+    enemyScale: 1.28
+  },
+  {
+    id: 92,
+    name: "Legend Raid",
+    mode: "bb",
+    hall: 9,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m92-noring-bb9",
+    objective: {
+      starsMin: 2,
+      pctMin: 60
+    },
+    startGold: 2900,
+    startElixir: 2900,
+    lootMult: 2.04,
+    enemyScale: 1.29
+  },
+  {
+    id: 93,
+    name: "Master League",
+    mode: "cc",
+    hall: 7,
+    district: "peak",
+    arch: "df",
+    seed: "cv-m93-df-cc7",
+    objective: {
+      starsMin: 2,
+      pctMin: 65
+    },
+    startGold: 2925,
+    startElixir: 2925,
+    lootMult: 2.06,
+    enemyScale: 1.31
+  },
+  {
+    id: 94,
+    name: "Titan Push",
+    mode: "bb",
+    hall: 9,
+    district: "peak",
+    arch: "ring",
+    seed: "cv-m94-ring-bb9",
+    objective: {
+      starsMin: 2,
+      pctMin: 70
+    },
+    startGold: 2950,
+    startElixir: 2950,
+    lootMult: 2.08,
+    enemyScale: 1.32
+  },
+  {
+    id: 95,
+    name: "Warden Walk",
+    mode: "hv",
+    hall: 15,
+    district: "peak",
+    arch: "comp",
+    seed: "cv-m95-comp-hv15",
+    objective: {
+      starsMin: 2,
+      pctMin: 75
+    },
+    startGold: 2975,
+    startElixir: 2975,
+    lootMult: 2.1,
+    enemyScale: 1.33
+  },
+  {
+    id: 96,
+    name: "Electro Siege",
+    mode: "cc",
+    hall: 8,
+    district: "balloon",
+    arch: "anti2",
+    seed: "cv-m96-anti2-cc8",
+    objective: {
+      starsMin: 2,
+      pctMin: 80
+    },
+    startGold: 3000,
+    startElixir: 3000,
+    lootMult: 2.12,
+    enemyScale: 1.34
+  },
+  {
+    id: 97,
+    name: "Dragon Lair",
+    mode: "hv",
+    hall: 15,
+    district: "peak",
+    arch: "antiground",
+    seed: "cv-m97-antiground-hv15",
+    objective: {
+      starsMin: 2,
+      pctMin: 45
+    },
+    startGold: 3025,
+    startElixir: 3025,
+    lootMult: 2.14,
+    enemyScale: 1.35
+  },
+  {
+    id: 98,
+    name: "Smash & Grab",
+    mode: "bb",
+    hall: 10,
+    district: "peak",
+    arch: "antiair",
+    seed: "cv-m98-antiair-bb10",
+    objective: {
+      starsMin: 2,
+      pctMin: 50
+    },
+    startGold: 3050,
+    startElixir: 3050,
+    lootMult: 2.16,
+    enemyScale: 1.37
+  },
+  {
+    id: 99,
+    name: "Final Stand",
+    mode: "cc",
+    hall: 8,
+    district: "peak",
+    arch: "spread",
+    seed: "cv-m99-spread-cc8",
+    objective: {
+      starsMin: 2,
+      pctMin: 55
+    },
+    startGold: 3075,
+    startElixir: 3075,
+    lootMult: 2.18,
+    enemyScale: 1.38
+  },
+  {
+    id: 100,
+    name: "Eternal Siege",
+    mode: "bb",
+    hall: 10,
+    district: "peak",
+    arch: "noring",
+    seed: "cv-m100-noring-bb10",
+    objective: {
+      starsMin: 2,
+      pctMin: 60
+    },
+    startGold: 3100,
+    startElixir: 3100,
+    lootMult: 2.2,
+    enemyScale: 1.39
+  }
+];
+
+  function missionFor(n) {
+    const num = Math.max(1, Math.floor(+n || 1));
+    if (num <= CAMPAIGN_LEVELS.length) return CAMPAIGN_LEVELS[num - 1];
+    return generateMission(num);
+  }
+  function currentMission() { return missionFor(state.mission || 1); }
+  function generateMission(n) {
+    const i = Math.max(0, Math.floor(n) - 101);
+    const modes = ["hv", "bb", "cc"];
+    const mode = modes[i % 3];
+    const hallMax = LVLMAX[mode] || 10;
+    const hall = Math.max(1, Math.min(hallMax, 1 + ((Math.floor(i / 3)) % hallMax)));
+    const arch = (ARCH[(i + Math.floor(i / 3)) % ARCH.length] || ARCH[0]).id;
+    const district = mode === "cc" ? (DISTRICTS[i % DISTRICTS.length].id || "peak") : "peak";
+    const starsMin = i % 4 === 0 ? 2 : 1;
+    const pctMin = Math.min(95, 35 + ((i * 7) % 55));
+    const lootMult = +(1.8 + Math.min(2.5, i * 0.01)).toFixed(2);
+    const startGold = 2600 + (i % 6) * 120;
+    const startElixir = 2600 + ((i + 2) % 6) * 120;
+    const enemyScale = +(1.15 + Math.min(1.2, i * 0.004)).toFixed(2);
+    return {
+      id: n,
+      name: "Endless Raid " + n,
+      mode, hall, district, arch,
+      seed: "cv-endless-" + n + "-" + arch + "-" + mode + hall,
+      objective: { starsMin, pctMin: Math.max(pctMin, starsMin >= 2 ? 50 : pctMin) },
+      startGold, startElixir, lootMult, enemyScale,
+      endless: true,
+    };
+  }
+  function isMissionCleared(m, b) {
+    if (!m || !b) return false;
+    const obj = m.objective || { starsMin: 1, pctMin: 30 };
+    return (b.stars || 0) >= (obj.starsMin || 1) && (b.pct || 0) >= (obj.pctMin || 0);
+  }
+  function applyMissionStart(m) {
+    if (!m) return;
+    // Grant mission starting resources as a baseline (keeps it playable; does not remove build progress)
+    state.gold = Math.max(state.gold || 0, m.startGold || 0);
+    state.elixir = Math.max(state.elixir || 0, m.startElixir || 0);
+  }
   /* ---------------- enemy generation (GBIS-powered) ---------------- */
   function armyStats(army) { let hp=TROOPS.hero.hp,dps=TROOPS.hero.dps; for(const k of KINDS){ hp+=(army[k]||0)*TROOPS[k].hp; dps+=(army[k]||0)*TROOPS[k].dps; } return {hp,dps}; }
   function genEnemy() {
-    const mode = curMode(), lvl = curLevel(), dist = curDistrict();
-    const arch = ARCH[state.round % ARCH.length].id;
-    const seed = `cv-enemy-${mode}-${lvl}-${dist}-${state.round}-${Date.now()}`;
+    const m = currentMission();
+    const mode = m?.mode || curMode();
+    const lvl = clamp(m?.hall || curLevel(), 1, LVLMAX[mode] || 10);
+    const dist = mode === "cc" ? (m?.district || curDistrict()) : "peak";
+    const arch = m?.arch || (ARCH[state.round % ARCH.length] || ARCH[0]).id;
+    const seed = m?.seed || `cv-enemy-${mode}-${lvl}-${dist}-${state.round}-${Date.now()}`;
     let buildings = generateLayout(mode, lvl, dist, arch, seed);
-    // Scale enemy for fairness: keep it beatable by current army
+    // Scale enemy for fairness: keep it beatable by current army, then apply mission tuning.
     const A = armyStats(state.army);
     const bList = battleFromLayout(buildings, mode);
     const totalHP = bList.reduce((s,b)=>s+b.hp,0);
     const targetHP = Math.max(800, A.dps * ATK_TIME * 0.65);
-    const scale = clamp(targetHP / Math.max(1,totalHP), 0.45, 1.25);
-    for (const b of bList) { b.hp = Math.round(b.hp*scale); b.maxHp=b.hp; b.dps = Math.round(b.dps*clamp(0.7 + state.round*0.03,0.7,1.2)); }
-    const loot = 300 + 250*lvl + 120*state.round;
-    return { buildings: bList, pool:{ gold:loot, elixir:loot }, arch, seed };
+    const baseScale = clamp(targetHP / Math.max(1,totalHP), 0.45, 1.25);
+    const missionScale = clamp(+m?.enemyScale || 1, 0.5, 2.5);
+    const scale = clamp(baseScale * missionScale, 0.35, 2.2);
+    for (const b of bList) { b.hp = Math.max(1, Math.round(b.hp*scale)); b.maxHp=b.hp; b.dps = Math.max(1, Math.round(b.dps*clamp((0.7 + state.round*0.03) * (0.9 + missionScale*0.15),0.6,2.0))); }
+    const lootBase = 300 + 250*lvl + 120*state.round;
+    const loot = Math.round(lootBase * (m?.lootMult || 1));
+    return { buildings: bList, pool:{ gold:loot, elixir:loot }, arch, seed, missionId: m?.id || state.mission || 1, mode, lvl, dist };
   }
   function genAiArmy() {
     const mode = curMode(), lvl = curLevel();
@@ -354,7 +2131,15 @@ export function mount(root, context = {}) {
 
   /* ---------------- phase flow ---------------- */
   function startAttack() {
+    const m = currentMission();
+    // Align active mode/level/district to mission scenario so board dims match enemy layout.
+    if (m) {
+      state.mode = m.mode || state.mode;
+      state.levels[state.mode] = clamp(m.hall || state.levels[state.mode] || 1, 1, LVLMAX[state.mode] || 10);
+      if (state.mode === "cc") state.district = m.district || state.district || "peak";
+    }
     syncBoardDims();
+    applyMissionStart(m);
     state.enemy = genEnemy();
     state.battle = makeBattle(state.enemy.buildings, { ...state.army, hero:true }, false, ATK_TIME, { kind:"attack", arch: state.enemy.arch });
     state.phase = "attack";
@@ -371,7 +2156,9 @@ export function mount(root, context = {}) {
     const gold = Math.round(state.enemy.pool.gold*f), elixir = Math.round(state.enemy.pool.elixir*f);
     const cap = resCap(); state.gold = Math.min(cap, state.gold+gold); state.elixir = Math.min(cap, state.elixir+elixir);
     state.army = { barb:b.army.barb, arch:b.army.arch, giant:b.army.giant };
-    state.lastResult = { kind:"attack", pct:b.pct, stars:b.stars, loot:{gold,elixir} };
+    const mission = currentMission();
+    const cleared = isMissionCleared(mission, b);
+    state.lastResult = { kind:"attack", pct:b.pct, stars:b.stars, loot:{gold,elixir}, missionId: mission?.id || state.mission || 1, cleared, objective: mission?.objective || null, missionName: mission?.name || "" };
     state.phase = "final";
   }
   function settleDefense() {
@@ -392,10 +2179,17 @@ export function mount(root, context = {}) {
     state.phase = "final";
   }
   function toBuild() {
+    const last = state.lastResult;
+    const clearedMission = !!(last && last.kind === "attack" && last.cleared);
+    if (clearedMission) state.mission = Math.max(1, (+state.mission || 1)) + 1;
     state.battle=null; state.enemy=null; state.aiArmy=null; state.lastResult=null;
     updateBest();
-    if (goalReached()) { state.phase="victory"; saveState(); return; }
-    state.round++; state.phase="build"; saveState();
+    // Hall-goal victory is kept as info only; mission campaign continues (101+ endless).
+    if (goalReached() && !state._goalNoted) { state._goalNoted = true; note("Hall goal tercapai! Campaign mission tetap lanjut."); }
+    state.round++; state.phase="build";
+    // Ensure next mission is playable (starting resources baseline). Does not wipe build progress.
+    applyMissionStart(currentMission());
+    saveState();
   }
 
   /* ---------------- UI state ---------------- */
@@ -507,7 +2301,7 @@ export function mount(root, context = {}) {
   const ovEl=$('[data-ov="status"]'), ovHead=$('[data-ov="status"] .gui-head h3'), ovCard=$('[data-el="ovcard"]'), ovFoot=$('[data-el="ovfoot"]');
   const cheatsEl=$('[data-ov="cheat"]'), pauseEl=$('[data-ov="pause"]'), helpEl=$('[data-ov="help"]'), gbisEl=$('[data-ov="gbis"]'), gbisBody=$('[data-el="gbisbody"]');
   const primaryBtn=$('[data-el="primary"]'), padBtn=$('[data-el="padbtn"]'), gbisBtn=$('[data-el="gbisbtn"]'), heatBtn=$('[data-el="heatbtn"]'), rangeBtn=$('[data-el="rangebtn"]');
-  const hud = { gold:$('[data-hud="gold"]'), elixir:$('[data-hud="elixir"]'), army:$('[data-hud="army"]'), cap:$('[data-hud="cap"]'), round:$('[data-hud="round"]'), best:$('[data-hud="best"]'), time:$('[data-hud="time"]'), timeval:$('[data-hud="timeval"]'), pct:$('[data-hud="pct"]'), pctval:$('[data-hud="pctval"]'), gbisval:$('[data-hud="gbisval"]'), gbisgrade:$('[data-hud="gbisgrade"]') };
+  const hud = { gold:$('[data-hud="gold"]'), elixir:$('[data-hud="elixir"]'), army:$('[data-hud="army"]'), cap:$('[data-hud="cap"]'), mission:$('[data-hud="mission"]'), round:$('[data-hud="round"]'), best:$('[data-hud="best"]'), time:$('[data-hud="time"]'), timeval:$('[data-hud="timeval"]'), pct:$('[data-hud="pct"]'), pctval:$('[data-hud="pctval"]'), gbisval:$('[data-hud="gbisval"]'), gbisgrade:$('[data-hud="gbisgrade"]') };
 
   function note(msg) { noteEl.textContent = msg; clearT(noteTimer); noteTimer = setT(()=>{ noteEl.textContent=""; }, 2600); }
   function clearBoard() { for (const m of [bNodes,tNodes,fNodes]) { for (const n of m.values()) n.remove(); m.clear(); } for (const t of fxTimers) clearT(t); fxTimers.clear(); gBuilds.innerHTML=""; gTroops.innerHTML=""; gFx.innerHTML=""; gPrev.innerHTML=""; gMarks.innerHTML=""; gHeat.innerHTML=""; gRanges.innerHTML=""; }
@@ -676,6 +2470,7 @@ export function mount(root, context = {}) {
     hud.elixir.textContent = Math.floor(state.elixir);
     hud.army.textContent = armyTotal(state.army);
     hud.cap.textContent = armyCap();
+    if (hud.mission) hud.mission.textContent = state.mission || 1;
     hud.round.textContent = state.round;
     hud.best.textContent = best;
     const b = state.battle;
@@ -684,7 +2479,7 @@ export function mount(root, context = {}) {
     const a = analysis;
     if (a) { hud.gbisval.textContent = a.rating; hud.gbisgrade.textContent = a.grade[0]; hud.gbisgrade.style.color = a.grade[1]; }
     statusEl.textContent = state.phase==="build" ? "Build" : state.phase==="attack" ? "Attack" : state.phase==="defense" ? "Defense" : state.phase;
-    primaryBtn.querySelector(".gui-btn-label").textContent = state.phase==="build" ? "Attack (A)" : state.phase==="attack" ? "End (X)" : state.phase==="defense" ? "Skip" : state.phase==="final" ? "Next" : "Build";
+    primaryBtn.querySelector(".gui-btn-label").textContent = state.phase==="build" ? "Attack (A)" : state.phase==="attack" ? "End (X)" : state.phase==="defense" ? "Skip" : state.phase==="final" ? ((state.lastResult?.kind==="attack" && state.lastResult?.cleared) ? "Next Mission" : "Next Round") : "Build";
     heatBtn.classList.toggle("on", !!state.heat);
     rangeBtn.classList.toggle("on", !!state.showRanges);
     padBtn.classList.toggle("on", !!padOn);
@@ -694,7 +2489,7 @@ export function mount(root, context = {}) {
   function modeLabel(m) { return m==="hv"?"Home Village":m==="bb"?"Builder Base":"Clan Capital"; }
   function renderPanel() {
     const b = state.battle;
-    const sig = [state.phase, curMode(), curLevel(), curDistrict(), state.gold|0, state.elixir|0, armyTotal(state.army), sel||"", buildDef?.id||"", moveFrom||"", b?b.clock.toFixed(0):"", analysis?.rating||0, gbis.profile].join("|");
+    const sig = [state.phase, curMode(), curLevel(), curDistrict(), state.gold|0, state.elixir|0, armyTotal(state.army), sel||"", buildDef?.id||"", moveFrom||"", b?b.clock.toFixed(0):"", analysis?.rating||0, gbis.profile, state.mission||1, state.lastResult?.cleared?"1":"0"].join("|");
     if (sig===panelSig) return; panelSig=sig;
     if (state.phase==="build") return renderBuildPanel();
     if (state.phase==="attack" || state.phase==="defense") return renderBattlePanel();
@@ -706,7 +2501,11 @@ export function mount(root, context = {}) {
     const byCat = {}; for (const d of defs) { (byCat[d.cat] ||= []).push(d); }
     const selB = sel ? bs().find(x=>x.id===sel) : null;
     const selD = selB ? getDef(mode, selB.def) : null;
+    const m = currentMission();
+    const obj = m?.objective || { starsMin:1, pctMin:30 };
+    const endlessTag = m?.endless ? ' <span class="cv-pill">ENDLESS</span>' : '';
     let h = `<div class="cv-panel-head"><b>${modeLabel(mode)}</b><span class="cv-pill">${LVLNAME[mode]} ${lvl}</span></div>`;
+    h += `<div class="cv-sec">Mission ${m?.id || state.mission || 1}/100+${endlessTag}</div><div class="cv-ins"><b>${esc(m?.name||"Mission")}</b><br>Target: ${obj.starsMin}? & ${obj.pctMin}%<br>Enemy: ${modeLabel(m?.mode||mode)} ${LVLNAME[m?.mode||mode]||"TH"} ${m?.hall||lvl} ? ${esc(m?.arch||"ring")}</div>`;
     h += `<div class="cv-row cv-gap"><select class="cv-sel" data-act="mode">`;
     for (const m of ["hv","bb","cc"]) h += `<option value="${m}" ${m===mode?"selected":""}>${modeLabel(m)}</option>`;
     h += `</select><select class="cv-sel" data-act="level">`;
@@ -885,7 +2684,7 @@ export function mount(root, context = {}) {
   function setMode(m) { if (!GRID[m]) return; state.mode=m; sel=null; buildDef=null; moveFrom=null; genPreview=null; syncBoardDims(); panelSig=""; cellsSig=""; boardMode=""; refreshAnalysis(true); renderPanel(); }
   function setLevel(l) { l=clamp(+l||1,1,LVLMAX[curMode()]); state.levels[curMode()]=l; sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; refreshAnalysis(true); renderPanel(); saveState(); }
   function setDistrict(d) { if (curMode()!=="cc") return; state.district=d; sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; refreshAnalysis(true); renderPanel(); saveState(); }
-  function restart() { state=freshState(); gbis=loadGbisState(); seedStarter(); sel=null; buildDef=null; moveFrom=null; genPreview=null; hist.past.length=0; hist.future.length=0; cheated=false; flags.god=flags.onehit=flags.freeze=false; syncBoardDims(); panelSig=""; cellsSig=""; boardMode=""; clearBoard(); refreshAnalysis(true); renderAll(); saveState(); note("Restarted"); }
+  function restart() { state=freshState(); gbis=loadGbisState(); seedStarter(); sel=null; buildDef=null; moveFrom=null; genPreview=null; hist.past.length=0; hist.future.length=0; cheated=false; flags.god=flags.onehit=flags.freeze=false; syncBoardDims(); panelSig=""; cellsSig=""; boardMode=""; clearBoard(); refreshAnalysis(true); renderAll(); saveState(); note("Restarted (campaign reset to Mission 1)"); }
   function clearSel() { sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; drawCells(); drawMarks(); renderPanel(); }
 
   function placeBuilding(d, x, y) {

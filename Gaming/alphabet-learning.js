@@ -164,6 +164,198 @@ const WRITE_PASS = 0.7;
 const TYPES_ALL = ["match", "case", "case2", "next", "prev", "gap", "name", "word", "wordpick", "vowel", "write"];
 const TYPES_FAST = TYPES_ALL.filter((t) => t !== "write");
 
+/* ---------------- campaign (100 handcrafted + endless 101+) ---------------- */
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "alphabetLearningCampaignV1";
+const LEGACY_PROGRESS_KEYS = ["alphabetLearningProgress", "alphabetLearningBest", "alphabet-learning-progress"];
+
+function resetLegacyProgress() {
+    try {
+        for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k);
+        // remove any old unversioned keys from this game namespace
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            const lk = k.toLowerCase();
+            if ((lk.includes("alphabetlearning") || lk.includes("alphabet-learning")) && k !== CAMPAIGN_KEY) {
+                localStorage.removeItem(k);
+            }
+        }
+    } catch (_) { /* ignore */ }
+}
+
+function loadCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return { version: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0 };
+        const data = JSON.parse(raw);
+        if (!data || data.version !== CAMPAIGN_SCHEMA) return { version: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0 };
+        return {
+            version: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(data.unlocked) || 1)),
+            completed: Math.max(0, Math.floor(Number(data.completed) || 0)),
+        };
+    } catch (_) {
+        return { version: CAMPAIGN_SCHEMA, unlocked: 1, completed: 0 };
+    }
+}
+
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            version: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(c.unlocked) || 1)),
+            completed: Math.max(0, Math.floor(Number(c.completed) || 0)),
+        }));
+    } catch (_) { /* ignore */ }
+}
+
+const LEVELS = [
+  {id:1,name:"Match A-E",target:8,items:[{t:"match",c:"A"},{t:"match",c:"B"},{t:"match",c:"C"},{t:"match",c:"D"},{t:"match",c:"E"},{t:"match",c:"A"},{t:"match",c:"B"},{t:"match",c:"C"},{t:"match",c:"D"},{t:"match",c:"E"}]},
+  {id:2,name:"Match F-J",target:8,items:[{t:"match",c:"F"},{t:"match",c:"G"},{t:"match",c:"H"},{t:"match",c:"I"},{t:"match",c:"J"},{t:"match",c:"F"},{t:"match",c:"G"},{t:"match",c:"H"},{t:"match",c:"I"},{t:"match",c:"J"}]},
+  {id:3,name:"Match K-O",target:8,items:[{t:"match",c:"K"},{t:"match",c:"L"},{t:"match",c:"M"},{t:"match",c:"N"},{t:"match",c:"O"},{t:"match",c:"K"},{t:"match",c:"L"},{t:"match",c:"M"},{t:"match",c:"N"},{t:"match",c:"O"}]},
+  {id:4,name:"Match P-T",target:8,items:[{t:"match",c:"P"},{t:"match",c:"Q"},{t:"match",c:"R"},{t:"match",c:"S"},{t:"match",c:"T"},{t:"match",c:"P"},{t:"match",c:"Q"},{t:"match",c:"R"},{t:"match",c:"S"},{t:"match",c:"T"}]},
+  {id:5,name:"Match U-Z",target:8,items:[{t:"match",c:"U"},{t:"match",c:"V"},{t:"match",c:"W"},{t:"match",c:"X"},{t:"match",c:"Y"},{t:"match",c:"Z"},{t:"match",c:"U"},{t:"match",c:"V"},{t:"match",c:"W"},{t:"match",c:"X"}]},
+  {id:6,name:"Small Letters A-E",target:8,items:[{t:"case",c:"A"},{t:"case",c:"B"},{t:"case",c:"C"},{t:"case",c:"D"},{t:"case",c:"E"},{t:"case",c:"A"},{t:"case",c:"B"},{t:"case",c:"C"},{t:"case",c:"D"},{t:"case",c:"E"}]},
+  {id:7,name:"Small Letters F-J",target:8,items:[{t:"case",c:"F"},{t:"case",c:"G"},{t:"case",c:"H"},{t:"case",c:"I"},{t:"case",c:"J"},{t:"case",c:"F"},{t:"case",c:"G"},{t:"case",c:"H"},{t:"case",c:"I"},{t:"case",c:"J"}]},
+  {id:8,name:"Small Letters K-O",target:8,items:[{t:"case",c:"K"},{t:"case",c:"L"},{t:"case",c:"M"},{t:"case",c:"N"},{t:"case",c:"O"},{t:"case",c:"K"},{t:"case",c:"L"},{t:"case",c:"M"},{t:"case",c:"N"},{t:"case",c:"O"}]},
+  {id:9,name:"Small Letters P-T",target:8,items:[{t:"case",c:"P"},{t:"case",c:"Q"},{t:"case",c:"R"},{t:"case",c:"S"},{t:"case",c:"T"},{t:"case",c:"P"},{t:"case",c:"Q"},{t:"case",c:"R"},{t:"case",c:"S"},{t:"case",c:"T"}]},
+  {id:10,name:"Small Letters U-Z",target:8,items:[{t:"case",c:"U"},{t:"case",c:"V"},{t:"case",c:"W"},{t:"case",c:"X"},{t:"case",c:"Y"},{t:"case",c:"Z"},{t:"case",c:"U"},{t:"case",c:"V"},{t:"case",c:"W"},{t:"case",c:"X"}]},
+  {id:11,name:"Capital Letters A-E",target:8,items:[{t:"case2",c:"A"},{t:"case2",c:"B"},{t:"case2",c:"C"},{t:"case2",c:"D"},{t:"case2",c:"E"},{t:"case2",c:"A"},{t:"case2",c:"B"},{t:"case2",c:"C"},{t:"case2",c:"D"},{t:"case2",c:"E"}]},
+  {id:12,name:"Capital Letters F-J",target:8,items:[{t:"case2",c:"F"},{t:"case2",c:"G"},{t:"case2",c:"H"},{t:"case2",c:"I"},{t:"case2",c:"J"},{t:"case2",c:"F"},{t:"case2",c:"G"},{t:"case2",c:"H"},{t:"case2",c:"I"},{t:"case2",c:"J"}]},
+  {id:13,name:"Capital Letters K-O",target:8,items:[{t:"case2",c:"K"},{t:"case2",c:"L"},{t:"case2",c:"M"},{t:"case2",c:"N"},{t:"case2",c:"O"},{t:"case2",c:"K"},{t:"case2",c:"L"},{t:"case2",c:"M"},{t:"case2",c:"N"},{t:"case2",c:"O"}]},
+  {id:14,name:"Capital Letters P-T",target:8,items:[{t:"case2",c:"P"},{t:"case2",c:"Q"},{t:"case2",c:"R"},{t:"case2",c:"S"},{t:"case2",c:"T"},{t:"case2",c:"P"},{t:"case2",c:"Q"},{t:"case2",c:"R"},{t:"case2",c:"S"},{t:"case2",c:"T"}]},
+  {id:15,name:"Capital Letters U-Z",target:8,items:[{t:"case2",c:"U"},{t:"case2",c:"V"},{t:"case2",c:"W"},{t:"case2",c:"X"},{t:"case2",c:"Y"},{t:"case2",c:"Z"},{t:"case2",c:"U"},{t:"case2",c:"V"},{t:"case2",c:"W"},{t:"case2",c:"X"}]},
+  {id:16,name:"Next Letter A-E",target:8,items:[{t:"next",c:"B"},{t:"next",c:"C"},{t:"next",c:"D"},{t:"next",c:"E"},{t:"next",c:"F"},{t:"next",c:"B"},{t:"next",c:"C"},{t:"next",c:"D"},{t:"next",c:"E"},{t:"next",c:"F"}]},
+  {id:17,name:"Next Letter F-J",target:8,items:[{t:"next",c:"G"},{t:"next",c:"H"},{t:"next",c:"I"},{t:"next",c:"J"},{t:"next",c:"K"},{t:"next",c:"G"},{t:"next",c:"H"},{t:"next",c:"I"},{t:"next",c:"J"},{t:"next",c:"K"}]},
+  {id:18,name:"Next Letter K-O",target:8,items:[{t:"next",c:"L"},{t:"next",c:"M"},{t:"next",c:"N"},{t:"next",c:"O"},{t:"next",c:"P"},{t:"next",c:"L"},{t:"next",c:"M"},{t:"next",c:"N"},{t:"next",c:"O"},{t:"next",c:"P"}]},
+  {id:19,name:"Next Letter P-T",target:8,items:[{t:"next",c:"Q"},{t:"next",c:"R"},{t:"next",c:"S"},{t:"next",c:"T"},{t:"next",c:"U"},{t:"next",c:"Q"},{t:"next",c:"R"},{t:"next",c:"S"},{t:"next",c:"T"},{t:"next",c:"U"}]},
+  {id:20,name:"Next Letter U-Y",target:8,items:[{t:"next",c:"V"},{t:"next",c:"W"},{t:"next",c:"X"},{t:"next",c:"Y"},{t:"next",c:"Z"},{t:"next",c:"V"},{t:"next",c:"W"},{t:"next",c:"X"},{t:"next",c:"Y"},{t:"next",c:"Z"}]},
+  {id:21,name:"Before Letter B-F",target:8,items:[{t:"prev",c:"A"},{t:"prev",c:"B"},{t:"prev",c:"C"},{t:"prev",c:"D"},{t:"prev",c:"E"},{t:"prev",c:"A"},{t:"prev",c:"B"},{t:"prev",c:"C"},{t:"prev",c:"D"},{t:"prev",c:"E"}]},
+  {id:22,name:"Before Letter G-K",target:8,items:[{t:"prev",c:"F"},{t:"prev",c:"G"},{t:"prev",c:"H"},{t:"prev",c:"I"},{t:"prev",c:"J"},{t:"prev",c:"F"},{t:"prev",c:"G"},{t:"prev",c:"H"},{t:"prev",c:"I"},{t:"prev",c:"J"}]},
+  {id:23,name:"Before Letter L-P",target:8,items:[{t:"prev",c:"K"},{t:"prev",c:"L"},{t:"prev",c:"M"},{t:"prev",c:"N"},{t:"prev",c:"O"},{t:"prev",c:"K"},{t:"prev",c:"L"},{t:"prev",c:"M"},{t:"prev",c:"N"},{t:"prev",c:"O"}]},
+  {id:24,name:"Before Letter Q-U",target:8,items:[{t:"prev",c:"P"},{t:"prev",c:"Q"},{t:"prev",c:"R"},{t:"prev",c:"S"},{t:"prev",c:"T"},{t:"prev",c:"P"},{t:"prev",c:"Q"},{t:"prev",c:"R"},{t:"prev",c:"S"},{t:"prev",c:"T"}]},
+  {id:25,name:"Before Letter V-Z",target:8,items:[{t:"prev",c:"U"},{t:"prev",c:"V"},{t:"prev",c:"W"},{t:"prev",c:"X"},{t:"prev",c:"Y"},{t:"prev",c:"U"},{t:"prev",c:"V"},{t:"prev",c:"W"},{t:"prev",c:"X"},{t:"prev",c:"Y"}]},
+  {id:26,name:"Missing Letter B-F",target:8,items:[{t:"gap",c:"B"},{t:"gap",c:"C"},{t:"gap",c:"D"},{t:"gap",c:"E"},{t:"gap",c:"F"},{t:"gap",c:"B"},{t:"gap",c:"C"},{t:"gap",c:"D"},{t:"gap",c:"E"},{t:"gap",c:"F"}]},
+  {id:27,name:"Missing Letter G-K",target:8,items:[{t:"gap",c:"G"},{t:"gap",c:"H"},{t:"gap",c:"I"},{t:"gap",c:"J"},{t:"gap",c:"K"},{t:"gap",c:"G"},{t:"gap",c:"H"},{t:"gap",c:"I"},{t:"gap",c:"J"},{t:"gap",c:"K"}]},
+  {id:28,name:"Missing Letter L-P",target:8,items:[{t:"gap",c:"L"},{t:"gap",c:"M"},{t:"gap",c:"N"},{t:"gap",c:"O"},{t:"gap",c:"P"},{t:"gap",c:"L"},{t:"gap",c:"M"},{t:"gap",c:"N"},{t:"gap",c:"O"},{t:"gap",c:"P"}]},
+  {id:29,name:"Missing Letter Q-U",target:8,items:[{t:"gap",c:"Q"},{t:"gap",c:"R"},{t:"gap",c:"S"},{t:"gap",c:"T"},{t:"gap",c:"U"},{t:"gap",c:"Q"},{t:"gap",c:"R"},{t:"gap",c:"S"},{t:"gap",c:"T"},{t:"gap",c:"U"}]},
+  {id:30,name:"Missing Letter V-Y",target:8,items:[{t:"gap",c:"V"},{t:"gap",c:"W"},{t:"gap",c:"X"},{t:"gap",c:"Y"},{t:"gap",c:"V"},{t:"gap",c:"W"},{t:"gap",c:"X"},{t:"gap",c:"Y"},{t:"gap",c:"V"},{t:"gap",c:"W"}]},
+  {id:31,name:"Letter Names A-E",target:8,items:[{t:"name",c:"A"},{t:"name",c:"B"},{t:"name",c:"C"},{t:"name",c:"D"},{t:"name",c:"E"},{t:"name",c:"A"},{t:"name",c:"B"},{t:"name",c:"C"},{t:"name",c:"D"},{t:"name",c:"E"}]},
+  {id:32,name:"Letter Names F-J",target:8,items:[{t:"name",c:"F"},{t:"name",c:"G"},{t:"name",c:"H"},{t:"name",c:"I"},{t:"name",c:"J"},{t:"name",c:"F"},{t:"name",c:"G"},{t:"name",c:"H"},{t:"name",c:"I"},{t:"name",c:"J"}]},
+  {id:33,name:"Letter Names K-O",target:8,items:[{t:"name",c:"K"},{t:"name",c:"L"},{t:"name",c:"M"},{t:"name",c:"N"},{t:"name",c:"O"},{t:"name",c:"K"},{t:"name",c:"L"},{t:"name",c:"M"},{t:"name",c:"N"},{t:"name",c:"O"}]},
+  {id:34,name:"Letter Names P-T",target:8,items:[{t:"name",c:"P"},{t:"name",c:"Q"},{t:"name",c:"R"},{t:"name",c:"S"},{t:"name",c:"T"},{t:"name",c:"P"},{t:"name",c:"Q"},{t:"name",c:"R"},{t:"name",c:"S"},{t:"name",c:"T"}]},
+  {id:35,name:"Letter Names U-Z",target:8,items:[{t:"name",c:"U"},{t:"name",c:"V"},{t:"name",c:"W"},{t:"name",c:"X"},{t:"name",c:"Y"},{t:"name",c:"Z"},{t:"name",c:"U"},{t:"name",c:"V"},{t:"name",c:"W"},{t:"name",c:"X"}]},
+  {id:36,name:"Word Start A-E",target:8,items:[{t:"word",c:"A"},{t:"word",c:"B"},{t:"word",c:"C"},{t:"word",c:"D"},{t:"word",c:"E"},{t:"word",c:"A"},{t:"word",c:"B"},{t:"word",c:"C"},{t:"word",c:"D"},{t:"word",c:"E"}]},
+  {id:37,name:"Word Start F-J",target:8,items:[{t:"word",c:"F"},{t:"word",c:"G"},{t:"word",c:"H"},{t:"word",c:"I"},{t:"word",c:"J"},{t:"word",c:"F"},{t:"word",c:"G"},{t:"word",c:"H"},{t:"word",c:"I"},{t:"word",c:"J"}]},
+  {id:38,name:"Word Start K-O",target:8,items:[{t:"word",c:"K"},{t:"word",c:"L"},{t:"word",c:"M"},{t:"word",c:"N"},{t:"word",c:"O"},{t:"word",c:"K"},{t:"word",c:"L"},{t:"word",c:"M"},{t:"word",c:"N"},{t:"word",c:"O"}]},
+  {id:39,name:"Word Start P-T",target:8,items:[{t:"word",c:"P"},{t:"word",c:"Q"},{t:"word",c:"R"},{t:"word",c:"S"},{t:"word",c:"T"},{t:"word",c:"P"},{t:"word",c:"Q"},{t:"word",c:"R"},{t:"word",c:"S"},{t:"word",c:"T"}]},
+  {id:40,name:"Word Start U-Z",target:8,items:[{t:"word",c:"U"},{t:"word",c:"V"},{t:"word",c:"W"},{t:"word",c:"X"},{t:"word",c:"Y"},{t:"word",c:"Z"},{t:"word",c:"U"},{t:"word",c:"V"},{t:"word",c:"W"},{t:"word",c:"X"}]},
+  {id:41,name:"Pick the Word A-E",target:8,items:[{t:"wordpick",c:"A"},{t:"wordpick",c:"B"},{t:"wordpick",c:"C"},{t:"wordpick",c:"D"},{t:"wordpick",c:"E"},{t:"wordpick",c:"A"},{t:"wordpick",c:"B"},{t:"wordpick",c:"C"},{t:"wordpick",c:"D"},{t:"wordpick",c:"E"}]},
+  {id:42,name:"Pick the Word F-J",target:8,items:[{t:"wordpick",c:"F"},{t:"wordpick",c:"G"},{t:"wordpick",c:"H"},{t:"wordpick",c:"I"},{t:"wordpick",c:"J"},{t:"wordpick",c:"F"},{t:"wordpick",c:"G"},{t:"wordpick",c:"H"},{t:"wordpick",c:"I"},{t:"wordpick",c:"J"}]},
+  {id:43,name:"Pick the Word K-O",target:8,items:[{t:"wordpick",c:"K"},{t:"wordpick",c:"L"},{t:"wordpick",c:"M"},{t:"wordpick",c:"N"},{t:"wordpick",c:"O"},{t:"wordpick",c:"K"},{t:"wordpick",c:"L"},{t:"wordpick",c:"M"},{t:"wordpick",c:"N"},{t:"wordpick",c:"O"}]},
+  {id:44,name:"Pick the Word P-T",target:8,items:[{t:"wordpick",c:"P"},{t:"wordpick",c:"Q"},{t:"wordpick",c:"R"},{t:"wordpick",c:"S"},{t:"wordpick",c:"T"},{t:"wordpick",c:"P"},{t:"wordpick",c:"Q"},{t:"wordpick",c:"R"},{t:"wordpick",c:"S"},{t:"wordpick",c:"T"}]},
+  {id:45,name:"Pick the Word U-Z",target:8,items:[{t:"wordpick",c:"U"},{t:"wordpick",c:"V"},{t:"wordpick",c:"W"},{t:"wordpick",c:"X"},{t:"wordpick",c:"Y"},{t:"wordpick",c:"Z"},{t:"wordpick",c:"U"},{t:"wordpick",c:"V"},{t:"wordpick",c:"W"},{t:"wordpick",c:"X"}]},
+  {id:46,name:"Vowel or Consonant 1",target:9,items:[{t:"vowel",c:"A"},{t:"vowel",c:"E"},{t:"vowel",c:"I"},{t:"vowel",c:"O"},{t:"vowel",c:"U"},{t:"vowel",c:"B"},{t:"vowel",c:"C"},{t:"vowel",c:"D"},{t:"vowel",c:"F"},{t:"vowel",c:"G"},{t:"vowel",c:"A"},{t:"vowel",c:"E"}]},
+  {id:47,name:"Vowel or Consonant 2",target:9,items:[{t:"vowel",c:"A"},{t:"vowel",c:"E"},{t:"vowel",c:"I"},{t:"vowel",c:"O"},{t:"vowel",c:"U"},{t:"vowel",c:"H"},{t:"vowel",c:"J"},{t:"vowel",c:"K"},{t:"vowel",c:"L"},{t:"vowel",c:"M"},{t:"vowel",c:"A"},{t:"vowel",c:"E"}]},
+  {id:48,name:"Vowel or Consonant 3",target:9,items:[{t:"vowel",c:"A"},{t:"vowel",c:"E"},{t:"vowel",c:"I"},{t:"vowel",c:"O"},{t:"vowel",c:"U"},{t:"vowel",c:"N"},{t:"vowel",c:"P"},{t:"vowel",c:"Q"},{t:"vowel",c:"R"},{t:"vowel",c:"S"},{t:"vowel",c:"T"},{t:"vowel",c:"A"}]},
+  {id:49,name:"Vowel or Consonant 4",target:9,items:[{t:"vowel",c:"A"},{t:"vowel",c:"E"},{t:"vowel",c:"I"},{t:"vowel",c:"O"},{t:"vowel",c:"U"},{t:"vowel",c:"V"},{t:"vowel",c:"W"},{t:"vowel",c:"X"},{t:"vowel",c:"Y"},{t:"vowel",c:"Z"},{t:"vowel",c:"A"},{t:"vowel",c:"E"}]},
+  {id:50,name:"Vowel or Consonant 5",target:9,items:[{t:"vowel",c:"A"},{t:"vowel",c:"B"},{t:"vowel",c:"C"},{t:"vowel",c:"D"},{t:"vowel",c:"E"},{t:"vowel",c:"F"},{t:"vowel",c:"G"},{t:"vowel",c:"H"},{t:"vowel",c:"I"},{t:"vowel",c:"J"},{t:"vowel",c:"K"},{t:"vowel",c:"L"}]},
+  {id:51,name:"Mixed Letters 1",target:9,items:[{t:"match",c:"A"},{t:"case",c:"C"},{t:"case2",c:"E"},{t:"match",c:"B"},{t:"case",c:"D"},{t:"case2",c:"F"},{t:"match",c:"C"},{t:"case",c:"E"},{t:"case2",c:"G"},{t:"match",c:"D"},{t:"case",c:"F"}]},
+  {id:52,name:"Mixed Letters 2",target:9,items:[{t:"match",c:"H"},{t:"case",c:"J"},{t:"case2",c:"L"},{t:"match",c:"I"},{t:"case",c:"K"},{t:"case2",c:"M"},{t:"match",c:"J"},{t:"case",c:"L"},{t:"case2",c:"N"},{t:"match",c:"K"},{t:"case",c:"M"}]},
+  {id:53,name:"Mixed Letters 3",target:9,items:[{t:"match",c:"O"},{t:"case",c:"Q"},{t:"case2",c:"S"},{t:"match",c:"P"},{t:"case",c:"R"},{t:"case2",c:"T"},{t:"match",c:"Q"},{t:"case",c:"S"},{t:"case2",c:"U"},{t:"match",c:"R"},{t:"case",c:"T"}]},
+  {id:54,name:"Mixed Letters 4",target:9,items:[{t:"match",c:"V"},{t:"case",c:"X"},{t:"case2",c:"Z"},{t:"match",c:"W"},{t:"case",c:"Y"},{t:"case2",c:"A"},{t:"match",c:"X"},{t:"case",c:"Z"},{t:"case2",c:"B"},{t:"match",c:"Y"},{t:"case",c:"A"}]},
+  {id:55,name:"Mixed Letters 5",target:9,items:[{t:"match",c:"C"},{t:"case",c:"E"},{t:"case2",c:"G"},{t:"match",c:"D"},{t:"case",c:"F"},{t:"case2",c:"H"},{t:"match",c:"E"},{t:"case",c:"G"},{t:"case2",c:"I"},{t:"match",c:"F"},{t:"case",c:"H"}]},
+  {id:56,name:"Letter Order 1",target:9,items:[{t:"next",c:"B"},{t:"prev",c:"B"},{t:"gap",c:"B"},{t:"next",c:"C"},{t:"prev",c:"C"},{t:"gap",c:"C"},{t:"next",c:"D"},{t:"prev",c:"D"},{t:"gap",c:"D"},{t:"next",c:"E"},{t:"prev",c:"E"},{t:"gap",c:"E"}]},
+  {id:57,name:"Letter Order 2",target:9,items:[{t:"next",c:"H"},{t:"prev",c:"H"},{t:"gap",c:"H"},{t:"next",c:"I"},{t:"prev",c:"I"},{t:"gap",c:"I"},{t:"next",c:"J"},{t:"prev",c:"J"},{t:"gap",c:"J"},{t:"next",c:"K"},{t:"prev",c:"K"},{t:"gap",c:"K"}]},
+  {id:58,name:"Letter Order 3",target:9,items:[{t:"next",c:"N"},{t:"prev",c:"N"},{t:"gap",c:"N"},{t:"next",c:"O"},{t:"prev",c:"O"},{t:"gap",c:"O"},{t:"next",c:"P"},{t:"prev",c:"P"},{t:"gap",c:"P"},{t:"next",c:"Q"},{t:"prev",c:"Q"},{t:"gap",c:"Q"}]},
+  {id:59,name:"Letter Order 4",target:9,items:[{t:"next",c:"T"},{t:"prev",c:"T"},{t:"gap",c:"T"},{t:"next",c:"U"},{t:"prev",c:"U"},{t:"gap",c:"U"},{t:"next",c:"V"},{t:"prev",c:"V"},{t:"gap",c:"V"},{t:"next",c:"W"},{t:"prev",c:"W"},{t:"gap",c:"W"}]},
+  {id:60,name:"Letter Order 5",target:9,items:[{t:"next",c:"C"},{t:"prev",c:"C"},{t:"gap",c:"C"},{t:"next",c:"D"},{t:"prev",c:"D"},{t:"gap",c:"D"},{t:"next",c:"E"},{t:"prev",c:"E"},{t:"gap",c:"E"},{t:"next",c:"F"},{t:"prev",c:"F"},{t:"gap",c:"F"}]},
+  {id:61,name:"Words and Names 1",target:9,items:[{t:"name",c:"A"},{t:"word",c:"C"},{t:"wordpick",c:"E"},{t:"name",c:"B"},{t:"word",c:"D"},{t:"wordpick",c:"F"},{t:"name",c:"C"},{t:"word",c:"E"},{t:"wordpick",c:"G"},{t:"name",c:"D"},{t:"word",c:"F"},{t:"wordpick",c:"H"}]},
+  {id:62,name:"Words and Names 2",target:9,items:[{t:"name",c:"I"},{t:"word",c:"K"},{t:"wordpick",c:"M"},{t:"name",c:"J"},{t:"word",c:"L"},{t:"wordpick",c:"N"},{t:"name",c:"K"},{t:"word",c:"M"},{t:"wordpick",c:"O"},{t:"name",c:"L"},{t:"word",c:"N"},{t:"wordpick",c:"P"}]},
+  {id:63,name:"Words and Names 3",target:9,items:[{t:"name",c:"Q"},{t:"word",c:"S"},{t:"wordpick",c:"U"},{t:"name",c:"R"},{t:"word",c:"T"},{t:"wordpick",c:"V"},{t:"name",c:"S"},{t:"word",c:"U"},{t:"wordpick",c:"W"},{t:"name",c:"T"},{t:"word",c:"V"},{t:"wordpick",c:"X"}]},
+  {id:64,name:"Words and Names 4",target:9,items:[{t:"name",c:"Y"},{t:"word",c:"A"},{t:"wordpick",c:"C"},{t:"name",c:"Z"},{t:"word",c:"B"},{t:"wordpick",c:"D"},{t:"name",c:"A"},{t:"word",c:"C"},{t:"wordpick",c:"E"},{t:"name",c:"B"},{t:"word",c:"D"},{t:"wordpick",c:"F"}]},
+  {id:65,name:"Words and Names 5",target:9,items:[{t:"name",c:"G"},{t:"word",c:"I"},{t:"wordpick",c:"K"},{t:"name",c:"H"},{t:"word",c:"J"},{t:"wordpick",c:"L"},{t:"name",c:"I"},{t:"word",c:"K"},{t:"wordpick",c:"M"},{t:"name",c:"J"},{t:"word",c:"L"},{t:"wordpick",c:"N"}]},
+  {id:66,name:"All Skills 1",target:10,items:[{t:"match",c:"A"},{t:"case",c:"C"},{t:"next",c:"E"},{t:"word",c:"G"},{t:"name",c:"I"},{t:"vowel",c:"A"},{t:"match",c:"B"},{t:"case",c:"D"},{t:"next",c:"F"},{t:"word",c:"H"},{t:"name",c:"J"},{t:"vowel",c:"B"},{t:"prev",c:"A"},{t:"gap",c:"D"}]},
+  {id:67,name:"All Skills 2",target:10,items:[{t:"match",c:"K"},{t:"case",c:"M"},{t:"next",c:"O"},{t:"word",c:"Q"},{t:"name",c:"S"},{t:"vowel",c:"K"},{t:"match",c:"L"},{t:"case",c:"N"},{t:"next",c:"P"},{t:"word",c:"R"},{t:"name",c:"T"},{t:"vowel",c:"L"},{t:"prev",c:"K"},{t:"gap",c:"N"}]},
+  {id:68,name:"All Skills 3",target:10,items:[{t:"match",c:"U"},{t:"case",c:"W"},{t:"next",c:"Y"},{t:"word",c:"A"},{t:"name",c:"C"},{t:"vowel",c:"U"},{t:"match",c:"V"},{t:"case",c:"X"},{t:"next",c:"Z"},{t:"word",c:"B"},{t:"name",c:"D"},{t:"vowel",c:"V"},{t:"prev",c:"U"},{t:"gap",c:"X"}]},
+  {id:69,name:"All Skills 4",target:10,items:[{t:"match",c:"E"},{t:"case",c:"G"},{t:"next",c:"I"},{t:"word",c:"K"},{t:"name",c:"M"},{t:"vowel",c:"E"},{t:"match",c:"F"},{t:"case",c:"H"},{t:"next",c:"J"},{t:"word",c:"L"},{t:"name",c:"N"},{t:"vowel",c:"F"},{t:"prev",c:"E"},{t:"gap",c:"H"}]},
+  {id:70,name:"All Skills 5",target:10,items:[{t:"match",c:"O"},{t:"case",c:"Q"},{t:"next",c:"S"},{t:"word",c:"U"},{t:"name",c:"W"},{t:"vowel",c:"O"},{t:"match",c:"P"},{t:"case",c:"R"},{t:"next",c:"T"},{t:"word",c:"V"},{t:"name",c:"X"},{t:"vowel",c:"P"},{t:"prev",c:"O"},{t:"gap",c:"R"}]},
+  {id:71,name:"Write A-E",target:9,items:[{t:"write",c:"A"},{t:"match",c:"C"},{t:"case",c:"A"},{t:"write",c:"B"},{t:"match",c:"D"},{t:"case",c:"B"},{t:"write",c:"C"},{t:"match",c:"E"},{t:"case",c:"C"},{t:"case",c:"D"},{t:"case",c:"E"}]},
+  {id:72,name:"Write F-J",target:9,items:[{t:"write",c:"F"},{t:"match",c:"H"},{t:"case",c:"F"},{t:"write",c:"G"},{t:"match",c:"I"},{t:"case",c:"G"},{t:"write",c:"H"},{t:"match",c:"J"},{t:"case",c:"H"},{t:"case",c:"I"},{t:"case",c:"J"}]},
+  {id:73,name:"Write K-O",target:9,items:[{t:"write",c:"K"},{t:"match",c:"M"},{t:"case",c:"K"},{t:"write",c:"L"},{t:"match",c:"N"},{t:"case",c:"L"},{t:"write",c:"M"},{t:"match",c:"O"},{t:"case",c:"M"},{t:"case",c:"N"},{t:"case",c:"O"}]},
+  {id:74,name:"Write P-T",target:9,items:[{t:"write",c:"P"},{t:"match",c:"R"},{t:"case",c:"P"},{t:"write",c:"Q"},{t:"match",c:"S"},{t:"case",c:"Q"},{t:"write",c:"R"},{t:"match",c:"T"},{t:"case",c:"R"},{t:"case",c:"S"},{t:"case",c:"T"}]},
+  {id:75,name:"Write U-Z",target:9,items:[{t:"write",c:"U"},{t:"match",c:"W"},{t:"case",c:"U"},{t:"write",c:"V"},{t:"match",c:"X"},{t:"case",c:"V"},{t:"write",c:"W"},{t:"match",c:"Y"},{t:"case",c:"W"},{t:"case",c:"X"},{t:"case",c:"Y"}]},
+  {id:76,name:"Write and Words A-E",target:9,items:[{t:"write",c:"A"},{t:"word",c:"B"},{t:"wordpick",c:"A"},{t:"name",c:"C"},{t:"write",c:"B"},{t:"word",c:"C"},{t:"wordpick",c:"B"},{t:"name",c:"D"},{t:"word",c:"D"},{t:"wordpick",c:"C"},{t:"name",c:"E"},{t:"word",c:"E"}]},
+  {id:77,name:"Write and Words F-J",target:9,items:[{t:"write",c:"F"},{t:"word",c:"G"},{t:"wordpick",c:"F"},{t:"name",c:"H"},{t:"write",c:"G"},{t:"word",c:"H"},{t:"wordpick",c:"G"},{t:"name",c:"I"},{t:"word",c:"I"},{t:"wordpick",c:"H"},{t:"name",c:"J"},{t:"word",c:"J"}]},
+  {id:78,name:"Write and Words K-O",target:9,items:[{t:"write",c:"K"},{t:"word",c:"L"},{t:"wordpick",c:"K"},{t:"name",c:"M"},{t:"write",c:"L"},{t:"word",c:"M"},{t:"wordpick",c:"L"},{t:"name",c:"N"},{t:"word",c:"N"},{t:"wordpick",c:"M"},{t:"name",c:"O"},{t:"word",c:"O"}]},
+  {id:79,name:"Write and Words P-T",target:9,items:[{t:"write",c:"P"},{t:"word",c:"Q"},{t:"wordpick",c:"P"},{t:"name",c:"R"},{t:"write",c:"Q"},{t:"word",c:"R"},{t:"wordpick",c:"Q"},{t:"name",c:"S"},{t:"word",c:"S"},{t:"wordpick",c:"R"},{t:"name",c:"T"},{t:"word",c:"T"}]},
+  {id:80,name:"Write and Words U-Z",target:9,items:[{t:"write",c:"U"},{t:"word",c:"V"},{t:"wordpick",c:"U"},{t:"name",c:"W"},{t:"write",c:"V"},{t:"word",c:"W"},{t:"wordpick",c:"V"},{t:"name",c:"X"},{t:"word",c:"X"},{t:"wordpick",c:"W"},{t:"name",c:"Y"},{t:"word",c:"Y"}]},
+  {id:81,name:"Challenge Mix 1",target:10,items:[{t:"gap",c:"C"},{t:"next",c:"C"},{t:"prev",c:"A"},{t:"name",c:"A"},{t:"wordpick",c:"E"},{t:"case",c:"I"},{t:"match",c:"M"},{t:"gap",c:"E"},{t:"next",c:"E"},{t:"prev",c:"C"},{t:"name",c:"C"},{t:"wordpick",c:"G"},{t:"case",c:"K"},{t:"match",c:"O"}]},
+  {id:82,name:"Challenge Mix 2",target:10,items:[{t:"gap",c:"B"},{t:"next",c:"B"},{t:"prev",c:"B"},{t:"name",c:"B"},{t:"wordpick",c:"F"},{t:"case",c:"J"},{t:"match",c:"N"},{t:"gap",c:"D"},{t:"next",c:"D"},{t:"prev",c:"D"},{t:"name",c:"D"},{t:"wordpick",c:"H"},{t:"case",c:"L"},{t:"match",c:"P"}]},
+  {id:83,name:"Challenge Mix 3",target:10,items:[{t:"gap",c:"H"},{t:"next",c:"H"},{t:"prev",c:"H"},{t:"name",c:"H"},{t:"wordpick",c:"K"},{t:"case",c:"N"},{t:"match",c:"Q"},{t:"gap",c:"J"},{t:"next",c:"J"},{t:"prev",c:"J"},{t:"name",c:"J"},{t:"wordpick",c:"M"},{t:"case",c:"P"},{t:"match",c:"R"}]},
+  {id:84,name:"Challenge Mix 4",target:10,items:[{t:"gap",c:"M"},{t:"next",c:"M"},{t:"prev",c:"M"},{t:"name",c:"M"},{t:"wordpick",c:"Q"},{t:"case",c:"U"},{t:"match",c:"Y"},{t:"gap",c:"O"},{t:"next",c:"O"},{t:"prev",c:"O"},{t:"name",c:"O"},{t:"wordpick",c:"S"},{t:"case",c:"W"},{t:"match",c:"A"}]},
+  {id:85,name:"Challenge Mix 5",target:10,items:[{t:"gap",c:"I"},{t:"next",c:"I"},{t:"prev",c:"I"},{t:"name",c:"I"},{t:"wordpick",c:"M"},{t:"case",c:"Q"},{t:"match",c:"U"},{t:"gap",c:"K"},{t:"next",c:"K"},{t:"prev",c:"K"},{t:"name",c:"K"},{t:"wordpick",c:"O"},{t:"case",c:"S"},{t:"match",c:"W"}]},
+  {id:86,name:"Expert Mix 1",target:10,items:[{t:"write",c:"A"},{t:"gap",c:"C"},{t:"word",c:"E"},{t:"name",c:"I"},{t:"case2",c:"M"},{t:"vowel",c:"A"},{t:"match",c:"Q"},{t:"write",c:"C"},{t:"gap",c:"E"},{t:"word",c:"G"},{t:"name",c:"K"},{t:"case2",c:"O"},{t:"vowel",c:"C"},{t:"match",c:"S"}]},
+  {id:87,name:"Expert Mix 2",target:10,items:[{t:"write",c:"B"},{t:"gap",c:"B"},{t:"word",c:"F"},{t:"name",c:"J"},{t:"case2",c:"N"},{t:"vowel",c:"B"},{t:"match",c:"R"},{t:"write",c:"D"},{t:"gap",c:"D"},{t:"word",c:"H"},{t:"name",c:"L"},{t:"case2",c:"P"},{t:"vowel",c:"D"},{t:"match",c:"T"}]},
+  {id:88,name:"Expert Mix 3",target:10,items:[{t:"write",c:"H"},{t:"gap",c:"H"},{t:"word",c:"K"},{t:"name",c:"N"},{t:"case2",c:"Q"},{t:"vowel",c:"H"},{t:"match",c:"T"},{t:"write",c:"J"},{t:"gap",c:"J"},{t:"word",c:"M"},{t:"name",c:"P"},{t:"case2",c:"R"},{t:"vowel",c:"J"},{t:"match",c:"V"}]},
+  {id:89,name:"Expert Mix 4",target:10,items:[{t:"write",c:"M"},{t:"gap",c:"M"},{t:"word",c:"Q"},{t:"name",c:"U"},{t:"case2",c:"Y"},{t:"vowel",c:"M"},{t:"match",c:"C"},{t:"write",c:"O"},{t:"gap",c:"O"},{t:"word",c:"S"},{t:"name",c:"W"},{t:"case2",c:"A"},{t:"vowel",c:"O"},{t:"match",c:"E"}]},
+  {id:90,name:"Expert Mix 5",target:10,items:[{t:"write",c:"I"},{t:"gap",c:"I"},{t:"word",c:"M"},{t:"name",c:"Q"},{t:"case2",c:"U"},{t:"vowel",c:"I"},{t:"match",c:"Y"},{t:"write",c:"K"},{t:"gap",c:"K"},{t:"word",c:"O"},{t:"name",c:"S"},{t:"case2",c:"W"},{t:"vowel",c:"K"},{t:"match",c:"A"}]},
+  {id:91,name:"Boss 1",target:12,items:[{t:"match",c:"A"},{t:"case",c:"B"},{t:"case2",c:"D"},{t:"next",c:"E"},{t:"prev",c:"G"},{t:"gap",c:"I"},{t:"name",c:"J"},{t:"word",c:"L"},{t:"wordpick",c:"N"},{t:"vowel",c:"O"},{t:"write",c:"Q"},{t:"match",c:"R"},{t:"case",c:"T"},{t:"name",c:"V"},{t:"word",c:"W"},{t:"gap",c:"Y"}]},
+  {id:92,name:"Boss 2",target:12,items:[{t:"match",c:"Z"},{t:"case",c:"Y"},{t:"case2",c:"W"},{t:"next",c:"V"},{t:"prev",c:"T"},{t:"gap",c:"R"},{t:"name",c:"Q"},{t:"word",c:"O"},{t:"wordpick",c:"M"},{t:"vowel",c:"L"},{t:"write",c:"J"},{t:"match",c:"I"},{t:"case",c:"G"},{t:"name",c:"E"},{t:"word",c:"D"},{t:"gap",c:"B"}]},
+  {id:93,name:"Boss 3",target:12,items:[{t:"match",c:"A"},{t:"case",c:"E"},{t:"case2",c:"M"},{t:"next",c:"Q"},{t:"prev",c:"Y"},{t:"gap",c:"F"},{t:"name",c:"J"},{t:"word",c:"R"},{t:"wordpick",c:"Z"},{t:"vowel",c:"C"},{t:"write",c:"K"},{t:"match",c:"O"},{t:"case",c:"W"},{t:"name",c:"D"},{t:"word",c:"H"},{t:"gap",c:"P"}]},
+  {id:94,name:"Boss 4",target:12,items:[{t:"match",c:"M"},{t:"case",c:"N"},{t:"case2",c:"P"},{t:"next",c:"Q"},{t:"prev",c:"S"},{t:"gap",c:"U"},{t:"name",c:"V"},{t:"word",c:"X"},{t:"wordpick",c:"Z"},{t:"vowel",c:"A"},{t:"write",c:"C"},{t:"match",c:"D"},{t:"case",c:"F"},{t:"name",c:"H"},{t:"word",c:"I"},{t:"gap",c:"K"}]},
+  {id:95,name:"Boss 5",target:12,items:[{t:"match",c:"F"},{t:"case",c:"G"},{t:"case2",c:"I"},{t:"next",c:"J"},{t:"prev",c:"L"},{t:"gap",c:"N"},{t:"name",c:"O"},{t:"word",c:"Q"},{t:"wordpick",c:"S"},{t:"vowel",c:"T"},{t:"write",c:"V"},{t:"match",c:"W"},{t:"case",c:"A"},{t:"name",c:"C"},{t:"word",c:"D"},{t:"gap",c:"Y"}]},
+  {id:96,name:"Gauntlet 1",target:13,items:[{t:"match",c:"A"},{t:"case",c:"B"},{t:"next",c:"C"},{t:"word",c:"E"},{t:"gap",c:"F"},{t:"name",c:"H"},{t:"case2",c:"I"},{t:"wordpick",c:"K"},{t:"prev",c:"L"},{t:"vowel",c:"N"},{t:"write",c:"O"},{t:"match",c:"P"},{t:"gap",c:"R"},{t:"name",c:"S"},{t:"word",c:"U"},{t:"case",c:"V"},{t:"next",c:"X"},{t:"write",c:"Y"}]},
+  {id:97,name:"Gauntlet 2",target:13,items:[{t:"match",c:"D"},{t:"case",c:"E"},{t:"next",c:"F"},{t:"word",c:"H"},{t:"gap",c:"I"},{t:"name",c:"K"},{t:"case2",c:"L"},{t:"wordpick",c:"N"},{t:"prev",c:"O"},{t:"vowel",c:"Q"},{t:"write",c:"R"},{t:"match",c:"S"},{t:"gap",c:"U"},{t:"name",c:"V"},{t:"word",c:"X"},{t:"case",c:"Y"},{t:"next",c:"B"},{t:"write",c:"B"}]},
+  {id:98,name:"Gauntlet 3",target:13,items:[{t:"match",c:"G"},{t:"case",c:"H"},{t:"next",c:"I"},{t:"word",c:"K"},{t:"gap",c:"L"},{t:"name",c:"N"},{t:"case2",c:"O"},{t:"wordpick",c:"Q"},{t:"prev",c:"R"},{t:"vowel",c:"T"},{t:"write",c:"U"},{t:"match",c:"V"},{t:"gap",c:"X"},{t:"name",c:"Y"},{t:"word",c:"A"},{t:"case",c:"B"},{t:"next",c:"D"},{t:"write",c:"E"}]},
+  {id:99,name:"Gauntlet 4",target:13,items:[{t:"match",c:"J"},{t:"case",c:"K"},{t:"next",c:"L"},{t:"word",c:"N"},{t:"gap",c:"O"},{t:"name",c:"Q"},{t:"case2",c:"R"},{t:"wordpick",c:"T"},{t:"prev",c:"U"},{t:"vowel",c:"W"},{t:"write",c:"X"},{t:"match",c:"Y"},{t:"gap",c:"N"},{t:"name",c:"B"},{t:"word",c:"D"},{t:"case",c:"E"},{t:"next",c:"G"},{t:"write",c:"H"}]},
+  {id:100,name:"Finale: Alphabet Master",target:15,items:[{t:"match",c:"A"},{t:"case",c:"B"},{t:"case2",c:"C"},{t:"next",c:"D"},{t:"prev",c:"F"},{t:"gap",c:"G"},{t:"name",c:"H"},{t:"word",c:"J"},{t:"wordpick",c:"K"},{t:"vowel",c:"L"},{t:"write",c:"N"},{t:"match",c:"O"},{t:"case",c:"P"},{t:"gap",c:"Q"},{t:"name",c:"S"},{t:"word",c:"T"},{t:"wordpick",c:"U"},{t:"prev",c:"W"},{t:"next",c:"X"},{t:"write",c:"Y"}]}
+];
+
+function generateEndlessLevel(levelNum) {
+    // Deterministic/seeded generator for 101+ from rule pool.
+    const n = Math.max(101, Math.floor(levelNum));
+    const rnd = rng((n * 1103515245 + 12345) >>> 0);
+    const pool = TYPES_ALL.slice();
+    const count = Math.min(20, 12 + Math.floor((n - 101) / 10)); // 12..20
+    const target = Math.min(count, 9 + Math.floor((n - 101) / 15)); // scales slowly
+    const items = [];
+    for (let i = 0; i < count; i++) {
+        const type = pool[Math.floor(rnd() * pool.length)];
+        let c = ALPHABET[Math.floor(rnd() * 26)].ch;
+        if (type === "next" && c === "A") c = "B";
+        if (type === "prev" && c === "Z") c = "Y";
+        if (type === "gap" && (c === "A" || c === "Z")) c = ALPHABET[1 + Math.floor(rnd() * 24)].ch;
+        items.push({ t: type, c: c });
+    }
+    return { id: n, name: "Endless " + n, target: Math.max(8, Math.min(target, count)), items: items, endless: true };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, Math.floor(Number(levelNum) || 1));
+    if (n <= LEVELS.length) return LEVELS[n - 1];
+    return generateEndlessLevel(n);
+}
+
+function makeQuestionFromItem(item, rnd) {
+    const t = String(item && item.t || "match");
+    const c = String(item && item.c || "A").toUpperCase();
+    const ti = Math.max(0, Math.min(25, idx(c)));
+    return makeQuestion(rnd, t, ti);
+}
+
+function buildQuestionForLevel(levelDef, itemIndex, rnd) {
+    const items = levelDef && Array.isArray(levelDef.items) ? levelDef.items : null;
+    if (items && items.length) {
+        const item = items[((itemIndex % items.length) + items.length) % items.length];
+        return makeQuestionFromItem(item, rnd);
+    }
+    // fallback to existing builder
+    return buildQuestion("learn", new Array(26).fill(false), rnd);
+}
+
+
 /* ---------------- pure helpers ---------------- */
 function rng(seed) {
     let a = seed >>> 0;
@@ -313,6 +505,8 @@ export function mount(root, context = {}) {
             scores: [0, 0], learned: new Array(26).fill(false), wrong: 0,
             timeLeft: CHALLENGE_TIME, seq: 0, q: null, locked: false, last: null,
             winner: null, reason: "",
+            // campaign
+            levelNum: 1, levelDef: getLevelDef(1), levelIndex: 0, levelCorrect: 0, levelWrong: 0, campaign: loadCampaign(),
         };
     }
 
@@ -591,27 +785,46 @@ export function mount(root, context = {}) {
     const seatTag = (s) => "P" + (s + 1) + (s === mySeat() ? " · you" : state.mode === "bot" ? " · bot" : "");
 
     function buildOver() {
-        const key = state.winner + "|" + state.reason + "|" + state.mode;
+        const key = (state.winner===null?"n":state.winner) + "|" + state.reason + "|" + state.mode + "|" + (state.levelNum||0) + "|" + (state.cleared?"1":"0");
         if (overKey === key) return;
         overKey = key;
         overBox.innerHTML = "";
         const h = document.createElement("h3");
-        h.textContent = state.winner === null ? "Time is up"
-            : state.mode === "learn" ? "Alphabet master"
-                : state.winner === mySeat() ? "You win"
-                    : state.mode === "bot" ? "Bot wins" : "P" + (state.winner + 1) + " wins";
+        if (state.mode === "campaign") {
+            h.textContent = state.cleared ? ("Level " + state.levelNum + " Clear!") : ("Level " + state.levelNum + " - Try again");
+        } else {
+            h.textContent = state.winner === null ? "Time is up"
+                : state.mode === "learn" ? "Alphabet master"
+                    : state.winner === mySeat() ? "You win"
+                        : state.mode === "bot" ? "Bot wins" : "P" + (state.winner + 1) + " wins";
+        }
         const p = document.createElement("p"); p.textContent = state.reason;
         overBox.append(h, p);
         if (!online || room.isHost) {
-            const again = document.createElement("button");
-            again.type = "button"; again.className = "alx-btn primary";
-            again.dataset.act = "again"; again.textContent = "Play again";
-            overBox.append(again);
+            if (state.mode === "campaign") {
+                const row = document.createElement("div");
+                row.style.display = "flex"; row.style.gap = "8px"; row.style.justifyContent = "center"; row.style.flexWrap = "wrap";
+                const again = document.createElement("button");
+                again.type = "button"; again.className = "alx-btn" + (state.cleared ? "" : " primary");
+                again.dataset.act = "again"; again.textContent = "Retry level";
+                row.appendChild(again);
+                if (state.cleared) {
+                    const next = document.createElement("button");
+                    next.type = "button"; next.className = "alx-btn primary";
+                    next.dataset.act = "next-level"; next.textContent = state.levelNum >= 100 ? "Next Endless" : "Next Level";
+                    row.appendChild(next);
+                }
+                overBox.append(row);
+            } else {
+                const again = document.createElement("button");
+                again.type = "button"; again.className = "alx-btn primary";
+                again.dataset.act = "again"; again.textContent = "Play again";
+                overBox.append(again);
+            }
         } else {
-            const w = document.createElement("p"); w.textContent = "Waiting for host…"; overBox.appendChild(w);
+            const w = document.createElement("p"); w.textContent = "Waiting for host..."; overBox.appendChild(w);
         }
     }
-
     function buildBoard() {
         focusIdx = 0;
         const q = state && state.q;
@@ -660,19 +873,27 @@ export function mount(root, context = {}) {
         const s = state;
         let chips = "", status = "Ready", sub = "", live = false;
         if (!s) {
-            status = "Connecting…";
+            status = "Connecting...";
         } else if (s.phase === "menu") {
             chips = pill(online ? "Multiplayer" : "Solo");
         } else {
             const n = s.learned.filter(Boolean).length;
-            if (isRace()) {
+            if (s.mode === "campaign") {
+                const def = s.levelDef || getLevelDef(s.levelNum);
+                const target = def.target || (def.items ? def.items.length : 10);
+                const lvlLabel = s.levelNum > 100 ? "Endless " + s.levelNum : "Level " + s.levelNum + "/100";
+                chips = pill(lvlLabel) + pill("Progress <b>" + s.levelCorrect + "</b>/" + target) + pill("Slips <b>" + s.levelWrong + "</b>");
+                sub = (def.name || "Campaign") + (s.levelNum <= 100 ? " - campaign" : " - endless generator");
+                if (s.phase === "play") { live = !s.locked; status = s.locked ? "..." : "Answer to progress"; }
+                if (s.phase === "over") status = s.cleared ? "Level clear" : "Try again";
+            } else if (isRace()) {
                 chips = pill("Race to " + RACE_TARGET);
                 for (let i = 0; i < 2; i++)
                     chips += pill(seatTag(i) + " <b>" + s.scores[i] + "</b>", s.phase === "play" && s.turn === i ? "turn" : "");
-                sub = "You are P" + (mySeat() + 1) + " · " + (s.first === mySeat() ? "you move" : "P" + (s.first + 1) + " moves") + " first";
+                sub = "You are P" + (mySeat() + 1) + " - " + (s.first === mySeat() ? "you move" : "P" + (s.first + 1) + " moves") + " first";
                 if (s.phase === "play") {
                     live = s.turn === mySeat() && !s.locked;
-                    status = s.locked ? "…" : live ? "Your turn" : s.mode === "bot" ? "Bot thinking" : "P" + (s.turn + 1) + " turn";
+                    status = s.locked ? "..." : live ? "Your turn" : s.mode === "bot" ? "Bot thinking" : "P" + (s.turn + 1) + " turn";
                 }
             } else if (s.mode === "learn") {
                 sub = "Learn mode"; status = "Learned " + n + "/26"; live = s.phase === "play";
@@ -680,17 +901,17 @@ export function mount(root, context = {}) {
                 chips = pill("Challenge") + pill("Score <b>" + s.scores[0] + "</b>/" + CHALLENGE_TARGET) + pill("Time <b>" + Math.max(0, Math.ceil(s.timeLeft)) + "</b>");
                 sub = "Challenge mode"; status = "Time " + Math.max(0, Math.ceil(s.timeLeft)) + "s"; live = s.phase === "play";
             }
-            if (s.phase === "over")
+            if (s.phase === "over" && s.mode !== "campaign")
                 status = s.winner === null ? "Time is up" : s.winner === mySeat() ? "You win" : isRace() ? (s.mode === "bot" ? "Bot wins" : "P" + (s.winner + 1) + " wins") : "Done";
         }
         chipsEl.innerHTML = chips;
         statusEl.textContent = status;
         statusWrap.classList.toggle("live", live);
         if (s) {
-            kit.setChip("score", isRace() ? s.scores[mySeat()] : (s.mode === "challenge" ? s.scores[0] : 0));
+            const scoreVal = s.mode === "campaign" ? s.levelCorrect : isRace() ? s.scores[mySeat()] : (s.mode === "challenge" ? s.scores[0] : 0);
+            kit.setChip("score", scoreVal);
         }
         subEl.textContent = sub;
-
         /* opsi: feedback, hint cheat, dim saat terkunci / bukan giliran */
         if (s && s.q && s.q.type !== "write") {
             const last = s.last && s.last.seq === s.seq ? s.last : null;
@@ -750,7 +971,7 @@ export function mount(root, context = {}) {
         });
         const dis = (sel, cond) => { const b = root.querySelector(sel); if (b) b.disabled = cond; };
         dis('[data-act="cheat-time"]', !s || s.mode !== "challenge" || s.phase !== "play");
-        dis('[data-act="cheat-learn"]', !s || s.mode !== "learn" || s.phase !== "play");
+        dis('[data-act="cheat-learn"]', !s || (s.mode !== "learn" && s.mode !== "campaign") || s.phase !== "play");
         dis('[data-act="cheat-win"]', !s || s.phase !== "play");
         root.querySelectorAll('[data-act="cheat-skip"]').forEach((b) => {
             b.disabled = !s || s.phase !== "play" || s.locked || (isRace() && s.turn !== mySeat());
@@ -759,7 +980,7 @@ export function mount(root, context = {}) {
 
     function render() {
         const s = state;
-        const key = s ? [s.phase, s.mode, s.seq, s.seatSwap, s.q ? s.q.type : "-"].join("|") : "null";
+        const key = s ? [s.phase, s.mode, s.seq, s.seatSwap, s.levelNum||0, s.levelIndex||0, s.q ? s.q.type : "-", s.q ? s.q.target : "-"].join("|") : "null";
         if (key !== renderKey) { renderKey = key; buildBoard(); }
         updateDynamic();
     }
@@ -791,7 +1012,13 @@ export function mount(root, context = {}) {
             if (!state || state.phase !== "play") return;
             if (isRace()) state.turn = 1 - state.turn;
             state.seq++;
-            state.q = buildQuestion(state.mode, state.learned, Math.random);
+            if (state.mode === "campaign") {
+                state.levelIndex = (state.levelIndex + 1) % Math.max(1, (state.levelDef.items || []).length);
+                const rnd = rng((state.levelNum * 2654435761 + state.seq * 1013904223) >>> 0);
+                state.q = buildQuestionForLevel(state.levelDef, state.levelIndex, rnd);
+            } else {
+                state.q = buildQuestion(state.mode, state.learned, Math.random);
+            }
             state.locked = false; state.last = null;
             publish(); scheduleBot(); scheduleAuto();
         }, ms);
@@ -843,16 +1070,60 @@ export function mount(root, context = {}) {
         if (m === "challenge") startTick();
         scheduleBot(); scheduleAuto();
     }
+
+    function startCampaignLevel(levelNum) {
+        stopAllTimers();
+        resetLegacyProgress();
+        const campaign = loadCampaign();
+        const n = Math.max(1, Math.floor(Number(levelNum) || campaign.unlocked || 1));
+        const levelDef = getLevelDef(n);
+        state = initialState("campaign");
+        state.phase = "play";
+        state.mode = "campaign";
+        state.campaign = campaign;
+        state.levelNum = n;
+        state.levelDef = levelDef;
+        state.levelIndex = 0;
+        state.levelCorrect = 0;
+        state.levelWrong = 0;
+        state.scores = [0, 0];
+        state.learned = new Array(26).fill(false);
+        state.wrong = 0;
+        state.seq = 1;
+        state.q = buildQuestionForLevel(levelDef, 0, rng((n * 2654435761 + 1013904223) >>> 0));
+        state.turn = 0;
+        state.locked = false;
+        state.last = null;
+        publish();
+        scheduleBot(); scheduleAuto();
+    }
     function finish(winnerSeat) {
         stopAllTimers();
         state.phase = "over"; state.winner = winnerSeat; state.locked = true;
         const n = state.learned.filter(Boolean).length;
-        if (state.mode === "learn") state.reason = "All 26 letters learned · " + state.wrong + " slip" + (state.wrong === 1 ? "" : "s");
+        if (state.mode === "campaign") {
+            const def = state.levelDef || getLevelDef(state.levelNum);
+            const target = def.target || (def.items ? def.items.length : 10);
+            const cleared = state.levelCorrect >= target;
+            state.cleared = cleared;
+            if (cleared) {
+                const campaign = loadCampaign();
+                campaign.completed = Math.max(campaign.completed || 0, state.levelNum);
+                campaign.unlocked = Math.max(campaign.unlocked || 1, state.levelNum + 1);
+                saveCampaign(campaign);
+                state.campaign = campaign;
+                const nextN = state.levelNum + 1;
+                const nextLabel = nextN > 100 ? "Endless " + nextN : "Level " + nextN;
+                state.reason = "Level " + state.levelNum + " clear! " + state.levelCorrect + "/" + target + " correct." + (state.levelWrong ? " " + state.levelWrong + " slip" + (state.levelWrong===1?"":"s") + "." : "") + " Next: " + nextLabel + ".";
+            } else {
+                state.reason = "Level " + state.levelNum + " not cleared. " + state.levelCorrect + "/" + target + " correct. Try again.";
+            }
+        } else if (state.mode === "learn") state.reason = "All 26 letters learned - " + state.wrong + " slip" + (state.wrong === 1 ? "" : "s");
         else if (state.mode === "challenge")
             state.reason = winnerSeat === null
                 ? state.scores[0] + "/" + CHALLENGE_TARGET + " correct. Time is up."
-                : CHALLENGE_TARGET + " correct · " + Math.ceil(state.timeLeft) + "s left";
-        else state.reason = "P1 " + state.scores[0] + " — " + state.scores[1] + " P2" + (winnerSeat === mySeat() ? " · you win" : "");
+                : CHALLENGE_TARGET + " correct - " + Math.ceil(state.timeLeft) + "s left";
+        else state.reason = "P1 " + state.scores[0] + " - " + state.scores[1] + " P2" + (winnerSeat === mySeat() ? " - you win" : "");
         overKey = "";
         publish();
     }
@@ -860,11 +1131,13 @@ export function mount(root, context = {}) {
         state.last = { seq: state.seq, seat: actor, index, good };
         if (good) {
             if (state.mode === "learn") state.learned[idx(state.q.target)] = true;
+            else if (state.mode === "campaign") { state.levelCorrect++; state.scores[actor]++; state.learned[idx(state.q.target)] = true; }
             else state.scores[actor]++;
             say(ALPHABET[idx(state.q.target)].name);
             state.locked = true;
             const won = state.mode === "learn" ? state.learned.every(Boolean)
                 : state.mode === "challenge" ? state.scores[actor] >= CHALLENGE_TARGET
+                    : state.mode === "campaign" ? state.levelCorrect >= ((state.levelDef && state.levelDef.target) || 10)
                     : state.scores[actor] >= RACE_TARGET;
             publish();
             if (won) {
@@ -873,7 +1146,8 @@ export function mount(root, context = {}) {
             } else scheduleAdvance(750);
         } else {
             state.wrong++;
-            if (state.mode === "learn") { publish(); } /* boleh coba lagi */
+            if (state.mode === "campaign") state.levelWrong++;
+            if (state.mode === "learn" || state.mode === "campaign") { publish(); } /* boleh coba lagi */
             else if (state.mode === "challenge") {
                 state.timeLeft = Math.max(0, state.timeLeft - 4);
                 state.locked = true; publish();
@@ -884,12 +1158,23 @@ export function mount(root, context = {}) {
             } else { state.locked = true; publish(); scheduleAdvance(750); }
         }
     }
-
     function applyAction(action, actor) {
         if (!state || !action) return;
         const hostOnly = online && actor !== seatOf(0);
         switch (action.type) {
-            case "again": if (!hostOnly) doStart(state.mode); return;
+            case "again":
+                if (hostOnly) return;
+                if (state.mode === "campaign") startCampaignLevel(state.levelNum);
+                else doStart(state.mode);
+                return;
+            case "next-level":
+                if (hostOnly) return;
+                startCampaignLevel((state && state.levelNum ? state.levelNum : 1) + 1);
+                return;
+            case "goto-level":
+                if (hostOnly) return;
+                startCampaignLevel(Number(action.level) || 1);
+                return;
             case "pick": {
                 if (state.phase !== "play" || state.locked || actor !== state.turn) return;
                 if (action.seq !== state.seq || !state.q || state.q.type === "write") return;
@@ -911,7 +1196,17 @@ export function mount(root, context = {}) {
                 if (state.mode === "challenge" && state.phase === "play") { state.timeLeft += 15; publish(); }
                 return;
             case "cheat-learn": {
-                if (state.mode !== "learn" || state.phase !== "play") return;
+                if (state.phase !== "play") return;
+                if (state.mode === "campaign") {
+                    const def = state.levelDef || getLevelDef(state.levelNum);
+                    const target = def.target || 10;
+                    state.levelCorrect = Math.min(target, state.levelCorrect + 5);
+                    state.scores[actor] = state.levelCorrect;
+                    if (state.levelCorrect >= target) { finish(actor); }
+                    else publish();
+                    return;
+                }
+                if (state.mode !== "learn") return;
                 let added = 0;
                 for (let i = 0; i < 26 && added < 5; i++) if (!state.learned[i]) { state.learned[i] = true; added++; }
                 if (state.learned.every(Boolean)) finish(actor); else publish();
@@ -919,6 +1214,12 @@ export function mount(root, context = {}) {
             }
             case "cheat-win": {
                 if (state.phase !== "play") return;
+                if (state.mode === "campaign") {
+                    const def = state.levelDef || getLevelDef(state.levelNum);
+                    state.levelCorrect = def.target || (def.items ? def.items.length : 10);
+                    state.scores[actor] = state.levelCorrect;
+                    finish(actor); return;
+                }
                 if (state.mode === "learn") state.learned.fill(true);
                 else state.scores[actor] = state.mode === "challenge" ? CHALLENGE_TARGET : RACE_TARGET;
                 finish(actor); return;
@@ -958,7 +1259,11 @@ export function mount(root, context = {}) {
         if (!act) return;
         switch (act.dataset.act) {
             case "again": submitAction({ type: "again" }); break;
-            case "restart": submitAction({ type: "again" }); break;
+            case "restart":
+                if (state && state.mode === "campaign") submitAction({ type: "again" });
+                else submitAction({ type: "again" });
+                break;
+            case "next-level": submitAction({ type: "next-level" }); break;
             case "help-close": toggleHelp(false); break;
             case "pause": togglePause(); break;
             case "resume": togglePause(false); break;
@@ -1021,8 +1326,10 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
 
     /* ---------- wiring room / lokal ---------- */
-    /* Panduan tampil lebih dulu; setelah ditutup, game Learn langsung berjalan. */
-    doStart("learn");
+    /* Panduan tampil lebih dulu; game dimulai di campaign level (progress versioned). */
+    resetLegacyProgress();
+    const savedCampaign = loadCampaign();
+    startCampaignLevel(savedCampaign.unlocked || 1);
 
     return {
         destroy() {

@@ -8,7 +8,7 @@ import { iconSVG } from "../JS/icons.js";
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 const GAME_CSS = `
-/* ---- coin-flip (.cf-) â€” gaya papan yang hilang saat migrasi ke UI kit ---- */
+/* ---- coin-flip (.cf-) — gaya papan yang hilang saat migrasi ke UI kit ---- */
 .cf-app{--cf-gold:#fde68a;--cf-coin:#eab308;--cf-good:#3ecf8e;--cf-bad:#ff6b6b;color:var(--gui-ink);min-width:0;user-select:none;-webkit-user-select:none}
 .cf-app.game-fill > .cf-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,1.6vw,16px);flex:1 1 auto;min-height:320px;width:100%;padding:56px 12px 16px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
 .cf-app.game-fill > .cf-panel[data-board] > .gui-board-top{z-index:3}
@@ -73,20 +73,181 @@ export const META = {
     name: "Coin Flip",
     category: "casino",
     catLabel: "Casino",
-    desc: "Call heads or tails and race to 8 correct calls in 12 flips.",
+    desc: "Call heads or tails and clear 100 curated coin-flip scenarios. Endless scenarios from level 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="14"/><path d="M24 17l1.8 4.6 4.9.2-3.8 3.1 1.2 4.8-4.1-2.7-4.1 2.7 1.2-4.8-3.8-3.1 4.9-.2z"/></svg>',
     bg: ["#fde68a", "#eab308"],
     bestKey: "coinFlipBestStreak",
 };
 
 /* ---------- aturan murni ---------- */
-const TARGET = 8;
-const MAX_FLIPS = 12;
+const DEFAULT_TARGET = 8;
+const DEFAULT_MAX_FLIPS = 12;
 const FLIP_MS = 1250;
 const RESOLVE_DELAY = FLIP_MS + 220;
-const rollFace = () => (Math.random() < 0.5 ? "heads" : "tails");
-const opposite = (f) => (f === "heads" ? "tails" : "heads");
+const CAMPAIGN_KEY = "coinFlipCampaign_v1";
+const BEST_KEY = "coinFlipBestStreak_v1";
+const LEGACY_KEYS = ["coinFlipBestStreak", "coinFlipHelpSeen"]; // versioned reset: old progress ignored
+const MAX_PREDEFINED = 100;
+
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const opposite = (f) => (f === "heads" ? "tails" : "heads");
+
+function makeRng(seed) {
+  let t = (seed >>> 0) || 1;
+  return function rng() {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), t | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rollFace = (rng) => ((rng || Math.random)() < 0.5 ? "heads" : "tails");
+
+/* ---------- 100 level predefined (casino: skenario target/batas ronde/seed) ---------- */
+const LEVELS = [
+  { id: 1, modalAwal: 0, target: 2, batasRonde: 6, seed: 1037, scriptEvent: null },
+  { id: 2, modalAwal: 0, target: 3, batasRonde: 7, seed: 1074, scriptEvent: null },
+  { id: 3, modalAwal: 0, target: 3, batasRonde: 6, seed: 1111, scriptEvent: null },
+  { id: 4, modalAwal: 0, target: 3, batasRonde: 6, seed: 1148, scriptEvent: null },
+  { id: 5, modalAwal: 0, target: 4, batasRonde: 8, seed: 1185, scriptEvent: null },
+  { id: 6, modalAwal: 0, target: 4, batasRonde: 7, seed: 1222, scriptEvent: null },
+  { id: 7, modalAwal: 0, target: 4, batasRonde: 7, seed: 1259, scriptEvent: null },
+  { id: 8, modalAwal: 0, target: 5, batasRonde: 9, seed: 1296, scriptEvent: null },
+  { id: 9, modalAwal: 0, target: 5, batasRonde: 8, seed: 1333, scriptEvent: null },
+  { id: 10, modalAwal: 0, target: 5, batasRonde: 8, seed: 1370, scriptEvent: null },
+  { id: 11, modalAwal: 0, target: 4, batasRonde: 8, seed: 1407, scriptEvent: null },
+  { id: 12, modalAwal: 0, target: 4, batasRonde: 8, seed: 1444, scriptEvent: null },
+  { id: 13, modalAwal: 0, target: 4, batasRonde: 8, seed: 1481, scriptEvent: null },
+  { id: 14, modalAwal: 0, target: 4, batasRonde: 8, seed: 1518, scriptEvent: null },
+  { id: 15, modalAwal: 0, target: 4, batasRonde: 8, seed: 1555, scriptEvent: null },
+  { id: 16, modalAwal: 0, target: 5, batasRonde: 9, seed: 1592, scriptEvent: null },
+  { id: 17, modalAwal: 0, target: 5, batasRonde: 9, seed: 1629, scriptEvent: null },
+  { id: 18, modalAwal: 0, target: 5, batasRonde: 9, seed: 1666, scriptEvent: null },
+  { id: 19, modalAwal: 0, target: 5, batasRonde: 8, seed: 1703, scriptEvent: null },
+  { id: 20, modalAwal: 1, target: 6, batasRonde: 9, seed: 1740, scriptEvent: "bonus-flip" },
+  { id: 21, modalAwal: 0, target: 6, batasRonde: 9, seed: 1777, scriptEvent: null },
+  { id: 22, modalAwal: 0, target: 6, batasRonde: 9, seed: 1814, scriptEvent: null },
+  { id: 23, modalAwal: 0, target: 6, batasRonde: 9, seed: 1851, scriptEvent: null },
+  { id: 24, modalAwal: 0, target: 6, batasRonde: 9, seed: 1888, scriptEvent: null },
+  { id: 25, modalAwal: 0, target: 6, batasRonde: 9, seed: 1925, scriptEvent: null },
+  { id: 26, modalAwal: 0, target: 6, batasRonde: 10, seed: 1962, scriptEvent: null },
+  { id: 27, modalAwal: 0, target: 6, batasRonde: 10, seed: 1999, scriptEvent: null },
+  { id: 28, modalAwal: 0, target: 6, batasRonde: 10, seed: 2036, scriptEvent: null },
+  { id: 29, modalAwal: 0, target: 6, batasRonde: 10, seed: 2073, scriptEvent: null },
+  { id: 30, modalAwal: 0, target: 7, batasRonde: 10, seed: 2110, scriptEvent: null },
+  { id: 31, modalAwal: 0, target: 6, batasRonde: 10, seed: 2147, scriptEvent: null },
+  { id: 32, modalAwal: 0, target: 6, batasRonde: 10, seed: 2184, scriptEvent: null },
+  { id: 33, modalAwal: 0, target: 7, batasRonde: 11, seed: 2221, scriptEvent: null },
+  { id: 34, modalAwal: 0, target: 7, batasRonde: 11, seed: 2258, scriptEvent: null },
+  { id: 35, modalAwal: 0, target: 7, batasRonde: 11, seed: 2295, scriptEvent: null },
+  { id: 36, modalAwal: 0, target: 7, batasRonde: 10, seed: 2332, scriptEvent: null },
+  { id: 37, modalAwal: 0, target: 7, batasRonde: 10, seed: 2369, scriptEvent: null },
+  { id: 38, modalAwal: 0, target: 7, batasRonde: 10, seed: 2406, scriptEvent: null },
+  { id: 39, modalAwal: 0, target: 7, batasRonde: 10, seed: 2443, scriptEvent: null },
+  { id: 40, modalAwal: 1, target: 7, batasRonde: 10, seed: 2480, scriptEvent: "bonus-flip" },
+  { id: 41, modalAwal: 0, target: 8, batasRonde: 11, seed: 2517, scriptEvent: null },
+  { id: 42, modalAwal: 0, target: 8, batasRonde: 11, seed: 2554, scriptEvent: null },
+  { id: 43, modalAwal: 0, target: 8, batasRonde: 11, seed: 2591, scriptEvent: null },
+  { id: 44, modalAwal: 0, target: 8, batasRonde: 11, seed: 2628, scriptEvent: null },
+  { id: 45, modalAwal: 0, target: 8, batasRonde: 11, seed: 2665, scriptEvent: null },
+  { id: 46, modalAwal: 0, target: 7, batasRonde: 10, seed: 2702, scriptEvent: null },
+  { id: 47, modalAwal: 0, target: 7, batasRonde: 10, seed: 2739, scriptEvent: null },
+  { id: 48, modalAwal: 0, target: 7, batasRonde: 10, seed: 2776, scriptEvent: null },
+  { id: 49, modalAwal: 0, target: 7, batasRonde: 10, seed: 2813, scriptEvent: null },
+  { id: 50, modalAwal: 0, target: 8, batasRonde: 11, seed: 2850, scriptEvent: null },
+  { id: 51, modalAwal: 0, target: 7, batasRonde: 10, seed: 2887, scriptEvent: null },
+  { id: 52, modalAwal: 0, target: 7, batasRonde: 10, seed: 2924, scriptEvent: null },
+  { id: 53, modalAwal: 0, target: 8, batasRonde: 11, seed: 2961, scriptEvent: null },
+  { id: 54, modalAwal: 0, target: 8, batasRonde: 11, seed: 2998, scriptEvent: null },
+  { id: 55, modalAwal: 0, target: 8, batasRonde: 11, seed: 3035, scriptEvent: null },
+  { id: 56, modalAwal: 0, target: 8, batasRonde: 10, seed: 3072, scriptEvent: null },
+  { id: 57, modalAwal: 0, target: 8, batasRonde: 10, seed: 3109, scriptEvent: null },
+  { id: 58, modalAwal: 0, target: 8, batasRonde: 10, seed: 3146, scriptEvent: null },
+  { id: 59, modalAwal: 0, target: 8, batasRonde: 10, seed: 3183, scriptEvent: null },
+  { id: 60, modalAwal: 1, target: 8, batasRonde: 10, seed: 3220, scriptEvent: "bonus-flip" },
+  { id: 61, modalAwal: 0, target: 9, batasRonde: 11, seed: 3257, scriptEvent: null },
+  { id: 62, modalAwal: 0, target: 9, batasRonde: 11, seed: 3294, scriptEvent: null },
+  { id: 63, modalAwal: 0, target: 9, batasRonde: 11, seed: 3331, scriptEvent: null },
+  { id: 64, modalAwal: 0, target: 9, batasRonde: 11, seed: 3368, scriptEvent: null },
+  { id: 65, modalAwal: 0, target: 9, batasRonde: 11, seed: 3405, scriptEvent: null },
+  { id: 66, modalAwal: 0, target: 8, batasRonde: 11, seed: 3442, scriptEvent: null },
+  { id: 67, modalAwal: 0, target: 8, batasRonde: 11, seed: 3479, scriptEvent: null },
+  { id: 68, modalAwal: 0, target: 8, batasRonde: 11, seed: 3516, scriptEvent: null },
+  { id: 69, modalAwal: 0, target: 8, batasRonde: 11, seed: 3553, scriptEvent: null },
+  { id: 70, modalAwal: 0, target: 9, batasRonde: 12, seed: 3590, scriptEvent: null },
+  { id: 71, modalAwal: 0, target: 8, batasRonde: 11, seed: 3627, scriptEvent: null },
+  { id: 72, modalAwal: 0, target: 8, batasRonde: 11, seed: 3664, scriptEvent: null },
+  { id: 73, modalAwal: 0, target: 8, batasRonde: 11, seed: 3701, scriptEvent: null },
+  { id: 74, modalAwal: 0, target: 8, batasRonde: 11, seed: 3738, scriptEvent: null },
+  { id: 75, modalAwal: 0, target: 9, batasRonde: 12, seed: 3775, scriptEvent: null },
+  { id: 76, modalAwal: 0, target: 9, batasRonde: 11, seed: 3812, scriptEvent: null },
+  { id: 77, modalAwal: 0, target: 9, batasRonde: 11, seed: 3849, scriptEvent: null },
+  { id: 78, modalAwal: 0, target: 9, batasRonde: 11, seed: 3886, scriptEvent: null },
+  { id: 79, modalAwal: 0, target: 9, batasRonde: 11, seed: 3923, scriptEvent: null },
+  { id: 80, modalAwal: 1, target: 9, batasRonde: 11, seed: 3960, scriptEvent: "bonus-flip" },
+  { id: 81, modalAwal: 0, target: 9, batasRonde: 11, seed: 3997, scriptEvent: null },
+  { id: 82, modalAwal: 0, target: 9, batasRonde: 11, seed: 4034, scriptEvent: null },
+  { id: 83, modalAwal: 0, target: 9, batasRonde: 11, seed: 4071, scriptEvent: null },
+  { id: 84, modalAwal: 0, target: 9, batasRonde: 11, seed: 4108, scriptEvent: null },
+  { id: 85, modalAwal: 0, target: 9, batasRonde: 11, seed: 4145, scriptEvent: null },
+  { id: 86, modalAwal: 0, target: 9, batasRonde: 11, seed: 4182, scriptEvent: null },
+  { id: 87, modalAwal: 0, target: 9, batasRonde: 11, seed: 4219, scriptEvent: null },
+  { id: 88, modalAwal: 0, target: 9, batasRonde: 11, seed: 4256, scriptEvent: null },
+  { id: 89, modalAwal: 0, target: 9, batasRonde: 11, seed: 4293, scriptEvent: null },
+  { id: 90, modalAwal: 0, target: 10, batasRonde: 13, seed: 4330, scriptEvent: null },
+  { id: 91, modalAwal: 0, target: 9, batasRonde: 11, seed: 4367, scriptEvent: null },
+  { id: 92, modalAwal: 0, target: 9, batasRonde: 11, seed: 4404, scriptEvent: null },
+  { id: 93, modalAwal: 0, target: 9, batasRonde: 11, seed: 4441, scriptEvent: null },
+  { id: 94, modalAwal: 0, target: 10, batasRonde: 12, seed: 4478, scriptEvent: null },
+  { id: 95, modalAwal: 0, target: 10, batasRonde: 12, seed: 4515, scriptEvent: null },
+  { id: 96, modalAwal: 0, target: 10, batasRonde: 11, seed: 4552, scriptEvent: null },
+  { id: 97, modalAwal: 0, target: 10, batasRonde: 11, seed: 4589, scriptEvent: null },
+  { id: 98, modalAwal: 0, target: 10, batasRonde: 11, seed: 4626, scriptEvent: null },
+  { id: 99, modalAwal: 0, target: 10, batasRonde: 12, seed: 4663, scriptEvent: null },
+  { id: 100, modalAwal: 1, target: 10, batasRonde: 12, seed: 4700, scriptEvent: "bonus-flip" },
+];
+
+function generateEndlessLevel(levelNum) {
+  // 101+ endless: deterministic scenario generator (fair 50/50 coin, curated difficulty curve)
+  const n = Math.max(101, levelNum | 0);
+  const rng = makeRng(n * 2654435761 ^ 0x9e3779b9);
+  const tier = n - 100;
+  const target = Math.min(14, 10 + Math.floor(tier / 12) + (rng() < 0.35 ? 1 : 0));
+  // budget stays fair: always at least target+1, gets tighter slowly but never impossible
+  const slack = Math.max(1, 4 - Math.floor(tier / 18) + (rng() < 0.5 ? 1 : 0));
+  const batasRonde = Math.min(20, target + slack);
+  const modalAwal = (n % 20 === 0) ? 1 : 0;
+  const scriptEvent = modalAwal ? "bonus-flip" : null;
+  const seed = (n * 1103515245 + 12345) >>> 0;
+  return { id: n, modalAwal, target, batasRonde, seed, scriptEvent };
+}
+
+function getLevelDef(levelNum) {
+  const n = Math.max(1, levelNum | 0);
+  if (n <= MAX_PREDEFINED) return LEVELS[n - 1];
+  return generateEndlessLevel(n);
+}
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return { version: 1, unlocked: 1, bestLevel: 0, lastLevel: 1 };
+    const data = JSON.parse(raw);
+    if (!data || data.version !== 1) return { version: 1, unlocked: 1, bestLevel: 0, lastLevel: 1 };
+    return {
+      version: 1,
+      unlocked: Math.max(1, data.unlocked | 0),
+      bestLevel: Math.max(0, data.bestLevel | 0),
+      lastLevel: Math.max(1, data.lastLevel | 0),
+    };
+  } catch (e) {
+    return { version: 1, unlocked: 1, bestLevel: 0, lastLevel: 1 };
+  }
+}
+
+function saveCampaign(c) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (e) { /* storage blocked */ }
+}
 
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"coin-flip"), GAME_CSS);
@@ -114,8 +275,13 @@ export function mount(root, context = {}) {
     const reduced =
         typeof matchMedia === "function" &&
         matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let campaign = loadCampaign();
+    let levelNum = Math.min(campaign.lastLevel || 1, Math.max(1, (campaign.unlocked || 1)));
+    if (levelNum < 1) levelNum = 1;
+    if (online) levelNum = 1; // online uses neutral scenario; campaign progression is solo
+    let levelDef = getLevelDef(levelNum);
     let record = 0;
-    try { record = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    try { record = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch (e) { record = 0; }
 
     /* panduan internal sekali per game (global how-to tidak dipakai) */
     let seenHelp = false;
@@ -218,12 +384,13 @@ export function mount(root, context = {}) {
       hud: {
         keys: { score: "you", best: "record", turn: "first" },
         hiddenChips: ["bet"],
-        values: { you: "0/" + TARGET, record: "0", first: "" },
+        values: { you: "0/" + DEFAULT_TARGET, record: "0", first: "" },
       },
       info: [
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
-        { raw: '<span class="gui-chip">RIVAL <b data-hud="rival">0/' + TARGET + '</b></span>' },
-        { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + MAX_FLIPS + '</b></span>' },
+        { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1</b></span>' },
+        { raw: '<span class="gui-chip">RIVAL <b data-hud="rival">0/' + DEFAULT_TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + DEFAULT_MAX_FLIPS + '</b></span>' },
         { raw: '<span class="gui-chip" data-hud="streak" hidden>STREAK 0</span>' },
         { raw: '<span class="gui-chip" data-chip>vs Bot</span>' },
       ],
@@ -271,10 +438,10 @@ export function mount(root, context = {}) {
         },
         over: {
           title: '<span data-over-title></span>',
-          body: '<p><span data-over-sub></span></p>',
+          body: '<p><span data-over-sub></span></p><p class="cf-level-note" data-over-level-note></p>',
           note: "R to restart",
-          primary: "Restart", primaryAction: "restart", primaryAttrs: ' data-restart-label',
-          actions: [{ label: "Exit game", attrs: ' data-exit' }],
+          primary: "Next level", primaryAction: "next", primaryAttrs: ' data-next-label',
+          actions: [{ label: "Restart level", attrs: ' data-act="restart" data-restart-label' }, { label: "Exit game", attrs: ' data-exit' }],
         },
         pause: {
           title: "Paused",
@@ -306,10 +473,11 @@ export function mount(root, context = {}) {
               "Tap Heads or Tails in the Call it modal, then tap Flip.",
             ] },
             { title: "Rules", items: [
-              "Race to 8 correct calls within 12 flips each; a toss decides who starts.",
+              "Each level sets a target number of correct calls and a flip budget (scenario).",
               "Turns alternate; a correct call scores, a miss does not.",
-              "First to 8 wins; if both run out, the higher score wins (draw possible).",
-              "Your best streak is saved on this device.",
+              "Reach the target before you run out of flips to clear the level.",
+              "100 handcrafted levels, then endless curated scenarios from level 101+.",
+              "Campaign progress and best streak are saved on this device.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -374,6 +542,7 @@ export function mount(root, context = {}) {
     const overEl = $('[data-el="over"]');
     const overTitle = $("[data-over-title]");
     const overSub = $("[data-over-sub]");
+    const overLevelNote = $("[data-over-level-note]");
     const pauseEl = $('[data-el="pause"]');
     const cheatsEl = $('[data-el="cheats"]');
     const helpEl = $('[data-el="help"]');
@@ -386,6 +555,7 @@ export function mount(root, context = {}) {
         first: $('[data-hud="first"]'),
         streak: $('[data-hud="streak"]'),
         record: $('[data-hud="record"]'),
+        level: $('[data-hud="level"]'),
     };
     const flipBtn = $("[data-flip-primary]");
     const callBtns = Array.prototype.slice.call(root.querySelectorAll(".cf-call"));
@@ -402,16 +572,19 @@ export function mount(root, context = {}) {
     }));
 
     /* ---------- state & aturan (host-authoritative) ---------- */
-    function mkSeat() {
-        return {
-            correct: 0, used: 0, streak: 0, best: 0, budget: MAX_FLIPS,
-            history: [], next: rollFace(),
-            rig: false, lucky: false, jinx: false, peek: false,
-        };
-    }
+    let levelRng = makeRng(levelDef.seed);
+
     function freshState() {
         // posisi duduk acak saat online: host bisa jadi P1 atau P2
         const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0;
+        levelRng = makeRng(levelDef.seed);
+        const target = Math.max(1, levelDef.target | 0) || DEFAULT_TARGET;
+        const budget = Math.max(target, ((levelDef.batasRonde | 0) + (levelDef.modalAwal | 0)) || DEFAULT_MAX_FLIPS);
+        const mk = () => ({
+            correct: 0, used: 0, streak: 0, best: 0, budget,
+            history: [], next: rollFace(levelRng),
+            rig: false, lucky: false, jinx: false, peek: false,
+        });
         return {
             roundId: Date.now(),
             seq: 0,
@@ -420,8 +593,10 @@ export function mount(root, context = {}) {
             turn: 0,
             winner: null, // 0 | 1 | "draw"
             seatMap: [hostSeat, 1 - hostSeat], // [seat host, seat guest]
-            target: TARGET,
-            seats: [mkSeat(), mkSeat()],
+            target,
+            levelNum,
+            maxPredefined: MAX_PREDEFINED,
+            seats: [mk(), mk()],
             pending: null,
             lastResult: null,
         };
@@ -445,6 +620,7 @@ export function mount(root, context = {}) {
     function applyAction(action, actor) {
         if (!state || !action || typeof action !== "object") return;
         if (action.type === "restart") { resetGame(); return; }
+        if (action.type === "next") { nextLevel(); return; }
         if (state.phase === "over" || state.winner !== null) return;
         const seat = state.seatMap[actor];
         const S = state.seats[seat];
@@ -504,7 +680,7 @@ export function mount(root, context = {}) {
         }
         S.rig = false;
         S.peek = false;
-        S.next = rollFace();
+        S.next = rollFace(levelRng);
         state.lastResult = { seat: p.seat, call: p.call, outcome: p.outcome, hit };
         state.pending = null;
 
@@ -525,6 +701,16 @@ export function mount(root, context = {}) {
                 state.phase = "call";
             }
         }
+        if (state.phase === "over" && !online) {
+            const mine = mySeat();
+            if (state.winner === mine) {
+                const cleared = state.levelNum || levelNum;
+                if (cleared >= (campaign.unlocked || 1)) campaign.unlocked = Math.max(campaign.unlocked || 1, cleared + 1);
+                if (cleared > (campaign.bestLevel || 0)) campaign.bestLevel = cleared;
+                campaign.lastLevel = Math.max(campaign.lastLevel || 1, cleared + 1);
+                saveCampaign(campaign);
+            }
+        }
         publish();
     }
 
@@ -532,6 +718,7 @@ export function mount(root, context = {}) {
         cancelTimer(resolveTimer);
         cancelTimer(botTimer);
         if (currentAnim) { currentAnim.cancel(); currentAnim = null; }
+        levelDef = getLevelDef(levelNum);
         state = freshState();
         state.turn = state.first;
         myCall = null;
@@ -540,6 +727,31 @@ export function mount(root, context = {}) {
         lastRound = state.roundId;
         setCoinBase("heads");
         publish();
+    }
+
+    function goToLevel(n) {
+        levelNum = Math.max(1, n | 0);
+        campaign.lastLevel = levelNum;
+        saveCampaign(campaign);
+        resetGame();
+    }
+
+    function nextLevel() {
+        if (!state) return;
+        // only advance on win in solo mode; online rematch just restarts
+        if (online) { resetGame(); return; }
+        const mine = mySeat();
+        if (state.winner === mine) {
+            const cleared = state.levelNum || levelNum;
+            if (cleared >= (campaign.unlocked || 1)) campaign.unlocked = cleared + 1;
+            if (cleared > (campaign.bestLevel || 0)) campaign.bestLevel = cleared;
+            campaign.lastLevel = cleared + 1;
+            saveCampaign(campaign);
+            goToLevel(cleared + 1);
+            return;
+        }
+        // lost/draw: retry same level
+        resetGame();
     }
 
     function publish() {
@@ -625,12 +837,13 @@ export function mount(root, context = {}) {
         if (!state) {
             statusEl.textContent = "Waiting for host\u2026";
             chipEl.textContent = "\u2026";
-            hud.you.textContent = "0/" + TARGET;
-            hud.rival.textContent = "0/" + TARGET;
-            hud.left.textContent = String(MAX_FLIPS);
+            hud.you.textContent = "0/" + DEFAULT_TARGET;
+            hud.rival.textContent = "0/" + DEFAULT_TARGET;
+            hud.left.textContent = String(DEFAULT_MAX_FLIPS);
             hud.first.textContent = "";
             hud.streak.textContent = "STREAK 0";
             hud.record.textContent = String(record);
+            if (hud.level) hud.level.textContent = String(levelNum);
             callBtns.forEach((b) => { b.disabled = true; });
             flipBtn.disabled = true;
             callEl.hidden = true;
@@ -665,11 +878,12 @@ export function mount(root, context = {}) {
         hud.first.textContent = seatLabel(state.first).toUpperCase();
         hud.streak.textContent = "STREAK " + myS.streak;
         hud.record.textContent = String(record);
+        if (hud.level) hud.level.textContent = String(state.levelNum || levelNum) + ((state.levelNum || levelNum) > MAX_PREDEFINED ? "+" : "");
         restartBtns.forEach((b) => {
             const label = b.querySelector(".gui-btn-label");
-            if (label) label.textContent = online ? "Rematch" : "Restart";
-            b.setAttribute("aria-label", online ? "Rematch" : "Restart");
-            b.setAttribute("title", online ? "Rematch (R)" : "Restart (R)");
+            if (label) label.textContent = online ? "Rematch" : "Restart level";
+            b.setAttribute("aria-label", online ? "Rematch" : "Restart level");
+            b.setAttribute("title", online ? "Rematch (R)" : "Restart level (R)");
         });
         syncPauseButton();
 
@@ -738,13 +952,35 @@ export function mount(root, context = {}) {
         // overlay hasil
         if (state.phase === "over") {
             const win = state.winner === mine;
+            const cleared = win && !online;
             overTitle.textContent =
                 state.winner === "draw" ? "Draw" : win ? "You win!" : seatLabel(state.winner) + " wins";
             overTitle.className = state.winner === "draw" ? "" : win ? "good" : "bad";
+            const lvl = state.levelNum || levelNum;
             overSub.textContent =
-                seatLabel(mine) + " " + myS.correct + " \u2014 " +
-                state.seats[1 - mine].correct + " " + seatLabel(1 - mine) +
+                "Level " + lvl + " \u00b7 " +
+                seatLabel(mine) + " " + myS.correct + "/" + state.target + " \u2014 " +
+                state.seats[1 - mine].correct + "/" + state.target + " " + seatLabel(1 - mine) +
                 " \u00b7 " + totalUsed + " flips";
+            if (overLevelNote) {
+                if (cleared) {
+                    const next = lvl + 1;
+                    overLevelNote.textContent = next > MAX_PREDEFINED
+                        ? "Level " + lvl + " cleared! Endless scenario " + next + " unlocked."
+                        : "Level " + lvl + " cleared! Next: Level " + next + ".";
+                } else if (online) {
+                    overLevelNote.textContent = "Rematch to play again.";
+                } else {
+                    overLevelNote.textContent = "Try this level again to advance.";
+                }
+            }
+            const nextBtn = root.querySelector('[data-act="next"]');
+            if (nextBtn) {
+                const label = nextBtn.querySelector(".gui-btn-label");
+                const txt = online ? "Rematch" : (win ? "Next level" : "Try again");
+                if (label) label.textContent = txt;
+                nextBtn.setAttribute("aria-label", txt);
+            }
             overEl.hidden = helpOpen || cheatOpen || paused;
         } else {
             overEl.hidden = true;
@@ -843,6 +1079,7 @@ export function mount(root, context = {}) {
         if (btn) {
             const a = btn.dataset.act;
             if (a === "flip") { tryFlip(); return; }
+            if (a === "next") { if (!online || room.isHost) { submitAction({ type: "next" }); } else { submitAction({ type: "next" }); } return; }
             if (a === "restart") { restartGame(); return; }
             if (a === "pause" || a === "resume") { togglePause(false); return; }
             if (a === "cheats") { toggleCheats(); return; }

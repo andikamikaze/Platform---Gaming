@@ -292,9 +292,178 @@ const ITEM_TYPES = [
     { id: "nuke", w: 5 },
 ];
 
+/* ---------------- campaign (100 handcrafted + endless 101+) ---------------- */
+const CAMPAIGN_KEY = "zombieSurvivalCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_TOTAL = 100;
+const LEGACY_BEST_KEY = "zombieSurvivalBest";
+
+function makeWaveSpec(count, hp, spd, mix, boss, eliteChance, pace) {
+    return {
+        count: Math.max(1, count | 0),
+        hp: Math.max(10, hp | 0),
+        spd: Math.max(30, spd | 0),
+        mix: Object.assign({}, mix),
+        boss: !!boss,
+        eliteChance: Math.max(0, Math.min(0.6, eliteChance || 0)),
+        pace: Math.max(0.28, pace || 0.6),
+    };
+}
+
+function buildCampaignLevels() {
+    const levels = [];
+    const push = (id, name, arenaSeed, waves, target, note) => {
+        levels.push({ id, name, arenaSeed: arenaSeed >>> 0, waves, target, note: note || "" });
+    };
+    for (let i = 1; i <= CAMPAIGN_TOTAL; i++) {
+        const t = (i - 1) / 99; // 0..1
+        const band =
+            i <= 10 ? 0 : i <= 20 ? 1 : i <= 30 ? 2 : i <= 40 ? 3 : i <= 50 ? 4 :
+            i <= 60 ? 5 : i <= 70 ? 6 : i <= 80 ? 7 : i <= 90 ? 8 : 9;
+        const boss = i === 20 || i === 40 || i === 60 || i === 80 || i === 100;
+        const baseCount = 4 + Math.floor(i * 0.10) + (boss ? 2 : 0);
+        const count = Math.min(18, baseCount);
+        const hp = Math.round(24 + i * 0.55 + (boss ? 8 : 0));
+        const spd = Math.round(48 + i * 0.42 + (band >= 5 ? 4 : 0));
+        const eliteChance = i < 15 ? 0 : Math.min(0.35, 0.04 + (i - 15) * 0.0035);
+
+        let mix;
+        if (i <= 10) mix = { walker: 1 };
+        else if (i <= 20) mix = { walker: 0.72, runner: 0.28 };
+        else if (i <= 35) mix = { walker: 0.58, runner: 0.27, brute: 0.15 };
+        else if (i <= 55) mix = { walker: 0.45, runner: 0.35, brute: 0.20 };
+        else if (i <= 75) mix = { walker: 0.38, runner: 0.36, brute: 0.26 };
+        else mix = { walker: 0.30, runner: 0.38, brute: 0.32 };
+
+        // Handcrafted curve tweaks for specific milestones/variety.
+        let name = "Outbreak " + i;
+        let arenaSeed = (0xC0DE000 + i * 1013 + band * 77) >>> 0;
+        let pace = Math.max(0.34, 0.72 - i * 0.0028);
+        let target = { type: "clear", kills: count + (boss ? 1 : 0) };
+
+        if (i === 1) { name = "First Bite"; mix = { walker: 1 }; }
+        else if (i === 2) { name = "Dead Alley"; }
+        else if (i === 3) { name = "Cornered"; pace = 0.66; }
+        else if (i === 5) { name = "Supply Run"; mix = { walker: 0.85, runner: 0.15 }; }
+        else if (i === 10) { name = "Night Shift"; pace = 0.58; }
+        else if (i === 15) { name = "Fast Lanes"; mix = { walker: 0.45, runner: 0.55 }; pace = 0.5; }
+        else if (i === 20) { name = "Abomination Gate"; }
+        else if (i === 25) { name = "Heavy Steps"; mix = { walker: 0.35, runner: 0.2, brute: 0.45 }; }
+        else if (i === 30) { name = "Crossfire"; pace = 0.46; }
+        else if (i === 33) { name = "Broken Blockade"; arenaSeed = (arenaSeed ^ 0x33AA55) >>> 0; }
+        else if (i === 40) { name = "Boss Yard"; }
+        else if (i === 50) { name = "Halfway Hell"; mix = { walker: 0.34, runner: 0.36, brute: 0.30 }; pace = 0.42; }
+        else if (i === 60) { name = "Warlord Pit"; }
+        else if (i === 66) { name = "No Safe Corner"; arenaSeed = (arenaSeed ^ 0x66CC99) >>> 0; pace = 0.4; }
+        else if (i === 75) { name = "Riot Swarm"; mix = { walker: 0.25, runner: 0.45, brute: 0.30 }; }
+        else if (i === 80) { name = "Tyrant Block"; }
+        else if (i === 90) { name = "Last District"; pace = 0.36; }
+        else if (i === 99) { name = "The Brink"; mix = { walker: 0.22, runner: 0.4, brute: 0.38 }; pace = 0.34; }
+        else if (i === 100) { name = "The Abomination's Hold"; }
+
+        // Slight handcrafted variation so levels are not a flat formula.
+        const countVar = (i % 5 === 0) ? 1 : (i % 7 === 0 ? -1 : 0);
+        const hpVar = (i % 4 === 0) ? 4 : (i % 3 === 0 ? -2 : 0);
+        const spdVar = (i % 6 === 0) ? 4 : (i % 5 === 0 ? -3 : 0);
+        const finalCount = Math.max(4, Math.min(20, count + countVar + (boss ? 1 : 0)));
+        const finalHp = Math.max(20, hp + hpVar);
+        const finalSpd = Math.max(45, Math.min(112, spd + spdVar));
+
+        const wave = makeWaveSpec(finalCount, finalHp, finalSpd, mix, boss, eliteChance, pace);
+        // Add a short prelude wave for some later levels to preserve roguelite rhythm.
+        const waves = [];
+        if (i >= 35 && i % 10 !== 0 && i % 3 === 0) {
+            const preCount = Math.max(3, Math.floor(finalCount * 0.45));
+            waves.push(makeWaveSpec(preCount, Math.max(20, finalHp - 8), Math.max(45, finalSpd - 6), { walker: Math.max(0.2, (mix.walker || 0) + 0.15), runner: mix.runner || 0, brute: Math.max(0, (mix.brute || 0) - 0.1) }, false, Math.max(0, eliteChance - 0.05), Math.min(0.9, pace + 0.08)));
+        }
+        waves.push(wave);
+        if (boss && i !== 100) {
+            // Boss scenarios: one extra pressure wave feel by slightly increasing boss wave count is already in wave.
+        }
+        const killTarget = waves.reduce((a, w) => a + w.count + (w.boss ? 1 : 0), 0);
+        target = { type: "clear", kills: killTarget };
+
+        push(i, name, arenaSeed, waves, target, "band-" + band);
+    }
+    return levels;
+}
+
+const LEVELS = buildCampaignLevels();
+
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY));
+        if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+            return {
+                schemaVersion: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_TOTAL + 9999, raw.unlocked | 0)),
+                bestLevel: Math.max(0, raw.bestLevel | 0),
+                bestScore: Math.max(0, raw.bestScore | 0),
+            };
+        }
+    } catch (e) { /* ignore */ }
+    // Old best key is intentionally ignored to reset legacy random/progress.
+    return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schemaVersion: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, c.unlocked | 0),
+            bestLevel: Math.max(0, c.bestLevel | 0),
+            bestScore: Math.max(0, c.bestScore | 0),
+        }));
+    } catch (e) { /* ignore */ }
+}
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_TOTAL + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_TOTAL;
+    const r = mulberry32((n * 2654435761) >>> 0);
+    const boss = n % 10 === 0;
+    const count = Math.min(24, 12 + Math.floor(tier * 0.35) + ((r() * 3) | 0) + (boss ? 2 : 0));
+    const hp = Math.min(140, Math.round(72 + tier * 1.4 + r() * 10));
+    const spd = Math.min(128, Math.round(86 + tier * 0.7 + r() * 8));
+    const eliteChance = Math.min(0.45, 0.18 + tier * 0.002);
+    const pace = Math.max(0.26, 0.42 - tier * 0.0015);
+    const roll = r();
+    const mix = roll < 0.33
+        ? { walker: 0.28, runner: 0.42, brute: 0.30 }
+        : roll < 0.66
+            ? { walker: 0.22, runner: 0.34, brute: 0.44 }
+            : { walker: 0.18, runner: 0.46, brute: 0.36 };
+    const waves = [];
+    const pre = 1 + ((tier / 25) | 0) > 1 ? 1 : (n % 3 === 0 ? 1 : 0);
+    if (pre) {
+        const preCount = Math.max(4, Math.floor(count * 0.45));
+        waves.push(makeWaveSpec(preCount, Math.max(28, hp - 14), Math.max(50, spd - 10), { walker: 0.4, runner: 0.35, brute: 0.25 }, false, Math.max(0.05, eliteChance - 0.08), Math.min(0.8, pace + 0.1)));
+    }
+    waves.push(makeWaveSpec(count, hp, spd, mix, boss, eliteChance, pace));
+    const killTarget = waves.reduce((a, w) => a + w.count + (w.boss ? 1 : 0), 0);
+    return {
+        id: n,
+        name: boss ? "Endless Boss " + tier : "Endless Swarm " + tier,
+        arenaSeed: ((n * 1103515245 + 12345) >>> 0),
+        waves,
+        target: { type: "clear", kills: killTarget },
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_TOTAL) return LEVELS[n - 1];
+    return generateEndlessLevel(n);
+}
+
+function totalWavesForLevel(levelDef) {
+    return levelDef && Array.isArray(levelDef.waves) ? levelDef.waves.length : 1;
+}
+
 export const _test = {
     clamp, chaseStep, inSwingArc, mulberry32, generateLevel, computeStats, pickDraft,
     WAVES, WEAPONS, SKILLS, ZTYPES, TOTAL_WAVES, W, H, CELL, COLS, ROWS, PADS,
+    LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, getLevelDef, generateEndlessLevel, makeWaveSpec, totalWavesForLevel,
 };
 
 /* ================================================================ */
@@ -340,9 +509,10 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Zombie Survival",
-          body: `<p class="sub">Survive ${TOTAL_WAVES} waves in a freshly generated arena. Zombies telegraph their attacks — dodge or dash through them. Clear a wave, draft a skill (they stack forever), and face the boss at the end.</p>`,
+          body: `<p class="sub">Campaign 100 level: setiap level adalah skenario arena/wave terkurasi dengan objective clear. Bersihkan wave, ambil draft skill (stack tanpa batas), lalu lanjut ke level berikutnya. Level 100 adalah milestone boss, level 101+ masuk endless generator deterministik.</p><p class="sub" data-el="startProg"></p>`,
           actions: [
-            { label: "Start run", variant: "gui-primary", attrs: ' data-act="start"' },
+            { label: "Start / Continue", variant: "gui-primary", attrs: ' data-act="start"' },
+            { label: "Level 1", variant: "ghost", attrs: ' data-act="start1"' },
             { label: "How to play", variant: "ghost", attrs: ' data-act="help"' },
           ],
         },
@@ -361,7 +531,7 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", paragraphs: [
-              `Survive ${TOTAL_WAVES} waves. Every wave generates a new arena layout (always fully connected — no unreachable spots). Wave ${TOTAL_WAVES} spawns <b>The Abomination</b>.`,
+              "Campaign mode: 100 handcrafted levels. Setiap level adalah skenario arena/wave terkurasi (objective: clear). Level 100 adalah milestone boss; level 101+ lanjut ke endless generator deterministik (seeded).",
             ] },
             { title: "Desktop controls", items: [
               '<span class="gui-kbd">WASD</span> / <span class="gui-kbd">\u2190\u2191\u2192\u2193</span> move · mouse to aim',
@@ -378,7 +548,7 @@ export function mount(root, context = {}) {
               "The boss telegraphs a <b>stomp ring</b> and a <b>charge lane</b>, and summons minions. Keep moving.",
             ] },
             { title: "Roguelite draft", items: [
-              "After each wave pick 1 of 3 skills. Every skill stacks without limit — combine burn + frost + corpse bombs + orbit blades…",
+              "After each cleared wave/level pick 1 of 3 skills. Every skill stacks without limit — combine burn + frost + corpse bombs + orbit blades…",
             ] },
             { title: "Loot", items: [
               "Weapons: Katana, War Hammer, Spear, Pistol, Shotgun, SMG, Rail Rifle (guns use ammo; empty guns revert to the bat).",
@@ -459,8 +629,9 @@ export function mount(root, context = {}) {
     let fieldT = 0;
     const cheats = { god: false, onehit: false, ammo: false, slowmo: false, freeze: false };
     let helpOpen = true, cheatsOpen = false, overlayAutoPaused = false, pauseStamp = 0;
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
+    let campaign = loadCampaign();
+    let best = campaign.bestScore || 0;
+    try { void localStorage.getItem(LEGACY_BEST_KEY); } catch (e) { /* ignore */ }
     let mounted = true, raf = 0, lastT = 0;
     let attackHeldMouse = false, attackHeldKey = false, attackHeldTouch = false;
     const keys = { up: false, down: false, left: false, right: false };
@@ -722,7 +893,8 @@ export function mount(root, context = {}) {
     function resetSim() {
         sim = {
             phase: "menu", paused: false, seed: (Math.random() * 1e9) | 0,
-            wave: 0, kills: 0, score: 0, time: 0, cheated: false,
+            levelNum: 1, levelDef: getLevelDef(1), waveIndex: 0, wave: 0,
+            kills: 0, score: 0, time: 0, cheated: false,
             banner: null, toss: null, freezeP: 0, freezeZ: 0, waveT: 0,
             players: [makePlayer(0, 0, 0, 0)], zombies: [], items: [], shots: [],
             pops: [], rings: [], draft: null, spawnQueue: [],
@@ -732,7 +904,8 @@ export function mount(root, context = {}) {
         setNav(sim.level);
         view = sim;
     }
-    function startRun() {
+    function startRun(levelNum) {
+        const startLevel = Math.max(1, (levelNum | 0) || (sim && sim.phase !== "menu" ? sim.levelNum : 0) || campaign.unlocked || 1);
         const seed = (Math.random() * 1e9) | 0;
         rng = mulberry32(seed);
         for (const k in cheats) cheats[k] = false;
@@ -740,6 +913,9 @@ export function mount(root, context = {}) {
         pauseStamp = 0;
         const corner = (rng() * 4) | 0;
         sim.seed = seed; sim.phase = "fight"; sim.paused = false;
+        sim.levelNum = startLevel;
+        sim.levelDef = getLevelDef(startLevel);
+        sim.waveIndex = 0;
         sim.wave = 0; sim.kills = 0; sim.score = 0; sim.time = 0; sim.cheated = false;
         sim.zombies = []; sim.items = []; sim.shots = []; sim.pops = []; sim.rings = [];
         sim.draft = null; sim.spawnQueue = []; sim.over = null; sim.bossId = null; sim.shake = 0;
@@ -747,17 +923,21 @@ export function mount(root, context = {}) {
         sim.players = [makePlayer(0, 0, corner, 0)];
         sim.assign = [];
         sfx("click");
-        beginWave(1);
+        beginWave(0);
     }
     function pickType(mix, rnd) {
         let roll = rnd(), acc = 0;
         for (const k in mix) { acc += mix[k]; if (roll <= acc) return k; }
         return "walker";
     }
-    function beginWave(n) {
-        sim.wave = n;
-        const cfg = WAVES[n - 1];
-        sim.level = generateLevel((sim.seed ^ (n * 0x9e3779b9)) >>> 0);
+    function beginWave(waveIndex) {
+        sim.waveIndex = Math.max(0, waveIndex | 0);
+        sim.wave = sim.waveIndex + 1;
+        const def = sim.levelDef || getLevelDef(sim.levelNum || 1);
+        sim.levelDef = def;
+        const cfg = def.waves[Math.min(sim.waveIndex, def.waves.length - 1)];
+        sim.activeWaveCfg = cfg;
+        sim.level = generateLevel(((def.arenaSeed ^ ((sim.waveIndex + 1) * 0x9e3779b9)) >>> 0));
         setNav(sim.level);
         sim.zombies = []; sim.items = []; sim.shots = []; sim.spawnQueue = [];
         for (const p of sim.players) {
@@ -765,20 +945,24 @@ export function mount(root, context = {}) {
             p.x = pc * CELL + CELL / 2; p.y = pr * CELL + CELL / 2;
             p.inv = 1; p.cd = 0; p.dashT = 0;
             if (!p.alive) { p.alive = true; p.hp = Math.round(p.maxHp * 0.45); toast("You're back up"); }
-            else if (n > 1) p.hp = Math.min(p.maxHp, p.hp + WAVE_HEAL);
+            else if (sim.waveIndex > 0 || sim.levelNum > 1) p.hp = Math.min(p.maxHp, p.hp + WAVE_HEAL);
         }
-        let delay = 1.4;
+        let delay = 1.2;
         for (let i = 0; i < cfg.count; i++) {
-            sim.spawnQueue.push({ at: delay, type: pickType(cfg.mix, rng), elite: n >= 3 && rng() < 0.12 });
-            delay += 0.5 + rng() * 0.55;
+            const elite = (cfg.eliteChance || 0) > 0 && rng() < cfg.eliteChance;
+            sim.spawnQueue.push({ at: delay, type: pickType(cfg.mix, rng), elite });
+            delay += (cfg.pace || 0.55) + rng() * (cfg.pace || 0.55) * 0.6;
         }
         if (cfg.boss) sim.spawnQueue.push({ at: delay + 0.8, type: "boss", elite: false });
         sim.waveT = 0; sim.phase = "fight";
-        sim.banner = { txt: "WAVE " + n + (cfg.boss ? " \u00B7 BOSS" : ""), sub: cfg.boss ? "Defeat The Abomination" : "", t: 2.2, dur: 2.2 };
+        const totalW = totalWavesForLevel(def);
+        const waveLabel = totalW > 1 ? ("WAVE " + (sim.waveIndex + 1) + "/" + totalW) : "LEVEL " + sim.levelNum;
+        const bossTxt = cfg.boss ? " \u00B7 BOSS" : "";
+        sim.banner = { txt: waveLabel + bossTxt, sub: cfg.boss ? "Defeat The Abomination" : def.name, t: 2.2, dur: 2.2 };
         sfx("wave");
     }
     function spawnZombie(type, elite, atX, atY) {
-        const t = ZTYPES[type], cfg = WAVES[Math.max(0, sim.wave - 1)] || WAVES[0];
+        const t = ZTYPES[type], cfg = sim.activeWaveCfg || WAVES[0];
         let x, y;
         if (atX != null) { x = atX; y = atY; }
         else {
@@ -1004,9 +1188,9 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- draft & flow ---------------- */
-    function openDraft() {
+    function openDraft(nextAction) {
         sim.phase = "draft";
-        sim.draft = { options: pickDraft(rng), picks: {}, timer: 25 };
+        sim.draft = { options: pickDraft(rng), picks: {}, timer: 25, nextAction: nextAction || { type: "nextWave" } };
         sfx("wave");
     }
     function completeDraft() {
@@ -1019,16 +1203,37 @@ export function mount(root, context = {}) {
             if (id === "vital") p.hp = Math.min(p.maxHp, p.hp + 20);
             toast(p.name + ": " + SKILL_BY_ID[id].name + " Lv" + p.skills[id]);
         }
-        beginWave(sim.wave + 1);
+        const action = sim.draft && sim.draft.nextAction ? sim.draft.nextAction : { type: "nextWave" };
+        sim.draft = null;
+        if (action.type === "nextLevel") {
+            advanceToLevel(action.levelNum);
+        } else {
+            beginWave(sim.waveIndex + 1);
+        }
+    }
+    function persistCampaignProgress(clearedLevel) {
+        const cleared = Math.max(0, clearedLevel | 0);
+        if (cleared >= campaign.unlocked) campaign.unlocked = Math.min(9999, cleared + 1);
+        if (cleared > campaign.bestLevel) campaign.bestLevel = cleared;
+        if (!sim.cheated && sim.score > campaign.bestScore) campaign.bestScore = sim.score;
+        saveCampaign(campaign);
+        // Legacy key intentionally not written.
+    }
+    function advanceToLevel(levelNum) {
+        sim.levelNum = Math.max(1, levelNum | 0);
+        sim.levelDef = getLevelDef(sim.levelNum);
+        sim.waveIndex = 0;
+        beginWave(0);
     }
     function gameOver(win, reason) {
         sim.phase = "over";
         const skills = sim.players.reduce((a, p) => a + Object.values(p.skills).reduce((x, y) => x + y, 0), 0);
-        sim.over = { win, reason, score: sim.score, kills: sim.kills, wave: win ? TOTAL_WAVES : sim.wave - 1, skills, cheated: sim.cheated };
-        if (!sim.cheated && sim.score > best) {
-            best = sim.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
+        sim.over = { win, reason, score: sim.score, kills: sim.kills, wave: Math.max(0, sim.levelNum - (win ? 0 : 1)), levelNum: sim.levelNum, skills, cheated: sim.cheated };
+        if (!sim.cheated && sim.score > campaign.bestScore) {
+            campaign.bestScore = sim.score;
+            saveCampaign(campaign);
         }
+        best = campaign.bestScore;
         sim.banner = null;
         sfx(win ? "win" : "lose");
     }
@@ -1249,7 +1454,7 @@ export function mount(root, context = {}) {
         ageFx(sim, dt);
         if (sim.phase === "toss") {
             sim.toss.t -= dt;
-            if (sim.toss.t <= 0) beginWave(1);
+            if (sim.toss.t <= 0) beginWave(0);
             return;
         }
         if (sim.phase === "draft") {
@@ -1281,8 +1486,23 @@ export function mount(root, context = {}) {
         sim.zombies = sim.zombies.filter((z) => !z.dead);
         if (!sim.zombies.length && !sim.spawnQueue.length) {
             sim.score += 100;
-            if (sim.wave >= TOTAL_WAVES) gameOver(true, "All five waves cleared. The horde is gone.");
-            else openDraft();
+            const def = sim.levelDef || getLevelDef(sim.levelNum);
+            const lastWave = sim.waveIndex >= totalWavesForLevel(def) - 1;
+            if (!lastWave) {
+                toast("Wave cleared! Draft a skill.");
+                openDraft({ type: "nextWave" });
+            } else {
+                const cleared = sim.levelNum;
+                persistCampaignProgress(cleared);
+                if (cleared === CAMPAIGN_TOTAL) {
+                    toast("Level 100 cleared! Endless mode unlocked (101+).");
+                } else if (cleared > CAMPAIGN_TOTAL) {
+                    toast("Endless level " + cleared + " cleared!");
+                } else {
+                    toast("Level " + cleared + " cleared!");
+                }
+                openDraft({ type: "nextLevel", levelNum: cleared + 1 });
+            }
         }
     }
 
@@ -1471,7 +1691,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- HUD & overlays ---------------- */
     function updateHud(v) {
-        R.level.textContent = String(v.wave || 1);
+        R.level.textContent = String(v.levelNum || 1);
         R.lives.textContent = String(v.players.filter((p) => p.alive).length);
         R.score.textContent = String(v.score);
         const me = v.players[0];
@@ -1507,6 +1727,7 @@ export function mount(root, context = {}) {
         vis(OV.over, !!v && phase === "over" && !blocked);
         vis(OV.help, helpOpen);
         vis(OV.cheats, cheatsOpen);
+        if (R.startProg) R.startProg.textContent = "Progress: unlocked level " + (campaign.unlocked || 1) + " / " + CAMPAIGN_TOTAL + " · Best score " + (campaign.bestScore || 0) + " · Best level " + (campaign.bestLevel || 0);
         
         
         
@@ -1536,7 +1757,12 @@ export function mount(root, context = {}) {
             const owners = v.players.map((p) => p.owner);
             const done = owners.filter((o) => v.draft.picks[o] != null).length;
             R.draftWait.textContent = v.players.length > 1 && done < owners.length ? "Picked " + done + "/" + owners.length + " \u2014 waiting for partner\u2026" : "";
-            R.draftSub.textContent = "Wave " + v.wave + " cleared! Every skill stacks \u2014 no limits. Auto-pick in " + Math.max(0, Math.ceil(v.draft.timer)) + "s.";
+            const def = v.levelDef || getLevelDef(v.levelNum || 1);
+            const nextAction = v.draft.nextAction || { type: "nextWave" };
+            const nextLabel = nextAction.type === "nextLevel"
+                ? ("Lanjut ke level " + nextAction.levelNum + (nextAction.levelNum > CAMPAIGN_TOTAL ? " (Endless)" : ""))
+                : ("Lanjut wave " + ((v.waveIndex || 0) + 2) + "/" + totalWavesForLevel(def));
+            R.draftSub.textContent = "Level " + (v.levelNum || 1) + " · " + (def.name || "Scenario") + " cleared step. " + nextLabel + ". Auto-pick in " + Math.max(0, Math.ceil(v.draft.timer)) + "s.";
         }
         if (phase === "over" && v.over) {
             R.ovTitle.textContent = v.over.win ? "You win!" : "Game over";
@@ -1544,7 +1770,7 @@ export function mount(root, context = {}) {
             R.ovSub.textContent = v.over.reason;
             R.ovStats.innerHTML = [
                 ["Score", v.over.score], ["Best", best], ["Kills", v.over.kills],
-                ["Waves", v.over.wave + "/" + TOTAL_WAVES], ["Skills", v.over.skills],
+                ["Level", (v.over.levelNum || 1) + (v.over.levelNum > CAMPAIGN_TOTAL ? " (Endless)" : "")], ["Skills", v.over.skills],
             ].map((kv) => '<div class="zs-stat"><b>' + kv[1] + '</b><span>' + kv[0] + '</span></div>').join("");
             R.ovCheat.textContent = v.over.cheated ? "Cheats were used \u2014 score not saved to best." : "";
             
@@ -1684,7 +1910,8 @@ export function mount(root, context = {}) {
         const act = t.closest("[data-act]");
         if (!act) return;
         const a = act.dataset.act;
-        if (a === "start") { startRun(); }
+        if (a === "start") { startRun(campaign.unlocked || 1); }
+        else if (a === "start1") { startRun(1); }
         else if (a === "resume") { if (sim) setPaused(false); }
         else if (a === "help") toggleHelp(true);
         else if (a === "cheats") toggleCheats();

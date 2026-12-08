@@ -1,5 +1,5 @@
 ﻿/*
- * Border Desk â€” jaga gerbang perbatasan.
+ * Border Desk — jaga gerbang perbatasan.
  * Letakkan file ini sebagai JS/games/border-desk.js lalu jalankan:
  *   node tools/build-games-manifest.mjs
  *
@@ -146,7 +146,7 @@ const GAME_CSS = `
 @media (hover:none){.bd kbd{display:none}}
 @media (prefers-reduced-motion:reduce){.bd *{transition:none!important}}
 
-/* ==== FRONTEND REDESIGN Â· design.md â€” minimalist game utility ==== */
+/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
 .bd{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 .bd *,.bd *::before,.bd *::after{box-sizing:border-box}
 .bd :where(svg,canvas,img){max-width:100%;height:auto}
@@ -172,7 +172,7 @@ const GAME_CSS = `
 @media (prefers-reduced-motion:reduce){
   .bd *,.bd *::before,.bd *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
-/* ==== layout system â€” fill board + mobile HUD/overlays (keep last) ==== */
+/* ==== layout system — fill board + mobile HUD/overlays (keep last) ==== */
 .bd-board{position:relative}
 .bd [data-board] .gui-board-top{z-index:3}
 .bd [data-board] .gui-ov{z-index:4}
@@ -10893,7 +10893,7 @@ export function mount(root, context = {}) {
           { title: "Tujuan", items: [], paragraphs: ["Kamu penjaga gerbang negara Brevia. Putuskan siapa boleh masuk berdasarkan buku aturan hari ini."] },
           { title: "Cara memeriksa", items: ["Seret dokumen dari rak kiri ke meja agar terbuka. Seret keluar meja untuk menutupnya.","Klik kolom dokumen atau foto untuk menandainya saat membandingkan.","<b>Setujui</b> hanya bila semua aturan terpenuhi. Jika ada satu saja pelanggaran, <b>Tolak</b>.","Perhatikan tanggal hari ini, wajah pemohon, dan dokumen yang tidak ada."], paragraphs: [] },
           { title: "Shift harian", items: [], paragraphs: ["Tiap keputusan benar menambah upah, tiap kesalahan didenda, dan biaya hidup dipotong di akhir hari. Kredit di bawah 0 berarti permainan berakhir. Aturan bertambah dan waktu makin ketat setiap hari."] },
-          { title: "Pintasan", items: ["<kbd>A</kbd> setujui Â· <kbd>D</kbd> tolak","<kbd>1</kbd>â€“<kbd>3</kbd> buka/tutup dokumen","<kbd>B</kbd> buku aturan Â· <kbd>H</kbd> panduan ini","<kbd>Spasi</kbd> lanjut Â· <kbd>P</kbd> jeda Â· <kbd>R</kbd> ulang"], paragraphs: [] }
+          { title: "Pintasan", items: ["<kbd>A</kbd> setujui · <kbd>D</kbd> tolak","<kbd>1</kbd>–<kbd>3</kbd> buka/tutup dokumen","<kbd>B</kbd> buku aturan · <kbd>H</kbd> panduan ini","<kbd>Spasi</kbd> lanjut · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang"], paragraphs: [] }
             ],
             note: "Press H to reopen this guide",
             primary: "Got it", primaryAction: "help-close",
@@ -11104,7 +11104,7 @@ export function mount(root, context = {}) {
     const fbHTML = (fb) => `<div class="bd-fb${fb ? (fb.ok ? " ok" : " bad") : ""}" role="status" aria-live="polite">${fb ? esc(fb.text) : "Periksa dokumen, cocokkan dengan aturan, lalu putuskan."}</div>`;
     function adviceHTML(app) {
         if (!ui.advice || !app?.truth) return "";
-        return `<div class="bd-advice">Saran cheat: ${app.truth.bad ? "TOLAK â€” " + esc(app.truth.reasons.join(", ")) : "SETUJUI â€” semua aturan terpenuhi"}.</div>`;
+        return `<div class="bd-advice">Saran cheat: ${app.truth.bad ? "TOLAK — " + esc(app.truth.reasons.join(", ")) : "SETUJUI — semua aturan terpenuhi"}.</div>`;
     }
 
     /* ---------- SOLO ---------- */
@@ -11188,9 +11188,9 @@ export function mount(root, context = {}) {
         <button class="bd-primary" data-act="begin-day">Mulai shift <kbd>Spasi</kbd></button></div></div>`;
         } else {
             const r = s.report, over = s.phase === "over";
-            body = `<div class="bd-center"><div class="bd-sheet"><h3>${over ? "Kredit habis â€” permainan berakhir" : `Hari ${s.day} selesai`}</h3>
+            body = `<div class="bd-center"><div class="bd-sheet"><h3>${over ? "Kredit habis — permainan berakhir" : `Hari ${s.day} selesai`}</h3>
         <dl class="bd-kv"><div><dt>Keputusan benar</dt><dd>${s.correct}</dd></div><div><dt>Kesalahan</dt><dd>${s.mistakes}</dd></div><div><dt>Upah</dt><dd>${signed(r.wage)}</dd></div><div><dt>Denda</dt><dd>${signed(-r.penalty)}</dd></div><div><dt>Bonus tanpa salah</dt><dd>${signed(r.bonus)}</dd></div><div><dt>Biaya hidup</dt><dd>${signed(-r.expenses)}</dd></div><div class="tot"><dt>Saldo kredit</dt><dd>${s.money} (${signed(r.net)})</dd></div></dl>
-        <p class="bd-muted">Skor: ${s.score}${over ? ` Â· Bertahan ${s.day - 1} hari` : ""}</p>
+        <p class="bd-muted">Skor: ${s.score}${over ? ` · Bertahan ${s.day - 1} hari` : ""}</p>
         ${over ? '<div class="bd-seg"><button class="bd-primary" data-act="start-solo">Main lagi</button><button class="bd-ghost" data-act="to-menu">Menu</button></div>'
                     : '<button class="bd-primary" data-act="next-day">Hari berikutnya <kbd>Spasi</kbd></button>'}</div></div>`;
         }

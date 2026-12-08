@@ -95,7 +95,7 @@ export const META = {
     name: "Roulette",
     category: "casino",
     catLabel: "Casino",
-    desc: "Duel roulette melawan bot/pemain. Level acak: ubah modal awal menjadi target sebelum putaran habis.",
+    desc: "Duel roulette melawan bot/pemain. Campaign 100 level target bankroll terkurasi, lalu endless dari level 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="26" r="17"/><circle cx="24" cy="26" r="5.5"/><path d="M24 9v6"/><path d="M24 37v6"/><path d="M7 26h6"/><path d="M35 26h6"/><path d="M12 14l4.2 4.2"/><path d="M36 14l-4.2 4.2"/><path d="M12 38l4.2-4.2"/><path d="M36 38l-4.2-4.2"/><circle cx="33" cy="11" r="2.6" fill="currentColor" stroke="none"/></svg>',
     bg: ["#fde68a", "#f59e0b"],
     bestKey: "rouletteBestBank",
@@ -199,16 +199,151 @@ function bestPocket(betsObj) {
 const randPocket = () => WHEEL_ORDER[Math.floor(Math.random() * WHEEL_ORDER.length)];
 const randSeed = () => (Math.random() * 0x7fffffff) | 0;
 
-export const _test = { WHEEL_ORDER, REDS, pocketColor, payout, generateLevel, mulberry32, SPIN_MS };
+/* ---------------- campaign: 100 level predefined + endless 101+ ---------------- */
+const LEVEL_COUNT = 100;
+const SAVE_KEY = "rouletteCampaign_v1";
+const LEGACY_KEYS = ["rouletteBestBank"];
+
+const LEVELS = [
+  { id: 1, start: 200, target: 300, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1001 },
+  { id: 2, start: 200, target: 325, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1002 },
+  { id: 3, start: 250, target: 375, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1003 },
+  { id: 4, start: 200, target: 350, limit: 13, minBet: 5, chips: [5, 10, 25], seed: 1004 },
+  { id: 5, start: 300, target: 450, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1005 },
+  { id: 6, start: 150, target: 250, limit: 12, minBet: 5, chips: [5, 10, 25], seed: 1006 },
+  { id: 7, start: 200, target: 400, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1007 },
+  { id: 8, start: 250, target: 400, limit: 13, minBet: 5, chips: [5, 10, 25], seed: 1008 },
+  { id: 9, start: 300, target: 500, limit: 14, minBet: 5, chips: [5, 10, 25], seed: 1009 },
+  { id: 10, start: 200, target: 400, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1010 },
+  { id: 11, start: 200, target: 400, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1011 },
+  { id: 12, start: 250, target: 500, limit: 13, minBet: 5, chips: [5, 10, 25, 50], seed: 1012 },
+  { id: 13, start: 150, target: 300, limit: 12, minBet: 5, chips: [5, 10, 25], seed: 1013 },
+  { id: 14, start: 300, target: 600, limit: 14, minBet: 10, chips: [5, 10, 25, 50], seed: 1014 },
+  { id: 15, start: 200, target: 450, limit: 13, minBet: 5, chips: [5, 10, 25, 50], seed: 1015 },
+  { id: 16, start: 250, target: 500, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1016 },
+  { id: 17, start: 300, target: 600, limit: 12, minBet: 10, chips: [10, 25, 50], seed: 1017 },
+  { id: 18, start: 200, target: 400, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1018 },
+  { id: 19, start: 150, target: 300, limit: 11, minBet: 5, chips: [5, 10, 25], seed: 1019 },
+  { id: 20, start: 250, target: 500, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1020 },
+  { id: 21, start: 200, target: 450, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1021 },
+  { id: 22, start: 200, target: 500, limit: 13, minBet: 5, chips: [5, 10, 25, 50], seed: 1022 },
+  { id: 23, start: 250, target: 550, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1023 },
+  { id: 24, start: 300, target: 700, limit: 13, minBet: 10, chips: [10, 25, 50], seed: 1024 },
+  { id: 25, start: 150, target: 350, limit: 12, minBet: 5, chips: [5, 10, 25], seed: 1025 },
+  { id: 26, start: 200, target: 500, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1026 },
+  { id: 27, start: 250, target: 625, limit: 13, minBet: 5, chips: [5, 10, 25, 50], seed: 1027 },
+  { id: 28, start: 300, target: 750, limit: 14, minBet: 10, chips: [10, 25, 50], seed: 1028 },
+  { id: 29, start: 200, target: 450, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1029 },
+  { id: 30, start: 150, target: 375, limit: 12, minBet: 5, chips: [5, 10, 25], seed: 1030 },
+  { id: 31, start: 250, target: 500, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1031 },
+  { id: 32, start: 200, target: 500, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1032 },
+  { id: 33, start: 300, target: 650, limit: 12, minBet: 10, chips: [10, 25, 50], seed: 1033 },
+  { id: 34, start: 200, target: 450, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1034 },
+  { id: 35, start: 250, target: 600, limit: 12, minBet: 5, chips: [5, 10, 25, 50], seed: 1035 },
+  { id: 36, start: 200, target: 500, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1036 },
+  { id: 37, start: 150, target: 375, limit: 11, minBet: 5, chips: [5, 10, 25], seed: 1037 },
+  { id: 38, start: 300, target: 750, limit: 12, minBet: 10, chips: [10, 25, 50], seed: 1038 },
+  { id: 39, start: 250, target: 625, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1039 },
+  { id: 40, start: 200, target: 500, limit: 9, minBet: 5, chips: [5, 10, 25, 50], seed: 1040 },
+  { id: 41, start: 200, target: 500, limit: 10, minBet: 10, chips: [10, 25, 50], seed: 1041 },
+  { id: 42, start: 250, target: 625, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1042 },
+  { id: 43, start: 300, target: 750, limit: 11, minBet: 10, chips: [10, 25, 50], seed: 1043 },
+  { id: 44, start: 150, target: 375, limit: 10, minBet: 5, chips: [5, 10, 25], seed: 1044 },
+  { id: 45, start: 200, target: 500, limit: 9, minBet: 5, chips: [5, 10, 25, 50], seed: 1045 },
+  { id: 46, start: 250, target: 625, limit: 10, minBet: 10, chips: [10, 25, 50], seed: 1046 },
+  { id: 47, start: 300, target: 750, limit: 10, minBet: 10, chips: [10, 25, 50, 100], seed: 1047 },
+  { id: 48, start: 200, target: 500, limit: 9, minBet: 10, chips: [10, 25, 50], seed: 1048 },
+  { id: 49, start: 150, target: 375, limit: 9, minBet: 5, chips: [5, 10, 25], seed: 1049 },
+  { id: 50, start: 250, target: 625, limit: 9, minBet: 5, chips: [5, 10, 25, 50], seed: 1050 },
+  { id: 51, start: 200, target: 550, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1051 },
+  { id: 52, start: 300, target: 750, limit: 9, minBet: 10, chips: [10, 25, 50, 100], seed: 1052 },
+  { id: 53, start: 250, target: 650, limit: 10, minBet: 10, chips: [10, 25, 50], seed: 1053 },
+  { id: 54, start: 200, target: 500, limit: 8, minBet: 5, chips: [5, 10, 25, 50], seed: 1054 },
+  { id: 55, start: 150, target: 400, limit: 10, minBet: 5, chips: [5, 10, 25], seed: 1055 },
+  { id: 56, start: 200, target: 550, limit: 9, minBet: 5, chips: [5, 10, 25, 50], seed: 1056 },
+  { id: 57, start: 250, target: 700, limit: 10, minBet: 10, chips: [10, 25, 50], seed: 1057 },
+  { id: 58, start: 300, target: 800, limit: 10, minBet: 10, chips: [10, 25, 50, 100], seed: 1058 },
+  { id: 59, start: 200, target: 600, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1059 },
+  { id: 60, start: 150, target: 450, limit: 11, minBet: 5, chips: [5, 10, 25], seed: 1060 },
+  { id: 61, start: 250, target: 625, limit: 8, minBet: 10, chips: [10, 25, 50], seed: 1061 },
+  { id: 62, start: 200, target: 500, limit: 8, minBet: 10, chips: [10, 25, 50], seed: 1062 },
+  { id: 63, start: 300, target: 750, limit: 9, minBet: 10, chips: [10, 25, 50, 100], seed: 1063 },
+  { id: 64, start: 200, target: 550, limit: 9, minBet: 10, chips: [10, 25, 50], seed: 1064 },
+  { id: 65, start: 250, target: 750, limit: 11, minBet: 5, chips: [5, 10, 25, 50], seed: 1065 },
+  { id: 66, start: 200, target: 600, limit: 10, minBet: 5, chips: [5, 10, 25, 50], seed: 1066 },
+  { id: 67, start: 150, target: 450, limit: 10, minBet: 5, chips: [5, 10, 25], seed: 1067 },
+  { id: 68, start: 300, target: 900, limit: 12, minBet: 10, chips: [10, 25, 50, 100], seed: 1068 },
+  { id: 69, start: 250, target: 750, limit: 10, minBet: 10, chips: [10, 25, 50], seed: 1069 },
+  { id: 70, start: 200, target: 600, limit: 9, minBet: 5, chips: [5, 10, 25, 50], seed: 1070 },
+  { id: 71, start: 200, target: 600, limit: 9, minBet: 10, chips: [10, 25, 50], seed: 1071 },
+  { id: 72, start: 150, target: 450, limit: 9, minBet: 5, chips: [5, 10, 25], seed: 1072 },
+  { id: 73, start: 300, target: 900, limit: 11, minBet: 10, chips: [10, 25, 50, 100], seed: 1073 },
+  { id: 74, start: 250, target: 750, limit: 9, minBet: 10, chips: [10, 25, 50], seed: 1074 },
+  { id: 75, start: 200, target: 600, limit: 8, minBet: 5, chips: [5, 10, 25, 50], seed: 1075 },
+  { id: 76, start: 150, target: 450, limit: 8, minBet: 5, chips: [5, 10, 25], seed: 1076 },
+  { id: 77, start: 250, target: 700, limit: 9, minBet: 10, chips: [10, 25, 50, 100], seed: 1077 },
+  { id: 78, start: 300, target: 850, limit: 10, minBet: 10, chips: [10, 25, 50, 100], seed: 1078 },
+  { id: 79, start: 200, target: 550, limit: 8, minBet: 10, chips: [10, 25, 50], seed: 1079 },
+  { id: 80, start: 200, target: 600, limit: 8, minBet: 10, chips: [10, 25, 50], seed: 1080 },
+  { id: 81, start: 250, target: 750, limit: 8, minBet: 10, chips: [10, 25, 50], seed: 1081 },
+  { id: 82, start: 300, target: 900, limit: 10, minBet: 10, chips: [10, 25, 50, 100], seed: 1082 },
+  { id: 83, start: 150, target: 450, limit: 8, minBet: 5, chips: [5, 10, 25, 50], seed: 1083 },
+  { id: 84, start: 200, target: 600, limit: 8, minBet: 10, chips: [10, 25, 50, 100], seed: 1084 },
+  { id: 85, start: 250, target: 750, limit: 8, minBet: 10, chips: [10, 25, 50, 100], seed: 1085 },
+  { id: 86, start: 300, target: 900, limit: 9, minBet: 25, chips: [10, 25, 50, 100], seed: 1086 },
+  { id: 87, start: 200, target: 600, limit: 7, minBet: 10, chips: [10, 25, 50], seed: 1087 },
+  { id: 88, start: 150, target: 450, limit: 7, minBet: 5, chips: [5, 10, 25, 50], seed: 1088 },
+  { id: 89, start: 250, target: 750, limit: 7, minBet: 10, chips: [10, 25, 50], seed: 1089 },
+  { id: 90, start: 300, target: 900, limit: 8, minBet: 25, chips: [10, 25, 50, 100], seed: 1090 },
+  { id: 91, start: 200, target: 600, limit: 7, minBet: 10, chips: [10, 25, 50, 100], seed: 1091 },
+  { id: 92, start: 150, target: 450, limit: 7, minBet: 10, chips: [10, 25, 50], seed: 1092 },
+  { id: 93, start: 250, target: 750, limit: 7, minBet: 10, chips: [10, 25, 50, 100], seed: 1093 },
+  { id: 94, start: 300, target: 900, limit: 7, minBet: 25, chips: [10, 25, 50, 100], seed: 1094 },
+  { id: 95, start: 200, target: 600, limit: 7, minBet: 10, chips: [10, 25, 50], seed: 1095 },
+  { id: 96, start: 250, target: 750, limit: 7, minBet: 25, chips: [25, 50, 100], seed: 1096 },
+  { id: 97, start: 300, target: 900, limit: 7, minBet: 25, chips: [10, 25, 50, 100], seed: 1097 },
+  { id: 98, start: 150, target: 450, limit: 7, minBet: 10, chips: [10, 25, 50], seed: 1098 },
+  { id: 99, start: 200, target: 600, limit: 7, minBet: 10, chips: [10, 25, 50, 100], seed: 1099 },
+  { id: 100, start: 250, target: 750, limit: 7, minBet: 25, chips: [25, 50, 100], seed: 1100 },
+];
+
+function loadProgress() {
+  try {
+    // reset legacy random/best-bank progress so old state does not leak
+    for (const k of LEGACY_KEYS) { try { localStorage.removeItem(k); } catch (_) {} }
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return { unlocked: 1 };
+    const p = JSON.parse(raw);
+    const unlocked = Math.max(1, Math.min(1000000, Math.floor(+p.unlocked || 1)));
+    return { unlocked };
+  } catch (_) { return { unlocked: 1 }; }
+}
+function saveProgress(unlocked) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: Math.max(1, Math.floor(unlocked)) })); } catch (_) {}
+}
+
+function getLevelDef(levelNum) {
+  const n = Math.max(1, Math.floor(+levelNum || 1));
+  if (n <= LEVEL_COUNT) {
+    const L = LEVELS[n - 1];
+    return { num: n, seed: L.seed, start: L.start, target: L.target, minBet: L.minBet, chips: L.chips.slice(), limit: L.limit, endless: false };
+  }
+  // 101+ endless: deterministic fair scenario per level number (generator guarantees solvability)
+  const seed = ((Math.imul(n, 2654435761) >>> 0) ^ ((n * 97) >>> 0)) >>> 0;
+  const g = generateLevel(mulberry32(seed), seed);
+  return { num: n, seed: g.seed, start: g.start, target: g.target, minBet: g.minBet, chips: g.chips.slice(), limit: g.limit, endless: true };
+}
+
+export const _test = { WHEEL_ORDER, REDS, pocketColor, payout, generateLevel, mulberry32, SPIN_MS, LEVELS, LEVEL_COUNT, getLevelDef };
 
 /* State awal: posisi pemain (seats) dan giliran pertama diundi acak. */
-function freshState(seed) {
-    const rng = mulberry32(seed);
-    const level = generateLevel(rng, seed);
+function freshState(levelNum) {
+    const level = getLevelDef(levelNum);
+    const rng = mulberry32((level.seed ^ 0x5bf03635) >>> 0);
     const seats = rng() < 0.5 ? [0, 1] : [1, 0]; // seats[actorIndex] = nomor kursi
     const first = rng() < 0.5 ? 0 : 1;           // undian siapa jalan duluan
     return {
-        session: seed + "-" + Date.now(),
+        session: level.seed + "-" + level.num + "-" + Date.now(),
         level, seats, first,
         turn: first,
         phase: "bet", // bet | spinning | over
@@ -232,6 +367,8 @@ export function mount(root, context = {}) {
     const canCheat = !online || room.isHost; // cheat hanya lokal / host
     let roomData = room?.room || null;
     let state = null;
+    let progress = loadProgress();
+    let campaignLevel = Math.max(1, progress.unlocked || 1);
 
     /* ---------------- state lokal (non-sync) ---------------- */
     let chip = 5;
@@ -325,7 +462,7 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Tujuan", paragraphs: [
-              "Setiap sesi memakai <b>level acak</b> (modal awal, target, chip, dan batas putaran). Capai <b>target</b> sebelum putaranmu habis. Lawan bangkrut (bankroll &lt; min bet) = kamu menang. Jika kedua pemain kehabisan putaran, bankroll tertinggi menang.",
+              "Campaign berisi <b>100 level predefined</b> dengan skenario modal/target/batas putaran/chip terkurasi. Capai <b>target</b> sebelum putaranmu habis. Lawan bangkrut (bankroll &lt; min bet) = kamu menang. Jika kedua pemain kehabisan putaran, bankroll tertinggi menang. Setelah level 100, mode <b>Endless</b> (101+) memakai generator skenario fair.",
             ] },
             { title: "Taruhan & bayaran", items: [
               "Merah / Hitam / Genap / Ganjil / 1–18 / 19–36 → 1:1 (stake ×2 kembali).",
@@ -337,14 +474,14 @@ export function mount(root, context = {}) {
             ] },
             { title: "Kontrol", items: [
               "Mouse: klik chip → klik meja. Klik kanan pada kotak = tarik chip terakhir. Scroll di baris chip = ganti chip.",
-              '<span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> pilih chip, <span class="gui-kbd">Q</span>/<span class="gui-kbd">W</span>/<span class="gui-kbd">E</span>/<span class="gui-kbd">O</span>/<span class="gui-kbd">L</span>/<span class="gui-kbd">I</span> taruhan luar, panah + <span class="gui-kbd">Enter</span> untuk angka, <span class="gui-kbd">Spasi</span> putar, <span class="gui-kbd">U</span> undo, <span class="gui-kbd">K</span> bersihkan, <span class="gui-kbd">H</span> bantuan, <span class="gui-kbd">C</span> cheat, <span class="gui-kbd">P</span> jeda, <span class="gui-kbd">R</span> level baru, <span class="gui-kbd">Esc</span> tutup.',
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> pilih chip, <span class="gui-kbd">Q</span>/<span class="gui-kbd">W</span>/<span class="gui-kbd">E</span>/<span class="gui-kbd">O</span>/<span class="gui-kbd">L</span>/<span class="gui-kbd">I</span> taruhan luar, panah + <span class="gui-kbd">Enter</span> untuk angka, <span class="gui-kbd">Spasi</span> putar, <span class="gui-kbd">U</span> undo, <span class="gui-kbd">K</span> bersihkan, <span class="gui-kbd">H</span> bantuan, <span class="gui-kbd">C</span> cheat, <span class="gui-kbd">P</span> jeda, <span class="gui-kbd">R</span> ulang level, <span class="gui-kbd">Esc</span> tutup.',
               "Mobile: D-pad virtual + tombol Pasang muncul otomatis di layar sentuh / sempit.",
             ] },
             { title: "Level yang adil", paragraphs: [
-              "Generator menjamin target ≤ 3× modal dan budget putaran ≥ kebutuhan minimum + cadangan, jadi setiap level selalu bisa diselesaikan.",
+              "Setiap level (termasuk endless 101+) dijamin fair/solvable: target <= 3x modal dan budget putaran >= kebutuhan minimum + cadangan.",
             ] },
           ],
-          note: "Tekan H untuk membuka panduan ini lagi.",
+          note: "Tekan H untuk membuka panduan ini lagi. Progress campaign disimpan otomatis.",
           primary: "Mengerti", primaryAction: "help-close",
         },
         cheat: {
@@ -364,7 +501,7 @@ export function mount(root, context = {}) {
         over: {
           title: '<span data-el="ovTitle">Game over</span>',
           body: '<p><span data-el="ovSub"></span></p>',
-          primary: "Main lagi (level baru)", primaryAction: "restart",
+          primary: "Coba Lagi", primaryAction: "restart",
         },
         pause: {
           title: "Paused",
@@ -625,8 +762,9 @@ export function mount(root, context = {}) {
         const myBets = st.bets[me];
 
         /* info pindah ke HUD */
-        hudLevelInfo.textContent = "Modal " + L.start + " · Min " + L.minBet + " · " + L.limit + " putaran";
-        hudLevel.textContent = String(L.seed % 1000);
+        const levelLabel = L.num > LEVEL_COUNT ? ("Endless " + L.num) : (L.num + "/" + LEVEL_COUNT);
+        hudLevelInfo.textContent = "Level " + levelLabel + " | Modal " + L.start + " | Min " + L.minBet + " | " + L.limit + " putaran";
+        hudLevel.textContent = String(L.num);
         hudBank.textContent = String(st.banks[me]);
         hudTarget.textContent = String(L.target);
         hudSpins.textContent = st.spins[me] + "/" + L.limit;
@@ -721,9 +859,20 @@ export function mount(root, context = {}) {
         peekEl.textContent = peekOn ? "Angka berikutnya: " + st.nextN + " (" + pocketColor(st.nextN) + ")" : "";
         let ov = null;
         if (st.phase === "over") {
-            ovTitle.textContent = st.winner === -1 ? "Seri" : st.winner === me ? "Kamu menang" : "Kamu kalah";
-            ovTitle.className = st.winner === me ? "rlt-win" : "rlt-lose";
-            ovSub.textContent = st.reason + " Bankroll akhir: kamu " + st.banks[me] + ", " + seatName(1 - me) + " " + st.banks[1 - me] + "." + (st.cheated ? " (cheat aktif)" : "");
+            const won = st.winner === me;
+            ovTitle.textContent = st.winner === -1 ? "Seri" : won ? "Kamu menang" : "Kamu kalah";
+            ovTitle.className = won ? "rlt-win" : "rlt-lose";
+            const lvl = st.level || L;
+            const nextLabel = won ? (lvl.num >= LEVEL_COUNT ? "Lanjut Endless " + (lvl.num + 1) : "Level " + (lvl.num + 1)) : "Coba Lagi";
+            ovSub.textContent = st.reason + " Bankroll akhir: kamu " + st.banks[me] + ", " + seatName(1 - me) + " " + st.banks[1 - me] + "." + (st.cheated ? " (cheat aktif)" : "") + (won && !st.cheated ? " Progres campaign disimpan." : "");
+            const ovBtn = ovs.over ? ovs.over.querySelector('[data-act="restart"], [data-act="next"], [data-ui-action="restart"]') : null;
+            if (ovBtn) {
+                ovBtn.dataset.act = won ? "next" : "restart";
+                ovBtn.dataset.uiAction = won ? "next" : "restart";
+                const lbl = ovBtn.querySelector(".gui-btn-label");
+                if (lbl) lbl.textContent = nextLabel; else ovBtn.textContent = nextLabel;
+                ovBtn.setAttribute("aria-label", nextLabel);
+            }
             ov = "over";
             if (savedSession !== st.session) {
                 savedSession = st.session;
@@ -756,10 +905,21 @@ export function mount(root, context = {}) {
         const seat = state.seats[actor];
         const L = state.level;
 
-        if (a.t === "restart") {
+                if (a.t === "restart") {
             clearTimers();
             peekOn = false;
-            state = freshState(typeof a.seed === "number" ? a.seed : randSeed());
+            const n = Math.max(1, Math.floor(+a.level || state?.level?.num || campaignLevel || 1));
+            campaignLevel = n;
+            state = freshState(n);
+            publish();
+            return;
+        }
+        if (a.t === "next") {
+            clearTimers();
+            peekOn = false;
+            const cur = state?.level?.num || campaignLevel || 1;
+            campaignLevel = Math.max(1, cur + 1);
+            state = freshState(campaignLevel);
             publish();
             return;
         }
@@ -783,6 +943,15 @@ export function mount(root, context = {}) {
                 const w = state.banks[0] === state.banks[1] ? -1 : state.banks[0] > state.banks[1] ? 0 : 1;
                 end(w, "Budget putaran habis — bankroll tertinggi menang.");
             } else state.turn = canPlaySeat(other) ? other : s;
+            if (state.phase === "over") {
+                const myS = state.seats[playerIndex];
+                const won = state.winner === myS;
+                if (won && !state.cheated) {
+                    const next = Math.max(progress.unlocked || 1, (state.level.num || 1) + 1);
+                    progress = { unlocked: next };
+                    saveProgress(next);
+                }
+            }
             publish();
             return;
         }
@@ -894,6 +1063,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { setPaused(); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
+        if (t.closest("[data-next]")) { submitAction({ t: "next" }); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
         const ch = t.closest("[data-cheat]");
         if (ch && canCheat && cheatsOpen && !helpOpen) {
@@ -920,6 +1090,7 @@ export function mount(root, context = {}) {
         if (!b) return;
         const act = b.dataset.act;
         if (act === "restart") restartGame();
+        else if (act === "next") submitAction({ t: "next" });
         else if (act === "spin") submitAction({ t: "spin" });
         else if (act === "undo") submitAction({ t: "undo" });
         else if (act === "clear") submitAction({ t: "clear" });
@@ -982,14 +1153,14 @@ export function mount(root, context = {}) {
     if (online) {
         offs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
         if (room.isHost) {
-            state = freshState(randSeed());
+            state = freshState(campaignLevel);
             publish();
             offs.push(room.onAction((action) => applyAction(action, 1)));
         } else {
             offs.push(room.onState((nextState) => { state = nextState; render(); }));
         }
     } else {
-        state = freshState(randSeed());
+        state = freshState(campaignLevel);
     }
     render();
 

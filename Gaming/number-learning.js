@@ -108,7 +108,7 @@ export const META = {
     desc: "Latihan 12 soal: hitung benda, baca & tulis angka, sampai menghitung uang Rupiah.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="40" height="32" rx="6" fill="#8b5cf6"/><text x="18" y="33" font-size="21" font-family="inherit" font-weight="800" text-anchor="middle" fill="#fff" stroke="none">7</text><circle cx="33" cy="18" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="18" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="33" cy="25" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="25" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="33" cy="32" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="32" r="3.4" fill="#fbbf24" stroke="none"/></svg>',
     bg: ["#ddd6fe", "#c4b5fd"],
-    bestKey: "numberLearningBest",
+    bestKey: "numberLearningCampaignV1",
 };
 
 /* ================= konstanta & data ================= */
@@ -141,6 +141,1470 @@ const CHEAT_DEFS = [
     ["lives", "Nyawa Tak Terbatas", "Jawaban salah tidak mengurangi nyawamu."],
     ["auto", "Auto-Jawab", "Soal dijawab otomatis dengan benar."],
 ];
+
+/* ================= campaign / progress ================= */
+
+const CAMPAIGN_KEY = "numberLearningCampaignV1";
+const LEGACY_PROGRESS_KEYS = ["numberLearningBest", "numberLearningProgress"];
+const TOTAL_PREDEFINED = 100;
+
+function clearLegacyProgress() {
+    try { LEGACY_PROGRESS_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
+}
+
+function defaultProgress() {
+    return { version: 1, unlocked: 1, bestLevel: 0, bestScoreByLevel: {} };
+}
+
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (!raw) return defaultProgress();
+        const p = JSON.parse(raw);
+        if (!p || p.version !== 1 || typeof p.unlocked !== "number") return defaultProgress();
+        const unlocked = Math.max(1, Math.min(TOTAL_PREDEFINED + 9999, Math.floor(p.unlocked)));
+        const bestLevel = Math.max(0, Math.floor(Number(p.bestLevel) || 0));
+        const bestScoreByLevel = (p.bestScoreByLevel && typeof p.bestScoreByLevel === "object") ? p.bestScoreByLevel : {};
+        return { version: 1, unlocked, bestLevel, bestScoreByLevel };
+    } catch (e) {
+        return defaultProgress();
+    }
+}
+
+function saveProgress(p) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ }
+}
+
+function markLevelCleared(levelNum, score) {
+    const p = loadProgress();
+    const prev = Number(p.bestScoreByLevel[String(levelNum)] || 0);
+    if (score > prev) p.bestScoreByLevel[String(levelNum)] = score;
+    if (levelNum > p.bestLevel) p.bestLevel = levelNum;
+    const nextUnlock = levelNum + 1;
+    if (nextUnlock > p.unlocked) p.unlocked = nextUnlock;
+    saveProgress(p);
+    return p;
+}
+
+function isPredefinedLevel(levelNum) {
+    return levelNum >= 1 && levelNum <= TOTAL_PREDEFINED;
+}
+
+function levelLabel(levelNum) {
+    return isPredefinedLevel(levelNum) ? "Level " + levelNum : "Endless " + (levelNum - TOTAL_PREDEFINED);
+}
+
+/* ================= 100 LEVEL PREDEFINED (handcrafted, static) ================= */
+/* Each level: { id, items:[12 question objects] }.
+   Item shape matches runtime question used by renderer/validator:
+   count/word/spell/group/missing/add/money: {type,prompt,n,options,answerIndex,hint,...}
+   compare: {type,prompt,left,right,options,answerIndex,hint}
+   write: {type,prompt,n,mode,hint}
+   Level 101+ uses deterministic generator (see generateEndlessLevel). */
+
+const LEVELS = [
+  { id:1, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[3,5,2,4],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[6,1,3,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","satu","lima","tiga"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[2,6,5,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","satu","dua","lima"],"answerIndex":2,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[2,1,3,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[1,2,5,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[200,100],"options":[300,800,100,500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[6,2,7,4],"answerIndex":3,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[6,5,7,2],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:2, items: [
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[3,4,5,2],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[4,1,3,6],"answerIndex":2,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["empat","dua","lima","satu"],"answerIndex":3,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[4,3,5,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[2,4,1,5],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[2,1,3,4],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[3,1,4,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":4,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["satu","empat","enam","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":900,"coins":[200,500,200],"options":[900,800,1400,400],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[6,1,2,5],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:3, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[5,1,4,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["tiga","lima","dua","satu"],"answerIndex":3,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[4,6,3,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[6,2,5,1],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[100,200],"options":[400,800,300,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[5,3,7,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["lima","empat","dua","delapan"],"answerIndex":1,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":3,"b":2,"options":[4,2,5,6],"answerIndex":2,"hint":"Jumlahkan 3 dan 2."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[2,4,1,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[5,6,1,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."}
+  ] },
+  { id:4, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[4,3,7,1],"answerIndex":1,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":200,"coins":[100,100],"options":[700,200,400,100],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[3,2,1,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[3,4,1,5],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","empat","enam","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[2,4,3,1],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":3,"shape":"triangle","options":[7,5,3,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":2,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[6,8,4,2],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","dua","satu","lima"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[1,4,3,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:5, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","empat","tiga","enam"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"count","prompt":"Ada berapa hati?","n":1,"shape":"heart","options":[5,1,3,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[5,1,4,3],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[6,1,3,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[2,3,4,7],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tujuh","dua","empat","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[1,4,6,7],"answerIndex":1,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":4,"shape":"star","options":[6,2,4,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[400,100,600,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[1,7,5,6],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:6, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":2,"shape":"square","options":[4,2,5,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[2,5,3,6],"answerIndex":2,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[1,2,4,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","empat","dua","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[5,2,1,4],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[5,2,3,1],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["dua","satu","lima","tiga"],"answerIndex":1,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":800,"coins":[500,200,100],"options":[300,600,800,1300],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":4,"shape":"star","options":[4,6,8,2],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[2,1,5,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:7, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":1,"b":2,"options":[3,4,7,2],"answerIndex":0,"hint":"Jumlahkan 1 dan 2."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[5,1,4,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[5,1,6,2],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[7,2,1,4],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["tiga","tujuh","dua","empat"],"answerIndex":3,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[5,3,1,2],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[5,4,3,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[3,1,2,6],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["dua","enam","empat","satu"],"answerIndex":2,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[100,200],"options":[500,100,300,400],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:8, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[1,2,3,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[2,4,5,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","empat","lima","tiga"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":4,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":2,"shape":"triangle","options":[4,2,5,3],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[400,500,600,700],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":2,"shape":"square","options":[5,3,4,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","dua","satu","enam"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[3,6,2,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":5,"shape":"heart","options":[5,3,4,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[5,9,8,1],"answerIndex":0,"hint":"Jumlahkan 4 dan 1."}
+  ] },
+  { id:9, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tujuh","lima","tiga","dua"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[6,3,4,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[100,500],"options":[700,500,600,400],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[4,1,2,6],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[5,3,1,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[1,6,2,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["dua","empat","satu","lima"],"answerIndex":2,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[3,4,6,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":2,"b":3,"options":[5,6,7,3],"answerIndex":0,"hint":"Jumlahkan 2 dan 3."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[2,5,3,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:10, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[2,3,4,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[1,3,4,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[1,3,5,2],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":200,"coins":[100,100],"options":[700,300,100,200],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","lima","dua","tiga"],"answerIndex":2,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[6,1,2,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":4,"shape":"circle","options":[8,4,2,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[3,2,1,5],"answerIndex":0,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["satu","tujuh","enam","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[5,2,1,3],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:11, items: [
+    {"type":"count","prompt":"Ada berapa hati?","n":1,"shape":"heart","options":[1,4,2,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[3,2,6,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[3,1,2,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":2,"shape":"heart","options":[4,5,2,1],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":2,"a":1,"b":1,"options":[1,2,3,5],"answerIndex":1,"hint":"Jumlahkan 1 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[2,3,4,null],"options":[5,8,3,9],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["tujuh","enam","delapan","empat"],"answerIndex":3,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[4,5,6,7],"answerIndex":0,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[500,600,700,800],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[2,4,8,1],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:12, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[1,2,3,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[7,5,9,1],"answerIndex":1,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":500,"coins":[200,100,200],"options":[600,500,400,300],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":1,"b":2,"options":[2,4,7,3],"answerIndex":3,"hint":"Jumlahkan 1 dan 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":4,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[3,4,5,null],"options":[8,6,4,9],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["tiga","empat","lima","satu"],"answerIndex":3,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[2,4,5,3],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[6,1,5,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":2,"shape":"square","options":[2,6,5,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":5,"shape":"circle","options":[8,2,3,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:13, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[3,8,6,4],"answerIndex":3,"hint":"Jumlahkan 1 dan 3."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[2,1,3,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["tiga","lima","satu","tujuh"],"answerIndex":1,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":4,"shape":"square","options":[2,4,1,3],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[7,1,4,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[null,3,4,5],"options":[1,2,3,5],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[6,1,2,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[2,5,6,4],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":500,"coins":[200,100,200],"options":[500,1000,600,400],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[4,7,1,2],"answerIndex":0,"hint":"Jumlahkan 1 dan 3."}
+  ] },
+  { id:14, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":4,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tiga\".","n":3,"mode":"word","hint":"Kata \"tiga\" artinya angka 3."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[7,3,4,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[4,8,6,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[4,2,3,8],"answerIndex":0,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tiga","enam","satu","empat"],"answerIndex":0,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[8,4,1,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":700,"coins":[200,500],"options":[700,1200,200,800],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[4,5,7,6],"answerIndex":2,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":5,"shape":"star","options":[7,9,5,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[2,6,3,5],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":6,"shape":"star","options":[6,10,9,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:15, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["tujuh","sembilan","lima","dua"],"answerIndex":2,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[5,6,8,2],"answerIndex":0,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":5,"shape":"square","options":[2,1,3,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[4,5,6,1],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[7,1,3,4],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":5,"shape":"square","options":[8,4,5,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[100,500],"options":[100,1100,600,800],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[3,null,5,6],"options":[7,5,4,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[3,6,7,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[7,5,6,8],"answerIndex":2,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":5,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:16, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[null,3,4,5],"options":[6,2,1,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":5,"shape":"heart","options":[4,2,5,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[4,2,7,3],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":6,"shape":"circle","options":[6,5,4,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":6,"shape":"square","options":[5,2,3,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":800,"coins":[100,500,200],"options":[700,1300,600,800],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":4,"b":2,"options":[4,6,2,3],"answerIndex":1,"hint":"Jumlahkan 4 dan 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["delapan","tujuh","enam","tiga"],"answerIndex":2,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[4,3,10,7],"answerIndex":3,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[4,7,5,3],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:17, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[7,1,5,9],"answerIndex":2,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[4,2,5,1],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":5,"shape":"heart","options":[2,9,1,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[null,4,5,6],"options":[3,5,6,4],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[3,5,1,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tiga","dua","lima","empat"],"answerIndex":0,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[600,400,700,100],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":4,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[5,6,7,8],"answerIndex":2,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[2,5,7,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":7,"shape":"square","options":[7,11,4,6],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:18, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","enam","tiga","lima"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":4,"shape":"circle","options":[4,6,7,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[7,5,4,1],"answerIndex":1,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[6,5,2,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[3,4,null,6],"options":[4,5,6,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[10,2,8,6],"answerIndex":3,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[7,5,3,2],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[3,7,9,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":400,"coins":[100,200,100],"options":[400,600,900,300],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[4,3,7,1],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:19, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":2,"a":1,"b":1,"options":[6,3,2,4],"answerIndex":2,"hint":"Jumlahkan 1 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[6,7,4,5],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":2,"a":1,"b":1,"options":[6,1,2,4],"answerIndex":2,"hint":"Jumlahkan 1 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[4,8,1,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":4,"shape":"triangle","options":[4,2,7,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[7,6,3,4],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[1,3,5,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tiga\".","n":3,"mode":"word","hint":"Kata \"tiga\" artinya angka 3."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["dua","empat","tiga","enam"],"answerIndex":1,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":400,"coins":[100,100,200],"options":[300,400,900,500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":7,"shape":"star","options":[6,7,9,8],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:20, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["satu","dua","lima","empat"],"answerIndex":0,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[1,2,4,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[6,5,2,8],"answerIndex":1,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[4,3,2,1],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":200,"coins":[100,100],"options":[400,300,200,700],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[6,2,5,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[7,6,3,5],"answerIndex":3,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[1,2,4,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[7,5,3,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[3,1,2,5],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:21, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[6,5,1,2],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[2,1,6,4],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[4,6,3,1],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":5,"b":1,"options":[3,5,4,6],"answerIndex":3,"hint":"Jumlahkan 5 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[200,100],"options":[300,200,800,1300],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":5,"b":1,"options":[7,2,5,6],"answerIndex":3,"hint":"Jumlahkan 5 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["lima","satu","dua","delapan"],"answerIndex":0,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":5,"shape":"square","options":[5,6,3,1],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":3,"shape":"triangle","options":[2,3,6,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[5,6,3,2],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:22, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[7,8,4,5],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":2,"shape":"triangle","options":[2,4,1,6],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":2,"shape":"heart","options":[6,2,1,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1300,"coins":[100,200,500,500],"options":[2300,1300,1500,1800],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":4,"b":2,"options":[3,4,6,7],"answerIndex":2,"hint":"Jumlahkan 4 dan 2."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[7,6,1,3],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["empat","lima","dua","satu"],"answerIndex":3,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":5,"b":2,"options":[7,8,10,4],"answerIndex":0,"hint":"Jumlahkan 5 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[5,4,1,3],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[5,7,4,6],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:23, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"lima\".","n":5,"mode":"word","hint":"Kata \"lima\" artinya angka 5."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":3,"shape":"triangle","options":[1,6,3,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[5,4,1,3],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["empat","satu","lima","enam"],"answerIndex":0,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":6,"shape":"circle","options":[7,6,9,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":3,"shape":"triangle","options":[7,5,3,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":4,"b":2,"options":[8,7,6,10],"answerIndex":2,"hint":"Jumlahkan 4 dan 2."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":900,"coins":[100,500,100,200],"options":[900,800,700,1100],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[4,1,2,3],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[2,6,8,4],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":1,"b":5,"options":[4,5,6,9],"answerIndex":2,"hint":"Jumlahkan 1 dan 5."}
+  ] },
+  { id:24, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[5,1,2,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":3,"b":2,"options":[7,5,1,9],"answerIndex":1,"hint":"Jumlahkan 3 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[2,3,4,null],"options":[9,5,4,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":4,"shape":"square","options":[7,5,4,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":500,"coins":[200,100,200],"options":[600,700,500,400],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["empat","lima","delapan","enam"],"answerIndex":0,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":4,"b":2,"options":[6,5,4,9],"answerIndex":0,"hint":"Jumlahkan 4 dan 2."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[4,7,6,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[5,1,2,3],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[8,1,6,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:25, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","empat","lima","tiga"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[4,1,7,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[6,2,5,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[3,6,4,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[5,3,2,7],"answerIndex":1,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":2,"b":3,"options":[5,8,3,9],"answerIndex":0,"hint":"Jumlahkan 2 dan 3."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[1000,1000,500],"options":[2500,2000,3000,2400],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[2,3,4,null],"options":[4,5,2,9],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[1,7,2,3],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":4,"shape":"star","options":[5,1,3,4],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:26, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":6,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[6,2,10,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":8,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1300,"coins":[100,100,1000,100],"options":[1200,1300,800,1800],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[5,6,null,8],"options":[5,9,7,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":2,"b":5,"options":[9,5,7,10],"answerIndex":2,"hint":"Jumlahkan 2 dan 5."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[6,7,8,5],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":8,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[null,7,8,9],"options":[5,6,9,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":7,"b":2,"options":[13,8,9,7],"answerIndex":2,"hint":"Jumlahkan 7 dan 2."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","satu","empat","lima"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa hati?","n":5,"shape":"heart","options":[9,4,8,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:27, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua\".","n":2,"mode":"word","hint":"Kata \"dua\" artinya angka 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":5,"b":1,"options":[9,3,7,6],"answerIndex":3,"hint":"Jumlahkan 5 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[5,3,2,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[4,6,2,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[400,1600,600,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["satu","lima","tiga","dua"],"answerIndex":0,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":6,"shape":"triangle","options":[6,2,3,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[7,1,3,6],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[3,4,null,6],"options":[5,9,8,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":5,"b":1,"options":[5,2,10,6],"answerIndex":3,"hint":"Jumlahkan 5 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."}
+  ] },
+  { id:28, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["satu","tiga","dua","empat"],"answerIndex":1,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[5,8,3,2],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":7,"shape":"triangle","options":[7,4,8,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[6,null,8,9],"options":[4,7,11,5],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2600,"coins":[1000,100,500,1000],"options":[2600,2500,3600,2100],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[6,4,3,1],"answerIndex":1,"hint":"Jumlahkan 1 dan 3."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[5,2,1,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":6,"b":3,"options":[8,6,9,13],"answerIndex":2,"hint":"Jumlahkan 6 dan 3."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[7,8,null,10],"options":[7,11,9,10],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:29, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[100,200],"options":[100,800,200,300],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[9,6,5,2],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[4,3,2,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[3,10,6,7],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":1,"shape":"heart","options":[1,5,4,3],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":2,"b":1,"options":[3,5,2,7],"answerIndex":0,"hint":"Jumlahkan 2 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["empat","satu","tiga","lima"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":3,"b":4,"options":[10,6,8,7],"answerIndex":3,"hint":"Jumlahkan 3 dan 4."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":2,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[4,5,6,null],"options":[6,5,7,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":4,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."}
+  ] },
+  { id:30, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tiga","satu","empat","lima"],"answerIndex":0,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":800,"coins":[200,100,500],"options":[800,1800,700,300],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[6,null,8,9],"options":[4,8,9,7],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[4,5,2,1],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[3,1,2,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":5,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":7,"b":2,"options":[9,12,8,5],"answerIndex":0,"hint":"Jumlahkan 7 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[6,null,8,9],"options":[5,7,6,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":6,"b":3,"options":[13,6,8,9],"answerIndex":3,"hint":"Jumlahkan 6 dan 3."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":4,"shape":"circle","options":[4,3,7,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:31, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[1,3,6,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":5,"shape":"star","options":[5,4,1,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[5,6,7,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","satu","tiga","tujuh"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[null,7,8,9],"options":[9,6,5,10],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":4,"shape":"circle","options":[3,6,2,4],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":1,"b":8,"options":[9,6,8,13],"answerIndex":0,"hint":"Jumlahkan 1 dan 8."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":7,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1200,"coins":[200,1000],"options":[1000,1200,1400,1300],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":5,"b":3,"options":[12,11,6,8],"answerIndex":3,"hint":"Jumlahkan 5 dan 3."}
+  ] },
+  { id:32, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[3,1,5,2],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["tujuh","dua belas","delapan","empat"],"answerIndex":2,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":3,"b":2,"options":[5,3,9,4],"answerIndex":0,"hint":"Jumlahkan 3 dan 2."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":4,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[9,7,8,12],"answerIndex":2,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[4,5,3,6],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[1000,500,1000,1000],"options":[4500,3500,4000,2500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":6,"shape":"star","options":[4,2,6,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":6,"shape":"star","options":[4,2,5,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":6,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"sepuluh\"?","n":10,"options":[6,8,10,13],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:33, items: [
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[3,1,4,2],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tujuh","satu","tiga","enam"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[6,11,9,8],"answerIndex":3,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[3,5,4,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":6,"b":3,"options":[9,6,12,8],"answerIndex":0,"hint":"Jumlahkan 6 dan 3."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":8,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":7,"shape":"star","options":[9,3,8,7],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[2,5,4,8],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2200,"coins":[1000,1000,100,100],"options":[3200,1700,2200,2300],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[5,null,7,8],"options":[8,3,10,6],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:34, items: [
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[6,3,9,10],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":800,"coins":[200,500,100],"options":[1300,900,1800,800],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["lima","sembilan","tiga","enam"],"answerIndex":0,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[3,4,5,null],"options":[6,8,7,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[3,5,7,4],"answerIndex":2,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[4,5,2,1],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[7,8,9,null],"options":[11,12,9,10],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":5,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":6,"b":2,"options":[7,11,12,8],"answerIndex":3,"hint":"Jumlahkan 6 dan 2."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[8,12,6,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:35, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":8,"shape":"triangle","options":[6,7,8,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[3,7,4,5],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[2,7,4,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[3,4,5,null],"options":[6,4,7,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","empat","tiga","dua"],"answerIndex":2,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[4,5,7,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1000,"coins":[500,500],"options":[1100,1200,1000,2000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[9,8,11,6],"answerIndex":1,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":4,"b":3,"options":[8,3,9,7],"answerIndex":3,"hint":"Jumlahkan 4 dan 3."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":9,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."}
+  ] },
+  { id:36, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["sepuluh","dua belas","sebelas","delapan"],"answerIndex":3,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[1,6,2,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":7,"shape":"circle","options":[7,11,3,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1600,"coins":[100,1000,500],"options":[1500,2600,1800,1600],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[6,4,3,2],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua\".","n":2,"mode":"word","hint":"Kata \"dua\" artinya angka 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":6,"b":4,"options":[10,8,12,9],"answerIndex":0,"hint":"Jumlahkan 6 dan 4."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[7,12,4,8],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[2,5,6,9],"answerIndex":2,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":2,"shape":"triangle","options":[3,2,5,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:37, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":6,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":1,"b":7,"options":[5,8,4,7],"answerIndex":1,"hint":"Jumlahkan 1 dan 7."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[3,6,7,4],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1700,"coins":[200,500,1000],"options":[1200,1700,700,2700],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[3,10,5,6],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":8,"b":1,"options":[9,10,6,11],"answerIndex":0,"hint":"Jumlahkan 8 dan 1."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[6,2,5,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":4,"shape":"square","options":[6,1,4,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[5,1,3,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["enam","dua","empat","tujuh"],"answerIndex":2,"hint":"Nama angka 4 adalah \"empat\"."}
+  ] },
+  { id:38, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":3,"b":4,"options":[4,10,6,7],"answerIndex":3,"hint":"Jumlahkan 3 dan 4."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":5,"shape":"circle","options":[3,1,5,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[4,2,1,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[3,4,null,6],"options":[7,5,4,8],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[3,5,1,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[6,4,2,7],"answerIndex":1,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1200,"coins":[500,500,100,100],"options":[1200,1400,200,1000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["delapan","enam","tujuh","dua"],"answerIndex":1,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":5,"shape":"star","options":[1,6,2,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."}
+  ] },
+  { id:39, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":7,"options":["empat","tujuh","tiga","sebelas"],"answerIndex":1,"hint":"Nama angka 7 adalah \"tujuh\"."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[4,5,3,8],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":3,"shape":"star","options":[2,5,3,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":8,"b":1,"options":[6,12,9,5],"answerIndex":2,"hint":"Jumlahkan 8 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[100,600,1600,400],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":8,"b":1,"options":[11,9,12,7],"answerIndex":1,"hint":"Jumlahkan 8 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[4,5,7,3],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[4,5,8,9],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[7,8,9,null],"options":[9,7,13,10],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:40, items: [
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[1,5,2,4],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[7,8,1,5],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":2,"b":3,"options":[9,5,7,2],"answerIndex":1,"hint":"Jumlahkan 2 dan 3."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":400,"coins":[100,100,200],"options":[200,300,500,400],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":5,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[1,2,6,3],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["satu","enam","tujuh","tiga"],"answerIndex":3,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":8,"shape":"circle","options":[7,10,8,12],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[2,4,3,6],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":4,"b":6,"options":[13,10,7,14],"answerIndex":1,"hint":"Jumlahkan 4 dan 6."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":7,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"lima\".","n":5,"mode":"word","hint":"Kata \"lima\" artinya angka 5."}
+  ] },
+  { id:41, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":3,"b":5,"options":[4,9,8,11],"answerIndex":2,"hint":"Jumlahkan 3 dan 5."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[3,6,5,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[5,null,7,8],"options":[3,9,6,5],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":700,"coins":[200,500],"options":[700,200,800,900],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":8,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":2,"b":5,"options":[3,4,6,7],"answerIndex":3,"hint":"Jumlahkan 2 dan 5."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tujuh","tiga","satu","enam"],"answerIndex":1,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[8,7,6,10],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":7,"shape":"circle","options":[11,10,7,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[3,7,1,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."}
+  ] },
+  { id:42, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":4,"shape":"star","options":[4,5,1,6],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":600,"coins":[500,100],"options":[600,800,700,400],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["lima","dua","tiga","enam"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":4,"shape":"square","options":[4,1,6,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":6,"b":2,"options":[8,4,5,9],"answerIndex":0,"hint":"Jumlahkan 6 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[5,6,7,null],"options":[6,8,9,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[8,5,10,9],"answerIndex":0,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[1,5,2,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[8,5,4,2],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."}
+  ] },
+  { id:43, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[7,6,3,5],"answerIndex":1,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":5,"shape":"square","options":[5,6,8,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[1,2,5,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[10,8,7,6],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[1,5,2,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1200,"coins":[100,100,1000],"options":[700,2200,1200,1100],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":7,"b":2,"options":[10,9,7,13],"answerIndex":1,"hint":"Jumlahkan 7 dan 2."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":5,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[1,2,3,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tiga","satu","dua","empat"],"answerIndex":0,"hint":"Nama angka 3 adalah \"tiga\"."}
+  ] },
+  { id:44, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[1,8,7,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[8,1,4,2],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":2,"a":1,"b":1,"options":[2,6,5,4],"answerIndex":0,"hint":"Jumlahkan 1 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2200,"coins":[200,1000,1000],"options":[2300,2200,3200,2000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":8,"b":1,"options":[6,12,9,5],"answerIndex":2,"hint":"Jumlahkan 8 dan 1."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[9,6,7,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["lima","tiga","satu","dua"],"answerIndex":2,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":1,"shape":"heart","options":[3,1,2,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[6,null,8,9],"options":[3,10,7,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:45, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":3,"b":2,"options":[2,5,8,6],"answerIndex":1,"hint":"Jumlahkan 3 dan 2."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":4,"shape":"triangle","options":[3,7,4,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[3,4,null,6],"options":[5,6,9,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[8,7,12,10],"answerIndex":0,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":8,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[3,6,4,7],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":5,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["delapan","enam","sembilan","empat"],"answerIndex":0,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[3,4,null,6],"options":[5,8,4,9],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":9,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":5,"shape":"square","options":[2,7,5,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":900,"coins":[100,100,500,200],"options":[1000,900,700,800],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:46, items: [
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[7,4,6,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":6,"b":3,"options":[6,9,10,8],"answerIndex":1,"hint":"Jumlahkan 6 dan 3."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[2,3,4,null],"options":[1,8,7,5],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":500,"coins":[200,100,200],"options":[500,600,1500,300],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[1,5,9,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[4,2,3,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":5,"b":2,"options":[8,7,4,3],"answerIndex":1,"hint":"Jumlahkan 5 dan 2."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["tiga belas","sembilan","dua belas","delapan"],"answerIndex":1,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":11,"right":9,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[7,8,9,null],"options":[9,11,10,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:47, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":2,"b":7,"options":[6,9,10,7],"answerIndex":1,"hint":"Jumlahkan 2 dan 7."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[11,8,5,12],"answerIndex":1,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[2,5,8,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["sepuluh","delapan","sembilan","enam"],"answerIndex":1,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[7,8,null,10],"options":[7,9,13,8],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":8,"shape":"square","options":[12,10,8,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[6,8,4,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":12,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":12,"shape":"heart","options":[12,10,16,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1800,"coins":[1000,200,500,100],"options":[1700,1600,1900,1800],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:48, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":4,"shape":"triangle","options":[2,8,1,4],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[1,2,null,4],"options":[3,1,4,5],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":8,"b":2,"options":[12,6,11,10],"answerIndex":3,"hint":"Jumlahkan 8 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[2,3,5,6],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":4,"b":5,"options":[7,9,11,6],"answerIndex":1,"hint":"Jumlahkan 4 dan 5."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":6,"shape":"star","options":[8,9,7,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[3,4,10,7],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["enam","tujuh","empat","delapan"],"answerIndex":2,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":900,"coins":[500,200,200],"options":[1000,1400,900,1900],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:49, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[100,200],"options":[300,100,500,800],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[5,null,7,8],"options":[8,4,6,9],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[4,8,7,10],"answerIndex":2,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["tujuh","dua belas","sembilan","sepuluh"],"answerIndex":2,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[10,9,8,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[8,10,5,9],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[6,7,8,null],"options":[10,8,7,9],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":2,"shape":"circle","options":[4,1,5,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":12,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":9,"b":3,"options":[12,8,15,13],"answerIndex":0,"hint":"Jumlahkan 9 dan 3."}
+  ] },
+  { id:50, items: [
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[1,3,5,2],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":3,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":10,"options":["sebelas","tiga belas","enam","sepuluh"],"answerIndex":3,"hint":"Nama angka 10 adalah \"sepuluh\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":2,"a":1,"b":1,"options":[5,6,2,1],"answerIndex":2,"hint":"Jumlahkan 1 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[null,3,4,5],"options":[1,2,4,3],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":4,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[8,null,10,11],"options":[5,9,7,8],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":2,"shape":"square","options":[3,6,1,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":6,"b":6,"options":[11,8,12,15],"answerIndex":2,"hint":"Jumlahkan 6 dan 6."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":800,"coins":[100,200,500],"options":[900,800,1000,1300],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa hati?","n":10,"shape":"heart","options":[13,8,14,10],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:51, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1000,"coins":[500,500],"options":[1100,1200,1000,1500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":10,"shape":"star","options":[6,13,8,10],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":6,"b":1,"options":[3,7,6,9],"answerIndex":1,"hint":"Jumlahkan 6 dan 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[4,3,7,6],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[6,null,8,9],"options":[3,6,10,7],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["tiga","satu","empat","dua"],"answerIndex":1,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[8,7,6,2],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":12,"shape":"star","options":[16,14,10,12],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1300,"coins":[500,100,200,500],"options":[1100,1200,1300,1400],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":5,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:52, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["satu","dua","lima","enam"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[5,6,null,8],"options":[9,11,7,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1900,"coins":[200,500,200,1000],"options":[1900,2400,2900,1700],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":10,"shape":"star","options":[6,11,10,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":700,"coins":[500,200],"options":[1700,700,900,600],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[6,1,2,4],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":5,"b":5,"options":[12,10,7,8],"answerIndex":1,"hint":"Jumlahkan 5 dan 5."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[null,10,11,12],"options":[9,10,5,12],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[11,12,15,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:53, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[3,null,5,6],"options":[2,3,5,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[200,100],"options":[200,300,500,400],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1400,"coins":[500,500,200,200],"options":[1200,1400,1300,1500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[9,6,8,11],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":3,"b":2,"options":[6,8,7,5],"answerIndex":3,"hint":"Jumlahkan 3 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[4,5,6,null],"options":[5,3,8,7],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"dua belas\"?","n":12,"options":[12,13,15,16],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":12,"options":["sepuluh","tiga belas","dua belas","delapan"],"answerIndex":2,"hint":"Nama angka 12 adalah \"dua belas\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[10,11,15,12],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:54, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":7,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[4,3,2,5],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[6,4,2,3],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":6,"b":4,"options":[10,13,6,7],"answerIndex":0,"hint":"Jumlahkan 6 dan 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1200,"coins":[200,500,500],"options":[1200,1700,1300,1400],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["tiga","lima","enam","sembilan"],"answerIndex":2,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[7,8,null,10],"options":[6,7,10,9],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2200,"coins":[1000,500,500,200],"options":[1200,2200,3200,2000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":11,"shape":"star","options":[11,9,8,12],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":12,"shape":"heart","options":[12,9,8,15],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:55, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[2,10,6,3],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["enam","tiga","dua","empat"],"answerIndex":0,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[200,100],"options":[1300,800,500,300],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":9,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[8,3,4,5],"answerIndex":2,"hint":"Jumlahkan 1 dan 3."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[5,7,8,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[null,3,4,5],"options":[6,2,5,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":8,"shape":"triangle","options":[8,12,7,9],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sepuluh\".","n":10,"mode":"word","hint":"Kata \"sepuluh\" artinya angka 10."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[2,6,1,5],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1700,"coins":[200,500,1000],"options":[1900,1800,1700,700],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:56, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[4,5,1,2],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["lima","sembilan","sepuluh","enam"],"answerIndex":1,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"lima\".","n":5,"mode":"word","hint":"Kata \"lima\" artinya angka 5."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1200,"coins":[200,1000],"options":[1100,1300,1200,700],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[7,1,4,2],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":4,"b":3,"options":[9,11,7,4],"answerIndex":2,"hint":"Jumlahkan 4 dan 3."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[6,7,3,5],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":200,"coins":[100,100],"options":[100,200,400,300],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"sembilan\"?","n":9,"options":[7,9,10,13],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":12,"shape":"square","options":[14,15,12,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tujuh\".","n":7,"mode":"word","hint":"Kata \"tujuh\" artinya angka 7."}
+  ] },
+  { id:57, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":1,"b":5,"options":[8,6,5,4],"answerIndex":1,"hint":"Jumlahkan 1 dan 5."},
+    {"type":"count","prompt":"Ada berapa hati?","n":5,"shape":"heart","options":[9,1,5,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[1000,500,1000],"options":[2300,3000,1500,2500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[3,4,5,null],"options":[6,9,5,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["tiga","satu","empat","lima"],"answerIndex":1,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[4,7,3,5],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1000,"coins":[500,500],"options":[1000,1500,800,500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[5,4,6,2],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[6,7,8,null],"options":[10,9,12,13],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:58, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["tujuh","sepuluh","lima","delapan"],"answerIndex":3,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1300,"coins":[1000,200,100],"options":[1100,1500,300,1300],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[7,10,4,3],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":7,"shape":"circle","options":[11,7,4,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[7,6,2,5],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":2,"b":5,"options":[10,4,11,7],"answerIndex":3,"hint":"Jumlahkan 2 dan 5."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[1000,100,200,200],"options":[1600,500,1500,1300],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[5,7,2,4],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[7,9,5,6],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tujuh\".","n":7,"mode":"word","hint":"Kata \"tujuh\" artinya angka 7."}
+  ] },
+  { id:59, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":8,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":7,"a":2,"b":5,"options":[8,4,10,7],"answerIndex":3,"hint":"Jumlahkan 2 dan 5."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":300,"coins":[100,200],"options":[300,1300,400,200],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["tiga","satu","empat","dua"],"answerIndex":3,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[1,5,9,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":7,"shape":"square","options":[9,3,8,7],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[1,5,2,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":5,"shape":"triangle","options":[6,3,5,9],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[null,3,4,5],"options":[6,2,5,3],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":900,"coins":[100,100,200,500],"options":[900,1400,400,700],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:60, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[6,7,8,null],"options":[9,13,12,7],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":10,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":8,"shape":"triangle","options":[9,8,5,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[2,null,4,5],"options":[6,3,2,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1400,"coins":[200,100,100,1000],"options":[1500,900,1300,1400],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":2,"b":7,"options":[10,9,6,11],"answerIndex":1,"hint":"Jumlahkan 2 dan 7."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":1,"shape":"circle","options":[4,3,2,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"sepuluh\"?","n":10,"options":[6,10,8,13],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":9,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[1000,1000,1000],"options":[2900,2800,4000,3000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["sebelas","dua belas","tiga belas","empat belas"],"answerIndex":0,"hint":"Nama angka 11 adalah \"sebelas\"."}
+  ] },
+  { id:61, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[5,4,1,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":3,"b":5,"options":[9,11,8,7],"answerIndex":2,"hint":"Jumlahkan 3 dan 5."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["lima","sembilan","tujuh","sepuluh"],"answerIndex":1,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[1,2,5,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[500,500,1000,5000],"options":[7500,6000,7000,5000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[6,9,5,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":6,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":8,"shape":"triangle","options":[4,5,9,8],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[8,null,10,11],"options":[10,13,9,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[500,2000,2000,2000],"options":[1500,6000,7500,6500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:62, items: [
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[2,3,6,7],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[6,7,null,9],"options":[10,8,5,6],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[1000,5000],"options":[8000,6000,4000,6500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[11,6,8,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["tiga","dua","sembilan","lima"],"answerIndex":3,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[4,2,3,1],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":11,"shape":"heart","options":[15,11,13,8],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tiga\".","n":3,"mode":"word","hint":"Kata \"tiga\" artinya angka 3."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":5,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":3,"b":1,"options":[4,2,8,5],"answerIndex":0,"hint":"Jumlahkan 3 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[1000,5000,1000],"options":[5000,7000,8000,12000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:63, items: [
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":6,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[2000,500],"options":[2500,3500,4500,500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[8,7,11,4],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[null,4,5,6],"options":[3,7,5,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":8,"shape":"star","options":[10,8,11,7],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":1,"seq":[null,2,3,4],"options":[2,5,1,4],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":11,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[2000,500,500],"options":[3000,2500,2000,5000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["lima","satu","tiga","dua"],"answerIndex":1,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":10,"b":2,"options":[11,15,12,16],"answerIndex":2,"hint":"Jumlahkan 10 dan 2."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[3,2,1,5],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:64, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":10,"shape":"triangle","options":[9,8,10,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[500,1000],"options":[2500,1000,6500,1500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[1,4,5,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua\".","n":2,"mode":"word","hint":"Kata \"dua\" artinya angka 2."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[1000,500],"options":[2000,2500,1500,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":7,"options":["sepuluh","tujuh","tiga","sembilan"],"answerIndex":1,"hint":"Nama angka 7 adalah \"tujuh\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":6,"shape":"star","options":[6,10,4,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[6,2,7,9],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[4,1,2,3],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":7,"b":2,"options":[11,9,7,6],"answerIndex":1,"hint":"Jumlahkan 7 dan 2."}
+  ] },
+  { id:65, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":10,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":5,"b":1,"options":[9,6,2,10],"answerIndex":1,"hint":"Jumlahkan 5 dan 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[2000,1000],"options":[2000,3500,3000,4000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[3,null,5,6],"options":[3,4,8,5],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["tujuh","empat","lima","enam"],"answerIndex":2,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[8,10,11,15],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[5,8,9,11],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[7,5,8,9],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[4,1,5,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":11,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[1000,500],"options":[1500,3500,1000,500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:66, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":3,"seq":[null,4,5,6],"options":[4,3,6,1],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":8,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["delapan","sebelas","enam","sepuluh"],"answerIndex":0,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":9,"shape":"star","options":[8,5,9,6],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[7,11,5,10],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":11000,"coins":[5000,5000,1000],"options":[13000,12000,11000,16000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":8,"shape":"circle","options":[10,4,6,8],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sembilan\".","n":9,"mode":"word","hint":"Kata \"sembilan\" artinya angka 9."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[500,1000],"options":[2500,1000,500,1500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":12,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[7,8,9,null],"options":[10,13,6,7],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":7,"b":5,"options":[12,10,9,14],"answerIndex":0,"hint":"Jumlahkan 7 dan 5."}
+  ] },
+  { id:67, items: [
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":3,"shape":"square","options":[3,6,1,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["dua belas","sepuluh","sembilan","delapan"],"answerIndex":3,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":1,"b":9,"options":[11,14,9,10],"answerIndex":3,"hint":"Jumlahkan 1 dan 9."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[6,3,9,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"lima\"?","n":5,"options":[6,7,4,5],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2000,"coins":[1000,1000],"options":[7000,3000,2500,2000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[8,3,5,2],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":12000,"coins":[2000,5000,5000],"options":[12000,17000,14000,13000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sepuluh\".","n":10,"mode":"word","hint":"Kata \"sepuluh\" artinya angka 10."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[5,null,7,8],"options":[4,6,8,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:68, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":10,"shape":"star","options":[10,6,12,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":13000,"coins":[2000,1000,5000,5000],"options":[15000,13000,8000,12500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[null,7,8,9],"options":[6,8,10,9],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"sembilan\"?","n":9,"options":[9,6,7,13],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":9,"b":1,"options":[9,10,11,7],"answerIndex":1,"hint":"Jumlahkan 9 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["lima belas","tujuh","empat belas","sebelas"],"answerIndex":3,"hint":"Nama angka 11 adalah \"sebelas\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[5000,1000,500],"options":[5500,8500,7000,6500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":10,"shape":"star","options":[13,10,9,12],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":11,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":12,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[8,9,null,11],"options":[12,8,11,10],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:69, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"lima\".","n":5,"mode":"word","hint":"Kata \"lima\" artinya angka 5."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[4,5,null,7],"options":[6,7,2,9],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":8,"b":1,"options":[9,12,6,10],"answerIndex":0,"hint":"Jumlahkan 8 dan 1."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":5,"shape":"circle","options":[9,6,5,8],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":6,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"sembilan\"?","n":9,"options":[9,10,5,13],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["dua","satu","empat","tujuh"],"answerIndex":2,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[5,3,2,4],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4000,"coins":[2000,2000],"options":[4000,6000,4500,3500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[2,1,5,4],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[5000,1000],"options":[6000,4000,5500,7000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:70, items: [
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[2,8,10,6],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":10,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":1,"b":9,"options":[11,10,7,13],"answerIndex":1,"hint":"Jumlahkan 1 dan 9."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":5,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[7,null,9,10],"options":[8,4,12,11],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":10,"shape":"circle","options":[10,6,8,9],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[2000,1000],"options":[5000,4000,3000,2000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[8,2,6,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[4,null,6,7],"options":[4,1,3,5],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["sembilan","tujuh","dua belas","lima"],"answerIndex":0,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[500,2000],"options":[2500,7500,3000,2000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:71, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":1,"shape":"triangle","options":[3,2,4,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":12,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[1000,5000,500,500],"options":[9000,7000,6000,5000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["satu","tiga","enam","tujuh"],"answerIndex":1,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[2,1,3,7],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":2,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"empat\"?","n":4,"options":[8,4,5,3],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[3,null,5,6],"options":[1,5,4,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4000,"coins":[2000,2000],"options":[9000,4000,3000,5000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":5,"seq":[null,6,7,8],"options":[3,5,7,9],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":2,"b":7,"options":[11,5,9,13],"answerIndex":2,"hint":"Jumlahkan 2 dan 7."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:72, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":11,"b":1,"options":[12,14,8,9],"answerIndex":0,"hint":"Jumlahkan 11 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":13,"right":12,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[5,6,7,null],"options":[9,7,6,8],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":11000,"coins":[2000,5000,2000,2000],"options":[11000,16000,12000,10500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"dua\"?","n":2,"options":[6,5,2,3],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":14,"shape":"star","options":[13,12,14,16],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":10,"shape":"square","options":[10,12,11,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat\".","n":4,"mode":"word","hint":"Kata \"empat\" artinya angka 4."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":9,"options":["enam","sembilan","sebelas","dua belas"],"answerIndex":1,"hint":"Nama angka 9 adalah \"sembilan\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[8,null,10,11],"options":[13,9,11,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":5500,"coins":[5000,500],"options":[10500,5500,500,4500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:73, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[1000,2000],"options":[8000,4000,3000,2500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sepuluh\".","n":10,"mode":"word","hint":"Kata \"sepuluh\" artinya angka 10."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[10,6,8,2],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[1000,500,1000],"options":[2000,2500,500,1500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[9,10,11,null],"options":[12,10,9,8],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":11,"seq":[10,null,12,13],"options":[11,14,7,15],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"dua belas\"?","n":12,"options":[14,15,13,12],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","dua","lima","satu"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua\".","n":2,"mode":"word","hint":"Kata \"dua\" artinya angka 2."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[1,4,2,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":1,"b":5,"options":[10,6,8,4],"answerIndex":1,"hint":"Jumlahkan 1 dan 5."}
+  ] },
+  { id:74, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[2000,1000,500],"options":[2500,8500,1500,3500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":2,"shape":"triangle","options":[6,4,3,2],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":10,"b":3,"options":[16,17,15,13],"answerIndex":3,"hint":"Jumlahkan 10 dan 3."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[5,6,7,null],"options":[12,8,11,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[2000,5000],"options":[2000,7000,9000,6500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[null,7,8,9],"options":[6,9,3,2],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"word","prompt":"Angka berapakah \"dua belas\"?","n":12,"options":[8,9,13,12],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["sembilan","enam","sepuluh","delapan"],"answerIndex":1,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":15,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":5,"shape":"star","options":[8,9,1,5],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:75, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2000,"coins":[500,1000,500],"options":[2500,4000,2000,3000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":10,"seq":[9,null,11,12],"options":[10,7,14,11],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":12000,"coins":[5000,1000,5000,1000],"options":[13000,7000,12000,11000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa hati?","n":4,"shape":"heart","options":[4,5,1,2],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[11,14,12,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[2,4,3,1],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":11,"b":2,"options":[16,13,14,11],"answerIndex":1,"hint":"Jumlahkan 11 dan 2."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":11,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":7,"options":["lima","tujuh","delapan","empat"],"answerIndex":1,"hint":"Nama angka 7 adalah \"tujuh\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":13,"seq":[10,11,12,null],"options":[13,16,12,9],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:76, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":11,"a":3,"b":8,"options":[13,7,11,14],"answerIndex":2,"hint":"Jumlahkan 3 dan 8."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":13000,"coins":[2000,5000,5000,1000],"options":[15000,11000,13000,13500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":9,"shape":"square","options":[12,9,5,13],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tiga\".","n":3,"mode":"word","hint":"Kata \"tiga\" artinya angka 3."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":10,"shape":"star","options":[9,11,10,14],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":10,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":11,"b":1,"options":[15,11,13,12],"answerIndex":3,"hint":"Jumlahkan 11 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":12,"right":10,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":17000,"coins":[5000,5000,5000,2000],"options":[22000,17500,12000,17000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["tiga","satu","tujuh","empat"],"answerIndex":0,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":11,"seq":[10,null,12,13],"options":[10,7,11,9],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[6,8,2,4],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:77, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[500,5000,500],"options":[5500,6000,7000,11000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa hati?","n":12,"shape":"heart","options":[12,14,11,8],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":4,"shape":"square","options":[3,4,1,8],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":2,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[9,6,10,8],"answerIndex":1,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[5,6,7,null],"options":[12,8,5,4],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":9,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":7,"b":1,"options":[9,8,11,4],"answerIndex":1,"hint":"Jumlahkan 7 dan 1."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"word","prompt":"Angka berapakah \"tiga belas\"?","n":13,"options":[14,16,12,13],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[500,500,5000],"options":[7000,6000,6500,4000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["tiga belas","delapan","sepuluh","sebelas"],"answerIndex":3,"hint":"Nama angka 11 adalah \"sebelas\"."}
+  ] },
+  { id:78, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4500,"coins":[500,1000,2000,1000],"options":[5000,4000,4500,9500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":8,"shape":"triangle","options":[11,6,8,12],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":12,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[500,500,500,2000],"options":[3000,3500,8500,5500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["tujuh","delapan","enam","empat"],"answerIndex":2,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":9,"seq":[6,7,8,null],"options":[5,6,10,9],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":11,"b":1,"options":[12,9,13,15],"answerIndex":0,"hint":"Jumlahkan 11 dan 1."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":7,"right":1,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[4,3,5,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat belas\"?","n":14,"options":[14,15,13,18],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"lima\".","n":5,"mode":"word","hint":"Kata \"lima\" artinya angka 5."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":10,"b":3,"options":[13,17,14,10],"answerIndex":0,"hint":"Jumlahkan 10 dan 3."}
+  ] },
+  { id:79, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":6,"b":2,"options":[12,6,8,5],"answerIndex":2,"hint":"Jumlahkan 6 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[5,1,4,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[1000,5000,500],"options":[6500,4500,1500,5500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":10,"shape":"triangle","options":[7,10,14,12],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":3,"b":3,"options":[6,2,7,9],"answerIndex":0,"hint":"Jumlahkan 3 dan 3."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":9,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"empat belas\"?","n":14,"options":[10,14,11,18],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","dua","satu","tiga"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":8000,"coins":[2000,500,500,5000],"options":[7500,8000,6000,9000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":7,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":12,"shape":"star","options":[12,11,8,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":15,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:80, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":8000,"coins":[2000,1000,5000],"options":[10000,3000,8000,7000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":6,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[2000,5000],"options":[9000,5000,7000,8000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[10,11,null,13],"options":[10,14,12,9],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":12,"options":["dua belas","sepuluh","sebelas","delapan"],"answerIndex":0,"hint":"Nama angka 12 adalah \"dua belas\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":8,"b":5,"options":[14,9,13,10],"answerIndex":2,"hint":"Jumlahkan 8 dan 5."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":4,"b":6,"options":[8,10,13,14],"answerIndex":1,"hint":"Jumlahkan 4 dan 6."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":13,"shape":"triangle","options":[11,17,9,13],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":15,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[11,8,14,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"tiga belas\"?","n":13,"options":[17,9,13,12],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:81, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[500,2000,1000],"options":[3500,4500,1500,3000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":6,"shape":"triangle","options":[2,10,6,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":8,"b":4,"options":[8,12,11,13],"answerIndex":1,"hint":"Jumlahkan 8 dan 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":12500,"coins":[5000,5000,500,2000],"options":[10500,13500,17500,12500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"sebelas\"?","n":11,"options":[10,15,11,8],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["satu","tiga","empat","dua"],"answerIndex":0,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":3,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua belas\".","n":12,"mode":"word","hint":"Kata \"dua belas\" artinya angka 12."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":3,"b":10,"options":[16,10,13,14],"answerIndex":2,"hint":"Jumlahkan 3 dan 10."},
+    {"type":"count","prompt":"Ada berapa hati?","n":3,"shape":"heart","options":[3,2,7,6],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[null,13,14,15],"options":[16,12,10,15],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:82, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["delapan","dua belas","enam","tujuh"],"answerIndex":0,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[4,2,1,5],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4000,"coins":[500,1000,2000,500],"options":[3500,4500,6000,4000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":9,"b":3,"options":[9,13,15,12],"answerIndex":3,"hint":"Jumlahkan 9 dan 3."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"empat belas\".","n":14,"mode":"word","hint":"Kata \"empat belas\" artinya angka 14."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":8,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":8500,"coins":[500,1000,2000,5000],"options":[13500,8500,3500,6500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":11,"shape":"square","options":[11,9,12,15],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[3,4,5,null],"options":[9,10,6,5],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tiga\".","n":3,"mode":"word","hint":"Kata \"tiga\" artinya angka 3."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":7,"b":6,"options":[17,14,13,11],"answerIndex":2,"hint":"Jumlahkan 7 dan 6."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[3,4,1,5],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."}
+  ] },
+  { id:83, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[500,1000],"options":[500,1500,1000,3500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":4,"b":4,"options":[4,6,8,10],"answerIndex":2,"hint":"Jumlahkan 4 dan 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[500,5000,500,1000],"options":[5000,7000,6000,8000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sembilan\".","n":9,"mode":"word","hint":"Kata \"sembilan\" artinya angka 9."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":1,"b":4,"options":[6,4,8,5],"answerIndex":3,"hint":"Jumlahkan 1 dan 4."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":6,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":10,"options":["sembilan","sepuluh","tiga belas","delapan"],"answerIndex":1,"hint":"Nama angka 10 adalah \"sepuluh\"."},
+    {"type":"word","prompt":"Angka berapakah \"tiga\"?","n":3,"options":[5,6,1,3],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[11,null,13,14],"options":[14,10,15,12],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":9,"shape":"square","options":[11,6,10,9],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":6,"shape":"circle","options":[9,7,2,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":8,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."}
+  ] },
+  { id:84, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[4,5,null,7],"options":[5,3,4,6],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":2,"b":8,"options":[7,14,10,8],"answerIndex":2,"hint":"Jumlahkan 2 dan 8."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":12500,"coins":[500,5000,5000,2000],"options":[12500,11500,17500,14500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":4,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"dua belas\"?","n":12,"options":[13,16,9,12],"answerIndex":3,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":2,"b":8,"options":[13,12,10,11],"answerIndex":2,"hint":"Jumlahkan 2 dan 8."},
+    {"type":"count","prompt":"Ada berapa hati?","n":1,"shape":"heart","options":[3,2,5,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":9,"shape":"heart","options":[11,9,8,6],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["sebelas","sembilan","enam","delapan"],"answerIndex":3,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[500,2000],"options":[2500,1500,3000,500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:85, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":2,"shape":"star","options":[6,2,4,1],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":1,"options":["empat","tiga","dua","satu"],"answerIndex":3,"hint":"Nama angka 1 adalah \"satu\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":11,"a":9,"b":2,"options":[13,11,15,9],"answerIndex":1,"hint":"Jumlahkan 9 dan 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":11,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":14,"a":10,"b":4,"options":[18,15,16,14],"answerIndex":3,"hint":"Jumlahkan 10 dan 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":11500,"coins":[5000,5000,500,1000],"options":[11500,12500,13500,16500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":5,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[5000,1000],"options":[11000,5500,6000,6500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tujuh\".","n":7,"mode":"word","hint":"Kata \"tujuh\" artinya angka 7."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":6,"shape":"circle","options":[3,6,4,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat belas\"?","n":14,"options":[15,14,18,10],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[2,4,5,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:86, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":6,"shape":"triangle","options":[5,9,2,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":12,"options":["enam belas","delapan","dua belas","sepuluh"],"answerIndex":2,"hint":"Nama angka 12 adalah \"dua belas\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":8,"b":4,"options":[12,11,9,14],"answerIndex":0,"hint":"Jumlahkan 8 dan 4."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[500,1000,2000],"options":[8500,1500,3500,3000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":11,"right":9,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":4,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"word","prompt":"Angka berapakah \"tiga belas\"?","n":13,"options":[9,10,13,14],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":10,"shape":"heart","options":[9,10,6,13],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[11,null,13,14],"options":[12,16,9,14],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":5500,"coins":[500,5000],"options":[500,5000,6500,5500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":15,"a":14,"b":1,"options":[17,15,14,11],"answerIndex":1,"hint":"Jumlahkan 14 dan 1."}
+  ] },
+  { id:87, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":10,"b":3,"options":[17,13,12,14],"answerIndex":1,"hint":"Jumlahkan 10 dan 3."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":3,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":8,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["dua","empat","lima","tiga"],"answerIndex":0,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sebelas\".","n":11,"mode":"word","hint":"Kata \"sebelas\" artinya angka 11."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[5,null,7,8],"options":[5,10,6,8],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[2000,500],"options":[2000,2500,3500,500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"sebelas\"?","n":11,"options":[10,15,11,13],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":5,"b":8,"options":[15,10,11,13],"answerIndex":3,"hint":"Jumlahkan 5 dan 8."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":7,"shape":"star","options":[9,5,3,7],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":13,"shape":"square","options":[15,13,11,17],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":1500,"coins":[500,1000],"options":[2000,3500,6500,1500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:88, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":12,"seq":[10,11,null,13],"options":[16,10,12,9],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":11,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[4,8,5,2],"answerIndex":0,"hint":"Jumlahkan 1 dan 3."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":5,"options":["enam","delapan","lima","satu"],"answerIndex":2,"hint":"Nama angka 5 adalah \"lima\"."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":8000,"coins":[1000,2000,5000],"options":[13000,9000,6000,8000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"sepuluh\"?","n":10,"options":[13,10,12,9],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":14,"shape":"heart","options":[14,12,15,11],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa hati?","n":9,"shape":"heart","options":[9,11,8,10],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua belas\".","n":12,"mode":"word","hint":"Kata \"dua belas\" artinya angka 12."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4500,"coins":[2000,1000,500,1000],"options":[6500,2500,4500,9500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":12,"right":11,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":11,"a":2,"b":9,"options":[12,11,9,14],"answerIndex":1,"hint":"Jumlahkan 2 dan 9."}
+  ] },
+  { id:89, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[5,2,4,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":7,"shape":"star","options":[4,6,5,7],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":8500,"coins":[500,5000,1000,2000],"options":[8500,9000,9500,6500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sembilan\".","n":9,"mode":"word","hint":"Kata \"sembilan\" artinya angka 9."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":2,"options":["empat","dua","lima","tiga"],"answerIndex":1,"hint":"Nama angka 2 adalah \"dua\"."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":5,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":10,"shape":"triangle","options":[10,14,12,7],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"word","prompt":"Angka berapakah \"empat belas\"?","n":14,"options":[17,14,16,13],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":6,"a":4,"b":2,"options":[4,8,6,7],"answerIndex":2,"hint":"Jumlahkan 4 dan 2."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[1000,500,5000],"options":[6500,7000,8500,7500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":15,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":9,"b":1,"options":[13,8,6,10],"answerIndex":3,"hint":"Jumlahkan 9 dan 1."}
+  ] },
+  { id:90, items: [
+    {"type":"count","prompt":"Ada berapa bintang?","n":1,"shape":"star","options":[2,1,4,5],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6000,"coins":[1000,5000],"options":[1000,7000,6500,6000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":9,"a":3,"b":6,"options":[7,9,10,8],"answerIndex":1,"hint":"Jumlahkan 3 dan 6."},
+    {"type":"word","prompt":"Angka berapakah \"satu\"?","n":1,"options":[4,1,5,2],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":11,"a":4,"b":7,"options":[14,12,11,15],"answerIndex":2,"hint":"Jumlahkan 4 dan 7."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":10,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":9,"right":10,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[2000,5000],"options":[6500,7000,8000,5000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":11,"shape":"star","options":[11,10,7,9],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":9,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":4,"options":["empat","tiga","satu","lima"],"answerIndex":0,"hint":"Nama angka 4 adalah \"empat\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[2,3,null,5],"options":[7,4,5,8],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."}
+  ] },
+  { id:91, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":11,"a":5,"b":6,"options":[8,9,11,7],"answerIndex":2,"hint":"Jumlahkan 5 dan 6."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sepuluh\".","n":10,"mode":"word","hint":"Kata \"sepuluh\" artinya angka 10."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":5,"shape":"star","options":[3,9,5,1],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":8,"seq":[null,9,10,11],"options":[4,8,6,5],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua\".","n":2,"mode":"word","hint":"Kata \"dua\" artinya angka 2."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":12,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7500,"coins":[500,5000,2000],"options":[6500,8000,8500,7500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[12,10,8,9],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":14,"options":["sebelas","empat belas","dua belas","enam belas"],"answerIndex":1,"hint":"Nama angka 14 adalah \"empat belas\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":14,"a":2,"b":12,"options":[17,10,11,14],"answerIndex":3,"hint":"Jumlahkan 2 dan 12."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":6,"shape":"triangle","options":[2,3,5,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":5500,"coins":[500,5000],"options":[10500,7500,5500,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:92, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":12,"b":1,"options":[13,17,15,9],"answerIndex":0,"hint":"Jumlahkan 12 dan 1."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":13,"shape":"square","options":[10,16,14,13],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":5,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[1,5,4,2],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[500,1000,2000],"options":[8500,1500,2500,3500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":7,"shape":"triangle","options":[5,11,10,7],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["sebelas","tiga belas","tujuh","lima belas"],"answerIndex":0,"hint":"Nama angka 11 adalah \"sebelas\"."},
+    {"type":"word","prompt":"Angka berapakah \"tujuh\"?","n":7,"options":[11,5,7,10],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":14,"a":12,"b":2,"options":[14,10,15,12],"answerIndex":0,"hint":"Jumlahkan 12 dan 2."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sebelas\".","n":11,"mode":"word","hint":"Kata \"sebelas\" artinya angka 11."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[2000,500],"options":[2000,3000,2500,500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:93, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[2000,5000],"options":[6000,8000,7000,12000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":6,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":6,"shape":"triangle","options":[7,2,6,3],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[500,1000,1000,500],"options":[3500,3000,1000,4000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":4,"right":7,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":3,"b":5,"options":[11,6,8,12],"answerIndex":2,"hint":"Jumlahkan 3 dan 5."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":6,"options":["delapan","lima","enam","tiga"],"answerIndex":2,"hint":"Nama angka 6 adalah \"enam\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":15,"a":5,"b":10,"options":[15,14,17,18],"answerIndex":0,"hint":"Jumlahkan 5 dan 10."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[3,4,7,5],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"word","prompt":"Angka berapakah \"dua belas\"?","n":12,"options":[9,12,10,14],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":12,"shape":"heart","options":[14,10,12,15],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:94, items: [
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[1,4,3,7],"answerIndex":1,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[500,2000],"options":[1500,2500,7500,3500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":12,"a":3,"b":9,"options":[15,12,16,13],"answerIndex":1,"hint":"Jumlahkan 3 dan 9."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":11,"shape":"circle","options":[11,8,12,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":12,"right":11,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","tiga","enam","tujuh"],"answerIndex":1,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":14,"a":11,"b":3,"options":[14,10,11,17],"answerIndex":0,"hint":"Jumlahkan 11 dan 3."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"delapan\".","n":8,"mode":"word","hint":"Kata \"delapan\" artinya angka 8."},
+    {"type":"word","prompt":"Angka berapakah \"delapan\"?","n":8,"options":[8,10,7,12],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"count","prompt":"Ada berapa segitiga?","n":14,"shape":"triangle","options":[12,13,14,18],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[1000,500,1000],"options":[7500,2500,4500,2000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:95, items: [
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":5,"a":4,"b":1,"options":[7,9,4,5],"answerIndex":3,"hint":"Jumlahkan 4 dan 1."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"tujuh\".","n":7,"mode":"word","hint":"Kata \"tujuh\" artinya angka 7."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":12,"shape":"star","options":[14,11,13,12],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[3,null,5,6],"options":[6,7,8,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":12,"options":["tiga belas","sebelas","dua belas","lima belas"],"answerIndex":2,"hint":"Nama angka 12 adalah \"dua belas\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":10,"a":5,"b":5,"options":[9,10,14,13],"answerIndex":1,"hint":"Jumlahkan 5 dan 5."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":12,"shape":"star","options":[16,12,15,13],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3500,"coins":[500,1000,2000],"options":[1500,8500,3500,4000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":12,"right":11,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":3000,"coins":[500,500,2000],"options":[1000,3000,3500,2000],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"word","prompt":"Angka berapakah \"sepuluh\"?","n":10,"options":[6,12,10,9],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua belas\".","n":12,"mode":"word","hint":"Kata \"dua belas\" artinya angka 12."}
+  ] },
+  { id:96, items: [
+    {"type":"write","prompt":"Tulis angka untuk kata \"satu\".","n":1,"mode":"word","hint":"Kata \"satu\" artinya angka 1."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[1000,5000,500],"options":[6000,6500,8500,11500],"answerIndex":1,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":12,"b":1,"options":[15,12,11,13],"answerIndex":3,"hint":"Jumlahkan 12 dan 1."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["dua belas","sembilan","tujuh","sebelas"],"answerIndex":3,"hint":"Nama angka 11 adalah \"sebelas\"."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":7,"seq":[5,6,null,8],"options":[4,10,5,7],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":10,"shape":"square","options":[10,8,9,11],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":11,"b":2,"options":[13,15,9,14],"answerIndex":0,"hint":"Jumlahkan 11 dan 2."},
+    {"type":"count","prompt":"Ada berapa hati?","n":9,"shape":"heart","options":[8,9,13,10],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sebelas\".","n":11,"mode":"word","hint":"Kata \"sebelas\" artinya angka 11."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":8,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"empat belas\"?","n":14,"options":[17,14,13,11],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[1000,5000,500],"options":[6500,6000,5500,7500],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] },
+  { id:97, items: [
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":3,"options":["lima","tiga","dua","tujuh"],"answerIndex":1,"hint":"Nama angka 3 adalah \"tiga\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":8,"a":3,"b":5,"options":[6,7,10,8],"answerIndex":3,"hint":"Jumlahkan 3 dan 5."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":13,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":1,"right":2,"options":["Kiri","Kanan"],"answerIndex":1,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"count","prompt":"Ada berapa bintang?","n":14,"shape":"star","options":[13,14,18,10],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[500,5000,1000],"options":[6500,5500,6000,7000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua belas\".","n":12,"mode":"word","hint":"Kata \"dua belas\" artinya angka 12."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[4,2,6,3],"answerIndex":2,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":11000,"coins":[5000,1000,5000],"options":[11000,16000,6000,9000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":3,"a":1,"b":2,"options":[7,6,5,3],"answerIndex":3,"hint":"Jumlahkan 1 dan 2."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":2,"seq":[1,null,3,4],"options":[6,5,1,2],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"count","prompt":"Ada berapa hati?","n":7,"shape":"heart","options":[9,3,7,4],"answerIndex":2,"hint":"Hitung satu per satu dengan pelan."}
+  ] },
+  { id:98, items: [
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":7,"shape":"circle","options":[10,7,5,8],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":1,"shape":"square","options":[2,4,5,1],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":11,"options":["sebelas","delapan","tujuh","lima belas"],"answerIndex":0,"hint":"Nama angka 11 adalah \"sebelas\"."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"dua belas\".","n":12,"mode":"word","hint":"Kata \"dua belas\" artinya angka 12."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":14,"right":3,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":7000,"coins":[1000,5000,1000],"options":[5000,7500,6000,7000],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":12,"b":1,"options":[11,13,16,10],"answerIndex":1,"hint":"Jumlahkan 12 dan 1."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sebelas\".","n":11,"mode":"word","hint":"Kata \"sebelas\" artinya angka 11."},
+    {"type":"word","prompt":"Angka berapakah \"enam\"?","n":6,"options":[3,6,2,8],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":2500,"coins":[2000,500],"options":[1500,3500,2500,4500],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[null,5,6,7],"options":[8,1,5,4],"answerIndex":3,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":15,"a":14,"b":1,"options":[17,15,13,18],"answerIndex":1,"hint":"Jumlahkan 14 dan 1."}
+  ] },
+  { id:99, items: [
+    {"type":"count","prompt":"Ada berapa segitiga?","n":12,"shape":"triangle","options":[12,10,9,13],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":2,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":4,"seq":[1,2,3,null],"options":[8,5,4,7],"answerIndex":2,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":13,"a":12,"b":1,"options":[14,17,16,13],"answerIndex":3,"hint":"Jumlahkan 12 dan 1."},
+    {"type":"word","prompt":"Angka berapakah \"sembilan\"?","n":9,"options":[9,8,5,13],"answerIndex":0,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":15000,"coins":[5000,5000,5000],"options":[15500,13000,15000,17000],"answerIndex":2,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa kotak?","n":6,"shape":"square","options":[9,5,2,6],"answerIndex":3,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":13,"right":4,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":4500,"coins":[500,2000,2000],"options":[6500,4000,3500,4500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":14,"a":12,"b":2,"options":[16,10,14,18],"answerIndex":2,"hint":"Jumlahkan 12 dan 2."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"sembilan\".","n":9,"mode":"word","hint":"Kata \"sembilan\" artinya angka 9."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":10,"options":["sebelas","dua belas","sepuluh","tujuh"],"answerIndex":2,"hint":"Nama angka 10 adalah \"sepuluh\"."}
+  ] },
+  { id:100, items: [
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":11000,"coins":[5000,1000,5000],"options":[11000,10500,16000,12000],"answerIndex":0,"hint":"Jumlahkan nilai setiap koin/uang."},
+    {"type":"count","prompt":"Ada berapa hati?","n":6,"shape":"heart","options":[10,6,5,3],"answerIndex":1,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"count","prompt":"Ada berapa lingkaran?","n":3,"shape":"circle","options":[3,4,2,5],"answerIndex":0,"hint":"Hitung satu per satu dengan pelan."},
+    {"type":"write","prompt":"Tulis angka untuk kata \"enam\".","n":6,"mode":"word","hint":"Kata \"enam\" artinya angka 6."},
+    {"type":"spell","prompt":"Pilih kata yang tepat untuk angka ini.","n":8,"options":["tujuh","delapan","empat","sebelas"],"answerIndex":1,"hint":"Nama angka 8 adalah \"delapan\"."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":4,"a":1,"b":3,"options":[7,4,1,6],"answerIndex":1,"hint":"Jumlahkan 1 dan 3."},
+    {"type":"compare","prompt":"Sisi mana yang titiknya lebih banyak?","left":10,"right":8,"options":["Kiri","Kanan"],"answerIndex":0,"hint":"Bandingkan jumlah titik kiri dan kanan."},
+    {"type":"word","prompt":"Angka berapakah \"sebelas\"?","n":11,"options":[15,11,12,8],"answerIndex":1,"hint":"Baca kata angkanya lalu cocokkan simbolnya."},
+    {"type":"add","prompt":"Berapa hasil penjumlahannya?","n":15,"a":13,"b":2,"options":[13,15,14,12],"answerIndex":1,"hint":"Jumlahkan 13 dan 2."},
+    {"type":"write","prompt":"Hitung titiknya, lalu tulis angkanya.","n":1,"mode":"dots","hint":"Hitung jumlah titik lalu ketik angkanya."},
+    {"type":"missing","prompt":"Angka berapa yang hilang dari urutan?","n":6,"seq":[4,5,null,7],"options":[6,7,4,3],"answerIndex":0,"hint":"Lihat angka sebelum dan sesudahnya."},
+    {"type":"money","prompt":"Hitung uangnya ΓÇö berapa jumlah totalnya?","n":6500,"coins":[5000,1000,500],"options":[5500,7000,6000,6500],"answerIndex":3,"hint":"Jumlahkan nilai setiap koin/uang."}
+  ] }
+];
+
 
 /* ================= util murni (deterministik) ================= */
 
@@ -229,28 +1693,28 @@ function rupiah(n) {
     return "Rp" + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
-/* ================= generator soal (level acak yang pasti bisa diselesaikan) ================= */
+/* ================= loader soal campaign + generator 101+ ================= */
 
-function buildQuestion(type, qi, rnd) {
-    const cap = rangeFor(qi);
+function buildQuestion(type, qi, rnd, levelNum) {
+    const cap = rangeForLevel(levelNum == null ? 1 : levelNum, qi);
     const n = 1 + Math.floor(rnd() * cap);
     if (type === "count") {
         const shape = pick(rnd, SHAPE_KINDS);
         const o = numOptions(n, rnd, cap);
-        return { type, n, cap, shape, options: o.options, answerIndex: o.answerIndex, prompt: "Ada berapa " + SHAPE_NAMES[shape] + "?" };
+        return { type, n, cap, shape, options: o.options, answerIndex: o.answerIndex, prompt: "Ada berapa " + SHAPE_NAMES[shape] + "?", hint: "Hitung satu per satu dengan pelan." };
     }
     if (type === "word") {
         const o = numOptions(n, rnd, cap);
-        return { type, n, cap, options: o.options, answerIndex: o.answerIndex, prompt: "Angka berapakah \u201c" + NUM_WORDS[n] + "\u201d?" };
+        return { type, n, cap, options: o.options, answerIndex: o.answerIndex, prompt: "Angka berapakah \u201c" + NUM_WORDS[n] + "\u201d?", hint: "Baca kata angkanya lalu cocokkan simbolnya." };
     }
     if (type === "spell") {
         const o = wordOptions(n, rnd, cap);
-        return { type, n, cap, options: o.options, answerIndex: o.answerIndex, prompt: "Pilih kata yang tepat untuk angka ini." };
+        return { type, n, cap, options: o.options, answerIndex: o.answerIndex, prompt: "Pilih kata yang tepat untuk angka ini.", hint: "Nama angka " + n + " adalah \u201c" + NUM_WORDS[n] + "\u201d." };
     }
     if (type === "group") {
         const ds = distractors(n, rnd, cap).slice(0, 2);
         const groups = shuffle([n, ds[0], ds[1]], rnd);
-        return { type, n, cap, options: groups, answerIndex: groups.indexOf(n), prompt: "Kelompok mana yang berisi " + n + " titik?" };
+        return { type, n, cap, options: groups, answerIndex: groups.indexOf(n), prompt: "Kelompok mana yang berisi " + n + " titik?", hint: "Hitung titik di tiap kelompok." };
     }
     if (type === "missing") {
         const start = 1 + Math.floor(rnd() * Math.max(1, cap - 3));
@@ -259,7 +1723,7 @@ function buildQuestion(type, qi, rnd) {
         const nn = seq[hide];
         const disp = seq.map((v, i) => (i === hide ? null : v));
         const o = numOptions(nn, rnd, cap);
-        return { type, n: nn, cap, seq: disp, options: o.options, answerIndex: o.answerIndex, prompt: "Angka berapa yang hilang dari urutan?" };
+        return { type, n: nn, cap, seq: disp, options: o.options, answerIndex: o.answerIndex, prompt: "Angka berapa yang hilang dari urutan?", hint: "Lihat angka sebelum dan sesudahnya." };
     }
     if (type === "compare") {
         const left = 1 + Math.floor(rnd() * cap);
@@ -267,62 +1731,122 @@ function buildQuestion(type, qi, rnd) {
         let g = 0;
         while (right === left && g++ < 40) right = 1 + Math.floor(rnd() * cap);
         if (right === left) right = (left % cap) + 1;
-        return { type, cap, left, right, options: ["Kiri", "Kanan"], answerIndex: left > right ? 0 : 1, prompt: "Sisi mana yang titiknya lebih banyak?" };
+        return { type, cap, left, right, options: ["Kiri", "Kanan"], answerIndex: left > right ? 0 : 1, prompt: "Sisi mana yang titiknya lebih banyak?", hint: "Bandingkan jumlah titik kiri dan kanan." };
     }
     if (type === "add") {
         const a = 1 + Math.floor(rnd() * (cap - 1));
         const b = 1 + Math.floor(rnd() * (cap - a));
         const nn = a + b;
         const o = numOptions(nn, rnd, cap);
-        return { type, n: nn, cap, a, b, options: o.options, answerIndex: o.answerIndex, prompt: "Berapa hasil penjumlahannya?" };
+        return { type, n: nn, cap, a, b, options: o.options, answerIndex: o.answerIndex, prompt: "Berapa hasil penjumlahannya?", hint: "Jumlahkan " + a + " dan " + b + "." };
     }
     if (type === "money") {
-        const tier = qi < 4 ? 0 : qi < 8 ? 1 : 2;
+        const tier = levelNum <= 20 ? 0 : levelNum <= 60 ? 1 : 2;
         const denoms = COIN_TIERS[tier];
-        const cnt = 2 + Math.floor(rnd() * (tier === 1 ? 3 : 2));
+        const cnt = 2 + Math.floor(rnd() * (tier === 0 ? 2 : 3));
         const coins = [];
         for (let i = 0; i < cnt; i++) coins.push(pick(rnd, denoms));
         const total = coins.reduce((s, v) => s + v, 0);
         const o = moneyOptions(total, rnd, denoms);
-        return { type, n: total, cap, coins, options: o.options, answerIndex: o.answerIndex, prompt: "Hitung uangnya \u2014 berapa jumlah totalnya?" };
+        return { type, n: total, cap, coins, options: o.options, answerIndex: o.answerIndex, prompt: "Hitung uangnya \u2014 berapa jumlah totalnya?", hint: "Jumlahkan nilai setiap koin/uang." };
     }
     /* write */
     const mode = rnd() < 0.5 ? "word" : "dots";
     return {
         type: "write", n, cap, mode,
         prompt: mode === "word" ? "Tulis angka untuk kata \u201c" + NUM_WORDS[n] + "\u201d." : "Hitung titiknya, lalu tulis angkanya.",
+        hint: mode === "word" ? "Kata \u201c" + NUM_WORDS[n] + "\u201d artinya angka " + n + "." : "Hitung jumlah titik lalu ketik angkanya.",
     };
+}
+
+function rangeForLevel(levelNum, qi) {
+    let base;
+    const lvl = Math.max(1, levelNum);
+    if (lvl <= 10) base = 5;
+    else if (lvl <= 25) base = 7;
+    else if (lvl <= 45) base = 10;
+    else if (lvl <= 70) base = 12;
+    else base = 15;
+    // endless 101+: keep hard cap but vary within 12-15
+    if (lvl > 100) base = 12 + ((lvl - 101) % 4); // 12..15 cycle
+    if (qi < 4) return Math.max(3, base - 2);
+    if (qi < 8) return Math.max(4, base - 1);
+    return Math.min(MAX_N, base);
 }
 
 /* Validasi: setiap soal punya tepat satu jawaban benar di antara opsinya. */
 function validateQuestion(q) {
     if (!q || !q.type) return false;
-    if (q.type === "write") return Number.isInteger(q.n) && q.n >= 1 && q.n <= MAX_N;
-    if (q.type === "compare") return q.left !== q.right && q.options.length === 2 && q.answerIndex === (q.left > q.right ? 0 : 1);
+    if (q.type === "write") return Number.isInteger(q.n) && q.n >= 1 && q.n <= 99;
+    if (q.type === "compare") return q.left !== q.right && Array.isArray(q.options) && q.options.length === 2 && q.answerIndex === (q.left > q.right ? 0 : 1);
     if (!Array.isArray(q.options) || q.options.length < 2) return false;
     if (q.answerIndex < 0 || q.answerIndex >= q.options.length) return false;
     if (new Set(q.options.map(String)).size !== q.options.length) return false;
     if (q.type === "spell") return q.options[q.answerIndex] === NUM_WORDS[q.n];
     if (q.type === "money") return q.options[q.answerIndex] === q.coins.reduce((s, v) => s + v, 0) && q.n === q.options[q.answerIndex];
-    if (q.type === "group") return q.options[q.answerIndex] === q.n && q.options.every((v) => v >= 1 && v <= 20);
-    return q.options[q.answerIndex] === q.n && q.n >= 1 && q.n <= 20;
+    if (q.type === "group") return q.options[q.answerIndex] === q.n && q.options.every((v) => v >= 1 && v <= 30);
+    return q.options[q.answerIndex] === q.n && q.n >= 1 && q.n <= 30;
 }
 
-/* Level = 12 soal. Semua 9 tipe dijamin muncul, tipe berurutan tidak kembar,
-   dan setiap soal divalidasi (fallback ke soal hitung yang pasti valid). */
-function makeLevel(seed) {
+function normalizeQuestion(q) {
+    // Ensure runtime fields exist; LEVELS items already match.
+    const out = Object.assign({}, q);
+    if (out.type !== "write" && out.type !== "compare" && !Array.isArray(out.options)) out.options = [];
+    return out;
+}
+
+function cloneQuestions(items) {
+    return items.map((q) => normalizeQuestion(JSON.parse(JSON.stringify(q))));
+}
+
+/* Endless generator 101+: deterministic per levelNum, same mechanic/rule pool. */
+function generateEndlessLevel(levelNum) {
+    const seed = ((levelNum * 2654435761) ^ 0xA53C9E5B) >>> 0;
     const rnd = rng(seed);
-    const pool = ALL_TYPES.slice();
-    while (pool.length < QUESTIONS) pool.push(pick(rnd, ALL_TYPES));
-    let sched = shuffle(pool, rnd);
+    let sched;
+    const band = ((levelNum - 101) % 4);
+    if (band === 0) sched = shuffle(ALL_TYPES.concat(["missing", "add", "compare"]), rnd).slice(0, QUESTIONS);
+    else if (band === 1) sched = shuffle(ALL_TYPES.concat(["money", "write", "add"]), rnd).slice(0, QUESTIONS);
+    else if (band === 2) sched = shuffle(ALL_TYPES.concat(["spell", "word", "missing"]), rnd).slice(0, QUESTIONS);
+    else sched = shuffle(ALL_TYPES.concat(["count", "group", "money", "write"]), rnd).slice(0, QUESTIONS);
     for (let t = 0; t < 40; t++) {
         if (!sched.some((v, i) => i > 0 && v === sched[i - 1])) break;
-        sched = shuffle(pool, rnd);
+        sched = shuffle(sched, rnd);
+    }
+    const uniq = new Set(sched);
+    if (uniq.size < 6) {
+        for (const tp of ALL_TYPES) {
+            if (!uniq.has(tp)) {
+                const idx = sched.findIndex((v, i) => sched.indexOf(v) !== i);
+                if (idx >= 0) sched[idx] = tp;
+                uniq.add(tp);
+            }
+            if (uniq.size >= 6) break;
+        }
     }
     return sched.map((type, i) => {
-        const q = buildQuestion(type, i, rnd);
-        return validateQuestion(q) ? q : buildQuestion("count", i, rnd);
+        const q = buildQuestion(type, i, rnd, levelNum);
+        if (validateQuestion(q)) return q;
+        const fallback = buildQuestion("count", i, rnd, levelNum);
+        return validateQuestion(fallback) ? fallback : buildQuestion("count", i, rng((seed + i + 1) >>> 0), Math.min(100, levelNum));
     });
+}
+
+function loadLevelQuestions(levelNum) {
+    if (isPredefinedLevel(levelNum)) {
+        const def = LEVELS[levelNum - 1];
+        if (def && Array.isArray(def.items) && def.items.length === QUESTIONS) {
+            const items = cloneQuestions(def.items);
+            // Validate predefined items; fallback per-item to deterministic generator if corrupted.
+            return items.map((q, i) => {
+                if (validateQuestion(q)) return q;
+                const rnd = rng(((levelNum * 131 + i) * 2654435761) >>> 0);
+                const fb = buildQuestion(q && q.type ? q.type : "count", i, rnd, levelNum);
+                return validateQuestion(fb) ? fb : buildQuestion("count", i, rnd, levelNum);
+            });
+        }
+    }
+    return generateEndlessLevel(levelNum);
 }
 
 function isCorrect(q, value) {
@@ -410,7 +1934,8 @@ export function mount(root, context = {}) {
         "Jawab <b>12 soal</b> satu per satu. Setiap jawaban benar memberi <b>+1 poin</b>.",
         "Jawaban salah mengurangi <b>1 nyawa</b>. Kamu punya <b>3 nyawa</b>.",
         "Permainan selesai saat semua soal terjawab atau nyawa habis.",
-        "Tingkat kesulitan naik otomatis: soal 1–4 angka 1–5, soal 5–8 angka 1–10, soal 9–12 angka 1–15.",
+        "Campaign: <b>100 level</b> handcrafted. Lulus level (minimal 60% benar) untuk membuka level berikutnya.",
+        "Setelah level 100, mode <b>Endless</b> (101+) memakai generator deterministik dari aturan yang sama.",
       ] },
       { title: "Jenis Soal", items: [
         "<b>Hitung Benda</b> — hitung bintang/lingkaran/dll, pilih angkanya.",
@@ -466,9 +1991,10 @@ export function mount(root, context = {}) {
         hiddenChips: ["time"],
       },
       info: [
+        { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1</b></span>' },
         { raw: '<span class="gui-chip">TIPE <b data-hud="type">—</b></span>' },
         { raw: '<span class="gui-chip">ANGKA <b data-hud="range">1–5</b></span>' },
-        { raw: '<span class="gui-chip">REKOR <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip">TERBUKA <b data-hud="unlocked">1</b></span>' },
         { raw: '<span class="gui-chip nlx-status" data-statuswrap><i></i><span data-status>Siap</span></span>' },
       ],
       board: {
@@ -482,14 +2008,17 @@ export function mount(root, context = {}) {
         ready: {
           title: "Number Learning",
           body: '<div data-el="readyBody"></div>',
-          primary: "Mulai Bermain", primaryAction: "start",
+          primary: "Mulai Level", primaryAction: "start",
           actions: [{ label: "Cara Bermain", attrs: ' data-act="help"' }],
         },
         over: {
           title: '<span data-el="overTitle"></span>',
           body: '<div data-el="overBody"></div>',
-          primary: "Main Lagi", primaryAction: "restart",
-          actions: [{ label: "Cara Bermain", attrs: ' data-act="help"' }],
+          primary: "Level Berikutnya", primaryAction: "next",
+          actions: [
+            { label: "Ulangi Level", attrs: ' data-act="restart"' },
+            { label: "Cara Bermain", attrs: ' data-act="help"' },
+          ],
         },
         cheat: {
           title: "Cheat",
@@ -581,13 +2110,20 @@ export function mount(root, context = {}) {
 
     /* ---------- state & skor ---------- */
     function best() {
-        try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { return 0; }
+        const p = loadProgress();
+        return p.bestLevel || 0;
     }
     function saveBest() {
         if (ui.cheatUsed) return;
-        try {
-            if (state.score > best()) localStorage.setItem(META.bestKey, String(state.score));
-        } catch (e) { /* storage tidak tersedia */ }
+        if (!state) return;
+        const win = state.score >= Math.ceil(QUESTIONS * 0.6);
+        if (win) {
+            markLevelCleared(state.levelNum, state.score);
+        } else {
+            const p = loadProgress();
+            const prev = Number(p.bestScoreByLevel[String(state.levelNum)] || 0);
+            if (state.score > prev) { p.bestScoreByLevel[String(state.levelNum)] = state.score; saveProgress(p); }
+        }
     }
     function cur() { return state.questions[Math.min(state.qi, QUESTIONS - 1)]; }
     function canAnswer() {
@@ -694,10 +2230,12 @@ export function mount(root, context = {}) {
         const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
         kit.setChip("score", s ? s.score : 0);
         kit.setChip("lives", s ? s.lives : LIVES);
+        const prog = loadProgress();
         set('[data-hud="qi"]', s ? Math.min(s.qi + 1, QUESTIONS) + "/" + QUESTIONS : "1/" + QUESTIONS);
-        set('[data-hud="type"]', s ? TYPE_LABELS[cur().type] : "—");
-        set('[data-hud="range"]', s ? "1–" + rangeFor(Math.min(s.qi, QUESTIONS - 1)) : "—");
-        set('[data-hud="best"]', String(best()));
+        set('[data-hud="level"]', s ? (isPredefinedLevel(s.levelNum) ? String(s.levelNum) : (s.levelNum - TOTAL_PREDEFINED) + "+") : "1");
+        set('[data-hud="type"]', s ? (TYPE_LABELS[cur().type] || "—") : "—");
+        set('[data-hud="range"]', s ? "1–" + rangeForLevel(s.levelNum, Math.min(s.qi, QUESTIONS - 1)) : "—");
+        set('[data-hud="unlocked"]', String(Math.min(prog.unlocked, TOTAL_PREDEFINED)) + (prog.unlocked > TOTAL_PREDEFINED ? "+" : ""));
         set("[data-status]", statusText());
         if (statusWrap) statusWrap.classList.toggle("live", Boolean(s && s.phase === "playing" && !ui.paused));
         const progress = $("[data-progress] i");
@@ -710,7 +2248,16 @@ export function mount(root, context = {}) {
         }
         if (ovOver) {
             ovOver.hidden = lock || ui.cheat || !s || s.phase !== "over";
-            if (!ovOver.hidden && overBody) overBody.innerHTML = overContent();
+            if (!ovOver.hidden && overBody) {
+                overBody.innerHTML = overContent();
+                const nextBtn = ovOver.querySelector('[data-act="next"], [data-act="restart"]');
+                if (nextBtn) {
+                    const win = s && s.winner === 1;
+                    nextBtn.textContent = win ? "Level Berikutnya" : "Coba Lagi";
+                    nextBtn.dataset.act = win ? "next" : "restart";
+                    nextBtn.dataset.uiAction = win ? "next" : "restart";
+                }
+            }
         }
         if (ovCheat) ovCheat.hidden = lock || !ui.cheat;
         if (ovHelp) ovHelp.hidden = !ui.help;
@@ -789,23 +2336,25 @@ export function mount(root, context = {}) {
         saveBest();
         publish();
     }
-    function newGame() {
+    function newGame(levelNum) {
         clearTimers();
         ui.buffer = "";
         ui.schedKey = null;
         ui.cheat = false;
         ui.paused = false;
-        const seed = (Math.random() * 0x7fffffff) >>> 0;
+        const prog = loadProgress();
+        const lvl = Math.max(1, Math.floor(Number(levelNum) || prog.unlocked || 1));
+        const questions = loadLevelQuestions(lvl);
         state = {
-            v: 2,
+            v: 3,
             roundId: Date.now() + Math.floor(Math.random() * 10000),
-            seed,
+            levelNum: lvl,
             phase: "ready",
             qi: 0,
             score: 0,
             lives: LIVES,
             answered: null,
-            questions: makeLevel(seed),
+            questions,
             winner: null,
             reason: "",
         };
@@ -819,7 +2368,13 @@ export function mount(root, context = {}) {
             if (state.phase === "ready") { state.phase = "playing"; publish(); }
             return;
         }
-        if (action.type === "restart") { newGame(); return; }
+        if (action.type === "restart") { newGame(state ? state.levelNum : 1); return; }
+        if (action.type === "next") {
+            const base = state ? state.levelNum : 1;
+            const next = (state && state.winner === 1) ? base + 1 : base;
+            newGame(next);
+            return;
+        }
         if (action.type === "skip") {
             if (state.phase === "playing" && !state.answered) {
                 state.answered = { value: null, correct: false, skipped: true, protected: false };
@@ -916,7 +2471,7 @@ export function mount(root, context = {}) {
         if (k === "r" || k === "R") { submitAction({ type: "restart" }); e.preventDefault(); return; }
         if (!state) return;
         if (state.phase === "ready" && k === "Enter") { submitAction({ type: "start" }); e.preventDefault(); return; }
-        if (state.phase === "over" && k === "Enter") { submitAction({ type: "restart" }); e.preventDefault(); return; }
+        if (state.phase === "over" && k === "Enter") { submitAction({ type: state.winner === 1 ? "next" : "restart" }); e.preventDefault(); return; }
         if (!canAnswer()) return;
         const q = cur();
         if (q.type === "write") {
@@ -949,7 +2504,9 @@ export function mount(root, context = {}) {
 
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
-    newGame();
+    clearLegacyProgress();
+    const _prog = loadProgress();
+    newGame(_prog.unlocked || 1);
 
     return {
         destroy() {

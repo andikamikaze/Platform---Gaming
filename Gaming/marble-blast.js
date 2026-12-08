@@ -71,12 +71,124 @@ const DRAG = 5;          /* velocity relaxation toward crawl speed */
 const PUSH_BONUS = 6;    /* the rear ball always pushes forward */
 const MAGNET_V = 70;     /* gap-closing speed after a blast */
 const REST = 0.85;       /* collision restitution */
+/* ---------- campaign: 100 handcrafted levels + endless 101+ ---------- */
 /* Every color count is a multiple of 6 and the shooter only offers
-   colors present in the chain -> every generated level is solvable. */
+   colors present in the chain -> every level is solvable.
+   path = [turns, outer radius, inner radius, direction, start turn];
+   target = marbles to clear; par = shot target for the clear bonus;
+   mods = chain speed + spawn interval. Level 101+ is generated endless. */
+const CAMPAIGN_LEVELS = 100;
 const LEVELS = [
-    { counts: [6, 6, 6], speed: 10, spawnEvery: 0.55 },
-    { counts: [6, 6, 6, 6], speed: 11, spawnEvery: 0.5 },
-    { counts: [6, 6, 6, 6, 6], speed: 12, spawnEvery: 0.45 },
+    /* 1-10: first spirals, three colours */
+    { id: 1, path: [2.4, 184, 36, 1, 0.75], counts: [6, 6, 6], target: 18, par: 7, mods: { speed: 10, spawnEvery: 0.55 } },
+    { id: 2, path: [2.3, 178, 34, -1, 0.6], counts: [6, 6, 6], target: 18, par: 7, mods: { speed: 10.2, spawnEvery: 0.546 } },
+    { id: 3, path: [2.4, 184, 36, 1, 0.75], counts: [12, 6, 6], target: 24, par: 9, mods: { speed: 10.3, spawnEvery: 0.542 } },
+    { id: 4, path: [2.2, 170, 32, 1, 0.9], counts: [6, 12, 6], target: 24, par: 9, mods: { speed: 10.5, spawnEvery: 0.538 } },
+    { id: 5, path: [2.3, 178, 34, -1, 0.6], counts: [12, 12, 6], target: 30, par: 10, mods: { speed: 10.7, spawnEvery: 0.534 } },
+    { id: 6, path: [2.4, 184, 36, 1, 0.75], counts: [6, 12, 12], target: 30, par: 10, mods: { speed: 10.8, spawnEvery: 0.53 } },
+    { id: 7, path: [2.5, 186, 38, -1, 0.5], counts: [12, 6, 12], target: 30, par: 10, mods: { speed: 11, spawnEvery: 0.526 } },
+    { id: 8, path: [2.2, 170, 32, 1, 0.9], counts: [12, 12, 12], target: 36, par: 12, mods: { speed: 11.2, spawnEvery: 0.522 } },
+    { id: 9, path: [2.3, 178, 34, -1, 0.6], counts: [18, 12, 6], target: 36, par: 12, mods: { speed: 11.3, spawnEvery: 0.518 } },
+    { id: 10, path: [2.4, 184, 36, 1, 0.75], counts: [12, 18, 12], target: 42, par: 14, mods: { speed: 11.5, spawnEvery: 0.514 } },
+    /* 11-20: fourth colour arrives */
+    { id: 11, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 6, 6], target: 36, par: 12, mods: { speed: 11.7, spawnEvery: 0.51 } },
+    { id: 12, path: [2.2, 170, 32, 1, 0.9], counts: [6, 12, 12, 6], target: 36, par: 12, mods: { speed: 11.8, spawnEvery: 0.506 } },
+    { id: 13, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 6], target: 42, par: 14, mods: { speed: 12, spawnEvery: 0.502 } },
+    { id: 14, path: [2.3, 178, 34, -1, 0.6], counts: [12, 6, 12, 12], target: 42, par: 14, mods: { speed: 12.2, spawnEvery: 0.498 } },
+    { id: 15, path: [2.5, 186, 38, -1, 0.5], counts: [18, 12, 6, 6], target: 42, par: 14, mods: { speed: 12.3, spawnEvery: 0.494 } },
+    { id: 16, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 12, 6], target: 42, par: 14, mods: { speed: 12.5, spawnEvery: 0.49 } },
+    { id: 17, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 12.7, spawnEvery: 0.486 } },
+    { id: 18, path: [2.35, 180, 33, -1, 0.8], counts: [18, 6, 12, 12], target: 48, par: 15, mods: { speed: 12.8, spawnEvery: 0.482 } },
+    { id: 19, path: [2.3, 178, 34, -1, 0.6], counts: [12, 18, 12, 6], target: 48, par: 15, mods: { speed: 13, spawnEvery: 0.478 } },
+    { id: 20, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 13.2, spawnEvery: 0.474 } },
+    /* 21-30: wider layouts, first 54-marble chain */
+    { id: 21, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 6], target: 42, par: 14, mods: { speed: 13.3, spawnEvery: 0.47 } },
+    { id: 22, path: [2.2, 170, 32, 1, 0.9], counts: [18, 12, 6, 6], target: 42, par: 14, mods: { speed: 13.5, spawnEvery: 0.466 } },
+    { id: 23, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 12, 6], target: 48, par: 15, mods: { speed: 13.7, spawnEvery: 0.462 } },
+    { id: 24, path: [2.3, 178, 34, -1, 0.6], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 13.8, spawnEvery: 0.458 } },
+    { id: 25, path: [2.35, 180, 33, -1, 0.8], counts: [18, 12, 12, 6], target: 48, par: 15, mods: { speed: 14, spawnEvery: 0.454 } },
+    { id: 26, path: [2.1, 164, 32, 1, 0.25], counts: [24, 6, 6, 6], target: 42, par: 14, mods: { speed: 14.2, spawnEvery: 0.45 } },
+    { id: 27, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 18, 6], target: 48, par: 15, mods: { speed: 14.3, spawnEvery: 0.446 } },
+    { id: 28, path: [2.45, 182, 36, 1, 0.15], counts: [18, 18, 6, 6], target: 48, par: 15, mods: { speed: 14.5, spawnEvery: 0.442 } },
+    { id: 29, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 14.7, spawnEvery: 0.438 } },
+    { id: 30, path: [2.6, 188, 40, 1, 0.35], counts: [18, 12, 12, 12], target: 54, par: 17, mods: { speed: 14.8, spawnEvery: 0.434 } },
+    /* 31-40: tighter spawns, longer chains */
+    { id: 31, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 15, spawnEvery: 0.43 } },
+    { id: 32, path: [2.3, 178, 34, -1, 0.6], counts: [18, 6, 12, 12], target: 48, par: 15, mods: { speed: 15.2, spawnEvery: 0.426 } },
+    { id: 33, path: [2.2, 170, 32, 1, 0.9], counts: [18, 12, 12, 6], target: 48, par: 15, mods: { speed: 15.3, spawnEvery: 0.422 } },
+    { id: 34, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 12, 12], target: 54, par: 17, mods: { speed: 15.5, spawnEvery: 0.418 } },
+    { id: 35, path: [2.45, 182, 36, 1, 0.15], counts: [12, 12, 18, 12], target: 54, par: 17, mods: { speed: 15.7, spawnEvery: 0.414 } },
+    { id: 36, path: [2.1, 164, 32, 1, 0.25], counts: [18, 6, 12, 6], target: 42, par: 14, mods: { speed: 15.8, spawnEvery: 0.41 } },
+    { id: 37, path: [2.4, 184, 36, 1, 0.75], counts: [18, 18, 12, 6], target: 54, par: 17, mods: { speed: 16, spawnEvery: 0.406 } },
+    { id: 38, path: [2.6, 188, 40, 1, 0.35], counts: [18, 12, 12, 12], target: 54, par: 17, mods: { speed: 16.2, spawnEvery: 0.402 } },
+    { id: 39, path: [2.45, 182, 36, 1, 0.15], counts: [12, 18, 18, 6], target: 54, par: 17, mods: { speed: 16.3, spawnEvery: 0.398 } },
+    { id: 40, path: [2.5, 186, 38, -1, 0.5], counts: [18, 18, 12, 12], target: 60, par: 19, mods: { speed: 16.5, spawnEvery: 0.394 } },
+    /* 41-50: mid campaign, mixed layouts */
+    { id: 41, path: [2.3, 178, 34, -1, 0.6], counts: [12, 12, 12, 12], target: 48, par: 15, mods: { speed: 16.7, spawnEvery: 0.39 } },
+    { id: 42, path: [2.4, 184, 36, 1, 0.75], counts: [18, 12, 12, 12], target: 54, par: 17, mods: { speed: 16.8, spawnEvery: 0.386 } },
+    { id: 43, path: [2.2, 170, 32, 1, 0.9], counts: [18, 18, 6, 6], target: 48, par: 15, mods: { speed: 17, spawnEvery: 0.382 } },
+    { id: 44, path: [2.5, 186, 38, -1, 0.5], counts: [18, 12, 18, 6], target: 54, par: 17, mods: { speed: 17.2, spawnEvery: 0.378 } },
+    { id: 45, path: [2.45, 182, 36, 1, 0.15], counts: [12, 18, 12, 12], target: 54, par: 17, mods: { speed: 17.3, spawnEvery: 0.374 } },
+    { id: 46, path: [2.1, 164, 32, 1, 0.25], counts: [12, 12, 12, 6], target: 42, par: 14, mods: { speed: 17.5, spawnEvery: 0.37 } },
+    { id: 47, path: [2.4, 184, 36, 1, 0.75], counts: [18, 18, 12, 6], target: 54, par: 17, mods: { speed: 17.7, spawnEvery: 0.366 } },
+    { id: 48, path: [2.6, 188, 40, 1, 0.35], counts: [18, 18, 12, 12], target: 60, par: 19, mods: { speed: 17.8, spawnEvery: 0.362 } },
+    { id: 49, path: [2.45, 182, 36, 1, 0.15], counts: [12, 18, 18, 6], target: 54, par: 17, mods: { speed: 18, spawnEvery: 0.358 } },
+    { id: 50, path: [2.5, 186, 38, -1, 0.5], counts: [18, 12, 18, 12], target: 60, par: 19, mods: { speed: 18.2, spawnEvery: 0.354 } },
+    /* 51-60: fifth colour waits at the gate */
+    { id: 51, path: [2.4, 184, 36, 1, 0.75], counts: [12, 18, 12, 12], target: 54, par: 17, mods: { speed: 18.3, spawnEvery: 0.35 } },
+    { id: 52, path: [2.45, 182, 36, 1, 0.15], counts: [18, 12, 12, 12], target: 54, par: 17, mods: { speed: 18.5, spawnEvery: 0.346 } },
+    { id: 53, path: [2.5, 186, 38, -1, 0.5], counts: [18, 18, 6, 12], target: 54, par: 17, mods: { speed: 18.7, spawnEvery: 0.342 } },
+    { id: 54, path: [2.6, 188, 40, 1, 0.35], counts: [18, 12, 12, 12], target: 54, par: 17, mods: { speed: 18.8, spawnEvery: 0.338 } },
+    { id: 55, path: [2.45, 182, 36, 1, 0.15], counts: [12, 18, 12, 12], target: 54, par: 17, mods: { speed: 19, spawnEvery: 0.334 } },
+    { id: 56, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 18, 12], target: 54, par: 17, mods: { speed: 19.2, spawnEvery: 0.33 } },
+    { id: 57, path: [2.5, 186, 38, -1, 0.5], counts: [18, 12, 18, 6], target: 54, par: 17, mods: { speed: 19.3, spawnEvery: 0.326 } },
+    { id: 58, path: [2.6, 188, 40, 1, 0.35], counts: [18, 18, 12, 12], target: 60, par: 19, mods: { speed: 19.5, spawnEvery: 0.322 } },
+    { id: 59, path: [2.4, 184, 36, 1, 0.75], counts: [24, 12, 12, 6], target: 54, par: 17, mods: { speed: 19.7, spawnEvery: 0.318 } },
+    { id: 60, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 18, 12], target: 60, par: 19, mods: { speed: 19.8, spawnEvery: 0.314 } },
+    /* 61-70: five colours */
+    { id: 61, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 12, 6], target: 54, par: 17, mods: { speed: 20, spawnEvery: 0.31 } },
+    { id: 62, path: [2.45, 182, 36, 1, 0.15], counts: [6, 12, 12, 12, 12], target: 54, par: 17, mods: { speed: 20.2, spawnEvery: 0.306 } },
+    { id: 63, path: [2.5, 186, 38, -1, 0.5], counts: [12, 6, 12, 12, 12], target: 54, par: 17, mods: { speed: 20.3, spawnEvery: 0.302 } },
+    { id: 64, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 6, 12, 12], target: 54, par: 17, mods: { speed: 20.5, spawnEvery: 0.298 } },
+    { id: 65, path: [2.4, 184, 36, 1, 0.75], counts: [12, 12, 12, 6, 12], target: 54, par: 17, mods: { speed: 20.7, spawnEvery: 0.294 } },
+    { id: 66, path: [2.45, 182, 36, 1, 0.15], counts: [6, 12, 12, 12, 12], target: 54, par: 17, mods: { speed: 20.8, spawnEvery: 0.29 } },
+    { id: 67, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 12, 6, 6], target: 54, par: 17, mods: { speed: 21, spawnEvery: 0.286 } },
+    { id: 68, path: [2.6, 188, 40, 1, 0.35], counts: [6, 18, 12, 6, 12], target: 54, par: 17, mods: { speed: 21.2, spawnEvery: 0.282 } },
+    { id: 69, path: [2.4, 184, 36, 1, 0.75], counts: [18, 12, 6, 12, 6], target: 54, par: 17, mods: { speed: 21.3, spawnEvery: 0.278 } },
+    { id: 70, path: [2.45, 182, 36, 1, 0.15], counts: [12, 12, 12, 12, 6], target: 54, par: 17, mods: { speed: 21.5, spawnEvery: 0.274 } },
+    /* 71-80: dense five-colour mixes */
+    { id: 71, path: [2.4, 184, 36, 1, 0.75], counts: [18, 12, 6, 12, 6], target: 54, par: 17, mods: { speed: 21.7, spawnEvery: 0.27 } },
+    { id: 72, path: [2.45, 182, 36, 1, 0.15], counts: [6, 18, 12, 6, 12], target: 54, par: 17, mods: { speed: 21.8, spawnEvery: 0.266 } },
+    { id: 73, path: [2.5, 186, 38, -1, 0.5], counts: [12, 6, 18, 12, 6], target: 54, par: 17, mods: { speed: 22, spawnEvery: 0.262 } },
+    { id: 74, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 12, 12, 12], target: 60, par: 19, mods: { speed: 22.2, spawnEvery: 0.258 } },
+    { id: 75, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 12, 12, 6], target: 54, par: 17, mods: { speed: 22.3, spawnEvery: 0.254 } },
+    { id: 76, path: [2.5, 186, 38, -1, 0.5], counts: [18, 12, 6, 12, 12], target: 60, par: 19, mods: { speed: 22.5, spawnEvery: 0.25 } },
+    { id: 77, path: [2.45, 182, 36, 1, 0.15], counts: [6, 18, 12, 6, 12], target: 54, par: 17, mods: { speed: 22.7, spawnEvery: 0.246 } },
+    { id: 78, path: [2.6, 188, 40, 1, 0.35], counts: [12, 18, 6, 12, 12], target: 60, par: 19, mods: { speed: 22.8, spawnEvery: 0.242 } },
+    { id: 79, path: [2.4, 184, 36, 1, 0.75], counts: [18, 6, 12, 12, 6], target: 54, par: 17, mods: { speed: 23, spawnEvery: 0.238 } },
+    { id: 80, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 12, 12, 12], target: 60, par: 19, mods: { speed: 23.2, spawnEvery: 0.234 } },
+    /* 81-90: late campaign pressure */
+    { id: 81, path: [2.5, 186, 38, -1, 0.5], counts: [18, 6, 12, 12, 12], target: 60, par: 19, mods: { speed: 23.3, spawnEvery: 0.23 } },
+    { id: 82, path: [2.6, 188, 40, 1, 0.35], counts: [6, 18, 12, 12, 12], target: 60, par: 19, mods: { speed: 23.5, spawnEvery: 0.226 } },
+    { id: 83, path: [2.4, 184, 36, 1, 0.75], counts: [12, 6, 12, 18, 6], target: 54, par: 17, mods: { speed: 23.7, spawnEvery: 0.222 } },
+    { id: 84, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 18, 12, 6], target: 60, par: 19, mods: { speed: 23.8, spawnEvery: 0.218 } },
+    { id: 85, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 6, 12, 12], target: 60, par: 19, mods: { speed: 24, spawnEvery: 0.214 } },
+    { id: 86, path: [2.45, 182, 36, 1, 0.15], counts: [18, 12, 12, 6, 6], target: 54, par: 17, mods: { speed: 24.2, spawnEvery: 0.21 } },
+    { id: 87, path: [2.6, 188, 40, 1, 0.35], counts: [6, 12, 12, 18, 12], target: 60, par: 19, mods: { speed: 24.3, spawnEvery: 0.206 } },
+    { id: 88, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 6, 18, 12], target: 60, par: 19, mods: { speed: 24.5, spawnEvery: 0.202 } },
+    { id: 89, path: [2.6, 188, 40, 1, 0.35], counts: [18, 12, 12, 12, 6], target: 60, par: 19, mods: { speed: 24.7, spawnEvery: 0.198 } },
+    { id: 90, path: [2.5, 186, 38, -1, 0.5], counts: [12, 6, 18, 12, 12], target: 60, par: 19, mods: { speed: 24.8, spawnEvery: 0.194 } },
+    /* 91-100: milestone run, fastest chains */
+    { id: 91, path: [2.5, 186, 38, -1, 0.5], counts: [12, 18, 6, 12, 12], target: 60, par: 19, mods: { speed: 25, spawnEvery: 0.19 } },
+    { id: 92, path: [2.6, 188, 40, 1, 0.35], counts: [18, 6, 12, 12, 12], target: 60, par: 19, mods: { speed: 25.2, spawnEvery: 0.19 } },
+    { id: 93, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 18, 6, 12], target: 60, par: 19, mods: { speed: 25.3, spawnEvery: 0.188 } },
+    { id: 94, path: [2.6, 188, 40, 1, 0.35], counts: [6, 12, 18, 12, 12], target: 60, par: 19, mods: { speed: 25.5, spawnEvery: 0.188 } },
+    { id: 95, path: [2.5, 186, 38, -1, 0.5], counts: [12, 12, 12, 6, 18], target: 60, par: 19, mods: { speed: 25.7, spawnEvery: 0.186 } },
+    { id: 96, path: [2.6, 188, 40, 1, 0.35], counts: [18, 12, 6, 12, 12], target: 60, par: 19, mods: { speed: 25.8, spawnEvery: 0.186 } },
+    { id: 97, path: [2.5, 186, 38, -1, 0.5], counts: [12, 6, 12, 18, 12], target: 60, par: 19, mods: { speed: 26, spawnEvery: 0.184 } },
+    { id: 98, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 6, 12, 18], target: 60, par: 19, mods: { speed: 26.2, spawnEvery: 0.184 } },
+    { id: 99, path: [2.5, 186, 38, -1, 0.5], counts: [6, 18, 12, 12, 12], target: 60, par: 19, mods: { speed: 26.3, spawnEvery: 0.182 } },
+    { id: 100, path: [2.6, 188, 40, 1, 0.35], counts: [12, 12, 12, 12, 12], target: 60, par: 19, mods: { speed: 26.5, spawnEvery: 0.18 } },
 ];
 
 /* ---------- pure helpers ---------- */
@@ -91,13 +203,97 @@ function rng(seed) {
     };
 }
 
-function buildPath() {
-    const r0 = 184, r1 = 36, turns = 2.4, N = 760;
+function levelLabel(n) {
+    return n <= CAMPAIGN_LEVELS ? "Level " + n : "Endless " + n;
+}
+
+/* 101+ endless: seeded by level number so a level always looks the same. */
+function generateEndlessLevel(n) {
+    const k = Math.max(1, n - CAMPAIGN_LEVELS);
+    const rnd = rng((n * 2654435761) >>> 0);
+    const colors = k < 3 ? 4 : 5;
+    const units = Math.min(10, 9 + Math.min(1, Math.floor((k - 1) / 10)));
+    let left = units;
+    const counts = [];
+    for (let c = 0; c < colors; c++) {
+        const slotsLeft = colors - c;
+        const take = c === colors - 1 ? left : 1 + Math.floor(rnd() * Math.max(1, left - (slotsLeft - 1)));
+        counts.push(take * 6);
+        left -= take;
+    }
+    const target = units * 6;
+    const turns = Math.round((2.5 + (n % 3) * 0.08) * 100) / 100;
+    const r0 = 184 + (n % 2) * 2;
+    const r1 = 34 + (n % 4) * 2;
+    const dir = n % 2 === 0 ? -1 : 1;
+    const start = Math.round((0.15 + (n % 6) * 0.12) * 100) / 100;
+    const speed = Math.round(Math.min(30, 26.5 + k * 0.12) * 10) / 10;
+    const spawnEvery = Math.round(Math.max(0.15, 0.18 - k * 0.002) * 1000) / 1000;
+    return {
+        id: n, endless: true,
+        path: [turns, r0, r1, dir, start],
+        counts: counts, target: target,
+        par: Math.ceil(target / 3.4) + 1,
+        mods: { speed: speed, spawnEvery: spawnEvery },
+    };
+}
+
+function campaignCfg(n) {
+    const num = Math.max(1, n | 0);
+    return num <= CAMPAIGN_LEVELS ? LEVELS[num - 1] : generateEndlessLevel(num);
+}
+
+/* Progress schema v1 replaces the old 3-level best score. */
+const CAMPAIGN_KEY = "marbleBlastCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_KEYS = ["marbleBlastBest", "marble-blast-best", "marbleBlastProgress"];
+
+function resetLegacyProgress() {
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
+}
+
+function loadCampaignProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(raw.unlocked, 10) || 1)),
+                bestScore: Math.max(0, parseInt(raw.bestScore, 10) || 0),
+            };
+        }
+    } catch (_) { /* storage unavailable */ }
+    /* First campaign run: discard the old 3-level best score. */
+    resetLegacyProgress();
+    return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestScore: 0 };
+}
+
+function saveCampaignProgress(p) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, p.unlocked | 0),
+            bestScore: Math.max(0, p.bestScore | 0),
+        }));
+        /* mirror the best score for the shared game list */
+        localStorage.setItem(META.bestKey, String(Math.max(0, p.bestScore | 0)));
+    } catch (_) { /* storage unavailable */ }
+}
+
+/* Spiral layout is part of each level's data. */
+function buildPath(cfg) {
+    const c = cfg || {};
+    const r0 = c.r0 == null ? 184 : c.r0;
+    const r1 = c.r1 == null ? 36 : c.r1;
+    const turns = c.turns == null ? 2.4 : c.turns;
+    const dir = c.dir === -1 ? -1 : 1;
+    const startA = (c.start == null ? 0.75 : c.start) * Math.PI * 2;
+    const N = 760;
     const pts = [];
     for (let i = 0; i <= N; i++) {
         const t = i / N;
         const r = r0 + (r1 - r0) * t;
-        const a = t * turns * Math.PI * 2 + Math.PI * 0.75;
+        const a = dir * t * turns * Math.PI * 2 + startA;
         pts.push([CX + r * Math.cos(a), CY + r * Math.sin(a)]);
     }
     const cum = [0];
@@ -123,10 +319,23 @@ function posAt(path, d) {
     return { x: p[0] + (q[0] - p[0]) * t, y: p[1] + (q[1] - p[1]) * t };
 }
 
-const PATH = buildPath();
-const HOLE_D = PATH.total - 24;
-const HOLE = posAt(PATH, PATH.total);
-const START = posAt(PATH, 0);
+let PATH = buildPath();
+let HOLE_D = PATH.total - 24;
+let HOLE = posAt(PATH, PATH.total);
+let START = posAt(PATH, 0);
+
+function setPath(cfg) {
+    PATH = buildPath(cfg);
+    HOLE_D = PATH.total - 24;
+    HOLE = posAt(PATH, PATH.total);
+    START = posAt(PATH, 0);
+}
+
+function pathCfg(cfg) {
+    const p = cfg && cfg.path;
+    if (Array.isArray(p)) return { turns: p[0], r0: p[1], r1: p[2], dir: p[3], start: p[4] };
+    return p || {};
+}
 
 function tangentAt(d) {
     const p = posAt(PATH, Math.max(0, d - 3));
@@ -167,8 +376,7 @@ function pickColor(rnd, s, avoid) {
 
 /* Runs of 2, shuffled so equal colors never touch; per-color totals
    are multiples of 3 -> the chain can always be fully cleared. */
-function genQueue(rnd, li) {
-    const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, li))];
+function genQueue(rnd, cfg) {
     const pool = [];
     cfg.counts.forEach(function (n, c) { for (let k = 0; k < n / 2; k++) pool.push(c); });
     const out = [];
@@ -204,7 +412,6 @@ export function mount(root, context = {}) {
     const authority = true;
     let state = null;
 
-    const matchRnd = rng((Math.random() * 1e9) | 0);
     const shotRnd = rng((Math.random() * 1e9) | 0);
 
     const shell = createGameShell(root, {
@@ -276,7 +483,9 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "Match 3 or more of the same color to pop them from the chain.",
               "A rainbow shot pops a pair of any color.",
-              "The chain crawls toward the drain — clear all 3 levels before it arrives.",
+              "The chain crawls toward the drain — clear every marble to finish a level.",
+              "100 handcrafted campaign levels; from 101 the spiral is generated endlessly.",
+              "Finish a level under par shots for a score bonus.",
               "Use cheats from the wrench button if you want an easier run.",
             ] },
           ],
@@ -327,6 +536,10 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
+
+    /* Campaign progress: schema v1, old 3-level best score is discarded. */
+    let campaignProgress = loadCampaignProgress();
+    saveCampaignProgress(campaignProgress);
 
     /* ---------- local (per-client) state ---------- */
     let aim = -Math.PI / 2, rotL = false, rotR = false;
@@ -381,11 +594,19 @@ export function mount(root, context = {}) {
     }
 
     function freshLevel(s, li) {
-        const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, li))];
+        const n = Math.max(1, li + 1);
+        const cfg = campaignCfg(n);
         s.level = li;
-        s.speed = cfg.speed;
-        s.spawnEvery = cfg.spawnEvery;
-        s.queue = genQueue(matchRnd, li);
+        setPath(pathCfg(cfg));
+        renderTrack();
+        s.speed = cfg.mods.speed;
+        s.spawnEvery = cfg.mods.spawnEvery;
+        s.target = cfg.target;
+        s.par = cfg.par;
+        s.shotsFired = 0;
+        /* seeded per level: the same level always deals the same chain */
+        const levelRnd = rng((n * 2654435761) >>> 0);
+        s.queue = genQueue(levelRnd, cfg);
         s.balls = [];
         s.spawnIn = 0.2;
         s.proj = null;
@@ -396,13 +617,13 @@ export function mount(root, context = {}) {
         s.phase = "aim";
         s.turn = 0;
         s.shots = [{ cur: 0, next: 0 }];
-        s.shots[0].cur = pickColor(matchRnd, s);
-        s.shots[0].next = pickColor(matchRnd, s, s.shots[0].cur);
-        notice(s, li === 0 ? "Level 1" : "Level " + (li + 1));
+        s.shots[0].cur = pickColor(levelRnd, s);
+        s.shots[0].next = pickColor(levelRnd, s, s.shots[0].cur);
+        notice(s, levelLabel(n) + " · " + s.target + " marbles");
         s.rev++;
     }
 
-    function freshState() {
+    function freshState(startLi) {
         const s = {
             matchId: (Math.random() * 1e9) | 0,
             level: 0,
@@ -413,8 +634,11 @@ export function mount(root, context = {}) {
             balls: [],
             queue: [],
             spawnIn: 0.2,
-            spawnEvery: LEVELS[0].spawnEvery,
-            speed: LEVELS[0].speed,
+            spawnEvery: 0.5,
+            speed: 10,
+            target: 0,
+            par: 0,
+            shotsFired: 0,
             proj: null,
             turn: 0,
             settleT: 0,
@@ -430,7 +654,7 @@ export function mount(root, context = {}) {
             result: null,
             rev: 0,
         };
-        freshLevel(s, 0);
+        freshLevel(s, Math.max(0, startLi | 0));
         return s;
     }
 
@@ -584,14 +808,22 @@ export function mount(root, context = {}) {
 
     function levelCleared(s) {
         if (s.phase === "end" || s.phase === "clear") return;
-        if (!vs) s.scores[0] += 100;
-        if (s.level + 1 < LEVELS.length) {
-            s.phase = "clear";
-            s.clearT = 1.4;
-            notice(s, "Level " + (s.level + 2));
-        } else {
-            endMatch(s, "clear");
+        const par = s.par || 0;
+        const parBonus = par > 0 && s.shotsFired <= par ? (par - s.shotsFired + 1) * 20 : 0;
+        if (!vs) s.scores[0] += 100 + parBonus;
+        const next = s.level + 2; /* 1-based next level */
+        if (!vs) {
+            const nextUnlock = Math.max(campaignProgress.unlocked, next);
+            const nextBest = s.cheated ? campaignProgress.bestScore : Math.max(campaignProgress.bestScore, s.scores[0]);
+            if (nextUnlock !== campaignProgress.unlocked || nextBest !== campaignProgress.bestScore) {
+                campaignProgress = { schema: CAMPAIGN_SCHEMA, unlocked: nextUnlock, bestScore: nextBest };
+                saveCampaignProgress(campaignProgress);
+            }
         }
+        /* 100 levels then endless 101+ - the run only ends at the drain */
+        s.phase = "clear";
+        s.clearT = 1.2;
+        notice(s, levelLabel(next));
         s.rev++;
     }
 
@@ -599,6 +831,10 @@ export function mount(root, context = {}) {
         s.phase = "end";
         s.proj = null;
         s.result = { kind: kind, winner: kind === "clear" ? 0 : -1 };
+        if (!vs && kind !== "clear" && !s.cheated && s.scores[0] > campaignProgress.bestScore) {
+            campaignProgress = { schema: CAMPAIGN_SCHEMA, unlocked: campaignProgress.unlocked, bestScore: s.scores[0] };
+            saveCampaignProgress(campaignProgress);
+        }
         s.rev++;
     }
 
@@ -615,6 +851,7 @@ export function mount(root, context = {}) {
         };
         s.shots[actor].cur = s.shots[actor].next;
         s.shots[actor].next = pickColor(shotRnd, s);
+        s.shotsFired++;
         s.combo = 0;
         s.lastOwner = actor;
         s.phase = "flight";
@@ -684,7 +921,7 @@ export function mount(root, context = {}) {
         if (action.type === "fire") fireAction(state, 0, action.angle);
         else if (action.type === "swap") swapAction(state, 0);
         else if (action.type === "cheat") applyCheat(state, action);
-        else if (action.type === "restart") { state = freshState(); lastOverKey = ""; }
+        else if (action.type === "restart") { state = freshState(campaignProgress.unlocked - 1); lastOverKey = ""; }
         render();
     }
 
@@ -811,18 +1048,16 @@ export function mount(root, context = {}) {
     }
 
     function renderHud(s) {
-        levelEl.textContent = s ? s.level + 1 : 1;
+        const n = s ? s.level + 1 : 1;
+        levelEl.textContent = n <= CAMPAIGN_LEVELS ? n + "/" + CAMPAIGN_LEVELS : "E" + (n - CAMPAIGN_LEVELS);
         leftEl.textContent = s ? s.balls.length + s.queue.length : 0;
         shell.setChip("score", s ? s.scores[0] : 0);
-        try {
-            const best = Math.max(Number(localStorage.getItem(META.bestKey) || 0), s && !s.cheated ? s.scores[0] : 0);
-            shell.setChip("best", best);
-        } catch (err) { shell.setChip("best", s ? s.scores[0] : 0); }
+        shell.setChip("best", Math.max(campaignProgress.bestScore, s && !s.cheated ? s.scores[0] : 0));
         let st = "Ready";
         if (!s) st = "Ready";
         else if (s.phase === "end") st = s.result && s.result.kind === "drain" ? "Drain reached" : "Chain cleared";
-        else if (s.phase === "clear") st = "Level " + (s.level + 2);
-        else if (s.phase === "aim") st = "Aim and fire";
+        else if (s.phase === "clear") st = levelLabel(s.level + 2);
+        else if (s.phase === "aim") st = "Aim · par " + (s.par || 0);
         else st = "...";
         statusEl.textContent = st;
         const danger = Boolean(s && s.balls.length && HOLE_D - s.balls[0].d < 150);
@@ -849,19 +1084,15 @@ export function mount(root, context = {}) {
         lastOverKey = key;
         const r = s.result || { kind: "clear", winner: -1 };
         const title = r.kind === "clear" ? "Cleared" : "Drain reached";
-        const sub = r.kind === "clear" ? "All 3 chains cleared." : "The chain reached the drain.";
+        const sub = r.kind === "clear" ? "Campaign cleared." : "The chain reached the drain on " + levelLabel((s.level || 0) + 1) + ".";
         const myScore = s.scores[0] || 0;
-        let bestLine = "Best " + Math.max(0, myScore);
-        try {
-            const prev = Number(localStorage.getItem(META.bestKey) || 0);
-            if (!s.cheated && myScore > prev) localStorage.setItem(META.bestKey, String(myScore));
-            const best = Math.max(prev, s.cheated ? 0 : myScore);
-            if (best > 0) bestLine = "Best " + best + (s.cheated ? " (cheats used)" : "");
-        } catch (err) { /* storage unavailable */ }
+        const best = Math.max(campaignProgress.bestScore, s.cheated ? 0 : myScore);
+        const bestLine = s.cheated ? "Cheats used - score not saved" : "Best " + best;
+        const shownLevel = (s.level || 0) + 1;
         ov.over.innerHTML = '<div class="gui-card"><div class="gui-head"><h3>' + esc(title) + '</h3></div>' +
             '<div class="gui-body"><p class="mb-over-sub">' + esc(sub) + '</p>' +
             '<div class="gui-stats"><div class="gui-stat-box"><u>Score</u><b>' + esc(myScore) + '</b></div>' +
-            '<div class="gui-stat-box"><u>Level</u><b>' + esc((s.level || 0) + 1) + '</b></div></div></div>' +
+            '<div class="gui-stat-box"><u>Level</u><b>' + esc(shownLevel <= CAMPAIGN_LEVELS ? shownLevel : "E" + (shownLevel - CAMPAIGN_LEVELS)) + '</b></div></div></div>' +
             '<div class="gui-foot"><span class="gui-note">' + esc(bestLine) + '</span>' +
             '<button class="gui-btn gui-primary" type="button" data-act="again">Play again</button></div></div>';
     }
@@ -1095,8 +1326,7 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- init ---------- */
-    renderTrack();
-    state = freshState();
+    state = freshState(campaignProgress.unlocked - 1);
     render();
 
     root.addEventListener("click", handleClick);

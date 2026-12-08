@@ -30,6 +30,156 @@ export const META = {
     bestKey: "mbrBest",
 };
 
+/* ---------------- campaign (100 handcrafted + endless 101+) ----------------
+ * Setiap level = satu match BR dengan skenario terukur: target peringkat,
+ * eliminasi, dan waktu bertahan, plus tuning bot/zona/loot. Level 101+ memakai
+ * generator endless deterministik (seed dari nomor level).
+ */
+const CAMPAIGN_KEY = "mbrCampaignV1";
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_MAX = 9999;
+
+const mulberry32 = (seed) => {
+    let s = seed >>> 0;
+    return () => {
+        s = (s + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+};
+const levelSeed = (n) => ((Math.imul(n | 0, 2654435761) ^ 0x9E3779B1) >>> 0);
+const clampCampaignLevel = (n) => Math.max(1, Math.min(CAMPAIGN_MAX, Math.floor(Number(n) || 1)));
+
+const LEVELS = [
+    { id: 1, name: "Drop Pertama", place: 10, kills: 0, survive: 8, skill: 0.50, dmg: 0.55, hp: 0.92, loot: 1.15, zone: 1.20 },
+    { id: 2, name: "Jalan Kota", place: 10, kills: 0, survive: 10, skill: 0.52, dmg: 0.56, hp: 0.92, loot: 1.14, zone: 1.19 },
+    { id: 3, name: "Kontak Ringan", place: 9, kills: 0, survive: 12, skill: 0.54, dmg: 0.57, hp: 0.93, loot: 1.13, zone: 1.18 },
+    { id: 4, name: "Loot Cepat", place: 9, kills: 0, survive: 14, skill: 0.56, dmg: 0.58, hp: 0.93, loot: 1.22, zone: 1.17 },
+    { id: 5, name: "Peringkat Delapan", place: 8, kills: 1, survive: 16, skill: 0.58, dmg: 0.59, hp: 0.94, loot: 1.12, zone: 1.16 },
+    { id: 6, name: "Zona Pertama", place: 8, kills: 1, survive: 18, skill: 0.60, dmg: 0.60, hp: 0.94, loot: 1.11, zone: 1.15 },
+    { id: 7, name: "Crate Hunter", place: 8, kills: 1, survive: 20, skill: 0.61, dmg: 0.61, hp: 0.95, loot: 1.24, zone: 1.14 },
+    { id: 8, name: "Senjata Baru", place: 7, kills: 1, survive: 22, skill: 0.62, dmg: 0.62, hp: 0.95, loot: 1.16, zone: 1.13 },
+    { id: 9, name: "Tekanan Halus", place: 7, kills: 1, survive: 24, skill: 0.63, dmg: 0.63, hp: 0.96, loot: 1.10, zone: 1.12 },
+    { id: 10, name: "Lulus Drop", place: 7, kills: 2, survive: 26, skill: 0.64, dmg: 0.64, hp: 0.96, loot: 1.10, zone: 1.12 },
+    { id: 11, name: "Kotak Plaza", place: 6, kills: 2, survive: 28, skill: 0.65, dmg: 0.65, hp: 0.97, loot: 1.12, zone: 1.10 },
+    { id: 12, name: "Parkiran Panas", place: 6, kills: 2, survive: 30, skill: 0.66, dmg: 0.66, hp: 0.97, loot: 1.10, zone: 1.09 },
+    { id: 13, name: "Tech Grid", place: 6, kills: 2, survive: 32, skill: 0.67, dmg: 0.67, hp: 0.98, loot: 1.08, zone: 1.08 },
+    { id: 14, name: "Taman Sempit", place: 5, kills: 2, survive: 34, skill: 0.68, dmg: 0.68, hp: 0.98, loot: 1.06, zone: 1.07 },
+    { id: 15, name: "Rooftop Run", place: 5, kills: 2, survive: 36, skill: 0.69, dmg: 0.69, hp: 0.99, loot: 1.08, zone: 1.06 },
+    { id: 16, name: "Dual Claw", place: 5, kills: 2, survive: 38, skill: 0.70, dmg: 0.70, hp: 0.99, loot: 1.05, zone: 1.05 },
+    { id: 17, name: "Burst Fire", place: 5, kills: 2, survive: 40, skill: 0.71, dmg: 0.70, hp: 1.00, loot: 1.05, zone: 1.04 },
+    { id: 18, name: "Zona Sempit", place: 4, kills: 2, survive: 42, skill: 0.72, dmg: 0.71, hp: 1.00, loot: 1.04, zone: 1.02 },
+    { id: 19, name: "Kunci Emas", place: 4, kills: 2, survive: 44, skill: 0.73, dmg: 0.72, hp: 1.01, loot: 1.16, zone: 1.02 },
+    { id: 20, name: "Ujian Kontak", place: 4, kills: 3, survive: 46, skill: 0.74, dmg: 0.73, hp: 1.01, loot: 1.02, zone: 1.00 },
+    { id: 21, name: "Ronde Panas", place: 4, kills: 3, survive: 48, skill: 0.75, dmg: 0.74, hp: 1.02, loot: 1.04, zone: 1.00 },
+    { id: 22, name: "Zona Ganda", place: 4, kills: 3, survive: 50, skill: 0.76, dmg: 0.75, hp: 1.02, loot: 1.03, zone: 0.99 },
+    { id: 23, name: "Loot Marathon", place: 4, kills: 3, survive: 52, skill: 0.77, dmg: 0.75, hp: 1.03, loot: 1.20, zone: 0.98 },
+    { id: 24, name: "Bot Cepat", place: 3, kills: 3, survive: 54, skill: 0.78, dmg: 0.76, hp: 1.03, loot: 1.02, zone: 0.98 },
+    { id: 25, name: "Sniper Duel", place: 3, kills: 3, survive: 56, skill: 0.79, dmg: 0.77, hp: 1.04, loot: 1.00, zone: 0.97 },
+    { id: 26, name: "Tengah Peta", place: 3, kills: 3, survive: 58, skill: 0.80, dmg: 0.78, hp: 1.04, loot: 1.02, zone: 0.96 },
+    { id: 27, name: "Kabut Tipis", place: 3, kills: 3, survive: 60, skill: 0.80, dmg: 0.78, hp: 1.05, loot: 1.00, zone: 0.95 },
+    { id: 28, name: "Dodge Drill", place: 3, kills: 3, survive: 62, skill: 0.81, dmg: 0.79, hp: 1.05, loot: 1.00, zone: 0.94 },
+    { id: 29, name: "Serangan Balik", place: 3, kills: 3, survive: 64, skill: 0.82, dmg: 0.80, hp: 1.06, loot: 0.98, zone: 0.93 },
+    { id: 30, name: "Tiga Puluh", place: 3, kills: 3, survive: 66, skill: 0.82, dmg: 0.80, hp: 1.06, loot: 0.98, zone: 0.92 },
+    { id: 31, name: "Tekanan Zona", place: 3, kills: 3, survive: 68, skill: 0.83, dmg: 0.81, hp: 1.07, loot: 1.00, zone: 0.92 },
+    { id: 32, name: "Loot Kering", place: 3, kills: 3, survive: 70, skill: 0.84, dmg: 0.82, hp: 1.07, loot: 0.84, zone: 0.91 },
+    { id: 33, name: "Bot Agresif", place: 3, kills: 3, survive: 72, skill: 0.85, dmg: 0.83, hp: 1.08, loot: 0.96, zone: 0.90 },
+    { id: 34, name: "Kunci Langka", place: 3, kills: 3, survive: 74, skill: 0.85, dmg: 0.83, hp: 1.08, loot: 0.90, zone: 0.90 },
+    { id: 35, name: "Empat Puluh", place: 3, kills: 3, survive: 76, skill: 0.86, dmg: 0.84, hp: 1.09, loot: 0.96, zone: 0.89 },
+    { id: 36, name: "Final Zona", place: 2, kills: 3, survive: 78, skill: 0.87, dmg: 0.85, hp: 1.09, loot: 0.95, zone: 0.86 },
+    { id: 37, name: "Sniper Burst", place: 2, kills: 3, survive: 80, skill: 0.87, dmg: 0.85, hp: 1.10, loot: 0.95, zone: 0.86 },
+    { id: 38, name: "Claw Rush", place: 2, kills: 3, survive: 82, skill: 0.88, dmg: 0.86, hp: 1.10, loot: 0.94, zone: 0.86 },
+    { id: 39, name: "Portal Chaos", place: 2, kills: 4, survive: 84, skill: 0.89, dmg: 0.87, hp: 1.11, loot: 0.94, zone: 0.86 },
+    { id: 40, name: "Ujian Tengah", place: 2, kills: 4, survive: 86, skill: 0.90, dmg: 0.88, hp: 1.11, loot: 0.92, zone: 0.86 },
+    { id: 41, name: "Elite Drop", place: 2, kills: 4, survive: 88, skill: 0.90, dmg: 0.88, hp: 1.12, loot: 0.95, zone: 0.85 },
+    { id: 42, name: "Hujan Peluru", place: 2, kills: 4, survive: 90, skill: 0.91, dmg: 0.89, hp: 1.12, loot: 0.94, zone: 0.85 },
+    { id: 43, name: "Zona Cepat", place: 2, kills: 4, survive: 90, skill: 0.91, dmg: 0.89, hp: 1.13, loot: 0.94, zone: 0.82 },
+    { id: 44, name: "Solo Squad", place: 2, kills: 4, survive: 90, skill: 0.92, dmg: 0.90, hp: 1.13, loot: 0.92, zone: 0.82 },
+    { id: 45, name: "Loot War", place: 2, kills: 4, survive: 90, skill: 0.92, dmg: 0.90, hp: 1.14, loot: 1.06, zone: 0.82 },
+    { id: 46, name: "Empat Puluh Enam", place: 2, kills: 4, survive: 90, skill: 0.93, dmg: 0.91, hp: 1.14, loot: 0.90, zone: 0.82 },
+    { id: 47, name: "Serigala Kota", place: 2, kills: 4, survive: 90, skill: 0.93, dmg: 0.91, hp: 1.15, loot: 0.90, zone: 0.82 },
+    { id: 48, name: "Kritis!", place: 2, kills: 4, survive: 90, skill: 0.94, dmg: 0.92, hp: 1.15, loot: 0.90, zone: 0.82 },
+    { id: 49, name: "Nyaris Juara", place: 2, kills: 4, survive: 90, skill: 0.94, dmg: 0.92, hp: 1.16, loot: 0.88, zone: 0.81 },
+    { id: 50, name: "Setengah Jalan", place: 2, kills: 5, survive: 90, skill: 0.95, dmg: 0.93, hp: 1.16, loot: 0.88, zone: 0.81 },
+    { id: 51, name: "Veteran Drop", place: 2, kills: 5, survive: 90, skill: 0.96, dmg: 0.94, hp: 1.17, loot: 0.90, zone: 0.80 },
+    { id: 52, name: "Zona Maut", place: 2, kills: 5, survive: 90, skill: 0.96, dmg: 0.94, hp: 1.17, loot: 0.90, zone: 0.78 },
+    { id: 53, name: "Burst Master", place: 2, kills: 5, survive: 90, skill: 0.97, dmg: 0.95, hp: 1.18, loot: 0.88, zone: 0.78 },
+    { id: 54, name: "Claw Master", place: 2, kills: 5, survive: 90, skill: 0.97, dmg: 0.95, hp: 1.18, loot: 0.88, zone: 0.78 },
+    { id: 55, name: "Portal Master", place: 2, kills: 5, survive: 90, skill: 0.98, dmg: 0.96, hp: 1.19, loot: 0.88, zone: 0.78 },
+    { id: 56, name: "Low HP", place: 2, kills: 5, survive: 90, skill: 0.98, dmg: 0.96, hp: 1.19, loot: 0.86, zone: 0.78 },
+    { id: 57, name: "No Potion", place: 2, kills: 5, survive: 90, skill: 0.99, dmg: 0.97, hp: 1.20, loot: 0.78, zone: 0.77 },
+    { id: 58, name: "Satu Nyawa", place: 2, kills: 5, survive: 90, skill: 0.99, dmg: 0.97, hp: 1.20, loot: 0.84, zone: 0.77 },
+    { id: 59, name: "Hampir Final", place: 2, kills: 5, survive: 90, skill: 1.00, dmg: 0.98, hp: 1.21, loot: 0.84, zone: 0.76 },
+    { id: 60, name: "Enam Puluh", place: 2, kills: 5, survive: 90, skill: 1.00, dmg: 0.98, hp: 1.21, loot: 0.82, zone: 0.76 },
+    { id: 61, name: "Master Drop", place: 2, kills: 5, survive: 90, skill: 1.01, dmg: 0.99, hp: 1.22, loot: 0.84, zone: 0.75 },
+    { id: 62, name: "Zona Sempit 2", place: 2, kills: 5, survive: 90, skill: 1.01, dmg: 0.99, hp: 1.22, loot: 0.84, zone: 0.73 },
+    { id: 63, name: "Dual Elite", place: 2, kills: 5, survive: 90, skill: 1.02, dmg: 1.00, hp: 1.23, loot: 0.82, zone: 0.73 },
+    { id: 64, name: "Triple Threat", place: 2, kills: 5, survive: 90, skill: 1.02, dmg: 1.00, hp: 1.23, loot: 0.82, zone: 0.73 },
+    { id: 65, name: "Claw Storm", place: 2, kills: 5, survive: 90, skill: 1.03, dmg: 1.01, hp: 1.24, loot: 0.82, zone: 0.73 },
+    { id: 66, name: "Bullet Hell", place: 2, kills: 5, survive: 90, skill: 1.03, dmg: 1.01, hp: 1.24, loot: 0.80, zone: 0.73 },
+    { id: 67, name: "Final Circle", place: 2, kills: 6, survive: 90, skill: 1.04, dmg: 1.02, hp: 1.25, loot: 0.80, zone: 0.72 },
+    { id: 68, name: "Last Potion", place: 2, kills: 6, survive: 90, skill: 1.04, dmg: 1.02, hp: 1.25, loot: 0.78, zone: 0.72 },
+    { id: 69, name: "Hampir Legenda", place: 2, kills: 6, survive: 90, skill: 1.05, dmg: 1.03, hp: 1.26, loot: 0.78, zone: 0.71 },
+    { id: 70, name: "Tujuh Puluh", place: 2, kills: 6, survive: 90, skill: 1.05, dmg: 1.03, hp: 1.26, loot: 0.76, zone: 0.71 },
+    { id: 71, name: "Legenda Drop", place: 2, kills: 6, survive: 90, skill: 1.06, dmg: 1.04, hp: 1.27, loot: 0.78, zone: 0.70 },
+    { id: 72, name: "Zona Neraka", place: 2, kills: 6, survive: 90, skill: 1.06, dmg: 1.04, hp: 1.27, loot: 0.78, zone: 0.68 },
+    { id: 73, name: "Bot Dewa", place: 2, kills: 6, survive: 90, skill: 1.07, dmg: 1.05, hp: 1.28, loot: 0.76, zone: 0.68 },
+    { id: 74, name: "Tanpa Crate", place: 2, kills: 6, survive: 90, skill: 1.07, dmg: 1.05, hp: 1.28, loot: 0.66, zone: 0.68 },
+    { id: 75, name: "Sprint Akhir", place: 2, kills: 6, survive: 90, skill: 1.08, dmg: 1.06, hp: 1.29, loot: 0.76, zone: 0.68 },
+    { id: 76, name: "Juara Bertahan", place: 1, kills: 7, survive: 90, skill: 1.09, dmg: 1.07, hp: 1.30, loot: 0.74, zone: 0.68 },
+    { id: 77, name: "Satu Lawan Satu", place: 1, kills: 7, survive: 90, skill: 1.09, dmg: 1.07, hp: 1.30, loot: 0.74, zone: 0.67 },
+    { id: 78, name: "Podium", place: 1, kills: 7, survive: 90, skill: 1.10, dmg: 1.08, hp: 1.31, loot: 0.72, zone: 0.67 },
+    { id: 79, name: "Klimaks", place: 1, kills: 8, survive: 90, skill: 1.10, dmg: 1.08, hp: 1.31, loot: 0.72, zone: 0.66 },
+    { id: 80, name: "Delapan Puluh", place: 1, kills: 8, survive: 90, skill: 1.11, dmg: 1.09, hp: 1.32, loot: 0.70, zone: 0.66 },
+    { id: 81, name: "Elit Drop", place: 1, kills: 8, survive: 90, skill: 1.12, dmg: 1.10, hp: 1.33, loot: 0.72, zone: 0.65 },
+    { id: 82, name: "Zona Final", place: 1, kills: 8, survive: 90, skill: 1.12, dmg: 1.10, hp: 1.33, loot: 0.70, zone: 0.63 },
+    { id: 83, name: "Burst Dewa", place: 1, kills: 8, survive: 90, skill: 1.13, dmg: 1.11, hp: 1.34, loot: 0.70, zone: 0.63 },
+    { id: 84, name: "Claw Dewa", place: 1, kills: 8, survive: 90, skill: 1.13, dmg: 1.11, hp: 1.34, loot: 0.68, zone: 0.63 },
+    { id: 85, name: "Portal Dewa", place: 1, kills: 8, survive: 90, skill: 1.14, dmg: 1.12, hp: 1.35, loot: 0.68, zone: 0.63 },
+    { id: 86, name: "Tanpa Ampun", place: 1, kills: 9, survive: 90, skill: 1.14, dmg: 1.12, hp: 1.35, loot: 0.66, zone: 0.63 },
+    { id: 87, name: "Nyawa Satu", place: 1, kills: 9, survive: 90, skill: 1.15, dmg: 1.13, hp: 1.36, loot: 0.66, zone: 0.62 },
+    { id: 88, name: "Bos Bot", place: 1, kills: 9, survive: 90, skill: 1.16, dmg: 1.14, hp: 1.38, loot: 0.64, zone: 0.62 },
+    { id: 89, name: "Nyaris Sempurna", place: 1, kills: 9, survive: 90, skill: 1.16, dmg: 1.14, hp: 1.38, loot: 0.64, zone: 0.61 },
+    { id: 90, name: "Sembilan Puluh", place: 1, kills: 9, survive: 90, skill: 1.17, dmg: 1.15, hp: 1.39, loot: 0.62, zone: 0.61 },
+    { id: 91, name: "Grandmaster", place: 1, kills: 9, survive: 90, skill: 1.18, dmg: 1.16, hp: 1.40, loot: 0.64, zone: 0.60 },
+    { id: 92, name: "Zona Absolut", place: 1, kills: 9, survive: 90, skill: 1.18, dmg: 1.16, hp: 1.40, loot: 0.62, zone: 0.58 },
+    { id: 93, name: "Bot Titan", place: 1, kills: 9, survive: 90, skill: 1.19, dmg: 1.17, hp: 1.42, loot: 0.60, zone: 0.58 },
+    { id: 94, name: "No Mercy", place: 1, kills: 9, survive: 90, skill: 1.19, dmg: 1.17, hp: 1.42, loot: 0.60, zone: 0.58 },
+    { id: 95, name: "Loot Nol", place: 1, kills: 9, survive: 90, skill: 1.20, dmg: 1.18, hp: 1.44, loot: 0.50, zone: 0.58 },
+    { id: 96, name: "Zona Neraka 2", place: 1, kills: 9, survive: 90, skill: 1.20, dmg: 1.18, hp: 1.44, loot: 0.58, zone: 0.56 },
+    { id: 97, name: "Finalis", place: 1, kills: 9, survive: 90, skill: 1.21, dmg: 1.19, hp: 1.46, loot: 0.56, zone: 0.56 },
+    { id: 98, name: "Juara Sejati", place: 1, kills: 9, survive: 90, skill: 1.22, dmg: 1.20, hp: 1.48, loot: 0.56, zone: 0.55 },
+    { id: 99, name: "Ambang Batas", place: 1, kills: 9, survive: 90, skill: 1.23, dmg: 1.21, hp: 1.50, loot: 0.54, zone: 0.54 },
+    { id: 100, name: "Battle Royale!", place: 1, kills: 9, survive: 90, skill: 1.25, dmg: 1.22, hp: 1.52, loot: 0.52, zone: 0.52 },
+];
+
+function generateEndlessLevel(levelNum) {
+    const id = clampCampaignLevel(levelNum);
+    const k = Math.max(1, id - CAMPAIGN_TOTAL);
+    const r = mulberry32(levelSeed(id));
+    return {
+        id,
+        name: "Endless " + id,
+        place: 1,
+        kills: Math.min(10, 9 + Math.floor(k / 12)),
+        survive: 90,
+        skill: +(1.25 + Math.min(0.35, k * 0.006) + r() * 0.02).toFixed(3),
+        dmg: +(1.22 + Math.min(0.40, k * 0.008)).toFixed(3),
+        hp: +(1.52 + Math.min(0.60, k * 0.010)).toFixed(3),
+        loot: +Math.max(0.40, 0.52 - k * 0.004).toFixed(3),
+        zone: +Math.max(0.45, 0.52 - k * 0.002).toFixed(3),
+        endless: true,
+        seed: levelSeed(id),
+    };
+}
+function getLevelDef(levelNum) {
+    const id = clampCampaignLevel(levelNum);
+    if (id <= LEVELS.length) return Object.assign({ endless: false, seed: levelSeed(id) }, LEVELS[id - 1]);
+    return generateEndlessLevel(id);
+}
+
 const GAME_CSS = `
 .mbr-app-board{position:relative;overflow:hidden;min-height:min(72dvh,680px);background:#0b1020;border-radius:14px;isolation:isolate;--mbr-top-clear:52px}
 .mbr-app-board:has(.gui-ov:not([hidden])){min-height:min(72dvh,620px)}
@@ -100,6 +250,20 @@ const GAME_CSS = `
 .mbr-set label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(30,41,59,.55);border:1px solid rgba(148,163,184,.14)}
 .mbr-set select,.mbr-set input[type="checkbox"]{accent-color:#22d3ee}
 .mbr-set select{background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:8px;padding:6px 8px;font:inherit}
+
+/* Campaign: lobby selector & objective hasil */
+.mbr-camp-lobby{display:flex;flex-direction:column;gap:8px;width:min(920px,100%);padding:12px 14px;border-radius:16px;border:1px solid rgba(34,211,238,.28);background:rgba(34,211,238,.07)}
+.mbr-camp-lobby .mbr-row{justify-content:center}
+.mbr-camp-lv{font:800 15px/1.2 system-ui,sans-serif;color:#f8fafc}
+.mbr-camp-obj{font:600 11px/1.5 system-ui,sans-serif;color:#cbd5e1}
+.mbr-camp{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;border:1px solid rgba(34,211,238,.35);background:rgba(34,211,238,.08);text-align:left}
+.mbr-camp-title{font:800 13px/1.2 system-ui,sans-serif;color:#a5f3fc}
+.mbr-camp table{width:100%;border-collapse:collapse;font:600 12px/1.4 system-ui,sans-serif}
+.mbr-camp td{padding:5px 4px;border-bottom:1px solid rgba(148,163,184,.14)}
+.mbr-camp td:last-child{text-align:right;color:#f8fafc;font-weight:700}
+.mbr-camp tr:last-child td{border-bottom:0}
+.mbr-camp .mbr-row{justify-content:center}
+.mbr-ghost:disabled,.mbr-big:disabled{opacity:.45;cursor:not-allowed}
 
 /* Custom touch controls */
 .mbr-app .gui-pad.custom-pad{display:none;margin-top:10px;padding:0;background:transparent;border:0;flex-direction:column;align-items:stretch;gap:8px}.gui.touch .mbr-app .gui-pad.custom-pad,.mbr-app.show-pad .gui-pad.custom-pad{display:flex}
@@ -202,7 +366,7 @@ export function mount(root, context = {}) {
     const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
     const angTo = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
     const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
-    const rnd = Math.random;
+    let rnd = Math.random; // diganti RNG ber-seed saat match campaign
     const rndi = (a, b) => a + Math.floor(rnd() * (b - a + 1));
     const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
     const fmtT = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
@@ -231,6 +395,23 @@ export function mount(root, context = {}) {
     const settings = Object.assign({ q: "med", size: "m", sound: true, cb: false, ctrlPos: "right" }, store.get("mbrSettings", {}));
     const saveProfile = () => { store.set("mbrProfile", profile); store.set("mbrBest", best); };
     const saveSettings = () => store.set("mbrSettings", settings);
+
+    /* ---------------- campaign state (100 predefined + endless 101+) ---------------- */
+    function loadCampaign() {
+        const raw = store.get(CAMPAIGN_KEY, null);
+        if (raw && raw.v === CAMPAIGN_SCHEMA) {
+            const level = clampCampaignLevel(raw.level || 1);
+            const unlocked = Math.max(level, clampCampaignLevel(raw.unlocked || level));
+            return { v: CAMPAIGN_SCHEMA, level, unlocked, cleared: Math.max(0, Math.min(CAMPAIGN_MAX, raw.cleared | 0)) };
+        }
+        // Progres campaign lama/tanpa versi sengaja dibuang agar tidak bocor ke campaign baru.
+        try { localStorage.removeItem("mbrCampaign"); localStorage.removeItem("mbrLevels"); } catch (e) { }
+        return { v: CAMPAIGN_SCHEMA, level: 1, unlocked: 1, cleared: 0 };
+    }
+    function saveCampaign() { store.set(CAMPAIGN_KEY, campaign); }
+    let campaign = loadCampaign();
+    let campaignSel = campaign.level;
+    let activeLevel = null; // level campaign yang sedang/terakhir dimainkan
 
     /* ---------------- audio (synth kecil, aman autoplay) ---------------- */
     const SFX = (() => {
@@ -353,6 +534,7 @@ export function mount(root, context = {}) {
               "Tombol info di sisi kanan — info zona & pengaturan",
             ] },
             { title: "Aturan", items: [
+              "Campaign: 100 level misi (target peringkat, eliminasi, bertahan) lalu endless 101+.",
               "12 pemain free-for-all; yang terakhir bertahan menang.",
               "Zona neon menyusut tiap menit — tetap di dalam zona!",
               "Kill & pickup memberi EXP; naik level menambah HP & damage.",
@@ -578,16 +760,18 @@ export function mount(root, context = {}) {
     function slashFx(x, y, a, arc, r) { fx.parts.push({ x, y, a, arc, r, t: 0.16, c: "#fde68a", slash: 1 }); }
     function ev(o) { if (online && isHost && S) { o.t = S.t; S.events.push(o); if (S.events.length > 80) S.events.shift(); } }
     const scoreOf = (p) => p.kills * 100 + Math.round(p.dmg) + Math.floor(p.alive ? S.t : p.deathT);
-    const dmgMult = (p) => (1 + 0.05 * (p.lv - 1)) * (p.ultT > 0 && p.hero === "max" ? 1.6 : 1) * (p.bot ? 0.85 : 1);
+    const dmgMult = (p) => (1 + 0.05 * (p.lv - 1)) * (p.ultT > 0 && p.hero === "max" ? 1.6 : 1) * (p.bot ? 0.85 * (S && S.mods ? S.mods.botDmg : 1) : 1);
     const cdr = (p) => Math.min(0.3, 0.02 * (p.lv - 1));
 
     /* ---------------- zona (fase sesuai PRD) ---------------- */
-    function makeZonePlan() {
+    function makeZonePlan(scale, seed) {
+        // Campaign memakai seed supaya pusat zona deterministik; quick match tetap acak.
+        const q = seed == null ? rnd : mulberry32(seed);
         const phases = [[0, 1, 0], [60, 0.7, 0.03], [120, 0.45, 0.05], [180, 0.25, 0.08], [240, 0.10, 0.12]];
-        const R = 850; let cx = 600, cy = 600, prevR = R;
+        const R = 850 * (scale || 1); let cx = 600, cy = 600, prevR = R;
         return phases.map((ph, i) => {
             const r = R * ph[1];
-            if (i > 0) { const maxOff = (prevR - r) * 0.5, a = rnd() * TAU, off = rnd() * maxOff; cx = clamp(cx + Math.cos(a) * off, 300, 900); cy = clamp(cy + Math.sin(a) * off, 300, 900); }
+            if (i > 0) { const maxOff = (prevR - r) * 0.5, a = q() * TAU, off = q() * maxOff; cx = clamp(cx + Math.cos(a) * off, 300, 900); cy = clamp(cy + Math.sin(a) * off, 300, 900); }
             prevR = r; return { t: ph[0], r, d: ph[2], cx, cy };
         });
     }
@@ -627,18 +811,26 @@ export function mount(root, context = {}) {
     /* ---------------- pemain & mulai match ---------------- */
     function newPlayer(id, name, hero, bot, x, y) {
         const h = HEROES[hero];
+        const mods = S && S.mods ? S.mods : null;
+        const mhp = Math.round(h.hp * (bot && mods ? mods.botHp : 1)); // kesulitan campaign menaikkan HP bot
         return {
             id, name, hero, bot, x, y, dir: angTo(x, y, 600, 600), mvx: 0, mvy: 0,
-            hp: h.hp, mhp: h.hp, sh: 0, shT: 0, spawnT: 3, invT: 0, dashT: 0, dashA: 0, dashSpd: 0, ivx: 0, ivy: 0,
+            hp: mhp, mhp, sh: 0, shT: 0, spawnT: 3, invT: 0, dashT: 0, dashA: 0, dashSpd: 0, ivx: 0, ivy: 0,
             lv: 1, exp: 0, kills: 0, kb: 0, dmg: 0, coins: 0, keys: 0, ph: 1, pe: 0, wpn: h.wpn, burst: 0, // ph+pe ≤ POTION_CAP (2)
             cd: { atk: 0, s1: 0, s2: 0, dodge: 0 }, ult: 0, ultT: 0, bladesT: 0, hot: null, bleed: null, slowT: 0,
             stealth: false, zoneAcc: 0, alive: true, deathT: 0, place: 0, emote: -1, emoteT: 0, lastAct: 0,
-            ai: bot ? { dec: rnd() * 0.3, mx: 0, my: 0, fire: false, aim: null, wx: x, wy: y, wt: 0, strafe: rnd() < 0.5 ? 1 : -1, skill: 0.55 + rnd() * 0.45 } : null
+            ai: bot ? { dec: rnd() * 0.3, mx: 0, my: 0, fire: false, aim: null, wx: x, wy: y, wt: 0, strafe: rnd() < 0.5 ? 1 : -1, skill: clamp((0.55 + rnd() * 0.45) * (mods ? mods.botSkill : 1), 0.2, 1.35) } : null
         };
     }
     function startMatch() {
-        const plan = makeZonePlan();
-        S = { t: 0, cd: 3.2, over: false, endT: 0, alive: 12, zonePlan: plan, zone: null, players: [], bullets: [], loot: [], effects: [], feed: [], events: [], results: null, lootT: 0, nextId: 1, winner: -1, mid: ++matchSeq };
+        const lv = !online ? activeLevel : null; // campaign hanya mode lokal
+        rnd = lv ? mulberry32(lv.seed) : Math.random; // match campaign deterministik per level
+        const plan = makeZonePlan(lv ? lv.zone : 1, lv ? lv.seed : null);
+        S = {
+            t: 0, cd: 3.2, over: false, endT: 0, alive: 12, zonePlan: plan, zone: null, players: [], bullets: [], loot: [], effects: [], feed: [], events: [], results: null, lootT: 0, nextId: 1, winner: -1, mid: ++matchSeq, campaignEndAt: 0,
+            mods: lv ? { botSkill: lv.skill, botDmg: lv.dmg, botHp: lv.hp } : null,
+            level: lv ? { id: lv.id, name: lv.name, place: lv.place, kills: lv.kills, survive: lv.survive, endless: lv.endless } : null,
+        };
         S.zone = zoneAt(0);
         const names = BOT_NAMES.slice(); const heroes = ["max", "ted", "tani"]; const a0 = rnd() * TAU;
         for (let i = 0; i < 12; i++) {
@@ -651,12 +843,14 @@ export function mount(root, context = {}) {
             p.lastAct = 0; S.players.push(p);
         }
         CRATE_SPOTS.forEach((c) => addLoot("crate", c[0], c[1]));
-        for (let i = 0; i < 40; i++) { const s = randSpot(); spawnLoot(randLootType(), s.x, s.y); }
+        const lootN = Math.max(12, Math.round(40 * (lv ? lv.loot : 1)));
+        for (let i = 0; i < lootN; i++) { const s = randSpot(); spawnLoot(randLootType(), s.x, s.y); }
         fx.floaters.length = 0; fx.parts.length = 0; fx.shake = 0; fx.flash = 0; banners.length = 0;
         spectate.on = false; spectate.target = -1; resultShown = false; profilePaid = false;
         const me = S.players[myPid]; cam.x = me.x; cam.y = me.y;
         screen = "match"; setScreen(); updateSkillIcons(S); SFX.play("count");
         banner("🛡️ DROP IN! Spawn shield 3 detik", "gold");
+        if (S.level) banner("🎯 Lv." + S.level.id + ": peringkat ≤ #" + S.level.place + " • " + S.level.kills + " elim • " + fmtT(S.level.survive), "gold");
         publish(true);
     }
 
@@ -666,7 +860,7 @@ export function mount(root, context = {}) {
         p.exp += n;
         while (p.lv < 15 && p.exp >= expNext(p.lv)) {
             p.exp -= expNext(p.lv); p.lv++;
-            const old = p.mhp; p.mhp = Math.round(HEROES[p.hero].hp * (1 + 0.08 * (p.lv - 1)));
+            const old = p.mhp; p.mhp = Math.round(HEROES[p.hero].hp * (1 + 0.08 * (p.lv - 1)) * (p.bot && S && S.mods ? S.mods.botHp : 1));
             p.hp = Math.min(p.mhp, p.hp + (p.mhp - old) + p.mhp * 0.1);
             floater(p.x, p.y - 30, "LEVEL " + p.lv + "!", "#c084fc", 15); puff(p.x, p.y, "#c084fc", 10, 120);
             if (p.id === myPid) { banner("⬆️ LEVEL UP! LV." + p.lv + " — HP & damage naik", "gold"); SFX.play("lvl"); }
@@ -723,6 +917,7 @@ export function mount(root, context = {}) {
         if (v.id === myPid) {
             spectate.on = true; spectate.target = killer && killer.alive ? killer.id : firstAlive(v.id);
             banner("☠️ TERELIMINASI — Peringkat #" + v.place, "red"); SFX.play("die");
+            if (!online && S.level) S.campaignEndAt = S.t + 2.2; // campaign: langsung ke layar hasil
         } else if (dist(v.x, v.y, S.players[myPid].x, S.players[myPid].y) < 420) SFX.play("die");
         if (S.alive <= 1) finishMatch();
     }
@@ -1322,6 +1517,23 @@ export function mount(root, context = {}) {
             + lockHtml
             + "</div>";
     }
+    function campaignLobbyHtml() {
+        const lv = getLevelDef(campaignSel);
+        const prevOff = campaignSel <= 1, nextOff = campaignSel >= campaign.unlocked;
+        return '<div class="mbr-camp-lobby">'
+            + '<div class="mbr-row"><span class="mbr-chip">🎯 Campaign <b>' + (lv.endless ? "∞" : lv.id + "/" + CAMPAIGN_TOTAL) + '</b></span>'
+            + '<span class="mbr-chip">✅ Selesai: ' + campaign.cleared + '</span>'
+            + '<span class="mbr-chip">🔓 Terbuka: ' + campaign.unlocked + '</span></div>'
+            + '<div class="mbr-camp-lv">' + esc(lv.name) + (lv.endless ? " • Endless" : "") + '</div>'
+            + '<div class="mbr-camp-obj">🎯 Peringkat ≤ #' + lv.place + ' • ⚔️ ' + lv.kills + ' eliminasi • ⏱ Bertahan ≥ ' + fmtT(lv.survive) + '</div>'
+            + '<div class="mbr-row">'
+            + '<button class="mbr-ghost" type="button" data-camp-prev aria-label="Level sebelumnya"' + (prevOff ? " disabled" : "") + '>◀</button>'
+            + '<button class="mbr-big" type="button" data-camp-start>' + iconSVG("play", { size: 14 }) + ' MAIN LEVEL ' + lv.id + '</button>'
+            + '<button class="mbr-ghost" type="button" data-camp-next-sel aria-label="Level berikutnya"' + (nextOff ? " disabled" : "") + '>▶</button>'
+            + '</div>'
+            + '<button class="mbr-ghost" type="button" data-quick>⚡ Quick Match</button>'
+            + '</div>';
+    }
     function renderLobby() {
         const guest = online && !isHost;
         const fragInfo = profile.unlocked.tani ? "" : '<span class="mbr-chip">🧩 Tani ' + (profile.frags.tani || 0) + '/' + FRAG_UNLOCK + '</span>';
@@ -1329,14 +1541,24 @@ export function mount(root, context = {}) {
             + '<div class="mbr-row"><span class="mbr-chip">🪙 ' + profile.coins + '</span><span class="mbr-chip">🏆 Best: ' + best + '</span><span class="mbr-chip">🎮 ' + profile.matches + " match • " + profile.wins + " win</span>" + fragInfo + '</div>'
             + '<div class="mbr-stat">' + (guest ? "Pilih hero kamu — host yang memulai pertandingan." : "Pilih hero kamu, lalu mulai. 12 pemain: kamu " + (online ? "+ 1 pemain room + 10 bot" : "+ 11 bot") + ".") + "</div>"
             + '<div class="mbr-cards">' + ["max", "ted", "tani"].map((id) => heroCard(id, guest)).join("") + "</div>"
-            + (guest ? '<div class="mbr-stat">⏳ Menunggu host memulai…</div>' : '<button class="mbr-big" type="button" data-start">' + iconSVG("play", { size: 14 }) + ' MULAI BERTANDING</button>')
+            + (guest ? '<div class="mbr-stat">⏳ Menunggu host memulai…</div>' : online ? '<button class="mbr-big" type="button" data-start">' + iconSVG("play", { size: 14 }) + ' MULAI BERTANDING</button>' : campaignLobbyHtml())
             + '<div class="mbr-stat">🕹️ Joystick/WASD gerak • serang auto-aim (tahan+geser = bidik manual) • J/K skill • L ult • Shift dodge • 1/2 potion • I info</div>';
     }
     function startQueue() {
+        activeLevel = null; // quick match / room bukan campaign
         if (!(online && isHost && S && !S.over)) S = null;
         screen = "queue"; queue = { t: 0, names: [playerName || "Kamu"], next: 0.35, done: false };
         el.qnames.innerHTML = ""; el.qfill.textContent = "1/12 pemain"; setScreen();
         publish(true);
+    }
+    function startCampaign(levelNum) {
+        if (online) return;
+        activeLevel = getLevelDef(levelNum);
+        campaignSel = activeLevel.id;
+        campaign.level = activeLevel.id;
+        saveCampaign();
+        queue = null;
+        startMatch(); // campaign tidak lewat matchmaking
     }
     function tickQueue(dt) {
         if (!queue) return;
@@ -1354,12 +1576,31 @@ export function mount(root, context = {}) {
             if (queue.names.length >= 12) { queue.done = true; queue.t = 0; el.qfill.textContent = "✅ Match ditemukan! Bersiap…"; }
         } else if (queue.t > 0.5) { queue = null; startMatch(); }
     }
+    function campaignOutcome(mine) {
+        const t = activeLevel; if (!t) return null;
+        const place = mine.place || 12, kills = mine.kills || 0, time = mine.time || 0;
+        const checks = [
+            { label: "Peringkat", ok: place <= t.place, val: "#" + place, target: "≤ #" + t.place },
+            { label: "Eliminasi", ok: kills >= t.kills, val: String(kills), target: "≥ " + t.kills },
+            { label: "Bertahan", ok: time >= t.survive, val: fmtT(time), target: "≥ " + fmtT(t.survive) },
+        ];
+        return { pass: checks.every((c) => c.ok), checks };
+    }
     function showResults() {
         if (resultShown) return;
         const view = getView(); if (!view || !view.players) return;
         const res = view.results;
         let mine = res ? res.find((r) => r.id === myPid) : null;
         if (!mine) { const me = view.players[myPid]; mine = { id: myPid, name: me.name, hero: me.hero, place: me.place || 12, kills: me.kills, kb: me.kb || 0, dmg: Math.round(me.dmg), time: Math.floor(me.alive ? view.t : (me.deathT || view.t)), coins: me.coins || 0 }; }
+        const campRes = campaignOutcome(mine);
+        if (campRes && campRes.pass) {
+            const id = activeLevel.id;
+            if (id > campaign.cleared) campaign.cleared = Math.min(CAMPAIGN_MAX, id);
+            if (id + 1 > campaign.unlocked) campaign.unlocked = Math.min(CAMPAIGN_MAX, id + 1);
+            campaign.level = Math.max(campaign.level, Math.min(campaign.unlocked, id + 1));
+            campaignSel = campaign.level;
+            saveCampaign();
+        }
         resultShown = true; screen = "results"; setScreen();
         const pc = PLACE_COINS(mine.place), kc = (mine.kills - (mine.kb || 0)) * 20 + (mine.kb || 0) * 12, total = pc + kc + mine.coins;
         const xp = PLACE_XP(mine.place) + (mine.kills - (mine.kb || 0)) * 10 + (mine.kb || 0) * 6;
@@ -1379,12 +1620,23 @@ export function mount(root, context = {}) {
         const fragRow = !profile.unlocked.tani
             ? "<tr><td>🧩 Fragmen Tani</td><td>+" + fragGain + " (" + (profile.frags.tani || 0) + "/" + FRAG_UNLOCK + ")</td></tr>"
             : "";
+        const campHtml = campRes ? (
+            '<div class="mbr-camp">'
+            + '<div class="mbr-camp-title">🎯 Level ' + activeLevel.id + ' • ' + esc(activeLevel.name) + (activeLevel.endless ? " (Endless)" : "") + '</div>'
+            + '<table>' + campRes.checks.map((c) => "<tr><td>" + (c.ok ? "✅" : "❌") + " " + c.label + "</td><td>" + c.val + " / target " + c.target + "</td></tr>").join("") + "</table>"
+            + '<div class="mbr-camp-obj">' + (campRes.pass ? "Level selesai! Level berikutnya terbuka." : "Belum selesai — ulangi level ini.") + '</div>'
+            + '<div class="mbr-row">'
+            + (campRes.pass ? '<button class="mbr-big" type="button" data-camp-next>▶ LEVEL ' + (activeLevel.id + 1) + '</button>' : "")
+            + '<button class="mbr-ghost" type="button" data-again>' + (campRes.pass ? "🔁 Ulangi" : "🔁 Coba lagi") + '</button>'
+            + '<button class="mbr-ghost" type="button" data-tolobby>🏠 Lobi</button>'
+            + '</div></div>'
+        ) : "";
         el.results.innerHTML = '<div class="mbr-res">'
             + '<div class="place' + (win ? " win" : "") + '">' + (win ? "🏆 VICTORY!" : "#" + mine.place) + "</div>"
             + '<div class="mbr-stat">' + (win ? "Kamu yang terakhir bertahan!" : "Peringkat " + mine.place + " dari 12") + " • " + esc(mine.name) + "</div>"
             + "<table><tr><td>⚔️ Eliminasi</td><td>" + mine.kills + "</td></tr><tr><td>💥 Damage</td><td>" + mine.dmg + "</td></tr><tr><td>⏱ Bertahan</td><td>" + fmtT(mine.time) + "</td></tr><tr><td>⭐ Skor</td><td>" + score + "</td></tr></table>"
             + "<table><tr><td>🪙 Bonus peringkat</td><td>+" + pc + "</td></tr><tr><td>🪙 Kill (" + (mine.kb || 0) + " bot ×12, " + (mine.kills - (mine.kb || 0)) + " pemain ×20)</td><td>+" + kc + "</td></tr><tr><td>🪙 Koin dipungut</td><td>+" + mine.coins + "</td></tr><tr><td><b>Total koin</b></td><td><b>+" + total + "</b></td></tr><tr><td>✨ " + HEROES[mine.hero].name + " XP</td><td>+" + xp + "</td></tr>" + fragRow + "</table>"
-            + '<div class="mbr-row" style="margin-top:8px"><button class="mbr-big" type="button" data-again>🔁 MAIN LAGI</button><button class="mbr-ghost" type="button" data-tolobby>🏠 Lobi</button></div>'
+            + (campHtml || '<div class="mbr-row" style="margin-top:8px"><button class="mbr-big" type="button" data-again>🔁 MAIN LAGI</button><button class="mbr-ghost" type="button" data-tolobby>🏠 Lobi</button></div>')
             + "</div>";
         if (win) { const me = view.players[myPid]; puff(me.x, me.y, "#fbbf24", 30, 200, 4); puff(me.x, me.y, "#22d3ee", 20, 160, 3); }
     }
@@ -1394,6 +1646,7 @@ export function mount(root, context = {}) {
         const w = me ? WEAPONS[me.wpn] : null;
         el.infobox.innerHTML = "<h4>📋 Jadwal Zona</h4>"
             + "<table><tr><td>Fase</td><td>Waktu</td><td>Ukuran</td><td>Damage/dtk</td></tr><tr><td>1</td><td>0:00–1:00</td><td>100%</td><td>—</td></tr><tr><td>2</td><td>1:00–2:00</td><td>70%</td><td>3%</td></tr><tr><td>3</td><td>2:00–3:00</td><td>45%</td><td>5%</td></tr><tr><td>4</td><td>3:00–4:00</td><td>25%</td><td>8%</td></tr><tr><td>5</td><td>4:00–5:00</td><td>10%</td><td>12%</td></tr></table>"
+            + (S && S.level ? "<h4>🎯 Misi Campaign</h4><div>Level " + S.level.id + " • " + esc(S.level.name) + "<br>Peringkat ≤ #" + S.level.place + " • Eliminasi ≥ " + S.level.kills + " • Bertahan ≥ " + fmtT(S.level.survive) + "</div>" : "")
             + (me ? "<h4>🦸 Statistik Kamu</h4><div>Hero: " + HEROES[me.hero].name + " • LV." + me.lv + " • HP " + Math.ceil(me.hp) + "/" + me.mhp + "<br>Senjata: " + w.n + " (dmg " + w.dmg + ", jarak " + w.range + ")<br>Bonus damage: +" + Math.round((dmgMult(me) - 1) * 100) + "% • CDR: " + Math.round(cdr(me) * 100) + "%</div>" : "")
             + '<h4>⚙️ Pengaturan</h4><div class="mbr-set">'
             + '<label>Kualitas <select data-q><option value="low"' + (settings.q === "low" ? " selected" : "") + '>Low</option><option value="med"' + (settings.q === "med" ? " selected" : "") + '>Medium</option><option value="high"' + (settings.q === "high" ? " selected" : "") + '>High</option></select></label>'
@@ -1443,6 +1696,11 @@ export function mount(root, context = {}) {
         if (t.closest("[data-restart]")) { restartMatch(); return; }
         if (t.closest("[data-exit]")) { destroy(); onExit(); return; }
         if (t.closest("[data-start]")) { SFX.play("click"); if (online && isHost && S && !S.over) { screen = "match"; setScreen(); } else startQueue(); return; }
+        if (t.closest("[data-camp-prev]")) { campaignSel = Math.max(1, campaignSel - 1); campaign.level = campaignSel; saveCampaign(); SFX.play("click"); renderLobby(); return; }
+        if (t.closest("[data-camp-next-sel]")) { campaignSel = Math.min(campaign.unlocked, campaignSel + 1); campaign.level = campaignSel; saveCampaign(); SFX.play("click"); renderLobby(); return; }
+        if (t.closest("[data-camp-start]")) { SFX.play("click"); startCampaign(campaignSel); return; }
+        if (t.closest("[data-camp-next]")) { SFX.play("click"); if (activeLevel) startCampaign(activeLevel.id + 1); return; }
+        if (t.closest("[data-quick]")) { SFX.play("click"); startQueue(); return; }
         const un = t.closest("[data-unlock]");
         if (un) {
             const id = un.getAttribute("data-unlock"), h = HEROES[id], pay = un.getAttribute("data-pay") || "coin";
@@ -1458,13 +1716,14 @@ export function mount(root, context = {}) {
         if (t.closest("[data-qcancel]")) { queue = null; screen = "lobby"; setScreen(); publish(true); return; }
         if (t.closest("[data-again]")) {
             SFX.play("click");
+            if (activeLevel && !online) { startCampaign(activeLevel.id); return; }
             if (online && !isHost) {
                 const last = net.snaps.length ? net.snaps[net.snaps.length - 1].s : null;
                 if (last && !last.over) { screen = "match"; setScreen(); } else { submitAction({ a: "again" }); screen = "queue"; setScreen(); el.qfill.textContent = "Menunggu host memulai ulang…"; el.qnames.innerHTML = ""; }
             } else if (S && !S.over) { screen = "match"; setScreen(); } else startQueue();
             return;
         }
-        if (t.closest("[data-tolobby]")) { if (online && !isHost) submitAction({ a: "leave" }); screen = "lobby"; setScreen(); publish(true); return; }
+        if (t.closest("[data-tolobby]")) { if (online && !isHost) submitAction({ a: "leave" }); activeLevel = null; screen = "lobby"; setScreen(); publish(true); return; }
         if (t.closest("[data-info-btn]")) { openInfo(); return; }
         if (t.closest("[data-infoclose]")) { closeInfo(); return; }
         if (t.closest("[data-surrender]")) { closeInfo(); if (online && !isHost) submitAction({ a: "surrender" }); else if (S && S.players[myPid].alive) eliminate(S.players[myPid], null, "surrender"); return; }
@@ -1659,6 +1918,7 @@ export function mount(root, context = {}) {
         if (screen === "queue" && queue && isHost && !hold) tickQueue(dt);
         const simOK = S && !hold && (online && isHost ? true : screen === "match");
         if (simOK) { acc += dt; let n = 0; while (acc >= STEP && n < 6) { tick(STEP); acc -= STEP; n++; } if (n === 6) acc = 0; }
+        if (simOK && S && S.campaignEndAt && S.t >= S.campaignEndAt && screen === "match") { S.campaignEndAt = 0; showResults(); }
         if (online && !isHost && !hold) buildGuestView(dt);
         if (!hold) {
             for (let i = fx.floaters.length - 1; i >= 0; i--) { fx.floaters[i].t -= dt; if (fx.floaters[i].t <= 0) fx.floaters.splice(i, 1); }

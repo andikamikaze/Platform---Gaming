@@ -72,6 +72,298 @@ function shuffled(rnd, arr) {
 }
 function hash01(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
+/* =====================================================================
+   CAMPAIGN 1-100 (handcrafted static data) + ENDLESS GENERATOR 101+
+   ---------------------------------------------------------------------
+   LEVELS row shape (static in-file data):
+     id, name
+     blocks : [[blockName, width, "foe foe*2"], ...] - the last block is
+              the Kingpin room; the boss is added there automatically.
+     bossHp : boss HP in percent of FOE_TYPES.boss.hp (100 = 300 HP)
+     hp     : enemy HP percent      dmg : enemy damage percent
+     spd    : enemy speed percent   apples : scattered heal apples
+     target : par seconds (measured mission target - clear under par)
+     mods   : optional overrides { first:"players"|"foes", playerHp:flat }
+   Level 101+ is built by generateEndlessLevel() from a fixed seed per
+   level number, so endless stages are deterministic too.
+   ===================================================================== */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_KEY = "stickmanBeatEmUpCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_PROGRESS_KEYS = ["stickmanBeatEmUpBest"];
+const CAMPAIGN_SEED = 0x5B10C0DE;
+
+const LEVELS = [
+    /* 1-10 · Street warm-up */
+    { id: 1, name: "First Block", blocks: [["The Alley", 760, "punk"], ["Kingpin's Den", 700, "punk"]], bossHp: 40, hp: 88, dmg: 84, spd: 90, apples: 3, target: 45 },
+    { id: 2, name: "Corner Store", blocks: [["Corner Store", 780, "punk slinger"], ["Kingpin's Den", 700, "punk punk"]], bossHp: 44, hp: 90, dmg: 86, spd: 92, apples: 3, target: 50 },
+    { id: 3, name: "Backlot Brawl", blocks: [["The Alley", 760, "punk*2"], ["Backlot", 800, "punk slinger"], ["Kingpin's Den", 720, "punk brute"]], bossHp: 48, hp: 92, dmg: 88, spd: 94, apples: 3, target: 60 },
+    { id: 4, name: "Slinger Alley", blocks: [["The Alley", 780, "slinger punk"], ["Corner Store", 820, "punk*2"], ["Kingpin's Den", 720, "punk slinger"]], bossHp: 50, hp: 94, dmg: 89, spd: 95, apples: 3, target: 65 },
+    { id: 5, name: "First Brute", blocks: [["Backlot", 800, "punk*2 slinger"], ["Kingpin's Den", 730, "brute punk"]], bossHp: 54, hp: 96, dmg: 90, spd: 96, apples: 3, target: 66 },
+    { id: 6, name: "Double Gate", blocks: [["The Alley", 780, "punk slinger"], ["Corner Store", 820, "punk*2"], ["Kingpin's Den", 730, "punk*2 slinger"]], bossHp: 56, hp: 97, dmg: 91, spd: 96, apples: 3, target: 70 },
+    { id: 7, name: "Market Push", blocks: [["Neon Market", 800, "punk*2"], ["Noodle Row", 840, "slinger punk"], ["Kingpin's Den", 730, "brute slinger"]], bossHp: 58, hp: 98, dmg: 92, spd: 97, apples: 3, target: 75 },
+    { id: 8, name: "Pipe Dreams", blocks: [["The Alley", 800, "brute punk"], ["Backlot", 840, "punk*3"], ["Kingpin's Den", 740, "punk slinger brute"]], bossHp: 60, hp: 99, dmg: 93, spd: 97, apples: 3, target: 80 },
+    { id: 9, name: "Night Watch", blocks: [["Corner Store", 820, "slinger*2 punk"], ["Noodle Row", 860, "punk*2 brute"], ["Kingpin's Den", 740, "punk*2 slinger"]], bossHp: 62, hp: 100, dmg: 94, spd: 98, apples: 3, target: 85 },
+    { id: 10, name: "First Kingpin", blocks: [["Neon Market", 820, "punk*2 slinger"], ["Arcade Front", 860, "brute punk*2"], ["Kingpin's Den", 760, "punk slinger brute"]], bossHp: 66, hp: 100, dmg: 94, spd: 98, apples: 4, target: 90 },
+    /* 11-20 · Neon Market */
+    { id: 11, name: "Neon Gates", blocks: [["Neon Market", 820, "punk*2"], ["Noodle Row", 860, "slinger punk"], ["Kingpin's Den", 740, "punk*2"]], bossHp: 68, hp: 102, dmg: 95, spd: 99, apples: 3, target: 91 },
+    { id: 12, name: "Arcade Front", blocks: [["Arcade Front", 840, "slinger*2"], ["Neon Market", 880, "punk*3"], ["Kingpin's Den", 740, "brute slinger"]], bossHp: 70, hp: 103, dmg: 96, spd: 99, apples: 3, target: 92 },
+    { id: 13, name: "Chop Shop", blocks: [["The Alley", 840, "brute punk"], ["Backlot", 880, "punk*2 slinger"], ["Kingpin's Den", 750, "punk*3"]], bossHp: 72, hp: 104, dmg: 97, spd: 100, apples: 3, target: 93 },
+    { id: 14, name: "Twin Slingers", blocks: [["Noodle Row", 860, "slinger*2 punk"], ["Neon Market", 900, "punk*2 brute"], ["Kingpin's Den", 750, "slinger*2 punk"]], bossHp: 74, hp: 105, dmg: 98, spd: 100, apples: 4, target: 95 },
+    { id: 15, name: "Midway Market", blocks: [["Neon Market", 880, "punk*3"], ["Arcade Front", 920, "brute*2"], ["Kingpin's Den", 760, "punk slinger brute"]], bossHp: 76, hp: 106, dmg: 99, spd: 101, apples: 4, target: 100 },
+    { id: 16, name: "Rooftop Climb", blocks: [["Rooftop Row", 860, "punk*2"], ["Water Tower", 900, "slinger*2"], ["Skybridge", 920, "brute punk*2"], ["Kingpin's Den", 760, "punk*2 slinger"]], bossHp: 78, hp: 107, dmg: 100, spd: 101, apples: 4, target: 105 },
+    { id: 17, name: "Skybridge", blocks: [["Rooftop Row", 880, "punk*2 slinger"], ["Skybridge", 940, "brute*2"], ["Kingpin's Den", 760, "punk*3"]], bossHp: 80, hp: 108, dmg: 100, spd: 102, apples: 4, target: 106 },
+    { id: 18, name: "Long Drop", blocks: [["Water Tower", 900, "slinger*2 punk"], ["Rooftop Row", 940, "punk*3 brute"], ["Kingpin's Den", 770, "brute slinger punk"]], bossHp: 82, hp: 109, dmg: 101, spd: 102, apples: 4, target: 110 },
+    { id: 19, name: "Neon Overdrive", blocks: [["Neon Market", 920, "punk*3"], ["Arcade Front", 960, "brute*2 slinger"], ["Kingpin's Den", 770, "punk*2 brute"]], bossHp: 84, hp: 110, dmg: 102, spd: 103, apples: 4, target: 115 },
+    { id: 20, name: "Market King", blocks: [["Neon Market", 920, "punk*2 slinger*2"], ["Arcade Front", 980, "brute*2 punk"], ["Kingpin's Den", 780, "punk*2 slinger brute"]], bossHp: 88, hp: 111, dmg: 103, spd: 103, apples: 4, target: 120 },
+    /* 21-30 · Old Docks */
+    { id: 21, name: "Dockside", blocks: [["Old Docks", 880, "punk*2"], ["Crate Yard", 920, "slinger punk"], ["Kingpin's Den", 760, "brute punk"]], bossHp: 88, hp: 112, dmg: 103, spd: 104, apples: 4, target: 121 },
+    { id: 22, name: "Pier Nine", blocks: [["Old Docks", 900, "punk*3"], ["Pier 9", 940, "brute slinger"], ["Kingpin's Den", 770, "punk*2 slinger"]], bossHp: 90, hp: 113, dmg: 104, spd: 104, apples: 4, target: 122 },
+    { id: 23, name: "Crate Maze", blocks: [["Crate Yard", 920, "punk*2 brute"], ["Old Docks", 960, "slinger*2"], ["Kingpin's Den", 780, "punk*3"]], bossHp: 92, hp: 114, dmg: 105, spd: 105, apples: 4, target: 123 },
+    { id: 24, name: "Dock Workers", blocks: [["Old Docks", 940, "brute*2"], ["Pier 9", 980, "punk*3 slinger"], ["Kingpin's Den", 780, "brute punk*2"]], bossHp: 94, hp: 115, dmg: 106, spd: 105, apples: 4, target: 124 },
+    { id: 25, name: "Harbor Patrol", blocks: [["Pier 9", 940, "slinger*2 punk"], ["Crate Yard", 980, "punk*2 brute"], ["Kingpin's Den", 790, "punk slinger brute"]], bossHp: 96, hp: 116, dmg: 107, spd: 106, apples: 4, target: 125 },
+    { id: 26, name: "Fog Bank", blocks: [["Old Docks", 960, "punk*3"], ["Pier 9", 1000, "brute*2 slinger"], ["Kingpin's Den", 790, "punk*2 brute"]], bossHp: 98, hp: 117, dmg: 108, spd: 106, apples: 4, target: 126 },
+    { id: 27, name: "Chain Yard", blocks: [["Crate Yard", 960, "brute punk*2"], ["Old Docks", 1000, "slinger*2 punk"], ["Kingpin's Den", 800, "punk*3 slinger"]], bossHp: 100, hp: 118, dmg: 108, spd: 107, apples: 4, target: 127 },
+    { id: 28, name: "Midnight Cargo", blocks: [["Pier 9", 980, "punk*2 slinger*2"], ["Crate Yard", 1020, "brute*2"], ["Kingpin's Den", 800, "brute*2 punk"]], bossHp: 101, hp: 119, dmg: 109, spd: 107, apples: 4, target: 128 },
+    { id: 29, name: "Dockside Duel", blocks: [["Old Docks", 980, "punk*3 brute"], ["Pier 9", 1020, "slinger*2 brute"], ["Kingpin's Den", 810, "punk*2 slinger*2"]], bossHp: 102, hp: 120, dmg: 110, spd: 108, apples: 5, target: 129 },
+    { id: 30, name: "Harbor King", blocks: [["Old Docks", 1000, "brute punk*3"], ["Crate Yard", 1040, "slinger*3 punk"], ["Kingpin's Den", 820, "brute*2 slinger punk"]], bossHp: 105, hp: 121, dmg: 111, spd: 108, apples: 5, target: 130 },
+    /* 31-40 · Underpass */
+    { id: 31, name: "Tunnel Mouth", blocks: [["Underpass", 900, "punk*2"], ["Graffiti Wall", 940, "slinger punk"], ["Tunnel Deep", 960, "brute punk"], ["Kingpin's Den", 780, "punk*2"]], bossHp: 105, hp: 122, dmg: 111, spd: 109, apples: 4, target: 131 },
+    { id: 32, name: "Concrete Echo", blocks: [["Underpass", 920, "punk*3"], ["Graffiti Wall", 960, "brute slinger"], ["Tunnel Deep", 980, "punk*2 slinger"], ["Kingpin's Den", 790, "brute*2"]], bossHp: 106, hp: 123, dmg: 112, spd: 109, apples: 4, target: 132 },
+    { id: 33, name: "Low Ceiling", blocks: [["Tunnel Mouth", 900, "slinger*2"], ["Underpass", 960, "punk*2 brute"], ["Graffiti Wall", 980, "punk*3"], ["Kingpin's Den", 790, "punk slinger brute"]], bossHp: 107, hp: 124, dmg: 112, spd: 110, apples: 4, target: 133 },
+    { id: 34, name: "Tag War", blocks: [["Graffiti Wall", 940, "punk*2 slinger"], ["Underpass", 980, "brute*2"], ["Tunnel Deep", 1000, "slinger*2 punk"], ["Kingpin's Den", 800, "punk*3"]], bossHp: 108, hp: 125, dmg: 113, spd: 110, apples: 4, target: 134 },
+    { id: 35, name: "Blackout", blocks: [["Underpass", 960, "punk*4"], ["Tunnel Deep", 1000, "brute punk slinger"], ["Kingpin's Den", 800, "brute*2 punk"]], bossHp: 109, hp: 126, dmg: 114, spd: 111, apples: 4, target: 135 },
+    { id: 36, name: "Rail Line", blocks: [["Tunnel Deep", 960, "slinger*2 punk"], ["Underpass", 1000, "punk*3"], ["Graffiti Wall", 1020, "brute*2 slinger"], ["Kingpin's Den", 810, "punk*2 brute"]], bossHp: 110, hp: 127, dmg: 114, spd: 111, apples: 4, target: 136 },
+    { id: 37, name: "Maintenance", blocks: [["Underpass", 980, "brute*2 punk"], ["Tunnel Deep", 1020, "punk*3 slinger"], ["Kingpin's Den", 810, "slinger*2 brute"]], bossHp: 111, hp: 128, dmg: 115, spd: 112, apples: 4, target: 137 },
+    { id: 38, name: "Flood Gate", blocks: [["Graffiti Wall", 980, "punk*2 slinger*2"], ["Underpass", 1020, "brute*3"], ["Kingpin's Den", 820, "punk*3 slinger"]], bossHp: 112, hp: 129, dmg: 116, spd: 112, apples: 5, target: 138 },
+    { id: 39, name: "Last Train", blocks: [["Tunnel Deep", 1000, "punk*4"], ["Underpass", 1040, "brute*2 punk slinger"], ["Kingpin's Den", 820, "brute*2 slinger"]], bossHp: 113, hp: 130, dmg: 116, spd: 113, apples: 5, target: 139 },
+    { id: 40, name: "Underpass King", blocks: [["Underpass", 1020, "brute punk*3"], ["Graffiti Wall", 1060, "slinger*3"], ["Tunnel Deep", 1080, "brute*2 punk*2"], ["Kingpin's Den", 830, "punk*2 slinger brute"]], bossHp: 116, hp: 131, dmg: 117, spd: 113, apples: 5, target: 140 },
+    /* 41-50 · Rooftop Row */
+    { id: 41, name: "Rooftop Run", blocks: [["Rooftop Row", 920, "punk*3"], ["Water Tower", 960, "slinger*2"], ["Skybridge", 980, "brute punk"], ["Kingpin's Den", 790, "punk*2 slinger"]], bossHp: 116, hp: 132, dmg: 117, spd: 114, apples: 4, target: 141 },
+    { id: 42, name: "High Wind", blocks: [["Water Tower", 940, "punk*2 slinger"], ["Skybridge", 980, "brute*2"], ["Rooftop Row", 1000, "punk*3"], ["Kingpin's Den", 800, "brute punk*2"]], bossHp: 117, hp: 133, dmg: 118, spd: 114, apples: 4, target: 142 },
+    { id: 43, name: "Antenna Row", blocks: [["Rooftop Row", 960, "slinger*2 punk"], ["Skybridge", 1000, "punk*3 brute"], ["Kingpin's Den", 800, "punk*2 slinger*2"]], bossHp: 118, hp: 134, dmg: 118, spd: 115, apples: 4, target: 143 },
+    { id: 44, name: "Gap Jump", blocks: [["Skybridge", 960, "brute*2"], ["Rooftop Row", 1000, "punk*2 slinger"], ["Water Tower", 1020, "punk*4"], ["Kingpin's Den", 810, "brute*2 punk"]], bossHp: 119, hp: 135, dmg: 119, spd: 115, apples: 4, target: 144 },
+    { id: 45, name: "Penthouse", blocks: [["Rooftop Row", 980, "punk*3 slinger"], ["Water Tower", 1020, "brute*2 punk"], ["Skybridge", 1040, "slinger*2 brute"], ["Kingpin's Den", 810, "punk*3 brute"]], bossHp: 120, hp: 136, dmg: 120, spd: 116, apples: 5, target: 145 },
+    { id: 46, name: "Night Skyline", blocks: [["Water Tower", 1000, "punk*4"], ["Skybridge", 1040, "brute*2 slinger"], ["Kingpin's Den", 820, "punk*2 brute*2"]], bossHp: 121, hp: 137, dmg: 120, spd: 116, apples: 5, target: 146 },
+    { id: 47, name: "Helipad", blocks: [["Skybridge", 1000, "slinger*3"], ["Rooftop Row", 1040, "punk*3 brute"], ["Kingpin's Den", 820, "brute*2 slinger punk"]], bossHp: 122, hp: 138, dmg: 121, spd: 117, apples: 5, target: 147 },
+    { id: 48, name: "Steel Beam", blocks: [["Rooftop Row", 1020, "punk*2 slinger*2"], ["Water Tower", 1060, "brute*3"], ["Kingpin's Den", 830, "punk*3 slinger"]], bossHp: 123, hp: 139, dmg: 122, spd: 117, apples: 5, target: 148 },
+    { id: 49, name: "Last Rooftop", blocks: [["Water Tower", 1040, "punk*4 slinger"], ["Skybridge", 1080, "brute*2 punk*2"], ["Kingpin's Den", 830, "brute*2 slinger*2"]], bossHp: 124, hp: 140, dmg: 122, spd: 118, apples: 5, target: 149 },
+    { id: 50, name: "Rooftop King", blocks: [["Rooftop Row", 1060, "brute punk*4"], ["Water Tower", 1100, "slinger*3 brute"], ["Skybridge", 1120, "brute*3 punk*2"], ["Kingpin's Den", 840, "punk*3 slinger brute"]], bossHp: 127, hp: 141, dmg: 123, spd: 118, apples: 5, target: 150 },
+    /* 51-60 · The Yard */
+    { id: 51, name: "Scrap Yard", blocks: [["The Yard", 920, "punk*3"], ["Scrap Pile", 960, "brute slinger"], ["Chain Fence", 980, "slinger*2 punk"], ["Kingpin's Den", 790, "brute*2"]], bossHp: 127, hp: 142, dmg: 123, spd: 119, apples: 4, target: 151 },
+    { id: 52, name: "Iron Pile", blocks: [["Scrap Pile", 940, "brute*2"], ["The Yard", 980, "punk*4"], ["Chain Fence", 1000, "slinger*2 brute"], ["Kingpin's Den", 800, "punk*3"]], bossHp: 128, hp: 143, dmg: 124, spd: 119, apples: 4, target: 152 },
+    { id: 53, name: "Fence Line", blocks: [["Chain Fence", 960, "punk*2 slinger*2"], ["The Yard", 1000, "brute*2 punk"], ["Scrap Pile", 1020, "slinger*3"], ["Kingpin's Den", 800, "brute*2 slinger"]], bossHp: 129, hp: 144, dmg: 124, spd: 120, apples: 4, target: 153 },
+    { id: 54, name: "Crusher", blocks: [["The Yard", 980, "brute*3"], ["Scrap Pile", 1020, "punk*4 slinger"], ["Kingpin's Den", 810, "punk*2 brute*2"]], bossHp: 130, hp: 145, dmg: 125, spd: 120, apples: 4, target: 154 },
+    { id: 55, name: "Watch Dogs", blocks: [["Chain Fence", 1000, "slinger*2 punk*2"], ["The Yard", 1040, "brute*2 slinger"], ["Scrap Pile", 1060, "punk*4"], ["Kingpin's Den", 810, "brute*3 punk"]], bossHp: 131, hp: 146, dmg: 126, spd: 121, apples: 5, target: 155 },
+    { id: 56, name: "Rust Storm", blocks: [["Scrap Pile", 1020, "punk*3 brute"], ["The Yard", 1060, "slinger*3 punk"], ["Kingpin's Den", 820, "brute*2 slinger*2"]], bossHp: 132, hp: 147, dmg: 126, spd: 121, apples: 5, target: 156 },
+    { id: 57, name: "Chain Gang", blocks: [["The Yard", 1040, "brute*2 punk*2"], ["Chain Fence", 1080, "slinger*2 brute*2"], ["Kingpin's Den", 820, "punk*4 slinger"]], bossHp: 133, hp: 148, dmg: 127, spd: 122, apples: 5, target: 157 },
+    { id: 58, name: "Heavy Metal", blocks: [["Scrap Pile", 1060, "brute*3 slinger"], ["The Yard", 1100, "punk*5"], ["Kingpin's Den", 830, "brute*3"]], bossHp: 134, hp: 149, dmg: 128, spd: 122, apples: 5, target: 158 },
+    { id: 59, name: "Yard Boss", blocks: [["The Yard", 1060, "brute*2 punk*3"], ["Chain Fence", 1100, "slinger*3 brute"], ["Kingpin's Den", 830, "punk*3 slinger*2"]], bossHp: 135, hp: 150, dmg: 128, spd: 123, apples: 5, target: 159 },
+    { id: 60, name: "Yard King", blocks: [["The Yard", 1080, "brute*3 punk*3"], ["Scrap Pile", 1120, "slinger*4 punk*2"], ["Kingpin's Den", 840, "brute*3 slinger*2"]], bossHp: 138, hp: 151, dmg: 129, spd: 123, apples: 5, target: 160 },
+    /* 61-70 · Backstreet */
+    { id: 61, name: "Dead End", blocks: [["Backstreet", 940, "punk*3"], ["Laundry Row", 980, "slinger*2"], ["The Yard", 1000, "brute punk*2"], ["Kingpin's Den", 800, "punk*2 brute"]], bossHp: 138, hp: 152, dmg: 129, spd: 124, apples: 4, target: 161 },
+    { id: 62, name: "Laundry Row", blocks: [["Laundry Row", 960, "punk*2 brute"], ["Backstreet", 1000, "slinger*3"], ["Dead End", 1020, "punk*4"], ["Kingpin's Den", 810, "brute*2 slinger"]], bossHp: 139, hp: 153, dmg: 130, spd: 124, apples: 4, target: 162 },
+    { id: 63, name: "Back Alley Ambush", blocks: [["Backstreet", 980, "brute*2"], ["Dead End", 1020, "punk*3 slinger"], ["Laundry Row", 1040, "slinger*2 punk*2"], ["Kingpin's Den", 810, "punk*3 brute"]], bossHp: 140, hp: 154, dmg: 130, spd: 125, apples: 4, target: 163 },
+    { id: 64, name: "Washing Line", blocks: [["Laundry Row", 1000, "punk*4"], ["Backstreet", 1040, "brute*2 slinger"], ["Kingpin's Den", 820, "slinger*2 brute*2"]], bossHp: 141, hp: 155, dmg: 131, spd: 125, apples: 4, target: 164 },
+    { id: 65, name: "Cutthroat", blocks: [["Dead End", 1020, "slinger*3"], ["Backstreet", 1060, "brute*3 punk"], ["Laundry Row", 1080, "punk*4 slinger"], ["Kingpin's Den", 820, "brute*2 punk*2"]], bossHp: 142, hp: 156, dmg: 132, spd: 126, apples: 5, target: 165 },
+    { id: 66, name: "Night Laundry", blocks: [["Laundry Row", 1040, "punk*3 brute"], ["Dead End", 1080, "slinger*2 brute*2"], ["Kingpin's Den", 830, "punk*4 slinger"]], bossHp: 143, hp: 157, dmg: 132, spd: 126, apples: 5, target: 166 },
+    { id: 67, name: "Narrow Path", blocks: [["Backstreet", 1060, "brute*2 punk*2"], ["Laundry Row", 1100, "slinger*3 punk*2"], ["Kingpin's Den", 830, "brute*3"]], bossHp: 144, hp: 158, dmg: 133, spd: 127, apples: 5, target: 167 },
+    { id: 68, name: "Silent Street", blocks: [["Dead End", 1080, "punk*5"], ["Backstreet", 1120, "brute*2 slinger*2"], ["Kingpin's Den", 840, "slinger*3 brute"]], bossHp: 145, hp: 159, dmg: 134, spd: 127, apples: 5, target: 168 },
+    { id: 69, name: "Backstreet War", blocks: [["Backstreet", 1080, "brute*3 punk*2"], ["Laundry Row", 1120, "slinger*3 brute"], ["Kingpin's Den", 840, "punk*4 brute*2"]], bossHp: 146, hp: 160, dmg: 134, spd: 128, apples: 5, target: 169 },
+    { id: 70, name: "Backstreet King", blocks: [["Backstreet", 1100, "brute*3 punk*3"], ["Dead End", 1140, "slinger*4"], ["Laundry Row", 1160, "punk*4 slinger*2"], ["Kingpin's Den", 850, "brute*3 slinger*2"]], bossHp: 149, hp: 161, dmg: 135, spd: 128, apples: 5, target: 170 },
+    /* 71-80 · Furnace Row */
+    { id: 71, name: "Furnace Gate", blocks: [["Furnace Row", 960, "punk*3"], ["Boiler Room", 1000, "brute slinger"], ["Ash Court", 1020, "slinger*2 punk"], ["Kingpin's Den", 810, "brute*2"]], bossHp: 149, hp: 162, dmg: 135, spd: 129, apples: 4, target: 171 },
+    { id: 72, name: "Boiler Room", blocks: [["Boiler Room", 980, "brute*2"], ["Furnace Row", 1020, "punk*4"], ["Ash Court", 1040, "slinger*3"], ["Kingpin's Den", 820, "punk*3 brute"]], bossHp: 150, hp: 163, dmg: 136, spd: 129, apples: 4, target: 172 },
+    { id: 73, name: "Hot Pipes", blocks: [["Ash Court", 1000, "punk*2 slinger*2"], ["Furnace Row", 1040, "brute*2 punk"], ["Boiler Room", 1060, "slinger*2 brute"], ["Kingpin's Den", 820, "brute*2 slinger"]], bossHp: 151, hp: 164, dmg: 136, spd: 130, apples: 4, target: 173 },
+    { id: 74, name: "Steam Vent", blocks: [["Furnace Row", 1020, "brute*3"], ["Ash Court", 1060, "punk*4 slinger"], ["Kingpin's Den", 830, "punk*3 brute*2"]], bossHp: 152, hp: 165, dmg: 137, spd: 130, apples: 4, target: 174 },
+    { id: 75, name: "Meltdown", blocks: [["Boiler Room", 1040, "slinger*3 punk"], ["Furnace Row", 1080, "brute*2 slinger*2"], ["Ash Court", 1100, "punk*5"], ["Kingpin's Den", 830, "brute*3 punk"]], bossHp: 153, hp: 166, dmg: 138, spd: 131, apples: 5, target: 175 },
+    { id: 76, name: "Ash Cloud", blocks: [["Ash Court", 1060, "punk*3 brute"], ["Boiler Room", 1100, "slinger*3 brute"], ["Kingpin's Den", 840, "brute*2 slinger*2"]], bossHp: 154, hp: 167, dmg: 138, spd: 131, apples: 5, target: 176 },
+    { id: 77, name: "Iron Heat", blocks: [["Furnace Row", 1080, "brute*2 punk*2"], ["Ash Court", 1120, "slinger*2 brute*2"], ["Kingpin's Den", 840, "punk*4 slinger"]], bossHp: 155, hp: 168, dmg: 139, spd: 132, apples: 5, target: 177 },
+    { id: 78, name: "Forge Line", blocks: [["Boiler Room", 1100, "brute*3 slinger"], ["Furnace Row", 1140, "punk*5"], ["Kingpin's Den", 850, "brute*3"]], bossHp: 156, hp: 169, dmg: 140, spd: 132, apples: 5, target: 178 },
+    { id: 79, name: "Furnace Fury", blocks: [["Furnace Row", 1100, "brute*2 punk*3"], ["Ash Court", 1140, "slinger*3 brute"], ["Kingpin's Den", 850, "punk*3 slinger*2"]], bossHp: 157, hp: 170, dmg: 140, spd: 133, apples: 5, target: 179 },
+    { id: 80, name: "Furnace King", blocks: [["Furnace Row", 1120, "brute*3 punk*3"], ["Boiler Room", 1160, "slinger*4 punk*2"], ["Ash Court", 1180, "brute*2 slinger*2"], ["Kingpin's Den", 860, "brute*3 slinger*2"]], bossHp: 160, hp: 171, dmg: 141, spd: 133, apples: 5, target: 180 },
+    /* 81-90 · Kingpin Turf */
+    { id: 81, name: "Gold Gate", blocks: [["Kingpin Turf", 980, "punk*3"], ["Gold Gate", 1020, "slinger*2 brute"], ["Velvet Room", 1040, "brute*2 punk"], ["Kingpin's Den", 820, "punk*2 slinger"]], bossHp: 160, hp: 172, dmg: 141, spd: 134, apples: 4, target: 181 },
+    { id: 82, name: "Velvet Rope", blocks: [["Velvet Room", 1000, "brute*2"], ["Kingpin Turf", 1040, "punk*4 slinger"], ["Gold Gate", 1060, "slinger*3"], ["Kingpin's Den", 830, "brute*2 punk"]], bossHp: 161, hp: 173, dmg: 142, spd: 134, apples: 4, target: 182 },
+    { id: 83, name: "Guard Post", blocks: [["Gold Gate", 1020, "punk*3 brute"], ["Velvet Room", 1060, "slinger*2 brute*2"], ["Kingpin Turf", 1080, "punk*4"], ["Kingpin's Den", 830, "brute*2 slinger"]], bossHp: 162, hp: 174, dmg: 142, spd: 135, apples: 4, target: 183 },
+    { id: 84, name: "Private Club", blocks: [["Velvet Room", 1040, "brute*3"], ["Gold Gate", 1080, "punk*4 slinger"], ["Kingpin's Den", 840, "punk*3 brute*2"]], bossHp: 163, hp: 175, dmg: 143, spd: 135, apples: 4, target: 184 },
+    { id: 85, name: "Enforcers", blocks: [["Kingpin Turf", 1060, "slinger*3 punk"], ["Velvet Room", 1100, "brute*2 slinger*2"], ["Gold Gate", 1120, "punk*5"], ["Kingpin's Den", 840, "brute*3 punk"]], bossHp: 164, hp: 176, dmg: 144, spd: 136, apples: 5, target: 185 },
+    { id: 86, name: "Money Trail", blocks: [["Gold Gate", 1080, "punk*3 brute"], ["Kingpin Turf", 1120, "slinger*3 brute"], ["Kingpin's Den", 850, "brute*2 slinger*2"]], bossHp: 165, hp: 177, dmg: 144, spd: 136, apples: 5, target: 186 },
+    { id: 87, name: "Inner Circle", blocks: [["Velvet Room", 1100, "brute*2 punk*2"], ["Kingpin Turf", 1140, "slinger*2 brute*2"], ["Kingpin's Den", 850, "punk*4 slinger"]], bossHp: 166, hp: 178, dmg: 145, spd: 137, apples: 5, target: 187 },
+    { id: 88, name: "Throne Hall", blocks: [["Kingpin Turf", 1120, "brute*3 slinger"], ["Gold Gate", 1160, "punk*5"], ["Kingpin's Den", 860, "brute*3"]], bossHp: 167, hp: 179, dmg: 146, spd: 137, apples: 5, target: 188 },
+    { id: 89, name: "Last Guard", blocks: [["Gold Gate", 1120, "brute*2 punk*3"], ["Velvet Room", 1160, "slinger*3 brute"], ["Kingpin's Den", 860, "punk*3 slinger*2"]], bossHp: 168, hp: 180, dmg: 146, spd: 138, apples: 5, target: 189 },
+    { id: 90, name: "Turf King", blocks: [["Kingpin Turf", 1140, "brute*3 punk*3"], ["Velvet Room", 1180, "slinger*4 punk*2"], ["Gold Gate", 1200, "brute*2 slinger*2"], ["Kingpin's Den", 870, "brute*3 slinger*2"]], bossHp: 171, hp: 181, dmg: 147, spd: 138, apples: 5, target: 190 },
+    /* 91-100 · Final gauntlet */
+    { id: 91, name: "Final Gauntlet", blocks: [["Final Gauntlet", 1000, "punk*4"], ["Last Barricade", 1040, "brute*2 slinger"], ["Throne Approach", 1060, "slinger*3 punk"], ["Kingpin's Den", 830, "brute*2 punk"]], bossHp: 171, hp: 182, dmg: 147, spd: 139, apples: 4, target: 191 },
+    { id: 92, name: "Last Barricade", blocks: [["Last Barricade", 1020, "brute*3"], ["Final Gauntlet", 1060, "punk*5 slinger"], ["Throne Approach", 1080, "slinger*3"], ["Kingpin's Den", 840, "brute*2 slinger"]], bossHp: 172, hp: 183, dmg: 148, spd: 139, apples: 4, target: 192 },
+    { id: 93, name: "Throne Approach", blocks: [["Throne Approach", 1040, "punk*4 brute"], ["Last Barricade", 1080, "slinger*2 brute*2"], ["Final Gauntlet", 1100, "punk*4 slinger"], ["Kingpin's Den", 840, "brute*3 punk"]], bossHp: 173, hp: 184, dmg: 148, spd: 140, apples: 4, target: 193 },
+    { id: 94, name: "Elite Guard", blocks: [["Final Gauntlet", 1060, "brute*3 slinger"], ["Throne Approach", 1100, "punk*5"], ["Kingpin's Den", 850, "brute*3"]], bossHp: 174, hp: 185, dmg: 149, spd: 140, apples: 4, target: 194 },
+    { id: 95, name: "Kingpin's Elite", blocks: [["Throne Approach", 1080, "brute*2 slinger*2"], ["Last Barricade", 1120, "punk*5 slinger"], ["Kingpin's Den", 850, "slinger*3 brute*2"]], bossHp: 175, hp: 186, dmg: 150, spd: 141, apples: 5, target: 195 },
+    { id: 96, name: "No Retreat", blocks: [["Final Gauntlet", 1100, "brute*3 punk*2"], ["Throne Approach", 1140, "slinger*4"], ["Kingpin's Den", 860, "brute*3 slinger"]], bossHp: 176, hp: 187, dmg: 150, spd: 141, apples: 5, target: 196 },
+    { id: 97, name: "Crimson Hall", blocks: [["Last Barricade", 1120, "brute*3 slinger*2"], ["Throne Approach", 1160, "punk*6"], ["Kingpin's Den", 860, "brute*4"]], bossHp: 177, hp: 188, dmg: 151, spd: 142, apples: 5, target: 197 },
+    { id: 98, name: "Kingpin's Wrath", blocks: [["Throne Approach", 1140, "brute*3 punk*3"], ["Final Gauntlet", 1180, "slinger*4 brute"], ["Kingpin's Den", 870, "punk*5 slinger*2"]], bossHp: 178, hp: 189, dmg: 152, spd: 142, apples: 5, target: 198 },
+    { id: 99, name: "The Brink", blocks: [["Final Gauntlet", 1160, "brute*4 punk*2"], ["Last Barricade", 1200, "slinger*5 brute*2"], ["Throne Approach", 1220, "punk*6 slinger*2"], ["Kingpin's Den", 880, "brute*4 slinger*2"]], bossHp: 179, hp: 190, dmg: 152, spd: 143, apples: 5, target: 199 },
+    { id: 100, name: "Kingpin's Last Stand", blocks: [["Final Gauntlet", 1180, "brute*3 punk*4"], ["Last Barricade", 1220, "slinger*5"], ["Throne Approach", 1240, "brute*4 punk*3"], ["Kingpin's Den", 900, "brute*3 slinger*3"]], bossHp: 182, hp: 192, dmg: 153, spd: 143, apples: 6, target: 200, mods: { playerHp: 30, first: "foes" } },
+];
+
+function levelSeed(n) { return ((CAMPAIGN_SEED ^ Math.imul(n | 0, 2654435761)) >>> 0); }
+
+/* "punk*2 slinger" -> ["punk","punk","slinger"] */
+function parseFoeTable(src) {
+    const out = [];
+    for (const tok of String(src || "").trim().split(/\s+/)) {
+        if (!tok) continue;
+        const m = tok.match(/^([a-z]+)(?:\*(\d+))?$/);
+        if (!m || !FOE_TYPES[m[1]] || m[1] === "boss") continue;
+        const n = clamp(parseInt(m[2] || "1", 10) || 1, 1, 12);
+        for (let i = 0; i < n; i++) out.push(m[1]);
+    }
+    return out;
+}
+
+/* Keep the healing budget fair: apples (+ co-op revives) must cover at
+   least 60% of the estimated chip damage of the run. */
+function padHealing(rnd, areas, apples, coop, dmgMul) {
+    let expected = 0;
+    areas.forEach((a) => a.foes.forEach((f) => { expected += FOE_TYPES[f.type].dmg * (f.type === "boss" ? 6 : 2.4); }));
+    expected *= (dmgMul || 1);
+    let heal = apples.length * APPLE_HEAL + (coop ? 45 * (areas.length - 1) : 0);
+    let guard = 0;
+    while (heal < expected * 0.6 && guard++ < 24) {
+        const a = areas[irnd(rnd, 0, Math.max(0, areas.length - 2))];
+        apples.push({ x: a.x0 + irnd(rnd, 200, Math.max(220, a.x1 - a.x0 - 160)) });
+        heal += APPLE_HEAL;
+    }
+}
+
+function expandCampaignLevel(def, coop) {
+    const id = Math.max(1, def.id | 0);
+    const rnd = mulberry32(levelSeed(id));
+    const rows = Array.isArray(def.blocks) && def.blocks.length ? def.blocks : [["The Alley", 780, "punk"]];
+    const areas = [];
+    let x = 0;
+    rows.forEach((row, i) => {
+        const last = i === rows.length - 1;
+        const w = clamp(Number(row[1]) || (last ? 720 : 820), 640, 1300);
+        const a = { x0: x, x1: x + w, name: String(row[0] || ("Block " + (i + 1))), foes: [] };
+        const list = parseFoeTable(row[2]);
+        const from = a.x0 + 340, to = a.x1 - (last ? 240 : 140);
+        list.forEach((type, k) => {
+            const t = list.length > 1 ? k / (list.length - 1) : 0.5;
+            a.foes.push({ type: type, x: Math.round(from + (to - from) * t + (rnd() * 48 - 24)) });
+        });
+        if (last) a.foes.push({ type: "boss", x: a.x1 - 170 });
+        areas.push(a);
+        x += w;
+    });
+    const crates = [], apples = [];
+    const tiers = [["bat", "pipe"], ["pipe", "knife"], ["knife", "sword"], ["sword", "sword"]];
+    areas.forEach((a, i) => {
+        const nC = 1 + (rnd() < 0.45 ? 1 : 0);
+        for (let k = 0; k < nC; k++) crates.push({ x: a.x0 + irnd(rnd, 180, Math.max(200, a.x1 - a.x0 - 220)), w: pick(rnd, tiers[Math.min(i, 3)]) });
+    });
+    const nApples = clamp(def.apples | 0, 1, 10);
+    for (let k = 0; k < nApples; k++) {
+        const a = areas[k % areas.length];
+        apples.push({ x: a.x0 + irnd(rnd, 180, Math.max(200, a.x1 - a.x0 - 180)) });
+    }
+    const lastA = areas[areas.length - 1];
+    apples.push({ x: lastA.x0 + 90 }, { x: lastA.x0 + 150 }); // pre-boss heal cache
+    const hpMul = clamp((def.hp || 100) / 100, 0.5, 3);
+    const dmgMul = clamp((def.dmg || 100) / 100, 0.5, 3);
+    const spdMul = clamp((def.spd || 100) / 100, 0.5, 2);
+    padHealing(rnd, areas, apples, coop, dmgMul);
+    crates.sort((p, q) => p.x - q.x);
+    apples.sort((p, q) => p.x - q.x);
+    const ko = areas.reduce((n, a) => n + a.foes.length, 0);
+    return {
+        seed: levelSeed(id), levelNum: id, name: def.name || ("Level " + id), endless: false,
+        world: x, areas, crates, apples,
+        bossHpMul: (coop ? 1.6 : 1) * clamp((def.bossHp || 100) / 100, 0.3, 4),
+        hpMul, dmgMul, spdMul,
+        mods: def.mods && typeof def.mods === "object" ? def.mods : {},
+        target: { ko, par: clamp(def.target | 0, 20, 600) },
+    };
+}
+
+function generateEndlessLevel(n, coop) {
+    const num = Math.max(CAMPAIGN_TOTAL + 1, n | 0);
+    const tier = num - CAMPAIGN_TOTAL;
+    const scale = {
+        hp: 1 + Math.min(1.2, tier * 0.02),
+        dmg: 1 + Math.min(0.8, tier * 0.012),
+        spd: 1 + Math.min(0.45, tier * 0.008),
+        bossHp: 1 + Math.min(2.5, tier * 0.06),
+    };
+    const L = generateLevel(levelSeed(num), coop, scale);
+    L.levelNum = num;
+    L.name = "Endless " + tier;
+    L.endless = true;
+    L.target = { ko: L.areas.reduce((s, a) => s + a.foes.length, 0), par: Math.round(90 + tier * 1.5) };
+    return L;
+}
+
+function getLevelDef(n) {
+    const i = Math.max(1, n | 0);
+    if (i <= CAMPAIGN_TOTAL) return LEVELS[i - 1];
+    const tier = i - CAMPAIGN_TOTAL;
+    return { id: i, name: "Endless " + tier, endless: true };
+}
+
+function levelFor(n, coop) {
+    const i = Math.max(1, n | 0);
+    if (i <= CAMPAIGN_TOTAL) return expandCampaignLevel(LEVELS[i - 1], coop);
+    return generateEndlessLevel(i, coop);
+}
+
+/* ---------------- campaign progress (versioned) ---------------- */
+function freshCampaign() { return { schema: CAMPAIGN_SCHEMA, unlocked: 1, best: {}, bestScore: 0, clears: 0 }; }
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            const best = {};
+            if (raw.best && typeof raw.best === "object") {
+                for (const k of Object.keys(raw.best)) {
+                    const v = Math.max(0, Math.floor(Number(raw.best[k]) || 0));
+                    if (v > 0) best[String(k)] = v;
+                }
+            }
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(10000, Math.floor(Number(raw.unlocked)) || 1)),
+                best: best,
+                bestScore: Math.max(0, Math.floor(Number(raw.bestScore)) || 0),
+                clears: Math.max(0, Math.floor(Number(raw.clears)) || 0),
+            };
+        }
+    } catch (err) { /* corrupt save - fall through to a fresh campaign */ }
+    /* Old random/pre-campaign progress is dropped, never reused. */
+    try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (err) { /* storage blocked */ }
+    return freshCampaign();
+}
+function saveCampaign(c) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            unlocked: Math.max(1, Math.min(10000, c.unlocked | 0)),
+            best: c.best || {},
+            bestScore: Math.max(0, Math.floor(Number(c.bestScore) || 0)),
+            clears: Math.max(0, Math.floor(Number(c.clears) || 0)),
+        }));
+    } catch (err) { /* storage blocked */ }
+}
+function markCampaignWin(n, score) {
+    const prog = loadCampaign();
+    const key = String(Math.max(1, n | 0));
+    prog.best[key] = Math.max(Number(prog.best[key]) || 0, Math.max(0, score | 0));
+    prog.bestScore = Math.max(prog.bestScore || 0, Math.max(0, score | 0));
+    prog.clears = (prog.clears || 0) + 1;
+    if ((n | 0) >= (prog.unlocked || 1)) prog.unlocked = Math.min(10000, (n | 0) + 1);
+    saveCampaign(prog);
+    return prog;
+}
+
 /* ---------------- random level generator ----------------
    Solvable by construction:
    - max 2 melee attackers at once (3 in co-op), the rest flank;
@@ -79,7 +371,8 @@ function hash01(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return 
    - at least one weapon crate per block;
    - healing budget (apples + co-op revives) is padded until it
      covers >= 60% of the estimated chip damage of the run.     */
-function generateLevel(seed, coop) {
+function generateLevel(seed, coop, scale) {
+    const sc = scale || {};
     const rnd = mulberry32(seed);
     const count = irnd(rnd, 4, 5);
     const names = shuffled(rnd, AREA_NAMES).slice(0, count - 1);
@@ -125,18 +418,17 @@ function generateLevel(seed, coop) {
     });
     const lastA = areas[count - 1];
     apples.push({ x: lastA.x0 + 90 }, { x: lastA.x0 + 150 }); // pre-boss heal cache
-    let expected = 0;
-    areas.forEach((a) => a.foes.forEach((f) => { expected += FOE_TYPES[f.type].dmg * (f.type === "boss" ? 6 : 2.4); }));
-    let heal = apples.length * APPLE_HEAL + (coop ? 45 * (count - 1) : 0);
-    let guard = 0;
-    while (heal < expected * 0.6 && guard++ < 24) {
-        const a = areas[irnd(rnd, 0, count - 2)];
-        apples.push({ x: a.x0 + irnd(rnd, 200, a.x1 - a.x0 - 160) });
-        heal += APPLE_HEAL;
-    }
+    padHealing(rnd, areas, apples, coop, sc.dmg || 1);
     crates.sort((p, q) => p.x - q.x);
     apples.sort((p, q) => p.x - q.x);
-    return { seed: seed, world: x, areas: areas, crates: crates, apples: apples, bossHpMul: coop ? 1.6 : 1 };
+    return {
+        seed: seed, levelNum: 0, name: "", endless: false,
+        world: x, areas: areas, crates: crates, apples: apples,
+        bossHpMul: (coop ? 1.6 : 1) * (sc.bossHp || 1),
+        hpMul: sc.hp || 1, dmgMul: sc.dmg || 1, spdMul: sc.spd || 1,
+        mods: {},
+        target: { ko: areas.reduce((n, a) => n + a.foes.length, 0), par: 0 },
+    };
 }
 
 /* ---------------- state ---------------- */
@@ -144,18 +436,22 @@ function mkWeapon(key) {
     const w = WEAPONS[key];
     return { key: key, label: w.label, dmg: w.dmg, range: w.range, dur: w.dur, cdMul: w.cdMul };
 }
-function createInitialState(seed, coop, names) {
-    const L = generateLevel(seed, coop);
+function createInitialState(levelOrSeed, coop, names) {
+    const L = typeof levelOrSeed === "number" ? generateLevel(levelOrSeed, coop) : levelOrSeed;
+    const seed = L.seed >>> 0;
     const rnd = mulberry32((seed ^ 0x9E3779B9) >>> 0);
     const sides = shuffled(rnd, [0, 1]);               // random spawn slot per player
-    const firstStrike = rnd() < 0.5 ? "players" : "foes"; // random initiative vs bots
+    const mods = L.mods || {};
+    let firstStrike = rnd() < 0.5 ? "players" : "foes"; // coin toss, deterministic per level seed
+    if (mods.first === "players" || mods.first === "foes") firstStrike = mods.first;
+    const maxHp = PLAYER_HP + Math.max(0, Math.round(Number(mods.playerHp) || 0));
     const players = [];
     const n = coop ? 2 : 1;
     for (let i = 0; i < n; i++) {
         players.push({
             i: i, name: (names && names[i]) || "P" + (i + 1), side: sides[i],
             x: 80 + sides[i] * 70, y: GROUND_Y, vy: 0, dir: 1,
-            hp: PLAYER_HP, maxHp: PLAYER_HP, down: false,
+            hp: maxHp, maxHp: maxHp, down: false,
             combo: 0, comboT: 0, chain: 0, chainT: 0,
             weapon: null, atk: null, atkCd: 0, invuln: 0, hurtT: 0,
             walk: 0, moving: false, prevJ: false, prevS: false,
@@ -163,11 +459,13 @@ function createInitialState(seed, coop, names) {
     }
     return {
         v: 2, seed: seed, coop: !!coop, phase: "ready", t: 0, world: L.world,
+        levelNum: L.levelNum || 1, levelName: L.name || "", endless: !!L.endless,
+        par: L.target ? L.target.par : 0,
         players: players, foes: [], rocks: [],
         crates: L.crates.map((c) => ({ x: c.x, w: c.w, taken: false })),
         apples: L.apples.map((a) => ({ x: a.x, taken: false })),
         cleared: L.areas.map(() => false), spawned: L.areas.map(() => false),
-        areaIdx: 0, score: 0, nextId: 1,
+        areaIdx: 0, score: 0, kos: 0, nextId: 1,
         firstStrike: firstStrike, buffT: 0, ambushT: 0,
         cheats: { god: false, onehit: false, infSp: false, fast: false, slow: false },
         cheated: false,
@@ -178,9 +476,11 @@ function spawnArea(S, L, i, ev) {
     const a = L.areas[i];
     a.foes.forEach((f) => {
         const t = FOE_TYPES[f.type];
-        const hp = Math.round(t.hp * (f.type === "boss" ? L.bossHpMul : 1) * (S.coop && f.type !== "boss" ? 1.25 : 1));
+        const hp = Math.round(t.hp * (f.type === "boss" ? L.bossHpMul : L.hpMul) * (S.coop && f.type !== "boss" ? 1.25 : 1));
         S.foes.push({
             id: S.nextId++, type: f.type, area: i, x: f.x, hp: hp, maxHp: hp,
+            dmg: Math.max(1, Math.round(t.dmg * (L.dmgMul || 1))),
+            spd: t.spd * (L.spdMul || 1), dmgMul: L.dmgMul || 1,
             dir: -1, walk: Math.random() * 9, stun: 0, state: "idle",
             stateT: 1 + Math.random() * 1.5, atkT: t.atkEvery * (0.6 + Math.random() * 0.8), chargeDir: 0,
         });
@@ -238,6 +538,7 @@ function damagePlayer(S, p, dmg, dir, ev) {
 }
 function killFoe(S, f, ev) {
     f.hp = 0;
+    S.kos = (S.kos || 0) + 1;
     S.score += FOE_TYPES[f.type].score;
     ev.push({ type: "ko", x: f.x, ft: f.type, score: FOE_TYPES[f.type].score });
     const drop = f.type === "brute" ? 0.5 : f.type === "boss" ? 0 : 0.3;
@@ -296,7 +597,7 @@ function bossBrain(S, f, p, dist, dt, spd, ev) {
     } else if (f.state === "wind") {
         if (f.stateT <= 0) {
             f.state = "idle"; f.stateT = 2 + Math.random(); f.atkT = T.atkEvery;
-            if (dist < f.range + 12 && p.y > GROUND_Y - 50) damagePlayer(S, p, T.dmg, f.dir, ev);
+            if (dist < f.range + 12 && p.y > GROUND_Y - 50) damagePlayer(S, p, f.dmg, f.dir, ev);
         }
     } else if (f.state === "tele") {
         if (f.stateT <= 0) { f.state = "charge"; f.stateT = 0.55; ev.push({ type: "charge", x: f.x }); }
@@ -304,7 +605,7 @@ function bossBrain(S, f, p, dist, dt, spd, ev) {
         f.x += f.chargeDir * 340 * dt; f.walk += dt * 2;
         for (const q of S.players) {
             if (!q.down && Math.abs(q.x - f.x) < 36 && q.y > GROUND_Y - 70) {
-                damagePlayer(S, q, 18, f.chargeDir, ev);
+                damagePlayer(S, q, Math.round(18 * (f.dmgMul || 1)), f.chargeDir, ev);
                 f.state = "stun"; f.stateT = 1.2; ev.push({ type: "bossStun", x: f.x });
                 break;
             }
@@ -314,7 +615,7 @@ function bossBrain(S, f, p, dist, dt, spd, ev) {
         if (f.stateT <= 0) {
             f.state = "idle"; f.stateT = 2.2;
             for (const q of S.players) {
-                if (!q.down && Math.abs(q.x - f.x) < 100 && q.y > GROUND_Y - 46) damagePlayer(S, q, 14, Math.sign(q.x - f.x) || 1, ev);
+                if (!q.down && Math.abs(q.x - f.x) < 100 && q.y > GROUND_Y - 46) damagePlayer(S, q, Math.round(14 * (f.dmgMul || 1)), Math.sign(q.x - f.x) || 1, ev);
             }
             ev.push({ type: "sweep", x: f.x, y: GROUND_Y - 40 });
         }
@@ -415,7 +716,7 @@ function stepSim(S, L, inputs, dt, ev) {
         f.dir = dx >= 0 ? 1 : -1;
         const slow = S.cheats.slow ? 0.55 : 1;
         const rush = S.ambushT > 0 ? 1.3 : 1;
-        const spd = T.spd * slow * rush;
+        const spd = (f.spd || T.spd) * slow * rush;
         if (f.type === "boss") {
             bossBrain(S, f, target, dist, dt, spd, ev);
         } else if (f.state === "wind") {
@@ -425,10 +726,10 @@ function stepSim(S, L, inputs, dt, ev) {
                 f.atkT = T.atkEvery * (S.ambushT > 0 ? 0.6 : 1) * (S.cheats.slow ? 1.6 : 1);
                 if (T.ranged) {
                     const ft = Math.max(0.35, dist / 260);
-                    S.rocks.push({ id: S.nextId++, x: f.x + f.dir * 12, y: GROUND_Y - 52, vx: Math.sign(dx) * 260, vy: (12 - 450 * ft * ft) / ft, dmg: T.dmg });
+                    S.rocks.push({ id: S.nextId++, x: f.x + f.dir * 12, y: GROUND_Y - 52, vx: Math.sign(dx) * 260, vy: (12 - 450 * ft * ft) / ft, dmg: f.dmg });
                     ev.push({ type: "throw", x: f.x });
                 } else if (dist <= T.range + 14 && target.y > GROUND_Y - 50) {
-                    damagePlayer(S, target, T.dmg, f.dir, ev);
+                    damagePlayer(S, target, f.dmg, f.dir, ev);
                 }
             }
         } else if (T.ranged) {
@@ -477,7 +778,13 @@ function stepSim(S, L, inputs, dt, ev) {
 }
 
 /* exported for unit tests / tooling; not used by the manifest builder */
-export const _test = { mulberry32, generateLevel, createInitialState, beginRun, stepSim, spawnArea, mkWeapon, FOE_TYPES, WEAPONS, CHAIN, SPECIAL, COMBO_NEED, PLAYER_HP, APPLE_HEAL, GROUND_Y, EMPTY_INPUT };
+export const _test = {
+    mulberry32, generateLevel, createInitialState, beginRun, stepSim, spawnArea, mkWeapon,
+    FOE_TYPES, WEAPONS, CHAIN, SPECIAL, COMBO_NEED, PLAYER_HP, APPLE_HEAL, GROUND_Y, EMPTY_INPUT,
+    LEVELS, CAMPAIGN_TOTAL, CAMPAIGN_KEY, CAMPAIGN_SCHEMA, levelSeed, parseFoeTable,
+    expandCampaignLevel, generateEndlessLevel, getLevelDef, levelFor,
+    loadCampaign, saveCampaign, markCampaignWin,
+};
 
 /* =============================================================
    MOUNT - UI, rendering, input, networking
@@ -565,8 +872,8 @@ export function mount(root, context = {}) {
       hud: {
         hiddenChips: ["wave", "hp"],
         /* Info lama memakai atribut data-block / data-score / data-best
-           (bukan data-hud). LEVEL = blok saat ini (state.areaIdx),
-           SCORE = state.score, BEST = best tersimpan. */
+           (bukan data-hud). LEVEL = level campaign + blok saat ini,
+           SCORE = state.score, BEST = best campaign tersimpan. */
         keys: { level: "level", score: "score", best: "best" },
         keyAttrs: { level: " data-block", score: " data-score", best: " data-best" },
         values: { level: "1/4", score: 0, best: 0 },
@@ -576,6 +883,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="sb-chip" data-chip="combo">COMBO <span class="sb-pips" data-pips><i></i><i></i><i></i><i></i><i></i></span></span>' },
         { raw: '<span class="sb-chip" data-wpnchip hidden>WPN <b data-wpn>Bat</b></span>' },
         { raw: '<span class="sb-chip">BLOCK <span class="sb-areas" data-areas title="Blocks"></span></span>' },
+        { raw: '<span class="sb-chip">KO <b data-ko>0/0</b></span>' },
         { raw: '<span class="sb-chip" data-chip="mode"><b data-status>VS BOTS · READY</b></span>' },
       ],
       controls: [
@@ -620,6 +928,7 @@ export function mount(root, context = {}) {
               "Land 5 hits to charge the SPECIAL - a spin blast that hits both sides.",
               "Walk over crates & apples. Weapons auto-equip (they wear out), apples heal +30.",
               'Watch the "!" - attacks are telegraphed. Jump or step away, then punish. The Kingpin charges: sidestep it and hit him while he is stunned.',
+              "Campaign: 100 handcrafted blocks, then endless 101+. Clearing a stage unlocks the next; beat its par time to hit the target.",
               "Cheats disable best-score saving. A coin toss decides who strikes first each run.",
             ] },
           ],
@@ -642,7 +951,7 @@ export function mount(root, context = {}) {
             { key: "cheatact", value: "score", label: "+1000 score" },
             { key: "cheatact", value: "clear", label: "Clear this block" },
             { key: "cheatact", value: "boss", label: "Warp to boss" },
-            { key: "cheatact", value: "reseed", label: "New random level" },
+            { key: "cheatact", value: "reseed", label: "Restart stage" },
           ],
           note: "Using cheats disables best-score saving."
         },
@@ -684,6 +993,9 @@ export function mount(root, context = {}) {
         ovReady: $('[data-ov="ready"]'), ovHelp: $('[data-ov="help"]'), ovCheat: $('[data-ov="cheat"]'),
         ovPause: $('[data-ov="pause"]'), ovEnd: $('[data-ov="end"]'),
         startBtn: $("[data-start]"), startlabel: $("[data-startlabel]"), firstnote: $("[data-firstnote]"),
+        readyTitle: $('[data-ov="ready"] h3'),
+        endRestart: $('[data-ov="end"] [data-restart]'),
+        ko: $("[data-ko]"),
         endtitle: $("[data-endtitle]"), endmsg: $("[data-endmsg]"),
         endscore: $("[data-endscore]"), endbest: $("[data-endbest]"), endnote: $("[data-endnote]"),
         cheatnote: $("[data-cheatnote]"),
@@ -706,8 +1018,9 @@ export function mount(root, context = {}) {
     }
     let prevPhase = "ready", saved = false;
     const strikeT = new Map(), prevFoeState = new Map();
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (err) { }
+    /* Campaign progress is versioned: old random-mode best scores never leak in. */
+    let campaign = loadCampaign();
+    let best = campaign.bestScore || 0;
 
     /* Wall-clock offsets: a pause freezes timers and bots, then shifts
        every timestamp anchor so nothing jumps on resume. */
@@ -935,12 +1248,12 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- run lifecycle ---------- */
-    function newRun(keepCheats) {
-        const seed = (Math.random() * 0x7fffffff) | 0;
+    function newRun(keepCheats, levelOverride) {
+        const n = Math.max(1, levelOverride || campaign.unlocked || 1);
+        level = levelFor(n, online);
         const prevCheats = keepCheats && state ? { ...state.cheats } : null;
-        state = createInitialState(seed, online, [playerName, online ? "Partner" : "You"]);
+        state = createInitialState(level, online, [playerName, online ? "Partner" : "You"]);
         if (prevCheats) { state.cheats = prevCheats; state.cheated = true; }
-        level = generateLevel(state.seed, state.coop);
         inputs[0] = { ...EMPTY_INPUT }; inputs[1] = { ...EMPTY_INPUT };
         latch.j[0] = latch.j[1] = latch.s[0] = latch.s[1] = false;
         parts = []; gateAnim = {}; bannerQ = [];
@@ -953,10 +1266,9 @@ export function mount(root, context = {}) {
     function saveBest(V) {
         if (saved || V.cheated) return;
         saved = true;
-        if (V.score > best) {
-            best = V.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { }
-        }
+        if (V.phase === "win") campaign = markCampaignWin(V.levelNum || 1, V.score);
+        else if (V.score > (campaign.bestScore || 0)) { campaign.bestScore = V.score; saveCampaign(campaign); }
+        best = campaign.bestScore || 0;
     }
     function applyCheat(a) {
         state.cheated = true;
@@ -1013,7 +1325,9 @@ export function mount(root, context = {}) {
             handleEvents(ev);
             publish(true);
         } else if (action.type === "retry") {
-            newRun(false);
+            const won = state.phase === "win";
+            const next = won ? Math.max(1, (state.levelNum || 1) + 1) : Math.max(1, state.levelNum || 1);
+            newRun(false, next);
             publish(true);
         } else if (action.type === "pause") {
             if (state.phase === "play") {
@@ -1080,12 +1394,13 @@ export function mount(root, context = {}) {
     function packState(S) {
         return {
             v: 2, seed: S.seed, coop: S.coop, phase: S.phase, t: S.t, world: S.world,
+            levelNum: S.levelNum, levelName: S.levelName, endless: S.endless, par: S.par,
             players: S.players.map((p) => ({ i: p.i, name: p.name, side: p.side, x: p.x, y: p.y, vy: p.vy, dir: p.dir, hp: p.hp, maxHp: p.maxHp, down: p.down, combo: p.combo, weapon: p.weapon, atk: p.atk, walk: p.walk, moving: p.moving, hurtT: p.hurtT, invuln: p.invuln })),
             foes: S.foes.map((f) => ({ id: f.id, type: f.type, area: f.area, x: f.x, hp: f.hp, maxHp: f.maxHp, dir: f.dir, walk: f.walk, stun: f.stun, state: f.state, chargeDir: f.chargeDir })),
             rocks: S.rocks.map((r) => ({ id: r.id, x: r.x, y: r.y, vx: r.vx, vy: r.vy })),
             crates: S.crates.map((c) => ({ ...c })), apples: S.apples.map((a) => ({ ...a })),
             cleared: S.cleared.slice(), spawned: S.spawned.slice(),
-            areaIdx: S.areaIdx, score: S.score, firstStrike: S.firstStrike,
+            areaIdx: S.areaIdx, score: S.score, kos: S.kos, firstStrike: S.firstStrike,
             buffT: S.buffT, ambushT: S.ambushT, cheats: { ...S.cheats }, cheated: S.cheated,
         };
     }
@@ -1533,7 +1848,8 @@ export function mount(root, context = {}) {
             dots[i].classList.toggle("cur", i === V.areaIdx);
         }
         txt(el.score, V.score); txt(el.best, best);
-        txt(el.block, (V.areaIdx + 1) + "/" + V.cleared.length);
+        txt(el.block, "L" + (V.levelNum || 1) + " \u00b7 " + (V.areaIdx + 1) + "/" + V.cleared.length);
+        txt(el.ko, (V.kos || 0) + "/" + (level && level.target ? level.target.ko : 0));
         const modeLbl = online ? (isHost ? "CO-OP HOST" : "CO-OP") : "VS BOTS";
         const phLbl = V.phase === "play" ? "FIGHT" : V.phase === "ready" ? "READY" : V.phase === "pause" ? "PAUSED" : V.phase === "win" ? "CLEAR!" : "K.O.";
         txt(el.status, modeLbl + " \u00b7 " + phLbl);
@@ -1545,7 +1861,8 @@ export function mount(root, context = {}) {
         if (V.phase === "ready") {
             txt(el.startlabel, isHost ? "START" : "WAITING FOR HOST");
             el.startBtn.disabled = !isHost;
-            txt(el.firstnote, "Coin toss: " + (V.firstStrike === "players" ? "you strike first (+25% dmg, 3s)." : "the gang ambushes you - defend!") +
+            if (el.readyTitle) txt(el.readyTitle, "LEVEL " + (V.levelNum || 1) + " \u00b7 " + String(V.levelName || "").toUpperCase());
+            txt(el.firstnote, "PAR " + V.par + "s \u00b7 Coin toss: " + (V.firstStrike === "players" ? "you strike first (+25% dmg, 3s)." : "the gang ambushes you - defend!") +
                 (V.coop ? " Spawn sides: P1 " + (V.players[0].side === 0 ? "left" : "right") + ", P2 " + (V.players[1].side === 0 ? "left" : "right") + "." : ""));
         } else { el.startBtn.disabled = false; }
         cheatBtns.forEach((b) => { b.disabled = !isHost; b.classList.toggle("on", !!V.cheats[b.dataset.cheat]); });
@@ -1565,13 +1882,21 @@ export function mount(root, context = {}) {
         if (V.phase !== prevPhase) {
             if (V.phase === "win" || V.phase === "lose") {
                 saveBest(V);
+                const n = V.levelNum || 1;
                 if (el.endtitle) {
-                    el.endtitle.textContent = V.phase === "win" ? "KINGPIN DETHRONED" : "KNOCKED OUT";
+                    el.endtitle.textContent = V.phase === "win" ? (V.endless ? "ENDLESS CLEAR" : "KINGPIN DETHRONED") : "KNOCKED OUT";
                     el.endtitle.className = "sb-endtitle " + (V.phase === "win" ? "win" : "lose");
                 }
-                txt(el.endmsg, V.phase === "win" ? "The Kingpin is down. The street is yours." : "The gang dropped you in block " + (V.areaIdx + 1) + ". Apples and specials help a lot.");
+                if (V.phase === "win") {
+                    const parHit = V.par > 0 && V.t <= V.par;
+                    const nextTxt = n === CAMPAIGN_TOTAL ? "Endless 101+ unlocked." : n > CAMPAIGN_TOTAL ? "Endless continues." : "Next: LEVEL " + (n + 1) + " \u00b7 " + getLevelDef(n + 1).name + ".";
+                    txt(el.endmsg, "Level " + n + " \u00b7 " + (V.levelName || "") + " cleared in " + Number(V.t || 0).toFixed(1) + "s (par " + V.par + "s) \u00b7 KO " + (V.kos || 0) + ". " + (parHit ? "TARGET BEATEN! " : "") + nextTxt);
+                } else {
+                    txt(el.endmsg, "The gang dropped you in block " + (V.areaIdx + 1) + " of level " + n + ". Apples and specials help a lot.");
+                }
                 txt(el.endscore, V.score); txt(el.endbest, best);
                 txt(el.endnote, V.cheated ? "(cheats used - not saved)" : "");
+                if (el.endRestart) el.endRestart.textContent = V.phase === "win" ? (n === CAMPAIGN_TOTAL ? "Enter Endless" : "Next level") : "Retry";
             }
             prevPhase = V.phase;
         }
@@ -1623,8 +1948,8 @@ export function mount(root, context = {}) {
             sub(() => room.onState((nextState) => {
                 if (!nextState || !nextState.players) return;
                 const now = nowSec();
-                if (!level || level.seed !== nextState.seed) {
-                    level = generateLevel(nextState.seed, nextState.coop);
+                if (!level || level.levelNum !== nextState.levelNum || level.seed !== nextState.seed) {
+                    level = levelFor(nextState.levelNum || 1, nextState.coop);
                     camX = 0; camSnap = true; parts = []; gateAnim = {}; bannerQ = [];
                     strikeT.clear(); prevFoeState.clear();
                     saved = false; prevPhase = "ready";

@@ -103,6 +103,186 @@ export const META = {
 /* ================= pure logic (serializable state) ================= */
 const TARGET = 100;
 const MODES = { draw: "Draw", block: "Block", fives: "All Fives" };
+
+/* ================= campaign: 100 predefined + endless 101+ ================= */
+const SAVE_KEY = "dominoCampaign_v1";
+const LEGACY_KEYS = ["dominoBest", "dominoProgress", "dominoSave"]; // no old campaign, but clear just in case
+
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function rngFor(seed) { return mulberry32((seed | 0) || 1); }
+function shuffleSeeded(arr, rnd) {
+  const c = arr.slice();
+  for (let i = c.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [c[i], c[j]] = [c[j], c[i]];
+  }
+  return c;
+}
+function loadProgress() {
+  try {
+    for (const k of LEGACY_KEYS) { try { localStorage.removeItem(k); } catch (_) {} }
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return { unlocked: 1 };
+    const p = JSON.parse(raw);
+    return { unlocked: Math.max(1, Math.min(9999, Math.floor(+p.unlocked || 1))) };
+  } catch (_) { return { unlocked: 1 }; }
+}
+function saveProgress(unlocked) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ unlocked: Math.max(1, Math.floor(unlocked)) })); } catch (_) {}
+}
+
+const LEVELS = [
+  {id:1,name:"First Draw",mode:"draw",ai:"easy",seed:1001,turn:0,objective:{type:'win'}},
+  {id:2,name:"Open Hand",mode:"draw",ai:"easy",seed:1018,turn:0,objective:{type:'win'}},
+  {id:3,name:"Double Start",mode:"draw",ai:"easy",seed:1035,turn:0,objective:{type:'win'}},
+  {id:4,name:"Clean Match",mode:"draw",ai:"easy",seed:1052,turn:0,objective:{type:'win'}},
+  {id:5,name:"Easy Yard",mode:"draw",ai:"easy",seed:1069,turn:0,objective:{type:'win'}},
+  {id:6,name:"Steady Play",mode:"draw",ai:"easy",seed:1086,turn:0,objective:{type:'win'}},
+  {id:7,name:"Low Pips",mode:"draw",ai:"easy",seed:1103,turn:0,objective:{type:'win'}},
+  {id:8,name:"Quick Domino",mode:"draw",ai:"easy",seed:1120,turn:0,objective:{type:'win'}},
+  {id:9,name:"Safe Pass",mode:"draw",ai:"easy",seed:1137,turn:0,objective:{type:'win'}},
+  {id:10,name:"Warm Up",mode:"draw",ai:"easy",seed:1154,turn:0,objective:{type:'win'}},
+  {id:11,name:"Block Intro",mode:"block",ai:"easy",seed:2001,turn:0,objective:{type:'win'}},
+  {id:12,name:"No Yard",mode:"block",ai:"easy",seed:2020,turn:1,objective:{type:'win'}},
+  {id:13,name:"Tight Block",mode:"block",ai:"easy",seed:2039,turn:0,objective:{type:'win'}},
+  {id:14,name:"Hold Line",mode:"block",ai:"easy",seed:2058,turn:1,objective:{type:'win'}},
+  {id:15,name:"Close Ends",mode:"block",ai:"easy",seed:2077,turn:0,objective:{type:'win'}},
+  {id:16,name:"Block Patience",mode:"block",ai:"normal",seed:2096,turn:1,objective:{type:'win'}},
+  {id:17,name:"Narrow Path",mode:"block",ai:"normal",seed:2115,turn:0,objective:{type:'win'}},
+  {id:18,name:"Double Block",mode:"block",ai:"normal",seed:2134,turn:1,objective:{type:'win'}},
+  {id:19,name:"End Control",mode:"block",ai:"normal",seed:2153,turn:0,objective:{type:'win'}},
+  {id:20,name:"Block Test",mode:"block",ai:"normal",seed:2172,turn:1,objective:{type:'win'}},
+  {id:21,name:"Draw Duel",mode:"draw",ai:"normal",seed:3001,turn:1,objective:{type:'win'}},
+  {id:22,name:"Mid Yard",mode:"draw",ai:"normal",seed:3024,turn:0,objective:{type:'win'}},
+  {id:23,name:"Pip Race",mode:"draw",ai:"normal",seed:3047,turn:0,objective:{type:'win'}},
+  {id:24,name:"Chain Builder",mode:"draw",ai:"normal",seed:3070,turn:1,objective:{type:'win'}},
+  {id:25,name:"Smart Draw",mode:"draw",ai:"normal",seed:3093,turn:0,objective:{type:'win'}},
+  {id:26,name:"Turn Swing",mode:"draw",ai:"normal",seed:3116,turn:0,objective:{type:'win'}},
+  {id:27,name:"Mixed Hand",mode:"draw",ai:"normal",seed:3139,turn:1,objective:{type:'win'}},
+  {id:28,name:"Double Trouble",mode:"draw",ai:"normal",seed:3162,turn:0,objective:{type:'win'}},
+  {id:29,name:"Draw Pressure",mode:"draw",ai:"normal",seed:3185,turn:0,objective:{type:'win'}},
+  {id:30,name:"Midgame",mode:"draw",ai:"normal",seed:3208,turn:1,objective:{type:'win'}},
+  {id:31,name:"Clean Win",mode:"draw",ai:"normal",seed:4001,turn:0,objective:{type:'win_margin',margin:5}},
+  {id:32,name:"Pip Margin",mode:"draw",ai:"normal",seed:4030,turn:0,objective:{type:'win_margin',margin:7}},
+  {id:33,name:"Wide Gap",mode:"draw",ai:"normal",seed:4059,turn:0,objective:{type:'win_margin',margin:9}},
+  {id:34,name:"Big Domino",mode:"draw",ai:"normal",seed:4088,turn:0,objective:{type:'win_margin',margin:11}},
+  {id:35,name:"Strong Finish",mode:"draw",ai:"normal",seed:4117,turn:0,objective:{type:'win_margin',margin:13}},
+  {id:36,name:"Fives Intro",mode:"fives",ai:"normal",seed:5001,turn:0,objective:{type:'win'}},
+  {id:37,name:"Count Five",mode:"fives",ai:"normal",seed:5032,turn:1,objective:{type:'win'}},
+  {id:38,name:"Score Ten",mode:"fives",ai:"normal",seed:5063,turn:0,objective:{type:'win'}},
+  {id:39,name:"End Sum",mode:"fives",ai:"normal",seed:5094,turn:1,objective:{type:'win'}},
+  {id:40,name:"Fives Flow",mode:"fives",ai:"normal",seed:5125,turn:0,objective:{type:'win'}},
+  {id:41,name:"Board Math",mode:"fives",ai:"normal",seed:5156,turn:1,objective:{type:'win'}},
+  {id:42,name:"Five Patch",mode:"fives",ai:"normal",seed:5187,turn:0,objective:{type:'win'}},
+  {id:43,name:"Pip Count",mode:"fives",ai:"normal",seed:5218,turn:1,objective:{type:'win'}},
+  {id:44,name:"Fives Duel",mode:"fives",ai:"normal",seed:5249,turn:0,objective:{type:'win'}},
+  {id:45,name:"Score Rush",mode:"fives",ai:"normal",seed:5280,turn:1,objective:{type:'win'}},
+  {id:46,name:"Score 10",mode:"fives",ai:"normal",seed:6001,turn:0,objective:{type:'score_round',points:10}},
+  {id:47,name:"Score 15",mode:"fives",ai:"normal",seed:6038,turn:0,objective:{type:'score_round',points:15}},
+  {id:48,name:"Score 20",mode:"fives",ai:"normal",seed:6075,turn:0,objective:{type:'score_round',points:20}},
+  {id:49,name:"Score 25",mode:"fives",ai:"normal",seed:6112,turn:0,objective:{type:'score_round',points:25}},
+  {id:50,name:"Score 30",mode:"fives",ai:"normal",seed:6149,turn:0,objective:{type:'score_round',points:30}},
+  {id:51,name:"Hard Block",mode:"block",ai:"normal",seed:7001,turn:1,objective:{type:'win'}},
+  {id:52,name:"No Rescue",mode:"block",ai:"normal",seed:7042,turn:0,objective:{type:'win'}},
+  {id:53,name:"Tight Yardless",mode:"block",ai:"normal",seed:7083,turn:1,objective:{type:'win'}},
+  {id:54,name:"Locked Gate",mode:"block",ai:"normal",seed:7124,turn:0,objective:{type:'win'}},
+  {id:55,name:"Block Mind",mode:"block",ai:"hard",seed:7165,turn:1,objective:{type:'win'}},
+  {id:56,name:"End Trap",mode:"block",ai:"hard",seed:7206,turn:0,objective:{type:'win'}},
+  {id:57,name:"Cold Block",mode:"block",ai:"hard",seed:7247,turn:1,objective:{type:'win'}},
+  {id:58,name:"Block Wall",mode:"block",ai:"hard",seed:7288,turn:0,objective:{type:'win'}},
+  {id:59,name:"Dead End",mode:"block",ai:"hard",seed:7329,turn:1,objective:{type:'win'}},
+  {id:60,name:"Block Master",mode:"block",ai:"hard",seed:7370,turn:0,objective:{type:'win'}},
+  {id:61,name:"Block Margin",mode:"block",ai:"hard",seed:8001,turn:0,objective:{type:'win_margin',margin:4}},
+  {id:62,name:"Pip Squeeze",mode:"block",ai:"hard",seed:8044,turn:0,objective:{type:'win_margin',margin:6}},
+  {id:63,name:"Lean Win",mode:"block",ai:"hard",seed:8087,turn:0,objective:{type:'win_margin',margin:8}},
+  {id:64,name:"Tight Margin",mode:"block",ai:"hard",seed:8130,turn:0,objective:{type:'win_margin',margin:10}},
+  {id:65,name:"Block Crush",mode:"block",ai:"hard",seed:8173,turn:0,objective:{type:'win_margin',margin:12}},
+  {id:66,name:"Hard Draw",mode:"draw",ai:"hard",seed:9001,turn:0,objective:{type:'win'}},
+  {id:67,name:"Deep Yard",mode:"draw",ai:"hard",seed:9048,turn:1,objective:{type:'win'}},
+  {id:68,name:"Bot Pressure",mode:"draw",ai:"hard",seed:9095,turn:0,objective:{type:'win'}},
+  {id:69,name:"Long Chain",mode:"draw",ai:"hard",seed:9142,turn:1,objective:{type:'win'}},
+  {id:70,name:"Draw Grind",mode:"draw",ai:"hard",seed:9189,turn:0,objective:{type:'win'}},
+  {id:71,name:"Late Draw",mode:"draw",ai:"hard",seed:9236,turn:1,objective:{type:'win'}},
+  {id:72,name:"Risky Yard",mode:"draw",ai:"hard",seed:9283,turn:0,objective:{type:'win'}},
+  {id:73,name:"Hard Hand",mode:"draw",ai:"hard",seed:9330,turn:1,objective:{type:'win'}},
+  {id:74,name:"Draw Storm",mode:"draw",ai:"hard",seed:9377,turn:0,objective:{type:'win'}},
+  {id:75,name:"Endgame Draw",mode:"draw",ai:"hard",seed:9424,turn:1,objective:{type:'win'}},
+  {id:76,name:"Hard Margin",mode:"draw",ai:"hard",seed:10001,turn:0,objective:{type:'win_margin',margin:8}},
+  {id:77,name:"Pip Master",mode:"draw",ai:"hard",seed:10054,turn:0,objective:{type:'win_margin',margin:10}},
+  {id:78,name:"Big Gap",mode:"draw",ai:"hard",seed:10107,turn:0,objective:{type:'win_margin',margin:12}},
+  {id:79,name:"Dominant",mode:"draw",ai:"hard",seed:10160,turn:0,objective:{type:'win_margin',margin:14}},
+  {id:80,name:"Crushing Win",mode:"draw",ai:"hard",seed:10213,turn:0,objective:{type:'win_margin',margin:16}},
+  {id:81,name:"Fives Hard",mode:"fives",ai:"hard",seed:11001,turn:1,objective:{type:'win'}},
+  {id:82,name:"Sharp Count",mode:"fives",ai:"hard",seed:11060,turn:0,objective:{type:'win'}},
+  {id:83,name:"Fives Trap",mode:"fives",ai:"hard",seed:11119,turn:1,objective:{type:'win'}},
+  {id:84,name:"Score Fight",mode:"fives",ai:"hard",seed:11178,turn:0,objective:{type:'win'}},
+  {id:85,name:"Hard Fives",mode:"fives",ai:"hard",seed:11237,turn:1,objective:{type:'win'}},
+  {id:86,name:"Score 20 Hard",mode:"fives",ai:"hard",seed:11296,turn:0,objective:{type:'score_round',points:20}},
+  {id:87,name:"Score 25 Hard",mode:"fives",ai:"hard",seed:11355,turn:1,objective:{type:'score_round',points:25}},
+  {id:88,name:"Score 30 Hard",mode:"fives",ai:"hard",seed:11414,turn:0,objective:{type:'score_round',points:30}},
+  {id:89,name:"Fives Edge",mode:"fives",ai:"hard",seed:11473,turn:1,objective:{type:'win'}},
+  {id:90,name:"Fives Pro",mode:"fives",ai:"hard",seed:11532,turn:0,objective:{type:'win'}},
+  {id:91,name:"Final Draw",mode:"draw",ai:"hard",seed:12001,turn:1,objective:{type:'win'}},
+  {id:92,name:"Final Block",mode:"block",ai:"hard",seed:12062,turn:0,objective:{type:'win'}},
+  {id:93,name:"Final Fives",mode:"fives",ai:"hard",seed:12123,turn:1,objective:{type:'win'}},
+  {id:94,name:"Margin Test",mode:"draw",ai:"hard",seed:12184,turn:0,objective:{type:'win_margin',margin:12}},
+  {id:95,name:"Block Siege",mode:"block",ai:"hard",seed:12245,turn:1,objective:{type:'win_margin',margin:10}},
+  {id:96,name:"Score 35",mode:"fives",ai:"hard",seed:12306,turn:0,objective:{type:'score_round',points:35}},
+  {id:97,name:"Last Draw",mode:"draw",ai:"hard",seed:12367,turn:1,objective:{type:'win'}},
+  {id:98,name:"Last Block",mode:"block",ai:"hard",seed:12428,turn:0,objective:{type:'win'}},
+  {id:99,name:"Last Fives",mode:"fives",ai:"hard",seed:12489,turn:1,objective:{type:'score_round',points:30}},
+  {id:100,name:"Grand Domino",mode:"draw",ai:"hard",seed:12550,turn:0,objective:{type:'win_margin',margin:15}},
+];
+
+function makeEndlessLevel(n) {
+  // Deterministic/seeded endless generator from level 101+ (no new files).
+  const i = n - 101;
+  const modes = ["draw", "block", "fives"];
+  const mode = modes[i % 3];
+  const ai = i % 5 === 0 ? "hard" : (i % 2 === 0 ? "hard" : "normal");
+  const turn = i % 2 === 0 ? 0 : 1;
+  const seed = 20000 + n * 97;
+  let objective = { type: "win" };
+  if (mode === "fives" && i % 4 === 1) objective = { type: "score_round", points: Math.min(60, 20 + Math.floor(i / 3) * 5) };
+  else if (i % 4 === 3) objective = { type: "win_margin", margin: Math.min(25, 6 + Math.floor(i / 4) * 2) };
+  return { id: n, name: "Endless " + n, mode, ai, seed, turn, objective, endless: true };
+}
+function getLevel(n) {
+  const num = Math.max(1, Math.floor(+n || 1));
+  if (num <= LEVELS.length) return { ...LEVELS[num - 1], num, endless: false };
+  return { ...makeEndlessLevel(num), num, endless: true };
+}
+function objectiveText(obj) {
+  if (!obj) return "Win the round";
+  if (obj.type === "win_margin") return "Win by margin " + obj.margin + "+ pips";
+  if (obj.type === "score_round") return "Score " + obj.points + "+ points this round";
+  return "Win the round";
+}
+function objectiveMet(state, mySeat) {
+  const obj = state.level?.objective || { type: "win" };
+  const e = state.endInfo;
+  if (!e) return false;
+  if (obj.type === "score_round") {
+    // success if player gained enough points during the round (All Fives)
+    const gained = state.roundPoints ? (state.roundPoints[mySeat] || 0) : 0;
+    return gained >= (obj.points || 0);
+  }
+  if (e.winner !== mySeat) return false;
+  if (obj.type === "win_margin") {
+    const myP = e.pips[mySeat] ?? 0;
+    const opP = e.pips[1 - mySeat] ?? 0;
+    return (opP - myP) >= (obj.margin || 0);
+  }
+  return true; // win
+}
 const pips = (t) => t.a + t.b;
 const sum = (h) => h.reduce((x, t) => x + pips(t), 0);
 const round5 = (n) => Math.round(n / 5) * 5;
@@ -128,17 +308,30 @@ function blank(hostSeat) {
         leftEnd: null, rightEnd: null, turn: 0,
         score: [0, 0], passes: 0, over: false, winner: null,
         locked: false, round: 0, last: null, endInfo: null,
+        level: null, campaign: false, roundPoints: [0, 0], ai: "normal",
+        campaignResult: null,
     };
 }
-/* standard shuffled deal - random first player, no level generator */
-function deal(mode, hostSeat, round = 1, score = [0, 0]) {
-    const deck = shuffle(makeSet());
+/* Deal a round. When `level` is provided (campaign), deal is deterministic/seeded. */
+function deal(mode, hostSeat, round = 1, score = [0, 0], opts = {}) {
+    const level = opts.level || null;
+    const seed = (level && level.seed != null) ? level.seed : (opts.seed != null ? opts.seed : null);
+    const deck = seed != null ? shuffleSeeded(makeSet(), rngFor(seed)) : shuffle(makeSet());
+    let turn;
+    if (level && level.turn !== undefined && level.turn !== "random") turn = Number(level.turn) ? 1 : 0;
+    else if (opts.turn !== undefined && opts.turn !== "random") turn = Number(opts.turn) ? 1 : 0;
+    else turn = (seed != null ? rngFor(seed + 999)() : Math.random()) < 0.5 ? 0 : 1;
     return {
         ...blank(hostSeat), phase: "play", mode,
         hands: [deck.slice(0, 7), deck.slice(7, 14)],
         boneyard: deck.slice(14),
-        turn: Math.random() < 0.5 ? 0 : 1,
+        turn,
         score: score.slice(), round,
+        level,
+        campaign: Boolean(opts.campaign),
+        ai: (level && level.ai) || opts.ai || "normal",
+        roundPoints: [0, 0],
+        campaignResult: null,
     };
 }
 function playable(s, i) {
@@ -175,10 +368,11 @@ function place(s, i, tileIdx, side) {
         if (tot > 0 && tot % 5 === 0) gained = tot;
     }
     const score = s.score.slice();
-    if (gained) score[i] += gained;
+    const roundPoints = (s.roundPoints || [0, 0]).slice();
+    if (gained) { score[i] += gained; roundPoints[i] += gained; }
     return {
         s: {
-            ...s, hands, chain, leftEnd: L, rightEnd: R, score,
+            ...s, hands, chain, leftEnd: L, rightEnd: R, score, roundPoints,
             passes: 0, turn: 1 - i,
             last: { by: i, kind: "play", a: tile.a, b: tile.b, gained },
         },
@@ -210,26 +404,47 @@ function pass(s) {
 function finish(s, winner, kind) {
     const p = [sum(s.hands[0]), sum(s.hands[1])];
     const score = s.score.slice();
+    const roundPoints = (s.roundPoints || [0, 0]).slice();
     let gained = 0;
     if (s.mode === "fives" && winner != null) {
         gained = round5(p[1 - winner]);
         score[winner] += gained;
+        roundPoints[winner] += gained;
     }
     const hit = s.mode === "fives" && (score[0] >= TARGET || score[1] >= TARGET);
-    const phase = s.mode === "fives" && !hit ? "round" : "over";
-    return { ...s, score, over: true, winner, locked: kind === "locked", phase, endInfo: { kind, winner, pips: p, gained } };
+    // Campaign: a single scenario ends as "over" (level result). Free play keeps fives round-to-100.
+    const phase = (!s.campaign && s.mode === "fives" && !hit) ? "round" : "over";
+    return { ...s, score, roundPoints, over: true, winner, locked: kind === "locked", phase, endInfo: { kind, winner, pips: p, gained } };
 }
 function bestMove(s, i) {
     const moves = playable(s, i);
-    let best = null, bv = -1;
+    let best = null, bv = -1e9;
     for (const m of moves) {
         const r = place(s, i, m.tileIdx, m.side);
         if (r.err) continue;
         const t = s.hands[i][m.tileIdx];
+        // Heuristic: score gain, shed heavy tiles, prefer doubles, keep flexibility.
         const v = (r.gained || 0) * 100 + pips(t) + (t.a === t.b ? 5 : 0);
         if (v > bv) { bv = v; best = m; }
     }
     return best;
+}
+function pickBotMove(s, i) {
+    const moves = playable(s, i);
+    if (!moves.length) return null;
+    const ai = s.ai || "normal";
+    if (ai === "easy") {
+        // 55% random, else best (gentle).
+        if (Math.random() < 0.55) return moves[(Math.random() * moves.length) | 0];
+        return bestMove(s, i);
+    }
+    if (ai === "normal") {
+        // 15% random among legal moves for variety, else best.
+        if (Math.random() < 0.15) return moves[(Math.random() * moves.length) | 0];
+        return bestMove(s, i);
+    }
+    // hard: best move.
+    return bestMove(s, i);
 }
 /* Firebase RTDB drops empty arrays - rebuild them on receive */
 function normalize(s) {
@@ -238,8 +453,11 @@ function normalize(s) {
         ...s,
         hands: [(s.hands && s.hands[0]) || [], (s.hands && s.hands[1]) || []],
         boneyard: s.boneyard || [], chain: s.chain || [], score: s.score || [0, 0],
+        roundPoints: s.roundPoints || [0, 0],
         leftEnd: s.leftEnd ?? null, rightEnd: s.rightEnd ?? null,
         winner: s.winner ?? null, last: s.last || null, endInfo: s.endInfo || null,
+        level: s.level || null, campaign: Boolean(s.campaign), ai: s.ai || "normal",
+        campaignResult: s.campaignResult || null,
     };
 }
 
@@ -290,6 +508,7 @@ export function mount(root, context = {}) {
       info: [
         { raw: '<span class="gui-chip dm-chip"><i class="dm-dot" data-hud="dot"></i><span data-hud="status" aria-live="polite">Ready</span></span>' },
         { raw: '<span class="gui-chip dm-chip" data-hud="mode">Solo</span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="level" hidden></span>' },
         { raw: '<span class="gui-chip dm-chip" data-hud="round" hidden></span>' },
         { raw: '<span class="gui-chip dm-chip" data-hud="score" hidden></span>' },
         { raw: '<span class="gui-chip dm-chip" data-hud="bone" hidden></span>' },
@@ -365,7 +584,7 @@ export function mount(root, context = {}) {
     const $ = (s) => root.querySelector(s);
     const statusEl = $('[data-hud="status"]');
     const chips = {
-        mode: $('[data-hud="mode"]'), round: $('[data-hud="round"]'),
+        mode: $('[data-hud="mode"]'), level: $('[data-hud="level"]'), round: $('[data-hud="round"]'),
         score: $('[data-hud="score"]'), bone: $('[data-hud="bone"]'),
         chain: $('[data-hud="chain"]'), hand: $('[data-hud="hand"]'), seat: $('[data-hud="seat"]'),
     };
@@ -405,6 +624,8 @@ export function mount(root, context = {}) {
     let msgOverride = null;
     let lastChainLen = 0;
     const unsubs = [];
+    let progress = loadProgress();
+    let campaignLevel = Math.max(1, progress.unlocked || 1);
 
     /* Pause-aware timers: the bot and flash messages freeze, and Date.now()
        anchors shift on resume so nothing jumps ahead after unpausing. */
@@ -471,10 +692,22 @@ export function mount(root, context = {}) {
             if (state.phase !== "menu" || !privileged || !MODES[action.mode]) return;
             cancelBot(); history = [];
             state = deal(action.mode, state.hostSeat);
+        } else if (t === "startCampaign") {
+            if (state.phase !== "menu" || !privileged || online) return;
+            const n = Math.max(1, Math.floor(+action.level || campaignLevel || 1));
+            campaignLevel = n;
+            const lvl = getLevel(n);
+            cancelBot(); history = [];
+            state = deal(lvl.mode, state.hostSeat, 1, [0, 0], { level: lvl, campaign: true, ai: lvl.ai });
         } else if (t === "restart") {
             if (state.phase === "menu" || !privileged) return;
             cancelBot(); history = [];
-            state = deal(state.mode, state.hostSeat); // same mode, fresh deal
+            if (state.campaign && state.level) {
+                const lvl = getLevel(state.level.num || campaignLevel || 1);
+                state = deal(lvl.mode, state.hostSeat, 1, [0, 0], { level: lvl, campaign: true, ai: lvl.ai });
+            } else {
+                state = deal(state.mode, state.hostSeat); // same mode, fresh deal
+            }
         } else if (t === "menu") {
             if (!privileged) return;
             cancelBot(); history = [];
@@ -483,6 +716,18 @@ export function mount(root, context = {}) {
             if (state.phase !== "round" || !privileged) return;
             cancelBot(); history = [];
             state = deal(state.mode, state.hostSeat, state.round + 1, state.score);
+        } else if (t === "nextLevel") {
+            if (state.phase !== "over" || !privileged || !state.campaign) return;
+            const cur = state.level?.num || campaignLevel || 1;
+            campaignLevel = Math.max(1, cur + 1);
+            const lvl = getLevel(campaignLevel);
+            cancelBot(); history = [];
+            state = deal(lvl.mode, state.hostSeat, 1, [0, 0], { level: lvl, campaign: true, ai: lvl.ai });
+        } else if (t === "retryLevel") {
+            if (state.phase !== "over" || !privileged || !state.campaign) return;
+            const lvl = getLevel(state.level?.num || campaignLevel || 1);
+            cancelBot(); history = [];
+            state = deal(lvl.mode, state.hostSeat, 1, [0, 0], { level: lvl, campaign: true, ai: lvl.ai });
         } else if (t === "play") {
             if (state.phase !== "play" || actor !== state.turn) return;
             const r = place(state, actor, action.tileIdx | 0, String(action.side));
@@ -517,7 +762,20 @@ export function mount(root, context = {}) {
         applyAction(action, online ? state.hostSeat : 0);
     }
 
+    function maybeSaveCampaign() {
+        if (online || !state || !state.campaign || state.phase !== "over") return;
+        const my = mySeat();
+        if (!objectiveMet(state, my)) return;
+        const next = Math.max(progress.unlocked || 1, (state.level?.num || 1) + 1);
+        if (next > (progress.unlocked || 1)) {
+            progress = { unlocked: next };
+            campaignLevel = Math.max(campaignLevel, next);
+            saveProgress(next);
+        }
+    }
+
     function publish() {
+        maybeSaveCampaign();
         render();
         if (online && room.isHost) room.publishState(clone(state)).catch(console.warn);
         maybeBot();
@@ -532,7 +790,8 @@ export function mount(root, context = {}) {
         if (!state || state.phase !== "play" || state.turn !== 1) return;
         const moves = playable(state, 1);
         if (moves.length) {
-            const m = bestMove(state, 1);
+            const m = pickBotMove(state, 1);
+            if (!m) return;
             applyAction({ type: "play", tileIdx: m.tileIdx, side: m.side }, 1);
         } else if (state.mode === "draw" && state.boneyard.length) {
             applyAction({ type: "draw" }, 1); // maybeBot() chains the follow-up play
@@ -768,17 +1027,27 @@ export function mount(root, context = {}) {
         const hint = cheats.hint && mine ? bestMove(s, my) : null;
 
         /* status + chips */
+        const camp = s.campaign && s.level;
         statusEl.textContent =
             s.phase === "menu" ? (priv() ? "Choose a mode" : "Waiting for host...") :
                 s.phase === "play" ? (mine ? "Your turn" : online ? "Opponent's turn" : "Bot is thinking...") :
                     s.phase === "round" ? "Round over" :
+                        camp ? (objectiveMet(s, my) ? "Level clear" : "Level failed") :
                         s.winner == null ? "Tie" : s.winner === my ? "You win" : oppName() + " wins";
         chips.mode.textContent = s.mode ? MODES[s.mode] : "-";
-        chips.round.hidden = !(inGame && s.mode === "fives");
+        chips.level.hidden = !camp;
+        if (camp) {
+            const ln = s.level.num || 1;
+            chips.level.textContent = (ln > LEVELS.length ? "Endless " + ln : "Level " + ln + "/100") + " - " + (s.level.name || "");
+        }
+        chips.round.hidden = !(inGame && s.mode === "fives" && !camp);
         chips.score.hidden = !(inGame && s.mode === "fives");
         if (inGame && s.mode === "fives") {
-            chips.round.textContent = "Round " + s.round;
-            chips.score.textContent = "You " + s.score[my] + " / " + s.score[opp];
+            if (!camp) chips.round.textContent = "Round " + s.round;
+            const rp = s.roundPoints || [0, 0];
+            chips.score.textContent = camp
+                ? ("Pts " + (rp[my] || 0) + "/" + (s.level?.objective?.type === "score_round" ? s.level.objective.points : "-"))
+                : ("You " + s.score[my] + " / " + s.score[opp]);
         }
         chips.bone.hidden = !inGame;
         if (inGame) chips.bone.textContent = "Yard " + s.boneyard.length;
@@ -810,9 +1079,10 @@ export function mount(root, context = {}) {
         rendBtn.classList.toggle("dm-live", rLive);
 
         /* message */
+        const objMsg = (camp && inGame) ? ("Objective: " + objectiveText(s.level.objective)) : "";
         msgEl.textContent = msgOverride ??
             (s.phase === "round" || s.phase === "over" ? endReason(s, my) :
-                inGame ? lastMsg(s, my) : "");
+                inGame ? (lastMsg(s, my) || objMsg) : "");
 
         /* hand */
         handEl.innerHTML = s.hands[my].map((t, k) => {
@@ -844,12 +1114,15 @@ export function mount(root, context = {}) {
 
         /* overlay cards (visibility handled by syncUI) */
         if (s.phase === "menu") {
+            const campN = Math.max(1, progress.unlocked || 1);
+            const campLabel = campN > LEVELS.length ? "Campaign - Endless " + campN : "Campaign - Level " + campN;
             card.menu.innerHTML = '<div class="dm-head"><h3>Domino</h3></div>' +
-                '<div class="dm-stats"><p>Choose a variant to start.</p></div>' +
+                '<div class="dm-stats"><p>Campaign 100 level + endless 101+. Atau main free play.</p></div>' +
                 '<div class="dm-foot dm-stack">' + (priv()
-                    ? '<button type="button" class="dm-btn dm-acc dm-wide" data-mode="draw">Draw</button>' +
-                    '<button type="button" class="dm-btn dm-wide" data-mode="block">Block</button>' +
-                    '<button type="button" class="dm-btn dm-wide" data-mode="fives">All Fives - to ' + TARGET + "</button>"
+                    ? (!online ? '<button type="button" class="dm-btn dm-acc dm-wide" data-act="start-campaign">' + esc(campLabel) + "</button>" : "") +
+                    '<button type="button" class="dm-btn ' + (online ? "dm-acc " : "") + 'dm-wide" data-mode="draw">Free Play - Draw</button>' +
+                    '<button type="button" class="dm-btn dm-wide" data-mode="block">Free Play - Block</button>' +
+                    '<button type="button" class="dm-btn dm-wide" data-mode="fives">Free Play - All Fives - to ' + TARGET + "</button>"
                     : '<p class="dm-wait">Waiting for host...</p>') + "</div>";
         }
         if (s.phase === "round") {
@@ -863,15 +1136,38 @@ export function mount(root, context = {}) {
         if (s.phase === "over") {
             const tie = s.winner == null;
             const you = !tie && s.winner === my;
-            card.over.innerHTML = '<div class="dm-head"><h3 class="' + (tie ? "" : you ? "dm-win" : "dm-lose") + '">' +
-                (tie ? "Tie" : you ? "You win" : esc(oppName()) + " wins") + "</h3></div>" +
-                '<div class="dm-stats"><p>' + esc(endReason(s, my)) +
-                (s.mode === "fives" ? " - final You " + s.score[my] + " / " + esc(oppName()) + " " + s.score[opp] : "") +
-                "</p></div>" +
-                '<div class="dm-foot dm-stack">' + (priv()
-                    ? '<button type="button" class="dm-btn dm-acc dm-wide" data-act="restart">Play again</button>' +
-                    '<button type="button" class="dm-btn dm-wide" data-act="modes">Change mode</button>'
-                    : '<p class="dm-wait">Waiting for host...</p>') + "</div>";
+            const camp = s.campaign && s.level;
+            const met = camp ? objectiveMet(s, my) : you;
+            const title = camp ? (met ? "Level Clear" : "Level Failed") : (tie ? "Tie" : you ? "You win" : oppName() + " wins");
+            const cls = camp ? (met ? "dm-win" : "dm-lose") : (tie ? "" : you ? "dm-win" : "dm-lose");
+            let detail = endReason(s, my);
+            if (camp) {
+                const obj = s.level.objective;
+                detail += " - Objective: " + objectiveText(obj);
+                if (obj.type === "score_round") detail += " (You scored " + ((s.roundPoints && s.roundPoints[my]) || 0) + ")";
+                if (obj.type === "win_margin" && s.endInfo && s.endInfo.winner === my) {
+                    const mg = (s.endInfo.pips[1 - my] ?? 0) - (s.endInfo.pips[my] ?? 0);
+                    detail += " (Margin " + mg + ")";
+                }
+            } else if (s.mode === "fives") {
+                detail += " - final You " + s.score[my] + " / " + oppName() + " " + s.score[opp];
+            }
+            let buttons = "";
+            if (priv()) {
+                if (camp) {
+                    if (met) buttons += '<button type="button" class="dm-btn dm-acc dm-wide" data-act="next-level">Next level</button>';
+                    buttons += '<button type="button" class="dm-btn ' + (met ? "" : "dm-acc ") + 'dm-wide" data-act="retry-level">Retry</button>';
+                    buttons += '<button type="button" class="dm-btn dm-wide" data-act="modes">Menu</button>';
+                } else {
+                    buttons += '<button type="button" class="dm-btn dm-acc dm-wide" data-act="restart">Play again</button>' +
+                        '<button type="button" class="dm-btn dm-wide" data-act="modes">Change mode</button>';
+                }
+            } else {
+                buttons = '<p class="dm-wait">Waiting for host...</p>';
+            }
+            card.over.innerHTML = '<div class="dm-head"><h3 class="' + cls + '">' + esc(title) + "</h3></div>" +
+                '<div class="dm-stats"><p>' + esc(detail) + "</p></div>" +
+                '<div class="dm-foot dm-stack">' + buttons + "</div>";
         }
         syncUI();
     }
@@ -907,6 +1203,9 @@ export function mount(root, context = {}) {
             else if (act === "restart") submitAction({ type: "restart" });
             else if (act === "modes") submitAction({ type: "menu" });
             else if (act === "next") submitAction({ type: "next" });
+            else if (act === "start-campaign") { if (!online) submitAction({ type: "startCampaign", level: Math.max(campaignLevel, progress.unlocked || 1) }); }
+            else if (act === "next-level") submitAction({ type: "nextLevel" });
+            else if (act === "retry-level") submitAction({ type: "retryLevel" });
             else if (act === "sel-prev") moveSel(-1);
             else if (act === "sel-next") moveSel(1);
             else if (act === "play") playSelected();

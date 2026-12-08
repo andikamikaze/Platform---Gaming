@@ -50,13 +50,14 @@ export const META = {
     name: "Mini GTA",
     category: "action",
     catLabel: "Action",
-    desc: "Drive, shoot and finish ten jobs across three city districts.",
+    desc: "Drive, shoot and finish jobs across the city. 100 handcrafted campaign levels plus endless jobs after 100.",
     art: `<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16h31v8H7z"/><path d="M29 24l-4 11h8l4-11"/><path d="M21 24v4h4"/><path d="M33 16v-3"/></svg>`,
     bg: ["#c7d2fe", "#a5b4fc"],
 };
 
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mini-gta"), GAME_CSS);
+    clearLegacyCampaign();
     const { onExit = () => { } } = context;
     const app = root;
     const T = 40,
@@ -445,6 +446,84 @@ export function mount(root, context = {}) {
             ],
         },
     ];
+
+    /* ---------- campaign: 100 predefined levels + endless 101+ ---------- */
+    const CAMPAIGN_TOTAL = 100;
+    const CAMPAIGN_KEY = "miniGtaCampaignV1";
+    const CAMPAIGN_SCHEMA = 1;
+    const LEGACY_KEYS = ["miniGtaSave", "miniGtaBest", "miniGtaProgress"];
+    function buildCampaignLevels() {
+        const out = [];
+        for (let i = 1; i <= CAMPAIGN_TOTAL; i++) {
+            const base = (i - 1) % MISSIONS.length;
+            const tier = Math.floor((i - 1) / MISSIONS.length);
+            out.push({
+                id: i,
+                name: MISSIONS[base].name + " " + (tier + 1),
+                base,
+                rewardMul: 1 + tier * 0.35,
+                timeMul: Math.max(0.55, 1 - tier * 0.06),
+                heatAdd: tier * 6,
+                enemyMul: 1 + tier * 0.18,
+            });
+        }
+        return out;
+    }
+    const LEVELS = buildCampaignLevels();
+    function generateEndlessLevel(n) {
+        const k = n - CAMPAIGN_TOTAL;
+        const rng = mulberry32((n * 2654435761) >>> 0);
+        const tier = Math.floor((n - 1) / MISSIONS.length);
+        const base = (n - 1) % MISSIONS.length;
+        return {
+            id: n, endless: true,
+            name: "Endless " + k + " · " + MISSIONS[base].name,
+            base,
+            rewardMul: 1 + tier * 0.4 + rng() * 0.2,
+            timeMul: Math.max(0.45, 1 - tier * 0.05),
+            heatAdd: Math.min(120, tier * 6 + Math.floor(rng() * 10)),
+            enemyMul: 1 + tier * 0.2 + rng() * 0.1,
+        };
+    }
+    function getLevelDef(n) {
+        const num = Math.max(1, n | 0);
+        return num <= CAMPAIGN_TOTAL ? LEVELS[num - 1] : generateEndlessLevel(num);
+    }
+    function missionForLevel(n) {
+        const def = getLevelDef(n);
+        const src = MISSIONS[def.base];
+        const d = { ...src, steps: src.steps.map((s) => ({ ...s })) };
+        d.name = def.name;
+        d.levelNum = def.id;
+        d.reward = Math.round(src.reward * def.rewardMul);
+        if (src.time) d.time = Math.max(30, Math.round(src.time * def.timeMul));
+        d.heat = (src.heat || 0) + def.heatAdd;
+        if (src.ambush) d.ambush = Math.max(1, Math.round(src.ambush * def.enemyMul));
+        for (const s of d.steps) {
+            if (s.n) s.n = Math.max(1, Math.round(s.n * def.enemyMul));
+            if (s.sec) s.sec = Math.round(s.sec * Math.min(2, def.enemyMul));
+        }
+        return d;
+    }
+    function loadCampaign() {
+        try {
+            const raw = localStorage.getItem(CAMPAIGN_KEY);
+            if (raw) {
+                const d = JSON.parse(raw);
+                if (d && d.schema === CAMPAIGN_SCHEMA)
+                    return { schema: CAMPAIGN_SCHEMA, unlocked: clamp(d.unlocked | 0 || 1, 1, 99999) };
+            }
+        } catch (e) { /* storage blocked */ }
+        return { schema: CAMPAIGN_SCHEMA, unlocked: 1 };
+    }
+    function saveCampaign(c) {
+        try {
+            localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ schema: CAMPAIGN_SCHEMA, unlocked: clamp(c.unlocked | 0 || 1, 1, 99999) }));
+        } catch (e) { /* storage blocked */ }
+    }
+    function clearLegacyCampaign() {
+        try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (e) { /* storage blocked */ }
+    }
     const SHOPS = {
         ammo: {
             title: "Ammo Depot - Weapon Shop",
@@ -714,7 +793,7 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Mini GTA",
-          body: '<p class="sub">Vinnie runs the jobs in this town. Walk, drive, shoot and climb from a nobody to the final job. Watch your wanted stars: five levels of heat bring the whole force down on you.</p>' +
+          body: '<p class="sub">Vinnie runs the jobs in this town. Walk, drive, shoot and climb from a nobody through 100 campaign levels - endless jobs continue after level 100. Watch your wanted stars: five levels of heat bring the whole force down on you.</p>' +
             '<div class="keys"><b>WASD / Arrows</b> move or drive<br><b>Space</b> attack or fire<br><b>E</b> enter or exit cars, shop doors<br><b>Q</b> swap weapon · <b>M</b> medkit<br><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart</div>',
           footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Start game</button></div></div>',
         },
@@ -747,7 +826,8 @@ export function mount(root, context = {}) {
               "<b>Q</b> swap weapon · <b>M</b> use medkit",
             ] },
             { title: "The city", items: [
-              "Yellow marker: Vinnie's next job. Green markers: side work — street race, taxi, delivery.",
+              "Yellow marker: Vinnie's next campaign level. Green markers: side work — street race, taxi, delivery.",
+              "100 handcrafted levels, then endless generated jobs from level 101. Progress unlocks the next level.",
               "Colored doors: weapon, vehicle and general shops.",
               "Break away from the cops to cool your stars. Getting busted on a marked job fails it.",
             ] },
@@ -1209,6 +1289,7 @@ export function mount(root, context = {}) {
                 }));
                 for (let i = 0; i < 12; i++) spawnCiv(false);
                 for (let i = 0; i < 5; i++) spawnGang(false);
+                G.done = clamp(loadCampaign().unlocked - 1, 0, 99999);
                 copCd = civCd = shotHeatT = sideCd = 0;
                 pendingM = null;
                 hud.arm.hidden = false;
@@ -1970,15 +2051,17 @@ export function mount(root, context = {}) {
                 G.money += d.reward;
                 G.earned += d.reward;
                 G.done++;
+                const camp = loadCampaign();
+                if (camp.unlocked < G.done + 1) { camp.unlocked = G.done + 1; saveCampaign(camp); }
                 if (G.mission.car) G.mission.car.mission = false;
                 G.mission = null;
                 SFX.job();
-                if (G.done >= MISSIONS.length) {
+                if (G.done === CAMPAIGN_TOTAL) {
                     running = false;
                     showOver(
                         "win",
-                        "CAMPAIGN COMPLETE",
-                        "The final job is done and the town knows your name. Cash $" +
+                        "CAMPAIGN COMPLETE · 100 LEVEL",
+                        "Semua 100 level selesai dan kota mengenal namamu. Endless 101+ terbuka - tekan Play again untuk lanjut. Cash $" +
                         G.money +
                         ", kills " +
                         G.kills +
@@ -1986,11 +2069,15 @@ export function mount(root, context = {}) {
                         G.earned +
                         ".",
                     );
+                } else if (G.done > CAMPAIGN_TOTAL && G.done % 10 === 0) {
+                    toast("Endless milestone: level " + G.done + " selesai!");
                 } else
                     toast(
-                        "Job done: $" +
+                        "Level " +
+                        G.done +
+                        " selesai: $" +
                         d.reward +
-                        ". Meet Vinnie at the bar for the next one.",
+                        ". Temui Vinnie di bar untuk level berikutnya.",
                     );
             }
             function failMission(reason) {
@@ -2020,13 +2107,13 @@ export function mount(root, context = {}) {
                     if (
                         running &&
                         !paused &&
-                        G.done < MISSIONS.length &&
+                        G.done < 1000000 &&
                         offerCd <= 0 &&
                         dist(G.px, G.py, city.pois.bar.dx, city.pois.bar.dy) < 60
                     ) {
-                        const d = MISSIONS[G.done];
+                        const d = missionForLevel(G.done + 1);
                         pendingM = d;
-                        bName.textContent = "Job " + (G.done + 1) + "/10: " + d.name;
+                        bName.textContent = "Level " + (G.done + 1) + (G.done + 1 > CAMPAIGN_TOTAL ? " (Endless)" : "/" + CAMPAIGN_TOTAL) + ": " + d.name;
                         bSub.textContent =
                             d.brief +
                             " Reward $" +
@@ -2653,7 +2740,7 @@ export function mount(root, context = {}) {
                 if (G.mission) {
                     const M = G.mission,
                         st = M.d.steps[M.si];
-                    obj = "Job " + (G.done + 1) + "/10 " + M.d.name + ": " + st.t;
+                    obj = "Lv " + (G.done + 1) + " " + M.d.name + ": " + st.t;
                     if (st.k === "kill")
                         obj += " (" + Math.max(0, st.n - M.killed) + " left)";
                     if (st.k === "rob" || st.k === "hold")
@@ -2661,12 +2748,11 @@ export function mount(root, context = {}) {
                 } else if (G.side) {
                     const pt = sidePoint();
                     obj = "Side job: " + (pt ? pt.label : "");
-                } else if (G.done < MISSIONS.length)
+                } else
                     obj =
-                        "Meet Vinnie at the bar (yellow marker) for job " +
+                        "Meet Vinnie at the bar (yellow marker) for level " +
                         (G.done + 1) +
-                        "/10.";
-                else obj = "All jobs done. Free roam - stack cash!";
+                        (G.done + 1 > CAMPAIGN_TOTAL ? " (Endless)." : "/" + CAMPAIGN_TOTAL + ".");
                 hud.obj.textContent = obj;
                 hud.obj.hidden = !running;
                 hud.arrest.hidden = !(G.arrest > 0.1);

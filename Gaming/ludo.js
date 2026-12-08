@@ -46,6 +46,8 @@ const GAME_CSS = `
 .game-app[data-ludo] .ludo-pname{color:var(--gui-ink);font-weight:700}
 .game-app[data-ludo] .ludo-pstat b{color:var(--gui-ink);font-variant-numeric:tabular-nums}
 .game-app[data-ludo] .ludo-msg{flex:1 1 160px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gui-muted)}
+.game-app[data-ludo] [data-level-chip]{font-weight:700;color:var(--gui-ink)}
+.game-app[data-ludo] [data-obj-chip]{max-width:min(320px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .game-app[data-ludo] .ludo-pawn{cursor:default}
 .game-app[data-ludo] .ludo-pawn .ring{opacity:0;transition:opacity .12s}
 .game-app[data-ludo] .ludo-pawn.movable{cursor:pointer}
@@ -76,7 +78,7 @@ export const META = {
     name: "Ludo",
     category: "board",
     catLabel: "Board",
-    desc: "Race 4 pawns home, capture foes, exact roll to finish. vs AI or a friend.",
+    desc: "Race 4 pawns home through 100 handcrafted campaign scenarios vs AI, then endless 101+ scenarios.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="17" y="5" width="14" height="38" rx="3"/><rect x="5" y="17" width="38" height="14" rx="3"/><circle cx="11" cy="11" r="2.4" fill="currentColor" stroke="none"/><circle cx="37" cy="11" r="2.4" fill="currentColor" stroke="none"/><circle cx="11" cy="37" r="2.4" fill="currentColor" stroke="none"/><circle cx="37" cy="37" r="2.4" fill="currentColor" stroke="none"/><circle cx="24" cy="24" r="3.4" fill="currentColor" stroke="none"/></svg>',
     bg: ["#fee2e2", "#fecaca"],
 };
@@ -88,6 +90,8 @@ export function mount(root, context = {}) {
     const fallbackIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+
+
 
     /* ---------------- geometri papan ---------------- */
     const CELL = 40;
@@ -150,6 +154,3308 @@ export function mount(root, context = {}) {
         6: [[21, 18], [43, 18], [21, 32], [43, 32], [21, 46], [43, 46]],
     };
 
+
+    /* ---------------- campaign (100 handcrafted + endless 101+) ---------------- */
+    const CAMPAIGN_KEY = "ludoCampaign_v1";
+    const BEST_KEY = "ludoBestLevel_v1";
+    const LEGACY_KEYS = ["ludoBest", "ludoProgress"]; // versioned reset: old progress ignored
+    const MAX_PREDEFINED = 100;
+
+    // Board campaign shape: { id, name, setup:{red[4],blue[4]}, ai:{jitter,captureW,finishW,enterW,releaseW,safeW,threatW}, objective:{type:'win'|'home'|'capture', count?}, tip }
+    // Pawn pos: -1 yard, 0-50 track, 51-55 home stretch, 56 home.
+    const LEVELS = [
+    {
+        "id": 1,
+        "name": "First Roll",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 18,
+            "captureW": 40,
+            "finishW": 70,
+            "enterW": 10,
+            "releaseW": 25,
+            "safeW": 6,
+            "threatW": 2
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Roll a 6 to leave the yard. Race all pawns home."
+    },
+    {
+        "id": 2,
+        "name": "Open Yard",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 18,
+            "captureW": 40,
+            "finishW": 70,
+            "enterW": 10,
+            "releaseW": 25,
+            "safeW": 6,
+            "threatW": 2
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "You start with one pawn out. Keep momentum."
+    },
+    {
+        "id": 3,
+        "name": "Two Runners",
+        "setup": {
+            "red": [
+                0,
+                0,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 16,
+            "captureW": 45,
+            "finishW": 75,
+            "enterW": 12,
+            "releaseW": 28,
+            "safeW": 6,
+            "threatW": 2
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Two pawns out gives you options."
+    },
+    {
+        "id": 4,
+        "name": "Safe Steps",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 16,
+            "captureW": 45,
+            "finishW": 75,
+            "enterW": 14,
+            "releaseW": 30,
+            "safeW": 8,
+            "threatW": 3
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Land on star cells to stay safe."
+    },
+    {
+        "id": 5,
+        "name": "First Capture",
+        "setup": {
+            "red": [
+                10,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 15,
+            "captureW": 50,
+            "finishW": 75,
+            "enterW": 16,
+            "releaseW": 32,
+            "safeW": 8,
+            "threatW": 3
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Capture 1 enemy pawn to clear this level."
+    },
+    {
+        "id": 6,
+        "name": "Quick Home",
+        "setup": {
+            "red": [
+                48,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 15,
+            "captureW": 50,
+            "finishW": 80,
+            "enterW": 16,
+            "releaseW": 35,
+            "safeW": 8,
+            "threatW": 3
+        },
+        "objective": {
+            "type": "home",
+            "count": 1
+        },
+        "tip": "Bring 1 pawn home."
+    },
+    {
+        "id": 7,
+        "name": "Double Start",
+        "setup": {
+            "red": [
+                0,
+                5,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 14,
+            "captureW": 55,
+            "finishW": 80,
+            "enterW": 18,
+            "releaseW": 35,
+            "safeW": 8,
+            "threatW": 3
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Two pawns on the track. Plan your race."
+    },
+    {
+        "id": 8,
+        "name": "Lucky Six",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 14,
+            "captureW": 55,
+            "finishW": 80,
+            "enterW": 18,
+            "releaseW": 38,
+            "safeW": 9,
+            "threatW": 3
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "A 6 gives an extra roll. Use it well."
+    },
+    {
+        "id": 9,
+        "name": "The Chase",
+        "setup": {
+            "red": [
+                20,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                10,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 13,
+            "captureW": 60,
+            "finishW": 82,
+            "enterW": 20,
+            "releaseW": 38,
+            "safeW": 9,
+            "threatW": 4
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "You lead the chase. Don't get caught."
+    },
+    {
+        "id": 10,
+        "name": "Milestone I",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 13,
+            "captureW": 60,
+            "finishW": 85,
+            "enterW": 20,
+            "releaseW": 40,
+            "safeW": 10,
+            "threatW": 4
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Even start. Win your first real duel."
+    },
+    {
+        "id": 11,
+        "name": "Side by Side",
+        "setup": {
+            "red": [
+                5,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                5,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 12,
+            "captureW": 65,
+            "finishW": 85,
+            "enterW": 20,
+            "releaseW": 40,
+            "safeW": 10,
+            "threatW": 4
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Neck and neck."
+    },
+    {
+        "id": 12,
+        "name": "Blue Awake",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 12,
+            "captureW": 65,
+            "finishW": 85,
+            "enterW": 20,
+            "releaseW": 42,
+            "safeW": 10,
+            "threatW": 4
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue starts with a pawn out."
+    },
+    {
+        "id": 13,
+        "name": "Capture Practice",
+        "setup": {
+            "red": [
+                8,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                2,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 12,
+            "captureW": 70,
+            "finishW": 85,
+            "enterW": 20,
+            "releaseW": 42,
+            "safeW": 10,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Capture 1 pawn to clear the level."
+    },
+    {
+        "id": 14,
+        "name": "Home Stretch",
+        "setup": {
+            "red": [
+                45,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                -1,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 11,
+            "captureW": 70,
+            "finishW": 90,
+            "enterW": 22,
+            "releaseW": 42,
+            "safeW": 10,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "home",
+            "count": 1
+        },
+        "tip": "One pawn near home. Finish it."
+    },
+    {
+        "id": 15,
+        "name": "Two vs One",
+        "setup": {
+            "red": [
+                0,
+                8,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 11,
+            "captureW": 70,
+            "finishW": 90,
+            "enterW": 22,
+            "releaseW": 44,
+            "safeW": 10,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Use your extra pawn wisely."
+    },
+    {
+        "id": 16,
+        "name": "Star Hopper",
+        "setup": {
+            "red": [
+                13,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 11,
+            "captureW": 75,
+            "finishW": 90,
+            "enterW": 22,
+            "releaseW": 44,
+            "safeW": 11,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Safe stars can save your race."
+    },
+    {
+        "id": 17,
+        "name": "Bump Road",
+        "setup": {
+            "red": [
+                12,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                6,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 10,
+            "captureW": 80,
+            "finishW": 90,
+            "enterW": 22,
+            "releaseW": 44,
+            "safeW": 11,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Catch Blue on the road."
+    },
+    {
+        "id": 18,
+        "name": "Steady Pace",
+        "setup": {
+            "red": [
+                0,
+                13,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                0,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 10,
+            "captureW": 80,
+            "finishW": 90,
+            "enterW": 24,
+            "releaseW": 45,
+            "safeW": 11,
+            "threatW": 5
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has two pawns out too."
+    },
+    {
+        "id": 19,
+        "name": "Long Run",
+        "setup": {
+            "red": [
+                30,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                20,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 10,
+            "captureW": 85,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 45,
+            "safeW": 11,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "A long race with a small lead."
+    },
+    {
+        "id": 20,
+        "name": "Milestone II",
+        "setup": {
+            "red": [
+                0,
+                0,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                0,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 10,
+            "captureW": 85,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 45,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Two on two. Solid duel."
+    },
+    {
+        "id": 21,
+        "name": "Blue Pressure",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                5,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 9,
+            "captureW": 90,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 46,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue starts ahead. Catch up."
+    },
+    {
+        "id": 22,
+        "name": "Yard Breakout",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                8,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 9,
+            "captureW": 90,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 46,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Get out fast and race."
+    },
+    {
+        "id": 23,
+        "name": "Home Double",
+        "setup": {
+            "red": [
+                48,
+                50,
+                -1,
+                -1
+            ],
+            "blue": [
+                30,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 9,
+            "captureW": 90,
+            "finishW": 95,
+            "enterW": 24,
+            "releaseW": 46,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "home",
+            "count": 2
+        },
+        "tip": "Bring 2 pawns home."
+    },
+    {
+        "id": 24,
+        "name": "Hunter",
+        "setup": {
+            "red": [
+                6,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                4,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 9,
+            "captureW": 95,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 46,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "One capture changes everything."
+    },
+    {
+        "id": 25,
+        "name": "Mid Track",
+        "setup": {
+            "red": [
+                25,
+                10,
+                -1,
+                -1
+            ],
+            "blue": [
+                18,
+                0,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 9,
+            "captureW": 95,
+            "finishW": 92,
+            "enterW": 24,
+            "releaseW": 48,
+            "safeW": 12,
+            "threatW": 6
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Mid-game scramble."
+    },
+    {
+        "id": 26,
+        "name": "Blue Scout",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                18,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 95,
+            "finishW": 94,
+            "enterW": 26,
+            "releaseW": 48,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has a scout far ahead."
+    },
+    {
+        "id": 27,
+        "name": "Three Out",
+        "setup": {
+            "red": [
+                0,
+                8,
+                13,
+                -1
+            ],
+            "blue": [
+                0,
+                8,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 95,
+            "finishW": 94,
+            "enterW": 26,
+            "releaseW": 48,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Three pawns active. Manage the board."
+    },
+    {
+        "id": 28,
+        "name": "Corner Trap",
+        "setup": {
+            "red": [
+                24,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                18,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 100,
+            "finishW": 94,
+            "enterW": 26,
+            "releaseW": 48,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Set up a capture near the corner."
+    },
+    {
+        "id": 29,
+        "name": "Late Sprint",
+        "setup": {
+            "red": [
+                40,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                35,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 100,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 48,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Late sprint to the finish."
+    },
+    {
+        "id": 30,
+        "name": "Milestone III",
+        "setup": {
+            "red": [
+                0,
+                13,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 100,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Even mid-game. No gifts."
+    },
+    {
+        "id": 31,
+        "name": "Blue Duo",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                10,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 8,
+            "captureW": 100,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has two runners."
+    },
+    {
+        "id": 32,
+        "name": "Rescue Mission",
+        "setup": {
+            "red": [
+                52,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                40,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 100,
+            "finishW": 98,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 12,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "home",
+            "count": 1
+        },
+        "tip": "Get your lead pawn home."
+    },
+    {
+        "id": 33,
+        "name": "Crowded Track",
+        "setup": {
+            "red": [
+                0,
+                13,
+                26,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 105,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 13,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Busy board. Watch for captures."
+    },
+    {
+        "id": 34,
+        "name": "Hunter II",
+        "setup": {
+            "red": [
+                18,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                14,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 110,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 13,
+            "threatW": 7
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Capture 2 pawns in one match."
+    },
+    {
+        "id": 35,
+        "name": "Back Foot",
+        "setup": {
+            "red": [
+                10,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                20,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 105,
+            "finishW": 96,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is ahead. Turn it around."
+    },
+    {
+        "id": 36,
+        "name": "Stretch Run",
+        "setup": {
+            "red": [
+                50,
+                45,
+                -1,
+                -1
+            ],
+            "blue": [
+                44,
+                40,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 105,
+            "finishW": 100,
+            "enterW": 26,
+            "releaseW": 50,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Both sides near home."
+    },
+    {
+        "id": 37,
+        "name": "Triple Threat",
+        "setup": {
+            "red": [
+                0,
+                10,
+                20,
+                -1
+            ],
+            "blue": [
+                0,
+                5,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 7,
+            "captureW": 105,
+            "finishW": 98,
+            "enterW": 26,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Three runners against two."
+    },
+    {
+        "id": 38,
+        "name": "Blue Fortress",
+        "setup": {
+            "red": [
+                0,
+                0,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 110,
+            "finishW": 98,
+            "enterW": 28,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has three pawns out."
+    },
+    {
+        "id": 39,
+        "name": "Precision Home",
+        "setup": {
+            "red": [
+                53,
+                52,
+                -1,
+                -1
+            ],
+            "blue": [
+                48,
+                46,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 105,
+            "finishW": 105,
+            "enterW": 28,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "home",
+            "count": 2
+        },
+        "tip": "Exact rolls matter now."
+    },
+    {
+        "id": 40,
+        "name": "Milestone IV",
+        "setup": {
+            "red": [
+                0,
+                13,
+                26,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 110,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Full board. Full focus."
+    },
+    {
+        "id": 41,
+        "name": "Red Rally",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 110,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Start from yard against two runners."
+    },
+    {
+        "id": 42,
+        "name": "Ambush",
+        "setup": {
+            "red": [
+                15,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                13,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 115,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 52,
+            "safeW": 13,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Line up the capture."
+    },
+    {
+        "id": 43,
+        "name": "Marathon",
+        "setup": {
+            "red": [
+                5,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                5,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 110,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 54,
+            "safeW": 14,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Long even race."
+    },
+    {
+        "id": 44,
+        "name": "Blue Lead",
+        "setup": {
+            "red": [
+                10,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                25,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 6,
+            "captureW": 110,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 54,
+            "safeW": 14,
+            "threatW": 8
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has a big lead."
+    },
+    {
+        "id": 45,
+        "name": "Home Rush",
+        "setup": {
+            "red": [
+                46,
+                48,
+                -1,
+                -1
+            ],
+            "blue": [
+                40,
+                42,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 110,
+            "finishW": 105,
+            "enterW": 28,
+            "releaseW": 54,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "home",
+            "count": 2
+        },
+        "tip": "Race both pawns home."
+    },
+    {
+        "id": 46,
+        "name": "Three-Way",
+        "setup": {
+            "red": [
+                0,
+                20,
+                35,
+                -1
+            ],
+            "blue": [
+                0,
+                20,
+                30,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 115,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 54,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Three pawns each. Tight race."
+    },
+    {
+        "id": 47,
+        "name": "Sniper",
+        "setup": {
+            "red": [
+                30,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                28,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 120,
+            "finishW": 100,
+            "enterW": 28,
+            "releaseW": 54,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "One shot, one capture."
+    },
+    {
+        "id": 48,
+        "name": "Comeback",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                20,
+                35,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 115,
+            "finishW": 100,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Big comeback needed."
+    },
+    {
+        "id": 49,
+        "name": "Endgame",
+        "setup": {
+            "red": [
+                51,
+                53,
+                -1,
+                -1
+            ],
+            "blue": [
+                50,
+                52,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 110,
+            "finishW": 110,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Endgame precision."
+    },
+    {
+        "id": 50,
+        "name": "Milestone V",
+        "setup": {
+            "red": [
+                0,
+                10,
+                20,
+                30
+            ],
+            "blue": [
+                0,
+                10,
+                20,
+                30
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 115,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "All four out. Mirror match."
+    },
+    {
+        "id": 51,
+        "name": "Blue Storm",
+        "setup": {
+            "red": [
+                0,
+                0,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 115,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has all four out. Survive."
+    },
+    {
+        "id": 52,
+        "name": "Pincer",
+        "setup": {
+            "red": [
+                18,
+                32,
+                -1,
+                -1
+            ],
+            "blue": [
+                24,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 120,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Trap Blue between your pawns."
+    },
+    {
+        "id": 53,
+        "name": "Slow Burn",
+        "setup": {
+            "red": [
+                8,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                8,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 5,
+            "captureW": 115,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 9
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Even and tense."
+    },
+    {
+        "id": 54,
+        "name": "Home Guard",
+        "setup": {
+            "red": [
+                55,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                48,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 115,
+            "finishW": 110,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 14,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "home",
+            "count": 1
+        },
+        "tip": "One step from home."
+    },
+    {
+        "id": 55,
+        "name": "Double Trouble",
+        "setup": {
+            "red": [
+                0,
+                26,
+                -1,
+                -1
+            ],
+            "blue": [
+                13,
+                39,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 120,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Spread across the board."
+    },
+    {
+        "id": 56,
+        "name": "The Hunter",
+        "setup": {
+            "red": [
+                22,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                20,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 125,
+            "finishW": 102,
+            "enterW": 30,
+            "releaseW": 55,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Hunt down two captures."
+    },
+    {
+        "id": 57,
+        "name": "Blue Sprint",
+        "setup": {
+            "red": [
+                35,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                45,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 120,
+            "finishW": 104,
+            "enterW": 30,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is sprinting home."
+    },
+    {
+        "id": 58,
+        "name": "Full House",
+        "setup": {
+            "red": [
+                0,
+                13,
+                26,
+                39
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 120,
+            "finishW": 104,
+            "enterW": 30,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "All pawns out. Maximum chaos."
+    },
+    {
+        "id": 59,
+        "name": "Narrow Win",
+        "setup": {
+            "red": [
+                48,
+                50,
+                52,
+                -1
+            ],
+            "blue": [
+                46,
+                48,
+                50,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 115,
+            "finishW": 110,
+            "enterW": 30,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Three pawns each near home."
+    },
+    {
+        "id": 60,
+        "name": "Milestone VI",
+        "setup": {
+            "red": [
+                10,
+                20,
+                30,
+                -1
+            ],
+            "blue": [
+                10,
+                20,
+                30,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 120,
+            "finishW": 105,
+            "enterW": 30,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Even and hard."
+    },
+    {
+        "id": 61,
+        "name": "Yard Trap",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 120,
+            "finishW": 105,
+            "enterW": 32,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "All in yard vs three runners."
+    },
+    {
+        "id": 62,
+        "name": "Counter Strike",
+        "setup": {
+            "red": [
+                5,
+                15,
+                -1,
+                -1
+            ],
+            "blue": [
+                10,
+                20,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 4,
+            "captureW": 125,
+            "finishW": 105,
+            "enterW": 32,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 10
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Counter attack."
+    },
+    {
+        "id": 63,
+        "name": "Blue Home Run",
+        "setup": {
+            "red": [
+                30,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                50,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 125,
+            "finishW": 108,
+            "enterW": 32,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is almost home."
+    },
+    {
+        "id": 64,
+        "name": "Triple Home",
+        "setup": {
+            "red": [
+                50,
+                52,
+                54,
+                -1
+            ],
+            "blue": [
+                45,
+                47,
+                49,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 120,
+            "finishW": 112,
+            "enterW": 32,
+            "releaseW": 56,
+            "safeW": 15,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "home",
+            "count": 3
+        },
+        "tip": "Bring 3 pawns home."
+    },
+    {
+        "id": 65,
+        "name": "Gauntlet",
+        "setup": {
+            "red": [
+                0,
+                0,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                10,
+                20,
+                30
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 125,
+            "finishW": 106,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 15,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue controls the board."
+    },
+    {
+        "id": 66,
+        "name": "Sharp Turn",
+        "setup": {
+            "red": [
+                34,
+                8,
+                -1,
+                -1
+            ],
+            "blue": [
+                30,
+                12,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 125,
+            "finishW": 106,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 15,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Tactical mid-game."
+    },
+    {
+        "id": 67,
+        "name": "Predator",
+        "setup": {
+            "red": [
+                40,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                38,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 130,
+            "finishW": 106,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Two captures required."
+    },
+    {
+        "id": 68,
+        "name": "Last Mile",
+        "setup": {
+            "red": [
+                52,
+                53,
+                54,
+                -1
+            ],
+            "blue": [
+                50,
+                51,
+                52,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 120,
+            "finishW": 115,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Every roll counts."
+    },
+    {
+        "id": 69,
+        "name": "Blue Wall",
+        "setup": {
+            "red": [
+                5,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                8,
+                13,
+                21
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 130,
+            "finishW": 106,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Break through Blue's wall."
+    },
+    {
+        "id": 70,
+        "name": "Milestone VII",
+        "setup": {
+            "red": [
+                15,
+                25,
+                35,
+                45
+            ],
+            "blue": [
+                15,
+                25,
+                35,
+                45
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 125,
+            "finishW": 108,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 11
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Perfect mirror, hard AI."
+    },
+    {
+        "id": 71,
+        "name": "Desperate Start",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                10,
+                20,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 3,
+            "captureW": 130,
+            "finishW": 108,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "From zero against a head start."
+    },
+    {
+        "id": 72,
+        "name": "Safe Haven",
+        "setup": {
+            "red": [
+                26,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                24,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 130,
+            "finishW": 108,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 18,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Use safe cells to survive."
+    },
+    {
+        "id": 73,
+        "name": "Two Homes",
+        "setup": {
+            "red": [
+                56,
+                48,
+                -1,
+                -1
+            ],
+            "blue": [
+                50,
+                44,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 125,
+            "finishW": 115,
+            "enterW": 32,
+            "releaseW": 58,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "home",
+            "count": 3
+        },
+        "tip": "One home already. Get two more."
+    },
+    {
+        "id": 74,
+        "name": "Chase Master",
+        "setup": {
+            "red": [
+                20,
+                30,
+                -1,
+                -1
+            ],
+            "blue": [
+                28,
+                38,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 130,
+            "finishW": 108,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is ahead on both lanes."
+    },
+    {
+        "id": 75,
+        "name": "Capture King",
+        "setup": {
+            "red": [
+                10,
+                20,
+                -1,
+                -1
+            ],
+            "blue": [
+                8,
+                18,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 140,
+            "finishW": 108,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Capture 2 pawns."
+    },
+    {
+        "id": 76,
+        "name": "No Mercy",
+        "setup": {
+            "red": [
+                0,
+                13,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 135,
+            "finishW": 108,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Four blue runners. No mercy."
+    },
+    {
+        "id": 77,
+        "name": "Endgame Crunch",
+        "setup": {
+            "red": [
+                50,
+                51,
+                52,
+                -1
+            ],
+            "blue": [
+                49,
+                50,
+                51,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 130,
+            "finishW": 118,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Tight endgame."
+    },
+    {
+        "id": 78,
+        "name": "The Long Road",
+        "setup": {
+            "red": [
+                2,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                15,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 135,
+            "finishW": 110,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Big deficit, long road."
+    },
+    {
+        "id": 79,
+        "name": "Triple Threat II",
+        "setup": {
+            "red": [
+                0,
+                26,
+                39,
+                -1
+            ],
+            "blue": [
+                13,
+                26,
+                39,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 135,
+            "finishW": 110,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Three on three, Blue positioned well."
+    },
+    {
+        "id": 80,
+        "name": "Milestone VIII",
+        "setup": {
+            "red": [
+                20,
+                30,
+                40,
+                -1
+            ],
+            "blue": [
+                20,
+                30,
+                40,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 135,
+            "finishW": 110,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 12
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Hard mirror."
+    },
+    {
+        "id": 81,
+        "name": "Behind Enemy Lines",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 2,
+            "captureW": 140,
+            "finishW": 110,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Start behind. Stay calm."
+    },
+    {
+        "id": 82,
+        "name": "Home Siege",
+        "setup": {
+            "red": [
+                53,
+                54,
+                55,
+                -1
+            ],
+            "blue": [
+                51,
+                52,
+                53,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 135,
+            "finishW": 120,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Final stretch siege."
+    },
+    {
+        "id": 83,
+        "name": "Capture Storm",
+        "setup": {
+            "red": [
+                12,
+                24,
+                -1,
+                -1
+            ],
+            "blue": [
+                10,
+                22,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 145,
+            "finishW": 110,
+            "enterW": 34,
+            "releaseW": 60,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Two captures under pressure."
+    },
+    {
+        "id": 84,
+        "name": "Blue Blitz",
+        "setup": {
+            "red": [
+                0,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                20,
+                35,
+                45
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 140,
+            "finishW": 112,
+            "enterW": 34,
+            "releaseW": 62,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue has four runners spread out."
+    },
+    {
+        "id": 85,
+        "name": "Near Finish",
+        "setup": {
+            "red": [
+                56,
+                56,
+                50,
+                -1
+            ],
+            "blue": [
+                56,
+                48,
+                46,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 135,
+            "finishW": 120,
+            "enterW": 34,
+            "releaseW": 62,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "home",
+            "count": 3
+        },
+        "tip": "Two home already. One more."
+    },
+    {
+        "id": 86,
+        "name": "Dead Heat",
+        "setup": {
+            "red": [
+                40,
+                42,
+                -1,
+                -1
+            ],
+            "blue": [
+                40,
+                42,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 140,
+            "finishW": 112,
+            "enterW": 34,
+            "releaseW": 62,
+            "safeW": 16,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Dead heat near the end."
+    },
+    {
+        "id": 87,
+        "name": "The Trap",
+        "setup": {
+            "red": [
+                28,
+                34,
+                -1,
+                -1
+            ],
+            "blue": [
+                30,
+                32,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 145,
+            "finishW": 112,
+            "enterW": 34,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "capture",
+            "count": 1
+        },
+        "tip": "Spring the trap."
+    },
+    {
+        "id": 88,
+        "name": "Four Corners",
+        "setup": {
+            "red": [
+                0,
+                13,
+                26,
+                39
+            ],
+            "blue": [
+                5,
+                18,
+                31,
+                44
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 140,
+            "finishW": 112,
+            "enterW": 36,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is slightly ahead everywhere."
+    },
+    {
+        "id": 89,
+        "name": "Last Stand",
+        "setup": {
+            "red": [
+                45,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                52,
+                -1,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 145,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Blue is near home. Catch up."
+    },
+    {
+        "id": 90,
+        "name": "Milestone IX",
+        "setup": {
+            "red": [
+                10,
+                20,
+                30,
+                40
+            ],
+            "blue": [
+                10,
+                20,
+                30,
+                40
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 145,
+            "finishW": 112,
+            "enterW": 36,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 13
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Mirror match, expert AI."
+    },
+    {
+        "id": 91,
+        "name": "Grim Opening",
+        "setup": {
+            "red": [
+                -1,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 150,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Worst start. Best win."
+    },
+    {
+        "id": 92,
+        "name": "Pursuit",
+        "setup": {
+            "red": [
+                15,
+                25,
+                -1,
+                -1
+            ],
+            "blue": [
+                25,
+                35,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 150,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 62,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Chase them down."
+    },
+    {
+        "id": 93,
+        "name": "Endurance",
+        "setup": {
+            "red": [
+                0,
+                10,
+                20,
+                -1
+            ],
+            "blue": [
+                0,
+                15,
+                30,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 1,
+            "captureW": 150,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Endurance race."
+    },
+    {
+        "id": 94,
+        "name": "Double Capture",
+        "setup": {
+            "red": [
+                18,
+                28,
+                -1,
+                -1
+            ],
+            "blue": [
+                16,
+                26,
+                -1,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 155,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "capture",
+            "count": 2
+        },
+        "tip": "Two captures, minimal luck margin."
+    },
+    {
+        "id": 95,
+        "name": "The Gauntlet II",
+        "setup": {
+            "red": [
+                5,
+                -1,
+                -1,
+                -1
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 155,
+            "finishW": 115,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "One pawn out vs four."
+    },
+    {
+        "id": 96,
+        "name": "Photo Finish",
+        "setup": {
+            "red": [
+                53,
+                54,
+                55,
+                -1
+            ],
+            "blue": [
+                53,
+                54,
+                55,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 150,
+            "finishW": 125,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 17,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Photo finish."
+    },
+    {
+        "id": 97,
+        "name": "Almost There",
+        "setup": {
+            "red": [
+                56,
+                56,
+                52,
+                -1
+            ],
+            "blue": [
+                56,
+                50,
+                48,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 150,
+            "finishW": 125,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 18,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Two home. Close it out."
+    },
+    {
+        "id": 98,
+        "name": "No Room",
+        "setup": {
+            "red": [
+                8,
+                16,
+                24,
+                -1
+            ],
+            "blue": [
+                12,
+                20,
+                32,
+                -1
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 155,
+            "finishW": 118,
+            "enterW": 36,
+            "releaseW": 64,
+            "safeW": 18,
+            "threatW": 14
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "No room for mistakes."
+    },
+    {
+        "id": 99,
+        "name": "Grandmaster",
+        "setup": {
+            "red": [
+                0,
+                13,
+                26,
+                39
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 160,
+            "finishW": 120,
+            "enterW": 38,
+            "releaseW": 65,
+            "safeW": 18,
+            "threatW": 15
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "Full board, perfect AI. Prove yourself."
+    },
+    {
+        "id": 100,
+        "name": "Final Crown",
+        "setup": {
+            "red": [
+                0,
+                10,
+                20,
+                30
+            ],
+            "blue": [
+                0,
+                13,
+                26,
+                39
+            ]
+        },
+        "ai": {
+            "jitter": 0,
+            "captureW": 165,
+            "finishW": 122,
+            "enterW": 38,
+            "releaseW": 65,
+            "safeW": 18,
+            "threatW": 15
+        },
+        "objective": {
+            "type": "win"
+        },
+        "tip": "The final handcrafted challenge. Win the crown."
+    }
+];
+
+    function clampPos(v) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return -1;
+        if (n <= -1) return -1;
+        if (n >= 56) return 56;
+        return Math.round(n);
+    }
+    function normalizeSetup(setup) {
+        const src = setup && typeof setup === "object" ? setup : {};
+        const norm = (arr) => {
+            const a = Array.isArray(arr) ? arr.slice(0, 4) : [];
+            while (a.length < 4) a.push(-1);
+            return a.map(clampPos);
+        };
+        return { red: norm(src.red), blue: norm(src.blue) };
+    }
+    function normalizeAI(ai) {
+        const a = ai && typeof ai === "object" ? ai : {};
+        const n = (k, d) => { const v = Number(a[k]); return Number.isFinite(v) ? v : d; };
+        return {
+            jitter: Math.max(0, n("jitter", 5)),
+            captureW: n("captureW", 110),
+            finishW: n("finishW", 95),
+            enterW: n("enterW", 26),
+            releaseW: n("releaseW", 55),
+            safeW: n("safeW", 12),
+            threatW: n("threatW", 7),
+        };
+    }
+    function normalizeObjective(obj) {
+        const o = obj && typeof obj === "object" ? obj : { type: "win" };
+        const type = (o.type === "home" || o.type === "capture") ? o.type : "win";
+        const count = type === "win" ? 4 : Math.max(1, Math.min(4, Math.round(Number(o.count) || 1)));
+        return { type, count };
+    }
+
+    function makeRng(seed) {
+        let t = (seed >>> 0) || 1;
+        return function rng() {
+            t += 0x6d2b79f5;
+            let r = Math.imul(t ^ (t >>> 15), t | 1);
+            r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    function generateEndlessLevel(levelNum) {
+        // 101+ endless: deterministic seeded scenario generator (Board: match scenario vs AI)
+        const n = Math.max(101, levelNum | 0);
+        const rng = makeRng((n * 2654435761 ^ 0x9e3779b9) >>> 0);
+        const tier = n - 100;
+        const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+        const namesA = ["Endless Run", "Endless Duel", "Endless Chase", "Endless March", "Endless Siege", "Endless Sprint", "Endless Crown"];
+        const namesB = ["Amber", "Bronze", "Crimson", "Dusk", "Ember", "Frost", "Gale", "Haze", "Iron", "Jade", "Nova", "Onyx", "Pulse", "Quartz", "Storm", "Violet"];
+        const name = pick(namesA) + " " + pick(namesB) + " " + n;
+
+        const jitter = Math.max(0, 2 - Math.floor(tier / 40) - (rng() < 0.2 ? 1 : 0));
+        const captureW = Math.min(180, 140 + Math.floor(tier / 6) + Math.floor(rng() * 10));
+        const finishW = Math.min(140, 110 + Math.floor(tier / 8) + Math.floor(rng() * 8));
+        const enterW = Math.min(50, 34 + Math.floor(tier / 20));
+        const releaseW = Math.min(80, 58 + Math.floor(tier / 15));
+        const safeW = Math.min(24, 16 + Math.floor(tier / 30));
+        const threatW = Math.min(20, 12 + Math.floor(tier / 18));
+
+        const scenario = Math.floor(rng() * 6);
+        let red = [-1, -1, -1, -1];
+        let blue = [-1, -1, -1, -1];
+        const spot = () => {
+            const r = rng();
+            if (r < 0.18) return -1;
+            if (r < 0.30) return 0;
+            return Math.min(50, Math.floor(rng() * 46));
+        };
+        if (scenario === 0) {
+            const a = [spot(), spot(), Math.floor(rng() * 3) - 1 < 0 ? -1 : spot(), -1].map(clampPos);
+            red = a.slice(); blue = a.slice();
+        } else if (scenario === 1) {
+            red = [spot(), rng() < 0.5 ? -1 : spot(), -1, -1].map(clampPos);
+            blue = [Math.min(50, spot() + 8 + Math.floor(rng() * 10)), rng() < 0.5 ? -1 : spot(), -1, -1].map(clampPos);
+        } else if (scenario === 2) {
+            red = [Math.min(50, spot() + 6 + Math.floor(rng() * 8)), rng() < 0.5 ? -1 : spot(), -1, -1].map(clampPos);
+            blue = [spot(), -1, -1, -1].map(clampPos);
+        } else if (scenario === 3) {
+            red = [spot(), spot(), rng() < 0.6 ? spot() : -1, -1].map(clampPos);
+            blue = [spot(), spot(), rng() < 0.6 ? spot() : -1, -1].map(clampPos);
+        } else if (scenario === 4) {
+            red = [40 + Math.floor(rng() * 12), rng() < 0.5 ? 30 + Math.floor(rng() * 15) : -1, -1, -1].map(clampPos);
+            blue = [38 + Math.floor(rng() * 12), rng() < 0.5 ? 28 + Math.floor(rng() * 15) : -1, -1, -1].map(clampPos);
+        } else {
+            red = [spot(), rng() < 0.4 ? spot() : -1, -1, -1].map(clampPos);
+            blue = [spot(), spot(), rng() < 0.5 ? spot() : -1, rng() < 0.2 ? spot() : -1].map(clampPos);
+        }
+
+        let objective = { type: "win" };
+        const roll = rng();
+        if (roll < 0.12) objective = { type: "capture", count: 1 + (rng() < 0.35 ? 1 : 0) };
+        else if (roll < 0.22) objective = { type: "home", count: 1 + Math.floor(rng() * 2) };
+        if (objective.type === "home") {
+            const redHome = red.filter((p) => p === 56).length;
+            objective.count = Math.max(1, Math.min(4 - redHome, objective.count));
+        }
+
+        return {
+            id: n,
+            name,
+            setup: { red, blue },
+            ai: { jitter, captureW, finishW, enterW, releaseW, safeW, threatW },
+            objective,
+            tip: "Endless scenario " + n + " — seeded match vs AI.",
+        };
+    }
+
+    function getLevelDef(levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        if (n <= MAX_PREDEFINED) {
+            const base = LEVELS[n - 1];
+            return {
+                ...base,
+                setup: normalizeSetup(base.setup),
+                ai: normalizeAI(base.ai),
+                objective: normalizeObjective(base.objective),
+            };
+        }
+        const gen = generateEndlessLevel(n);
+        gen.setup = normalizeSetup(gen.setup);
+        gen.ai = normalizeAI(gen.ai);
+        gen.objective = normalizeObjective(gen.objective);
+        return gen;
+    }
+
+    function loadCampaign() {
+        try {
+            const raw = localStorage.getItem(CAMPAIGN_KEY);
+            if (!raw) return { unlocked: 1, lastLevel: 1, bestLevel: 0 };
+            const p = JSON.parse(raw);
+            const unlocked = Math.max(1, Math.min(9999, parseInt(p.unlocked, 10) || 1));
+            const lastLevel = Math.max(1, Math.min(9999, parseInt(p.lastLevel, 10) || 1));
+            const bestLevel = Math.max(0, Math.min(9999, parseInt(p.bestLevel, 10) || 0));
+            return { unlocked, lastLevel, bestLevel };
+        } catch (_) {
+            return { unlocked: 1, lastLevel: 1, bestLevel: 0 };
+        }
+    }
+    function saveCampaign(c) {
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (_) { /* storage blocked */ }
+    }
+    function clearLegacyProgress() {
+        try { LEGACY_KEYS.forEach((k) => localStorage.removeItem(k)); } catch (_) { /* ignore */ }
+    }
+    function objectiveText(obj) {
+        const o = normalizeObjective(obj);
+        if (o.type === "home") return "Get " + o.count + " pawn" + (o.count > 1 ? "s" : "") + " home";
+        if (o.type === "capture") return "Capture " + o.count + " pawn" + (o.count > 1 ? "s" : "");
+        return "Win the match";
+    }
+    /* ---------------- campaign state (solo only) ---------------- */
+    clearLegacyProgress();
+    let campaign = loadCampaign();
+    let levelNum = (!online && Number.isFinite(campaign.lastLevel)) ? Math.max(1, campaign.lastLevel | 0) : 1;
+    // Clamp to unlocked for solo; online uses neutral scenario
+    if (!online) levelNum = Math.min(levelNum, Math.max(1, campaign.unlocked || 1));
+    if (online) levelNum = 1;
+    let levelDef = getLevelDef(levelNum);
+
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
       prefix: "ludo-app",
@@ -160,6 +3466,8 @@ export function mount(root, context = {}) {
       info: [
         { raw: '<span class="gui-chip ludo-chip"><i class="ludo-status-dot" data-dot></i><span data-status>Ready</span></span>' },
         { raw: '<span class="gui-chip ludo-chip ludo-die-wrap"><button class="ludo-die-btn" type="button" data-act="roll" aria-label="Roll die" title="Roll die (Space)" disabled><svg class="ludo-die" viewBox="0 0 64 64" aria-hidden="true"></svg></button><span class="ludo-force" data-force hidden></span></span>' },
+        { raw: '<span class="gui-chip ludo-chip" data-level-chip>LV <b data-level>1</b></span>' },
+        { raw: '<span class="gui-chip ludo-chip" data-obj-chip title=""><span data-obj>Win the match</span></span>' },
         { raw: '<span class="ludo-players"><span class="ludo-pchip" data-chip="0" style="--pc:#ef4444"><span class="ludo-dot"></span><span class="ludo-pname" data-name="0">You</span><span class="ludo-pstat"><b data-home="0">0</b>/4 · <b data-cap="0">0</b> caps</span></span><span class="ludo-pchip" data-chip="1" style="--pc:#3b82f6"><span class="ludo-dot"></span><span class="ludo-pname" data-name="1">Blue AI</span><span class="ludo-pstat"><b data-home="1">0</b>/4 · <b data-cap="1">0</b> caps</span></span></span>' },
         { raw: '<span class="gui-chip ludo-chip ludo-msg" data-msg></span>' },
       ],
@@ -173,9 +3481,12 @@ export function mount(root, context = {}) {
       overlays: {
         win: {
           title: '<span data-el="winTitle"></span>',
-          body: '<p class="ludo-ov-sub" data-el="winSub"></p>',
-          note: "Race complete",
-          primary: "Play again", primaryAction: "restart",
+          body: '<p class="ludo-ov-sub" data-el="winSub"></p><p class="ludo-ov-sub" data-el="winObj"></p>',
+          note: "Campaign scenario",
+          primary: "Next Level", primaryAction: "next", primaryAttrs: ' data-el="nextBtn"',
+          actions: [
+            { label: "Retry Level", attrs: ' data-act="restart"' },
+          ],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         cheat: {
@@ -236,12 +3547,17 @@ export function mount(root, context = {}) {
     const ovWin = root.querySelector('[data-ov="win"]');
     const winTitle = root.querySelector('[data-el="winTitle"]');
     const winSub = root.querySelector('[data-el="winSub"]');
+    const winObj = root.querySelector('[data-el="winObj"]');
+    const nextBtn = root.querySelector('[data-act="next"]');
     const ovPause = root.querySelector('[data-ov="pause"]');
     const ovCheat = root.querySelector('[data-ov="cheat"]');
     const ovHelp = root.querySelector('[data-ov="help"]');
     const shieldBtn = root.querySelector('[data-cheat="shield"]');
     const cheatToggleBtn = root.querySelector("[data-cheats]");
     const pauseBtn = root.querySelector("[data-pause]");
+    const levelEl = root.querySelector("[data-level]");
+    const objEl = root.querySelector("[data-obj]");
+    const objChip = root.querySelector("[data-obj-chip]");
     const chips = [0, 1].map((pl) => ({
         el: root.querySelector(`[data-chip="${pl}"]`),
         name: root.querySelector(`[data-name="${pl}"]`),
@@ -280,14 +3596,27 @@ export function mount(root, context = {}) {
         s.shield = Boolean(s.shield);
         s.msg = typeof s.msg === "string" ? s.msg : "";
         s.seats = Array.isArray(s.seats) ? s.seats : [0, 1];
+        s.levelNum = Math.max(1, parseInt(s.levelNum, 10) || 1);
+        s.objective = normalizeObjective(s.objective);
+        s.levelName = typeof s.levelName === "string" ? s.levelName : ("Level " + s.levelNum);
+        s.levelTip = typeof s.levelTip === "string" ? s.levelTip : "";
+        s.levelCleared = Boolean(s.levelCleared);
+        s.aiConfig = normalizeAI(s.aiConfig);
         return s;
     }
     function freshState() {
         // Undi kursi Red/Blue (online) + undi siapa jalan duluan (semua mode).
         const seats = online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1];
         const first = Math.random() < 0.5 ? 0 : 1;
+        const def = online ? getLevelDef(1) : levelDef;
+        const setup = normalizeSetup(def.setup);
+        const objective = normalizeObjective(def.objective);
+        const aiConfig = normalizeAI(def.ai);
+        const startMsg = online
+            ? ("Coin toss — " + PL[first].label + " starts.")
+            : ("Level " + (def.id || levelNum) + ": " + (def.name || "Scenario") + ". " + objectiveText(objective) + ". " + (PL[first].label + " starts."));
         return normalize({
-            pawns: [[-1, -1, -1, -1], [-1, -1, -1, -1]],
+            pawns: [setup.red.slice(), setup.blue.slice()],
             turn: first,
             phase: "roll", // roll | choose | over
             dice: 6,
@@ -299,7 +3628,13 @@ export function mount(root, context = {}) {
             forceDice: null,
             shield: false,
             seats,
-            msg: "Coin toss — " + PL[first].label + " starts.",
+            msg: startMsg,
+            levelNum: def.id || levelNum,
+            levelName: def.name || ("Level " + (def.id || levelNum)),
+            levelTip: def.tip || "",
+            objective,
+            aiConfig,
+            levelCleared: false,
         });
     }
 
@@ -420,9 +3755,16 @@ export function mount(root, context = {}) {
         }
         const mine = myIndex();
         const over = state.winner !== null;
+        const level = state.levelNum || levelNum;
+        const defName = state.levelName || ("Level " + level);
+        const obj = normalizeObjective(state.objective);
+
+        if (levelEl) levelEl.textContent = String(level) + (level > MAX_PREDEFINED ? "+" : "");
+        if (objEl) objEl.textContent = objectiveText(obj);
+        if (objChip) objChip.title = defName + " — " + objectiveText(obj);
 
         statusEl.textContent = over
-            ? (state.winner === mine ? "You win" : PL[state.winner].label + " wins")
+            ? (state.winner === mine ? (state.levelCleared ? "Level cleared" : "You win") : PL[state.winner].label + " wins")
             : (state.turn === mine ? "Your turn" : PL[state.turn].label + "'s turn");
         statusDot.style.background = PL[over ? state.winner : state.turn].color;
 
@@ -472,11 +3814,27 @@ export function mount(root, context = {}) {
 
         if (over) {
             const mineWin = state.winner === mine;
-            winTitle.textContent = mineWin ? "You win" : PL[state.winner].label + " wins";
+            const cleared = Boolean(state.levelCleared);
+            winTitle.textContent = mineWin ? (cleared ? "Level Cleared!" : "You win") : (PL[state.winner].label + " wins");
             winTitle.style.color = mineWin ? "#4ade80" : "#f87171";
             winSub.textContent =
+                "Level " + level + " — " + defName + ". " +
                 "Captures — Red " + state.caps[0] + " · Blue " + state.caps[1] +
                 ". Rolls — Red " + state.rolls[0] + " · Blue " + state.rolls[1] + ".";
+            if (winObj) {
+                const next = level + 1;
+                const nextText = online ? "" : (cleared
+                    ? (next > MAX_PREDEFINED ? ("Endless scenario " + next + " unlocked.") : ("Next: Level " + next + "."))
+                    : "Retry this scenario to advance.");
+                winObj.textContent = "Objective: " + objectiveText(obj) + (state.levelTip ? " · " + state.levelTip : "") + (nextText ? " " + nextText : "");
+            }
+            if (nextBtn) {
+                const label = nextBtn.querySelector(".gui-btn-label");
+                const txt = online ? "Play again" : (cleared ? "Next Level" : "Try Again");
+                if (label) label.textContent = txt; else nextBtn.textContent = txt;
+                nextBtn.setAttribute("aria-label", txt);
+                nextBtn.dataset.act = cleared || online ? "next" : "restart";
+            }
         }
         syncUI();
     }
@@ -508,6 +3866,9 @@ export function mount(root, context = {}) {
     }
 
     function publish() {
+        if (!online && state && state.winner !== null && state.levelCleared) {
+            persistCampaignOnClear();
+        }
         render();
         if (online && room.isHost) room.publishState(state).catch(console.warn);
         if (!online) scheduleAI();
@@ -528,6 +3889,13 @@ export function mount(root, context = {}) {
         state.phase = "roll";
         state.movable = [];
     }
+    function objectiveMetFor(pl) {
+        const obj = normalizeObjective(state && state.objective);
+        if (obj.type === "home") return state.pawns[pl].filter((p) => p === 56).length >= obj.count;
+        if (obj.type === "capture") return (state.caps[pl] || 0) >= obj.count;
+        return state.pawns[pl].every((p) => p === 56);
+    }
+
     function execMove(pl, pi) {
         const v = state.dice;
         const pos = state.pawns[pl][pi];
@@ -558,13 +3926,29 @@ export function mount(root, context = {}) {
         if (np === 56) extra += name + " pawn reached home. ";
         else if (np === 51) extra += name + " entered the home stretch. ";
 
+        // Full win (all 4 home) always ends the match.
         if (state.pawns[pl].every((p) => p === 56)) {
             state.winner = pl;
             state.phase = "over";
             state.movable = [];
+            state.levelCleared = !online ? (pl === myIndex() && objectiveMetFor(pl)) : (pl === myIndex());
             state.msg = name + " wins!";
             return;
         }
+
+        // Campaign objective (solo): player can clear level by meeting objective early.
+        if (!online && pl === myIndex() && objectiveMetFor(pl)) {
+            state.winner = pl;
+            state.phase = "over";
+            state.movable = [];
+            state.levelCleared = true;
+            state.msg = "Level " + state.levelNum + " cleared! " + objectiveText(state.objective) + ".";
+            return;
+        }
+
+        // If AI somehow met a non-win objective it doesn't matter; AI only wins by full home.
+        // (AI has no campaign objective.)
+
         if (v === 6 || captured) {
             state.phase = "roll";
             state.msg = (extra + name + " rolls again.").trim();
@@ -578,33 +3962,34 @@ export function mount(root, context = {}) {
     function pickAI(mov, v) {
         let best = mov[0], bs = -Infinity;
         const active = state.pawns[1].filter((p) => p >= 0 && p < 56).length;
+        const ai = normalizeAI(state.aiConfig || (levelDef && levelDef.ai));
         for (const pi of mov) {
             const pos = state.pawns[1][pi];
             let sc;
             if (pos === -1) {
-                sc = 55 + (active <= 1 ? 20 : 0);
+                sc = ai.releaseW + (active <= 1 ? 20 : 0);
             } else {
                 const t = pos + v;
                 sc = 14 + t * 0.45;
-                if (t === 56) sc += 95;
-                if (t >= 51 && pos < 51) sc += 26;
+                if (t === 56) sc += ai.finishW;
+                if (t >= 51 && pos < 51) sc += ai.enterW;
                 if (t <= 50) {
                     const cell = (26 + t) % 52;
                     const safe = SAFE.has(cell);
-                    if (safe) sc += 12;
+                    if (safe) sc += ai.safeW;
                     for (let j = 0; j < 4; j++) {
                         const o = state.pawns[0][j];
                         if (o < 0 || o > 50) continue;
                         const oc = (PL[0].startIdx + o) % 52;
-                        if (oc === cell && !safe && !state.shield) sc += 110;
+                        if (oc === cell && !safe && !state.shield) sc += ai.captureW;
                         if (!safe) {
                             const d = (cell - oc + 52) % 52;
-                            if (d >= 1 && d <= 6) sc -= 7;
+                            if (d >= 1 && d <= 6) sc -= ai.threatW;
                         }
                     }
                 }
             }
-            sc += Math.random() * 5;
+            sc += Math.random() * ai.jitter;
             if (sc > bs) { bs = sc; best = pi; }
         }
         return best;
@@ -691,6 +4076,40 @@ export function mount(root, context = {}) {
         if (!paused) scheduleAI();
     }
 
+    function persistCampaignOnClear() {
+        if (online || !state) return;
+        if (!state.levelCleared) return;
+        const cleared = Math.max(1, state.levelNum || levelNum);
+        if (cleared >= (campaign.unlocked || 1)) campaign.unlocked = Math.max(campaign.unlocked || 1, cleared + 1);
+        if (cleared > (campaign.bestLevel || 0)) campaign.bestLevel = cleared;
+        campaign.lastLevel = Math.min(9999, cleared + 1);
+        saveCampaign(campaign);
+        try { localStorage.setItem(BEST_KEY, String(campaign.bestLevel || 0)); } catch (_) { /* ignore */ }
+    }
+
+    function startLevel(n) {
+        levelNum = Math.max(1, n | 0);
+        levelDef = getLevelDef(levelNum);
+        if (!online) {
+            campaign.lastLevel = levelNum;
+            saveCampaign(campaign);
+        }
+        state = freshState();
+        publish();
+    }
+
+    function nextLevel() {
+        if (online) { startLevel(1); return; }
+        const cleared = Boolean(state && state.levelCleared);
+        const base = (state && (state.levelNum || levelNum)) || levelNum || 1;
+        if (cleared) {
+            persistCampaignOnClear();
+            startLevel(Math.max(1, base + 1));
+        } else {
+            startLevel(Math.max(1, base));
+        }
+    }
+
     /* ---------------- aksi (host otoritatif) ---------------- */
     function applyAction(action, actor) {
         if (!state || !action || typeof action.type !== "string") return;
@@ -699,6 +4118,10 @@ export function mount(root, context = {}) {
             case "restart": {
                 state = freshState();
                 publish();
+                break;
+            }
+            case "next": {
+                nextLevel();
                 break;
             }
             case "roll": {
@@ -797,6 +4220,7 @@ export function mount(root, context = {}) {
             if (a === "roll") { if (!act.disabled) submitAction({ type: "roll" }); }
             else if (a === "resume") setPaused(false);
             else if (a === "restart") restartGame();
+            else if (a === "next") { if (!online) nextLevel(); else restartGame(); }
             else if (a === "cheat-close") setCheatOpen(false);
             return;
         }
@@ -821,7 +4245,7 @@ export function mount(root, context = {}) {
     function onKey(e) {
         if (e.repeat) return;
         const k = e.key, code = e.code;
-        // Prioritas: help â†’ cheats â†’ pause â†’ Escape â†’ aksi game.
+        // Prioritas: help → cheats → pause → Escape → aksi game.
         if (code === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (code === "KeyC") { if (!helpOpen) setCheatOpen(!cheatOpen); e.preventDefault(); return; }
         if (code === "KeyP" || code === "Escape") {

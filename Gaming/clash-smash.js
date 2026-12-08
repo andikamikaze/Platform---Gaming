@@ -31,7 +31,10 @@ export function mount(root, context = {}) {
 
   const W = 720;
   const H = 960;
-  const SAVE_KEY = "clashSmashSave_v1";
+  const SAVE_KEY = "clashSmashCampaign_v2";
+  const LEGACY_SAVE_KEYS = ["clashSmashSave_v1"];
+  const LEGACY_BEST_KEYS = ["clashSmashBest"];
+  const SAVE_VERSION = 2;
   const TAU = Math.PI * 2;
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -44,19 +47,38 @@ export function mount(root, context = {}) {
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
-  function loadSave() {
+  function clearLegacyProgress() {
     try {
-      const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || "{}");
-      return {
-        coins: Math.max(0, raw.coins | 0),
-        gems: Math.max(0, raw.gems | 0),
-        stars: Array.isArray(raw.stars) ? raw.stars.slice(0, 5).map((n) => clamp(n | 0, 0, 3)) : [0, 0, 0, 0, 0],
-        upHp: clamp(raw.upHp | 0, 0, 5),
-        upDmg: clamp(raw.upDmg | 0, 0, 5),
-      };
-    } catch {
-      return { coins: 0, gems: 0, stars: [0, 0, 0, 0, 0], upHp: 0, upDmg: 0 };
-    }
+      for (const k of LEGACY_SAVE_KEYS) localStorage.removeItem(k);
+      for (const k of LEGACY_BEST_KEYS) localStorage.removeItem(k);
+    } catch {}
+  }
+
+  function loadSave() {
+    // Reset/version: ignore old random/progress saves; start fresh campaign.
+    try {
+      const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+      if (raw && raw.version === SAVE_VERSION) {
+        const stars = {};
+        if (raw.stars && typeof raw.stars === "object") {
+          for (const [k, v] of Object.entries(raw.stars)) {
+            const n = Number(k);
+            if (n >= 1 && n <= 100) stars[n] = clamp(v | 0, 0, 3);
+          }
+        }
+        return {
+          version: SAVE_VERSION,
+          coins: Math.max(0, raw.coins | 0),
+          gems: Math.max(0, raw.gems | 0),
+          stars,
+          upHp: clamp(raw.upHp | 0, 0, 5),
+          upDmg: clamp(raw.upDmg | 0, 0, 5),
+          bestEndless: Math.max(100, raw.bestEndless | 0),
+        };
+      }
+    } catch {}
+    clearLegacyProgress();
+    return { version: SAVE_VERSION, coins: 0, gems: 0, stars: {}, upHp: 0, upDmg: 0, bestEndless: 100 };
   }
   function writeSave() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {}
@@ -64,76 +86,225 @@ export function mount(root, context = {}) {
 
   const save = loadSave();
 
-  const STAGES = [
-    {
-      name: "Bee Meadow",
-      timeTarget: 45,
-      gate: true,
-      waves: [
-        { enemies: [{ type: "bee", x: 360, y: 320 }, { type: "bee", x: 220, y: 420 }, { type: "bee", x: 500, y: 420 }] },
-      ],
-      obstacles: [],
-    },
-    {
-      name: "Bushy Path",
-      timeTarget: 55,
-      gate: true,
-      waves: [
-        { enemies: [{ type: "bee", x: 200, y: 360 }, { type: "bee", x: 520, y: 360 }, { type: "bee", x: 360, y: 480 }] },
-      ],
-      obstacles: [
-        { type: "bush", x: 360, y: 600, r: 58 },
-        { type: "bush", x: 170, y: 520, r: 48 },
-        { type: "bush", x: 550, y: 520, r: 48 },
-      ],
-    },
-    {
-      name: "Minion Mix",
-      timeTarget: 70,
-      gate: true,
-      waves: [
-        { enemies: [{ type: "bee", x: 180, y: 320 }, { type: "bee", x: 540, y: 320 }, { type: "minion", x: 360, y: 450 }] },
-        { enemies: [{ type: "minion", x: 240, y: 360 }, { type: "minion", x: 480, y: 360 }, { type: "bee", x: 360, y: 280 }] },
-      ],
-      obstacles: [
-        { type: "block", x: 360, y: 560, w: 90, h: 90, hp: 2 },
-        { type: "bush", x: 140, y: 620, r: 44 },
-        { type: "bush", x: 580, y: 620, r: 44 },
-      ],
-    },
-    {
-      name: "Hedge Maze",
-      timeTarget: 85,
-      gate: true,
-      waves: [
-        { enemies: [{ type: "minion", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "bee", x: 360, y: 420 }] },
-        { enemies: [{ type: "minion", x: 360, y: 300 }, { type: "bee", x: 160, y: 450 }, { type: "bee", x: 560, y: 450 }, { type: "minion", x: 360, y: 520 }] },
-      ],
-      obstacles: [
-        { type: "wall", x: 360, y: 500, w: 320, h: 36 },
-        { type: "wall", x: 180, y: 360, w: 36, h: 180 },
-        { type: "wall", x: 540, y: 360, w: 36, h: 180 },
-        { type: "block", x: 360, y: 360, w: 80, h: 80, hp: 2 },
-        { type: "bush", x: 360, y: 640, r: 52 },
-      ],
-    },
-    {
-      name: "Spider Den",
-      timeTarget: 100,
-      gate: false,
-      waves: [
-        { enemies: [{ type: "bee", x: 180, y: 360 }, { type: "bee", x: 540, y: 360 }, { type: "minion", x: 360, y: 500 }] },
-        { enemies: [{ type: "boss", x: 360, y: 260 }] },
-      ],
-      obstacles: [
-        { type: "wall", x: 150, y: 560, w: 36, h: 200 },
-        { type: "wall", x: 570, y: 560, w: 36, h: 200 },
-        { type: "bush", x: 360, y: 620, r: 56 },
-        { type: "block", x: 260, y: 420, w: 70, h: 70, hp: 2 },
-        { type: "block", x: 460, y: 420, w: 70, h: 70, hp: 2 },
-      ],
-    },
+  // Action campaign: 100 handcrafted predefined levels (static in-file).
+  // Shape per level: { name, timeTarget, gate, waves:[{enemies:[{type,x,y}]}], obstacles:[...] }
+  // Objective/stars: clear = 1 star, 50%+ HP = +1, beat timeTarget = +1.
+  const LEVELS = [
+    // 1-10: Bee Meadow basics (tutorial)
+    { name: "Bee Meadow 1", timeTarget: 45, gate: true, waves: [{ enemies: [{ type: "bee", x: 360, y: 320 }, { type: "bee", x: 220, y: 430 }, { type: "bee", x: 500, y: 430 }] }], obstacles: [] },
+    { name: "Bee Meadow 2", timeTarget: 45, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 340 }, { type: "bee", x: 360, y: 280 }, { type: "bee", x: 540, y: 340 }] }], obstacles: [] },
+    { name: "Bee Meadow 3", timeTarget: 48, gate: true, waves: [{ enemies: [{ type: "bee", x: 260, y: 300 }, { type: "bee", x: 460, y: 300 }, { type: "bee", x: 360, y: 460 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [] },
+    { name: "Bee Meadow 4", timeTarget: 50, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 320 }, { type: "bee", x: 320, y: 260 }, { type: "bee", x: 480, y: 320 }, { type: "bee", x: 560, y: 440 }] }], obstacles: [] },
+    { name: "Bushy Path 1", timeTarget: 52, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 360 }, { type: "bee", x: 520, y: 360 }, { type: "bee", x: 360, y: 480 }] }], obstacles: [{ type: "bush", x: 360, y: 600, r: 58 }, { type: "bush", x: 170, y: 520, r: 48 }, { type: "bush", x: 550, y: 520, r: 48 }] },
+    { name: "Bushy Path 2", timeTarget: 52, gate: true, waves: [{ enemies: [{ type: "bee", x: 150, y: 300 }, { type: "bee", x: 360, y: 260 }, { type: "bee", x: 570, y: 300 }, { type: "bee", x: 360, y: 440 }] }], obstacles: [{ type: "bush", x: 240, y: 560, r: 52 }, { type: "bush", x: 480, y: 560, r: 52 }] },
+    { name: "Bushy Path 3", timeTarget: 55, gate: true, waves: [{ enemies: [{ type: "bee", x: 220, y: 280 }, { type: "bee", x: 500, y: 280 }, { type: "bee", x: 220, y: 460 }, { type: "bee", x: 500, y: 460 }] }], obstacles: [{ type: "bush", x: 360, y: 620, r: 60 }, { type: "bush", x: 120, y: 420, r: 42 }, { type: "bush", x: 600, y: 420, r: 42 }] },
+    { name: "Bushy Path 4", timeTarget: 55, gate: true, waves: [{ enemies: [{ type: "bee", x: 360, y: 240 }, { type: "bee", x: 180, y: 360 }, { type: "bee", x: 540, y: 360 }, { type: "bee", x: 280, y: 500 }, { type: "bee", x: 440, y: 500 }] }], obstacles: [{ type: "bush", x: 360, y: 380, r: 46 }, { type: "bush", x: 360, y: 640, r: 54 }] },
+    { name: "Open Glade", timeTarget: 58, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 360, y: 220 }, { type: "bee", x: 580, y: 260 }, { type: "bee", x: 240, y: 420 }, { type: "bee", x: 480, y: 420 }] }], obstacles: [{ type: "bush", x: 140, y: 600, r: 44 }, { type: "bush", x: 580, y: 600, r: 44 }] },
+    { name: "Open Glade 2", timeTarget: 60, gate: true, waves: [{ enemies: [{ type: "bee", x: 120, y: 300 }, { type: "bee", x: 300, y: 240 }, { type: "bee", x: 420, y: 240 }, { type: "bee", x: 600, y: 300 }, { type: "bee", x: 360, y: 440 }] }], obstacles: [{ type: "bush", x: 360, y: 580, r: 50 }] },
+
+    // 11-20: Minion intro
+    { name: "Minion Mix 1", timeTarget: 62, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 320 }, { type: "bee", x: 520, y: 320 }, { type: "minion", x: 360, y: 460 }] }], obstacles: [{ type: "bush", x: 360, y: 620, r: 52 }] },
+    { name: "Minion Mix 2", timeTarget: 65, gate: true, waves: [{ enemies: [{ type: "minion", x: 240, y: 340 }, { type: "minion", x: 480, y: 340 }, { type: "bee", x: 360, y: 260 }] }], obstacles: [{ type: "bush", x: 160, y: 560, r: 46 }, { type: "bush", x: 560, y: 560, r: 46 }] },
+    { name: "Minion Mix 3", timeTarget: 68, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "minion", x: 360, y: 430 }] }, { enemies: [{ type: "minion", x: 260, y: 340 }, { type: "bee", x: 460, y: 340 }] }], obstacles: [{ type: "bush", x: 360, y: 600, r: 54 }] },
+    { name: "Minion Mix 4", timeTarget: 70, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 320 }, { type: "bee", x: 540, y: 320 }, { type: "minion", x: 360, y: 450 }] }, { enemies: [{ type: "minion", x: 240, y: 360 }, { type: "minion", x: 480, y: 360 }, { type: "bee", x: 360, y: 280 }] }], obstacles: [{ type: "block", x: 360, y: 560, w: 90, h: 90, hp: 2 }, { type: "bush", x: 140, y: 620, r: 44 }, { type: "bush", x: 580, y: 620, r: 44 }] },
+    { name: "Split Patrol", timeTarget: 72, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 280 }, { type: "bee", x: 360, y: 240 }, { type: "minion", x: 560, y: 280 }] }, { enemies: [{ type: "bee", x: 220, y: 420 }, { type: "bee", x: 500, y: 420 }, { type: "minion", x: 360, y: 360 }] }], obstacles: [{ type: "bush", x: 220, y: 600, r: 48 }, { type: "bush", x: 500, y: 600, r: 48 }] },
+    { name: "Twin Blocks", timeTarget: 72, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 320 }, { type: "bee", x: 580, y: 320 }, { type: "minion", x: 360, y: 320 }] }, { enemies: [{ type: "minion", x: 200, y: 440 }, { type: "minion", x: 520, y: 440 }] }], obstacles: [{ type: "block", x: 240, y: 520, w: 80, h: 80, hp: 2 }, { type: "block", x: 480, y: 520, w: 80, h: 80, hp: 2 }] },
+    { name: "Bush Ambush", timeTarget: 74, gate: true, waves: [{ enemies: [{ type: "bee", x: 360, y: 260 }, { type: "bee", x: 200, y: 380 }, { type: "bee", x: 520, y: 380 }] }, { enemies: [{ type: "minion", x: 300, y: 320 }, { type: "minion", x: 420, y: 320 }, { type: "bee", x: 360, y: 480 }] }], obstacles: [{ type: "bush", x: 160, y: 560, r: 56 }, { type: "bush", x: 360, y: 620, r: 56 }, { type: "bush", x: 560, y: 560, r: 56 }] },
+    { name: "Corner Pockets", timeTarget: 75, gate: true, waves: [{ enemies: [{ type: "minion", x: 140, y: 260 }, { type: "minion", x: 580, y: 260 }, { type: "bee", x: 360, y: 400 }] }, { enemies: [{ type: "bee", x: 160, y: 460 }, { type: "bee", x: 560, y: 460 }, { type: "bee", x: 360, y: 280 }] }], obstacles: [{ type: "block", x: 360, y: 540, w: 100, h: 60, hp: 2 }, { type: "bush", x: 120, y: 620, r: 40 }, { type: "bush", x: 600, y: 620, r: 40 }] },
+    { name: "Narrow Lane", timeTarget: 76, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 240, y: 300 }, { type: "minion", x: 480, y: 300 }, { type: "bee", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 240, y: 560, w: 36, h: 180 }, { type: "wall", x: 480, y: 560, w: 36, h: 180 }] },
+    { name: "Narrow Lane 2", timeTarget: 78, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 260 }, { type: "bee", x: 180, y: 360 }, { type: "bee", x: 540, y: 360 }] }, { enemies: [{ type: "bee", x: 260, y: 300 }, { type: "bee", x: 460, y: 300 }, { type: "minion", x: 360, y: 460 }] }], obstacles: [{ type: "wall", x: 180, y: 560, w: 36, h: 160 }, { type: "wall", x: 540, y: 560, w: 36, h: 160 }, { type: "bush", x: 360, y: 620, r: 46 }] },
+
+    // 21-30: Walls/blocks and tighter arenas
+    { name: "Hedge Gate", timeTarget: 78, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 360, y: 320 }, { type: "bee", x: 200, y: 440 }, { type: "bee", x: 520, y: 440 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 260, h: 36 }, { type: "bush", x: 140, y: 620, r: 44 }, { type: "bush", x: 580, y: 620, r: 44 }] },
+    { name: "Hedge Maze 1", timeTarget: 82, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 360, y: 300 }, { type: "bee", x: 160, y: 450 }, { type: "bee", x: 560, y: 450 }, { type: "minion", x: 360, y: 520 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 320, h: 36 }, { type: "wall", x: 180, y: 360, w: 36, h: 180 }, { type: "wall", x: 540, y: 360, w: 36, h: 180 }, { type: "block", x: 360, y: 360, w: 80, h: 80, hp: 2 }, { type: "bush", x: 360, y: 640, r: 52 }] },
+    { name: "Hedge Maze 2", timeTarget: 84, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 260 }, { type: "bee", x: 560, y: 260 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 200, y: 320 }, { type: "minion", x: 520, y: 320 }, { type: "bee", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 360, y: 450, w: 220, h: 36 }, { type: "wall", x: 260, y: 560, w: 36, h: 160 }, { type: "wall", x: 460, y: 560, w: 36, h: 160 }, { type: "bush", x: 360, y: 640, r: 48 }] },
+    { name: "Block Yard", timeTarget: 82, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 280 }, { type: "bee", x: 540, y: 280 }, { type: "minion", x: 360, y: 400 }] }, { enemies: [{ type: "minion", x: 220, y: 340 }, { type: "minion", x: 500, y: 340 }, { type: "bee", x: 360, y: 260 }] }], obstacles: [{ type: "block", x: 240, y: 520, w: 76, h: 76, hp: 2 }, { type: "block", x: 480, y: 520, w: 76, h: 76, hp: 2 }, { type: "block", x: 360, y: 600, w: 76, h: 76, hp: 2 }] },
+    { name: "Block Yard 2", timeTarget: 84, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 320 }, { type: "minion", x: 560, y: 320 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "bee", x: 200, y: 440 }, { type: "bee", x: 520, y: 440 }, { type: "minion", x: 360, y: 380 }] }], obstacles: [{ type: "block", x: 180, y: 560, w: 70, h: 70, hp: 2 }, { type: "block", x: 360, y: 520, w: 70, h: 70, hp: 2 }, { type: "block", x: 540, y: 560, w: 70, h: 70, hp: 2 }, { type: "bush", x: 360, y: 660, r: 44 }] },
+    { name: "Crossroads", timeTarget: 85, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 300 }, { type: "bee", x: 580, y: 300 }, { type: "minion", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 200, y: 420 }, { type: "minion", x: 520, y: 420 }, { type: "bee", x: 360, y: 480 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 180, h: 36 }, { type: "wall", x: 360, y: 520, w: 36, h: 180 }, { type: "bush", x: 140, y: 620, r: 44 }, { type: "bush", x: 580, y: 620, r: 44 }] },
+    { name: "Crossroads 2", timeTarget: 86, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 260 }, { type: "minion", x: 540, y: 260 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "bee", x: 160, y: 420 }, { type: "bee", x: 560, y: 420 }, { type: "bee", x: 360, y: 300 }, { type: "minion", x: 360, y: 520 }] }], obstacles: [{ type: "wall", x: 360, y: 480, w: 240, h: 32 }, { type: "block", x: 360, y: 360, w: 70, h: 70, hp: 2 }] },
+    { name: "Pillar Garden", timeTarget: 86, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 180, y: 420 }, { type: "minion", x: 540, y: 420 }, { type: "bee", x: 360, y: 260 }] }], obstacles: [{ type: "block", x: 220, y: 560, w: 64, h: 64, hp: 2 }, { type: "block", x: 500, y: 560, w: 64, h: 64, hp: 2 }, { type: "bush", x: 360, y: 640, r: 54 }] },
+    { name: "Pillar Garden 2", timeTarget: 88, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 240 }, { type: "bee", x: 160, y: 340 }, { type: "bee", x: 560, y: 340 }] }, { enemies: [{ type: "bee", x: 240, y: 280 }, { type: "bee", x: 480, y: 280 }, { type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }] }], obstacles: [{ type: "block", x: 360, y: 520, w: 90, h: 90, hp: 2 }, { type: "bush", x: 140, y: 600, r: 42 }, { type: "bush", x: 580, y: 600, r: 42 }] },
+    { name: "The Fork", timeTarget: 88, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 280 }, { type: "minion", x: 360, y: 280 }, { type: "bee", x: 580, y: 280 }] }, { enemies: [{ type: "minion", x: 200, y: 440 }, { type: "bee", x: 360, y: 500 }, { type: "minion", x: 520, y: 440 }] }], obstacles: [{ type: "wall", x: 240, y: 420, w: 36, h: 180 }, { type: "wall", x: 480, y: 420, w: 36, h: 180 }, { type: "bush", x: 360, y: 640, r: 50 }] },
+
+    // 31-40: 2-wave mixes, denser
+    { name: "Double Trouble 1", timeTarget: 90, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 280 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 560, y: 280 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 220, y: 340 }, { type: "minion", x: 500, y: 340 }] }], obstacles: [{ type: "bush", x: 180, y: 600, r: 48 }, { type: "bush", x: 540, y: 600, r: 48 }] },
+    { name: "Double Trouble 2", timeTarget: 90, gate: true, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 160, y: 360 }, { type: "bee", x: 360, y: 260 }, { type: "bee", x: 560, y: 360 }] }], obstacles: [{ type: "block", x: 360, y: 560, w: 84, h: 84, hp: 2 }] },
+    { name: "Stone Ring", timeTarget: 92, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 260 }, { type: "minion", x: 540, y: 260 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 180, y: 440 }, { type: "bee", x: 540, y: 440 }, { type: "minion", x: 360, y: 280 }] }], obstacles: [{ type: "wall", x: 360, y: 540, w: 280, h: 32 }, { type: "block", x: 360, y: 400, w: 70, h: 70, hp: 2 }, { type: "bush", x: 360, y: 660, r: 44 }] },
+    { name: "Stone Ring 2", timeTarget: 92, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 320 }, { type: "bee", x: 360, y: 240 }, { type: "minion", x: 560, y: 320 }] }, { enemies: [{ type: "bee", x: 220, y: 460 }, { type: "bee", x: 500, y: 460 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 200, y: 520, w: 36, h: 160 }, { type: "wall", x: 520, y: 520, w: 36, h: 160 }, { type: "block", x: 360, y: 560, w: 70, h: 70, hp: 2 }] },
+    { name: "Bee Swarm", timeTarget: 92, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 300, y: 220 }, { type: "bee", x: 420, y: 220 }, { type: "bee", x: 580, y: 260 }] }, { enemies: [{ type: "bee", x: 200, y: 420 }, { type: "bee", x: 360, y: 360 }, { type: "bee", x: 520, y: 420 }] }], obstacles: [{ type: "bush", x: 360, y: 600, r: 56 }] },
+    { name: "Minion Drill", timeTarget: 94, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 280 }, { type: "minion", x: 540, y: 280 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 360, y: 300 }, { type: "bee", x: 200, y: 460 }, { type: "bee", x: 520, y: 460 }] }], obstacles: [{ type: "block", x: 260, y: 560, w: 72, h: 72, hp: 2 }, { type: "block", x: 460, y: 560, w: 72, h: 72, hp: 2 }] },
+    { name: "Zigzag Run", timeTarget: 94, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 320 }, { type: "minion", x: 360, y: 260 }, { type: "bee", x: 560, y: 320 }] }, { enemies: [{ type: "minion", x: 220, y: 420 }, { type: "minion", x: 500, y: 420 }, { type: "bee", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 220, y: 360, w: 160, h: 32 }, { type: "wall", x: 500, y: 500, w: 160, h: 32 }, { type: "bush", x: 360, y: 640, r: 44 }] },
+    { name: "Zigzag Run 2", timeTarget: 96, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 260 }, { type: "bee", x: 540, y: 260 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "bee", x: 200, y: 320 }, { type: "minion", x: 520, y: 320 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 500, y: 360, w: 160, h: 32 }, { type: "wall", x: 220, y: 500, w: 160, h: 32 }, { type: "bush", x: 140, y: 620, r: 42 }] },
+    { name: "Ambush Alley", timeTarget: 96, gate: true, waves: [{ enemies: [{ type: "bee", x: 360, y: 240 }, { type: "bee", x: 200, y: 360 }, { type: "bee", x: 520, y: 360 }, { type: "minion", x: 360, y: 480 }] }, { enemies: [{ type: "minion", x: 180, y: 300 }, { type: "minion", x: 540, y: 300 }] }], obstacles: [{ type: "bush", x: 160, y: 540, r: 52 }, { type: "bush", x: 560, y: 540, r: 52 }, { type: "block", x: 360, y: 600, w: 80, h: 80, hp: 2 }] },
+    { name: "Ambush Alley 2", timeTarget: 98, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 260 }, { type: "bee", x: 160, y: 380 }, { type: "bee", x: 560, y: 380 }] }, { enemies: [{ type: "bee", x: 240, y: 280 }, { type: "bee", x: 480, y: 280 }, { type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }] }], obstacles: [{ type: "bush", x: 360, y: 560, r: 58 }, { type: "wall", x: 160, y: 620, w: 120, h: 30 }, { type: "wall", x: 560, y: 620, w: 120, h: 30 }] },
+
+    // 41-50: Harder 2-3 waves
+    { name: "Three Wave 1", timeTarget: 100, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 300 }, { type: "bee", x: 520, y: 300 }] }, { enemies: [{ type: "minion", x: 360, y: 320 }, { type: "bee", x: 180, y: 440 }] }, { enemies: [{ type: "minion", x: 260, y: 360 }, { type: "minion", x: 460, y: 360 }] }], obstacles: [{ type: "bush", x: 360, y: 600, r: 50 }] },
+    { name: "Three Wave 2", timeTarget: 102, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 320 }, { type: "bee", x: 540, y: 320 }] }, { enemies: [{ type: "bee", x: 240, y: 280 }, { type: "bee", x: 480, y: 280 }, { type: "minion", x: 360, y: 460 }] }, { enemies: [{ type: "minion", x: 360, y: 340 }] }], obstacles: [{ type: "block", x: 240, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 480, y: 560, w: 76, h: 76, hp: 2 }] },
+    { name: "Three Wave 3", timeTarget: 104, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 280 }, { type: "bee", x: 560, y: 280 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 220, y: 340 }, { type: "minion", x: 500, y: 340 }] }, { enemies: [{ type: "bee", x: 180, y: 460 }, { type: "bee", x: 540, y: 460 }, { type: "minion", x: 360, y: 300 }] }], obstacles: [{ type: "bush", x: 140, y: 600, r: 44 }, { type: "bush", x: 580, y: 600, r: 44 }] },
+    { name: "Fort Yard", timeTarget: 104, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 260 }, { type: "bee", x: 180, y: 380 }] }, { enemies: [{ type: "bee", x: 540, y: 380 }, { type: "minion", x: 240, y: 320 }] }, { enemies: [{ type: "minion", x: 480, y: 320 }, { type: "bee", x: 360, y: 460 }] }], obstacles: [{ type: "wall", x: 360, y: 540, w: 200, h: 36 }, { type: "wall", x: 260, y: 600, w: 36, h: 120 }, { type: "wall", x: 460, y: 600, w: 36, h: 120 }] },
+    { name: "Fort Yard 2", timeTarget: 106, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "minion", x: 360, y: 380 }] }, { enemies: [{ type: "minion", x: 180, y: 440 }, { type: "minion", x: 540, y: 440 }] }, { enemies: [{ type: "bee", x: 280, y: 300 }, { type: "bee", x: 440, y: 300 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "block", x: 360, y: 560, w: 90, h: 90, hp: 2 }, { type: "bush", x: 140, y: 620, r: 44 }, { type: "bush", x: 580, y: 620, r: 44 }] },
+    { name: "Gauntlet 1", timeTarget: 106, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 300 }, { type: "minion", x: 560, y: 300 }] }, { enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 520, y: 260 }] }, { enemies: [{ type: "minion", x: 360, y: 360 }, { type: "bee", x: 240, y: 460 }, { type: "bee", x: 480, y: 460 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 260, h: 32 }, { type: "bush", x: 360, y: 640, r: 48 }] },
+    { name: "Gauntlet 2", timeTarget: 108, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 320 }, { type: "bee", x: 580, y: 320 }, { type: "minion", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 220, y: 420 }, { type: "minion", x: 500, y: 420 }] }, { enemies: [{ type: "bee", x: 180, y: 280 }, { type: "bee", x: 540, y: 280 }, { type: "minion", x: 360, y: 480 }] }], obstacles: [{ type: "wall", x: 220, y: 560, w: 36, h: 160 }, { type: "wall", x: 500, y: 560, w: 36, h: 160 }, { type: "bush", x: 360, y: 640, r: 46 }] },
+    { name: "Gauntlet 3", timeTarget: 108, gate: true, waves: [{ enemies: [{ type: "minion", x: 240, y: 280 }, { type: "minion", x: 480, y: 280 }] }, { enemies: [{ type: "bee", x: 160, y: 360 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 560, y: 360 }] }, { enemies: [{ type: "minion", x: 360, y: 420 }, { type: "bee", x: 260, y: 500 }, { type: "bee", x: 460, y: 500 }] }], obstacles: [{ type: "block", x: 200, y: 560, w: 72, h: 72, hp: 2 }, { type: "block", x: 520, y: 560, w: 72, h: 72, hp: 2 }, { type: "bush", x: 360, y: 640, r: 46 }] },
+    { name: "Split Arena", timeTarget: 110, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 260 }, { type: "minion", x: 360, y: 340 }, { type: "bee", x: 540, y: 260 }] }, { enemies: [{ type: "minion", x: 200, y: 440 }, { type: "minion", x: 520, y: 440 }] }, { enemies: [{ type: "bee", x: 140, y: 340 }, { type: "bee", x: 580, y: 340 }, { type: "bee", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 360, y: 430, w: 36, h: 200 }, { type: "bush", x: 160, y: 620, r: 44 }, { type: "bush", x: 560, y: 620, r: 44 }] },
+    { name: "Split Arena 2", timeTarget: 110, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 280 }, { type: "bee", x: 560, y: 280 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "bee", x: 200, y: 340 }, { type: "minion", x: 520, y: 340 }, { type: "bee", x: 360, y: 240 }] }, { enemies: [{ type: "minion", x: 260, y: 460 }, { type: "minion", x: 460, y: 460 }] }], obstacles: [{ type: "wall", x: 360, y: 560, w: 36, h: 180 }, { type: "block", x: 220, y: 520, w: 70, h: 70, hp: 2 }, { type: "block", x: 500, y: 520, w: 70, h: 70, hp: 2 }] },
+
+    // 51-60: 3 waves dense
+    { name: "War Patch 1", timeTarget: 112, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 360, y: 220 }, { type: "bee", x: 580, y: 260 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 200, y: 340 }, { type: "minion", x: 520, y: 340 }] }, { enemies: [{ type: "bee", x: 240, y: 460 }, { type: "bee", x: 480, y: 460 }, { type: "minion", x: 360, y: 320 }] }], obstacles: [{ type: "bush", x: 360, y: 620, r: 56 }] },
+    { name: "War Patch 2", timeTarget: 112, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 280 }, { type: "minion", x: 540, y: 280 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 160, y: 380 }, { type: "bee", x: 560, y: 380 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 260, y: 420 }, { type: "minion", x: 460, y: 420 }] }], obstacles: [{ type: "block", x: 360, y: 560, w: 90, h: 90, hp: 2 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+    { name: "War Patch 3", timeTarget: 114, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "minion", x: 360, y: 260 }, { type: "bee", x: 520, y: 260 }] }, { enemies: [{ type: "minion", x: 180, y: 420 }, { type: "bee", x: 360, y: 480 }, { type: "minion", x: 540, y: 420 }] }, { enemies: [{ type: "bee", x: 160, y: 340 }, { type: "bee", x: 560, y: 340 }, { type: "minion", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 360, y: 560, w: 240, h: 32 }, { type: "bush", x: 360, y: 660, r: 44 }] },
+    { name: "Hive Pressure", timeTarget: 114, gate: true, waves: [{ enemies: [{ type: "bee", x: 120, y: 280 }, { type: "bee", x: 300, y: 220 }, { type: "bee", x: 420, y: 220 }, { type: "bee", x: 600, y: 280 }] }, { enemies: [{ type: "minion", x: 240, y: 380 }, { type: "minion", x: 480, y: 380 }] }, { enemies: [{ type: "bee", x: 200, y: 480 }, { type: "bee", x: 360, y: 340 }, { type: "bee", x: 520, y: 480 }] }], obstacles: [{ type: "bush", x: 200, y: 620, r: 48 }, { type: "bush", x: 520, y: 620, r: 48 }] },
+    { name: "Hive Pressure 2", timeTarget: 116, gate: true, waves: [{ enemies: [{ type: "bee", x: 160, y: 300 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 560, y: 300 }] }, { enemies: [{ type: "minion", x: 200, y: 420 }, { type: "minion", x: 520, y: 420 }, { type: "bee", x: 360, y: 360 }] }, { enemies: [{ type: "bee", x: 140, y: 460 }, { type: "bee", x: 580, y: 460 }, { type: "minion", x: 360, y: 280 }] }], obstacles: [{ type: "block", x: 260, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 460, y: 560, w: 76, h: 76, hp: 2 }] },
+    { name: "Blockade", timeTarget: 116, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 280 }, { type: "bee", x: 540, y: 280 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 540, y: 420 }, { type: "bee", x: 180, y: 420 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 280, y: 340 }, { type: "minion", x: 440, y: 340 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 320, h: 34 }, { type: "bush", x: 360, y: 660, r: 46 }] },
+    { name: "Blockade 2", timeTarget: 118, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 160, y: 420 }, { type: "minion", x: 560, y: 420 }] }, { enemies: [{ type: "bee", x: 240, y: 300 }, { type: "bee", x: 480, y: 300 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 220, y: 500, w: 36, h: 180 }, { type: "wall", x: 500, y: 500, w: 36, h: 180 }, { type: "block", x: 360, y: 600, w: 80, h: 80, hp: 2 }] },
+    { name: "Crossfire", timeTarget: 118, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 240 }, { type: "bee", x: 160, y: 340 }, { type: "bee", x: 560, y: 340 }] }, { enemies: [{ type: "bee", x: 220, y: 440 }, { type: "bee", x: 500, y: 440 }, { type: "minion", x: 360, y: 380 }] }, { enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }] }], obstacles: [{ type: "wall", x: 360, y: 460, w: 180, h: 32 }, { type: "wall", x: 360, y: 460, w: 32, h: 160 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+    { name: "Crossfire 2", timeTarget: 120, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "minion", x: 580, y: 260 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 160, y: 440 }, { type: "bee", x: 580, y: 440 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 260, y: 340 }, { type: "minion", x: 460, y: 340 }, { type: "bee", x: 360, y: 500 }] }], obstacles: [{ type: "block", x: 240, y: 560, w: 72, h: 72, hp: 2 }, { type: "block", x: 480, y: 560, w: 72, h: 72, hp: 2 }, { type: "bush", x: 360, y: 640, r: 50 }] },
+    { name: "The Grinder", timeTarget: 120, gate: true, waves: [{ enemies: [{ type: "minion", x: 200, y: 260 }, { type: "minion", x: 520, y: 260 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "bee", x: 160, y: 360 }, { type: "bee", x: 560, y: 360 }, { type: "bee", x: 360, y: 280 }] }, { enemies: [{ type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 360, y: 560, w: 160, h: 32 }, { type: "bush", x: 160, y: 620, r: 44 }, { type: "bush", x: 560, y: 620, r: 44 }] },
+
+    // 61-70: Hard pressure, pre-boss feel
+    { name: "Minion Swarm 1", timeTarget: 122, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 280 }, { type: "minion", x: 360, y: 240 }, { type: "minion", x: 560, y: 280 }] }, { enemies: [{ type: "bee", x: 200, y: 420 }, { type: "bee", x: 520, y: 420 }, { type: "bee", x: 360, y: 480 }] }], obstacles: [{ type: "block", x: 360, y: 560, w: 90, h: 90, hp: 2 }] },
+    { name: "Minion Swarm 2", timeTarget: 124, gate: true, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "bee", x: 520, y: 300 }, { type: "minion", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 180, y: 440 }, { type: "minion", x: 520, y: 440 }, { type: "minion", x: 360, y: 280 }] }], obstacles: [{ type: "bush", x: 160, y: 600, r: 50 }, { type: "bush", x: 560, y: 600, r: 50 }, { type: "wall", x: 360, y: 540, w: 160, h: 30 }] },
+    { name: "Iron Garden", timeTarget: 124, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 580, y: 260 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 200, y: 440 }, { type: "minion", x: 520, y: 440 }] }, { enemies: [{ type: "bee", x: 240, y: 300 }, { type: "bee", x: 480, y: 300 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "block", x: 220, y: 560, w: 70, h: 70, hp: 2 }, { type: "block", x: 360, y: 600, w: 70, h: 70, hp: 2 }, { type: "block", x: 500, y: 560, w: 70, h: 70, hp: 2 }] },
+    { name: "Iron Garden 2", timeTarget: 126, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 260 }, { type: "minion", x: 540, y: 260 }] }, { enemies: [{ type: "bee", x: 160, y: 380 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 560, y: 380 }] }, { enemies: [{ type: "minion", x: 260, y: 460 }, { type: "bee", x: 360, y: 360 }, { type: "minion", x: 460, y: 460 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 280, h: 32 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+    { name: "Siege Lane", timeTarget: 126, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 280 }, { type: "bee", x: 520, y: 280 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 160, y: 360 }, { type: "minion", x: 560, y: 360 }] }, { enemies: [{ type: "bee", x: 240, y: 460 }, { type: "bee", x: 480, y: 460 }, { type: "minion", x: 360, y: 300 }] }], obstacles: [{ type: "wall", x: 200, y: 560, w: 36, h: 180 }, { type: "wall", x: 520, y: 560, w: 36, h: 180 }, { type: "bush", x: 360, y: 640, r: 48 }] },
+    { name: "Siege Lane 2", timeTarget: 128, gate: true, waves: [{ enemies: [{ type: "minion", x: 360, y: 240 }, { type: "bee", x: 180, y: 340 }, { type: "bee", x: 540, y: 340 }] }, { enemies: [{ type: "minion", x: 220, y: 440 }, { type: "minion", x: 500, y: 440 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "bee", x: 160, y: 280 }, { type: "bee", x: 560, y: 280 }, { type: "minion", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 360, y: 420, w: 36, h: 180 }, { type: "block", x: 220, y: 560, w: 72, h: 72, hp: 2 }, { type: "block", x: 500, y: 560, w: 72, h: 72, hp: 2 }] },
+    { name: "Boss Echo 1", timeTarget: 130, gate: false, waves: [{ enemies: [{ type: "bee", x: 180, y: 360 }, { type: "bee", x: 540, y: 360 }, { type: "minion", x: 360, y: 480 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "bush", x: 360, y: 620, r: 56 }, { type: "block", x: 260, y: 420, w: 70, h: 70, hp: 2 }, { type: "block", x: 460, y: 420, w: 70, h: 70, hp: 2 }] },
+    { name: "Boss Echo 2", timeTarget: 130, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 340 }, { type: "minion", x: 520, y: 340 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 180, y: 560, w: 36, h: 180 }, { type: "wall", x: 540, y: 560, w: 36, h: 180 }, { type: "bush", x: 360, y: 640, r: 52 }] },
+    { name: "Boss Echo 3", timeTarget: 132, gate: false, waves: [{ enemies: [{ type: "bee", x: 160, y: 320 }, { type: "bee", x: 560, y: 320 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 260, h: 34 }, { type: "bush", x: 160, y: 620, r: 44 }, { type: "bush", x: 560, y: 620, r: 44 }] },
+    { name: "Recovery Run", timeTarget: 110, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "minion", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 240, y: 360 }, { type: "minion", x: 480, y: 360 }] }], obstacles: [{ type: "bush", x: 360, y: 600, r: 54 }, { type: "block", x: 360, y: 480, w: 70, h: 70, hp: 2 }] },
+
+    // 71-80: Gauntlets leading to late game
+    { name: "Red Field 1", timeTarget: 128, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 280 }, { type: "bee", x: 360, y: 240 }, { type: "minion", x: 560, y: 280 }] }, { enemies: [{ type: "bee", x: 200, y: 420 }, { type: "bee", x: 520, y: 420 }, { type: "bee", x: 360, y: 340 }] }, { enemies: [{ type: "minion", x: 260, y: 480 }, { type: "minion", x: 460, y: 480 }] }], obstacles: [{ type: "wall", x: 360, y: 560, w: 220, h: 32 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+    { name: "Red Field 2", timeTarget: 130, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 300 }, { type: "bee", x: 360, y: 240 }, { type: "bee", x: 580, y: 300 }] }, { enemies: [{ type: "minion", x: 200, y: 380 }, { type: "minion", x: 520, y: 380 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "minion", x: 360, y: 320 }, { type: "bee", x: 220, y: 500 }, { type: "bee", x: 500, y: 500 }] }], obstacles: [{ type: "block", x: 240, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 480, y: 560, w: 76, h: 76, hp: 2 }] },
+    { name: "Red Field 3", timeTarget: 130, gate: true, waves: [{ enemies: [{ type: "minion", x: 200, y: 260 }, { type: "minion", x: 520, y: 260 }] }, { enemies: [{ type: "bee", x: 160, y: 360 }, { type: "bee", x: 360, y: 260 }, { type: "bee", x: 560, y: 360 }, { type: "minion", x: 360, y: 460 }] }, { enemies: [{ type: "minion", x: 240, y: 420 }, { type: "minion", x: 480, y: 420 }] }], obstacles: [{ type: "wall", x: 220, y: 540, w: 36, h: 160 }, { type: "wall", x: 500, y: 540, w: 36, h: 160 }, { type: "bush", x: 360, y: 640, r: 48 }] },
+    { name: "Maze Lock", timeTarget: 132, gate: true, waves: [{ enemies: [{ type: "bee", x: 180, y: 280 }, { type: "minion", x: 540, y: 280 }, { type: "bee", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 180, y: 420 }, { type: "bee", x: 540, y: 420 }, { type: "bee", x: 360, y: 280 }] }, { enemies: [{ type: "minion", x: 360, y: 360 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 320, h: 34 }, { type: "wall", x: 200, y: 360, w: 34, h: 160 }, { type: "wall", x: 520, y: 360, w: 34, h: 160 }, { type: "bush", x: 360, y: 650, r: 46 }] },
+    { name: "Maze Lock 2", timeTarget: 132, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 300 }, { type: "minion", x: 560, y: 300 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "bee", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }, { type: "bee", x: 360, y: 280 }] }], obstacles: [{ type: "wall", x: 360, y: 460, w: 240, h: 32 }, { type: "block", x: 360, y: 360, w: 80, h: 80, hp: 2 }, { type: "bush", x: 160, y: 620, r: 44 }, { type: "bush", x: 560, y: 620, r: 44 }] },
+    { name: "Bramble Pit", timeTarget: 134, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 280 }, { type: "bee", x: 580, y: 280 }, { type: "minion", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 200, y: 420 }, { type: "minion", x: 520, y: 420 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "bee", x: 220, y: 320 }, { type: "bee", x: 500, y: 320 }, { type: "minion", x: 360, y: 380 }] }], obstacles: [{ type: "bush", x: 200, y: 560, r: 52 }, { type: "bush", x: 520, y: 560, r: 52 }, { type: "bush", x: 360, y: 660, r: 48 }] },
+    { name: "Bramble Pit 2", timeTarget: 134, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 260 }, { type: "minion", x: 540, y: 260 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "bee", x: 160, y: 380 }, { type: "bee", x: 560, y: 380 }, { type: "bee", x: 360, y: 280 }] }, { enemies: [{ type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [{ type: "bush", x: 140, y: 560, r: 46 }, { type: "bush", x: 580, y: 560, r: 46 }, { type: "block", x: 360, y: 600, w: 84, h: 84, hp: 2 }] },
+    { name: "Last Gate 1", timeTarget: 136, gate: true, waves: [{ enemies: [{ type: "bee", x: 200, y: 260 }, { type: "bee", x: 520, y: 260 }, { type: "minion", x: 360, y: 380 }] }, { enemies: [{ type: "minion", x: 180, y: 440 }, { type: "minion", x: 540, y: 440 }] }, { enemies: [{ type: "bee", x: 160, y: 320 }, { type: "bee", x: 560, y: 320 }, { type: "minion", x: 360, y: 500 }] }], obstacles: [{ type: "wall", x: 360, y: 540, w: 300, h: 34 }, { type: "wall", x: 240, y: 620, w: 34, h: 120 }, { type: "wall", x: 480, y: 620, w: 34, h: 120 }] },
+    { name: "Last Gate 2", timeTarget: 136, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 300 }, { type: "minion", x: 560, y: 300 }, { type: "bee", x: 360, y: 240 }] }, { enemies: [{ type: "bee", x: 200, y: 420 }, { type: "bee", x: 520, y: 420 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "minion", x: 260, y: 360 }, { type: "minion", x: 460, y: 360 }, { type: "bee", x: 360, y: 520 }] }], obstacles: [{ type: "block", x: 220, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 500, y: 560, w: 76, h: 76, hp: 2 }, { type: "bush", x: 360, y: 660, r: 46 }] },
+    { name: "Last Gate 3", timeTarget: 138, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 580, y: 260 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "bee", x: 180, y: 460 }, { type: "bee", x: 540, y: 460 }, { type: "minion", x: 360, y: 280 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 200, h: 32 }, { type: "wall", x: 360, y: 500, w: 32, h: 180 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+
+    // 81-90: Boss mixes
+    { name: "Spider Den 1", timeTarget: 135, gate: false, waves: [{ enemies: [{ type: "bee", x: 180, y: 360 }, { type: "bee", x: 540, y: 360 }, { type: "minion", x: 360, y: 500 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 150, y: 560, w: 36, h: 200 }, { type: "wall", x: 570, y: 560, w: 36, h: 200 }, { type: "bush", x: 360, y: 620, r: 56 }, { type: "block", x: 260, y: 420, w: 70, h: 70, hp: 2 }, { type: "block", x: 460, y: 420, w: 70, h: 70, hp: 2 }] },
+    { name: "Spider Den 2", timeTarget: 138, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 340 }, { type: "minion", x: 520, y: 340 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }, { type: "bee", x: 180, y: 440 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 260, h: 34 }, { type: "bush", x: 160, y: 620, r: 46 }, { type: "bush", x: 560, y: 620, r: 46 }] },
+    { name: "Spider Den 3", timeTarget: 140, gate: false, waves: [{ enemies: [{ type: "bee", x: 160, y: 320 }, { type: "bee", x: 560, y: 320 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }, { type: "minion", x: 360, y: 460 }] }], obstacles: [{ type: "block", x: 220, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 500, y: 560, w: 76, h: 76, hp: 2 }, { type: "bush", x: 360, y: 640, r: 54 }] },
+    { name: "Spider Den 4", timeTarget: 140, gate: false, waves: [{ enemies: [{ type: "minion", x: 180, y: 300 }, { type: "bee", x: 540, y: 300 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }, { type: "bee", x: 200, y: 420 }, { type: "bee", x: 520, y: 420 }] }], obstacles: [{ type: "wall", x: 200, y: 560, w: 36, h: 180 }, { type: "wall", x: 520, y: 560, w: 36, h: 180 }, { type: "bush", x: 360, y: 620, r: 50 }] },
+    { name: "Spider Den 5", timeTarget: 142, gate: false, waves: [{ enemies: [{ type: "minion", x: 240, y: 320 }, { type: "minion", x: 480, y: 320 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }, { type: "minion", x: 360, y: 480 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 280, h: 34 }, { type: "block", x: 360, y: 380, w: 80, h: 80, hp: 2 }, { type: "bush", x: 140, y: 620, r: 42 }, { type: "bush", x: 580, y: 620, r: 42 }] },
+    { name: "Dual Lair 1", timeTarget: 145, gate: false, waves: [{ enemies: [{ type: "bee", x: 160, y: 340 }, { type: "bee", x: 560, y: 340 }, { type: "minion", x: 360, y: 460 }] }, { enemies: [{ type: "minion", x: 220, y: 420 }, { type: "minion", x: 500, y: 420 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 150, y: 560, w: 36, h: 200 }, { type: "wall", x: 570, y: 560, w: 36, h: 200 }, { type: "bush", x: 360, y: 620, r: 56 }] },
+    { name: "Dual Lair 2", timeTarget: 145, gate: false, waves: [{ enemies: [{ type: "minion", x: 180, y: 320 }, { type: "minion", x: 540, y: 320 }] }, { enemies: [{ type: "bee", x: 200, y: 440 }, { type: "bee", x: 520, y: 440 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "block", x: 260, y: 420, w: 70, h: 70, hp: 2 }, { type: "block", x: 460, y: 420, w: 70, h: 70, hp: 2 }, { type: "bush", x: 360, y: 640, r: 52 }] },
+    { name: "Dual Lair 3", timeTarget: 148, gate: false, waves: [{ enemies: [{ type: "bee", x: 140, y: 280 }, { type: "bee", x: 580, y: 280 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 220, y: 360 }, { type: "minion", x: 500, y: 360 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 240, h: 34 }, { type: "bush", x: 160, y: 620, r: 44 }, { type: "bush", x: 560, y: 620, r: 44 }] },
+    { name: "Dual Lair 4", timeTarget: 148, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 160, y: 420 }, { type: "bee", x: 560, y: 420 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 220, y: 560, w: 36, h: 180 }, { type: "wall", x: 500, y: 560, w: 36, h: 180 }, { type: "block", x: 360, y: 440, w: 76, h: 76, hp: 2 }] },
+    { name: "Dual Lair 5", timeTarget: 150, gate: false, waves: [{ enemies: [{ type: "bee", x: 180, y: 280 }, { type: "bee", x: 540, y: 280 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 200, y: 360 }, { type: "minion", x: 520, y: 360 }, { type: "minion", x: 360, y: 500 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "bush", x: 160, y: 600, r: 50 }, { type: "bush", x: 560, y: 600, r: 50 }, { type: "wall", x: 360, y: 540, w: 180, h: 32 }] },
+
+    // 91-100: Final handcrafted gauntlet
+    { name: "Finale 91", timeTarget: 150, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 280 }, { type: "minion", x: 560, y: 280 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "bee", x: 180, y: 380 }, { type: "bee", x: 540, y: 380 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 240, y: 460 }, { type: "minion", x: 480, y: 460 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 280, h: 34 }, { type: "block", x: 360, y: 400, w: 80, h: 80, hp: 2 }, { type: "bush", x: 140, y: 640, r: 42 }, { type: "bush", x: 580, y: 640, r: 42 }] },
+    { name: "Finale 92", timeTarget: 152, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 260 }, { type: "bee", x: 360, y: 220 }, { type: "bee", x: 580, y: 260 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 200, y: 340 }, { type: "minion", x: 520, y: 340 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "minion", x: 280, y: 440 }, { type: "minion", x: 440, y: 440 }] }], obstacles: [{ type: "wall", x: 220, y: 560, w: 36, h: 180 }, { type: "wall", x: 500, y: 560, w: 36, h: 180 }, { type: "bush", x: 360, y: 640, r: 50 }] },
+    { name: "Finale 93", timeTarget: 152, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 320 }, { type: "minion", x: 520, y: 320 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "bee", x: 160, y: 420 }, { type: "bee", x: 560, y: 420 }, { type: "bee", x: 360, y: 280 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }] }], obstacles: [{ type: "wall", x: 360, y: 520, w: 260, h: 34 }, { type: "bush", x: 160, y: 620, r: 46 }, { type: "bush", x: 560, y: 620, r: 46 }] },
+    { name: "Finale 94", timeTarget: 154, gate: true, waves: [{ enemies: [{ type: "minion", x: 180, y: 280 }, { type: "bee", x: 540, y: 280 }, { type: "bee", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 540, y: 420 }, { type: "bee", x: 180, y: 420 }, { type: "minion", x: 360, y: 300 }] }, { enemies: [{ type: "bee", x: 220, y: 480 }, { type: "bee", x: 500, y: 480 }, { type: "minion", x: 360, y: 380 }] }], obstacles: [{ type: "block", x: 240, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 480, y: 560, w: 76, h: 76, hp: 2 }, { type: "wall", x: 360, y: 640, w: 160, h: 32 }] },
+    { name: "Finale 95", timeTarget: 154, gate: false, waves: [{ enemies: [{ type: "bee", x: 160, y: 300 }, { type: "bee", x: 560, y: 300 }, { type: "minion", x: 360, y: 440 }] }, { enemies: [{ type: "minion", x: 220, y: 380 }, { type: "minion", x: 500, y: 380 }, { type: "bee", x: 360, y: 520 }] }, { enemies: [{ type: "boss", x: 360, y: 260 }, { type: "bee", x: 360, y: 460 }] }], obstacles: [{ type: "wall", x: 180, y: 560, w: 36, h: 180 }, { type: "wall", x: 540, y: 560, w: 36, h: 180 }, { type: "bush", x: 360, y: 640, r: 52 }] },
+    { name: "Finale 96", timeTarget: 156, gate: true, waves: [{ enemies: [{ type: "minion", x: 160, y: 260 }, { type: "minion", x: 560, y: 260 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "bee", x: 200, y: 360 }, { type: "bee", x: 520, y: 360 }, { type: "bee", x: 360, y: 260 }] }, { enemies: [{ type: "minion", x: 240, y: 480 }, { type: "minion", x: 480, y: 480 }, { type: "bee", x: 360, y: 360 }] }], obstacles: [{ type: "wall", x: 360, y: 500, w: 320, h: 34 }, { type: "wall", x: 360, y: 500, w: 34, h: 160 }, { type: "bush", x: 140, y: 640, r: 42 }, { type: "bush", x: 580, y: 640, r: 42 }] },
+    { name: "Finale 97", timeTarget: 156, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "bee", x: 520, y: 300 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 180, y: 440 }, { type: "minion", x: 520, y: 440 }, { type: "minion", x: 360, y: 340 }] }, { enemies: [{ type: "boss", x: 360, y: 250 }] }], obstacles: [{ type: "block", x: 220, y: 560, w: 76, h: 76, hp: 2 }, { type: "block", x: 500, y: 560, w: 76, h: 76, hp: 2 }, { type: "bush", x: 360, y: 640, r: 54 }, { type: "wall", x: 360, y: 460, w: 180, h: 30 }] },
+    { name: "Finale 98", timeTarget: 158, gate: true, waves: [{ enemies: [{ type: "bee", x: 140, y: 280 }, { type: "bee", x: 360, y: 220 }, { type: "bee", x: 580, y: 280 }, { type: "minion", x: 360, y: 420 }] }, { enemies: [{ type: "minion", x: 180, y: 360 }, { type: "minion", x: 540, y: 360 }, { type: "bee", x: 360, y: 500 }] }, { enemies: [{ type: "bee", x: 220, y: 460 }, { type: "bee", x: 500, y: 460 }, { type: "minion", x: 280, y: 320 }, { type: "minion", x: 440, y: 320 }] }], obstacles: [{ type: "wall", x: 240, y: 560, w: 36, h: 180 }, { type: "wall", x: 480, y: 560, w: 36, h: 180 }, { type: "block", x: 360, y: 600, w: 84, h: 84, hp: 2 }] },
+    { name: "Finale 99", timeTarget: 160, gate: false, waves: [{ enemies: [{ type: "minion", x: 180, y: 300 }, { type: "minion", x: 540, y: 300 }, { type: "bee", x: 360, y: 460 }] }, { enemies: [{ type: "bee", x: 160, y: 400 }, { type: "bee", x: 560, y: 400 }, { type: "minion", x: 360, y: 360 }] }, { enemies: [{ type: "boss", x: 360, y: 250 }, { type: "bee", x: 220, y: 440 }, { type: "bee", x: 500, y: 440 }] }], obstacles: [{ type: "wall", x: 150, y: 560, w: 36, h: 200 }, { type: "wall", x: 570, y: 560, w: 36, h: 200 }, { type: "wall", x: 360, y: 500, w: 220, h: 32 }, { type: "bush", x: 360, y: 640, r: 52 }] },
+    { name: "Finale 100", timeTarget: 165, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "bee", x: 160, y: 380 }, { type: "bee", x: 560, y: 380 }, { type: "minion", x: 280, y: 460 }, { type: "minion", x: 440, y: 460 }] }, { enemies: [{ type: "boss", x: 360, y: 240 }] }], obstacles: [{ type: "wall", x: 160, y: 560, w: 36, h: 200 }, { type: "wall", x: 560, y: 560, w: 36, h: 200 }, { type: "block", x: 260, y: 420, w: 72, h: 72, hp: 2 }, { type: "block", x: 460, y: 420, w: 72, h: 72, hp: 2 }, { type: "bush", x: 360, y: 640, r: 56 }] },
   ];
+
+  function makeRng(seed) {
+    let t = (seed >>> 0) || 1;
+    return function rng() {
+      t += 0x6d2b79f5;
+      let x = Math.imul(t ^ (t >>> 15), t | 1);
+      x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function generateEndlessLevel(levelNum) {
+    // Deterministic/seeded endless generator for level 101+.
+    // Keeps action mechanic: curated-feeling arena/wave/enemy loadout with objective (stars via time/HP).
+    const n = Math.max(101, levelNum | 0);
+    const rng = makeRng(n * 2654435761);
+    const rint = (a, b) => Math.floor(rng() * (b - a + 1)) + a;
+    const rpick = (arr) => arr[Math.floor(rng() * arr.length)];
+
+    const tier = n - 100; // 1..∞
+    const difficulty = Math.min(3.5, 1 + tier * 0.03);
+    const waveCount = clamp(2 + Math.floor(tier / 8) + (rng() < 0.35 ? 1 : 0), 2, 4);
+    const hasBoss = (n % 5 === 0) || (tier > 10 && rng() < 0.35);
+    const gate = !hasBoss;
+
+    const waves = [];
+    for (let w = 0; w < waveCount; w++) {
+      const enemies = [];
+      const isBossWave = hasBoss && w === waveCount - 1;
+      if (isBossWave) {
+        enemies.push({ type: "boss", x: 360, y: 250 + rint(-20, 30) });
+        const extra = clamp(Math.floor(difficulty) + (rng() < 0.5 ? 1 : 0), 1, 3);
+        for (let i = 0; i < extra; i++) {
+          enemies.push({ type: rng() < 0.6 ? "bee" : "minion", x: 140 + i * 220 + rint(-20, 20), y: 420 + rint(-40, 40) });
+        }
+      } else {
+        const count = clamp(3 + Math.floor(difficulty * 0.8) + rint(0, 2) - (w === 0 ? 0 : 1), 3, 7);
+        let minions = clamp(Math.floor(count * clamp(0.25 + tier * 0.01, 0.25, 0.55)) + (rng() < 0.3 ? 1 : 0), 0, count - 1);
+        for (let i = 0; i < count; i++) {
+          const type = i < minions ? "minion" : "bee";
+          const lane = (i + rint(0, 2)) % 3;
+          const x = clamp(140 + lane * 220 + rint(-60, 60), 90, W - 90);
+          const y = clamp(240 + ((i / 3) | 0) * 90 + rint(-35, 35), 180, 520);
+          enemies.push({ type, x, y });
+        }
+        // small shuffle by deterministic swaps
+        for (let i = enemies.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tmp = enemies[i].type; enemies[i].type = enemies[j].type; enemies[j].type = tmp;
+        }
+      }
+      waves.push({ enemies });
+    }
+
+    const obstacles = [];
+    const bushCount = rint(1, 3);
+    for (let i = 0; i < bushCount; i++) {
+      obstacles.push({ type: "bush", x: 140 + i * ((W - 280) / Math.max(1, bushCount - 1)) + rint(-20, 20), y: 600 + rint(-40, 40), r: rint(42, 58) });
+    }
+    const blockCount = rint(0, 2);
+    for (let i = 0; i < blockCount; i++) {
+      obstacles.push({ type: "block", x: 220 + i * 280 + rint(-30, 30), y: 480 + rint(-60, 80), w: 72, h: 72, hp: 2 });
+    }
+    const wallCount = rint(0, 2);
+    const wallPresets = [
+      { x: 360, y: 520, w: 260, h: 34 },
+      { x: 200, y: 560, w: 36, h: 180 },
+      { x: 520, y: 560, w: 36, h: 180 },
+      { x: 360, y: 460, w: 180, h: 32 },
+    ];
+    for (let i = 0; i < wallCount; i++) {
+      const p = wallPresets[Math.floor(rng() * wallPresets.length)];
+      obstacles.push({ type: "wall", x: clamp(p.x + rint(-20, 20), 120, W - 120), y: clamp(p.y + rint(-20, 20), 320, 640), w: p.w, h: p.h });
+    }
+
+    // Objective/target: time target scales with wave/enemy count.
+    const enemyCount = waves.reduce((s, wv) => s + wv.enemies.length, 0);
+    const timeTarget = clamp(Math.round(55 + enemyCount * 6 + (hasBoss ? 35 : 0) + tier * 0.8), 70, 220);
+
+    return {
+      name: `Endless ${n}`,
+      timeTarget,
+      gate,
+      waves,
+      obstacles,
+      endless: true,
+      seed: n,
+    };
+  }
+
+  function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= LEVELS.length) return { ...LEVELS[n - 1], id: n, endless: false };
+    return { ...generateEndlessLevel(n), id: n, endless: true };
+  }
 
   const ENEMY_DEF = {
     bee: { r: 22, hp: 28, speed: 145, dmg: 10, score: 20, coins: 4, color: "#facc15", knock: 1.1 },
@@ -250,7 +421,7 @@ export function mount(root, context = {}) {
   }
 
   function spawnWave(index) {
-    const stage = STAGES[state.stageIndex];
+    const stage = state.stage;
     const wave = stage.waves[index];
     if (!wave) return;
     for (const e of wave.enemies) {
@@ -259,11 +430,13 @@ export function mount(root, context = {}) {
     state.waveIndex = index;
   }
 
-  function newRun(stageIndex) {
-    const idx = clamp(stageIndex | 0, 0, STAGES.length - 1);
+  function newRun(levelNum) {
+    const level = Math.max(1, levelNum | 0);
+    const stageDef = getLevelDef(level);
     state = {
-      stageIndex: idx,
-      stage: STAGES[idx],
+      levelNum: level,
+      stageIndex: level - 1, // compat alias
+      stage: stageDef,
       phase: "play", // play | over | win | lose
       time: 0,
       score: 0,
@@ -273,7 +446,7 @@ export function mount(root, context = {}) {
       comboHits: 0,
       waveIndex: 0,
       enemies: [],
-      obstacles: STAGES[idx].obstacles.map(makeObstacle),
+      obstacles: stageDef.obstacles.map(makeObstacle),
       particles: [],
       floaters: [],
       gateOpen: false,
@@ -304,7 +477,7 @@ export function mount(root, context = {}) {
     pointerDown = false;
     syncHud();
     syncOverlayState();
-    setStatus("Fight!");
+    setStatus(stageDef.endless ? `Endless ${level}!` : "Fight!");
   }
 
   function anyCheatOn() {
@@ -354,17 +527,27 @@ export function mount(root, context = {}) {
       coinsEarned = s.coinsRun + stars * 10;
       save.coins += coinsEarned;
       save.gems += stars === 3 ? 1 : 0;
-      const prev = save.stars[s.stageIndex] | 0;
-      if (stars > prev) save.stars[s.stageIndex] = stars;
+      if (!s.stage.endless && s.levelNum >= 1 && s.levelNum <= 100) {
+        const prev = save.stars[s.levelNum] | 0;
+        if (stars > prev) save.stars[s.levelNum] = stars;
+      }
+      if (s.stage.endless && s.levelNum > (save.bestEndless | 0)) {
+        save.bestEndless = s.levelNum;
+      }
+      // Mark campaign progress past 100 as "reached" by updating bestEndless on clear.
+      if (!s.stage.endless && s.levelNum === 100 && (save.bestEndless | 0) < 100) {
+        save.bestEndless = 100;
+      }
       writeSave();
     }
 
-    if (overTitle) overTitle.textContent = win ? "Stage Clear" : "Defeated";
+    if (overTitle) overTitle.textContent = win ? (s.stage.endless ? "Endless Clear" : "Stage Clear") : "Defeated";
     if (overNote) {
       const parts = [];
-      parts.push(`Stage ${s.stageIndex + 1}: ${s.stage.name}`);
+      parts.push(`Level ${s.levelNum}: ${s.stage.name}`);
       if (win) parts.push(`Time ${s.time.toFixed(1)}s / Target ${s.stage.timeTarget}s`);
       else parts.push(s.overReason || "Your hero fell.");
+      if (s.stage.endless) parts.push("Endless mode: generator level (101+). ");
       if (cheatedRun) parts.push("Cheats used: rewards not saved.");
       overNote.textContent = parts.join(" ");
     }
@@ -374,14 +557,10 @@ export function mount(root, context = {}) {
 
     const primary = root.querySelector('[data-ov="over"] .gui-primary');
     if (primary) {
-      if (win && s.stageIndex < STAGES.length - 1) {
-        primary.textContent = "Next Stage";
+      if (win) {
+        primary.textContent = s.levelNum >= 100 ? "Next Endless" : "Next Stage";
         primary.setAttribute("data-ui-action", "next");
         primary.setAttribute("data-next", "");
-      } else if (win) {
-        primary.textContent = "Play Again";
-        primary.setAttribute("data-ui-action", "restart-run");
-        primary.removeAttribute("data-next");
       } else {
         primary.textContent = "Retry Stage";
         primary.setAttribute("data-ui-action", "retry");

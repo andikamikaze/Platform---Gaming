@@ -51,20 +51,48 @@ export function mount(root, context = {}) {
     let state = null;
 
     /* ---------------- constants & pure helpers ---------------- */
-    const ROUNDS = 5,
-        LIVES = 3;
+    const LIVES = 3;
     const HW = 22,
         Q = 11,
         SH = 24; /* iso geometry */
 
+    /* Campaign progress (versioned). Legacy random-session keys are cleaned so old
+       progress never leaks into the predefined campaign. */
+    const PROGRESS_KEY = "countTheCubeCampaignV1";
+    const LEGACY_KEYS = ["countTheCubeBest", "countTheCubeProgress", "count-the-cube-progress", "countTheCubeCampaignV0"];
+
+    function clearLegacyProgress() {
+        try {
+            for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+        } catch (_) { /* storage unavailable */ }
+    }
+    function loadProgress() {
+        clearLegacyProgress();
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return { level: 1, bestLevel: 1, bestScore: 0 };
+            const p = JSON.parse(raw);
+            const level = Math.max(1, Math.floor(Number(p && p.level) || 1));
+            const bestLevel = Math.max(1, Math.floor(Number(p && p.bestLevel) || 1));
+            const bestScore = Math.max(0, Math.floor(Number(p && p.bestScore) || 0));
+            return { level, bestLevel, bestScore };
+        } catch (_) {
+            return { level: 1, bestLevel: 1, bestScore: 0 };
+        }
+    }
+    function saveProgress(p) {
+        try {
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+                level: Math.max(1, Math.floor(Number(p.level) || 1)),
+                bestLevel: Math.max(1, Math.floor(Number(p.bestLevel) || 1)),
+                bestScore: Math.max(0, Math.floor(Number(p.bestScore) || 0)),
+            }));
+        } catch (_) { /* storage unavailable */ }
+    }
+
     const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     const total = (h) => h.reduce((a, b) => a + b, 0);
 
-    function roundCfg(i) {
-        if (i < 2) return { n: 3, maxH: 3 };
-        if (i < 4) return { n: 4, maxH: 4 };
-        return { n: 4, maxH: 5 };
-    }
     function rotateHeights(h, n) {
         const out = new Array(n * n).fill(0);
         for (let x = 0; x < n; x++)
@@ -89,27 +117,162 @@ export function mount(root, context = {}) {
             }
         return false;
     }
-    /* constrained random generator: always solvable & verifiable */
-    function makeHeights(n, maxH) {
-        for (let t = 0; t < 80; t++) {
+
+    /* 100 handcrafted predefined levels (static, in-file). Each level is a curated
+       3D cube arrangement: count every cube including hidden ones. */
+    const LEVELS = [
+  { id: 1, n: 3, heights: [1,1,0,1,2,1,0,1,1], hint: "Warm up: scan each column." },
+  { id: 2, n: 3, heights: [1,0,1,2,1,1,1,1,1], hint: "Warm up: watch the corners." },
+  { id: 3, n: 3, heights: [2,1,0,1,1,1,0,1,2], hint: "Warm up: compare rows." },
+  { id: 4, n: 3, heights: [1,2,1,0,1,0,1,2,1], hint: "Warm up: one tall center." },
+  { id: 5, n: 3, heights: [2,0,2,1,1,1,2,0,2], hint: "Warm up: symmetric stack." },
+  { id: 6, n: 3, heights: [1,1,1,1,3,1,1,1,1], hint: "Warm up: find the peak." },
+  { id: 7, n: 3, heights: [2,1,2,1,0,1,2,1,2], hint: "Warm up: checker pattern." },
+  { id: 8, n: 3, heights: [0,2,1,2,1,2,1,2,0], hint: "Warm up: hollow middle." },
+  { id: 9, n: 3, heights: [3,1,0,1,2,1,0,1,3], hint: "Warm up: three tall corners." },
+  { id: 10, n: 3, heights: [2,2,1,1,1,1,1,2,2], hint: "Warm up: almost even." },
+  { id: 11, n: 3, heights: [2,1,2,1,3,1,2,1,2], hint: "Step up: taller columns appear." },
+  { id: 12, n: 3, heights: [3,0,2,1,2,1,2,0,3], hint: "Step up: look behind tall blocks." },
+  { id: 13, n: 3, heights: [1,3,1,2,1,2,1,3,1], hint: "Step up: alternating heights." },
+  { id: 14, n: 3, heights: [2,2,0,2,3,2,0,2,2], hint: "Step up: a ring forms." },
+  { id: 15, n: 3, heights: [3,2,1,2,1,2,1,2,3], hint: "Step up: rising edges." },
+  { id: 16, n: 3, heights: [1,2,3,2,1,2,3,2,1], hint: "Step up: zigzag heights." },
+  { id: 17, n: 3, heights: [3,1,3,1,2,1,3,1,3], hint: "Step up: three-high towers." },
+  { id: 18, n: 3, heights: [2,3,2,0,2,0,2,3,2], hint: "Step up: gaps matter." },
+  { id: 19, n: 3, heights: [3,3,1,2,1,2,1,3,3], hint: "Step up: mixed heights." },
+  { id: 20, n: 3, heights: [2,2,2,2,4,2,2,2,2], hint: "Step up: a 4-cube tower." },
+  { id: 21, n: 3, heights: [3,2,3,2,3,2,3,2,3], hint: "Tricky: uneven towers." },
+  { id: 22, n: 3, heights: [4,1,2,1,3,1,2,1,4], hint: "Tricky: hidden corners." },
+  { id: 23, n: 3, heights: [2,4,1,3,2,3,1,4,2], hint: "Tricky: offset peaks." },
+  { id: 24, n: 3, heights: [3,3,2,3,1,3,2,3,3], hint: "Tricky: dense middle." },
+  { id: 25, n: 3, heights: [4,2,3,1,3,1,3,2,4], hint: "Tricky: tall border." },
+  { id: 26, n: 3, heights: [1,4,2,4,2,4,2,4,1], hint: "Tricky: alternating towers." },
+  { id: 27, n: 3, heights: [3,4,2,2,3,2,2,4,3], hint: "Tricky: layered steps." },
+  { id: 28, n: 3, heights: [4,3,2,3,4,3,2,3,4], hint: "Tricky: high ring." },
+  { id: 29, n: 3, heights: [2,3,4,3,2,3,4,3,2], hint: "Tricky: inner dip." },
+  { id: 30, n: 3, heights: [4,4,2,3,2,3,2,4,4], hint: "Tricky: almost full." },
+  { id: 31, n: 4, heights: [1,1,0,1,1,2,1,0,0,1,2,1,1,0,1,1], hint: "4x4: wider grid." },
+  { id: 32, n: 4, heights: [2,1,1,0,1,2,1,1,1,1,2,1,0,1,1,2], hint: "4x4: scan all rows." },
+  { id: 33, n: 4, heights: [1,2,0,2,2,1,2,1,0,2,1,2,2,1,2,1], hint: "4x4: checker towers." },
+  { id: 34, n: 4, heights: [2,0,2,1,1,2,1,2,2,1,2,1,1,2,0,2], hint: "4x4: diagonal rise." },
+  { id: 35, n: 4, heights: [1,1,2,1,2,3,1,2,1,1,3,1,2,1,2,1], hint: "4x4: center bump." },
+  { id: 36, n: 4, heights: [2,2,1,1,1,3,2,1,1,2,3,1,1,1,2,2], hint: "4x4: twin peaks." },
+  { id: 37, n: 4, heights: [3,1,2,0,1,2,1,2,2,1,2,1,0,2,1,3], hint: "4x4: corner towers." },
+  { id: 38, n: 4, heights: [2,1,2,2,1,3,1,2,2,1,3,1,2,2,1,2], hint: "4x4: ridges." },
+  { id: 39, n: 4, heights: [1,3,1,2,2,1,2,1,1,2,1,2,2,1,3,1], hint: "4x4: split heights." },
+  { id: 40, n: 4, heights: [2,2,2,1,2,3,2,2,1,2,3,2,2,1,2,2], hint: "4x4: steady climb." },
+  { id: 41, n: 4, heights: [3,2,1,2,2,3,2,1,1,2,3,2,2,1,2,3], hint: "Mid: mixed 1-3." },
+  { id: 42, n: 4, heights: [2,3,2,1,3,1,3,2,2,3,1,3,1,2,3,2], hint: "Mid: crossed ridges." },
+  { id: 43, n: 4, heights: [3,1,3,1,2,4,2,2,1,2,4,2,3,1,3,1], hint: "Mid: one 4-tower." },
+  { id: 44, n: 4, heights: [2,2,3,2,3,1,2,3,2,3,1,2,3,2,2,3], hint: "Mid: wave pattern." },
+  { id: 45, n: 4, heights: [4,1,2,3,1,3,2,1,2,2,3,2,3,1,2,4], hint: "Mid: corner anchors." },
+  { id: 46, n: 4, heights: [2,3,3,2,3,2,1,3,3,1,2,3,2,3,3,2], hint: "Mid: mirrored stacks." },
+  { id: 47, n: 4, heights: [3,2,4,1,2,3,2,3,1,2,3,2,4,3,2,3], hint: "Mid: rising diagonal." },
+  { id: 48, n: 4, heights: [1,4,2,3,3,2,3,2,2,3,2,3,3,2,4,1], hint: "Mid: alternating bands." },
+  { id: 49, n: 4, heights: [4,2,3,2,2,4,1,3,3,1,4,2,2,3,2,4], hint: "Mid: four corners." },
+  { id: 50, n: 4, heights: [3,3,2,4,2,1,4,2,4,2,1,3,2,4,3,2], hint: "Mid: hidden pocket." },
+  { id: 51, n: 4, heights: [4,3,2,3,3,4,3,2,2,3,4,3,3,2,3,4], hint: "Higher: 4s appear." },
+  { id: 52, n: 4, heights: [3,4,1,4,2,3,4,2,4,2,3,3,1,4,2,3], hint: "Higher: uneven ridge." },
+  { id: 53, n: 4, heights: [4,2,4,2,3,5,1,3,2,1,5,3,4,2,4,2], hint: "Higher: twin 5-towers." },
+  { id: 54, n: 4, heights: [3,4,3,3,4,2,4,2,3,4,2,4,3,3,4,3], hint: "Higher: dense grid." },
+  { id: 55, n: 4, heights: [5,2,3,4,2,4,2,3,3,2,4,2,4,3,2,5], hint: "Higher: border peaks." },
+  { id: 56, n: 4, heights: [4,3,4,2,3,5,3,4,2,3,5,3,4,2,4,3], hint: "Higher: central spike." },
+  { id: 57, n: 4, heights: [3,5,2,4,4,2,4,3,2,4,2,4,4,3,5,2], hint: "Higher: scattered highs." },
+  { id: 58, n: 4, heights: [5,3,4,3,3,4,2,4,4,2,4,3,3,4,3,5], hint: "Higher: tall frame." },
+  { id: 59, n: 4, heights: [4,4,3,5,3,2,5,3,5,3,2,4,3,5,4,3], hint: "Higher: pockets hide cubes." },
+  { id: 60, n: 4, heights: [5,4,3,4,4,5,2,3,3,2,5,4,4,3,4,5], hint: "Higher: near-max mix." },
+  { id: 61, n: 4, heights: [4,5,3,4,5,2,4,3,3,4,2,5,4,3,5,4], hint: "Tricky: occluded center." },
+  { id: 62, n: 4, heights: [5,3,5,2,4,4,3,5,2,3,4,4,5,2,5,3], hint: "Tricky: staggered towers." },
+  { id: 63, n: 4, heights: [3,5,4,5,4,3,5,2,5,2,3,4,4,5,4,3], hint: "Tricky: offset walls." },
+  { id: 64, n: 4, heights: [5,4,5,3,4,5,2,4,3,2,5,4,5,3,4,5], hint: "Tricky: layered canopy." },
+  { id: 65, n: 4, heights: [4,5,4,5,5,3,4,3,4,4,3,5,5,4,5,4], hint: "Tricky: repeating peaks." },
+  { id: 66, n: 4, heights: [5,5,3,4,4,2,5,3,3,5,2,4,4,3,5,5], hint: "Tricky: corner traps." },
+  { id: 67, n: 4, heights: [6,3,4,5,3,5,3,4,4,3,5,3,5,4,3,6], hint: "Tricky: 6-cube tower." },
+  { id: 68, n: 4, heights: [5,4,6,3,4,5,4,5,3,4,5,4,6,3,4,5], hint: "Tricky: high cross." },
+  { id: 69, n: 4, heights: [4,6,3,5,5,3,5,4,3,5,3,5,5,4,6,3], hint: "Tricky: hidden valley." },
+  { id: 70, n: 4, heights: [6,4,5,4,5,6,3,5,4,3,6,4,5,4,5,6], hint: "Tricky: tall ring." },
+  { id: 71, n: 4, heights: [5,6,4,5,6,3,5,4,4,5,3,6,5,4,6,5], hint: "Dense: count carefully." },
+  { id: 72, n: 4, heights: [6,5,6,4,5,4,3,5,6,3,4,5,4,6,5,6], hint: "Dense: few lows." },
+  { id: 73, n: 4, heights: [5,6,5,6,4,5,6,4,6,4,5,5,5,6,4,5], hint: "Dense: alternating highs." },
+  { id: 74, n: 4, heights: [6,4,6,5,5,6,4,6,4,6,5,4,6,5,4,6], hint: "Dense: checker peaks." },
+  { id: 75, n: 4, heights: [6,6,4,5,5,3,6,4,4,6,3,5,5,4,6,6], hint: "Dense: buried center." },
+  { id: 76, n: 4, heights: [5,6,6,5,6,4,5,6,5,6,4,5,6,5,6,4], hint: "Dense: tall rows." },
+  { id: 77, n: 4, heights: [6,5,6,6,4,6,5,4,6,5,6,4,5,6,5,6], hint: "Dense: almost towers." },
+  { id: 78, n: 4, heights: [6,6,5,6,5,4,6,5,6,5,4,6,5,6,6,5], hint: "Dense: one low gap." },
+  { id: 79, n: 4, heights: [6,6,6,5,6,5,4,6,5,4,6,5,6,5,6,6], hint: "Dense: very tall." },
+  { id: 80, n: 4, heights: [6,6,6,6,5,6,5,5,6,5,6,5,5,6,6,6], hint: "Dense: final 4x4." },
+  { id: 81, n: 5, heights: [1,2,1,0,1,2,1,2,1,2,1,2,3,2,1,0,1,2,1,0,1,2,1,2,1], hint: "5x5: bigger board." },
+  { id: 82, n: 5, heights: [2,1,2,1,2,1,3,1,3,1,2,1,2,1,2,1,3,1,3,1,2,1,2,1,2], hint: "5x5: cross pattern." },
+  { id: 83, n: 5, heights: [2,2,1,2,2,1,3,2,3,1,2,2,1,2,2,1,3,2,3,1,2,2,1,2,2], hint: "5x5: ringed center." },
+  { id: 84, n: 5, heights: [3,1,2,1,3,1,2,3,2,1,2,3,1,3,2,1,2,3,2,1,3,1,2,1,3], hint: "5x5: corner towers." },
+  { id: 85, n: 5, heights: [2,3,2,3,2,3,1,3,1,3,2,3,2,3,2,3,1,3,1,3,2,3,2,3,2], hint: "5x5: checkerboard." },
+  { id: 86, n: 5, heights: [3,2,3,2,3,2,4,1,4,2,3,1,3,1,3,2,4,1,4,2,3,2,3,2,3], hint: "5x5: center plus." },
+  { id: 87, n: 5, heights: [1,3,2,3,1,3,2,4,2,3,2,4,1,4,2,3,2,4,2,3,1,3,2,3,1], hint: "5x5: diamond." },
+  { id: 88, n: 5, heights: [3,3,2,3,3,2,4,3,4,2,3,2,4,2,3,2,4,3,4,2,3,3,2,3,3], hint: "5x5: layered rings." },
+  { id: 89, n: 5, heights: [4,2,3,2,4,2,3,4,3,2,3,4,2,4,3,2,3,4,3,2,4,2,3,2,4], hint: "5x5: edge towers." },
+  { id: 90, n: 5, heights: [3,4,2,4,3,4,2,3,2,4,2,3,5,3,2,4,2,3,2,4,3,4,2,4,3], hint: "5x5: tall center." },
+  { id: 91, n: 5, heights: [4,3,4,3,4,3,5,2,5,3,4,2,4,2,4,3,5,2,5,3,4,3,4,3,4], hint: "Hard: wide canopy." },
+  { id: 92, n: 5, heights: [5,2,4,2,5,3,4,3,4,3,4,3,5,3,4,3,4,3,4,3,5,2,4,2,5], hint: "Hard: alternating peaks." },
+  { id: 93, n: 5, heights: [4,4,3,4,4,3,5,4,5,3,4,4,2,4,4,3,5,4,5,3,4,4,3,4,4], hint: "Hard: hidden inner ring." },
+  { id: 94, n: 5, heights: [5,3,5,3,5,4,4,2,4,4,3,5,4,5,3,4,4,2,4,4,5,3,5,3,5], hint: "Hard: tall frame." },
+  { id: 95, n: 5, heights: [4,4,3,4,4,4,3,4,3,4,3,4,4,4,3,4,3,4,3,4,4,4,3,4,4], hint: "Hard: woven heights." },
+  { id: 96, n: 5, heights: [5,4,4,4,5,4,5,2,5,4,4,2,4,2,4,4,5,2,5,4,5,4,4,4,5], hint: "Hard: 5-cube spikes." },
+  { id: 97, n: 5, heights: [5,3,5,3,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,3,5,3,5], hint: "Hard: ridge lines." },
+  { id: 98, n: 5, heights: [5,5,4,5,5,4,5,4,5,4,5,4,3,4,5,4,5,4,5,4,5,5,4,5,5], hint: "Hard: dense towers." },
+  { id: 99, n: 5, heights: [5,4,5,4,5,5,5,3,5,5,4,5,4,5,4,5,5,3,5,5,5,4,5,4,5], hint: "Hard: high corners." },
+  { id: 100, n: 5, heights: [5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5,4,5], hint: "Hard: master stack." }
+    ];
+
+    /* Deterministic seeded RNG for endless 101+ levels. */
+    function makeRng(seed) {
+        let s = (seed >>> 0) || 1;
+        return function rand() {
+            s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+            return s / 4294967296;
+        };
+    }
+    function seededInt(rand, a, b) {
+        return a + Math.floor(rand() * (b - a + 1));
+    }
+
+    function endlessConfig(levelNum) {
+        const t = Math.max(0, levelNum - 101);
+        const n = t < 40 ? 5 : 5; /* keep 5x5 for readability; difficulty via density/height */
+        const maxH = Math.min(8, 5 + Math.floor(t / 25));
+        const minTotal = Math.min(90, 55 + Math.floor(t * 0.6));
+        const minFilled = Math.min(n * n, Math.ceil(n * n * (0.72 + Math.min(0.18, t * 0.002))));
+        return { n, maxH, minTotal, minFilled };
+    }
+
+    function generateEndlessLevel(levelNum) {
+        const cfg = endlessConfig(levelNum);
+        const { n, maxH, minTotal, minFilled } = cfg;
+        const rand = makeRng((levelNum * 2654435761) ^ 0xC0FFEE);
+        for (let t = 0; t < 120; t++) {
             const h = [];
-            for (let i = 0; i < n * n; i++) h.push(rnd(0, maxH));
+            for (let i = 0; i < n * n; i++) h.push(seededInt(rand, 0, maxH));
             const tot = total(h);
             const filled = h.filter((v) => v > 0).length;
-            const tall = h.filter((v) => v >= 2).length;
-            if (
-                tot >= n * n &&
-                tot <= 99 &&
-                filled >= Math.ceil(n * n * 0.55) &&
-                tall >= 2 &&
-                hasHidden(h, n)
-            )
-                return h;
+            const tall = h.filter((v) => v >= 3).length;
+            if (tot >= minTotal && tot <= 140 && filled >= minFilled && tall >= 3 && hasHidden(h, n)) {
+                return { id: levelNum, n, heights: h, hint: "Endless: count every cube.", endless: true };
+            }
         }
-        const h = new Array(n * n).fill(2); /* deterministic fallback */
+        /* deterministic fallback */
+        const h = new Array(n * n).fill(4);
         const c = Math.floor(n / 2);
-        h[c * n + c] = maxH;
-        return h;
+        h[c * n + c] = Math.min(8, maxH);
+        h[0] = Math.max(1, maxH - 1);
+        h[n * n - 1] = Math.max(1, maxH - 2);
+        return { id: levelNum, n, heights: h, hint: "Endless: count every cube.", endless: true };
+    }
+
+    function getLevelDef(levelNum) {
+        if (levelNum <= LEVELS.length) {
+            const base = LEVELS[levelNum - 1];
+            return { id: base.id, n: base.n, heights: base.heights.slice(), hint: base.hint || "", endless: false };
+        }
+        return generateEndlessLevel(levelNum);
     }
 
     /* ---------------- SVG renderers ---------------- */
@@ -222,14 +385,14 @@ export function mount(root, context = {}) {
       prefix: "cc",
       boardClass: "cc-board",
       category: context.category || META.category,
-      hud: { values: { round: 1, score: 0, lives: LIVES }, hiddenChips: ["time"] },
+      hud: { values: { round: "1/100", score: 0, lives: LIVES }, hiddenChips: ["time"] },
       info: [
         { raw: '<span class="gui-chip cc-status-chip"><span class="cc-status-dot"></span><span data-status aria-live="polite">Count the cubes</span></span>' },
       ],
       controls: [
         { label: "Rotate", icon: "rotateCw", attrs: ' data-act="rotate"' },
         { label: "Check", attrs: ' data-act="submit"' },
-        { label: "Next round", attrs: ' data-act="next"', hidden: true },
+        { label: "Next level", attrs: ' data-act="next"', hidden: true },
       ],
       board: {
         type: "builder",
@@ -273,7 +436,8 @@ export function mount(root, context = {}) {
               "Count every cube in the stack, including hidden ones.",
               "A correct answer scores a point; a wrong one costs a life.",
               "After each answer the wireframe view reveals the exact column counts.",
-              "Finish " + ROUNDS + " rounds before you run out of " + LIVES + " lives.",
+              "Clear 100 handcrafted levels, then continue into endless seeded challenges from level 101+.",
+              "If you run out of lives the run ends; restart begins from level 1 (best level is kept).",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -332,20 +496,36 @@ export function mount(root, context = {}) {
         return !frozen && Boolean(state) && state.phase === "play";
     }
 
-    function freshState() {
-        const cfg = roundCfg(0);
-        const h = makeHeights(cfg.n, cfg.maxH);
-        return {
+    function freshState(startLevel) {
+        const progress = loadProgress();
+        const levelNum = Math.max(1, Math.floor(Number(startLevel) || progress.level || 1));
+        const def = getLevelDef(levelNum);
+        const st = {
             phase: "play",
-            round: 1,
+            level: levelNum,
             score: 0,
             lives: LIVES,
-            n: cfg.n,
-            heights: h,
-            answer: total(h),
+            n: def.n,
+            heights: def.heights.slice(),
+            answer: total(def.heights),
+            hint: def.hint || "",
+            endless: !!def.endless,
             last: null,
             endReason: null,
+            bestLevel: Math.max(progress.bestLevel || 1, levelNum),
+            bestScore: progress.bestScore || 0,
         };
+        persistCampaign(st);
+        return st;
+    }
+
+    function persistCampaign(st) {
+        if (!st) return;
+        const bestLevel = Math.max(1, Math.floor(Number(st.bestLevel) || 1), Math.floor(Number(st.level) || 1));
+        const bestScore = Math.max(0, Math.floor(Number(st.bestScore) || 0), Math.floor(Number(st.score) || 0));
+        st.bestLevel = bestLevel;
+        st.bestScore = bestScore;
+        saveProgress({ level: Math.max(1, Math.floor(Number(st.level) || 1)), bestLevel, bestScore });
     }
 
     /* ---------------- freeze / overlays ---------------- */
@@ -394,13 +574,14 @@ export function mount(root, context = {}) {
             syncOverlays();
             return;
         }
-        const key = state.round + "|" + state.heights.join(",");
+        const key = state.level + "|" + state.heights.join(",");
         if (key !== puzzleKey) {
             puzzleKey = key;
             viewRot = 0;
             inputEl.value = "";
         }
-        ui.setChip("round", state.round);
+        const levelLabel = state.level <= LEVELS.length ? (state.level + "/" + LEVELS.length) : ("Endless " + state.level);
+        ui.setChip("round", levelLabel);
         ui.setChip("score", state.score);
         ui.setChip("lives", state.lives);
 
@@ -418,8 +599,8 @@ export function mount(root, context = {}) {
         padEl.querySelectorAll(".cc-key").forEach((b) => (b.disabled = !mine));
         nextBtn.hidden = state.phase !== "verify";
         if (state.phase === "verify") {
-            const ending = state.lives <= 0 || state.round >= ROUNDS;
-            nextBtn.textContent = ending ? "See results" : "Next round";
+            const ending = state.lives <= 0;
+            nextBtn.textContent = ending ? "See results" : "Next level";
         }
         if (state.phase === "verify" && state.last) {
             const { value, correct } = state.last;
@@ -434,13 +615,14 @@ export function mount(root, context = {}) {
         }
         if (state.phase === "over") statusEl.textContent = "Game over";
         else if (state.phase === "verify") statusEl.textContent = "Verify the count";
-        else statusEl.textContent = "Count the cubes";
+        else statusEl.textContent = state.hint || (state.level > LEVELS.length ? "Endless: count the cubes" : "Count the cubes");
 
         if (state.phase === "over") {
             overTitleEl.textContent = state.endReason === "lives" ? "Game over" : "Well done!";
             overReasonEl.textContent =
-                state.score + " / " + ROUNDS + " rounds correct" +
-                (state.endReason === "lives" ? " · out of lives" : " · all rounds complete");
+                "Score " + state.score + " | Level " + state.level + (state.level > LEVELS.length ? " (endless)" : " / " + LEVELS.length) +
+                " | Best level " + state.bestLevel +
+                (state.endReason === "lives" ? " - out of lives" : "");
         }
         syncOverlays();
     }
@@ -466,20 +648,28 @@ export function mount(root, context = {}) {
             if (state.lives <= 0) {
                 state.endReason = "lives";
                 state.phase = "over";
-            } else if (state.round >= ROUNDS) {
-                state.endReason = "rounds";
-                state.phase = "over";
+                persistCampaign(state);
             } else {
-                state.round++;
-                const cfg = roundCfg(state.round - 1);
-                state.n = cfg.n;
-                state.heights = makeHeights(cfg.n, cfg.maxH);
+                const nextLevel = state.level + 1;
+                const def = getLevelDef(nextLevel);
+                state.level = nextLevel;
+                state.n = def.n;
+                state.heights = def.heights.slice();
                 state.answer = total(state.heights);
+                state.hint = def.hint || "";
+                state.endless = !!def.endless;
                 state.last = null;
                 state.phase = "play";
+                if (state.level > state.bestLevel) state.bestLevel = state.level;
+                persistCampaign(state);
             }
         } else if (action.type === "restart") {
-            state = freshState(); /* re-rolls the stack */
+            const bestLevel = state ? state.bestLevel : 1;
+            const bestScore = state ? state.bestScore : 0;
+            state = freshState(1);
+            state.bestLevel = Math.max(state.bestLevel, bestLevel || 1);
+            state.bestScore = Math.max(state.bestScore, bestScore || 0);
+            persistCampaign(state);
         } else return;
         publish();
     }

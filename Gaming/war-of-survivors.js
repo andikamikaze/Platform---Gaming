@@ -80,7 +80,7 @@ export const META = {
     name: "War of Survivors",
     category: "simulation",
     catLabel: "Simulation",
-    desc: "Give each survivor one simple action per day, then end the day. Survive the raids until the ceasefire.",
+    desc: "Give each survivor one simple action per day, then end the day. 100 handcrafted campaign scenarios, then endless raids from 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 24l8-8 7 6 6-11 9 10 6-4"/><path d="M10 24v18h28V24"/><path d="M24 42v-9h6v9"/><path d="M16 42v-6"/><path d="M16 30c-2 2.6-2 4.8 0 6.3 2-1.5 2-3.7 0-6.3z"/></svg>',
     bg: ["#94a3b8", "#334155"],
     bestKey: "warOfSurvivorsBest",
@@ -121,6 +121,197 @@ const SURVIVORS = [
     { id: "boris", name: "Boris", trait: "Tough", traitText: "-30% injuries, strong guard" },
 ];
 
+/* ================= campaign: 100 handcrafted levels + 101+ endless ================= */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "warOfSurvivorsCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_KEYS = ["warOfSurvivorsBest", "warOfSurvivorsProgress", "war-of-survivors-progress"];
+
+/*
+ * LEVELS shape (simulation campaign, per GAME_LEVEL_AUDIT.md):
+ * { id, name, seed, days, start:{food,wood,meds}, raids:{[day]:strength}, boost, target:{survive,minAlive,score} }
+ * - kondisi awal: start supplies
+ * - event script: raids schedule + boosted zone
+ * - target KPI: survive to ceasefire, keep minAlive survivors, reach score
+ * - batas waktu/hari: days
+ * Deterministic: seed drives party stats + loot rolls. Static data in this file (no external files).
+ */
+const LEVELS = [
+  { id: 1, name: "Grey District", seed: 2667021919, days: 6, start: { food: 10, wood: 12, meds: 3 }, raids: { 6: 25 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 17 } },
+  { id: 2, name: "Old Town", seed: 1018039436, days: 6, start: { food: 10, wood: 12, meds: 3 }, raids: { 6: 26 }, boost: "market", target: { survive: true, minAlive: 1, score: 19 } },
+  { id: 3, name: "Riverside", seed: 3664155389, days: 6, start: { food: 10, wood: 12, meds: 3 }, raids: { 6: 27 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 21 } },
+  { id: 4, name: "Northgate", seed: 2015172906, days: 6, start: { food: 10, wood: 12, meds: 3 }, raids: { 6: 28 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 23 } },
+  { id: 5, name: "Cinder Row", seed: 399875995, days: 7, start: { food: 10, wood: 11, meds: 3 }, raids: { 7: 29 }, boost: "market", target: { survive: true, minAlive: 1, score: 25 } },
+  { id: 6, name: "Ash Market", seed: 3045860808, days: 7, start: { food: 9, wood: 11, meds: 3 }, raids: { 4: 21, 7: 34 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 27 } },
+  { id: 7, name: "Harbor Yard", seed: 1397009465, days: 7, start: { food: 9, wood: 11, meds: 2 }, raids: { 4: 23, 7: 35 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 29 } },
+  { id: 8, name: "Mill Block", seed: 4051382886, days: 7, start: { food: 9, wood: 11, meds: 2 }, raids: { 4: 25, 7: 36 }, boost: "market", target: { survive: true, minAlive: 1, score: 31 } },
+  { id: 9, name: "Chapel Hill", seed: 2402531543, days: 8, start: { food: 9, wood: 10, meds: 2 }, raids: { 5: 27, 8: 37 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 33 } },
+  { id: 10, name: "Iron Bridge", seed: 787103492, days: 8, start: { food: 9, wood: 10, meds: 2 }, raids: { 5: 24, 8: 39 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 35 } },
+  { id: 11, name: "Grey District", seed: 3433219445, days: 7, start: { food: 9, wood: 10, meds: 2 }, raids: { 4: 30, 7: 44 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 52 } },
+  { id: 12, name: "Old Town", seed: 1784236962, days: 7, start: { food: 9, wood: 10, meds: 2 }, raids: { 4: 32, 7: 45 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 54 } },
+  { id: 13, name: "Riverside", seed: 135385619, days: 7, start: { food: 9, wood: 10, meds: 2 }, raids: { 4: 34, 7: 46 }, boost: "market", target: { survive: true, minAlive: 1, score: 56 } },
+  { id: 14, name: "Northgate", seed: 2814924864, days: 7, start: { food: 9, wood: 10, meds: 2 }, raids: { 4: 36, 7: 47 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 58 } },
+  { id: 15, name: "Cinder Row", seed: 1166073521, days: 7, start: { food: 9, wood: 10, meds: 2 }, raids: { 4: 33, 7: 48 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 60 } },
+  { id: 16, name: "Ash Market", seed: 3820446974, days: 8, start: { food: 9, wood: 9, meds: 2 }, raids: { 5: 35, 8: 49 }, boost: "market", target: { survive: true, minAlive: 1, score: 62 } },
+  { id: 17, name: "Harbor Yard", seed: 2171595567, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 37, 8: 50 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 64 } },
+  { id: 18, name: "Mill Block", seed: 522613148, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 39, 8: 51 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 66 } },
+  { id: 19, name: "Chapel Hill", seed: 3202283469, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 4: 41, 6: 45, 8: 56 }, boost: "market", target: { survive: true, minAlive: 2, score: 68 } },
+  { id: 20, name: "Iron Bridge", seed: 1553301050, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 4: 38, 6: 42, 8: 58 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 70 } },
+  { id: 21, name: "Grey District", seed: 4199285867, days: 9, start: { food: 8, wood: 8, meds: 2 }, raids: { 5: 40, 7: 44, 9: 59 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 72 } },
+  { id: 22, name: "Old Town", seed: 2550434520, days: 9, start: { food: 8, wood: 8, meds: 2 }, raids: { 5: 42, 7: 46, 9: 60 }, boost: "market", target: { survive: true, minAlive: 2, score: 74 } },
+  { id: 23, name: "Riverside", seed: 909840649, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 44, 7: 48, 9: 61 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 76 } },
+  { id: 24, name: "Northgate", seed: 3589511030, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 46, 7: 50, 9: 62 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 78 } },
+  { id: 25, name: "Cinder Row", seed: 1940528551, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 43, 7: 47, 9: 63 }, boost: "market", target: { survive: true, minAlive: 2, score: 80 } },
+  { id: 26, name: "Ash Market", seed: 291677204, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 45, 8: 60 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 76 } },
+  { id: 27, name: "Harbor Yard", seed: 2937662021, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 47, 8: 61 }, boost: "market", target: { survive: true, minAlive: 1, score: 77 } },
+  { id: 28, name: "Mill Block", seed: 1322365106, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 49, 8: 62 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 78 } },
+  { id: 29, name: "Chapel Hill", seed: 3968349923, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 51, 8: 63 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 79 } },
+  { id: 30, name: "Iron Bridge", seed: 2319498576, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 48, 8: 65 }, boost: "market", target: { survive: true, minAlive: 1, score: 80 } },
+  { id: 31, name: "Grey District", seed: 678904705, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 49, 8: 65 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 81 } },
+  { id: 32, name: "Old Town", seed: 3325020622, days: 8, start: { food: 8, wood: 9, meds: 2 }, raids: { 4: 51, 6: 55, 8: 70 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 82 } },
+  { id: 33, name: "Riverside", seed: 1709592639, days: 9, start: { food: 8, wood: 9, meds: 2 }, raids: { 5: 53, 7: 57, 9: 71 }, boost: "market", target: { survive: true, minAlive: 1, score: 83 } },
+  { id: 34, name: "Northgate", seed: 60741228, days: 9, start: { food: 8, wood: 8, meds: 2 }, raids: { 5: 55, 7: 59, 9: 72 }, boost: "clinic", target: { survive: true, minAlive: 1, score: 84 } },
+  { id: 35, name: "Cinder Row", seed: 2706726109, days: 9, start: { food: 8, wood: 8, meds: 2 }, raids: { 5: 52, 7: 56, 9: 73 }, boost: "ruins", target: { survive: true, minAlive: 1, score: 85 } },
+  { id: 36, name: "Ash Market", seed: 1057874698, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 53, 7: 57, 9: 73 }, boost: "market", target: { survive: true, minAlive: 2, score: 86 } },
+  { id: 37, name: "Harbor Yard", seed: 3737414011, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 55, 7: 59, 9: 74 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 87 } },
+  { id: 38, name: "Mill Block", seed: 2096951208, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 3: 57, 5: 61, 7: 65, 9: 79 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 88 } },
+  { id: 39, name: "Chapel Hill", seed: 447968793, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 3: 59, 5: 63, 7: 67, 9: 80 }, boost: "market", target: { survive: true, minAlive: 2, score: 89 } },
+  { id: 40, name: "Iron Bridge", seed: 3094084678, days: 10, start: { food: 7, wood: 8, meds: 2 }, raids: { 4: 56, 6: 60, 8: 64, 10: 82 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 90 } },
+  { id: 41, name: "Grey District", seed: 1445102263, days: 10, start: { food: 7, wood: 8, meds: 2 }, raids: { 4: 57, 6: 61, 8: 65, 10: 82 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 91 } },
+  { id: 42, name: "Old Town", seed: 4124641508, days: 10, start: { food: 7, wood: 7, meds: 2 }, raids: { 4: 59, 6: 63, 8: 67, 10: 83 }, boost: "market", target: { survive: true, minAlive: 2, score: 92 } },
+  { id: 43, name: "Riverside", seed: 2475790165, days: 10, start: { food: 7, wood: 7, meds: 2 }, raids: { 4: 61, 6: 65, 8: 69, 10: 84 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 93 } },
+  { id: 44, name: "Northgate", seed: 826807682, days: 10, start: { food: 7, wood: 7, meds: 2 }, raids: { 2: 63, 4: 67, 6: 71, 8: 75, 10: 89 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 94 } },
+  { id: 45, name: "Cinder Row", seed: 3472923635, days: 10, start: { food: 7, wood: 7, meds: 2 }, raids: { 2: 60, 4: 64, 6: 68, 8: 72, 10: 90 }, boost: "market", target: { survive: true, minAlive: 2, score: 95 } },
+  { id: 46, name: "Ash Market", seed: 1832329760, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 2: 61, 4: 65, 6: 69, 8: 73, 10: 90 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 96 } },
+  { id: 47, name: "Harbor Yard", seed: 217032849, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 3: 63, 5: 67, 7: 71, 9: 75, 11: 91 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 97 } },
+  { id: 48, name: "Mill Block", seed: 2863017694, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 3: 65, 5: 69, 7: 73, 9: 77, 11: 92 }, boost: "market", target: { survive: true, minAlive: 2, score: 98 } },
+  { id: 49, name: "Chapel Hill", seed: 1214166287, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 3: 67, 5: 71, 7: 75, 9: 79, 11: 93 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 99 } },
+  { id: 50, name: "Iron Bridge", seed: 3860151164, days: 11, start: { food: 6, wood: 6, meds: 1 }, raids: { 2: 64, 4: 68, 6: 72, 8: 76, 10: 80, 11: 99 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 100 } },
+  { id: 51, name: "Grey District", seed: 2244854189, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 41, 7: 45, 9: 63 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 130 } },
+  { id: 52, name: "Old Town", seed: 595871770, days: 9, start: { food: 7, wood: 8, meds: 1 }, raids: { 5: 43, 7: 47, 9: 64 }, boost: "market", target: { survive: true, minAlive: 2, score: 131 } },
+  { id: 53, name: "Riverside", seed: 3250376267, days: 9, start: { food: 7, wood: 8, meds: 1 }, raids: { 5: 45, 7: 49, 9: 65 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 132 } },
+  { id: 54, name: "Northgate", seed: 1601393848, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 46, 7: 50, 9: 65 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 133 } },
+  { id: 55, name: "Cinder Row", seed: 4247509737, days: 9, start: { food: 7, wood: 8, meds: 1 }, raids: { 5: 43, 7: 47, 9: 66 }, boost: "market", target: { survive: true, minAlive: 2, score: 134 } },
+  { id: 56, name: "Ash Market", seed: 2632081750, days: 9, start: { food: 7, wood: 8, meds: 1 }, raids: { 5: 45, 7: 49, 9: 67 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 134 } },
+  { id: 57, name: "Harbor Yard", seed: 983230343, days: 9, start: { food: 7, wood: 8, meds: 2 }, raids: { 5: 46, 7: 50, 9: 67 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 135 } },
+  { id: 58, name: "Mill Block", seed: 3629215220, days: 9, start: { food: 7, wood: 8, meds: 1 }, raids: { 5: 48, 7: 52, 9: 68 }, boost: "market", target: { survive: true, minAlive: 2, score: 136 } },
+  { id: 59, name: "Chapel Hill", seed: 1980363813, days: 10, start: { food: 7, wood: 8, meds: 1 }, raids: { 4: 50, 7: 54, 10: 69 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 137 } },
+  { id: 60, name: "Iron Bridge", seed: 364935826, days: 10, start: { food: 7, wood: 8, meds: 2 }, raids: { 4: 47, 7: 51, 10: 71 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 138 } },
+  { id: 61, name: "Grey District", seed: 3019309251, days: 10, start: { food: 7, wood: 7, meds: 1 }, raids: { 4: 48, 6: 52, 8: 56, 10: 75 }, boost: "market", target: { survive: true, minAlive: 2, score: 138 } },
+  { id: 62, name: "Old Town", seed: 1370457904, days: 10, start: { food: 7, wood: 7, meds: 1 }, raids: { 4: 50, 6: 54, 8: 58, 10: 76 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 139 } },
+  { id: 63, name: "Riverside", seed: 4016442721, days: 10, start: { food: 6, wood: 7, meds: 2 }, raids: { 4: 52, 6: 56, 8: 60, 10: 77 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 140 } },
+  { id: 64, name: "Northgate", seed: 2367591342, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 53, 6: 57, 8: 61, 10: 77 }, boost: "market", target: { survive: true, minAlive: 2, score: 141 } },
+  { id: 65, name: "Cinder Row", seed: 752163359, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 50, 6: 54, 8: 58, 10: 78 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 142 } },
+  { id: 66, name: "Ash Market", seed: 3398279244, days: 10, start: { food: 6, wood: 7, meds: 2 }, raids: { 4: 52, 6: 56, 8: 60, 10: 79 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 142 } },
+  { id: 67, name: "Harbor Yard", seed: 1749296829, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 5: 53, 7: 57, 9: 61, 11: 79 }, boost: "market", target: { survive: true, minAlive: 2, score: 143 } },
+  { id: 68, name: "Mill Block", seed: 108834026, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 5: 55, 7: 59, 9: 63, 11: 80 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 144 } },
+  { id: 69, name: "Chapel Hill", seed: 2754818907, days: 11, start: { food: 6, wood: 7, meds: 2 }, raids: { 5: 57, 7: 61, 9: 65, 11: 81 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 145 } },
+  { id: 70, name: "Iron Bridge", seed: 1139521928, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 5: 54, 7: 58, 9: 62, 11: 83 }, boost: "market", target: { survive: true, minAlive: 2, score: 146 } },
+  { id: 71, name: "Grey District", seed: 3785506809, days: 11, start: { food: 6, wood: 6, meds: 1 }, raids: { 3: 55, 5: 59, 7: 63, 9: 67, 11: 87 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 146 } },
+  { id: 72, name: "Old Town", seed: 2136655398, days: 11, start: { food: 6, wood: 6, meds: 2 }, raids: { 3: 57, 5: 61, 7: 65, 9: 69, 11: 88 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 147 } },
+  { id: 73, name: "Riverside", seed: 487672983, days: 11, start: { food: 6, wood: 6, meds: 1 }, raids: { 3: 59, 5: 63, 7: 67, 9: 71, 11: 89 }, boost: "market", target: { survive: true, minAlive: 2, score: 148 } },
+  { id: 74, name: "Northgate", seed: 3167343300, days: 11, start: { food: 6, wood: 6, meds: 1 }, raids: { 3: 60, 5: 64, 7: 68, 9: 72, 11: 89 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 149 } },
+  { id: 75, name: "Cinder Row", seed: 1518360885, days: 12, start: { food: 5, wood: 6, meds: 2 }, raids: { 4: 57, 6: 61, 8: 65, 10: 69, 12: 90 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 150 } },
+  { id: 76, name: "Ash Market", seed: 4172865378, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 56, 7: 60, 10: 80 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 121 } },
+  { id: 77, name: "Harbor Yard", seed: 2523882963, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 58, 7: 62, 10: 81 }, boost: "market", target: { survive: true, minAlive: 2, score: 122 } },
+  { id: 78, name: "Mill Block", seed: 875031552, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 60, 7: 64, 10: 82 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 123 } },
+  { id: 79, name: "Chapel Hill", seed: 3554570865, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 62, 7: 66, 10: 83 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 124 } },
+  { id: 80, name: "Iron Bridge", seed: 1905719486, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 59, 7: 63, 10: 85 }, boost: "market", target: { survive: true, minAlive: 2, score: 126 } },
+  { id: 81, name: "Grey District", seed: 256737007, days: 10, start: { food: 6, wood: 7, meds: 1 }, raids: { 4: 60, 7: 64, 10: 85 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 127 } },
+  { id: 82, name: "Old Town", seed: 2902721884, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 5: 62, 7: 66, 9: 70, 11: 90 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 128 } },
+  { id: 83, name: "Riverside", seed: 1262259085, days: 11, start: { food: 6, wood: 7, meds: 1 }, raids: { 5: 64, 7: 68, 9: 72, 11: 91 }, boost: "market", target: { survive: true, minAlive: 2, score: 129 } },
+  { id: 84, name: "Northgate", seed: 3941798394, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 66, 7: 70, 9: 74, 11: 92 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 130 } },
+  { id: 85, name: "Cinder Row", seed: 2292946987, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 63, 7: 67, 9: 71, 11: 93 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 132 } },
+  { id: 86, name: "Ash Market", seed: 643964568, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 64, 7: 68, 9: 72, 11: 93 }, boost: "market", target: { survive: true, minAlive: 3, score: 133 } },
+  { id: 87, name: "Harbor Yard", seed: 3290080457, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 66, 7: 70, 9: 74, 11: 94 }, boost: "clinic", target: { survive: true, minAlive: 3, score: 134 } },
+  { id: 88, name: "Mill Block", seed: 1674652470, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 4: 68, 6: 72, 8: 76, 10: 80, 12: 99 }, boost: "ruins", target: { survive: true, minAlive: 3, score: 135 } },
+  { id: 89, name: "Chapel Hill", seed: 25801063, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 4: 70, 6: 74, 8: 78, 10: 82, 12: 100 }, boost: "market", target: { survive: true, minAlive: 3, score: 136 } },
+  { id: 90, name: "Iron Bridge", seed: 2671785940, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 4: 67, 6: 71, 8: 75, 10: 79, 12: 102 }, boost: "clinic", target: { survive: true, minAlive: 3, score: 138 } },
+  { id: 91, name: "Grey District", seed: 1031323141, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 70, 7: 74, 9: 78, 11: 100 }, boost: "market", target: { survive: true, minAlive: 2, score: 152 } },
+  { id: 92, name: "Old Town", seed: 3677308018, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 72, 7: 76, 9: 80, 11: 101 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 154 } },
+  { id: 93, name: "Riverside", seed: 2062011043, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 74, 7: 78, 9: 82, 11: 102 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 156 } },
+  { id: 94, name: "Northgate", seed: 413028624, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 76, 7: 80, 9: 84, 11: 103 }, boost: "market", target: { survive: true, minAlive: 2, score: 158 } },
+  { id: 95, name: "Cinder Row", seed: 3059144513, days: 11, start: { food: 5, wood: 6, meds: 1 }, raids: { 5: 74, 7: 78, 9: 82, 11: 105 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 160 } },
+  { id: 96, name: "Ash Market", seed: 1410162062, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 6: 76, 8: 80, 10: 84, 12: 106 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 162 } },
+  { id: 97, name: "Harbor Yard", seed: 4089832447, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 6: 78, 8: 82, 10: 86, 12: 107 }, boost: "market", target: { survive: true, minAlive: 2, score: 164 } },
+  { id: 98, name: "Mill Block", seed: 2449238572, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 6: 80, 8: 84, 10: 88, 12: 108 }, boost: "clinic", target: { survive: true, minAlive: 2, score: 166 } },
+  { id: 99, name: "Chapel Hill", seed: 800387229, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 6: 82, 8: 86, 10: 90, 12: 109 }, boost: "ruins", target: { survive: true, minAlive: 2, score: 168 } },
+  { id: 100, name: "Iron Bridge", seed: 3446372042, days: 12, start: { food: 5, wood: 6, meds: 1 }, raids: { 6: 80, 8: 84, 10: 88, 12: 112 }, boost: "market", target: { survive: true, minAlive: 3, score: 170 } },
+];
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
+function cloneLevel(l) { return JSON.parse(JSON.stringify(l)); }
+
+function generateEndlessLevel(n) {
+    const id = Math.max(CAMPAIGN_LEVELS + 1, Math.floor(n));
+    const tier = id - CAMPAIGN_LEVELS;
+    const seed = ((id * 2654435761) ^ 0xA11CE) >>> 0;
+    const r = rng(seed);
+    const days = Math.min(14, 9 + Math.floor(r() * 4) + Math.floor(Math.min(2, tier / 30))); // 9-14
+    const start = {
+        food: Math.max(4, 7 - Math.floor(tier / 40) + Math.floor(r() * 3)),
+        wood: Math.max(5, 8 - Math.floor(tier / 35) + Math.floor(r() * 3)),
+        meds: Math.max(1, 2 - Math.floor(tier / 60) + Math.floor(r() * 2)),
+    };
+    const raids = {};
+    const nRaids = Math.max(2, Math.floor(days / 3) + (tier > 20 ? 1 : 0));
+    let d = 2 + Math.floor(r() * 2);
+    for (let i = 0; i < nRaids; i++) {
+        if (d > days) break;
+        raids[d] = 22 + Math.round(d * 3.8) + Math.floor(r() * 8) + Math.floor(tier * 0.6);
+        d += 2 + Math.floor(r() * 2);
+    }
+    const finale = Math.max(raids[days] || 0, 30 + Math.round(days * 4) + Math.floor(tier * 0.8));
+    raids[days] = finale;
+    const boost = ZONE_ORDER[Math.floor(r() * 3)];
+    const name = AREAS[Math.floor(r() * AREAS.length)];
+    return {
+        id, name, seed, days, start, raids, boost,
+        target: { survive: true, minAlive: tier > 40 ? 2 : 1, score: 90 + tier * 2 },
+        endless: true,
+    };
+}
+
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(n));
+    if (num <= CAMPAIGN_LEVELS) return cloneLevel(LEVEL_BY_ID[num] || LEVELS[0]);
+    return generateEndlessLevel(num);
+}
+
+function levelLabel(n) {
+    const num = Math.max(1, Math.floor(n));
+    return num > CAMPAIGN_LEVELS ? `Endless ${num - CAMPAIGN_LEVELS} (Lv ${num})` : `${num}/${CAMPAIGN_LEVELS}`;
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function loadProgress() {
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (_) {}
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(raw.unlocked) || 1)),
+            bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
+            bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+        };
+    } catch (_) {
+        return freshProgress();
+    }
+}
+function saveProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(p.unlocked) || 1)),
+            bestLevel: Math.max(0, Math.floor(Number(p.bestLevel) || 0)),
+            bestScore: Math.max(0, Math.floor(Number(p.bestScore) || 0)),
+        }));
+    } catch (_) {}
+}
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /* Deterministic mulberry32 generator. */
@@ -135,7 +326,8 @@ function rng(seed) {
 }
 const h32 = (s, d, k) => (Math.imul(s, 2654435761) ^ Math.imul(d, 97) ^ k) >>> 0;
 
-/* Random level: campaign length, start supplies, raid schedule, loot boost. */
+/* Random level: campaign length, start supplies, raid schedule, loot boost.
+ * Kept as endless generator base (101+). For predefined 1-100 use LEVELS. */
 function genLevel(seed) {
     const r = rng(seed);
     const days = 9 + Math.floor(r() * 4); // 9-12 days
@@ -361,11 +553,12 @@ function planFor(st, r) {
     return plan;
 }
 
-function stateFor(level, seats) {
+function stateFor(level, seats, levelNum) {
     const scores = {};
     seats.forEach((s) => (scores[s] = 0));
     return {
-        v: 1, seed: level.seed, level, day: 1, phase: "play",
+        v: 2, seed: level.seed, level, levelNum: Math.max(1, Math.floor(levelNum || level.id || 1)),
+        day: 1, phase: "play",
         party: makeParty(level.seed),
         inv: { food: level.start.food, wood: level.start.wood, meds: level.start.meds },
         security: 0, seats: seats.slice(), scores,
@@ -379,7 +572,7 @@ function applyPlan(st, plan) {
     return st;
 }
 function simPolicy(level, attempt) {
-    let st = stateFor(level, ["human"]);
+    let st = stateFor(level, ["human"], level.id || 1);
     const r = rng(h32(level.seed, attempt, 13));
     while (st.phase === "play") {
         st = applyPlan(st, planFor(st, r));
@@ -392,8 +585,10 @@ function verifyLevel(level) {
     for (let a = 0; a < 6; a++) if (simPolicy(level, a).phase === "won") return true;
     return false;
 }
-function newGame(seed, seats) {
-    const level = genLevel(seed);
+function newGame(levelNum, seats) {
+    const num = Math.max(1, Math.floor(levelNum || 1));
+    const level = getLevel(num);
+    // Safety bump on a clone (predefined LEVELS remain static/deterministic).
     let bumps = 0;
     while (!verifyLevel(level) && bumps < 4) {
         bumps++;
@@ -401,7 +596,7 @@ function newGame(seed, seats) {
         if (level.raids[level.days]) level.raids[level.days] -= 3;
     }
     level.verified = true;
-    return stateFor(level, seats);
+    return stateFor(level, seats, num);
 }
 
 /* ================= mount: UI + modes + input ================= */
@@ -414,14 +609,13 @@ export function mount(root, context = {}) {
     let destroyed = false;
     let selected = "marko";
     let lastZone = "market";
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    let progress = loadProgress();
     const ui = { help: true, cheat: false, vpad: false, paused: false };
 
     const myTurn = () => !!state && state.phase === "play";
     const living = () => (state ? state.party.filter((p) => p.alive) : []);
-    const randomSeed = () => ((Math.random() * 0x7fffffff) | 0) >>> 0 || 1;
     const blocked = () => ui.paused || ui.help || ui.cheat;
+    const currentLevelNum = () => (state ? state.levelNum : (progress.unlocked || 1));
 
     /* ---------- skeleton ---------- */
     createGameShell(root, {
@@ -430,17 +624,19 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["day", "score", "best", "target"] },
       info: [
         { raw: '<span class="gui-chip wos-status"><i class="wos-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1/100</b></span>' },
         { raw: '<span class="gui-chip">SUP <b data-hud="supplies">Food 0 · Wood 0 · Meds 0</b></span>' },
         { raw: '<span class="gui-chip" data-hud="defchip">DEF <b data-hud="def">0</b> (<span data-hud="boards">0/3</span>)</span>' },
         { raw: '<span class="gui-chip">ALIVE <b data-hud="alive">3/3</b></span>' },
         { raw: '<span class="gui-chip" data-hud="scoreschip">SCORE <b data-hud="scores">0</b></span>' },
+        { raw: '<span class="gui-chip">TARGET <b data-hud="target">-</b></span>' },
         { raw: '<span class="gui-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="seedchip">SEED <b data-hud="seed">0</b> · <span data-hud="area">—</span></span>' },
+        { raw: '<span class="gui-chip" data-hud="seedchip">AREA <b data-hud="area">—</b></span>' },
         { raw: '<span class="gui-chip cheat" data-hud="cheatflag" hidden>CHEATS</span>' },
       ],
       controls: [
         { label: "Pad", attrs: ' data-ui="vpad" data-vpadbtn aria-label="Toggle touch pad" title="Toggle touch pad"' },
-        { label: "New", attrs: ' data-act="new" data-new aria-label="New level" title="New level (R)"' },
+        { label: "Restart", attrs: ' data-act="restart" data-new aria-label="Restart level" title="Restart level (R)"' },
       ],
       board: {
         type: "builder",
@@ -455,7 +651,7 @@ export function mount(root, context = {}) {
           wide: true,
           sections: [
             { title: "Goal", paragraphs: [
-              "Survive until the ceasefire at dawn after the last day. Each day is one turn: give every survivor one action, then press End Day. Everything resolves at once — scavenging, the night raid, and dawn (everyone automatically eats 1 food if hungry).",
+              "Campaign mode: clear 100 handcrafted scenarios, then continue into endless generated scenarios from level 101+. Survive until the ceasefire at dawn after the last day. Each day is one turn: give every survivor one action, then press End Day. Everything resolves at once — scavenging, the night raid, and dawn (everyone automatically eats 1 food if hungry).",
             ] },
             { title: "Actions", items: [
               "<b>Rest</b>: fatigue -55. Exhausted survivors (80+) work at half effect and lose 8 hp each dawn.",
@@ -492,15 +688,15 @@ export function mount(root, context = {}) {
             ["supply", "Max supplies (30 each)"], ["heal", "Full heal team"], ["feed", "Feed team (hunger 0)"],
             ["rest", "Rested team (fatigue 0)"], ["boards", "Max boards"], ["win", "Skip to ceasefire"],
           ].map(([value, label]) => ({ key: "cheat", value, label })),
-          footHTML: '<div class="gui-foot"><label class="wos-seed"><input type="number" placeholder="Load a specific seed..." data-seedinp><button class="gui-btn" type="button" data-cheat="seed">Load seed</button></label></div>',
+          footHTML: '<div class="gui-foot"><label class="wos-seed"><input type="number" placeholder="Jump to level #..." data-seedinp><button class="gui-btn" type="button" data-cheat="seed">Load level</button></label></div>',
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         end: {
           title: '<span data-end-title></span>',
           body: '<p data-end-body></p><p data-end-verdict></p><p data-end-note></p>',
           actions: [
-            { label: "New level", attrs: ' data-act="new"' },
-            { label: "Replay seed", attrs: ' data-act="replay"' },
+            { label: "Next level", attrs: ' data-act="next"' },
+            { label: "Retry level", attrs: ' data-act="restart"' },
             { label: "Exit", attrs: " data-exit" },
           ],
         },
@@ -672,29 +868,42 @@ export function mount(root, context = {}) {
       </div>`;
     }
 
-    function updateEndContent(st) {
+        function updateEndContent(st) {
         const won = st.phase === "won";
         const alive = living();
         const my = st.scores.human || 0;
+        const n = st.levelNum || 1;
+        const tgt = (st.level && st.level.target) || { minAlive: 1, score: 0 };
+        const metAlive = alive.length >= (tgt.minAlive || 1);
+        const metScore = my >= (tgt.score || 0);
         const titleEl = root.querySelector("[data-end-title]");
         if (!titleEl) return;
         titleEl.textContent = won ? "Ceasefire" : "The house fell silent";
         root.querySelector("[data-end-body]").textContent = won
-            ? `Dawn after day ${st.level.days}. ${alive.length}/3 made it: ${alive.map((p) => p.name).join(", ") || "no one"}. The guns fall silent.`
-            : `The last survivor fell on day ${Math.min(st.day, st.level.days)}. Seed ${st.seed} — ${st.level.name}.`;
-        root.querySelector("[data-end-verdict]").textContent = won ? `Final score ${my}.` : "The war outlasted you.";
+            ? `Level ${levelLabel(n)} cleared. Dawn after day ${st.level.days}. ${alive.length}/3 made it: ${alive.map((p) => p.name).join(", ") || "no one"}.`
+            : `Level ${levelLabel(n)} failed on day ${Math.min(st.day, st.level.days)}. ${st.level.name}.`;
+        root.querySelector("[data-end-verdict]").textContent = won
+            ? `Score ${my} (target ${tgt.score}) ? Alive ${alive.length}/${tgt.minAlive}+ ${metAlive && metScore ? "? Targets met" : "? Survived"}.`
+            : "The war outlasted you. Adjust the plan and retry.";
         root.querySelector("[data-end-note]").textContent = st.cheats.used
-            ? "Cheat-assisted run — best score not saved."
-            : (won ? "Best score: " + best : "");
+            ? "Cheat-assisted run ? progress/best score not saved."
+            : (won ? `Unlocked up to level ${Math.max(progress.unlocked || 1, n + 1)}. Best score: ${progress.bestScore || 0}.` : `Best score: ${progress.bestScore || 0}. Tip: guard before raids and keep food stocked.`);
+        const nextBtn = root.querySelector('[data-ov="end"] [data-act="next"]');
+        if (nextBtn) {
+            nextBtn.style.display = won ? "" : "none";
+            nextBtn.textContent = n >= CAMPAIGN_LEVELS ? "Next endless" : "Next level";
+        }
     }
-
     function syncUI() {
         const st = state;
         const txt = (key, v) => { const el = hudRefs[key]; if (el) el.textContent = v; };
         if (!st) {
             txt("status", "Ready");
+            txt("level", levelLabel(progress.unlocked || 1));
             txt("supplies", "Food 0 · Wood 0 · Meds 0");
             txt("scores", "0");
+            txt("target", "-");
+            txt("area", "—");
             const cf = hudRefs.cheatflag;
             if (cf) cf.hidden = true;
         } else {
@@ -702,17 +911,19 @@ export function mount(root, context = {}) {
                 st.phase === "won" ? "Ceasefire" :
                     st.phase === "lost" ? "Fallen" :
                         ui.paused ? "Paused" : `Day ${st.day}/${st.level.days}`);
+            txt("level", levelLabel(st.levelNum));
             txt("supplies", `Food ${st.inv.food} · Wood ${st.inv.wood} · Meds ${st.inv.meds}`);
             txt("def", estimateDefense(st));
             txt("boards", `${st.security}/${MAX_BOARDS}`);
             txt("alive", `${living().length}/3`);
             txt("scores", String(st.scores.human || 0));
-            txt("seed", st.seed);
+            const tgt = st.level && st.level.target ? st.level.target : null;
+            txt("target", tgt ? `Survive · ${tgt.minAlive}+ alive · ${tgt.score} pts` : "Survive");
             txt("area", st.level.name);
             const cf = hudRefs.cheatflag;
             if (cf) cf.hidden = !st.cheats.used;
         }
-        txt("best", best);
+        txt("best", String(progress.bestScore || 0));
 
         const vp = root.querySelector("[data-vpadbtn]");
         if (vp) vp.classList.toggle("on", ui.vpad);
@@ -768,12 +979,20 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- game flow ---------- */
-    function startFresh(seed) {
+    function startLevel(levelNum) {
         ui.paused = false;
-        state = newGame(seed, ["human"]);
+        const n = Math.max(1, Math.floor(levelNum || progress.unlocked || 1));
+        state = newGame(n, ["human"]);
         selected = (living()[0] || {}).id || "marko";
         ui.cheat = false;
         publish();
+    }
+    function startFresh() { startLevel(progress.unlocked || 1); }
+    function restartLevel() { startLevel(currentLevelNum()); }
+    function nextLevel() {
+        const n = currentLevelNum();
+        if (!state || state.phase !== "won") { startLevel(n); return; }
+        startLevel(n + 1);
     }
     function togglePause(on) {
         if (!state || state.phase !== "play") return;
@@ -785,10 +1004,12 @@ export function mount(root, context = {}) {
     function saveBest() {
         if (!state || state.phase !== "won" || state.cheats.used) return;
         const my = state.scores.human || 0;
-        if (my > best) {
-            best = my;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
-        }
+        const n = state.levelNum || 1;
+        if (my > (progress.bestScore || 0)) progress.bestScore = my;
+        if (n > (progress.bestLevel || 0)) progress.bestLevel = n;
+        const nextUnlock = n + 1;
+        if (nextUnlock > (progress.unlocked || 1)) progress.unlocked = nextUnlock;
+        saveProgress(progress);
     }
     function doEnd() {
         const res = resolveDay(state, { god: state.cheats.god });
@@ -801,7 +1022,7 @@ export function mount(root, context = {}) {
     function applyCheat(op, value) {
         if (op === "seed") {
             const v = parseInt(value, 10);
-            if (Number.isFinite(v)) startFresh((v >>> 0) || 1);
+            if (Number.isFinite(v) && v >= 1) startLevel(Math.min(9999, Math.floor(v)));
             return false;
         }
         state.cheats.used = true;
@@ -832,10 +1053,16 @@ export function mount(root, context = {}) {
             doEnd();
             return;
         } else if (action.t === "new") {
-            startFresh(randomSeed());
+            startFresh();
+            return;
+        } else if (action.t === "restart") {
+            restartLevel();
+            return;
+        } else if (action.t === "next") {
+            nextLevel();
             return;
         } else if (action.t === "replay") {
-            startFresh(state.seed);
+            restartLevel();
             return;
         } else if (action.t === "cheat") {
             if (applyCheat(action.op, action.value) === false) return;
@@ -893,6 +1120,8 @@ export function mount(root, context = {}) {
     function handleAct(act) {
         if (act === "end") { if (myTurn() && !blocked()) submitAction({ t: "end" }); return; }
         if (act === "new") { submitAction({ t: "new" }); return; }
+        if (act === "restart") { submitAction({ t: "restart" }); return; }
+        if (act === "next") { submitAction({ t: "next" }); return; }
         if (act === "replay") { submitAction({ t: "replay" }); return; }
         if (ACTS.indexOf(act) >= 0) assignSelected({ type: act, zone: act === "scavenge" ? lastZone : null });
     }
@@ -901,7 +1130,7 @@ export function mount(root, context = {}) {
         const closest = (sel) => (t && t.closest ? t.closest(sel) : null);
         if (closest("[data-exit]")) { onExit(); return; }
         if (closest("[data-pause]")) { togglePause(); return; }
-        if (closest("[data-restart]")) { submitAction({ t: "new" }); return; }
+        if (closest("[data-restart]")) { submitAction({ t: "restart" }); return; }
         if (closest("[data-cheats]")) { toggleCheats(); return; }
         const ub = closest("[data-ui]");
         if (ub) { handleUi(ub.dataset.ui); return; }
@@ -961,8 +1190,12 @@ export function mount(root, context = {}) {
             else togglePause();
             event.preventDefault(); return;
         }
-        if (k === "r" || k === "R" || k === "n" || k === "N") {
-            if (!ui.help && !ui.cheat) { submitAction({ t: "new" }); event.preventDefault(); }
+        if (k === "r" || k === "R") {
+            if (!ui.help && !ui.cheat) { submitAction({ t: "restart" }); event.preventDefault(); }
+            return;
+        }
+        if (k === "n" || k === "N") {
+            if (!ui.help && !ui.cheat) { submitAction({ t: "next" }); event.preventDefault(); }
             return;
         }
         if (!state || blocked() || state.phase !== "play" || !myTurn()) return;
@@ -991,7 +1224,7 @@ export function mount(root, context = {}) {
 
     /* ---------- boot ---------- */
     
-        startFresh(randomSeed());
+        startLevel(progress.unlocked || 1);
     
 
     return {

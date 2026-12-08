@@ -294,6 +294,914 @@ function bestColumn(g, seat, depth, smart = true) {
 }
 /* ---------- end pure helpers ---------- */
 
+
+/* ---------- campaign: 100 handcrafted predefined + 101+ endless ---------- */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = 'connectFourCampaign_v1';
+const OLD_PROGRESS_KEYS = ['connect-four-progress', 'connectFourProgress', 'connectFourBest', 'connect-four-best'];
+
+const LEVELS = [
+  { id: 1, name: "First Connect", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,1,1,0,2,2,0]
+    ] },
+  { id: 2, name: "Stack Up", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,0,0,0,0,0,0],
+      [1,0,0,2,0,0,0],
+      [1,0,0,2,0,0,0]
+    ] },
+  { id: 3, name: "Diagonal Rise", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,1,2,2,0,0],
+      [0,1,2,1,1,0,0]
+    ] },
+  { id: 4, name: "Right Edge", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,2,2],
+      [0,0,0,0,1,1,1]
+    ] },
+  { id: 5, name: "High Column", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,0,0,1,0,0],
+      [0,2,0,2,1,0,0]
+    ] },
+  { id: 6, name: "Drop the Middle", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,1,1,1,2,0]
+    ] },
+  { id: 7, name: "Diagonal Fall", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,1,2,2,0,0,0],
+      [0,1,1,1,2,2,0]
+    ] },
+  { id: 8, name: "Top Row Setup", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,2,2,0,0,0,0],
+      [2,1,1,1,0,0,0]
+    ] },
+  { id: 9, name: "Gap Finder", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,0,0,0,2],
+      [1,1,0,1,1,2,2]
+    ] },
+  { id: 10, name: "Corner Threat", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,1],
+      [0,0,0,0,0,2,1],
+      [0,0,0,0,2,2,1]
+    ] },
+  { id: 11, name: "Lean Left", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,0,0,0,0],
+      [1,1,1,0,2,2,0]
+    ] },
+  { id: 12, name: "Lean Right", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,2],
+      [0,2,2,0,1,1,1]
+    ] },
+  { id: 13, name: "Second Row Win", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,1,1,1,0,2,0],
+      [1,2,2,2,1,2,0]
+    ] },
+  { id: 14, name: "Center Column", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,0,1,2,0,0]
+    ] },
+  { id: 15, name: "Diagonal Left", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,1,1,0,2,2,0]
+    ] },
+  { id: 16, name: "Bridge Gap", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,2,0,0],
+      [1,1,0,1,1,2,0]
+    ] },
+  { id: 17, name: "Rising Diag", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,1,1,1,2,2,0]
+    ] },
+  { id: 18, name: "Backslash", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,0,0,0],
+      [0,0,1,2,0,0,0],
+      [0,0,1,2,2,1,0]
+    ] },
+  { id: 19, name: "Quiet Threat", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,2,1,0,2,0,0],
+      [0,1,1,1,2,2,0]
+    ] },
+  { id: 20, name: "Last Slot", turn: 1, ai: "easy", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,2,0,0],
+      [2,2,1,0,1,1,1]
+    ] },
+  { id: 21, name: "Warmup Match", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0]
+    ] },
+  { id: 22, name: "Easy Going", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0]
+    ] },
+  { id: 23, name: "Friendly Start", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0]
+    ] },
+  { id: 24, name: "Blue Opens", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0]
+    ] },
+  { id: 25, name: "Side Start", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,0,0,0,0,0,2]
+    ] },
+  { id: 26, name: "Center Claim", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,2,0,0]
+    ] },
+  { id: 27, name: "Two by Two", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,1,2,0,2]
+    ] },
+  { id: 28, name: "Open Field", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0]
+    ] },
+  { id: 29, name: "Small Skirmish", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,1,0,0]
+    ] },
+  { id: 30, name: "Easy Finish", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,1,1,2,0,0]
+    ] },
+  { id: 31, name: "Helping Hand", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,1,1,0,0,2,2]
+    ] },
+  { id: 32, name: "Head Start", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,2,1,2,0,0]
+    ] },
+  { id: 33, name: "Good Base", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,0,0,0],
+      [0,1,2,0,2,0,0]
+    ] },
+  { id: 34, name: "Three Pillars", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,0,1,2,1,0,2]
+    ] },
+  { id: 35, name: "Double Line", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,1,0,0,0],
+      [0,0,2,2,0,0,1]
+    ] },
+  { id: 36, name: "Safe Corner", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,0,0,0,0,0,0],
+      [1,2,0,0,0,0,2]
+    ] },
+  { id: 37, name: "Build Up", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,2,1,2,0,1]
+    ] },
+  { id: 38, name: "Wide Base", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,1,0,0,2,2,1]
+    ] },
+  { id: 39, name: "Center Hold", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [2,0,0,1,2,2,0]
+    ] },
+  { id: 40, name: "Easy Control", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,0,0,2],
+      [0,0,1,2,0,0,1]
+    ] },
+  { id: 41, name: "Blue Pressure", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,1,2,1,0,0]
+    ] },
+  { id: 42, name: "Split Threat", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,2,0,0],
+      [0,0,1,1,2,1,0]
+    ] },
+  { id: 43, name: "Hold the Line", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,1,1,2,2,1,0]
+    ] },
+  { id: 44, name: "Counter Play", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,2,0,0],
+      [0,2,1,1,1,2,0]
+    ] },
+  { id: 45, name: "Side Pressure", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,0,0,0,0],
+      [1,2,2,0,0,1,1]
+    ] },
+  { id: 46, name: "Middle Fight", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,2,1,1,2,0]
+    ] },
+  { id: 47, name: "Blue Stack", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,0,2,1,0,0],
+      [0,0,1,1,2,0,0]
+    ] },
+  { id: 48, name: "Narrow Lane", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,2,1,0,2,1,1]
+    ] },
+  { id: 49, name: "Block and Build", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,2,0,0,0,0],
+      [1,2,1,0,0,1,2]
+    ] },
+  { id: 50, name: "Easy Milestone", turn: 1, ai: "easy", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,2,0,0,0],
+      [0,1,2,1,1,2,0]
+    ] },
+  { id: 51, name: "Hard Intro", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0]
+    ] },
+  { id: 52, name: "Hard but Fair", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,2,0,0]
+    ] },
+  { id: 53, name: "Center Edge", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,1,2,0,0]
+    ] },
+  { id: 54, name: "Red Advantage", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,1,2,2,0,1]
+    ] },
+  { id: 55, name: "Twin Columns", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,1,0,0],
+      [0,0,2,1,2,0,0]
+    ] },
+  { id: 56, name: "Prepared Ground", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,1,0,0],
+      [0,0,2,2,2,0,1]
+    ] },
+  { id: 57, name: "Strong Base", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,1,0,0,0],
+      [0,2,1,2,2,0,1]
+    ] },
+  { id: 58, name: "Smart Opening", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,1,2,2,0,0]
+    ] },
+  { id: 59, name: "Hold Center", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [2,0,1,2,1,0,0]
+    ] },
+  { id: 60, name: "Hard Milestone", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,1,0,0,2,0,0]
+    ] },
+  { id: 61, name: "Hard Match I", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0]
+    ] },
+  { id: 62, name: "Hard Match II", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0]
+    ] },
+  { id: 63, name: "Hard Match III", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,0,0,0,1]
+    ] },
+  { id: 64, name: "Hard Match IV", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,2,0,1,0,0]
+    ] },
+  { id: 65, name: "Hard Match V", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,0,1,1,0,0]
+    ] },
+  { id: 66, name: "Hard Match VI", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,2,0,0]
+    ] },
+  { id: 67, name: "Hard Match VII", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,1,2,2,0]
+    ] },
+  { id: 68, name: "Hard Match VIII", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [1,2,0,0,0,0,2]
+    ] },
+  { id: 69, name: "Hard Match IX", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,1,0,0,0,0],
+      [0,0,2,1,0,0,0]
+    ] },
+  { id: 70, name: "Hard Match X", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,1,2,1,0,0]
+    ] },
+  { id: 71, name: "Pressure Cooker", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,1,1,1,2,0]
+    ] },
+  { id: 72, name: "Tight Space", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,2,0,0],
+      [0,0,0,1,1,0,0],
+      [0,0,2,2,1,2,1]
+    ] },
+  { id: 73, name: "Blue Ahead", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,0,2,1,0,0],
+      [0,0,1,1,2,1,0]
+    ] },
+  { id: 74, name: "Counter Strike", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,2,0,1,0,0],
+      [1,1,2,0,2,1,0]
+    ] },
+  { id: 75, name: "Narrow Win", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,2,0,0],
+      [0,1,1,2,2,1,0]
+    ] },
+  { id: 76, name: "Defense First", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,2,2,0,0,0],
+      [0,1,1,1,2,2,0]
+    ] },
+  { id: 77, name: "Thin Margin", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,0,2,2,0,0],
+      [1,2,1,1,2,1,0]
+    ] },
+  { id: 78, name: "Late Game", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,0,2,1,0,0],
+      [0,2,1,1,2,1,2]
+    ] },
+  { id: 79, name: "Crowded Board", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,1,1,1,0,0],
+      [2,2,1,2,2,1,1]
+    ] },
+  { id: 80, name: "Hard Push", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,1,1,2,0,0],
+      [2,1,1,2,2,1,0]
+    ] },
+  { id: 81, name: "Hidden Vertical", turn: 1, ai: "hard", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,1,0,0,0],
+      [2,0,0,1,2,0,0],
+      [2,1,1,2,2,0,0]
+    ] },
+  { id: 82, name: "Hidden Horizontal", turn: 1, ai: "hard", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,2,2,0,0,1,0],
+      [2,1,1,1,0,1,2]
+    ] },
+  { id: 83, name: "Diagonal Sneak", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,2,1,2,1,0,0],
+      [0,1,2,1,2,1,0]
+    ] },
+  { id: 84, name: "Back Diagonal", turn: 1, ai: "hard", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [2,0,0,1,2,0,0],
+      [1,2,0,1,1,2,2]
+    ] },
+  { id: 85, name: "Crowded Win", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,1,0,0],
+      [1,2,2,2,1,0,0],
+      [2,1,1,1,2,2,0]
+    ] },
+  { id: 86, name: "High Diagonal", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,2,1,2,0,0],
+      [0,2,1,2,1,1,2]
+    ] },
+  { id: 87, name: "Edge Squeeze", turn: 1, ai: "hard", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,0,0,0,0],
+      [2,1,1,1,0,0,2]
+    ] },
+  { id: 88, name: "Middle Trap", turn: 1, ai: "hard", objective: {"type":"win_in","moves":1}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,1,0,0],
+      [0,0,2,1,2,0,0],
+      [1,1,2,1,2,2,2]
+    ] },
+  { id: 89, name: "Almost Full", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,1,0,0,2,0,0],
+      [1,2,0,1,1,0,2],
+      [2,1,1,2,2,0,1],
+      [1,2,2,1,1,2,2]
+    ] },
+  { id: 90, name: "Final Puzzle", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [2,0,0,2,1,0,0],
+      [1,2,1,2,2,0,0],
+      [2,1,1,1,2,1,2]
+    ] },
+  { id: 91, name: "Master Match I", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,2,2,1,0,0]
+    ] },
+  { id: 92, name: "Master Match II", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,2,0,0],
+      [0,1,1,2,2,1,2]
+    ] },
+  { id: 93, name: "Master Match III", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,1,0,0],
+      [0,2,0,1,2,1,0]
+    ] },
+  { id: 94, name: "Master Match IV", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,1,1,1,0,0],
+      [0,2,2,1,2,1,0]
+    ] },
+  { id: 95, name: "Master Match V", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,1,1,1,0,0],
+      [0,2,1,2,2,1,0]
+    ] },
+  { id: 96, name: "Grand Setup", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,2,0,0],
+      [0,0,0,2,1,0,0],
+      [0,1,2,1,1,2,0]
+    ] },
+  { id: 97, name: "Deep Think", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,0,0,0],
+      [0,0,0,1,1,0,0],
+      [0,0,1,2,2,0,0],
+      [2,1,1,2,1,2,0]
+    ] },
+  { id: 98, name: "The Gauntlet", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,2,1,0,0],
+      [0,0,1,1,2,0,0],
+      [0,2,2,1,1,2,1]
+    ] },
+  { id: 99, name: "Almost Legend", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,1,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,2,1,1,0,0],
+      [1,2,1,2,2,1,0]
+    ] },
+  { id: 100, name: "Connect Four Legend", turn: 1, ai: "hard", objective: {"type":"win"}, grid: [
+      [0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0],
+      [0,0,0,1,0,0,0],
+      [0,0,0,2,2,0,0],
+      [0,0,1,2,1,0,0],
+      [2,1,1,2,2,1,0]
+    ] },
+];
+
+function cloneGrid(g) { return g.map((row) => row.slice()); }
+
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function generateEndless(n) {
+  const rng = mulberry32((n * 2654435761) >>> 0);
+  const tier = n - CAMPAIGN_LEVELS; // 1..
+  // Every 5th endless level is a win_in_1 puzzle; others are campaign-vs-AI setups.
+  if (tier % 5 === 0) {
+    // Build a simple win_in_1 puzzle by placing a base and a 3-in-a-row opportunity.
+    const g = emptyGrid();
+    const col = Math.floor(rng() * 4); // 0..3 start for horizontal
+    const row = 5 - Math.floor(rng() * 2); // bottom two rows
+    // place support under target row where needed
+    for (let c = col; c < col + 3; c++) {
+      for (let r = ROWS - 1; r > row; r--) {
+        if (!g[r][c]) g[r][c] = (rng() < 0.5 ? 1 : 2);
+      }
+      if (!g[row][c]) g[row][c] = 1;
+    }
+    // place some filler opponent pieces (valid, no wins created ideally)
+    let fillers = 2 + Math.floor(rng() * 4);
+    let guard = 0;
+    while (fillers > 0 && guard++ < 200) {
+      const c = Math.floor(rng() * COLS);
+      const r = lowRow(g, c);
+      if (r < 0) continue;
+      if (c >= col && c < col + 3 && r === row) continue;
+      // avoid giving opponent an immediate win and avoid filling the solution column
+      if (c === col + 3 && r === row) continue;
+      g[r][c] = 2;
+      if (winCellsAt(g, r, c)) { g[r][c] = 0; continue; }
+      fillers--;
+    }
+    // ensure solution column is playable at row
+    const test = g.map(row2 => row2.slice());
+    const rSol = lowRow(test, col + 3);
+    let ok = false;
+    if (rSol === row) { test[rSol][col + 3] = 1; ok = Boolean(winCellsAt(test, rSol, col + 3)); }
+    let won = 0, c1 = 0, c2 = 0;
+    for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) { if (g[rr][cc] === 1) c1++; if (g[rr][cc] === 2) c2++; if (g[rr][cc] && winCellsAt(g, rr, cc)) won = g[rr][cc]; }
+    if (!ok || won || Math.abs(c1 - c2) > 2) {
+      // fallback: simple horizontal on empty board
+      const g2 = emptyGrid();
+      g2[5][0]=1; g2[5][1]=1; g2[5][2]=1; g2[5][4]=2; g2[5][5]=2;
+      return { id:n, name:'Endless Puzzle '+tier, turn:1, ai:'hard', objective:{type:'win_in',moves:1}, grid:g2 };
+    }
+    return { id:n, name:'Endless Puzzle '+tier, turn:1, ai: tier % 10 === 0 ? 'hard' : 'easy', objective:{type:'win_in',moves:1}, grid:g };
+  }
+
+  // Campaign-vs-AI setup
+  const g = emptyGrid();
+  const pieces = Math.min(10, 2 + Math.floor(rng() * 6) + Math.floor(tier / 10));
+  let placed = 0;
+  let guard = 0;
+  while (placed < pieces && guard++ < 300) {
+    const c = Math.floor(rng() * COLS);
+    const r = lowRow(g, c);
+    if (r < 0) continue;
+    const p = (placed % 2 === 0) ? 1 : 2;
+    g[r][c] = p;
+    if (winCellsAt(g, r, c)) { g[r][c] = 0; continue; }
+    placed++;
+  }
+  const ai = (tier % 3 === 0) ? 'hard' : (tier % 3 === 1 ? 'easy' : 'hard');
+  return { id:n, name:'Endless Match '+tier, turn:1, ai, objective:{type:'win'}, grid:g };
+}
+
+function getLevelConfig(n) {
+  const num = Math.max(1, n | 0);
+  if (num <= CAMPAIGN_LEVELS) return LEVELS[num - 1];
+  return generateEndless(num);
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return { unlocked: 1 };
+    const parsed = JSON.parse(raw);
+    const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(parsed.unlocked, 10) || 1));
+    return { unlocked };
+  } catch (_) { return { unlocked: 1 }; }
+}
+
+function saveProgress(p) {
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ unlocked: Math.max(1, p.unlocked | 0) })); } catch (_) {}
+}
+
+function clearOldProgress() {
+  try { for (const k of OLD_PROGRESS_KEYS) localStorage.removeItem(k); } catch (_) {}
+}
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"connect-four"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -323,6 +1231,17 @@ export function mount(root, context = {}) {
     let discEls = [];
     let helpOpen = true, /* "How to play" muncul lebih dulu setiap kali masuk game */
         cheatsOpen = false, paused = false;
+
+    /* ---------- campaign (AI mode) ---------- */
+    let campaignProgress = { unlocked: 1 };
+    let levelNum = 1;
+    let levelCfg = null;
+    if (!online) {
+        clearOldProgress();
+        campaignProgress = loadProgress();
+        saveProgress(campaignProgress);
+        levelNum = campaignProgress.unlocked;
+    }
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
        remaining delay on resume so the AI drop / result never jump ahead. */
@@ -380,6 +1299,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip"><i class="cf-dot" data-dot></i><b data-turn>Ready</b></span>' },
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
         { raw: '<span class="gui-chip" data-you>You: Red</span>' },
+        { raw: '<span class="gui-chip" data-level>Level 1/100</span>' },
         { raw: '<span class="gui-chip" data-score>0W · 0L · 0D</span>' },
         { raw: '<span class="gui-chip" data-mode>Solo</span>' },
       ],
@@ -439,6 +1359,7 @@ export function mount(root, context = {}) {
               "Who moves first is random. In Room mode your red/blue seat is random too.",
               "Your seat, turn, W-L-D tally and AI strength live in the HUD bar.",
               "Cheats (auto hint, threat scan, undo, skip AI, weak AI) are offline only.",
+              "Campaign: 100 handcrafted levels, then endless 101+ generated setups. Win to unlock the next level.",
               "Threat rings mark a forced win in 1–3 drops: amber = AI, green = you.",
             ] },
           ],
@@ -464,6 +1385,7 @@ export function mount(root, context = {}) {
     const dotEl = $("[data-dot]");
     const turnEl = $("[data-turn]");
     const youEl = $("[data-you]");
+    const levelEl = $("[data-level]");
     const scoreEl = $("[data-score]");
     const modeEl = $("[data-mode]");
     const ov = {
@@ -528,6 +1450,27 @@ export function mount(root, context = {}) {
     }
 
     function freshState(prevRound) {
+        if (!online) {
+            levelCfg = getLevelConfig(levelNum);
+            diff = levelCfg.ai === "easy" ? "easy" : "hard";
+            const grid = cloneGrid(levelCfg.grid);
+            let moves = 0;
+            for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (grid[r][c]) moves++;
+            return {
+                grid,
+                turn: levelCfg.turn === 2 ? 2 : 1,
+                moves,
+                over: false,
+                winner: 0,
+                winCells: null,
+                lastMove: null,
+                hostSeat: 1,
+                round: prevRound + 1,
+                levelNum,
+                levelName: levelCfg.name || ("Level " + levelNum),
+                objective: levelCfg.objective || { type: "win" },
+            };
+        }
         return {
             grid: emptyGrid(),
             turn: Math.random() < 0.5 ? 1 : 2, // random first mover (both modes)
@@ -630,6 +1573,13 @@ export function mount(root, context = {}) {
             if (state.winner === 0) score.d++;
             else if (state.winner === me) score.w++;
             else score.l++;
+            if (!online && state.winner === me) {
+                const nextUnlock = Math.max(campaignProgress.unlocked, levelNum + 1);
+                if (nextUnlock !== campaignProgress.unlocked) {
+                    campaignProgress = { unlocked: nextUnlock };
+                    saveProgress(campaignProgress);
+                }
+            }
             if (!resultShown) {
                 resultShown = true;
                 later("result", showResult, 900);
@@ -837,6 +1787,18 @@ export function mount(root, context = {}) {
         submitAction({ type: "restart" });
     }
 
+    function nextOrRetry() {
+        helpOpen = false;
+        cheatsOpen = false;
+        if (paused) togglePause(false);
+        if (!online && state && state.over && state.winner === mySeat()) {
+            // advance to next level (endless after 100)
+            levelNum = Math.max(1, levelNum + 1);
+        }
+        // on loss/draw or non-campaign, retry same level / restart round
+        restartRound();
+    }
+
     function render() {
         if (destroyed) return;
         updateButtons();
@@ -844,6 +1806,7 @@ export function mount(root, context = {}) {
             setStatus("Waiting for host", "#64748b", false);
             turnEl.textContent = "—";
             youEl.textContent = "You: " + NAMES[mySeat()];
+            levelEl.textContent = online ? "Level -" : ("Level " + levelNum + (levelNum > CAMPAIGN_LEVELS ? "+" : "/" + CAMPAIGN_LEVELS));
             scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
             modeEl.textContent = online ? "Room" : "Solo";
             gDiscs.innerHTML = "";
@@ -886,29 +1849,58 @@ export function mount(root, context = {}) {
                     false,
                 );
         } else if (state.turn === me) {
-            setStatus("Your turn", COLORS[me], false);
+            const obj = (!online && state.objective && state.objective.type === "win_in")
+                ? "Win in " + state.objective.moves
+                : "Your turn";
+            setStatus(obj, COLORS[me], false);
         } else {
             setStatus(online ? "Rival's turn" : "AI thinking", COLORS[state.turn], !online);
         }
         turnEl.textContent = NAMES[state.turn];
         youEl.textContent = "You: " + NAMES[me];
+        if (!online) {
+            const n = state.levelNum || levelNum;
+            levelEl.textContent = "Lv " + n + (n > CAMPAIGN_LEVELS ? "+" : "/" + CAMPAIGN_LEVELS);
+            levelEl.title = (state.levelName || "") + (state.objective && state.objective.type === "win_in" ? " - Win in " + state.objective.moves : " - Win the match");
+        } else {
+            levelEl.textContent = "Room";
+        }
         scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
-        modeEl.textContent = online ? "Room" : "Solo";
+        modeEl.textContent = online ? "Room" : ("AI " + (diff === "hard" ? "Hard" : "Easy"));
         syncUI();
     }
 
     function showResult() {
         if (destroyed || !state || !state.over) return;
         const me = mySeat();
+        const won = state.winner === me;
         if (state.winner === 0) {
             resultTitle.textContent = "Draw";
             resultTitle.style.color = "";
         } else {
-            resultTitle.textContent =
-                state.winner === me ? "You win" : online ? "Rival wins" : "AI wins";
+            resultTitle.textContent = won ? "You win" : online ? "Rival wins" : "AI wins";
             resultTitle.style.color = COLORS[state.winner];
         }
-        resultSub.textContent = "Session " + score.w + " - " + score.l + " - " + score.d;
+        if (!online) {
+            const lvlName = state.levelName || ("Level " + levelNum);
+            const obj = state.objective || { type: "win" };
+            const objText = obj.type === "win_in" ? ("Win in " + obj.moves + " move" + (obj.moves === 1 ? "" : "s")) : "Win the match";
+            const nextN = levelNum + 1;
+            const nextText = won
+                ? (nextN > CAMPAIGN_LEVELS ? "Endless level " + nextN + " unlocked." : "Level " + nextN + " unlocked.")
+                : "Try this level again.";
+            resultSub.textContent = "Level " + levelNum + (levelNum > CAMPAIGN_LEVELS ? "+" : "/" + CAMPAIGN_LEVELS) + " - " + lvlName + ". " + objText + ". " + nextText + " Session " + score.w + "-" + score.l + "-" + score.d + ".";
+            const again = root.querySelector('[data-ui-action="again"], [data-again]');
+            if (again) {
+                const label = again.querySelector(".gui-btn-label") || again;
+                if (won) label.textContent = nextN > CAMPAIGN_LEVELS ? "Next Endless" : "Next Level";
+                else label.textContent = "Try Again";
+            }
+        } else {
+            resultSub.textContent = "Session " + score.w + " - " + score.l + " - " + score.d;
+            const again = root.querySelector('[data-ui-action="again"], [data-again]');
+            if (again) { const label = again.querySelector(".gui-btn-label") || again; label.textContent = "Play again"; }
+        }
         resultOpen = true;
         syncUI();
     }
@@ -927,7 +1919,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheats-close]")) { cheatsOpen = false; render(); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
-        if (t.closest("[data-restart]") || t.closest("[data-again]")) { restartRound(); return; }
+        if (t.closest("[data-restart]")) { restartRound(); return; }
+        if (t.closest("[data-again]") || t.closest('[data-ui-action="again"]')) { nextOrRetry(); return; }
         if (t.closest("[data-diff]")) {
             if (!online) { diff = diff === "hard" ? "easy" : "hard"; updateButtons(); syncUI(); }
             return;

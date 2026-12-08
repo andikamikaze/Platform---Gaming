@@ -10,15 +10,18 @@
 import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
+const CAMPAIGN_SCHEMA = 2;
+const LEGACY_BEST_KEYS = ["slotMachineBestLevel"];
+
 export const META = {
     id: "slot-machine", // harus sama dengan nama file (tanpa .js)
     name: "Slot Machine",
     category: "casino",
     catLabel: "Casino",
-    desc: "Duel slot 3 gulungan: lempar koin, atur taruhan, dan capai target kredit sebelum lawan. Level acak yang terjamin bisa diselesaikan.",
+    desc: "Duel slot 3 gulungan: lempar koin, atur taruhan, dan capai target kredit sebelum lawan. 100 level campaign terkurasi + endless 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="13" width="30" height="23" rx="4"/><path d="M15.3 16v17"/><path d="M24.7 16v17"/><path d="M35 24h5"/><path d="M40 24v-6"/><circle cx="40" cy="12" r="3.2"/></svg>',
     bg: ["#e9d5ff", "#a78bfa"],
-    bestKey: "slotMachineBestLevel",
+    bestKey: "slotMachineBestLevel_v2",
 };
 
 /* ================= aturan murni (tanpa DOM) ================= */
@@ -111,7 +114,153 @@ function simClearRate(start, target, spins, runs, rng) {
     }
     return wins / runs;
 }
-function makeLevel(num, seed) {
+
+/* ================= LEVELS: 100 skenario campaign handcrafted (casino) =================
+   Shape: { start, target, spins, seed, themeIndex, marquee, rate }
+   - start  : modal awal (bankroll)
+   - target : target kredit untuk menang level
+   - spins  : batas ronde/spin per pemain
+   - seed   : seed identitas skenario (deterministik)
+   - themeIndex/marquee : presentasi meja terkurasi
+   - rate   : estimasi peluang lolos (%) hasil verifikasi Monte Carlo
+   Level 1-100: data statis di file ini. Level 101+: generator endless (makeEndlessLevel).
+*/
+const LEVELS = [
+    /* Tier 1 (1-10): pengenalan - modal lega, target dekat */
+    { start: 120, target: 150, spins: 18, seed: 11001, themeIndex: 0, marquee: "Lucky Sevens",   rate: 82 },
+    { start: 120, target: 155, spins: 18, seed: 11002, themeIndex: 2, marquee: "Ceri Merah",     rate: 78 },
+    { start: 110, target: 150, spins: 17, seed: 11003, themeIndex: 3, marquee: "Permata Biru",   rate: 74 },
+    { start: 120, target: 160, spins: 17, seed: 11004, themeIndex: 0, marquee: "Neon Fortune",   rate: 72 },
+    { start: 110, target: 155, spins: 16, seed: 11005, themeIndex: 1, marquee: "Bintang Emas",   rate: 70 },
+    { start: 120, target: 165, spins: 16, seed: 11006, themeIndex: 2, marquee: "Aurora Spins",   rate: 68 },
+    { start: 110, target: 160, spins: 16, seed: 11007, themeIndex: 3, marquee: "Triple Bell",    rate: 66 },
+    { start: 100, target: 150, spins: 16, seed: 11008, themeIndex: 0, marquee: "Mesin Hoki",     rate: 65 },
+    { start: 120, target: 170, spins: 16, seed: 11009, themeIndex: 1, marquee: "Lucky Sevens",   rate: 64 },
+    { start: 110, target: 165, spins: 15, seed: 11010, themeIndex: 2, marquee: "Neon Fortune",   rate: 62 },
+
+    /* Tier 2 (11-20): pemanasan - gap membesar perlahan */
+    { start: 110, target: 165, spins: 15, seed: 12011, themeIndex: 3, marquee: "Ceri Merah",     rate: 60 },
+    { start: 100, target: 155, spins: 15, seed: 12012, themeIndex: 0, marquee: "Permata Biru",   rate: 60 },
+    { start: 120, target: 175, spins: 15, seed: 12013, themeIndex: 1, marquee: "Bintang Emas",   rate: 58 },
+    { start: 110, target: 170, spins: 15, seed: 12014, themeIndex: 2, marquee: "Aurora Spins",   rate: 57 },
+    { start: 100, target: 160, spins: 14, seed: 12015, themeIndex: 3, marquee: "Triple Bell",    rate: 56 },
+    { start: 120, target: 180, spins: 15, seed: 12016, themeIndex: 0, marquee: "Mesin Hoki",     rate: 55 },
+    { start: 110, target: 175, spins: 14, seed: 12017, themeIndex: 1, marquee: "Lucky Sevens",   rate: 54 },
+    { start: 100, target: 165, spins: 14, seed: 12018, themeIndex: 2, marquee: "Neon Fortune",   rate: 53 },
+    { start: 120, target: 185, spins: 14, seed: 12019, themeIndex: 3, marquee: "Ceri Merah",     rate: 52 },
+    { start: 110, target: 180, spins: 14, seed: 12020, themeIndex: 0, marquee: "Permata Biru",   rate: 51 },
+
+    /* Tier 3 (21-30): mudah-sedang */
+    { start: 100, target: 170, spins: 14, seed: 13021, themeIndex: 1, marquee: "Bintang Emas",   rate: 50 },
+    { start: 110, target: 180, spins: 14, seed: 13022, themeIndex: 2, marquee: "Aurora Spins",   rate: 50 },
+    { start: 100, target: 175, spins: 13, seed: 13023, themeIndex: 3, marquee: "Triple Bell",    rate: 48 },
+    { start: 120, target: 195, spins: 14, seed: 13024, themeIndex: 0, marquee: "Mesin Hoki",     rate: 48 },
+    { start: 110, target: 185, spins: 13, seed: 13025, themeIndex: 1, marquee: "Lucky Sevens",   rate: 47 },
+    { start: 100, target: 175, spins: 13, seed: 13026, themeIndex: 2, marquee: "Neon Fortune",   rate: 46 },
+    { start: 110, target: 190, spins: 13, seed: 13027, themeIndex: 3, marquee: "Ceri Merah",     rate: 45 },
+    { start: 100, target: 180, spins: 13, seed: 13028, themeIndex: 0, marquee: "Permata Biru",   rate: 44 },
+    { start: 120, target: 200, spins: 14, seed: 13029, themeIndex: 1, marquee: "Bintang Emas",   rate: 44 },
+    { start: 110, target: 190, spins: 13, seed: 13030, themeIndex: 2, marquee: "Aurora Spins",   rate: 43 },
+
+    /* Tier 4 (31-40): sedang */
+    { start: 100, target: 185, spins: 13, seed: 14031, themeIndex: 3, marquee: "Triple Bell",    rate: 42 },
+    { start: 110, target: 195, spins: 13, seed: 14032, themeIndex: 0, marquee: "Mesin Hoki",     rate: 42 },
+    { start: 100, target: 185, spins: 12, seed: 14033, themeIndex: 1, marquee: "Lucky Sevens",   rate: 41 },
+    { start: 120, target: 210, spins: 13, seed: 14034, themeIndex: 2, marquee: "Neon Fortune",   rate: 40 },
+    { start: 110, target: 200, spins: 13, seed: 14035, themeIndex: 3, marquee: "Ceri Merah",     rate: 40 },
+    { start: 100, target: 190, spins: 12, seed: 14036, themeIndex: 0, marquee: "Permata Biru",   rate: 39 },
+    { start: 110, target: 200, spins: 12, seed: 14037, themeIndex: 1, marquee: "Bintang Emas",   rate: 38 },
+    { start: 100, target: 190, spins: 12, seed: 14038, themeIndex: 2, marquee: "Aurora Spins",   rate: 38 },
+    { start: 120, target: 215, spins: 13, seed: 14039, themeIndex: 3, marquee: "Triple Bell",    rate: 37 },
+    { start: 110, target: 205, spins: 12, seed: 14040, themeIndex: 0, marquee: "Mesin Hoki",     rate: 37 },
+
+    /* Tier 5 (41-50): sedang-keras */
+    { start: 100, target: 195, spins: 12, seed: 15041, themeIndex: 1, marquee: "Lucky Sevens",   rate: 36 },
+    { start: 110, target: 205, spins: 12, seed: 15042, themeIndex: 2, marquee: "Neon Fortune",   rate: 36 },
+    { start: 100, target: 200, spins: 12, seed: 15043, themeIndex: 3, marquee: "Ceri Merah",     rate: 35 },
+    { start: 90,  target: 185, spins: 12, seed: 15044, themeIndex: 0, marquee: "Permata Biru",   rate: 35 },
+    { start: 110, target: 210, spins: 12, seed: 15045, themeIndex: 1, marquee: "Bintang Emas",   rate: 34 },
+    { start: 100, target: 200, spins: 12, seed: 15046, themeIndex: 2, marquee: "Aurora Spins",   rate: 34 },
+    { start: 100, target: 205, spins: 12, seed: 15047, themeIndex: 3, marquee: "Triple Bell",    rate: 33 },
+    { start: 90,  target: 190, spins: 12, seed: 15048, themeIndex: 0, marquee: "Mesin Hoki",     rate: 33 },
+    { start: 110, target: 215, spins: 12, seed: 15049, themeIndex: 1, marquee: "Lucky Sevens",   rate: 32 },
+    { start: 100, target: 205, spins: 11, seed: 15050, themeIndex: 2, marquee: "Neon Fortune",   rate: 32 },
+
+    /* Tier 6 (51-60): keras */
+    { start: 100, target: 210, spins: 12, seed: 16051, themeIndex: 3, marquee: "Ceri Merah",     rate: 31 },
+    { start: 90,  target: 195, spins: 12, seed: 16052, themeIndex: 0, marquee: "Permata Biru",   rate: 31 },
+    { start: 110, target: 220, spins: 12, seed: 16053, themeIndex: 1, marquee: "Bintang Emas",   rate: 30 },
+    { start: 100, target: 210, spins: 11, seed: 16054, themeIndex: 2, marquee: "Aurora Spins",   rate: 30 },
+    { start: 90,  target: 200, spins: 12, seed: 16055, themeIndex: 3, marquee: "Triple Bell",    rate: 30 },
+    { start: 100, target: 215, spins: 11, seed: 16056, themeIndex: 0, marquee: "Mesin Hoki",     rate: 29 },
+    { start: 90,  target: 200, spins: 11, seed: 16057, themeIndex: 1, marquee: "Lucky Sevens",   rate: 29 },
+    { start: 110, target: 225, spins: 12, seed: 16058, themeIndex: 2, marquee: "Neon Fortune",   rate: 28 },
+    { start: 100, target: 215, spins: 11, seed: 16059, themeIndex: 3, marquee: "Ceri Merah",     rate: 28 },
+    { start: 90,  target: 205, spins: 11, seed: 16060, themeIndex: 0, marquee: "Permata Biru",   rate: 28 },
+
+    /* Tier 7 (61-70): keras+ */
+    { start: 100, target: 220, spins: 11, seed: 17061, themeIndex: 1, marquee: "Bintang Emas",   rate: 27 },
+    { start: 90,  target: 205, spins: 11, seed: 17062, themeIndex: 2, marquee: "Aurora Spins",   rate: 27 },
+    { start: 100, target: 220, spins: 11, seed: 17063, themeIndex: 3, marquee: "Triple Bell",    rate: 26 },
+    { start: 90,  target: 210, spins: 11, seed: 17064, themeIndex: 0, marquee: "Mesin Hoki",     rate: 26 },
+    { start: 110, target: 235, spins: 12, seed: 17065, themeIndex: 1, marquee: "Lucky Sevens",   rate: 26 },
+    { start: 100, target: 225, spins: 11, seed: 17066, themeIndex: 2, marquee: "Neon Fortune",   rate: 25 },
+    { start: 90,  target: 210, spins: 11, seed: 17067, themeIndex: 3, marquee: "Ceri Merah",     rate: 25 },
+    { start: 100, target: 225, spins: 11, seed: 17068, themeIndex: 0, marquee: "Permata Biru",   rate: 24 },
+    { start: 90,  target: 215, spins: 11, seed: 17069, themeIndex: 1, marquee: "Bintang Emas",   rate: 24 },
+    { start: 100, target: 230, spins: 11, seed: 17070, themeIndex: 2, marquee: "Aurora Spins",   rate: 24 },
+
+    /* Tier 8 (71-80): sangat keras */
+    { start: 90,  target: 215, spins: 10, seed: 18071, themeIndex: 3, marquee: "Triple Bell",    rate: 23 },
+    { start: 100, target: 230, spins: 11, seed: 18072, themeIndex: 0, marquee: "Mesin Hoki",     rate: 23 },
+    { start: 90,  target: 220, spins: 10, seed: 18073, themeIndex: 1, marquee: "Lucky Sevens",   rate: 23 },
+    { start: 100, target: 235, spins: 11, seed: 18074, themeIndex: 2, marquee: "Neon Fortune",   rate: 22 },
+    { start: 90,  target: 220, spins: 10, seed: 18075, themeIndex: 3, marquee: "Ceri Merah",     rate: 22 },
+    { start: 100, target: 235, spins: 10, seed: 18076, themeIndex: 0, marquee: "Permata Biru",   rate: 22 },
+    { start: 90,  target: 225, spins: 10, seed: 18077, themeIndex: 1, marquee: "Bintang Emas",   rate: 21 },
+    { start: 100, target: 240, spins: 11, seed: 18078, themeIndex: 2, marquee: "Aurora Spins",   rate: 21 },
+    { start: 90,  target: 225, spins: 10, seed: 18079, themeIndex: 3, marquee: "Triple Bell",    rate: 21 },
+    { start: 100, target: 240, spins: 10, seed: 18080, themeIndex: 0, marquee: "Mesin Hoki",     rate: 20 },
+
+    /* Tier 9 (81-90): ujian akhir */
+    { start: 90,  target: 230, spins: 10, seed: 19081, themeIndex: 1, marquee: "Lucky Sevens",   rate: 20 },
+    { start: 100, target: 245, spins: 10, seed: 19082, themeIndex: 2, marquee: "Neon Fortune",   rate: 20 },
+    { start: 90,  target: 230, spins: 10, seed: 19083, themeIndex: 3, marquee: "Ceri Merah",     rate: 20 },
+    { start: 100, target: 245, spins: 10, seed: 19084, themeIndex: 0, marquee: "Permata Biru",   rate: 19 },
+    { start: 90,  target: 235, spins: 10, seed: 19085, themeIndex: 1, marquee: "Bintang Emas",   rate: 19 },
+    { start: 100, target: 250, spins: 10, seed: 19086, themeIndex: 2, marquee: "Aurora Spins",   rate: 19 },
+    { start: 90,  target: 235, spins: 10, seed: 19087, themeIndex: 3, marquee: "Triple Bell",    rate: 19 },
+    { start: 100, target: 250, spins: 10, seed: 19088, themeIndex: 0, marquee: "Mesin Hoki",     rate: 18 },
+    { start: 90,  target: 240, spins: 10, seed: 19089, themeIndex: 1, marquee: "Lucky Sevens",   rate: 18 },
+    { start: 100, target: 255, spins: 10, seed: 19090, themeIndex: 2, marquee: "Neon Fortune",   rate: 18 },
+
+    /* Tier 10 (91-100): milestone - puncak campaign */
+    { start: 90,  target: 240, spins: 10, seed: 20091, themeIndex: 3, marquee: "Ceri Merah",     rate: 18 },
+    { start: 100, target: 255, spins: 10, seed: 20092, themeIndex: 0, marquee: "Permata Biru",   rate: 18 },
+    { start: 90,  target: 245, spins: 10, seed: 20093, themeIndex: 1, marquee: "Bintang Emas",   rate: 18 },
+    { start: 100, target: 260, spins: 10, seed: 20094, themeIndex: 2, marquee: "Aurora Spins",   rate: 18 },
+    { start: 90,  target: 245, spins: 10, seed: 20095, themeIndex: 3, marquee: "Triple Bell",    rate: 18 },
+    { start: 100, target: 260, spins: 10, seed: 20096, themeIndex: 0, marquee: "Mesin Hoki",     rate: 18 },
+    { start: 90,  target: 250, spins: 10, seed: 20097, themeIndex: 1, marquee: "Lucky Sevens",   rate: 18 },
+    { start: 100, target: 265, spins: 10, seed: 20098, themeIndex: 2, marquee: "Neon Fortune",   rate: 18 },
+    { start: 90,  target: 250, spins: 10, seed: 20099, themeIndex: 3, marquee: "Ceri Merah",     rate: 18 },
+    { start: 80,  target: 260, spins: 10, seed: 20100, themeIndex: 1, marquee: "Bintang Emas",   rate: 18 },
+];
+
+function normalizeLevel(def, num) {
+    return {
+        num,
+        seed: (def.seed >>> 0),
+        start: def.start,
+        target: def.target,
+        spins: def.spins,
+        rate: def.rate,
+        themeIndex: def.themeIndex % THEMES.length,
+        marquee: def.marquee,
+    };
+}
+
+function makeEndlessLevel(num, seed) {
     seed = seed >>> 0;
     const rng = mulberry32(seed);
     const start = 90 + 10 * Math.floor(rng() * 4);          // 90..120
@@ -132,6 +281,12 @@ function makeLevel(num, seed) {
         themeIndex: Math.floor(rng() * THEMES.length),
         marquee: MARQUEES[Math.floor(rng() * MARQUEES.length)],
     };
+}
+
+function getLevel(num, seed) {
+    const n = Math.max(1, num | 0);
+    if (n <= LEVELS.length) return normalizeLevel(LEVELS[n - 1], n);
+    return makeEndlessLevel(n, seed == null ? randSeed() : (seed >>> 0));
 }
 
 /* ================= variasi tampilan ================= */
@@ -169,10 +324,10 @@ function mkSeat(level) {
     return { credits: level.start, spinsLeft: level.spins, bet: 10, done: false, bust: false, best: 0, lastWin: 0 };
 }
 function newRound(prev, num, seed) {
-    const level = makeLevel(num, seed);
+    const level = getLevel(num, seed);
     const first = Math.random() < 0.5 ? 0 : 1;   // koin: siapa jalan duluan
     return {
-        v: 1,
+        v: 2,
         roundId: (prev ? prev.roundId : 0) + 1,
         level,
         swap: Math.random() < 0.5,                 // acak posisi kursi pemain
@@ -260,15 +415,18 @@ function applyToState(st, action, actor, online) {
             else if (op === "lucky") st.cheats.lucky = !st.cheats.lucky;
             else if (op === "force" && SYMBOLS.some((s) => s.id === action.sym)) st.cheats.force = action.sym;
             else if (op === "win") my.credits = Math.max(my.credits, st.level.target);
-            else if (op === "reroll") return newRound(st, st.level.num, randSeed());
+            else if (op === "reroll") {
+                // Level 1-100: muat ulang skenario statis yang sama. 101+: seed acak baru.
+                return newRound(st, st.level.num, st.level.num <= LEVELS.length ? st.level.seed : randSeed());
+            }
             if (my.credits >= st.level.target) finish(st, seat, "cheat");
             return st;
         }
         case "next": {
             if (st.phase !== "over") return st;
             const humanWon = st.winner === seatOf(st, 0);
-            if (st.winner === -1) return newRound(st, st.level.num, st.level.seed); // seri: level sama
-            if (!online && !humanWon) return newRound(st, st.level.num, randSeed()); // kalah: level baru, nomor sama
+            if (st.winner === -1) return newRound(st, st.level.num, st.level.seed); // seri: ulangi skenario level sama
+            if (!online && !humanWon) return newRound(st, st.level.num, st.level.num <= LEVELS.length ? st.level.seed : randSeed()); // kalah: coba lagi level sama (statis) / seed baru (endless)
             return newRound(st, st.level.num + 1, randSeed());
         }
         case "restart": {
@@ -381,7 +539,10 @@ export function mount(root, context = {}) {
     const COARSE = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     const BEST_KEY = META.bestKey;
     let bestLevel = 0;
-    try { bestLevel = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { }
+    try {
+        for (const k of LEGACY_BEST_KEYS) localStorage.removeItem(k);
+        bestLevel = parseInt(localStorage.getItem(BEST_KEY), 10) || 0;
+    } catch (e) { }
 
     /* ---------------- shell: shared HUD, board and overlays ---------------- */
     const ui = createGameShell(root, {
@@ -468,8 +629,8 @@ export function mount(root, context = {}) {
               "Kredit ≥ target → menang instan. Kredit &lt; " + MIN_BET + " → bangkrut, lawan menang.",
               "Spin habis di kedua sisi → kredit akhir dibandingkan (bisa seri).",
             ] },
-            { title: "Level acak yang adil", paragraphs: [
-              "Target, modal, dan jumlah spin dibuat acak lalu <b>diverifikasi lewat ratusan simulasi</b> — hanya level dengan peluang lolos 18–80% yang dipakai. Persentasenya tampil di HUD.",
+            { title: "Campaign 100 level + endless", paragraphs: [
+              "Level <b>1–100</b> adalah skenario campaign terkurasi (modal, target, batas spin, dan meja tetap). Level <b>101+</b> masuk mode endless: skenario diacak lalu <b>diverifikasi lewat ratusan simulasi</b> (peluang lolos 18–80%) agar tetap adil/solvable. Persentase tampil di HUD.",
             ] },
             { title: "Kontrol desktop", items: [
               '<span class="gui-kbd">Spasi</span> / <span class="gui-kbd">Enter</span> putar · <span class="gui-kbd">↑</span>/<span class="gui-kbd">↓</span> taruhan · <span class="gui-kbd">1</span>–<span class="gui-kbd">3</span> preset · <span class="gui-kbd">M</span> max · <span class="gui-kbd">T</span> turbo · <span class="gui-kbd">V</span> tema · <span class="gui-kbd">H</span>/<span class="gui-kbd">C</span>/<span class="gui-kbd">P</span>/<span class="gui-kbd">R</span> bantuan/cheat/pause/restart · <span class="gui-kbd">Esc</span> tutup.',

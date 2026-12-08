@@ -54,7 +54,7 @@ export const META = {
     name: "Farming Mini",
     category: "simulation",
     catLabel: "Simulation",
-    desc: "Jelajahi pertanian open-world 2D secara singleplayer: olah tanah, tanam, siram, panen, lalu jual di bin sebelum musim berakhir.",
+    desc: "Campaign 100 skenario farming handcrafted lalu endless dari level 101+: capai target koin sebelum musim berakhir.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 40h32"/><path d="M24 40V26"/><path d="M24 26c-7 0-11-4-11-10 7 0 11 4 11 10z"/><path d="M24 22c7 0 11-4 11-10-7 0-11 4-11 10z"/></svg>',
     bg: ["#dcfce7", "#16a34a"],
     bestKey: "openFarmBest",
@@ -82,6 +82,162 @@ const CROPS = {
 const CROP_IDS = ["carrot", "tomato", "pumpkin"];
 const TOOL_IDS = ["hoe", "seed", "can", "hand"];
 const CHEAT_IDS = ["coins", "grow", "time", "win", "water", "speed", "freeze"];
+
+const CAMPAIGN_KEY = "openFarmCampaignV1";
+const CAMPAIGN_VER = 1;
+const MAX_PREDEFINED = 100;
+/* 100 handcrafted predefined campaign levels (simulation: skenario/hari dengan target KPI profit). */
+/* Shape: { id,name,seed,target,seasonMs,startMoney,canMax,events:[{at,type,amount?,duration?}],note } */
+const LEVELS = [
+  { id:1, name:"Pagi Pertama", seed:2654435761, target:70, seasonMs:258000, startMoney:30, canMax:6, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:2, name:"Benih Pertama", seed:1013904226, target:80, seasonMs:256000, startMoney:30, canMax:6, events:[], note:"Kelola air dengan cermat." },
+  { id:3, name:"Petak Kecil", seed:3668339987, target:90, seasonMs:254000, startMoney:30, canMax:6, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:4, name:"Air Pertama", seed:2027808452, target:100, seasonMs:252000, startMoney:29, canMax:6, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:5, name:"Panen Pertama", seed:387276917, target:110, seasonMs:250000, startMoney:29, canMax:6, events:[{"type":"gift","at":50000,"amount":10}], note:"Jaga tanaman tetap basah." },
+  { id:6, name:"Wortel Segar", seed:3041712678, target:120, seasonMs:248000, startMoney:29, canMax:6, events:[], note:"Rencanakan panen beruntun." },
+  { id:7, name:"Kebun Rapi", seed:1401181143, target:130, seasonMs:246000, startMoney:29, canMax:6, events:[{"type":"rain","at":86100,"amount":0}], note:"Capai target koin sebelum musim berakhir. Ada hujan membantu." },
+  { id:8, name:"Hemat Koin", seed:4055616904, target:140, seasonMs:244000, startMoney:28, canMax:6, events:[], note:"Kelola air dengan cermat." },
+  { id:9, name:"Waktu Cukup", seed:2415085369, target:150, seasonMs:242000, startMoney:28, canMax:6, events:[{"type":"market","at":121000,"amount":8}], note:"Manfaatkan waktu sebaik mungkin. Bonus pasar tersedia." },
+  { id:10, name:"Ladang Mini", seed:774553834, target:160, seasonMs:240000, startMoney:28, canMax:6, events:[{"type":"gift","at":48000,"amount":10}], note:"Pilih tanaman yang paling efisien." },
+  { id:11, name:"Hari Cerah", seed:3428989595, target:160, seasonMs:249000, startMoney:24, canMax:6, events:[], note:"Jaga tanaman tetap basah." },
+  { id:12, name:"Tomat Merah", seed:1788458060, target:170, seasonMs:247000, startMoney:24, canMax:6, events:[], note:"Rencanakan panen beruntun." },
+  { id:13, name:"Dua Petak", seed:147926525, target:180, seasonMs:246000, startMoney:24, canMax:6, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:14, name:"Irigasi", seed:2802362286, target:190, seasonMs:244000, startMoney:24, canMax:6, events:[{"type":"rain","at":85400,"amount":0}], note:"Kelola air dengan cermat. Ada hujan membantu." },
+  { id:15, name:"Panen Ganda", seed:1161830751, target:200, seasonMs:243000, startMoney:23, canMax:6, events:[{"type":"gift","at":48600,"amount":15}], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:16, name:"Pasar Pagi", seed:3816266512, target:210, seasonMs:241000, startMoney:23, canMax:6, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:17, name:"Bibit Campur", seed:2175734977, target:220, seasonMs:240000, startMoney:23, canMax:6, events:[], note:"Jaga tanaman tetap basah." },
+  { id:18, name:"Ladang Luas", seed:535203442, target:230, seasonMs:238000, startMoney:23, canMax:6, events:[{"type":"market","at":119000,"amount":12}], note:"Rencanakan panen beruntun. Bonus pasar tersedia." },
+  { id:19, name:"Air Hemat", seed:3189639203, target:240, seasonMs:237000, startMoney:23, canMax:6, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:20, name:"Target Naik", seed:1549107668, target:250, seasonMs:235000, startMoney:22, canMax:6, events:[{"type":"gift","at":47000,"amount":15},{"type":"drought","at":105750,"amount":3000}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:21, name:"Musim Sibuk", seed:4203543429, target:260, seasonMs:234000, startMoney:22, canMax:6, events:[{"type":"rain","at":81900,"amount":0}], note:"Manfaatkan waktu sebaik mungkin. Ada hujan membantu." },
+  { id:22, name:"Labu Muda", seed:2563011894, target:270, seasonMs:232000, startMoney:22, canMax:6, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:23, name:"Cuaca Panas", seed:922480359, target:280, seasonMs:231000, startMoney:22, canMax:6, events:[], note:"Jaga tanaman tetap basah." },
+  { id:24, name:"Hujan Siang", seed:3576916120, target:290, seasonMs:229000, startMoney:22, canMax:6, events:[{"type":"drought","at":103050,"amount":3000}], note:"Rencanakan panen beruntun. Waspada kekeringan." },
+  { id:25, name:"Anggaran Pas", seed:1936384585, target:300, seasonMs:228000, startMoney:21, canMax:6, events:[{"type":"gift","at":45600,"amount":15}], note:"Capai target koin sebelum musim berakhir." },
+  { id:26, name:"Tiga Tanaman", seed:295853050, target:290, seasonMs:239000, startMoney:22, canMax:5, events:[], note:"Kelola air dengan cermat." },
+  { id:27, name:"Jalan Jauh", seed:2950288811, target:300, seasonMs:238000, startMoney:22, canMax:5, events:[{"type":"market","at":119000,"amount":16}], note:"Manfaatkan waktu sebaik mungkin. Bonus pasar tersedia." },
+  { id:28, name:"Panen Cepat", seed:1309757276, target:310, seasonMs:237000, startMoney:22, canMax:5, events:[{"type":"rain","at":82950,"amount":0},{"type":"drought","at":106650,"amount":3500}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan. Ada hujan membantu." },
+  { id:29, name:"Stok Air", seed:3964193037, target:320, seasonMs:236000, startMoney:22, canMax:5, events:[], note:"Jaga tanaman tetap basah." },
+  { id:30, name:"Kebun Baru", seed:2323661502, target:330, seasonMs:235000, startMoney:22, canMax:5, events:[{"type":"gift","at":47000,"amount":20}], note:"Rencanakan panen beruntun." },
+  { id:31, name:"Pagi Berkabut", seed:683129967, target:340, seasonMs:234000, startMoney:21, canMax:5, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:32, name:"Petani Rajin", seed:3337565728, target:350, seasonMs:233000, startMoney:21, canMax:5, events:[{"type":"drought","at":104850,"amount":3500}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:33, name:"Lahan Sempit", seed:1697034193, target:360, seasonMs:232000, startMoney:21, canMax:5, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:34, name:"Target Serius", seed:56502658, target:370, seasonMs:231000, startMoney:21, canMax:5, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:35, name:"Hematan Benih", seed:2710938419, target:380, seasonMs:230000, startMoney:21, canMax:5, events:[{"type":"rain","at":80500,"amount":0},{"type":"gift","at":46000,"amount":20}], note:"Jaga tanaman tetap basah. Ada hujan membantu." },
+  { id:36, name:"Siraman Pagi", seed:1070406884, target:390, seasonMs:229000, startMoney:21, canMax:5, events:[{"type":"market","at":114500,"amount":16},{"type":"drought","at":103050,"amount":3500}], note:"Rencanakan panen beruntun. Waspada kekeringan. Bonus pasar tersedia." },
+  { id:37, name:"Panen Sore", seed:3724842645, target:400, seasonMs:228000, startMoney:20, canMax:5, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:38, name:"Pasar Ramai", seed:2084311110, target:410, seasonMs:227000, startMoney:20, canMax:5, events:[], note:"Kelola air dengan cermat." },
+  { id:39, name:"Hari Panjang", seed:443779575, target:420, seasonMs:226000, startMoney:20, canMax:5, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:40, name:"Bonus Pagi", seed:3098215336, target:430, seasonMs:225000, startMoney:20, canMax:5, events:[{"type":"gift","at":45000,"amount":20},{"type":"drought","at":101250,"amount":3500}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan." },
+  { id:41, name:"Kemarau Ringan", seed:1457683801, target:440, seasonMs:224000, startMoney:20, canMax:5, events:[], note:"Jaga tanaman tetap basah." },
+  { id:42, name:"Angin Kencang", seed:4112119562, target:450, seasonMs:223000, startMoney:20, canMax:5, events:[{"type":"rain","at":78050,"amount":0}], note:"Rencanakan panen beruntun. Ada hujan membantu." },
+  { id:43, name:"Ladang Jauh", seed:2471588027, target:460, seasonMs:222000, startMoney:19, canMax:5, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:44, name:"Waktu Ketat", seed:831056492, target:470, seasonMs:221000, startMoney:19, canMax:5, events:[{"type":"drought","at":99450,"amount":3500}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:45, name:"Modal Tipis", seed:3485492253, target:480, seasonMs:220000, startMoney:19, canMax:5, events:[{"type":"gift","at":44000,"amount":20},{"type":"market","at":110000,"amount":16}], note:"Manfaatkan waktu sebaik mungkin. Bonus pasar tersedia." },
+  { id:46, name:"Labu Besar", seed:1844960718, target:462, seasonMs:234000, startMoney:20, canMax:5, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:47, name:"Tomat Banyak", seed:204429183, target:474, seasonMs:233000, startMoney:20, canMax:5, events:[], note:"Jaga tanaman tetap basah." },
+  { id:48, name:"Wortel Kilat", seed:2858864944, target:486, seasonMs:232000, startMoney:20, canMax:5, events:[{"type":"drought","at":104400,"amount":4000}], note:"Rencanakan panen beruntun. Waspada kekeringan." },
+  { id:49, name:"Hujan Malam", seed:1218333409, target:498, seasonMs:231000, startMoney:20, canMax:5, events:[{"type":"rain","at":80850,"amount":0}], note:"Capai target koin sebelum musim berakhir. Ada hujan membantu." },
+  { id:50, name:"Rejeki Pagi", seed:3872769170, target:510, seasonMs:230000, startMoney:20, canMax:5, events:[{"type":"gift","at":46000,"amount":25}], note:"Kelola air dengan cermat." },
+  { id:51, name:"Musim Kering", seed:2232237635, target:522, seasonMs:229000, startMoney:20, canMax:5, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:52, name:"Target Tinggi", seed:591706100, target:534, seasonMs:228000, startMoney:19, canMax:5, events:[{"type":"drought","at":102600,"amount":4000}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan." },
+  { id:53, name:"Lahan Berbatu", seed:3246141861, target:546, seasonMs:227000, startMoney:19, canMax:5, events:[], note:"Jaga tanaman tetap basah." },
+  { id:54, name:"Jarak Jauh", seed:1605610326, target:558, seasonMs:226000, startMoney:19, canMax:5, events:[{"type":"market","at":113000,"amount":20},{"type":"rain","at":158200,"amount":0}], note:"Rencanakan panen beruntun. Ada hujan membantu. Bonus pasar tersedia." },
+  { id:55, name:"Air Terbatas", seed:4260046087, target:570, seasonMs:225000, startMoney:19, canMax:5, events:[{"type":"gift","at":45000,"amount":25}], note:"Capai target koin sebelum musim berakhir." },
+  { id:56, name:"Panen Besar", seed:2619514552, target:582, seasonMs:224000, startMoney:19, canMax:5, events:[{"type":"rain","at":78400,"amount":0},{"type":"drought","at":100800,"amount":4000}], note:"Kelola air dengan cermat. Waspada kekeringan. Ada hujan membantu." },
+  { id:57, name:"Modal Kecil", seed:978983017, target:594, seasonMs:223000, startMoney:19, canMax:5, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:58, name:"Waktu Singkat", seed:3633418778, target:606, seasonMs:222000, startMoney:19, canMax:5, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:59, name:"Cuaca Buruk", seed:1992887243, target:618, seasonMs:221000, startMoney:18, canMax:5, events:[], note:"Jaga tanaman tetap basah." },
+  { id:60, name:"Hadiah Pagi", seed:352355708, target:630, seasonMs:220000, startMoney:18, canMax:5, events:[{"type":"gift","at":44000,"amount":25},{"type":"drought","at":99000,"amount":4000},{"type":"rain","at":154000,"amount":0}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu." },
+  { id:61, name:"Hari Berat", seed:3006791469, target:642, seasonMs:219000, startMoney:18, canMax:5, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:62, name:"Ladang Luas", seed:1366259934, target:654, seasonMs:218000, startMoney:18, canMax:5, events:[], note:"Kelola air dengan cermat." },
+  { id:63, name:"Tiga Target", seed:4020695695, target:666, seasonMs:217000, startMoney:18, canMax:5, events:[{"type":"rain","at":75950,"amount":0},{"type":"market","at":108500,"amount":20}], note:"Manfaatkan waktu sebaik mungkin. Ada hujan membantu. Bonus pasar tersedia." },
+  { id:64, name:"Kering Panjang", seed:2380164160, target:678, seasonMs:216000, startMoney:18, canMax:5, events:[{"type":"drought","at":97200,"amount":4000}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan." },
+  { id:65, name:"Pasar Untung", seed:739632625, target:690, seasonMs:215000, startMoney:18, canMax:5, events:[{"type":"gift","at":43000,"amount":25}], note:"Jaga tanaman tetap basah." },
+  { id:66, name:"Bibit Mahal", seed:3394068386, target:694, seasonMs:224000, startMoney:18, canMax:4, events:[{"type":"rain","at":156800,"amount":0}], note:"Rencanakan panen beruntun. Ada hujan membantu." },
+  { id:67, name:"Sprint Pagi", seed:1753536851, target:708, seasonMs:223000, startMoney:18, canMax:4, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:68, name:"Sore Hujan", seed:113005316, target:722, seasonMs:222000, startMoney:18, canMax:4, events:[{"type":"drought","at":99900,"amount":4500}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:69, name:"Hemat Waktu", seed:2767441077, target:736, seasonMs:221000, startMoney:18, canMax:4, events:[], note:"Manfaatkan waktu sebaik mungkin." },
+  { id:70, name:"Panen Akhir", seed:1126909542, target:750, seasonMs:220000, startMoney:18, canMax:4, events:[{"type":"rain","at":77000,"amount":0},{"type":"gift","at":44000,"amount":30}], note:"Pilih tanaman yang paling efisien. Ada hujan membantu." },
+  { id:71, name:"Kemarau Panas", seed:3781345303, target:764, seasonMs:219000, startMoney:18, canMax:4, events:[], note:"Jaga tanaman tetap basah." },
+  { id:72, name:"Badai Kecil", seed:2140813768, target:778, seasonMs:218000, startMoney:18, canMax:4, events:[{"type":"market","at":109000,"amount":24},{"type":"drought","at":98100,"amount":4500},{"type":"rain","at":152600,"amount":0},{"type":"drought","at":54500,"amount":2120}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu. Bonus pasar tersedia." },
+  { id:73, name:"Modal Minim", seed:500282233, target:792, seasonMs:217000, startMoney:17, canMax:4, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:74, name:"Target Jumbo", seed:3154717994, target:806, seasonMs:216000, startMoney:17, canMax:4, events:[], note:"Kelola air dengan cermat." },
+  { id:75, name:"Air Sedikit", seed:1514186459, target:820, seasonMs:215000, startMoney:17, canMax:4, events:[{"type":"gift","at":43000,"amount":30},{"type":"drought","at":53750,"amount":2300}], note:"Manfaatkan waktu sebaik mungkin. Waspada kekeringan." },
+  { id:76, name:"Ladang Terjal", seed:4168622220, target:834, seasonMs:214000, startMoney:17, canMax:4, events:[{"type":"drought","at":96300,"amount":4500}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan." },
+  { id:77, name:"Hari Pendek", seed:2528090685, target:848, seasonMs:213000, startMoney:17, canMax:4, events:[{"type":"rain","at":74550,"amount":0}], note:"Jaga tanaman tetap basah. Ada hujan membantu." },
+  { id:78, name:"Panen Presisi", seed:887559150, target:862, seasonMs:212000, startMoney:17, canMax:4, events:[{"type":"rain","at":148400,"amount":0},{"type":"drought","at":53000,"amount":2480}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu." },
+  { id:79, name:"Pagi Mendung", seed:3541994911, target:876, seasonMs:211000, startMoney:17, canMax:4, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:80, name:"Bonus Sore", seed:1901463376, target:890, seasonMs:210000, startMoney:17, canMax:4, events:[{"type":"gift","at":42000,"amount":30},{"type":"drought","at":94500,"amount":4500}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:81, name:"Ujian Petani", seed:260931841, target:904, seasonMs:209000, startMoney:16, canMax:4, events:[{"type":"market","at":104500,"amount":24},{"type":"drought","at":52250,"amount":2660}], note:"Manfaatkan waktu sebaik mungkin. Waspada kekeringan. Bonus pasar tersedia." },
+  { id:82, name:"Musim Sulit", seed:2915367602, target:918, seasonMs:208000, startMoney:16, canMax:4, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:83, name:"Koin Banyak", seed:1274836067, target:932, seasonMs:207000, startMoney:16, canMax:4, events:[], note:"Jaga tanaman tetap basah." },
+  { id:84, name:"Waktu Meleh", seed:3929271828, target:946, seasonMs:206000, startMoney:16, canMax:4, events:[{"type":"rain","at":72100,"amount":0},{"type":"drought","at":92700,"amount":4500},{"type":"rain","at":144200,"amount":0},{"type":"drought","at":51500,"amount":2840}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu." },
+  { id:85, name:"Hampir Habis", seed:2288740293, target:960, seasonMs:205000, startMoney:16, canMax:4, events:[{"type":"gift","at":41000,"amount":30}], note:"Capai target koin sebelum musim berakhir." },
+  { id:86, name:"Ladang Master", seed:648208758, target:976, seasonMs:214000, startMoney:16, canMax:4, events:[], note:"Kelola air dengan cermat." },
+  { id:87, name:"Hujan Langka", seed:3302644519, target:992, seasonMs:213000, startMoney:16, canMax:4, events:[{"type":"drought","at":53250,"amount":3020}], note:"Manfaatkan waktu sebaik mungkin. Waspada kekeringan." },
+  { id:88, name:"Target Puncak", seed:1662112984, target:1008, seasonMs:212000, startMoney:16, canMax:4, events:[{"type":"drought","at":95400,"amount":5000}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan." },
+  { id:89, name:"Tekanan Tinggi", seed:21581449, target:1024, seasonMs:211000, startMoney:16, canMax:4, events:[], note:"Jaga tanaman tetap basah." },
+  { id:90, name:"Hari Terakhir", seed:2676017210, target:1040, seasonMs:210000, startMoney:16, canMax:4, events:[{"type":"gift","at":42000,"amount":35},{"type":"market","at":105000,"amount":28},{"type":"rain","at":147000,"amount":0},{"type":"drought","at":52500,"amount":3200}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu. Bonus pasar tersedia." },
+  { id:91, name:"Master Kebun", seed:1035485675, target:1056, seasonMs:209000, startMoney:15, canMax:4, events:[{"type":"rain","at":73150,"amount":0}], note:"Capai target koin sebelum musim berakhir. Ada hujan membantu." },
+  { id:92, name:"Kemarau Panjang", seed:3689921436, target:1072, seasonMs:208000, startMoney:15, canMax:4, events:[{"type":"drought","at":93600,"amount":5000}], note:"Kelola air dengan cermat. Waspada kekeringan." },
+  { id:93, name:"Modal Pas-pasan", seed:2049389901, target:1088, seasonMs:207000, startMoney:15, canMax:4, events:[{"type":"drought","at":51750,"amount":3380}], note:"Manfaatkan waktu sebaik mungkin. Waspada kekeringan." },
+  { id:94, name:"Sprint Akhir", seed:408858366, target:1104, seasonMs:206000, startMoney:15, canMax:4, events:[], note:"Pilih tanaman yang paling efisien." },
+  { id:95, name:"Labu Emas", seed:3063294127, target:1120, seasonMs:205000, startMoney:15, canMax:4, events:[{"type":"gift","at":41000,"amount":35}], note:"Jaga tanaman tetap basah." },
+  { id:96, name:"Tomat Premium", seed:1422762592, target:1136, seasonMs:204000, startMoney:15, canMax:4, events:[{"type":"drought","at":91800,"amount":5000},{"type":"rain","at":142800,"amount":0},{"type":"drought","at":51000,"amount":3560}], note:"Rencanakan panen beruntun. Waspada kekeringan. Ada hujan membantu." },
+  { id:97, name:"Wortel Express", seed:4077198353, target:1152, seasonMs:203000, startMoney:14, canMax:4, events:[], note:"Capai target koin sebelum musim berakhir." },
+  { id:98, name:"Panen Sempurna", seed:2436666818, target:1168, seasonMs:202000, startMoney:14, canMax:4, events:[{"type":"rain","at":70700,"amount":0}], note:"Kelola air dengan cermat. Ada hujan membantu." },
+  { id:99, name:"Legendaris", seed:796135283, target:1184, seasonMs:201000, startMoney:14, canMax:4, events:[{"type":"market","at":100500,"amount":28},{"type":"drought","at":50250,"amount":3740}], note:"Manfaatkan waktu sebaik mungkin. Waspada kekeringan. Bonus pasar tersedia." },
+  { id:100, name:"Panen Raya", seed:3450571044, target:1200, seasonMs:200000, startMoney:14, canMax:4, events:[{"type":"gift","at":40000,"amount":35},{"type":"drought","at":90000,"amount":5000},{"type":"gift","at":30000,"amount":20},{"type":"rain","at":90000,"amount":0},{"type":"market","at":120000,"amount":20}], note:"Pilih tanaman yang paling efisien. Waspada kekeringan. Ada hujan membantu. Bonus pasar tersedia." },
+];
+
+function levelFor(n) {
+    const num = Math.max(1, Math.floor(+n || 1));
+    if (num <= MAX_PREDEFINED) return LEVELS[num - 1];
+    return generateEndlessLevel(num);
+}
+function generateEndlessLevel(n) {
+    const num = Math.max(MAX_PREDEFINED + 1, Math.floor(+n || (MAX_PREDEFINED + 1)));
+    const k = num - MAX_PREDEFINED; /* 1-based endless index */
+    const rng = mulberry32((num * 1103515245 + 12345) >>> 0);
+    const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+    const seed = ((num * 2654435761) ^ (Math.floor(rng() * 1e9))) >>> 0;
+    const target = 1200 + k * 18 + Math.floor(rng() * 60);
+    const seasonMs = Math.max(110000, Math.round((200000 - Math.min(70000, k * 400) - Math.floor(rng() * 8000)) / 1000) * 1000);
+    const startMoney = Math.max(10, 18 - Math.floor(k / 10) - Math.floor(rng() * 3));
+    const canMax = Math.max(3, 5 - Math.floor(k / 25));
+    const namesA = ["Endless", "Pasar Liar", "Badai Musim", "Panen Kilat", "Lahan Acak", "Cuaca Gila", "Target Nekat", "Musim Ekstrem"];
+    const namesB = ["Wortel", "Tomat", "Labu", "Campur", "Kering", "Hujan", "Pasar", "Fajar"];
+    const name = pick(namesA) + " " + pick(namesB) + " #" + num;
+    const events = [];
+    const eCount = Math.min(5, 1 + Math.floor(k / 10) + (rng() < 0.5 ? 1 : 0));
+    const types = ["rain", "gift", "market", "drought"];
+    for (let i = 0; i < eCount; i++) {
+        const type = pick(types);
+        const at = Math.floor(seasonMs * (0.15 + rng() * 0.7));
+        if (type === "rain") events.push({ at: at, type: "rain", amount: 0 });
+        else if (type === "gift") events.push({ at: at, type: "gift", amount: 8 + Math.floor(rng() * (12 + k)) });
+        else if (type === "market") events.push({ at: at, type: "market", amount: 10 + Math.floor(rng() * (15 + Math.floor(k / 2))) });
+        else events.push({ at: at, type: "drought", amount: 2000 + Math.floor(rng() * 2500) + Math.min(3000, k * 20) });
+    }
+    events.sort((a, b) => a.at - b.at);
+    const note = "Skenario endless acak (seeded). Capai target KPI profit sebelum musim berakhir.";
+    return { id: num, name: name, seed: seed, target: target, seasonMs: seasonMs, startMoney: startMoney, canMax: canMax, events: events, note: note, endless: true };
+}
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (!raw || raw.ver !== CAMPAIGN_VER) return { ver: CAMPAIGN_VER, unlocked: 1, bestByLevel: {} };
+        const unlocked = Math.max(1, Math.floor(+raw.unlocked || 1));
+        const bestByLevel = (raw.bestByLevel && typeof raw.bestByLevel === "object") ? raw.bestByLevel : {};
+        return { ver: CAMPAIGN_VER, unlocked: unlocked, bestByLevel: bestByLevel };
+    } catch (e) { return { ver: CAMPAIGN_VER, unlocked: 1, bestByLevel: {} }; }
+}
+function saveCampaign(prog) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ ver: CAMPAIGN_VER, unlocked: Math.max(1, Math.floor(+prog.unlocked || 1)), bestByLevel: prog.bestByLevel || {} })); } catch (e) { }
+}
+/* Old progress key (openFarmBest) intentionally not read: versioned campaign resets legacy random progress. */
+
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function inB(x, y) { return x >= 0 && y >= 0 && x < W && y < H; }
@@ -241,27 +397,48 @@ export function mount(root, context = {}) {
 
     function sanitizeName(v) { const s = String(v || "").trim().slice(0, 14); return s || "Player"; }
     function randSeed() { return (Math.random() * 4294967296) >>> 0; }
-    function readBest() { try { const v = Number(localStorage.getItem(META.bestKey)); return isFinite(v) && v > 0 ? v : 0; } catch (e) { return 0; } }
-    function writeBest(v) { try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { } }
-    let best = readBest();
+    let campaign = loadCampaign();
+    let campaignLevel = Math.max(1, campaign.unlocked || 1);
+    function activeDef() { return levelFor(campaignLevel); }
+    function bestForLevel(n) {
+        const b = campaign.bestByLevel && campaign.bestByLevel[String(n)];
+        return (Number.isFinite(+b) && +b > 0) ? +b : 0;
+    }
+    function saveBestForLevel(n, secVal) {
+        const k = String(n);
+        const prev = bestForLevel(n);
+        if (!prev || secVal < prev) {
+            campaign.bestByLevel = campaign.bestByLevel || {};
+            campaign.bestByLevel[k] = secVal;
+        }
+        if (n >= campaign.unlocked) campaign.unlocked = Math.max(campaign.unlocked, n + 1);
+        saveCampaign(campaign);
+    }
 
     /* ---------------- state ---------------- */
-    function mkPlayer(sp, name) {
-        return { x: sp[0] + 0.5, y: sp[1] + 0.5, dir: [0, 1], money: START_MONEY, inv: { carrot: 0, tomato: 0, pumpkin: 0 }, can: CAN_MAX, name: name };
+    function mkPlayer(sp, name, startMoney, canMax) {
+        return { x: sp[0] + 0.5, y: sp[1] + 0.5, dir: [0, 1], money: startMoney, inv: { carrot: 0, tomato: 0, pumpkin: 0 }, can: canMax, name: name };
     }
-    function newMatch(seed) {
-        const w = generateWorld(seed);
+    function newMatch(levelDef) {
+        const def = levelDef || activeDef();
+        const w = generateWorld(def.seed >>> 0);
         return {
-            v: 1, seed: seed, tiles: w.tiles, spawn: w.sa, bin: w.bin, house: w.house,
-            worldAttempts: w.attempts, phase: "ready", remain: SEASON_MS, elapsed: 0,
-            player: mkPlayer(w.sa, sanitizeName(playerName)),
+            v: 2, level: def.id, levelName: def.name, levelNote: def.note || "", endless: !!def.endless,
+            seed: def.seed >>> 0, tiles: w.tiles, spawn: w.sa, bin: w.bin, house: w.house,
+            worldAttempts: w.attempts, phase: "ready", remain: def.seasonMs, seasonMs: def.seasonMs, elapsed: 0,
+            target: def.target, startMoney: def.startMoney, canMax: def.canMax,
+            player: mkPlayer(w.sa, sanitizeName(playerName), def.startMoney, def.canMax),
             plots: {}, cheats: { water: false, speed: false, freeze: false }, cheated: false,
             result: null,
+            events: (def.events || []).map((e) => ({ at: +e.at || 0, type: String(e.type || ""), amount: +e.amount || 0, duration: +e.duration || 0, fired: false })),
+            marketBonus: 0, marketBonusUntil: 0,
         };
     }
-    function startMatch() {
+    function startMatch(levelNum) {
         const name = state ? state.player.name : sanitizeName(playerName);
-        state = newMatch(randSeed());
+        if (Number.isFinite(+levelNum) && +levelNum >= 1) campaignLevel = Math.max(1, Math.floor(+levelNum));
+        const def = activeDef();
+        state = newMatch(def);
         state.player.name = name;
         state.phase = "play";
         inputs = [{ x: 0, y: 0 }];
@@ -288,11 +465,12 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["day", "score", "best", "target"] },
       info: [
+        { raw: '<span class="gui-chip">LEVEL <b data-hud="level">1</b></span>' },
         { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#f59e0b"></i>KOIN <b data-hud="money">' + START_MONEY + '</b></span>' },
         { raw: '<span class="gui-chip">WAKTU <b data-hud="time">' + sec(SEASON_MS) + '</b> dtk</span>' },
         { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#38bdf8"></i>AIR <b data-hud="can">' + CAN_MAX + '</b>/' + CAN_MAX + '</span>' },
         { raw: '<span class="gui-chip" data-hud="inv" hidden></span>' },
-        { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#22c55e"></i>TARGET <b>' + TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#22c55e"></i>TARGET <b data-hud="target">' + TARGET + '</b></span>' },
         { raw: '<span class="gui-chip"><i class="ofa-dot" data-statusdot></i><span data-status>Siap</span></span>' },
       ],
       controls: [
@@ -313,14 +491,14 @@ export function mount(root, context = {}) {
       },
       overlays: {
         ready: {
-          title: "Farming Mini", tag: "SIMULASI",
-          body: `<p>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Raih <b>${TARGET} koin</b> sebelum musim <b>${sec(SEASON_MS)} detik</b> habis.</p><p data-world></p><p data-best></p>`,
-          primary: "Mulai", primaryAction: "start", primaryAttrs: ' data-startbtn data-label="Mulai"',
+          title: "Farming Mini", tag: "CAMPAIGN",
+          body: `<p data-levelintro>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Capai target koin sebelum musim berakhir.</p><p data-world></p><p data-best></p>`,
+          primary: "Mulai Level", primaryAction: "start", primaryAttrs: ' data-startbtn data-label="Mulai Level"',
         },
         over: {
           title: '<span data-over-title>Selesai</span>',
           body: '<p data-over-reason></p><p data-over-score></p><p data-best2></p>',
-          footHTML: '<div class="gui-foot"><span class="gui-note"></span><button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn data-label="Main lagi · dunia baru">Main lagi · dunia baru</button><button class="gui-btn" type="button" data-exit>Keluar</button></div>',
+          footHTML: '<div class="gui-foot"><span class="gui-note"></span><button class="gui-btn gui-primary" type="button" data-act="next" data-nextbtn hidden>Level Berikutnya</button><button class="gui-btn" type="button" data-act="start" data-startbtn data-label="Ulangi Level">Ulangi Level</button><button class="gui-btn" type="button" data-exit>Keluar</button></div>',
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         help: {
@@ -328,7 +506,8 @@ export function mount(root, context = {}) {
           wide: true,
           sections: [
             { title: "Tujuan", paragraphs: [
-              `Raih ${TARGET} koin sebelum musim ${sec(SEASON_MS)} detik berakhir. Panen masuk tas &mdash; jual semuanya di <b>bin kayu</b> dekat rumah.`,
+              `Mode campaign: 100 level skenario harian handcrafted, lalu level 101+ endless (generator skenario/event acak). Tiap level punya target koin (KPI), waktu, modal, dan event berbeda.`,
+              `Capai target koin sebelum musim berakhir. Panen masuk tas &mdash; jual semuanya di <b>bin kayu</b> dekat rumah.`,
               `Tanaman hanya tumbuh saat tanah basah. Kering ${sec(WITHER_MS)} detik = layu. Isi ulang teko di <b>kolam</b>.`,
               "Ini permainan singleplayer: tidak ada bot atau lawan online. Atur ritmemu sendiri sebelum musim habis.",
             ] },
@@ -406,12 +585,14 @@ export function mount(root, context = {}) {
     const canvas = q("[data-canvas]");
     const ctx = canvas.getContext("2d");
     const hudMoney = q('[data-hud="money"]'), hudTime = q('[data-hud="time"]'), hudCan = q('[data-hud="can"]'), hudInv = q('[data-hud="inv"]');
+    const hudLevel = q('[data-hud="level"]'), hudTarget = q('[data-hud="target"]');
     const statusEl = q("[data-status]"), statusDot = q("[data-statusdot]");
     const toastEl = q("[data-toast]"), hintEl = q("[data-hint]");
     const ovReady = q('[data-ov="ready"]'), ovOver = q('[data-ov="over"]'), ovPause = q('[data-ov="pause"]'), ovHelp = q('[data-ov="help"]'), ovCheats = q('[data-ov="cheats"]');
     const pauseBtn = q("[data-pause]"), pauseLabel = pauseBtn.querySelector(".gui-btn-label"), pauseIcon = q("[data-pause-icon]");
     const overTitle = q("[data-over-title]"), overReason = q("[data-over-reason]"), overScore = q("[data-over-score]");
     const worldEl = q("[data-world]"), bestEl = q("[data-best]"), bestEl2 = q("[data-best2]");
+    const levelIntro = q("[data-levelintro]"), nextBtn = q("[data-nextbtn]");
     const seedDot = q("[data-seeddot]"), seedLabel = q("[data-seedlabel]");
     const stickEl = q("[data-stick]"), knobEl = q("[data-knob]"), useBtn = q("[data-usebtn]");
     const cheatNote = q("[data-cheatnote]");
@@ -469,12 +650,17 @@ export function mount(root, context = {}) {
         const p = state.player;
         let sum = 0;
         for (let i = 0; i < CROP_IDS.length; i++) { const id = CROP_IDS[i]; sum += p.inv[id] * CROPS[id].sell; p.inv[id] = 0; }
-        p.money += sum;
+        let bonus = 0;
+        if (state.marketBonus > 0 && state.elapsed <= state.marketBonusUntil) {
+            bonus = Math.round(sum * (state.marketBonus / 100));
+        }
+        const total = sum + bonus;
+        p.money += total;
         checkTarget();
-        return { ok: true, msg: "+" + sum + " koin", sold: sum };
+        return { ok: true, msg: "+" + total + " koin" + (bonus > 0 ? " (bonus pasar +" + bonus + ")" : ""), sold: total };
     }
     function checkTarget() {
-        if (state.phase === "play" && state.player.money >= TARGET) endMatch("target");
+        if (state.phase === "play" && state.player.money >= state.target) endMatch("target");
     }
     function doUse(toolId, seedId, tx, ty) {
         if (!state || state.phase !== "play") return { ok: false, msg: "" };
@@ -504,7 +690,7 @@ export function mount(root, context = {}) {
             return { ok: true, msg: "Ditanam: " + c.name, fx: "plant" };
         }
         if (toolId === "can") {
-            if (ch === "W") { p.can = CAN_MAX; return { ok: true, msg: "Teko diisi ulang", fx: "refill" }; }
+            if (ch === "W") { p.can = state.canMax; return { ok: true, msg: "Teko diisi ulang", fx: "refill" }; }
             if (ch === "S" && pl && pl.st === "planted") {
                 const god = state.cheats.water;
                 if (p.can <= 0 && !god) return { ok: false, msg: "Air habis - isi di kolam" };
@@ -533,9 +719,9 @@ export function mount(root, context = {}) {
                 if (pl.st === "planted") { pl.st = "ripe"; pl.growth = CROPS[pl.crop].growMs; pl.water = CROPS[pl.crop].waterMs; pl.dry = 0; }
             }
         }
-        else if (id === "time") state.remain = Math.min(SEASON_MS, state.remain + 30000);
-        else if (id === "win") { p.money = Math.max(p.money, TARGET); if (state.phase === "play") endMatch("cheat"); }
-        else if (id === "water") { state.cheats.water = !state.cheats.water; if (state.cheats.water) p.can = CAN_MAX; }
+        else if (id === "time") state.remain = Math.min(state.seasonMs, state.remain + 30000);
+        else if (id === "win") { p.money = Math.max(p.money, state.target); if (state.phase === "play") endMatch("cheat"); }
+        else if (id === "water") { state.cheats.water = !state.cheats.water; if (state.cheats.water) p.can = state.canMax; }
         else if (id === "speed") state.cheats.speed = !state.cheats.speed;
         else if (id === "freeze") state.cheats.freeze = !state.cheats.freeze;
         renderHud();
@@ -543,22 +729,67 @@ export function mount(root, context = {}) {
     function endMatch(reason) {
         if (!state || state.phase === "over") return;
         state.phase = "over";
-        state.result = { win: reason !== "season", reason: reason };
-        if (reason !== "cheat" && !state.cheated) {
+        state.result = { win: reason !== "season", reason: reason, level: state.level };
+        if (state.result.win && reason !== "cheat" && !state.cheated) {
             const s = Math.max(1, Math.ceil(state.elapsed / 1000));
-            if (!best || s < best) { best = s; writeBest(best); }
+            saveBestForLevel(state.level, s);
+            // unlock next
+            if (state.level >= campaign.unlocked) {
+                campaign.unlocked = state.level + 1;
+                saveCampaign(campaign);
+            }
         }
         renderHud();
     }
     function seasonEnd() { endMatch("season"); }
 
     /* ---------------- simulasi ---------------- */
+    function fireDueEvents() {
+        if (!state || !state.events) return;
+        for (let i = 0; i < state.events.length; i++) {
+            const ev = state.events[i];
+            if (ev.fired || state.elapsed < ev.at) continue;
+            ev.fired = true;
+            if (ev.type === "rain") {
+                // Hujan: isi ulang teko dan basahi semua tanaman yang ditanam
+                state.player.can = Math.max(state.player.can, state.canMax);
+                for (const k in state.plots) {
+                    const pl = state.plots[k];
+                    if (pl && pl.st === "planted") { pl.water = Math.max(pl.water, CROPS[pl.crop].waterMs); pl.dry = 0; }
+                }
+                toast("Hujan turun! Tanaman tersiram & teko terisi.");
+                spawnText(state.player.x, state.player.y - 0.6, "Hujan!", "#38bdf8");
+            } else if (ev.type === "gift") {
+                const amt = Math.max(1, ev.amount || 10);
+                state.player.money += amt;
+                toast("Hadiah modal +" + amt + " koin!");
+                spawnText(state.player.x, state.player.y - 0.6, "+" + amt, "#f59e0b");
+                checkTarget();
+            } else if (ev.type === "market") {
+                const bonus = Math.max(5, ev.amount || 10);
+                state.marketBonus = bonus;
+                state.marketBonusUntil = state.elapsed + 30000;
+                toast("Pasar ramai! Bonus jual +" + bonus + "% selama 30 dtk.");
+                spawnText(state.player.x, state.player.y - 0.6, "Pasar!", "#22c55e");
+            } else if (ev.type === "drought") {
+                const drain = Math.max(500, ev.amount || 2500);
+                let hit = 0;
+                for (const k in state.plots) {
+                    const pl = state.plots[k];
+                    if (pl && pl.st === "planted") { pl.water = Math.max(0, pl.water - drain); if (pl.water <= 0) hit++; }
+                }
+                toast("Cuaca kering! Air tanah berkurang." + (hit ? " (" + hit + " petak kering)" : ""));
+                spawnText(state.player.x, state.player.y - 0.6, "Kering!", "#ef4444");
+            }
+        }
+    }
     function simStep(dt) {
         if (!state || state.phase !== "play") return;
         inputs[0] = readLocalInput();
         moveEntity(state.player, inputs[0], dt, speedFor());
         for (const k in state.plots) state.plots[k] = advanceCrop(state.plots[k], dt);
         if (!state.cheats.freeze) { state.remain -= dt; state.elapsed += dt; }
+        fireDueEvents();
         if (state.remain <= 0) { state.remain = 0; seasonEnd(); }
     }
 
@@ -614,7 +845,8 @@ export function mount(root, context = {}) {
     /* ---------------- aksi lokal (singleplayer) ---------------- */
     function submitAction(action) {
         if (!state || !action || typeof action.type !== "string") return null;
-        if (action.type === "start") { startMatch(); return null; }
+        if (action.type === "start") { startMatch(action.level); return null; }
+        if (action.type === "next") { nextLevel(); return null; }
         if (action.type === "cheat") { applyCheat(String(action.id)); return null; }
         if (action.type === "use") {
             const tl = String(action.tool), sd = String(action.seed);
@@ -979,8 +1211,19 @@ export function mount(root, context = {}) {
     function restartMatch() {
         helpOpen = false; cheatsOpen = false; paused = false;
         syncFreeze();
-        submitAction({ type: "start" });
+        submitAction({ type: "start", level: campaignLevel });
         renderHud();
+    }
+    function nextLevel() {
+        if (!state) return;
+        if (state.phase === "over" && state.result && state.result.win) {
+            helpOpen = false; cheatsOpen = false; paused = false;
+            syncFreeze();
+            const next = Math.max(1, (state.level || campaignLevel) + 1);
+            campaignLevel = next;
+            submitAction({ type: "start", level: next });
+            renderHud();
+        }
     }
     function contextHint() {
         if (!state || state.phase !== "play") return "";
@@ -1038,6 +1281,8 @@ export function mount(root, context = {}) {
             return;
         }
         const p = state.player;
+        if (hudLevel) hudLevel.textContent = String(state.level) + (state.endless ? "+" : "");
+        if (hudTarget) hudTarget.textContent = String(state.target);
         hudMoney.textContent = String(p.money);
         hudTime.textContent = String(Math.max(0, Math.ceil(state.remain / 1000)));
         hudCan.textContent = String(state.cheats.water ? "\u221e" : p.can);
@@ -1050,22 +1295,28 @@ export function mount(root, context = {}) {
         hudInv.innerHTML = invBits.join("&nbsp;&nbsp;");
         statusEl.textContent = state.phase === "play" ? "Bermain" : (state.phase === "over" ? "Selesai" : "Siap");
         if (statusDot) statusDot.style.background = state.phase === "play" ? "#22c55e" : (state.phase === "over" ? "#ef4444" : "#9ca3af");
-        worldEl.textContent = "Dunia #" + state.seed + " \u00b7 lolos uji bisa dimenangkan (uji ke-" + state.worldAttempts + ", simulasi target tercapai " + sec(ECON.ms) + " dtk)";
-        const bestText = best ? "Rekor menang tercepat: " + best + " dtk" : "Belum ada rekor kemenangan";
-        bestEl.textContent = bestText;
+        const lvlTag = state.endless ? "Endless" : ("Level " + state.level + "/100");
+        worldEl.textContent = lvlTag + " · " + state.levelName + " — Target " + state.target + " koin, waktu " + sec(state.seasonMs) + " dtk, modal " + state.startMoney + ". " + (state.levelNote || "");
+        const bestHere = bestForLevel(state.level);
+        const bestText = bestHere ? "Rekor level ini: " + bestHere + " dtk" : "Belum ada rekor untuk level ini";
+        bestEl.textContent = bestText + " · Progres terbuka: Lv " + campaign.unlocked;
         bestEl2.textContent = bestText;
+        if (levelIntro) levelIntro.innerHTML = "<b>" + lvlTag + ": " + state.levelName + "</b> — Capai <b>" + state.target + " koin</b> dalam <b>" + sec(state.seasonMs) + " dtk</b>. Modal awal " + state.startMoney + " koin, teko " + state.canMax + " air. " + (state.levelNote || "");
         const hint = contextHint();
         hintEl.hidden = !hint;
         hintEl.textContent = hint;
         if (state.phase === "over" && state.result) {
             const r = state.result;
-            overTitle.textContent = r.win ? "Panen raya! Kamu menang" : "Musim berakhir";
+            overTitle.textContent = r.win ? "Level selesai! Kamu menang" : "Musim berakhir";
             overTitle.className = r.win ? "ofa-win" : "ofa-lose";
             overReason.textContent =
                 r.reason === "cheat" ? "Dimenangkan lewat cheat." :
-                    r.win ? "Target " + TARGET + " koin tercapai dalam " + sec(state.elapsed) + " detik." :
-                        "Kamu mengumpulkan " + p.money + " dari target " + TARGET + " koin. Coba lagi dengan strategi lain.";
-            overScore.textContent = p.name + ": " + p.money + " koin / target " + TARGET + (state.cheated ? " \u00b7 (cheat aktif, rekor tidak dicatat)" : "");
+                    r.win ? "Target " + state.target + " koin tercapai dalam " + sec(state.elapsed) + " detik." :
+                        "Kamu mengumpulkan " + p.money + " dari target " + state.target + " koin. Coba lagi dengan strategi lain.";
+            overScore.textContent = "Level " + state.level + " (" + state.levelName + ") · " + p.name + ": " + p.money + " koin / target " + state.target + (state.cheated ? " \u00b7 (cheat aktif, rekor tidak dicatat)" : "");
+            if (nextBtn) nextBtn.hidden = !(r.win && !state.cheated && r.reason !== "cheat");
+        } else {
+            if (nextBtn) nextBtn.hidden = true;
         }
         if (cheatNote) cheatNote.textContent = "Mempermudah permainan. Permainan ditandai cheat - rekor tidak dicatat.";
         const cstates = qa("[data-cstate]");
@@ -1120,7 +1371,9 @@ export function mount(root, context = {}) {
         const btn = t.closest("[data-act]");
         if (!btn) return;
         const act = btn.dataset.act;
-        if (act === "start") { submitAction({ type: "start" }); }
+        if (act === "start") { submitAction({ type: "start", level: campaignLevel }); }
+        else if (act === "next") { nextLevel(); }
+        else if (act === "restart") { restartMatch(); }
         else if (act === "seedcycle") cycleSeed();
         btn.blur();
     }
@@ -1199,7 +1452,8 @@ export function mount(root, context = {}) {
         if (e.code === "Tab" || e.code === "KeyQ") { e.preventDefault(); cycleSeed(); return; }
         if (e.code >= "Digit1" && e.code <= "Digit4") { setTool(TOOL_IDS[Number(e.code.slice(5)) - 1]); return; }
         if (e.code === "Enter" || e.code === "NumpadEnter") {
-            if (state && state.phase !== "play") submitAction({ type: "start" });
+            if (state && state.phase === "over" && state.result && state.result.win) nextLevel();
+            else if (state && state.phase !== "play") submitAction({ type: "start", level: campaignLevel });
             e.preventDefault();
         }
     }
@@ -1233,7 +1487,7 @@ export function mount(root, context = {}) {
     resize();
 
     /* ---------------- state awal (singleplayer) ---------------- */
-    state = newMatch(randSeed());
+    state = newMatch(activeDef());
     syncFreeze();
     renderHud();
     raf = requestAnimationFrame(frame);

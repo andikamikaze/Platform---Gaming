@@ -4,7 +4,8 @@ import { createGameShell } from "../JS/game-ui.js";
   Snakes Io — arena survival (template META + mount).
   - Mode AI  : 1 pemain + 3 bot.
   - Mode room: 2 pemain (host authoritative) + 2 bot.
-  - Level generator acak tervalidasi (flood-fill connectivity + spawn aman).
+  - Level 1-100: campaign arena terkurasi (LEVELS statis); 101+: generator endless.
+  - Generator tervalidasi (flood-fill connectivity + spawn aman) tetap dipakai untuk 101+.
   - Ular SELALU bergerak maju; input hanya membelokkan (turn-rate terbatas).
 */
 
@@ -19,6 +20,195 @@ export const META = {
     bestKey: "snakesIoBest",
 };
 
+/* ---------------- campaign: 100 level predefined + endless 101+ ---------------- */
+const CAMPAIGN_TOTAL = 100;
+const CAMPAIGN_MAX = 9999;
+const CAMPAIGN_KEY = "snakesIoCampaign_v1"; // versioned: reset progres arena acak lama
+const CAMPAIGN_SCHEMA = 1;
+const LEGACY_KEYS = ["snakesIoBest", "snakesIoProgress", "snakesIoLevel"];
+
+/* Modifier AI per level: kecepatan & belok, agresivitas hunt, label UI. */
+const MODS = {
+    calm: { label: "Santai", speed: 0.92, turn: 0.95, hunt: 0.30 },
+    normal: { label: "Normal", speed: 1.00, turn: 1.00, hunt: 0.42 },
+    swift: { label: "Gesit", speed: 1.04, turn: 1.03, hunt: 0.52 },
+    hunter: { label: "Pemburu", speed: 1.08, turn: 1.05, hunt: 0.62 },
+    frenzy: { label: "Frenzy", speed: 1.12, turn: 1.08, hunt: 0.72 },
+};
+
+/*
+  Level 1-100: skenario arena terkurasi (tidak acak saat main).
+  Shape: { id, name, seed, walls, food, target, mod }
+  - seed + walls + food : generateLevel() merekonstruksi dinding, 4 spawn, dan orb.
+                          Seed sudah divalidasi menghasilkan arena connected + spawn aman.
+  - target              : panjang (segmen) yang harus dicapai untuk menang.
+  - mod                 : entri MODS (kesulitan AI).
+  Level 101+ memakai generateEndlessLevel() dengan seed deterministik dari nomor level.
+*/
+const LEVELS = [
+    { id: 1, name: "Halaman Rumput", seed: 8919, walls: 0, food: 26, target: 24, mod: "calm" },
+    { id: 2, name: "Dua Tiang", seed: 16838, walls: 0, food: 26, target: 24, mod: "calm" },
+    { id: 3, name: "Sudut Aman", seed: 24757, walls: 1, food: 25, target: 25, mod: "calm" },
+    { id: 4, name: "Makan Dulu", seed: 32676, walls: 1, food: 25, target: 26, mod: "calm" },
+    { id: 5, name: "Belok Halus", seed: 40595, walls: 1, food: 24, target: 26, mod: "calm" },
+    { id: 6, name: "Papan Terbuka", seed: 48514, walls: 2, food: 24, target: 27, mod: "calm" },
+    { id: 7, name: "Jebakan Pertama", seed: 56433, walls: 2, food: 24, target: 28, mod: "normal" },
+    { id: 8, name: "Tiga Lawan", seed: 64352, walls: 2, food: 23, target: 28, mod: "normal" },
+    { id: 9, name: "Gerbang Kecil", seed: 72271, walls: 2, food: 23, target: 29, mod: "normal" },
+    { id: 10, name: "Bos Taman", seed: 80190, walls: 3, food: 23, target: 32, mod: "normal" },
+    { id: 11, name: "Lorong Sempit", seed: 88109, walls: 2, food: 24, target: 30, mod: "normal" },
+    { id: 12, name: "Kayu Tumbang", seed: 96028, walls: 3, food: 23, target: 31, mod: "normal" },
+    { id: 13, name: "Lingkar Dalam", seed: 103947, walls: 3, food: 23, target: 31, mod: "normal" },
+    { id: 14, name: "Empat Sudut", seed: 111866, walls: 3, food: 23, target: 32, mod: "normal" },
+    { id: 15, name: "Arus Cepat", seed: 119785, walls: 3, food: 22, target: 33, mod: "normal" },
+    { id: 16, name: "Pagar Bambu", seed: 127704, walls: 3, food: 22, target: 33, mod: "normal" },
+    { id: 17, name: "Jalan Tikus", seed: 135623, walls: 4, food: 22, target: 34, mod: "normal" },
+    { id: 18, name: "Kubangan", seed: 143542, walls: 4, food: 22, target: 35, mod: "normal" },
+    { id: 19, name: "Duri Tersembunyi", seed: 151461, walls: 4, food: 21, target: 35, mod: "normal" },
+    { id: 20, name: "Bos Kampung", seed: 159380, walls: 4, food: 21, target: 38, mod: "swift" },
+    { id: 21, name: "Rimba Rapat", seed: 167299, walls: 3, food: 22, target: 36, mod: "normal" },
+    { id: 22, name: "Akar Melintang", seed: 175218, walls: 4, food: 22, target: 37, mod: "normal" },
+    { id: 23, name: "Pohon Rebah", seed: 183137, walls: 4, food: 21, target: 37, mod: "normal" },
+    { id: 24, name: "Kabut Hijau", seed: 191056, walls: 4, food: 21, target: 38, mod: "swift" },
+    { id: 25, name: "Sarang Lebah", seed: 198975, walls: 4, food: 21, target: 39, mod: "swift" },
+    { id: 26, name: "Batu Moss", seed: 206894, walls: 4, food: 21, target: 39, mod: "swift" },
+    { id: 27, name: "Sungai Kering", seed: 214813, walls: 5, food: 20, target: 40, mod: "swift" },
+    { id: 28, name: "Semak Belukar", seed: 222732, walls: 5, food: 20, target: 41, mod: "swift" },
+    { id: 29, name: "Persimpangan", seed: 230651, walls: 5, food: 20, target: 41, mod: "swift" },
+    { id: 30, name: "Bos Hutan", seed: 238570, walls: 5, food: 20, target: 44, mod: "swift" },
+    { id: 31, name: "Labirin Batu", seed: 246489, walls: 4, food: 21, target: 42, mod: "swift" },
+    { id: 32, name: "Dinding Ganda", seed: 254408, walls: 5, food: 20, target: 43, mod: "swift" },
+    { id: 33, name: "Lorong Sempit II", seed: 262327, walls: 5, food: 20, target: 43, mod: "swift" },
+    { id: 34, name: "Jebakan Ganda", seed: 270246, walls: 5, food: 20, target: 44, mod: "swift" },
+    { id: 35, name: "Denah Berputar", seed: 278165, walls: 5, food: 20, target: 45, mod: "swift" },
+    { id: 36, name: "Ruang Tengah", seed: 286084, walls: 5, food: 19, target: 45, mod: "swift" },
+    { id: 37, name: "Pilar Tinggi", seed: 294003, walls: 6, food: 19, target: 46, mod: "swift" },
+    { id: 38, name: "Celah Sempit", seed: 301922, walls: 6, food: 19, target: 47, mod: "swift" },
+    { id: 39, name: "Ujung Buntu", seed: 309841, walls: 6, food: 19, target: 47, mod: "hunter" },
+    { id: 40, name: "Bos Labirin", seed: 317760, walls: 6, food: 19, target: 50, mod: "hunter" },
+    { id: 41, name: "Kota Tua", seed: 325679, walls: 5, food: 20, target: 48, mod: "swift" },
+    { id: 42, name: "Gang Sempit", seed: 333598, walls: 5, food: 20, target: 49, mod: "swift" },
+    { id: 43, name: "Pasar Ramai", seed: 341517, walls: 6, food: 19, target: 49, mod: "swift" },
+    { id: 44, name: "Atap Bocor", seed: 349436, walls: 6, food: 19, target: 50, mod: "hunter" },
+    { id: 45, name: "Jembatan Kayu", seed: 357355, walls: 6, food: 19, target: 51, mod: "hunter" },
+    { id: 46, name: "Menara Air", seed: 365274, walls: 6, food: 19, target: 51, mod: "hunter" },
+    { id: 47, name: "Alun-Alun", seed: 373193, walls: 6, food: 18, target: 52, mod: "hunter" },
+    { id: 48, name: "Pos Jaga", seed: 381112, walls: 7, food: 18, target: 53, mod: "hunter" },
+    { id: 49, name: "Jalan Pintas", seed: 389031, walls: 7, food: 18, target: 53, mod: "hunter" },
+    { id: 50, name: "Bos Kota", seed: 396950, walls: 7, food: 18, target: 56, mod: "hunter" },
+    { id: 51, name: "Menara Utama", seed: 404869, walls: 6, food: 19, target: 54, mod: "hunter" },
+    { id: 52, name: "Tangga Berliku", seed: 412788, walls: 6, food: 19, target: 55, mod: "hunter" },
+    { id: 53, name: "Balkon Tinggi", seed: 420707, walls: 6, food: 19, target: 55, mod: "hunter" },
+    { id: 54, name: "Angin Atas", seed: 428626, walls: 6, food: 18, target: 56, mod: "hunter" },
+    { id: 55, name: "Puncak Pertama", seed: 436545, walls: 7, food: 18, target: 57, mod: "hunter" },
+    { id: 56, name: "Menara Kembar", seed: 444464, walls: 7, food: 18, target: 57, mod: "hunter" },
+    { id: 57, name: "Lonceng Darurat", seed: 452383, walls: 7, food: 18, target: 58, mod: "hunter" },
+    { id: 58, name: "Jurang Bawah", seed: 460302, walls: 7, food: 18, target: 59, mod: "hunter" },
+    { id: 59, name: "Sinyal Merah", seed: 468221, walls: 7, food: 17, target: 59, mod: "frenzy" },
+    { id: 60, name: "Bos Menara", seed: 476140, walls: 7, food: 17, target: 62, mod: "frenzy" },
+    { id: 61, name: "Benteng Dalam", seed: 484059, walls: 6, food: 18, target: 60, mod: "hunter" },
+    { id: 62, name: "Parit Kering", seed: 491978, walls: 7, food: 18, target: 61, mod: "hunter" },
+    { id: 63, name: "Gerbang Baja", seed: 499897, walls: 7, food: 18, target: 61, mod: "hunter" },
+    { id: 64, name: "Menara Pengawas", seed: 507816, walls: 7, food: 17, target: 62, mod: "hunter" },
+    { id: 65, name: "Halaman Sempit", seed: 515735, walls: 7, food: 17, target: 63, mod: "frenzy" },
+    { id: 66, name: "Bunker Tersembunyi", seed: 523654, walls: 7, food: 17, target: 63, mod: "frenzy" },
+    { id: 67, name: "Jalan Rahasia", seed: 531573, walls: 8, food: 17, target: 64, mod: "frenzy" },
+    { id: 68, name: "Alarm Berbunyi", seed: 539492, walls: 8, food: 17, target: 65, mod: "frenzy" },
+    { id: 69, name: "Pintu Terakhir", seed: 547411, walls: 8, food: 17, target: 65, mod: "frenzy" },
+    { id: 70, name: "Bos Benteng", seed: 555330, walls: 8, food: 17, target: 68, mod: "frenzy" },
+    { id: 71, name: "Kegelapan", seed: 563249, walls: 7, food: 18, target: 66, mod: "frenzy" },
+    { id: 72, name: "Lorong Buta", seed: 571168, walls: 7, food: 17, target: 67, mod: "frenzy" },
+    { id: 73, name: "Bayangan Panjang", seed: 579087, walls: 8, food: 17, target: 67, mod: "frenzy" },
+    { id: 74, name: "Lampu Mati", seed: 587006, walls: 8, food: 17, target: 68, mod: "frenzy" },
+    { id: 75, name: "Suara di Balik", seed: 594925, walls: 8, food: 17, target: 69, mod: "frenzy" },
+    { id: 76, name: "Ruang Hampa", seed: 602844, walls: 8, food: 16, target: 69, mod: "frenzy" },
+    { id: 77, name: "Jejak Dingin", seed: 610763, walls: 8, food: 16, target: 70, mod: "frenzy" },
+    { id: 78, name: "Pintu Terkunci", seed: 618682, walls: 8, food: 16, target: 71, mod: "frenzy" },
+    { id: 79, name: "Napas Terakhir", seed: 626601, walls: 8, food: 16, target: 71, mod: "frenzy" },
+    { id: 80, name: "Bos Kegelapan", seed: 634520, walls: 8, food: 16, target: 74, mod: "frenzy" },
+    { id: 81, name: "Badai", seed: 642439, walls: 8, food: 17, target: 72, mod: "frenzy" },
+    { id: 82, name: "Ombak Tinggi", seed: 650358, walls: 8, food: 17, target: 73, mod: "frenzy" },
+    { id: 83, name: "Petir Pertama", seed: 658277, walls: 8, food: 16, target: 73, mod: "frenzy" },
+    { id: 84, name: "Arus Bawah", seed: 666196, walls: 8, food: 16, target: 74, mod: "frenzy" },
+    { id: 85, name: "Karang Tersembunyi", seed: 674115, walls: 9, food: 16, target: 75, mod: "frenzy" },
+    { id: 86, name: "Angin Puyuh", seed: 682034, walls: 9, food: 16, target: 75, mod: "frenzy" },
+    { id: 87, name: "Pusaran", seed: 689953, walls: 9, food: 16, target: 76, mod: "frenzy" },
+    { id: 88, name: "Tepi Jurang", seed: 697872, walls: 9, food: 16, target: 77, mod: "frenzy" },
+    { id: 89, name: "Mata Badai", seed: 705791, walls: 9, food: 15, target: 77, mod: "frenzy" },
+    { id: 90, name: "Bos Badai", seed: 713710, walls: 9, food: 15, target: 80, mod: "frenzy" },
+    { id: 91, name: "Raja Ular", seed: 721629, walls: 8, food: 16, target: 78, mod: "frenzy" },
+    { id: 92, name: "Mahkota Perak", seed: 729548, walls: 8, food: 16, target: 79, mod: "frenzy" },
+    { id: 93, name: "Tahta Berlian", seed: 737467, walls: 9, food: 16, target: 79, mod: "frenzy" },
+    { id: 94, name: "Pengawal Raja", seed: 745386, walls: 9, food: 15, target: 80, mod: "frenzy" },
+    { id: 95, name: "Ujian Terakhir", seed: 753305, walls: 9, food: 15, target: 81, mod: "frenzy" },
+    { id: 96, name: "Bayangan Raja", seed: 761224, walls: 9, food: 15, target: 81, mod: "frenzy" },
+    { id: 97, name: "Sisa-Sisa", seed: 769143, walls: 10, food: 15, target: 82, mod: "frenzy" },
+    { id: 98, name: "Gerbang Emas", seed: 777062, walls: 10, food: 15, target: 83, mod: "frenzy" },
+    { id: 99, name: "Hampir Puncak", seed: 784981, walls: 10, food: 15, target: 83, mod: "frenzy" },
+    { id: 100, name: "Raja Arena", seed: 792900, walls: 10, food: 15, target: 86, mod: "frenzy" },
+];
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_TOTAL + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_TOTAL;
+    const mods = ["normal", "swift", "hunter", "frenzy"];
+    return {
+        id: n,
+        name: "Arena Tanpa Batas " + tier,
+        seed: (n * 2654435761) >>> 0,
+        walls: Math.min(10, 4 + Math.floor(tier / 4)),
+        food: Math.max(12, 20 - Math.floor(tier / 6)),
+        target: Math.min(120, 84 + tier * 2),
+        mod: mods[Math.min(3, Math.floor(tier / 5))],
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    return n <= CAMPAIGN_TOTAL ? LEVELS[n - 1] : generateEndlessLevel(n);
+}
+
+function levelLabel(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    return n > CAMPAIGN_TOTAL ? "E" + (n - CAMPAIGN_TOTAL) : n + "/" + CAMPAIGN_TOTAL;
+}
+
+function loadCampaign() {
+    try {
+        /* Progres arena acak lama dibuang, bukan dimigrasi ke campaign predefined. */
+        for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY));
+        if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+            const unlocked = Math.max(1, Math.min(CAMPAIGN_TOTAL + CAMPAIGN_MAX, raw.unlocked | 0));
+            const data = {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked,
+                bestLevel: Math.max(0, raw.bestLevel | 0),
+                best: Math.max(0, Number(raw.best) || 0),
+                current: Math.max(1, Math.min(unlocked, raw.current | 0 || 1)),
+            };
+            /* bestKey lama sudah dihapus; isi ulang dari campaign agar BEST platform tetap benar. */
+            try { localStorage.setItem(META.bestKey, String(data.best)); } catch (e) { /* storage blocked */ }
+            return data;
+        }
+    } catch (e) { /* storage blocked / data lama */ }
+    return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0, best: 0, current: 1 };
+}
+
+function saveCampaign(c) {
+    const data = {
+        schema: CAMPAIGN_SCHEMA,
+        unlocked: Math.max(1, c.unlocked | 0),
+        bestLevel: Math.max(0, c.bestLevel | 0),
+        best: Math.max(0, Number(c.best) || 0),
+        current: Math.max(1, c.current | 0),
+    };
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(data)); } catch (e) { /* storage blocked */ }
+    /* bestKey lama dipakai platform untuk menampilkan BEST; isi ulang dari campaign. */
+    try { localStorage.setItem(META.bestKey, String(data.best)); } catch (e) { /* storage blocked */ }
+}
+
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
@@ -26,6 +216,9 @@ export function mount(root, context = {}) {
     const playerIndex = online && !isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+    const campaign = loadCampaign();
+    let currentLevel = campaign.current;
+    let best = campaign.best;
 
     /* ---------------- konstanta ---------------- */
     const W = 600, H = 600, B = 6;      // arena & inset dinding
@@ -121,10 +314,10 @@ export function mount(root, context = {}) {
         hiddenChips: ["wave", "hp"],
         keys: { level: "level", score: "score", best: "best" },
         keyAttrs: {},
-        values: { level: 1, score: 0, best: 0 },
+        values: { level: levelLabel(currentLevel), score: 0, best: best },
       },
       info: [
-        { raw: `<span class="snk-chip">PANJANG <b><span data-hud="len">17</span>/${TARGET}</b></span>` },
+        { raw: `<span class="snk-chip">PANJANG <b><span data-hud="len">17</span>/<span data-hud="target">${getLevelDef(currentLevel).target}</span></b></span>` },
         { raw: '<span class="snk-chip" data-chip="rivals">LAWAN <b data-hud="rivals">3</b></span>' },
         { raw: '<span class="snk-chip snk-status game-status" data-statuswrap><i></i><span data-status>Siap</span></span>' },
         { raw: '<span class="snk-chip cheat" data-hud="cheatchip" hidden>CHET AKTIF</span>' },
@@ -151,9 +344,13 @@ export function mount(root, context = {}) {
         start: {
           title: "Snakes Io",
           tag: "ARENA",
-          body: `<p class="snk-sub" data-el="startSub">Makan orb untuk tumbuh, hindari dinding &amp; tubuh lawan. Menang: capai panjang ${TARGET} atau jadi ular terakhir.</p>`,
+          body: `<p class="snk-sub" data-el="startSub">Makan orb untuk tumbuh, hindari dinding &amp; tubuh lawan. Menang: capai target panjang level atau jadi ular terakhir.</p><p class="snk-note" data-el="levelInfo"></p>`,
           note: "H bantuan · C cheat · P jeda",
-          primary: "Mulai", primaryAction: "start",
+          primary: "Mulai level", primaryAction: "start",
+          actions: [
+            { label: "‹ Level", attrs: ' data-act="prev-level" data-el="prevLevel"' },
+            { label: "Level ›", attrs: ' data-act="next-level" data-el="nextLevel"' },
+          ],
         },
         over: {
           title: '<span class="snk-ov-title" data-el="ovTitle">Selesai</span>',
@@ -194,7 +391,7 @@ export function mount(root, context = {}) {
               "Makan orb kuning (+2) dan oranye (+3, jatuh dari ular yang mati).",
               `Boost membakar panjang (min. ${MIN_SEG}). Tubuh sendiri aman disentuh.`,
               "Kalah: kepala menabrak dinding, balok, atau tubuh ular lain.",
-              `Menang: panjang ${TARGET} atau jadi ular terakhir.`,
+              "Menang: capai target panjang level atau jadi ular terakhir. Level 1-100 campaign, 101+ endless.",
               "Lawan yang mati menjatuhkan makanan — potong jalurnya!",
             ] },
           ],
@@ -226,10 +423,11 @@ export function mount(root, context = {}) {
     const wallsG = $('[data-el="walls"]'), foodsG = $('[data-el="foods"]'), snakesG = $('[data-el="snakes"]');
     const legendEl = $('[data-el="legend"]'), toastEl = $('[data-el="toast"]');
     const ovStart = $('[data-ov="start"]'), ovOver = $('[data-ov="over"]'), ovPause = $('[data-ov="pause"]'), ovCheat = $('[data-ov="cheat"]'), ovHelp = $('[data-ov="help"]');
-    const hudEls = { score: $('[data-hud="score"]'), len: $('[data-hud="len"]'), level: $('[data-hud="level"]'), rivals: $('[data-hud="rivals"]'), best: $('[data-hud="best"]') };
+    const hudEls = { score: $('[data-hud="score"]'), len: $('[data-hud="len"]'), target: $('[data-hud="target"]'), level: $('[data-hud="level"]'), rivals: $('[data-hud="rivals"]'), best: $('[data-hud="best"]') };
     const statusEl = $("[data-status]"), statusWrap = $("[data-statuswrap]");
     const cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]"), mouseBtn = $("[data-mouse]"), restartBtn = $("[data-restart]");
     const mouseLabelEl = $('[data-el="mouseLabel"]'), overBestEl = $('[data-el="overBest"]');
+    const levelInfoEl = $('[data-el="levelInfo"]'), prevLevelBtn = $('[data-act="prev-level"]'), nextLevelBtn = $('[data-act="next-level"]');
     const setHidden = (el, h) => { if (h) { if (!el.hasAttribute("hidden")) el.setAttribute("hidden", ""); } else if (el.hasAttribute("hidden")) el.removeAttribute("hidden"); };
 
     /* ---------------- state lokal (non-network) ---------------- */
@@ -242,8 +440,6 @@ export function mount(root, context = {}) {
     let lastSend = 0, lastSig = "";
     let sceneKey = "", snakeEls = [], foodEls = [], legEls = [];
     let hudCache = {}, overKey = "", toastT = 0;
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* abaikan */ }
     /* panduan internal: tampil sekali per perangkat */
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("snakesIoHelpSeen") === "1"; } catch (e) { seenHelp = true; }
@@ -292,12 +488,15 @@ export function mount(root, context = {}) {
        - Balok 2..5 sel, jarak antar balok & tepi >= 3 sel (60px) -> koridor > diameter belok ular.
        - Flood-fill: seluruh area bebas wajib satu komponen (semua makanan terjangkau).
        - 4 spawn: clearance 2 sel + badan awal muat di salah satu dari 8 arah.
-       - Fallback: arena terbuka (selalu valid). */
-    function generateLevel(seed, level) {
+       - Fallback: arena terbuka (selalu valid).
+       wallCount/foodCount diisi dari LEVELS (1-100) atau batas level (101+). */
+    function generateLevel(seed, level, wallCount, foodCount) {
         const rnd = mulberry32(seed);
         const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+        const wantWalls = wallCount == null ? Math.min(1 + level, 8) : Math.max(0, Math.min(wallCount, 10));
+        const wantFoods = foodCount == null ? FOOD_N : Math.max(6, Math.min(40, foodCount | 0));
         for (let attempt = 0; attempt < 40; attempt++) {
-            const n = Math.min(1 + level, 8);
+            const n = wantWalls;
             const rects = [];
             let ok = true;
             for (let i = 0; i < n; i++) {
@@ -377,11 +576,11 @@ export function mount(root, context = {}) {
             for (const [x, y] of fc) {
                 if (spawns.some((s) => Math.hypot(x - s.gx, y - s.gy) < 3.5)) continue;
                 foods.push({ x: x * C + C / 2, y: y * C + C / 2, v: 1, r: 4.5 });
-                if (foods.length === FOOD_N) break;
+                if (foods.length === wantFoods) break;
             }
-            if (foods.length < FOOD_N) continue;
+            if (foods.length < wantFoods) continue;
 
-            return { walls: rects.map((r) => [r.gx * C, r.gy * C, r.w * C, r.h * C]), spawns, foods };
+            return { seed, walls: rects.map((r) => [r.gx * C, r.gy * C, r.w * C, r.h * C]), spawns, foods, fallback: false };
         }
         /* fallback: arena terbuka, dijamin bisa diselesaikan */
         const spawns = [
@@ -389,17 +588,28 @@ export function mount(root, context = {}) {
             { x: 150, y: 150, ang: Math.PI / 4 }, { x: 450, y: 450, ang: (-3 * Math.PI) / 4 },
         ];
         const foods = [];
-        for (let i = 0; i < FOOD_N; i++) foods.push({ x: 40 + rnd() * (W - 80), y: 40 + rnd() * (H - 80), v: 1, r: 4.5 });
-        return { walls: [], spawns, foods };
+        for (let i = 0; i < wantFoods; i++) foods.push({ x: 40 + rnd() * (W - 80), y: 40 + rnd() * (H - 80), v: 1, r: 4.5 });
+        return { seed, walls: [], spawns, foods, fallback: true };
+    }
+
+    /* Arena campaign selalu deterministik: LEVELS menyimpan seed + jumlah balok/orb.
+       Retry offset hanya jaring pengaman bila seed tidak menghasilkan arena valid. */
+    function arenaFor(def, level) {
+        if (!def) return generateLevel((Math.random() * 0x7fffffff) | 0, level);
+        for (let k = 0; k < 8; k++) {
+            const lv = generateLevel((def.seed + k * 0x9e3779b9) >>> 0, level, def.walls, def.food);
+            if (!lv.fallback) return lv;
+        }
+        return generateLevel(def.seed, level, def.walls, def.food);
     }
 
     /* ---------------- entities ---------------- */
-    function makeSnake(id, def, sp, level) {
+    function makeSnake(id, def, sp, level, mod = MODS.normal) {
         const s = {
             id, name: def.name, color: def.color, ai: def.ai,
             x: sp.x, y: sp.y, ang: sp.ang,
-            speed: def.ai ? 96 + Math.min(level, 8) * 2.5 : 106,
-            turnRate: def.ai ? 3.0 + Math.min(level, 8) * 0.06 : 3.9,
+            speed: def.ai ? (96 + Math.min(level, 8) * 2.5) * mod.speed : 106,
+            turnRate: def.ai ? (3.0 + Math.min(level, 8) * 0.06) * mod.turn : 3.9,
             len: 17 * SEG, path: [], alive: true, wait: 0,
             boost: false, boostT: 0, aiBoost: false,
             mode: "food", modeT: 1 + Math.random() * 2, prey: null, score: 0,
@@ -505,7 +715,7 @@ export function mount(root, context = {}) {
                 const dx = o.x - s.x, dy = o.y - s.y, d2 = dx * dx + dy * dy;
                 if (d2 < bestD) { bestD = d2; prey = o; }
             }
-            const huntChance = Math.min(0.4 + state.level * 0.03, 0.65);
+            const huntChance = state.huntChance != null ? state.huntChance : Math.min(0.4 + state.level * 0.03, 0.65);
             if (prey && segs(s) > 20 && Math.random() < huntChance) { s.mode = "hunt"; s.modeT = 2.4; s.prey = prey; }
             else { s.mode = "food"; s.modeT = 2 + Math.random() * 2; s.prey = null; }
         }
@@ -589,16 +799,24 @@ export function mount(root, context = {}) {
         state.winner = winner ? winner.id : null;
         state.reason = reason;
         const me = mySnake();
-        if (!online && !cheatsUsed && me && me.score > best) {
-            best = me.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* abaikan */ }
+        if (!online) {
+            const won = Boolean(me && winner && winner.id === me.id);
+            if (!cheatsUsed && me && me.score > campaign.best) campaign.best = me.score;
+            if (won) {
+                campaign.unlocked = Math.max(campaign.unlocked, Math.min(CAMPAIGN_TOTAL + CAMPAIGN_MAX, state.level + 1));
+                campaign.bestLevel = Math.max(campaign.bestLevel, state.level);
+                campaign.current = Math.min(campaign.unlocked, state.level + 1);
+            }
+            best = campaign.best;
+            saveCampaign(campaign);
         }
         publish();
     }
     function checkEnd() {
         const st = state;
         if (!st || st.status !== "running") return;
-        const champ = st.snakes.find((s) => s.alive && segs(s) >= st.target);
+        /* Offline campaign: target panjang adalah misi pemain; bot hanya menang bila pemain gugur. */
+        const champ = st.snakes.find((s) => s.alive && segs(s) >= st.target && (online || !s.ai));
         if (champ) return finish(champ, displayName(champ) + " mencapai panjang " + st.target + ".");
         const alive = st.snakes.filter((s) => s.alive);
         const humans = st.snakes.filter((s) => !s.ai);
@@ -609,9 +827,18 @@ export function mount(root, context = {}) {
     /* ---------------- mulai / ulang / level ---------------- */
     function startGame(level, keepScore) {
         if (online && !isHost) return;
+        const requested = Math.max(1, level | 0 || 1);
+        const lvlNum = online ? requested : Math.max(1, Math.min(campaign.unlocked, requested));
+        if (!online) {
+            currentLevel = lvlNum;
+            campaign.current = lvlNum;
+            saveCampaign(campaign);
+        }
+        const def = online ? null : getLevelDef(lvlNum);
+        const mod = def ? (MODS[def.mod] || MODS.normal) : MODS.normal;
         const prevScore = keepScore && state && state.snakes && state.snakes[myIdx()] ? state.snakes[myIdx()].score : 0;
-        const seed = (Math.random() * 0x7fffffff) | 0;
-        const lv = generateLevel(seed, level);
+        const lv = arenaFor(def, lvlNum);
+        const seed = lv.seed;
         const defs = online
             ? [
                 { name: "P1", color: "#10b981", ai: false },
@@ -627,13 +854,14 @@ export function mount(root, context = {}) {
             ];
         /* acak: titik spawn tiap ular, urutan jalan duluan, dan kursi pemain (multiplayer) */
         const spotOrder = shuffle([0, 1, 2, 3]);
-        const snakes = defs.map((d, i) => makeSnake(i, d, lv.spawns[spotOrder[i]], level));
+        const snakes = defs.map((d, i) => makeSnake(i, d, lv.spawns[spotOrder[i]], lvlNum, mod));
         const order = shuffle([0, 1, 2, 3]);
         snakes.forEach((s, i) => { s.wait = order.indexOf(i) * 0.45; });
         const seats = online ? shuffle([0, 1]) : [0];
         snakes[seats[0]].score = prevScore;
         state = {
-            v: 1, seed, level, target: TARGET, status: "running",
+            v: 1, seed, level: lvlNum, target: def ? def.target : TARGET, status: "running",
+            huntChance: Math.min(0.85, mod.hunt + Math.min(0.12, lvlNum * 0.0012)),
             winner: null, reason: "", seats, order,
             walls: lv.walls, foods: lv.foods, snakes,
         };
@@ -786,7 +1014,8 @@ export function mount(root, context = {}) {
         const me = mySnake();
         setHud("score", me ? me.score : 0);
         setHud("len", me ? segs(me) : 17);
-        setHud("level", state ? state.level : 1);
+        setHud("target", state ? state.target : getLevelDef(currentLevel).target);
+        setHud("level", levelLabel(state ? state.level : currentLevel));
         setHud("rivals", state ? state.snakes.filter((s) => s.ai && s.alive).length : 3);
         setHud("best", best);
         setHidden($('[data-hud="cheatchip"]'), !(cheatsUsed && !online));
@@ -814,9 +1043,17 @@ export function mount(root, context = {}) {
         setHidden(ovStart, !lobby || cheatOpen || helpOpen);
         if (lobby) {
             const guestWaiting = online && !isHost;
+            const lvl = getLevelDef(currentLevel);
             $('[data-el="startSub"]').textContent = guestWaiting
                 ? "Menunggu host memulai pertandingan… Kamu akan mendapat ular & posisi acak."
-                : "Makan orb untuk tumbuh, hindari dinding & tubuh lawan. Menang: capai panjang " + TARGET + " atau jadi ular terakhir. Urutan jalan & posisi spawn diacak!";
+                : "Makan orb untuk tumbuh, hindari dinding & tubuh lawan. Menang: capai panjang " + lvl.target + " atau jadi ular terakhir. Urutan jalan & posisi spawn diacak!";
+            if (levelInfoEl) levelInfoEl.textContent = guestWaiting
+                ? "Room multiplayer"
+                : online
+                    ? "Room multiplayer: 2 pemain + 2 bot."
+                    : "Level " + currentLevel + (currentLevel > CAMPAIGN_TOTAL ? " (Endless)" : "/" + CAMPAIGN_TOTAL) + " · " + lvl.name + " · Target " + lvl.target + " · " + (MODS[lvl.mod] || MODS.normal).label;
+            if (prevLevelBtn) prevLevelBtn.disabled = online || currentLevel <= 1;
+            if (nextLevelBtn) nextLevelBtn.disabled = online || currentLevel >= campaign.unlocked;
             setHidden($('[data-act="start"]'), guestWaiting);
         }
         setHidden(ovOver, !over || cheatOpen || helpOpen);
@@ -830,6 +1067,8 @@ export function mount(root, context = {}) {
                 title.className = "snk-ov-title " + (iWon ? "win" : "lose");
                 $('[data-el="ovSub"]').textContent = st.reason + " Skor: " + (me ? me.score : 0) + ".";
             }
+            const nextBtn = $('[data-el="btnNext"]');
+            if (nextBtn) nextBtn.textContent = st.level >= CAMPAIGN_TOTAL ? "Mode Endless" : "Level berikutnya";
             setHidden($('[data-el="btnAgain"]'), online && !isHost);
             setHidden($('[data-el="btnNext"]'), !((!online && iWon) || (isHost && st.winner != null)));
             setHidden($('[data-el="guestNote"]'), !(online && !isHost));
@@ -939,13 +1178,13 @@ export function mount(root, context = {}) {
             e.preventDefault(); return;
         }
         if (c === "KeyR") {
-            if (!helpOpen && !cheatOpen && (!online || isHost)) startGame(state ? state.level : 1, false);
+            if (!helpOpen && !cheatOpen && (!online || isHost)) startGame(state ? state.level : currentLevel, false);
             e.preventDefault(); return;
         }
         if (c === "Enter") {
             if (helpOpen) toggleHelp(false);
             else if (cheatOpen) { cheatOpen = false; render(); }
-            else if (!ovStart.hasAttribute("hidden") && (!online || isHost)) startGame(1, false);
+            else if (!ovStart.hasAttribute("hidden") && (!online || isHost)) startGame(currentLevel, false);
             else if (!ovOver.hasAttribute("hidden") && (!online || isHost)) startGame(state.level, false);
             e.preventDefault(); return;
         }
@@ -1018,7 +1257,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheats]")) { if (!online) { cheatOpen = !cheatOpen; render(); } return; }
         if (t.closest("[data-pause]")) { setPaused(!paused); return; }
         if (t.closest("[data-mouse]")) { mouse.on = !mouse.on; toast("Mouse steer " + (mouse.on ? "aktif" : "nonaktif")); render(); return; }
-        if (t.closest("[data-restart]")) { if (!online || isHost) startGame(state ? state.level : 1, false); return; }
+        if (t.closest("[data-restart]")) { if (!online || isHost) startGame(state ? state.level : currentLevel, false); return; }
         const cheatToggle = t.closest("[data-cheat]");
         if (cheatToggle && !online) {
             const k = cheatToggle.dataset.cheat;
@@ -1035,9 +1274,20 @@ export function mount(root, context = {}) {
         const act = t.closest("[data-act]");
         if (!act) return;
         const a = act.dataset.act;
-        if (a === "start") startGame(1, false);
-        else if (a === "restart") startGame(state ? state.level : 1, false);
-        else if (a === "next") startGame((state ? state.level : 1) + 1, true);
+        if (a === "start") startGame(currentLevel, false);
+        else if (a === "restart") startGame(state ? state.level : currentLevel, false);
+        else if (a === "next") startGame((state ? state.level : currentLevel) + 1, true);
+        else if (a === "prev-level" && !online && !state) {
+            currentLevel = Math.max(1, currentLevel - 1);
+            campaign.current = currentLevel;
+            saveCampaign(campaign);
+            render();
+        } else if (a === "next-level" && !online && !state) {
+            currentLevel = Math.min(campaign.unlocked, currentLevel + 1);
+            campaign.current = currentLevel;
+            saveCampaign(campaign);
+            render();
+        }
         else if (a === "resume") setPaused(false);
         else if (a === "help") toggleHelp();
         else if (a === "help-close") toggleHelp(false);

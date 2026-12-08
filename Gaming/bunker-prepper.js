@@ -86,10 +86,191 @@ const RES = ["wood", "metal", "stone", "food"];
 const NODE_RES = { tree: "wood", scrap: "metal", rocks: "stone", bush: "food" };
 const NODE_LABEL = { tree: "Tree", scrap: "Scrap", rocks: "Rocks", bush: "Bush" };
 const CAP_BASE = 24, CAP_ST = 16;
-const DEADLINE = 7 * 1440 + 360;     // hari 8, 06:00
+const DEADLINE = 7 * 1440 + 360;     // default fallback; level config overrides
 const WALK = { house: 1, yard: 1, room: 1 };
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const NEED_MIN = { wood: 30, metal: 22, stone: 24 }; // jaminan level bisa diselesaikan
+
+/* ---------- campaign: 100 handcrafted levels + 101+ endless generator ---------- */
+const PROGRESS_KEY = "bunkerPrepperCampaign_v1";
+const BEST_KEY = "bunkerPrepperBest_v2"; // versioned (resets old random-run best)
+const LEVEL_SCHEMA = 1;
+// Event codes per dawn tick: calm, windfall, raid, cavein, storm, random
+const LEVELS = [
+  { id:  1, name:"First Shovel",      days:9, dig:4, targets:{food:8,wood:6,metal:4,stone:4},   startInv:{wood:2,metal:1,stone:1,food:6}, start:{hunger:10,energy:100,health:100}, nodeMul:1.25, events:["calm","calm","windfall","calm","calm","windfall","calm","calm"], seed:1001 },
+  { id:  2, name:"Supply Basics",     days:9, dig:4, targets:{food:8,wood:7,metal:5,stone:5},   startInv:{wood:1,metal:1,stone:1,food:5}, start:{hunger:12,energy:100,health:100}, nodeMul:1.20, events:["calm","windfall","calm","calm","windfall","calm","calm","calm"], seed:1002 },
+  { id:  3, name:"Wood First",        days:8, dig:4, targets:{food:9,wood:8,metal:5,stone:5},   startInv:{wood:0,metal:1,stone:1,food:5}, start:{hunger:12,energy:100,health:100}, nodeMul:1.20, events:["calm","calm","calm","windfall","calm","calm","calm"], seed:1003 },
+  { id:  4, name:"Stone Yard",        days:8, dig:5, targets:{food:9,wood:8,metal:5,stone:7},   startInv:{wood:1,metal:0,stone:0,food:5}, start:{hunger:14,energy:100,health:100}, nodeMul:1.18, events:["calm","windfall","calm","calm","calm","windfall","calm"], seed:1004 },
+  { id:  5, name:"Metal Hunt",        days:8, dig:5, targets:{food:10,wood:8,metal:7,stone:6},  startInv:{wood:1,metal:0,stone:1,food:5}, start:{hunger:14,energy:100,health:100}, nodeMul:1.15, events:["calm","calm","windfall","calm","calm","calm","windfall"], seed:1005 },
+  { id:  6, name:"First Raid",        days:8, dig:5, targets:{food:10,wood:9,metal:7,stone:7},  startInv:{wood:1,metal:0,stone:1,food:5}, start:{hunger:15,energy:100,health:100}, nodeMul:1.15, events:["calm","raid","calm","windfall","calm","calm","calm"], seed:1006 },
+  { id:  7, name:"Long Walk",         days:8, dig:5, targets:{food:10,wood:9,metal:7,stone:7},  startInv:{wood:0,metal:0,stone:0,food:5}, start:{hunger:15,energy:100,health:100}, nodeMul:1.18, events:["calm","calm","calm","windfall","calm","raid","calm"], seed:1007 },
+  { id:  8, name:"Pantry Plan",       days:8, dig:5, targets:{food:12,wood:9,metal:7,stone:7},  startInv:{wood:1,metal:1,stone:1,food:4}, start:{hunger:16,energy:100,health:100}, nodeMul:1.15, events:["windfall","calm","calm","calm","raid","calm","calm"], seed:1008 },
+  { id:  9, name:"Dusty Morning",     days:8, dig:6, targets:{food:11,wood:10,metal:8,stone:8}, startInv:{wood:1,metal:0,stone:1,food:4}, start:{hunger:16,energy:100,health:100}, nodeMul:1.12, events:["calm","calm","storm","calm","windfall","calm","calm"], seed:1009 },
+  { id: 10, name:"Ready Check",       days:8, dig:6, targets:{food:12,wood:10,metal:8,stone:8}, startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:18,energy:100,health:100}, nodeMul:1.10, events:["calm","raid","calm","calm","windfall","calm","storm"], seed:1010 },
+  { id: 11, name:"Supply Run",        days:8, dig:6, targets:{food:12,wood:10,metal:8,stone:8}, startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:18,energy:100,health:100}, nodeMul:1.08, events:["calm","windfall","raid","calm","calm","calm","storm"], seed:1011 },
+  { id: 12, name:"Scrap Shortage",    days:8, dig:6, targets:{food:12,wood:10,metal:9,stone:8}, startInv:{wood:1,metal:0,stone:0,food:4}, start:{hunger:18,energy:100,health:100}, nodeMul:1.08, events:["raid","calm","calm","windfall","calm","storm","calm"], seed:1012 },
+  { id: 13, name:"Heavy Stones",      days:8, dig:6, targets:{food:12,wood:10,metal:8,stone:10},startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:18,energy:98,health:100},  nodeMul:1.08, events:["calm","calm","raid","calm","windfall","calm","storm"], seed:1013 },
+  { id: 14, name:"Hungry Dawn",       days:8, dig:6, targets:{food:13,wood:10,metal:8,stone:8}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:22,energy:100,health:100}, nodeMul:1.10, events:["windfall","calm","calm","raid","calm","calm","storm"], seed:1014 },
+  { id: 15, name:"Timber Crunch",     days:8, dig:6, targets:{food:12,wood:12,metal:8,stone:8}, startInv:{wood:0,metal:1,stone:0,food:4}, start:{hunger:18,energy:100,health:100}, nodeMul:1.06, events:["calm","raid","windfall","calm","calm","storm","calm"], seed:1015 },
+  { id: 16, name:"Double Trouble",    days:8, dig:6, targets:{food:12,wood:10,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:20,energy:100,health:100}, nodeMul:1.06, events:["raid","calm","calm","raid","windfall","calm","calm"], seed:1016 },
+  { id: 17, name:"Cold Storage",      days:8, dig:6, targets:{food:13,wood:11,metal:8,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:20,energy:100,health:100}, nodeMul:1.06, events:["calm","storm","calm","windfall","raid","calm","calm"], seed:1017 },
+  { id: 18, name:"Ration Day",        days:7, dig:6, targets:{food:12,wood:10,metal:8,stone:8}, startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:20,energy:100,health:100}, nodeMul:1.10, events:["calm","windfall","calm","raid","calm","storm"], seed:1018 },
+  { id: 19, name:"Windy Yard",        days:7, dig:6, targets:{food:12,wood:10,metal:8,stone:9}, startInv:{wood:0,metal:0,stone:0,food:4}, start:{hunger:20,energy:100,health:100}, nodeMul:1.08, events:["storm","calm","windfall","calm","raid","calm"], seed:1019 },
+  { id: 20, name:"Checkpoint",        days:7, dig:6, targets:{food:13,wood:11,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:20,energy:95,health:100},  nodeMul:1.08, events:["calm","raid","calm","windfall","storm","calm"], seed:1020 },
+  { id: 21, name:"Tight Schedule",    days:7, dig:6, targets:{food:13,wood:11,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:22,energy:100,health:100}, nodeMul:1.05, events:["raid","calm","windfall","calm","storm","calm"], seed:1021 },
+  { id: 22, name:"Cave Echo",         days:7, dig:6, targets:{food:13,wood:11,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:22,energy:100,health:100}, nodeMul:1.05, events:["calm","cavein","calm","windfall","raid","calm"], seed:1022 },
+  { id: 23, name:"Loose Soil",        days:7, dig:7, targets:{food:13,wood:11,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:22,energy:100,health:100}, nodeMul:1.06, events:["cavein","calm","raid","calm","windfall","calm"], seed:1023 },
+  { id: 24, name:"Night Nerves",      days:7, dig:6, targets:{food:13,wood:12,metal:9,stone:9}, startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:22,energy:95,health:100},  nodeMul:1.04, events:["storm","calm","raid","calm","windfall","cavein"], seed:1024 },
+  { id: 25, name:"Scavenger",         days:7, dig:6, targets:{food:14,wood:11,metal:10,stone:9},startInv:{wood:0,metal:0,stone:0,food:3}, start:{hunger:24,energy:100,health:100}, nodeMul:1.05, events:["calm","raid","windfall","cavein","calm","storm"], seed:1025 },
+  { id: 26, name:"Lean Pantry",       days:7, dig:6, targets:{food:14,wood:12,metal:9,stone:10},startInv:{wood:0,metal:0,stone:0,food:2}, start:{hunger:26,energy:100,health:100}, nodeMul:1.08, events:["windfall","calm","raid","calm","storm","calm"], seed:1026 },
+  { id: 27, name:"Rust & Dust",       days:7, dig:7, targets:{food:13,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:22,energy:100,health:100}, nodeMul:1.04, events:["calm","raid","cavein","calm","windfall","storm"], seed:1027 },
+  { id: 28, name:"Double Raid",       days:7, dig:6, targets:{food:14,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.06, events:["raid","calm","windfall","raid","calm","storm"], seed:1028 },
+  { id: 29, name:"Storm Watch",       days:7, dig:6, targets:{food:13,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:22,energy:100,health:100}, nodeMul:1.04, events:["storm","calm","raid","windfall","storm","calm"], seed:1029 },
+  { id: 30, name:"Halfway Hut",       days:7, dig:7, targets:{food:14,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:95,health:100},  nodeMul:1.04, events:["calm","cavein","raid","windfall","calm","storm"], seed:1030 },
+  { id: 31, name:"Storm Season",      days:7, dig:7, targets:{food:14,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.03, events:["storm","calm","raid","calm","storm","windfall"], seed:1031 },
+  { id: 32, name:"Wet Boots",         days:7, dig:7, targets:{food:14,wood:12,metal:11,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.03, events:["calm","storm","windfall","raid","calm","storm"], seed:1032 },
+  { id: 33, name:"Hail Mary",         days:7, dig:7, targets:{food:15,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.05, events:["storm","raid","calm","windfall","calm","storm"], seed:1033 },
+  { id: 34, name:"Flood Risk",        days:7, dig:7, targets:{food:14,wood:13,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:95,health:100},  nodeMul:1.02, events:["calm","storm","cavein","raid","windfall","calm"], seed:1034 },
+  { id: 35, name:"Thunder Run",       days:7, dig:7, targets:{food:14,wood:12,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.02, events:["raid","storm","calm","windfall","storm","calm"], seed:1035 },
+  { id: 36, name:"Muddy Cache",       days:7, dig:7, targets:{food:15,wood:13,metal:10,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.04, events:["calm","cavein","storm","windfall","raid","calm"], seed:1036 },
+  { id: 37, name:"Cracked Roof",      days:7, dig:7, targets:{food:14,wood:13,metal:11,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:95,health:98},   nodeMul:1.02, events:["storm","calm","raid","cavein","windfall","storm"], seed:1037 },
+  { id: 38, name:"Aftershock",        days:7, dig:7, targets:{food:15,wood:12,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.03, events:["cavein","storm","calm","raid","windfall","calm"], seed:1038 },
+  { id: 39, name:"Grey Skies",        days:6, dig:7, targets:{food:14,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.06, events:["storm","calm","raid","windfall","storm"], seed:1039 },
+  { id: 40, name:"Eye of Storm",      days:6, dig:7, targets:{food:14,wood:13,metal:11,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:95,health:100},  nodeMul:1.04, events:["calm","storm","raid","windfall","storm"], seed:1040 },
+  { id: 41, name:"Raider Country",    days:7, dig:7, targets:{food:15,wood:13,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.02, events:["raid","calm","raid","windfall","calm","storm"], seed:1041 },
+  { id: 42, name:"Road Tax",          days:7, dig:7, targets:{food:15,wood:13,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.03, events:["calm","raid","calm","raid","windfall","storm"], seed:1042 },
+  { id: 43, name:"Ambush",            days:7, dig:7, targets:{food:15,wood:13,metal:12,stone:11},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.02, events:["raid","raid","calm","windfall","calm","storm"], seed:1043 },
+  { id: 44, name:"Noisy Night",       days:7, dig:7, targets:{food:15,wood:14,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:95,health:100},  nodeMul:1.02, events:["calm","raid","storm","raid","windfall","calm"], seed:1044 },
+  { id: 45, name:"Lockdown",          days:7, dig:7, targets:{food:16,wood:13,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:100,health:100}, nodeMul:1.04, events:["raid","calm","windfall","raid","storm","calm"], seed:1045 },
+  { id: 46, name:"Broken Fence",      days:6, dig:7, targets:{food:14,wood:12,metal:10,stone:10},startInv:{wood:0,metal:0,stone:0,food:3},start:{hunger:24,energy:100,health:100}, nodeMul:1.06, events:["raid","calm","windfall","raid","storm"], seed:1046 },
+  { id: 47, name:"Smoke Signal",      days:7, dig:7, targets:{food:15,wood:14,metal:11,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.02, events:["calm","raid","cavein","raid","windfall","storm"], seed:1047 },
+  { id: 48, name:"Salvage Run",       days:7, dig:7, targets:{food:15,wood:13,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.02, events:["raid","windfall","calm","storm","raid","calm"], seed:1048 },
+  { id: 49, name:"Siege Eve",         days:7, dig:7, targets:{food:16,wood:14,metal:12,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:95,health:100},  nodeMul:1.02, events:["raid","calm","raid","storm","windfall","cavein"], seed:1049 },
+  { id: 50, name:"Midpoint Militia",  days:6, dig:7, targets:{food:14,wood:13,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.04, events:["raid","storm","windfall","raid","calm"], seed:1050 },
+  { id: 51, name:"Deep Dig",          days:7, dig:8, targets:{food:15,wood:14,metal:11,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.02, events:["calm","raid","cavein","windfall","raid","calm"], seed:1051 },
+  { id: 52, name:"Lower Bunker",      days:7, dig:8, targets:{food:15,wood:14,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:100,health:100}, nodeMul:1.01, events:["cavein","calm","raid","windfall","storm","raid"], seed:1052 },
+  { id: 53, name:"Buried Cache",      days:7, dig:8, targets:{food:16,wood:14,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:100,health:100}, nodeMul:1.02, events:["calm","cavein","raid","calm","windfall","storm"], seed:1053 },
+  { id: 54, name:"Hard Rock",         days:7, dig:8, targets:{food:15,wood:14,metal:11,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:95,health:100},  nodeMul:1.01, events:["raid","calm","cavein","windfall","raid","storm"], seed:1054 },
+  { id: 55, name:"Tunnel Rats",       days:7, dig:8, targets:{food:16,wood:15,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:100,health:100}, nodeMul:1.01, events:["cavein","raid","calm","windfall","cavein","storm"], seed:1055 },
+  { id: 56, name:"Thin Air",          days:6, dig:7, targets:{food:14,wood:13,metal:11,stone:11},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:26,energy:95,health:100},  nodeMul:1.03, events:["cavein","raid","windfall","storm","calm"], seed:1056 },
+  { id: 57, name:"Fault Line",        days:7, dig:8, targets:{food:16,wood:14,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:100,health:100}, nodeMul:1.01, events:["cavein","calm","raid","cavein","windfall","storm"], seed:1057 },
+  { id: 58, name:"Bedrock",           days:7, dig:8, targets:{food:16,wood:15,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:95,health:100},  nodeMul:1.00, events:["raid","cavein","calm","windfall","storm","raid"], seed:1058 },
+  { id: 59, name:"Deep Stores",       days:7, dig:8, targets:{food:17,wood:15,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:30,energy:100,health:100}, nodeMul:1.02, events:["calm","raid","cavein","windfall","storm","cavein"], seed:1059 },
+  { id: 60, name:"The Cellar",        days:6, dig:8, targets:{food:15,wood:14,metal:11,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:95,health:100},  nodeMul:1.02, events:["cavein","raid","windfall","storm","raid"], seed:1060 },
+  { id: 61, name:"Lean Times",        days:7, dig:8, targets:{food:16,wood:15,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:100,health:100}, nodeMul:1.03, events:["windfall","raid","calm","cavein","storm","calm"], seed:1061 },
+  { id: 62, name:"Empty Pockets",     days:7, dig:8, targets:{food:16,wood:15,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:95,health:100},  nodeMul:1.02, events:["raid","calm","cavein","windfall","raid","storm"], seed:1062 },
+  { id: 63, name:"Dry Well",          days:7, dig:8, targets:{food:17,wood:15,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:100,health:100}, nodeMul:1.03, events:["calm","raid","storm","windfall","cavein","raid"], seed:1063 },
+  { id: 64, name:"Scrap Hunger",      days:7, dig:8, targets:{food:16,wood:15,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:90,health:100},  nodeMul:1.00, events:["raid","storm","calm","windfall","cavein","raid"], seed:1064 },
+  { id: 65, name:"Last Can",          days:6, dig:8, targets:{food:15,wood:14,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:100,health:100}, nodeMul:1.05, events:["windfall","raid","storm","cavein","calm"], seed:1065 },
+  { id: 66, name:"Cold Rations",      days:7, dig:8, targets:{food:17,wood:15,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:95,health:100},  nodeMul:1.01, events:["storm","raid","calm","windfall","raid","cavein"], seed:1066 },
+  { id: 67, name:"No Margin",         days:6, dig:8, targets:{food:15,wood:14,metal:12,stone:12},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:90,health:100},  nodeMul:1.02, events:["raid","cavein","windfall","storm","raid"], seed:1067 },
+  { id: 68, name:"Brittle",           days:7, dig:8, targets:{food:17,wood:16,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:90,health:95},   nodeMul:1.01, events:["cavein","raid","storm","windfall","calm","raid"], seed:1068 },
+  { id: 69, name:"Famine Watch",      days:7, dig:8, targets:{food:18,wood:15,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:100,health:100}, nodeMul:1.03, events:["windfall","raid","calm","raid","storm","cavein"], seed:1069 },
+  { id: 70, name:"Hollow Day",        days:6, dig:8, targets:{food:16,wood:14,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:95,health:100},  nodeMul:1.02, events:["raid","storm","windfall","cavein","raid"], seed:1070 },
+  { id: 71, name:"Blackout",          days:7, dig:8, targets:{food:17,wood:16,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:85,health:100},  nodeMul:1.00, events:["storm","raid","cavein","windfall","storm","raid"], seed:1071 },
+  { id: 72, name:"Powerless",         days:7, dig:8, targets:{food:17,wood:16,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:85,health:100},  nodeMul:1.00, events:["calm","storm","raid","windfall","cavein","storm"], seed:1072 },
+  { id: 73, name:"Long Night",        days:6, dig:8, targets:{food:16,wood:14,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:80,health:100},  nodeMul:1.02, events:["storm","raid","windfall","storm","cavein"], seed:1073 },
+  { id: 74, name:"Generator Run",     days:7, dig:8, targets:{food:17,wood:16,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:90,health:100},  nodeMul:1.00, events:["raid","storm","calm","windfall","raid","cavein"], seed:1074 },
+  { id: 75, name:"Battery Low",       days:7, dig:8, targets:{food:17,wood:16,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:2},start:{hunger:28,energy:80,health:95},   nodeMul:1.00, events:["storm","cavein","raid","windfall","storm","calm"], seed:1075 },
+  { id: 76, name:"Flicker",           days:6, dig:8, targets:{food:16,wood:15,metal:12,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:85,health:100},  nodeMul:1.01, events:["raid","storm","windfall","cavein","raid"], seed:1076 },
+  { id: 77, name:"Dead Grid",         days:7, dig:8, targets:{food:18,wood:16,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:100},  nodeMul:1.00, events:["storm","raid","storm","windfall","cavein","raid"], seed:1077 },
+  { id: 78, name:"Cold Core",         days:7, dig:8, targets:{food:18,wood:16,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:1.00, events:["cavein","storm","raid","windfall","storm","raid"], seed:1078 },
+  { id: 79, name:"Dark Week",         days:6, dig:8, targets:{food:16,wood:15,metal:13,stone:13},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:80,health:100},  nodeMul:1.01, events:["storm","raid","windfall","raid","storm"], seed:1079 },
+  { id: 80, name:"No Signal",         days:6, dig:8, targets:{food:16,wood:15,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:80,health:95},   nodeMul:1.00, events:["raid","storm","cavein","windfall","raid"], seed:1080 },
+  { id: 81, name:"Siege",             days:7, dig:8, targets:{food:18,wood:16,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:90,health:100},  nodeMul:1.00, events:["raid","raid","storm","windfall","cavein","raid"], seed:1081 },
+  { id: 82, name:"Breach",            days:7, dig:8, targets:{food:18,wood:16,metal:14,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:90,health:100},  nodeMul:1.00, events:["raid","cavein","raid","windfall","storm","raid"], seed:1082 },
+  { id: 83, name:"Barrage",           days:6, dig:8, targets:{food:16,wood:15,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:90,health:100},  nodeMul:1.02, events:["raid","storm","raid","windfall","cavein"], seed:1083 },
+  { id: 84, name:"Crossfire",         days:7, dig:8, targets:{food:18,wood:17,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:1.00, events:["raid","raid","cavein","windfall","storm","raid"], seed:1084 },
+  { id: 85, name:"Iron Test",         days:7, dig:8, targets:{food:18,wood:16,metal:15,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:90,health:100},  nodeMul:1.00, events:["cavein","raid","storm","windfall","raid","storm"], seed:1085 },
+  { id: 86, name:"Collapse",          days:6, dig:8, targets:{food:16,wood:15,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:30,energy:85,health:95},   nodeMul:1.01, events:["cavein","raid","cavein","windfall","raid"], seed:1086 },
+  { id: 87, name:"Relentless",        days:7, dig:8, targets:{food:18,wood:17,metal:14,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:1.00, events:["raid","storm","raid","cavein","windfall","raid"], seed:1087 },
+  { id: 88, name:"No Quarter",        days:6, dig:8, targets:{food:17,wood:15,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:1.00, events:["raid","raid","storm","windfall","cavein"], seed:1088 },
+  { id: 89, name:"Ash Fall",          days:7, dig:8, targets:{food:18,wood:17,metal:15,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:0.99, events:["storm","raid","cavein","windfall","raid","storm"], seed:1089 },
+  { id: 90, name:"The Grind",         days:6, dig:8, targets:{food:17,wood:16,metal:13,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:80,health:95},   nodeMul:1.00, events:["raid","cavein","storm","windfall","raid"], seed:1090 },
+  { id: 91, name:"Last Stand I",      days:7, dig:8, targets:{food:19,wood:17,metal:15,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:85,health:95},   nodeMul:0.99, events:["raid","storm","raid","cavein","windfall","storm"], seed:1091 },
+  { id: 92, name:"Last Stand II",     days:6, dig:8, targets:{food:17,wood:16,metal:14,stone:14},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:32,energy:85,health:95},   nodeMul:1.00, events:["raid","cavein","raid","windfall","storm"], seed:1092 },
+  { id: 93, name:"Last Stand III",    days:7, dig:8, targets:{food:19,wood:17,metal:15,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:80,health:95},   nodeMul:0.99, events:["storm","raid","cavein","raid","windfall","raid"], seed:1093 },
+  { id: 94, name:"Last Stand IV",     days:6, dig:8, targets:{food:17,wood:16,metal:14,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:80,health:90},   nodeMul:0.99, events:["raid","storm","cavein","windfall","raid"], seed:1094 },
+  { id: 95, name:"Last Stand V",      days:7, dig:8, targets:{food:19,wood:18,metal:15,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:80,health:95},   nodeMul:0.98, events:["raid","cavein","storm","raid","windfall","storm"], seed:1095 },
+  { id: 96, name:"Last Stand VI",     days:6, dig:8, targets:{food:18,wood:16,metal:14,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:34,energy:80,health:90},   nodeMul:0.99, events:["cavein","raid","storm","windfall","raid"], seed:1096 },
+  { id: 97, name:"Last Stand VII",    days:7, dig:8, targets:{food:20,wood:18,metal:15,stone:16},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:35,energy:80,health:90},   nodeMul:0.98, events:["raid","storm","raid","cavein","windfall","raid"], seed:1097 },
+  { id: 98, name:"Last Stand VIII",   days:6, dig:8, targets:{food:18,wood:17,metal:15,stone:15},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:35,energy:75,health:90},   nodeMul:0.98, events:["raid","cavein","storm","windfall","raid"], seed:1098 },
+  { id: 99, name:"Last Stand IX",     days:6, dig:8, targets:{food:19,wood:17,metal:15,stone:16},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:35,energy:75,health:90},   nodeMul:0.98, events:["storm","raid","cavein","raid","windfall"], seed:1099 },
+  { id:100, name:"The Final Shelter", days:7, dig:8, targets:{food:20,wood:18,metal:16,stone:16},startInv:{wood:0,metal:0,stone:0,food:1},start:{hunger:35,energy:75,health:90},   nodeMul:0.98, events:["raid","storm","cavein","raid","windfall","raid"], seed:1100 },
+];
+
+function cloneLevelDef(def) {
+    return {
+        id: def.id, name: def.name, days: def.days, dig: def.dig,
+        targets: { food: def.targets.food, wood: def.targets.wood, metal: def.targets.metal, stone: def.targets.stone },
+        startInv: { wood: def.startInv.wood, metal: def.startInv.metal, stone: def.startInv.stone, food: def.startInv.food },
+        start: { hunger: def.start.hunger, energy: def.start.energy, health: def.start.health },
+        nodeMul: def.nodeMul, events: def.events.slice(), seed: def.seed | 0,
+    };
+}
+function endlessLevel(n) {
+    // Deterministic endless scenario generator for 101+.
+    const k = n - 100; // 1-based endless index
+    const rng = ((n * 1103515245 + 12345) >>> 0);
+    const r = (i) => { let t = (rng + i * 0x9e3779b9) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pick = (arr, i) => arr[Math.floor(r(i) * arr.length)];
+    const days = 6 + (k % 3 === 0 ? 1 : 0); // 6-7 days
+    const dig = 8;
+    const bump = Math.min(6, Math.floor(k / 6));
+    const targets = {
+        food: Math.min(24, 18 + (k % 5) + Math.floor(bump / 2)),
+        wood: Math.min(22, 16 + ((k + 1) % 5) + Math.floor(bump / 2)),
+        metal: Math.min(20, 14 + ((k + 2) % 4) + Math.floor(bump / 3)),
+        stone: Math.min(20, 14 + ((k + 3) % 5) + Math.floor(bump / 3)),
+    };
+    const startInv = { wood: 0, metal: 0, stone: 0, food: k % 4 === 0 ? 2 : 1 };
+    const start = {
+        hunger: Math.min(40, 30 + (k % 6)),
+        energy: Math.max(70, 90 - (k % 4) * 5),
+        health: Math.max(85, 100 - Math.floor(k / 10) * 2),
+    };
+    const nodeMul = Math.max(0.90, +(1.02 - k * 0.002).toFixed(2));
+    const pool = ["raid", "storm", "cavein", "calm", "windfall", "raid", "storm"];
+    const events = [];
+    for (let i = 0; i < days; i++) {
+        const roll = r(100 + i);
+        if (i === 0) events.push(roll < 0.5 ? "raid" : "storm");
+        else if (i === Math.floor(days / 2)) events.push("windfall");
+        else if (roll < 0.30) events.push("raid");
+        else if (roll < 0.52) events.push("storm");
+        else if (roll < 0.68) events.push("cavein");
+        else if (roll < 0.78) events.push("windfall");
+        else events.push("calm");
+    }
+    // ensure at least one raid and one pressure event
+    if (!events.includes("raid")) events[0] = "raid";
+    if (!events.includes("storm") && !events.includes("cavein")) events[events.length - 1] = pick(["storm", "cavein"], 77);
+    return {
+        id: n, name: "Endless " + k, days, dig, targets, startInv, start,
+        nodeMul, events, seed: (2000 + n * 37) >>> 0,
+    };
+}
+function getLevelDef(n) {
+    const num = Math.max(1, n | 0);
+    if (num <= LEVELS.length) return cloneLevelDef(LEVELS[num - 1]);
+    return endlessLevel(num);
+}
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { schema: LEVEL_SCHEMA, unlocked: 1, last: 1 };
+        const d = JSON.parse(raw);
+        if (!d || d.schema !== LEVEL_SCHEMA) return { schema: LEVEL_SCHEMA, unlocked: 1, last: 1 };
+        return {
+            schema: LEVEL_SCHEMA,
+            unlocked: Math.max(1, Math.min(9999, d.unlocked | 0 || 1)),
+            last: Math.max(1, Math.min(9999, d.last | 0 || 1)),
+        };
+    } catch (e) { return { schema: LEVEL_SCHEMA, unlocked: 1, last: 1 }; }
+}
+function saveProgress(prog) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ schema: LEVEL_SCHEMA, unlocked: prog.unlocked | 0, last: prog.last | 0 })); } catch (e) { /* noop */ }
+}
 
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dayOf = (m) => Math.floor(m / 1440) + 1;
@@ -154,7 +335,8 @@ function distmap(g, fx, fy) {
 }
 
 /* ---------- level generator: acak, simetris adil, dijamin solvable ---------- */
-function makeState(seed) {
+function makeState(seed, levelNum) {
+    const level = getLevelDef(levelNum || 1);
     const grid = [];
     for (let y = 0; y < H; y++) {
         const row = [];
@@ -166,9 +348,14 @@ function makeState(seed) {
         }
         grid.push(row);
     }
+    const deadline = level.days * 1440 + 360;
     const st = {
-        v: 1, rng: seed | 0, min: 360, deadline: DEADLINE,
-        over: false, winner: null, reason: "", log: "Day 1. The race begins.", event: "",
+        v: 2, schema: LEVEL_SCHEMA,
+        levelNum: level.id, levelName: level.name,
+        rng: seed | 0, min: 360, deadline,
+        targets: { ...level.targets }, digTarget: level.dig,
+        eventScript: level.events.slice(), eventIndex: 0,
+        over: false, winner: null, reason: "", log: "Day 1. " + level.name + " begins.", event: "",
         cheated: false, grid, nodes: [], caches: {}, facilMap: {}, owners: {},
         seats: [0, 1], turn: 0, first: 0,
         players: [
@@ -176,8 +363,8 @@ function makeState(seed) {
         ],
     };
     for (const p of st.players) {
-        p.hunger = 20; p.energy = 100; p.health = 100;
-        p.inv = { wood: 0, metal: 0, stone: 0, food: 4 };
+        p.hunger = level.start.hunger; p.energy = level.start.energy; p.health = level.start.health;
+        p.inv = { wood: level.startInv.wood, metal: level.startInv.metal, stone: level.startInv.stone, food: level.startInv.food };
         p.dug = 0; p.facil = { storage: 0, bed: 0, generator: 0, farm: 0, radio: 0 };
         p.lastScout = 0; p.alive = true;
     }
@@ -195,6 +382,7 @@ function makeState(seed) {
         else if (t === "scrap") s = 12 + Math.floor(rnd(st) * 3);
         else if (t === "rocks") s = 13 + Math.floor(rnd(st) * 3);
         else s = 8;
+        s = Math.max(4, Math.round(s * (level.nodeMul || 1)));
         st.nodes.push({ type: t, x, y: SURF, stock: s });
         st.nodes.push({ type: t, x: 25 - x, y: SURF, stock: s });
     });
@@ -208,20 +396,27 @@ function makeState(seed) {
             y = SURF + 1 + Math.floor(rnd(st) * (H - SURF - 1));
         } while (used.has(key(x, y)));
         used.add(key(x, y));
-        const r = RES[Math.floor(rnd(st) * 4)], amt = 2 + Math.floor(rnd(st) * 3);
-        st.caches[key(x, y)] = { res: r, amt };
-        st.caches[key(25 - x, y)] = { res: r, amt };
+        const rr = RES[Math.floor(rnd(st) * 4)], amt = 2 + Math.floor(rnd(st) * 3);
+        st.caches[key(x, y)] = { res: rr, amt };
+        st.caches[key(25 - x, y)] = { res: rr, amt };
     }
     st.turn = Math.floor(rnd(st) * 2); // giliran pertama acak
     st.first = st.turn;
     return st;
 }
 function ensureSolvable(st) {
+    // Guarantee each half-map has enough raw resources to satisfy targets + build costs.
+    const need = { wood: 0, metal: 0, stone: 0 };
+    const t = st.targets || TARGETS;
+    for (const r of Object.keys(need)) need[r] = (t[r] || 0);
+    for (const f of FIDS) for (const r of Object.keys(need)) need[r] += (COSTS[f][r] || 0);
+    // small buffer for raid losses
+    for (const r of Object.keys(need)) need[r] = Math.max(need[r] + 2, NEED_MIN[r] || 0);
     for (const half of [0, 1]) {
-        for (const r of Object.keys(NEED_MIN)) {
+        for (const r of Object.keys(need)) {
             const ns = st.nodes.filter((n) => halfOf(n.x) === half && NODE_RES[n.type] === r);
             const tot = ns.reduce((a, n) => a + n.stock, 0);
-            if (tot < NEED_MIN[r] && ns.length) ns[0].stock += NEED_MIN[r] - tot;
+            if (tot < need[r] && ns.length) ns[0].stock += need[r] - tot;
         }
     }
 }
@@ -235,11 +430,13 @@ function addRes(p, r, n) {
 }
 const afford = (inv, c) => Object.keys(c).every((r) => (inv[r] || 0) >= c[r]);
 function pay(p, c) { for (const r of Object.keys(c)) p.inv[r] -= c[r]; }
-function ready(p) {
+function ready(p, st) {
+    const targets = (st && st.targets) || TARGETS;
+    const digTarget = (st && st.digTarget) || DIG_TARGET;
     let n = 0;
-    if (p.dug >= DIG_TARGET) n++;
+    if (p.dug >= digTarget) n++;
     for (const f of FIDS) if (p.facil[f] >= 1) n++;
-    for (const r of RES) if (p.inv[r] >= TARGETS[r]) n++;
+    for (const r of RES) if (p.inv[r] >= (targets[r] || 0)) n++;
     return Math.round((n / 10) * 100);
 }
 const F = (m) => ({ ok: false, msg: m });
@@ -257,11 +454,8 @@ function advance(st, mins) {
         if (st.min === six) dayTick(st);
     }
 }
-function dayTick(st) {
-    for (const n of st.nodes) if (n.type === "bush") n.stock = Math.min(8, n.stock + 2);
-    for (const p of st.players) if (p.alive && p.facil.farm) addRes(p, "food", 3);
-    const r = rnd(st);
-    if (r < 0.22) { // raiders
+function applyEvent(st, kind) {
+    if (kind === "raid") {
         const lost = [];
         st.players.forEach((p, i) => {
             if (!p.alive) return;
@@ -272,7 +466,7 @@ function dayTick(st) {
             p.inv[rr] -= n; lost.push("P" + (i + 1) + " -" + n + " " + rr);
         });
         st.event = "Raiders hit the yard! " + (lost.length ? lost.join(", ") + "." : "Nothing taken.");
-    } else if (r < 0.42) { // cave-in
+    } else if (kind === "cavein") {
         const hit = [];
         st.players.forEach((p, i) => {
             const rooms = Object.keys(st.owners).filter((k) => {
@@ -287,18 +481,40 @@ function dayTick(st) {
             p.dug = Math.max(0, p.dug - 1); hit.push("P" + (i + 1));
         });
         st.event = "Cave-in! " + (hit.length ? hit.join(", ") + " lost a tunnel." : "No tunnels lost.");
-    } else if (r < 0.58) { // storm
+    } else if (kind === "storm") {
         const hurt = [];
         st.players.forEach((p, i) => {
             if (p.alive && p.py <= SURF) { p.health = cl(p.health - 6, 0, 100); hurt.push("P" + (i + 1)); }
         });
         st.event = "Storm rolls in. " + (hurt.length ? hurt.join(", ") + " caught outside (-6 health)." : "Everyone sheltered.");
-    } else if (r < 0.72) { // windfall
+    } else if (kind === "windfall") {
         for (const p of st.players) if (p.alive) addRes(p, "food", 2);
         st.event = "Windfall: +2 food for everyone.";
     } else {
         st.event = "A quiet dawn.";
     }
+}
+function randomEventKind(st) {
+    const r = rnd(st);
+    if (r < 0.22) return "raid";
+    if (r < 0.42) return "cavein";
+    if (r < 0.58) return "storm";
+    if (r < 0.72) return "windfall";
+    return "calm";
+}
+function dayTick(st) {
+    for (const n of st.nodes) if (n.type === "bush") n.stock = Math.min(8, n.stock + 2);
+    for (const p of st.players) if (p.alive && p.facil.farm) addRes(p, "food", 3);
+    // Use handcrafted event script when available; fallback to deterministic random (101+ / beyond script).
+    let kind = null;
+    if (st.eventScript && st.eventIndex < st.eventScript.length) {
+        kind = st.eventScript[st.eventIndex++];
+    } else {
+        st.eventIndex = (st.eventIndex || 0) + 1;
+        kind = randomEventKind(st);
+    }
+    if (kind === "random") kind = randomEventKind(st);
+    applyEvent(st, kind);
 }
 function end(st, w, reason) { st.over = true; st.winner = w; st.reason = reason; }
 function checkEnd(st, actor) {
@@ -422,10 +638,12 @@ function smartCell(st, actor, x, y, build) {
 function applyCheat(st, actor, cid) {
     const p = st.players[actor];
     st.cheated = true;
+    const targets = st.targets || TARGETS;
+    const digTarget = st.digTarget || DIG_TARGET;
     if (cid === "res") { for (const r of RES) p.inv[r] = Math.min(99, p.inv[r] + 12); }
     else if (cid === "stats") { p.hunger = 0; p.energy = 100; p.health = 100; }
     else if (cid === "time") { st.deadline += 2880; }
-    else if (cid === "stock") { for (const r of RES) p.inv[r] = Math.max(p.inv[r], TARGETS[r]); }
+    else if (cid === "stock") { for (const r of RES) p.inv[r] = Math.max(p.inv[r], targets[r] || 0); }
     else if (cid === "dig" || cid === "build") {
         const [hx1, hx2] = HOUSES[actor];
         const rooms = [];
@@ -440,7 +658,7 @@ function applyCheat(st, actor, cid) {
                         rooms.push([x, y]); n--;
                     }
         };
-        if (cid === "dig") { if (p.dug < DIG_TARGET) digMore(DIG_TARGET - p.dug); }
+        if (cid === "dig") { if (p.dug < digTarget) digMore(digTarget - p.dug); }
         else {
             const missing = FIDS.filter((f) => !p.facil[f]);
             if (rooms.length < missing.length) digMore(missing.length - rooms.length);
@@ -448,7 +666,7 @@ function applyCheat(st, actor, cid) {
                 const [x, y] = rooms.shift(); const k = key(x, y);
                 st.grid[y][x] = "facility"; st.facilMap[k] = f; p.facil[f]++;
             }
-            p.dug = Math.max(p.dug, DIG_TARGET);
+            p.dug = Math.max(p.dug, digTarget);
         }
     }
     checkEnd(st, actor);
@@ -597,6 +815,8 @@ export function mount(root, context = {}) {
     let helpOpen = true; /* panduan internal tampil setiap kali masuk game */
     let paused = false;
     const unsubs = [];
+    let progress = loadProgress();
+    let levelNum = Math.max(1, progress.last || progress.unlocked || 1);
 
     const mySeat = () => (online ? (state ? state.seats[room.isHost ? 0 : 1] : 0) : 0);
     const rivalName = online ? "Rival" : "Bot";
@@ -607,6 +827,7 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["score", "best", "target"], values: { day: "1 06:00" } },
       info: [
+        { raw: '<span class="gui-chip">LV <b data-hud="level">1</b></span>' },
         { raw: '<span class="gui-chip"><i class="gui-dot" data-el="statusDot"></i><b data-hud="status">Ready</b></span>' },
         { raw: '<span class="gui-chip">LEFT <b data-hud="left">6d 6h</b></span>' },
         { raw: '<span class="gui-chip">READY <b data-hud="ready">0% · 0%</b></span>' },
@@ -654,8 +875,8 @@ export function mount(root, context = {}) {
         },
         over: {
           title: '<span data-ov="title">Game over</span>',
-          body: '<p data-ov="reason"></p>',
-          footHTML: '<div class="gui-foot"><span class="gui-note">Best time saved locally</span><button class="gui-btn gui-primary" type="button" data-again>Play again</button></div>',
+          body: '<p data-ov="reason"></p><p class="gui-sub" data-ov="levelnote"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-ov="overnote">Campaign progress saved locally</span><button class="gui-btn" type="button" data-again>Retry</button><button class="gui-btn gui-primary" type="button" data-next>Next level</button></div>',
         },
         help: {
           title: "How to play", closeLabel: "Close", closeAction: "help-close",
@@ -672,11 +893,11 @@ export function mount(root, context = {}) {
               "Right-click (or long-press) cancels the selected building.",
             ] },
             { title: "Rules", items: [
-              "Race the rival to 100%: dig 6 rooms, build 5 facilities and stock the target supplies.",
-              "Each action costs 60 minutes; resting costs 6 hours. Raiders, cave-ins and storms hit at 06:00.",
-              "Keep an eye on hunger, energy and health — collapse loses the race.",
-              "The inspectors arrive on day 8 at 06:00; whoever is less ready loses.",
-              "Cheats, pause and new map are offline only; best time is saved when you win fairly.",
+              "Campaign: 100 handcrafted scenarios, then endless scenarios from 101+.",
+              "Race the rival to 100%: dig rooms, build 5 facilities and stock the target supplies before inspectors arrive.",
+              "Each action costs 60 minutes; resting costs 6 hours. Raiders, cave-ins and storms hit at 06:00 per the scenario.",
+              "Keep an eye on hunger, energy and health - collapse loses the race.",
+              "Cheats, pause and new map are offline only; progress is saved when you win fairly.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -696,12 +917,15 @@ export function mount(root, context = {}) {
         status: $('[data-hud="status"]'), day: $('[data-hud="day"]'), left: $('[data-hud="left"]'),
         ready: $('[data-hud="ready"]'), dig: $('[data-hud="dig"]'), init: $('[data-hud="init"]'),
         note: $('[data-hud="note"]'), statusDot: $('[data-el="statusDot"]'),
+        level: $('[data-hud="level"]'),
     };
     const ov = {
         wait: $('[data-ov="wait"]'), pause: $('[data-ov="pause"]'), cheat: $('[data-ov="cheat"]'),
         over: $('[data-ov="over"]'), help: $('[data-ov="help"]'),
     };
     const ovTitle = $('[data-ov="title"]'), ovReason = $('[data-ov="reason"]');
+    const ovLevelNote = $('[data-ov="levelnote"]'), ovOverNote = $('[data-ov="overnote"]');
+    const nextBtn = $('[data-next]');
 
     /* ---------------- render ---------------- */
     const cx = (x) => x * CELL + CELL / 2;
@@ -811,7 +1035,7 @@ export function mount(root, context = {}) {
                 '<div class="bpr-bar"><i style="width:' + r + '%"></i></div>' +
                 '<div class="bpr-stats">' + statHtml(p) + "</div>" +
                 '<div class="bpr-stats" style="margin-top:3px"><span>' + inv + "</span></div>" +
-                '<div class="bpr-stats" style="margin-top:3px"><span>Dig ' + p.dug + "/" + DIG_TARGET + " · Cap " + capOf(p) +
+                '<div class="bpr-stats" style="margin-top:3px"><span>Dig ' + p.dug + "/" + ((state && state.digTarget) || DIG_TARGET) + " · Cap " + capOf(p) +
                 (p.alive ? "" : ' · <b class="warn">out</b>') + "</span></div></div>";
         }).join("");
     }
@@ -840,6 +1064,7 @@ export function mount(root, context = {}) {
             hud.day.textContent = "—"; hud.left.textContent = "—";
             hud.ready.textContent = "—"; hud.dig.textContent = "—";
             hud.init.textContent = "FIRST —";
+            if (hud.level) hud.level.textContent = String(levelNum);
             return;
         }
         const me = mySeat();
@@ -850,18 +1075,32 @@ export function mount(root, context = {}) {
             online ? "Rival's turn" : "Bot's turn";
         hud.day.textContent = "D" + dayOf(state.min) + " " + fmtTime(state.min);
         hud.left.textContent = tl;
-        hud.ready.textContent = ready(state.players[me]) + "% · " + ready(state.players[1 - me]) + "%";
-        hud.dig.textContent = state.players[me].dug + "/" + DIG_TARGET;
+        hud.ready.textContent = ready(state.players[me], state) + "% · " + ready(state.players[1 - me], state) + "%";
+        hud.dig.textContent = state.players[me].dug + "/" + (state.digTarget || DIG_TARGET);
         hud.init.textContent = "FIRST " + (state.first === me ? (online ? "P" + (me + 1) : "YOU") :
             online ? "P" + (2 - me) : "BOT");
+        if (hud.level) hud.level.textContent = String(state.levelNum || levelNum) + ((state.levelNum || levelNum) > 100 ? "+" : "");
     }
+
     function renderOver() {
         if (!state.over) return;
         const me = mySeat(), w = state.winner;
-        ovTitle.textContent = w === -1 ? "Draw" : w === me ? "You win" : online ? "Rival wins" : "Bot wins";
-        ovReason.textContent = state.reason + " You " + ready(state.players[me]) + "% · " +
-            rivalName + " " + ready(state.players[1 - me]) + "%." +
+        const won = w === me;
+        ovTitle.textContent = w === -1 ? "Draw" : won ? "You win" : online ? "Rival wins" : "Bot wins";
+        const lvl = state.levelNum || levelNum;
+        const lname = state.levelName ? " — " + state.levelName : "";
+        ovReason.textContent = "Level " + lvl + lname + ". " + state.reason + " You " + ready(state.players[me], state) + "% · " +
+            rivalName + " " + ready(state.players[1 - me], state) + "%." +
             (state.cheated ? " (cheated)" : "");
+        if (ovLevelNote) {
+            if (won) ovLevelNote.textContent = lvl >= 100 ? "Level 100 cleared! Endless scenarios unlocked from 101+." : "Campaign progress saved. Ready for the next scenario.";
+            else ovLevelNote.textContent = "Retry this scenario to advance the campaign.";
+        }
+        if (ovOverNote) ovOverNote.textContent = online ? "Online match" : "Campaign progress saved locally";
+        if (nextBtn) {
+            nextBtn.style.display = (!online && won) ? "" : "none";
+            nextBtn.textContent = lvl >= 100 ? "Next endless" : "Next level";
+        }
     }
     /* one modal wins at a time; help > cheats > pause > result > wait */
     function syncOverlays() {
@@ -906,20 +1145,31 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- alur aksi ---------------- */
-    function newGame() {
+    function newGame(targetLevel) {
+        if (typeof targetLevel === "number") levelNum = Math.max(1, targetLevel | 0);
         const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-        state = makeState(seed);
+        state = makeState(seed, levelNum);
         // posisi pemain di multiplayer diacak oleh host
         state.seats = online && Math.random() < 0.5 ? [1, 0] : [0, 1];
         buildMode = null; flashMsg = null; paused = false;
     }
     function saveBest() {
-        if (!state.over || online || state.cheated || state.winner !== 0) return;
+        if (!state || !state.over || online || state.cheated) return;
         try {
-            const spare = Math.max(0, Math.round((state.deadline - state.min) / 60));
-            const prev = Number(localStorage.getItem(META.bestKey) || 0);
-            if (spare > prev) localStorage.setItem(META.bestKey, String(spare));
+            if (state.winner === 0) {
+                const spare = Math.max(0, Math.round((state.deadline - state.min) / 60));
+                const prev = Number(localStorage.getItem(BEST_KEY) || 0);
+                if (spare > prev) localStorage.setItem(BEST_KEY, String(spare));
+            }
         } catch (e) { /* storage tidak tersedia */ }
+    }
+    function saveCampaignProgress() {
+        if (!state || !state.over || online || state.cheated) return;
+        if (state.winner !== 0) return;
+        const cleared = state.levelNum || levelNum;
+        progress.unlocked = Math.max(progress.unlocked || 1, cleared + 1);
+        progress.last = Math.max(1, cleared + 1);
+        saveProgress(progress);
     }
     function scheduleBot() {
         if (botTimer) { clearTimeout(botTimer); botTimer = null; }
@@ -937,12 +1187,18 @@ export function mount(root, context = {}) {
     function applyAction(action, actor) {
         if (action.type === "restart") {
             if (state && !state.over) return;
-            newGame(); publish(); scheduleBot();
+            newGame(levelNum); publish(); scheduleBot();
+            return;
+        }
+        if (action.type === "next") {
+            if (!state || !state.over || state.winner !== 0) return;
+            const next = Math.max(1, (state.levelNum || levelNum) + 1);
+            newGame(next); publish(); scheduleBot();
             return;
         }
         if (action.type === "reroll") {
             if (online) return;
-            newGame(); publish(); scheduleBot();
+            newGame(levelNum); publish(); scheduleBot();
             return;
         }
         const r = stepGame(state, action, actor, online);
@@ -952,7 +1208,7 @@ export function mount(root, context = {}) {
         }
         flashMsg = null;
         if (action.build) buildMode = null;
-        saveBest();
+        if (state.over) { saveBest(); saveCampaignProgress(); }
         publish();
         scheduleBot();
     }
@@ -1012,6 +1268,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-close-cheats]")) { toggleCheats(false); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]") || t.closest("[data-again]")) { restartGame(); return; }
+        if (t.closest("[data-next]")) { submitAction({ type: "next" }); return; }
         if (t.closest("[data-pause]")) {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);

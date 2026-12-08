@@ -254,24 +254,85 @@ export const META = {
   name: "Whack A Mole",
   category: "action",
   catLabel: "Action",
-  desc: "Whack the moles, spare the dolls. Reach the target score across increasingly fast waves.",
+  desc: "Whack the moles, spare the dolls. 100 handcrafted levels plus endless waves after level 100.",
   art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="24" cy="38" rx="17" ry="6"/><path d="M12 38v-8a12 9 0 0 1 24 0v8"/><circle cx="19" cy="26" r="1.6" fill="currentColor" stroke="none"/><circle cx="29" cy="26" r="1.6" fill="currentColor" stroke="none"/><path d="M21 31h6"/></svg>',
   bg: ["#fde68a", "#fbbf24"],
-  bestKey: "whackAMoleBest",
+  bestKey: "whackAMoleBest_v2",
 };
 
 /* ================= pure rules & level generator ================= */
 
 const GAME = {
-  TARGET: 300,        // score target
+  TARGET: 300,        // fallback score target (campaign levels define their own goal)
   HIT: 10,            // mole points
   DECOY: -15,         // doll penalty
-  MISS_LIMIT: 6,      // empty whacks per wave -> wave ends early
-  MAX_LEVEL: 6,       // safety cap -> run always finishes
+  MISS_LIMIT: 6,      // fallback empty whacks per wave
+  MAX_LEVEL: 10,      // wave-generator difficulty cap
   RISE: 0.14,
   SINK: 0.18,
   HIT_K: 0.5,         // mole must be >=50% risen to count
 };
+
+/* ================= campaign: 100 predefined levels + endless 101+ ================= */
+const CAMPAIGN_LEVELS = 100;
+const LEVEL_SCHEMA = 1;
+const CAMPAIGN_KEY = "whackAMoleCampaignV1";
+const LEGACY_KEYS = ["whackAMoleBest"];
+
+/* Curated bands: [from, to, waveDiff, missLimit, goalPct0, goalStep, baseName].
+ * goalPct = share of the wave's possible mole points you must score to clear the level. */
+const LEVEL_BANDS = [
+  [1, 10, 1, 6, 40, 1, "Pemanasan"],
+  [11, 20, 2, 6, 50, 0.5, "Lubang Ganda"],
+  [21, 40, 3, 5, 55, 0.25, "Boneka Nakal"],
+  [41, 60, 4, 5, 60, 0.15, "Refleks Kilat"],
+  [61, 80, 5, 4, 63, 0.15, "Mol Gila"],
+  [81, 100, 6, 3, 66, 0.2, "Palu Baja"],
+];
+const LEVELS = [];
+for (const [from, to, diff, miss, g0, gs, base] of LEVEL_BANDS) {
+  for (let n = from; n <= to; n++) {
+    LEVELS.push({ id: n, name: base + " " + (n - from + 1), diff, missLimit: miss, goalPct: Math.round((g0 + (n - from) * gs) * 100) / 100 });
+  }
+}
+
+function generateEndlessLevel(n) {
+  const k = n - CAMPAIGN_LEVELS; // 1-based endless index
+  let s = (n * 2654435761) >>> 0;
+  const r = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    id: n, name: "Endless " + k, endless: true,
+    diff: clamp(6 + Math.floor(k / 5), 1, GAME.MAX_LEVEL),
+    missLimit: Math.max(2, 3 - Math.floor(k / 20)),
+    goalPct: Math.min(80, 66 + Math.floor(k / 8) + Math.floor(r() * 2) * 0.5),
+  };
+}
+function levelDef(n) {
+  const num = Math.max(1, n | 0);
+  return num <= CAMPAIGN_LEVELS ? LEVELS[num - 1] : generateEndlessLevel(num);
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && d.schema === LEVEL_SCHEMA) return { schema: LEVEL_SCHEMA, unlocked: clamp(d.unlocked | 0 || 1, 1, 99999) };
+    }
+  } catch (e) { /* storage unavailable */ }
+  return { schema: LEVEL_SCHEMA, unlocked: 1 };
+}
+function saveProgress(p) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ schema: LEVEL_SCHEMA, unlocked: clamp(p.unlocked | 0 || 1, 1, 99999) })); } catch (e) { /* storage unavailable */ }
+}
+function clearLegacyProgress() {
+  try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (e) { /* storage unavailable */ }
+}
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -407,6 +468,7 @@ let uidCounter = 0; // unique SVG clip ids per mount (fixes id-collision bug)
 
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"whack-a-mole"), GAME_CSS);
+  clearLegacyProgress();
   const { onExit = () => {}, category = META.category } = context;
   let state = null;
 
@@ -445,7 +507,7 @@ export function mount(root, context = {}) {
       { raw: '<span class="gui-chip"><i class="game-status-dot" data-status-dot></i><span data-status>Ready</span></span>' },
       { raw: '<span class="gui-chip">SCORE <b data-score>0</b></span>' },
       { raw: '<span class="gui-chip"><span data-time>—</span>s</span>' },
-      { raw: '<span class="gui-chip">LEVEL <b data-level>1/' + GAME.MAX_LEVEL + '</b></span>' },
+      { raw: '<span class="gui-chip">LEVEL <b data-level>1/' + CAMPAIGN_LEVELS + '</b></span>' },
       { raw: '<span class="gui-chip wam-pips-chip" data-pips title="Misses this wave">' + '<i></i>'.repeat(GAME.MISS_LIMIT) + '</span>' },
       { raw: '<span class="gui-chip">BEST <b data-besthud>0</b></span>' },
     ],
@@ -479,8 +541,8 @@ export function mount(root, context = {}) {
           {
             title: "Run",
             items: [
-              "Clear waves and build your score. Levels get faster and add more dolls.",
-              "Reach " + GAME.TARGET + " points to win. After level " + GAME.MAX_LEVEL + ", the run ends with your final score.",
+              "Clear waves and build your score. 100 handcrafted levels, then endless waves from level 101.",
+              "Each level has a goal: score enough mole points in that wave. Miss too many holes and the wave ends early.",
               "Try to beat your best score.",
             ],
           },
@@ -619,7 +681,7 @@ export function mount(root, context = {}) {
   function waveInfo() {
     if (!state || !state.wave) return null;
     const key = state.wave.level + ":" + state.wave.seed;
-    if (key !== waveKey) { waveKey = key; waveData = generateLevel(state.wave.level, state.wave.seed); }
+    if (key !== waveKey) { waveKey = key; waveData = generateLevel(levelDef(state.wave.level).diff, state.wave.seed); }
     return waveData;
   }
   function waveDuration() {
@@ -707,7 +769,7 @@ export function mount(root, context = {}) {
     clearTimers();
     state = initialState();
     state.phase = "turn";
-    state.level = 1;
+    state.level = loadProgress().unlocked;
     newBest = false;
     lastToastLevel = 0;
     paused = false; autoPaused = false; cheatsOpen = false;
@@ -737,14 +799,19 @@ export function mount(root, context = {}) {
 
   function advance() {
     if (!state || state.phase !== "turnResult") return;
-    const cap = state.level >= GAME.MAX_LEVEL;
-    if (state.score >= GAME.TARGET) {
-      gameOver(true, "You reached " + GAME.TARGET + " points!");
-    } else if (cap) {
-      gameOver(state.score >= GAME.TARGET, "Level " + GAME.MAX_LEVEL + " finished. Final score: " + state.score + ".");
-    } else {
+    const def = levelDef(state.level);
+    const need = Math.ceil(((waveData && waveData.moleCount) || 0) * GAME.HIT * def.goalPct / 100);
+    if (state.waveGain >= need) {
+      if (!state.cheated) {
+        const p = loadProgress();
+        if (p.unlocked < state.level + 1) { p.unlocked = state.level + 1; saveProgress(p); }
+      }
+      if (state.level === CAMPAIGN_LEVELS) toast("Level 100 selesai - Endless 101 dimulai!");
+      else toast("Level " + state.level + " selesai!");
       state.level++;
       beginWave();
+    } else {
+      gameOver(false, "Level " + state.level + " gagal: butuh " + need + " poin, dapat " + Math.max(0, state.waveGain) + ". Coba lagi.");
     }
   }
 
@@ -791,7 +858,7 @@ export function mount(root, context = {}) {
     } else {
       state.waveMisses++;
       state.lastMiss = { hole, seq: ++state.seq };
-      if (state.waveMisses >= GAME.MISS_LIMIT) { endWave("misses"); return; }
+      if (state.waveMisses >= levelDef(state.level).missLimit) { endWave("misses"); return; }
     }
     render();
   }
@@ -904,7 +971,7 @@ export function mount(root, context = {}) {
     if (!state) state = initialState();
     const best = readBest();
     scoreEl.textContent = String(state.score);
-    levelEl.textContent = state.level + "/" + GAME.MAX_LEVEL;
+    levelEl.textContent = state.level + (state.level > CAMPAIGN_LEVELS ? "+" : "/" + CAMPAIGN_LEVELS);
     bestHudEl.textContent = String(best);
     if (state.phase !== "turn") timeEl.textContent = "–";
 
@@ -943,7 +1010,8 @@ export function mount(root, context = {}) {
       const gainEl = $("[data-resgain]");
       gainEl.textContent = (state.waveGain >= 0 ? "+" : "") + state.waveGain;
       gainEl.style.color = state.waveGain >= 0 ? "var(--gui-green, #059669)" : "var(--gui-red, #dc2626)";
-      $("[data-resstats]").textContent = "Moles " + state.waveHits + " · dolls hit " + state.waveDecoys + " · misses " + state.waveMisses +
+      const need = Math.ceil(((waveData && waveData.moleCount) || 0) * GAME.HIT * levelDef(state.level).goalPct / 100);
+      $("[data-resstats]").textContent = "Goal " + need + " pts · moles " + state.waveHits + " · dolls hit " + state.waveDecoys + " · misses " + state.waveMisses +
         (state.waveReason === "misses" ? " — wave ended early (miss limit)" : "");
     }
 

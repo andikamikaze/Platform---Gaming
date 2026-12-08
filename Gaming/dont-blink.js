@@ -53,14 +53,15 @@ export const META = {
 };
 
 /* ---------------- constants ---------------- */
-const ROUNDS = 8;
 const LIVES = 3;
 const FIND_MS = 15000; /* batas waktu mencari */
 const BLINK_MS = 460;
 const CHANGE_MS = 150; /* perubahan diterapkan di tengah kedipan */
 const REVEAL_MS = 1250;
-const SIZES = [3, 3, 4, 4, 4, 5, 5, 5];
-const KINDS = ["color", "shape", "color", "size", "shape", "size", "color", "shape"];
+
+const CAMPAIGN_MAX = 100;
+const CAMPAIGN_KEY = "dontBlinkCampaign_v1";
+const LEGACY_KEYS = ["dontBlinkBest"];
 
 const SHAPES = {
     circle: '<circle cx="20" cy="20" r="13"/>',
@@ -72,12 +73,119 @@ const SHAPES = {
 };
 const COLORS = ["#ef4444", "#f59e0b", "#34d399", "#38bdf8", "#a78bfa", "#f472b6"];
 const SHAPE_KEYS = Object.keys(SHAPES);
+const KINDS = ["color", "shape", "size"];
 
 const CHEAT_DEFS = [
     { key: "reveal", label: "Reveal target" },
     { key: "slow", label: "Slow watch x2.5" },
     { key: "lives", label: "Infinite lives" },
     { key: "auto", label: "Auto spot" },
+];
+
+/* 100 handcrafted campaign levels (static, in-file). Each level = curated grid/pattern
+ * change challenge: grid size (n), change kind, observation time, and fixed seed for a
+ * deterministic layout + exactly-one-change answer. Difficulty rises gradually. */
+const LEVELS = [
+  { id: 1, n: 2, kind: "color", obsMs: 4500, seed: 1001 },
+  { id: 2, n: 2, kind: "color", obsMs: 4300, seed: 1002 },
+  { id: 3, n: 2, kind: "shape", obsMs: 4200, seed: 1003 },
+  { id: 4, n: 2, kind: "shape", obsMs: 4000, seed: 1004 },
+  { id: 5, n: 2, kind: "size", obsMs: 4000, seed: 1005 },
+  { id: 6, n: 3, kind: "color", obsMs: 4000, seed: 1006 },
+  { id: 7, n: 3, kind: "color", obsMs: 3800, seed: 1007 },
+  { id: 8, n: 3, kind: "shape", obsMs: 3800, seed: 1008 },
+  { id: 9, n: 3, kind: "shape", obsMs: 3600, seed: 1009 },
+  { id: 10, n: 3, kind: "size", obsMs: 3600, seed: 1010 },
+  { id: 11, n: 3, kind: "color", obsMs: 3400, seed: 1011 },
+  { id: 12, n: 3, kind: "shape", obsMs: 3400, seed: 1012 },
+  { id: 13, n: 3, kind: "size", obsMs: 3400, seed: 1013 },
+  { id: 14, n: 3, kind: "color", obsMs: 3200, seed: 1014 },
+  { id: 15, n: 3, kind: "shape", obsMs: 3200, seed: 1015 },
+  { id: 16, n: 3, kind: "size", obsMs: 3200, seed: 1016 },
+  { id: 17, n: 3, kind: "color", obsMs: 3000, seed: 1017 },
+  { id: 18, n: 3, kind: "shape", obsMs: 3000, seed: 1018 },
+  { id: 19, n: 3, kind: "size", obsMs: 3000, seed: 1019 },
+  { id: 20, n: 3, kind: "color", obsMs: 2900, seed: 1020 },
+  { id: 21, n: 4, kind: "color", obsMs: 3400, seed: 1021 },
+  { id: 22, n: 4, kind: "shape", obsMs: 3300, seed: 1022 },
+  { id: 23, n: 4, kind: "size", obsMs: 3300, seed: 1023 },
+  { id: 24, n: 4, kind: "color", obsMs: 3200, seed: 1024 },
+  { id: 25, n: 4, kind: "shape", obsMs: 3100, seed: 1025 },
+  { id: 26, n: 4, kind: "size", obsMs: 3100, seed: 1026 },
+  { id: 27, n: 4, kind: "color", obsMs: 3000, seed: 1027 },
+  { id: 28, n: 4, kind: "shape", obsMs: 3000, seed: 1028 },
+  { id: 29, n: 4, kind: "size", obsMs: 2900, seed: 1029 },
+  { id: 30, n: 4, kind: "color", obsMs: 2900, seed: 1030 },
+  { id: 31, n: 4, kind: "shape", obsMs: 2800, seed: 1031 },
+  { id: 32, n: 4, kind: "size", obsMs: 2800, seed: 1032 },
+  { id: 33, n: 4, kind: "color", obsMs: 2700, seed: 1033 },
+  { id: 34, n: 4, kind: "shape", obsMs: 2700, seed: 1034 },
+  { id: 35, n: 4, kind: "size", obsMs: 2600, seed: 1035 },
+  { id: 36, n: 4, kind: "color", obsMs: 2600, seed: 1036 },
+  { id: 37, n: 4, kind: "shape", obsMs: 2500, seed: 1037 },
+  { id: 38, n: 4, kind: "size", obsMs: 2500, seed: 1038 },
+  { id: 39, n: 4, kind: "color", obsMs: 2400, seed: 1039 },
+  { id: 40, n: 4, kind: "shape", obsMs: 2400, seed: 1040 },
+  { id: 41, n: 4, kind: "size", obsMs: 2300, seed: 1041 },
+  { id: 42, n: 4, kind: "color", obsMs: 2300, seed: 1042 },
+  { id: 43, n: 4, kind: "shape", obsMs: 2200, seed: 1043 },
+  { id: 44, n: 4, kind: "size", obsMs: 2200, seed: 1044 },
+  { id: 45, n: 4, kind: "color", obsMs: 2100, seed: 1045 },
+  { id: 46, n: 5, kind: "color", obsMs: 3200, seed: 1046 },
+  { id: 47, n: 5, kind: "shape", obsMs: 3100, seed: 1047 },
+  { id: 48, n: 5, kind: "size", obsMs: 3100, seed: 1048 },
+  { id: 49, n: 5, kind: "color", obsMs: 3000, seed: 1049 },
+  { id: 50, n: 5, kind: "shape", obsMs: 3000, seed: 1050 },
+  { id: 51, n: 5, kind: "size", obsMs: 2900, seed: 1051 },
+  { id: 52, n: 5, kind: "color", obsMs: 2900, seed: 1052 },
+  { id: 53, n: 5, kind: "shape", obsMs: 2800, seed: 1053 },
+  { id: 54, n: 5, kind: "size", obsMs: 2800, seed: 1054 },
+  { id: 55, n: 5, kind: "color", obsMs: 2700, seed: 1055 },
+  { id: 56, n: 5, kind: "shape", obsMs: 2700, seed: 1056 },
+  { id: 57, n: 5, kind: "size", obsMs: 2600, seed: 1057 },
+  { id: 58, n: 5, kind: "color", obsMs: 2600, seed: 1058 },
+  { id: 59, n: 5, kind: "shape", obsMs: 2500, seed: 1059 },
+  { id: 60, n: 5, kind: "size", obsMs: 2500, seed: 1060 },
+  { id: 61, n: 5, kind: "color", obsMs: 2400, seed: 1061 },
+  { id: 62, n: 5, kind: "shape", obsMs: 2400, seed: 1062 },
+  { id: 63, n: 5, kind: "size", obsMs: 2300, seed: 1063 },
+  { id: 64, n: 5, kind: "color", obsMs: 2300, seed: 1064 },
+  { id: 65, n: 5, kind: "shape", obsMs: 2200, seed: 1065 },
+  { id: 66, n: 5, kind: "size", obsMs: 2200, seed: 1066 },
+  { id: 67, n: 5, kind: "color", obsMs: 2100, seed: 1067 },
+  { id: 68, n: 5, kind: "shape", obsMs: 2100, seed: 1068 },
+  { id: 69, n: 5, kind: "size", obsMs: 2000, seed: 1069 },
+  { id: 70, n: 5, kind: "color", obsMs: 2000, seed: 1070 },
+  { id: 71, n: 5, kind: "shape", obsMs: 1950, seed: 1071 },
+  { id: 72, n: 5, kind: "size", obsMs: 1900, seed: 1072 },
+  { id: 73, n: 5, kind: "color", obsMs: 1850, seed: 1073 },
+  { id: 74, n: 5, kind: "shape", obsMs: 1800, seed: 1074 },
+  { id: 75, n: 5, kind: "size", obsMs: 1800, seed: 1075 },
+  { id: 76, n: 6, kind: "color", obsMs: 3000, seed: 1076 },
+  { id: 77, n: 6, kind: "shape", obsMs: 2900, seed: 1077 },
+  { id: 78, n: 6, kind: "size", obsMs: 2900, seed: 1078 },
+  { id: 79, n: 6, kind: "color", obsMs: 2800, seed: 1079 },
+  { id: 80, n: 6, kind: "shape", obsMs: 2800, seed: 1080 },
+  { id: 81, n: 6, kind: "size", obsMs: 2700, seed: 1081 },
+  { id: 82, n: 6, kind: "color", obsMs: 2600, seed: 1082 },
+  { id: 83, n: 6, kind: "shape", obsMs: 2600, seed: 1083 },
+  { id: 84, n: 6, kind: "size", obsMs: 2500, seed: 1084 },
+  { id: 85, n: 6, kind: "color", obsMs: 2500, seed: 1085 },
+  { id: 86, n: 6, kind: "shape", obsMs: 2400, seed: 1086 },
+  { id: 87, n: 6, kind: "size", obsMs: 2400, seed: 1087 },
+  { id: 88, n: 6, kind: "color", obsMs: 2300, seed: 1088 },
+  { id: 89, n: 6, kind: "shape", obsMs: 2300, seed: 1089 },
+  { id: 90, n: 6, kind: "size", obsMs: 2200, seed: 1090 },
+  { id: 91, n: 6, kind: "color", obsMs: 2100, seed: 1091 },
+  { id: 92, n: 6, kind: "shape", obsMs: 2100, seed: 1092 },
+  { id: 93, n: 6, kind: "size", obsMs: 2000, seed: 1093 },
+  { id: 94, n: 6, kind: "color", obsMs: 2000, seed: 1094 },
+  { id: 95, n: 6, kind: "shape", obsMs: 1900, seed: 1095 },
+  { id: 96, n: 6, kind: "size", obsMs: 1900, seed: 1096 },
+  { id: 97, n: 6, kind: "color", obsMs: 1800, seed: 1097 },
+  { id: 98, n: 6, kind: "shape", obsMs: 1700, seed: 1098 },
+  { id: 99, n: 6, kind: "size", obsMs: 1600, seed: 1099 },
+  { id: 100, n: 6, kind: "color", obsMs: 1500, seed: 1100 },
 ];
 
 /* PRNG deterministik: grid selalu valid & bisa diselesaikan */
@@ -92,11 +200,29 @@ function mulberry32(seed) {
     };
 }
 
-function makeRound(seed, idx, slow) {
-    const rnd = mulberry32((seed + idx * 7919) >>> 0);
+/* Level 101+ endless generator (deterministic, seeded from level number).
+ * Uses the same rule pool as handcrafted levels: grid size, change kind, timing. */
+function generateEndlessLevel(num) {
+    const n = num % 101;
+    const rnd = mulberry32((num * 2654435761 + 1013904223) >>> 0);
+    const size = 5 + (n % 2); /* 5 or 6 */
+    const kind = KINDS[Math.floor(rnd() * KINDS.length)];
+    const obsMs = Math.max(1100, 1700 - (n % 20) * 30);
+    const seed = ((num * 7919) ^ 0x9e3779b9) >>> 0;
+    return { id: num, n: size, kind, obsMs, seed };
+}
+
+function getLevelSpec(num) {
+    const idx = Math.max(1, Math.floor(num));
+    if (idx <= CAMPAIGN_MAX) return LEVELS[idx - 1];
+    return generateEndlessLevel(idx);
+}
+
+function makeRoundFromSpec(spec, slow) {
+    const rnd = mulberry32((spec.seed) >>> 0);
     const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
-    const n = SIZES[idx];
-    const kind = KINDS[idx];
+    const n = spec.n;
+    const kind = spec.kind;
     const cells = [];
     for (let k = 0; k < n * n; k++) {
         cells.push({ shape: pick(SHAPE_KEYS), color: pick(COLORS), big: false });
@@ -116,7 +242,7 @@ function makeRound(seed, idx, slow) {
     } else {
         t.big = true;
     }
-    const obs = Math.max(1800, 3600 - idx * 220);
+    const obs = Math.max(900, spec.obsMs);
     return { n, cells, ci, before, obs: Math.round(obs * (slow ? 2.5 : 1)) };
 }
 
@@ -154,7 +280,7 @@ export function mount(root, context = {}) {
       prefix: "db",
       boardClass: "db-board",
       category: context.category || META.category,
-      hud: { values: { round: "1/" + ROUNDS, score: 0, lives: LIVES, time: FIND_MS / 1000 } },
+      hud: { values: { level: "1", score: 0, lives: LIVES, time: Math.ceil(FIND_MS / 1000) } },
       info: [
         { raw: '<span class="gui-chip db-status"><i class="db-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
         { raw: '<span class="gui-chip"><span data-phase aria-live="polite"></span></span>' },
@@ -185,7 +311,7 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Goal", items: [
               "Memorize the grid during watch, then spot the one shape that changed after the blink.",
-              "Finish all " + ROUNDS + " rounds before you run out of lives.",
+              "Clear 100 handcrafted campaign levels. Level 101+ continues as endless challenges.",
             ] },
             { title: "Desktop", items: [
               'Click the changed cell, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> to pick by index.',
@@ -194,9 +320,9 @@ export function mount(root, context = {}) {
             ] },
             { title: "Mobile", items: ["Tap the changed cell directly; no virtual buttons needed."] },
             { title: "Rules", items: [
-              "There are " + ROUNDS + " rounds; exactly one cell changes (color, shape or size) every round.",
+              "Each level has exactly one change (color, shape, or size) that is always solvable.",
               "You have " + LIVES + " lives. A wrong pick or a timeout costs one life unless cheat is on.",
-              "Your best score is saved on this device.",
+              "Campaign progress is saved on this device (versioned).",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -207,8 +333,8 @@ export function mount(root, context = {}) {
 
     /* UI-kit alias: tombol standar & close memakai data-act seperti game lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
-    const roundAlias = root.querySelector('[data-hud="round"]');
-    if (roundAlias) roundAlias.dataset.round = "";
+    const levelAlias = root.querySelector('[data-hud="level"]');
+    if (levelAlias) levelAlias.dataset.level = "";
     const countAlias = root.querySelector('[data-hud="time"]');
     if (countAlias) countAlias.dataset.count = "";
 
@@ -298,32 +424,65 @@ export function mount(root, context = {}) {
         }
     }
 
+    /* ---------------- progress (versioned; legacy reset) ---------------- */
+    function clearLegacyProgress() {
+        try {
+            for (const k of LEGACY_KEYS) localStorage.removeItem(k);
+        } catch (err) { /* storage tidak tersedia */ }
+    }
+
+    function loadProgress() {
+        try {
+            clearLegacyProgress();
+            const raw = localStorage.getItem(CAMPAIGN_KEY);
+            if (!raw) return { unlocked: 1, bestLevel: 0 };
+            const data = JSON.parse(raw);
+            const unlocked = Math.max(1, Math.min(9999, Math.floor(Number(data.unlocked) || 1)));
+            const bestLevel = Math.max(0, Math.min(9999, Math.floor(Number(data.bestLevel) || 0)));
+            return { unlocked, bestLevel };
+        } catch (err) {
+            return { unlocked: 1, bestLevel: 0 };
+        }
+    }
+
+    function saveProgress(next) {
+        progress = {
+            unlocked: Math.max(progress.unlocked, Math.max(1, Math.floor(Number(next.unlocked) || 1))),
+            bestLevel: Math.max(progress.bestLevel, Math.max(0, Math.floor(Number(next.bestLevel) || 0))),
+        };
+        try {
+            localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(progress));
+        } catch (err) { /* storage tidak tersedia */ }
+    }
+
+    let progress = loadProgress();
+
     /* ---------------- state (lokal, single player) ---------------- */
     function blankState() {
         return {
-            phase: "idle", round: 1,
-            seed: 0, matchId: 0, n: 0, cells: [], ci: -1, before: null,
+            phase: "idle", levelNum: 1,
+            matchId: 0, n: 0, cells: [], ci: -1, before: null,
             pick: null, good: false, score: 0, lives: LIVES,
             cheats: {}, endsAt: 0, changeAt: 0, findAt: 0,
             reason: "",
         };
     }
 
-    function newMatch() {
-        const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+    function newMatch(startLevel) {
         const keepCheats = state && state.cheats ? state.cheats : {};
         matchCounter += 1;
         state = blankState();
-        state.seed = seed;
         state.matchId = matchCounter;
         state.cheats = keepCheats;
-        beginRound(1);
+        beginLevel(startLevel || 1);
     }
 
-    function beginRound(k) {
+    function beginLevel(num) {
         const slow = !!state.cheats.slow;
-        const gen = makeRound(state.seed, k - 1, slow);
-        state.round = k;
+        const levelNum = Math.max(1, Math.floor(num));
+        const spec = getLevelSpec(levelNum);
+        const gen = makeRoundFromSpec(spec, slow);
+        state.levelNum = levelNum;
         state.n = gen.n;
         state.cells = gen.cells;
         state.ci = gen.ci;
@@ -341,8 +500,13 @@ export function mount(root, context = {}) {
         const good = i === state.ci;
         state.pick = i;
         state.good = good;
-        if (good) state.score += 1;
-        else if (!state.cheats.lives) state.lives = Math.max(0, state.lives - 1);
+        if (good) {
+            state.score += 1;
+            const cleared = state.levelNum;
+            saveProgress({ unlocked: cleared + 1, bestLevel: cleared });
+        } else if (!state.cheats.lives) {
+            state.lives = Math.max(0, state.lives - 1);
+        }
         state.phase = "reveal";
         state.endsAt = now() + REVEAL_MS;
         publish();
@@ -352,10 +516,6 @@ export function mount(root, context = {}) {
         state.phase = "over";
         state.reason = reason;
         state.endsAt = 0;
-        try {
-            const prev = Number(localStorage.getItem(META.bestKey)) || 0;
-            if (state.score > prev) localStorage.setItem(META.bestKey, String(state.score));
-        } catch (err) { /* storage tidak tersedia */ }
         publish();
     }
 
@@ -375,9 +535,14 @@ export function mount(root, context = {}) {
         } else if (state.phase === "find") {
             resolvePick(-1); /* timeout dihitung miss */
         } else if (state.phase === "reveal") {
-            if (state.lives <= 0) finish("lives");
-            else if (state.round >= ROUNDS) finish("rounds");
-            else beginRound(state.round + 1);
+            if (state.lives <= 0) {
+                finish("lives");
+            } else if (state.good) {
+                beginLevel(state.levelNum + 1);
+            } else {
+                /* wrong/timeout but lives remain: retry same level */
+                beginLevel(state.levelNum);
+            }
         }
     }
 
@@ -388,7 +553,7 @@ export function mount(root, context = {}) {
 
     function applyAction(action) {
         if (destroyed || !state || !action) return;
-        if (action.type === "start" || action.type === "restart") { newMatch(); return; }
+        if (action.type === "start" || action.type === "restart") { newMatch(1); return; }
         if (action.type === "cheat") {
             if (!CHEAT_DEFS.some((d) => d.key === action.key)) return;
             state.cheats[action.key] = !!action.on;
@@ -459,7 +624,7 @@ export function mount(root, context = {}) {
         let phaseTxt = "", statusTxt = "Ready";
         if (s.phase === "watch") {
             phaseTxt = "Memorize";
-            statusTxt = s.round === 1 ? "Get ready" : "Round " + s.round;
+            statusTxt = s.levelNum === 1 ? "Get ready" : "Level " + s.levelNum;
         } else if (s.phase === "blink") {
             statusTxt = "Blink!";
         } else if (s.phase === "find") {
@@ -473,11 +638,11 @@ export function mount(root, context = {}) {
         }
         statusEl.textContent = statusTxt;
         phaseEl.textContent = phaseTxt;
-        ui.setChip("round", Math.min(s.round, ROUNDS) + "/" + ROUNDS);
+        ui.setChip("level", (s.levelNum > CAMPAIGN_MAX ? "Endless " : "Level ") + s.levelNum);
         ui.setChip("score", s.score);
         ui.setChip("lives", s.lives);
 
-        const gridKey = s.matchId + ":" + s.round + ":" +
+        const gridKey = s.matchId + ":" + s.levelNum + ":" +
             (s.phase === "watch" || s.phase === "blink" ? "b" : "a") + ":" +
             (s.phase === "reveal" ? s.pick : "");
         if (gridKey !== lastGridKey) {
@@ -495,9 +660,11 @@ export function mount(root, context = {}) {
         lastPhase = s.phase;
 
         if (s.phase === "over") {
-            overTitleEl.textContent = s.reason === "lives" ? "Game over" : "Well done!";
-            overSubEl.textContent = "Score " + s.score + "/" + ROUNDS +
-                (s.reason === "lives" ? " · Out of lives" : " · All rounds complete");
+            const cleared = Math.max(0, s.levelNum - 1);
+            overTitleEl.textContent = s.reason === "lives" ? "Game over" : "Level cleared!";
+            overSubEl.textContent = "Reached level " + s.levelNum +
+                " · Cleared " + s.score + " level" + (s.score === 1 ? "" : "s") +
+                (s.reason === "lives" ? " · Out of lives" : "");
         }
 
         cheatInputs.forEach((button) => {
@@ -646,7 +813,7 @@ export function mount(root, context = {}) {
             advance();
         }
         if (s.phase === "find" && myCheats().auto) {
-            const tag = s.matchId + ":" + s.round;
+            const tag = s.matchId + ":" + s.levelNum;
             if (autoTag !== tag && t >= s.findAt + 350) {
                 autoTag = tag;
                 submitAction({ type: "tap", i: s.ci });
@@ -661,7 +828,7 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
 
     state = blankState();
-    newMatch();
+    newMatch(Math.max(1, progress.unlocked || 1));
     syncFreeze();
     render();
 

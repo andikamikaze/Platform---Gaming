@@ -1,13 +1,14 @@
-/* ==== games/alphabet-match.js ==== */
+﻿/* ==== games/alphabet-match.js ==== */
 /*
- * Alphabet Match — single-player letter ↔ picture matching.
+ * Alphabet Match — single-player letter + picture matching (campaign).
  * Template module: export mount(root, context).
  * Register its metadata + module path in GAMES inside app.js.
  *
  * Rules: pick a letter, then its picture. Correct = +1 point.
- * Wrong = one miss, pick another letter. Finish all five levels to win.
- * Levels are fixed (always solvable); only the picture display order
- * is shuffled for each level.
+ * Wrong = one miss, pick another letter. Match all pairs in a level to advance.
+ * Levels 1-100 are fixed handcrafted sets (always solvable); level 101+ is
+ * deterministic endless generator from the same letter-picture rule pool.
+ * Only the picture display order is shuffled for each level.
  *
  * Controls: tap/click tiles (no virtual buttons on mobile).
  * Desktop: Tab / Arrow keys + Enter/Space, Esc = deselect,
@@ -48,7 +49,6 @@ const GAME_CSS = `
   .game-app[data-alm] > .game-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
 }
 `;
-
 
 export const META = {
     id: "alphabet-match",
@@ -104,9 +104,184 @@ const LABEL = {
     violin: "Violin", water: "Water", xylophone: "Xylophone", yoyo: "Yo-yo", zebra: "Zebra",
 };
 const LETTER_OF = Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [w, l]));
+const ALL_LETTERS = Object.keys(WORDS);
 
-/* Fixed, always-solvable levels (no random level generator). */
-const LEVELS = ["ABCDEF", "GHIJKL", "MNOPQR", "STUVWX", "YZ"];
+/* ---------- campaign progress (versioned; legacy keys cleaned) ---------- */
+const PROGRESS_KEY = "alphabetMatchCampaign_v1";
+const LEGACY_PROGRESS_KEYS = ["alphabetMatchBest", "alphabetMatchProgress", "alphabet-match-best"];
+
+function clearLegacyProgress() {
+    try {
+        for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k);
+    } catch (_) { /* ignore */ }
+}
+
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { bestLevel: 1 };
+        const p = JSON.parse(raw);
+        const bestLevel = Number.isFinite(p && p.bestLevel) ? Math.max(1, Math.floor(p.bestLevel)) : 1;
+        return { bestLevel };
+    } catch (_) {
+        return { bestLevel: 1 };
+    }
+}
+
+function saveProgress(bestLevel) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, bestLevel: Math.max(1, Math.floor(bestLevel)) }));
+    } catch (_) { /* ignore */ }
+}
+
+/* ---------- 100 handcrafted predefined levels (static, in-file) ---------- */
+/* Each level is a curated set of letter-picture pairs. Difficulty ramps by set
+   size and by mixing less-adjacent letters. Level 101+ uses seeded generator. */
+const LEVELS = [
+    { letters: "AB" },      // 1  intro: 2 familiar letters
+    { letters: "CD" },      // 2
+    { letters: "EF" },      // 3
+    { letters: "GH" },      // 4
+    { letters: "IJ" },      // 5
+    { letters: "KL" },      // 6
+    { letters: "MN" },      // 7
+    { letters: "OP" },      // 8
+    { letters: "QR" },      // 9
+    { letters: "ST" },      // 10
+    { letters: "UV" },      // 11
+    { letters: "WX" },      // 12
+    { letters: "YZ" },      // 13 end of alphabet pairs
+    { letters: "ACE" },     // 14 3-pair sets begin (spaced)
+    { letters: "BDF" },     // 15
+    { letters: "GHI" },     // 16
+    { letters: "JKL" },     // 17
+    { letters: "MNO" },     // 18
+    { letters: "PQR" },     // 19
+    { letters: "STU" },     // 20
+    { letters: "VWX" },     // 21
+    { letters: "YZA" },     // 22 wrap-around
+    { letters: "CFL" },     // 23 mixed
+    { letters: "DIO" },     // 24
+    { letters: "EHR" },     // 25
+    { letters: "KNT" },     // 26
+    { letters: "MPU" },     // 27
+    { letters: "QSW" },     // 28
+    { letters: "BGJ" },     // 29
+    { letters: "AXY" },     // 30
+    { letters: "ABCD" },    // 31 4-pair sets begin
+    { letters: "EFGH" },    // 32
+    { letters: "IJKL" },    // 33
+    { letters: "MNOP" },    // 34
+    { letters: "QRST" },    // 35
+    { letters: "UVWX" },    // 36
+    { letters: "YZAB" },    // 37
+    { letters: "CDEF" },    // 38
+    { letters: "GHIJ" },    // 39
+    { letters: "KLMN" },    // 40
+    { letters: "OPQR" },    // 41
+    { letters: "STUV" },    // 42
+    { letters: "WXYZ" },    // 43
+    { letters: "AEIM" },    // 44 spaced mix
+    { letters: "BFJN" },    // 45
+    { letters: "CGKO" },    // 46
+    { letters: "DHLP" },    // 47
+    { letters: "QTXZ" },    // 48
+    { letters: "RSUY" },    // 49
+    { letters: "AJKW" },    // 50
+    { letters: "ABCDE" },   // 51 5-pair sets begin
+    { letters: "FGHIJ" },   // 52
+    { letters: "KLMNO" },   // 53
+    { letters: "PQRST" },   // 54
+    { letters: "UVWXY" },   // 55
+    { letters: "ZABCD" },   // 56
+    { letters: "EFGHK" },   // 57
+    { letters: "IJLMN" },   // 58
+    { letters: "OPQRV" },   // 59
+    { letters: "STUWX" },   // 60
+    { letters: "ACFHO" },   // 61 mixed
+    { letters: "BDGIQ" },   // 62
+    { letters: "EJLRT" },   // 63
+    { letters: "KMPSU" },   // 64
+    { letters: "NVWYZ" },   // 65
+    { letters: "AHMUX" },   // 66
+    { letters: "BINSY" },   // 67
+    { letters: "CJOTZ" },   // 68
+    { letters: "DEKPW" },   // 69
+    { letters: "FGLQR" },   // 70
+    { letters: "ABCDEF" },  // 71 6-pair sets begin
+    { letters: "GHIJKL" },  // 72
+    { letters: "MNOPQR" },  // 73
+    { letters: "STUVWX" },  // 74
+    { letters: "YZABCD" },  // 75
+    { letters: "EFGHIJ" },  // 76
+    { letters: "KLMNOP" },  // 77
+    { letters: "QRSTUV" },  // 78
+    { letters: "WXYZAB" },  // 79
+    { letters: "CDEFGH" },  // 80
+    { letters: "AEGIKM" },  // 81 spaced mix
+    { letters: "BFHJLN" },  // 82
+    { letters: "CGKOSW" },  // 83
+    { letters: "DHLPVX" },  // 84
+    { letters: "EIMQTY" },  // 85
+    { letters: "FJNRUZ" },  // 86
+    { letters: "ADGJMP" },  // 87
+    { letters: "BEHKNS" },  // 88
+    { letters: "CFILOR" },  // 89
+    { letters: "QTUVWZ" },  // 90
+    { letters: "ABCDEFG" }, // 91 7-pair sets
+    { letters: "HIJKLMN" }, // 92
+    { letters: "OPQRSTU" }, // 93
+    { letters: "VWXYZAB" }, // 94
+    { letters: "CDEFGHI" }, // 95
+    { letters: "ABCDEFGH" },// 96 8-pair sets (finale)
+    { letters: "IJKLMNOP" }, // 97
+    { letters: "QRSTUVWX" }, // 98
+    { letters: "YZABCDEF" }, // 99
+    { letters: "ADGJMQTW" }, // 100 mixed 8-pair finale
+];
+
+/* ---------- deterministic endless generator for level 101+ ---------- */
+function seededRandom(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let r = Math.imul(t ^ (t >>> 15), t | 1);
+        r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function pickN(arr, n, rnd) {
+    const pool = arr.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, Math.max(1, Math.min(n, pool.length)));
+}
+
+function generateEndlessLevel(levelNum) {
+    // Deterministic per levelNum: same level number => same curated-feeling set.
+    const rnd = seededRandom((levelNum * 2654435761) ^ 0xA53C9E);
+    // Gradually increase size: 6..10 pairs, cycling with slight variation.
+    const base = 6 + ((levelNum - 101) % 5); // 6..10
+    const bonus = ((levelNum - 101) % 7 === 0) ? 1 : 0;
+    const count = Math.min(12, base + bonus);
+    const letters = pickN(ALL_LETTERS, count, rnd).sort().join("");
+    return { letters, endless: true };
+}
+
+function getLevelDef(levelNum) {
+    if (levelNum >= 1 && levelNum <= LEVELS.length) return LEVELS[levelNum - 1];
+    return generateEndlessLevel(levelNum);
+}
+
+function levelLetters(levelNum) {
+    return getLevelDef(levelNum).letters.split("");
+}
+function levelWords(levelNum) {
+    return levelLetters(levelNum).map((l) => WORDS[l]);
+}
 
 function shuffle(a) {
     const arr = a.slice();
@@ -116,8 +291,6 @@ function shuffle(a) {
     }
     return arr;
 }
-const levelLetters = (i) => LEVELS[i].split("");
-const levelWords = (i) => levelLetters(i).map((l) => WORDS[l]);
 const iconSvg = (w) =>
     '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     ICONS[w] + "</svg>";
@@ -152,16 +325,18 @@ export function mount(root, context = {}) {
     }
 
     function initialState() {
+        const progress = loadProgress();
         return {
-            v: 1,
-            level: 0,
-            order: shuffle(levelWords(0)), /* urutan tampil gambar saja */
+            v: 2,
+            levelNum: 1,
+            order: shuffle(levelWords(1)), /* urutan tampil gambar saja */
             matched: [],
             sel: null,
             score: 0,
             misses: 0,
             phase: "play", /* play | over */
             pulse: { n: 0, kind: "", word: "", letter: "" },
+            bestLevel: progress.bestLevel || 1,
         };
     }
 
@@ -210,12 +385,12 @@ export function mount(root, context = {}) {
             { title: "Goal", items: [
               "Pair every letter with the picture whose word starts with it.",
               "A correct match scores a point; a wrong one counts as a miss.",
-              "Match all 26 letters across five levels to finish the game.",
+              "Clear each level to advance. Levels 1-100 are handcrafted; level 101+ is endless.",
             ] },
             { title: "Desktop", items: [
               "Click a letter, then its picture. Hover a picture to see its name.",
               '<span class="gui-kbd">Tab</span> / arrows to move, <span class="gui-kbd">Enter</span> or <span class="gui-kbd">Space</span> to select, <span class="gui-kbd">Esc</span> to deselect.',
-              '<span class="gui-kbd">C</span> cheats · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help.',
+              '<span class="gui-kbd">C</span> cheats • <span class="gui-kbd">R</span> restart • <span class="gui-kbd">P</span> pause • <span class="gui-kbd">H</span> help.',
             ] },
             { title: "Mobile", items: [
               "Tap a letter, then tap the matching picture.",
@@ -250,7 +425,7 @@ export function mount(root, context = {}) {
     /* ---------------- render ---------------- */
     function statusText() {
         if (!state) return "Ready";
-        if (state.phase === "over") return "All 26 letters matched";
+        if (state.phase === "over") return "Level complete!";
         return state.sel
             ? "Find the picture for \u201C" + state.sel + "\u201D"
             : "Pick a letter";
@@ -263,7 +438,7 @@ export function mount(root, context = {}) {
         if (!tilesEl) return;
 
         status.textContent = statusText();
-        ui.setChip("round", state ? state.level + 1 : 1);
+        ui.setChip("round", state ? state.levelNum : 1);
         ui.setChip("score", state ? state.score : 0);
         if (pauseBtn) {
             const want = paused ? "play" : "pause";
@@ -275,14 +450,15 @@ export function mount(root, context = {}) {
             }
         }
 
-        const letters = levelLetters(state.level);
+        const letters = levelLetters(state.levelNum);
         const matched = new Set(state.matched);
         const fresh = state.pulse.n !== lastPulse;
         lastPulse = state.pulse.n;
 
+        const totalLabel = state.levelNum <= LEVELS.length ? ("/" + LEVELS.length) : " (Endless)";
         sub.textContent = state.phase === "over"
-            ? "All 26 letters matched."
-            : "Level " + (state.level + 1) + " of " + LEVELS.length + " · " + letters.join(" ");
+            ? "All pairs matched."
+            : "Level " + state.levelNum + totalLabel + " • " + letters.join(" ");
 
         /* keep keyboard focus across re-renders */
         const ae = document.activeElement;
@@ -295,7 +471,7 @@ export function mount(root, context = {}) {
             "</div></div>";
 
         if (scoresEl) scoresEl.innerHTML = scoresHtml;
-        if (levelInfoEl) levelInfoEl.innerHTML = "<span>Level " + (state.level + 1) + "/" + LEVELS.length + "</span><b>" +
+        if (levelInfoEl) levelInfoEl.innerHTML = "<span>Level " + state.levelNum + totalLabel + "</span><b>" +
             state.matched.length + "/" + letters.length + "</b><span>pairs</span>";
 
         const lettersHtml = letters.map((L, i) => {
@@ -325,8 +501,8 @@ export function mount(root, context = {}) {
         const overVisible = state.phase === "over" && !helpOpen && !paused;
         ov.over.hidden = !overVisible;
         if (overVisible) {
-            overTitleEl.textContent = "All matched!";
-            overSubEl.textContent = "Final score " + state.score + " · Misses " + state.misses;
+            overTitleEl.textContent = "Level complete!";
+            overSubEl.textContent = "Score " + state.score + " • Misses " + state.misses;
         }
         const cheatVisible = cheatsOpen && !helpOpen && !paused;
         ov.cheat.hidden = !cheatVisible;
@@ -373,18 +549,24 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- game logic (lokal, single player) ---------------- */
+    function persistProgress() {
+        const reached = Math.max(state.bestLevel || 1, state.levelNum);
+        state.bestLevel = reached;
+        saveProgress(reached);
+    }
+
     function maybeAdvance() {
-        const letters = levelLetters(state.level);
+        const letters = levelLetters(state.levelNum);
         if (state.matched.length < letters.length) return;
-        if (state.level < LEVELS.length - 1) {
-            state.level++;
-            state.order = shuffle(levelWords(state.level));
-            state.matched = [];
-            state.sel = null;
-        } else {
-            state.phase = "over";
-            state.sel = null;
-        }
+        // Level cleared: advance to next level (101+ is endless generator).
+        const next = state.levelNum + 1;
+        state.bestLevel = Math.max(state.bestLevel || 1, next);
+        saveProgress(state.bestLevel);
+        state.levelNum = next;
+        state.order = shuffle(levelWords(state.levelNum));
+        state.matched = [];
+        state.sel = null;
+        // phase stays "play" (endless after 100)
     }
 
     function applyAction(action) {
@@ -393,14 +575,16 @@ export function mount(root, context = {}) {
 
         if (t === "restart") {
             cheatsOpen = false;
+            const best = (state && state.bestLevel) || loadProgress().bestLevel || 1;
             state = initialState();
+            state.bestLevel = Math.max(state.bestLevel, best);
             publish();
             return;
         }
         if (state.phase !== "play") return;
 
         if (t === "cheat-pair" || t === "cheat-clear") {
-            const remaining = levelLetters(state.level).filter((L) => !state.matched.includes(WORDS[L]));
+            const remaining = levelLetters(state.levelNum).filter((L) => !state.matched.includes(WORDS[L]));
             if (!remaining.length) return;
             const take = t === "cheat-pair" ? remaining.slice(0, 1) : remaining;
             for (const L of take) { state.matched.push(WORDS[L]); state.score++; }
@@ -419,7 +603,7 @@ export function mount(root, context = {}) {
         }
         if (t === "pick-letter") {
             const L = action.letter;
-            if (!levelLetters(state.level).includes(L) || state.matched.includes(WORDS[L])) return;
+            if (!levelLetters(state.levelNum).includes(L) || state.matched.includes(WORDS[L])) return;
             state.sel = state.sel === L ? null : L; /* tap again to deselect */
             publish();
             return;
@@ -511,7 +695,7 @@ export function mount(root, context = {}) {
         const cur = document.activeElement.closest ? document.activeElement.closest(".alm-tile") : null;
         if (!cur) { focusTile(0, 0); return; }
         const col = Math.min(1, Math.max(0, +cur.dataset.col + d[0]));
-        const rows = col === 0 ? levelLetters(state.level).length : state.order.length;
+        const rows = col === 0 ? levelLetters(state.levelNum).length : state.order.length;
         let row = (+cur.dataset.row + d[1] + rows) % rows;
         for (let i = 0; i < rows; i++) {           /* skip locked tiles */
             if (focusTile(col, row)) return;
@@ -526,6 +710,7 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
+    clearLegacyProgress();
     state = initialState();
     publish();
 

@@ -146,7 +146,206 @@ export function mount(root, context = {}) {
     const AI_SIDE = 1;
     const NS = "http://www.w3.org/2000/svg";
 
+
+  /* ---------- campaign (100 handcrafted + endless 101+) ---------- */
+  const CAMPAIGN_KEY = "battleshipCampaignV1";
+  const LEGACY_KEYS = ["battleshipBest", "battleshipProgress", "battleshipLevel", "battleshipCampaign", "battleship_campaign"];
+  function clearLegacyCampaignKeys() {
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch {}
+  }
+  function loadCampaign() {
+    clearLegacyCampaignKeys();
+    try {
+      const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+      if (raw && raw.version === 1) {
+        const unlocked = Math.max(1, Math.min(100000, (raw.maxUnlocked | 0) || 1));
+        const cur = Math.max(1, Math.min(unlocked, (raw.current | 0) || 1));
+        return { version: 1, maxUnlocked: unlocked, current: cur };
+      }
+    } catch {}
+    return { version: 1, maxUnlocked: 1, current: 1 };
+  }
+  function saveCampaign() {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(campaign)); } catch {}
+  }
+  function seededRand(seed) {
+    let s = seed >>> 0;
+    return function () { s = (Math.imul(1664525, s) + 1013904223) >>> 0; return s / 4294967296; };
+  }
+  function markGrid(g, r, c, len, h, idx) { for (let i = 0; i < len; i++) { const rr = h ? r : r + i, cc = h ? c + i : c; g[rr][cc] = idx; } }
+  function genFleetFromSeed(seed) {
+    const rnd = seededRand(seed);
+    const g = Array.from({ length: N }, () => Array(N).fill(-1));
+    const res = [];
+    for (let i = 0; i < FLEET.length; i++) {
+      const len = FLEET[i][1];
+      let done = false;
+      for (let t = 0; t < 900 && !done; t++) {
+        const h = rnd() < 0.5, r = (rnd() * N) | 0, c = (rnd() * N) | 0;
+        if (canPlace(g, r, c, len, h)) { markGrid(g, r, c, len, h, i); res.push([r, c, h ? 1 : 0]); done = true; }
+      }
+      if (!done) {
+        outer:
+        for (let r = 0; r < N; r++)
+          for (let c = 0; c < N; c++)
+            for (const h of [true, false])
+              if (canPlace(g, r, c, len, h)) { markGrid(g, r, c, len, h, i); res.push([r, c, h ? 1 : 0]); done = true; break outer; }
+      }
+      if (!done) return [[0,0,1],[2,0,1],[4,0,1],[6,0,1],[8,0,1]];
+    }
+    return res;
+  }
+  function generateEndlessLevel(n) {
+    const k = n - 100;
+    const tier = Math.min(8, Math.floor(k / 10));
+    const aiMoney = Math.min(140, 85 + tier * 5 + ((k % 3) * 5));
+    const aiMines = Math.min(5, 3 + Math.floor(k / 15));
+    const pMoney = Math.max(45, 65 - Math.min(20, tier * 2));
+    const aiSkill = 4;
+    const shotLimit = (k % 5 === 0) ? Math.max(38, 50 - Math.floor(k / 10)) : 0;
+    const name = "Endless Sea " + k;
+    const objective = shotLimit ? ("Sink all enemy ships within " + shotLimit + " shots") : "Sink the enemy fleet";
+    const fleet = genFleetFromSeed((n * 2654435761) >>> 0);
+    return { id: n, name: name, fleet: fleet, aiMoney: aiMoney, aiMines: aiMines, pMoney: pMoney, aiSkill: aiSkill, shotLimit: shotLimit, objective: objective, endless: true };
+  }
+  function levelConfig(n) {
+    const num = Math.max(1, n | 0);
+    if (num <= LEVELS.length) return LEVELS[num - 1];
+    return generateEndlessLevel(num);
+  }
+  function placeFleetFromSpec(p, spec) {
+    const g = gridOf(p);
+    for (let i = 0; i < FLEET.length; i++) {
+      const s = p.ships[i];
+      const def = spec && spec[i];
+      if (!def) continue;
+      const r = def[0] | 0, c = def[1] | 0, h = !!def[2];
+      if (canPlace(g, r, c, s.len, h)) {
+        s.cells = cellsOf(r, c, s.len, h); s.horiz = h;
+        s.cells.forEach((rc) => { g[rc[0]][rc[1]] = i; });
+      }
+    }
+    // fallback for any missing (should not happen for validated levels)
+    for (let i = 0; i < p.ships.length; i++) {
+      const s = p.ships[i];
+      if (s.cells) continue;
+      let done = false;
+      for (let r = 0; r < N && !done; r++)
+        for (let c = 0; c < N && !done; c++)
+          for (const h of [true, false])
+            if (canPlace(g, r, c, s.len, h)) {
+              s.cells = cellsOf(r, c, s.len, h); s.horiz = h;
+              s.cells.forEach((rc) => { g[rc[0]][rc[1]] = i; });
+              done = true;
+            }
+    }
+  }
+
+  const LEVELS = [
+    { id: 1, name: "Patrol Waters", fleet: [[0,0,1],[2,0,1],[4,0,1],[6,0,1],[8,0,1]], aiMoney: 35, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 2, name: "Harbor Dawn", fleet: [[0,5,1],[2,5,1],[4,5,1],[6,5,1],[8,5,1]], aiMoney: 40, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 3, name: "First Contact", fleet: [[0,0,0],[0,2,0],[0,4,0],[0,6,0],[0,8,0]], aiMoney: 30, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 4, name: "Coastal Line", fleet: [[0,9,0],[2,7,0],[4,5,0],[6,3,0],[8,1,0]], aiMoney: 35, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 5, name: "Shallow Bay", fleet: [[1,1,1],[3,1,1],[5,1,1],[7,1,1],[9,1,1]], aiMoney: 40, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 6, name: "Open Sea", fleet: [[0,0,1],[0,6,0],[2,2,1],[5,5,1],[8,0,1]], aiMoney: 30, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 7, name: "Reef Watch", fleet: [[9,0,1],[7,5,1],[5,0,1],[3,6,1],[1,2,1]], aiMoney: 35, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 8, name: "Morning Tide", fleet: [[0,0,0],[2,2,0],[4,4,0],[6,6,0],[8,8,0]], aiMoney: 40, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 9, name: "Blue Channel", fleet: [[0,4,1],[2,0,0],[2,8,0],[5,2,1],[8,4,1]], aiMoney: 30, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 10, name: "Safe Passage", fleet: [[1,0,1],[1,6,0],[4,1,1],[6,6,1],[9,0,1]], aiMoney: 35, aiMines: 0, pMoney: 90, aiSkill: 0, shotLimit: 68, objective: "Sink all enemy ships within 68 shots" },
+    { id: 11, name: "Scout Run", fleet: [[0,2,1],[2,6,1],[4,0,1],[6,3,1],[8,7,1]], aiMoney: 50, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 12, name: "Tide Turn", fleet: [[3,0,1],[0,0,1],[5,5,1],[0,7,0],[8,2,1]], aiMoney: 40, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 13, name: "North Pier", fleet: [[0,1,0],[0,3,0],[0,5,0],[0,7,0],[0,9,0]], aiMoney: 45, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 14, name: "Fog Bank", fleet: [[2,0,1],[4,5,1],[6,0,1],[8,4,1],[0,3,1]], aiMoney: 50, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 15, name: "Iron Coast", fleet: [[0,0,1],[3,4,0],[5,0,1],[7,6,0],[9,2,1]], aiMoney: 40, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 16, name: "Wave Break", fleet: [[1,3,1],[3,0,0],[6,2,1],[8,7,1],[4,8,1]], aiMoney: 45, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 17, name: "Salt Spray", fleet: [[4,0,1],[0,1,1],[2,6,0],[6,5,1],[9,1,1]], aiMoney: 50, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 18, name: "Signal Fire", fleet: [[0,5,0],[5,0,0],[2,2,0],[7,5,1],[0,8,1]], aiMoney: 40, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 19, name: "Deep Current", fleet: [[2,2,1],[0,0,1],[5,5,0],[7,0,1],[9,6,1]], aiMoney: 45, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 20, name: "Stone Shoal", fleet: [[8,0,1],[0,4,1],[3,1,0],[3,7,0],[6,3,1]], aiMoney: 50, aiMines: 1, pMoney: 85, aiSkill: 0, shotLimit: 66, objective: "Sink all enemy ships within 66 shots" },
+    { id: 21, name: "Coral Run", fleet: [[0,0,1],[2,5,0],[6,0,1],[4,7,0],[9,4,1]], aiMoney: 40, aiMines: 1, pMoney: 85, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 22, name: "Windward", fleet: [[1,4,1],[3,0,1],[5,6,1],[7,2,1],[9,7,1]], aiMoney: 45, aiMines: 1, pMoney: 85, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 23, name: "Leeward", fleet: [[0,2,0],[0,6,0],[5,0,0],[5,6,1],[8,3,1]], aiMoney: 50, aiMines: 1, pMoney: 85, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 24, name: "Drift Net", fleet: [[3,2,1],[0,0,0],[0,8,0],[6,0,1],[8,6,1]], aiMoney: 40, aiMines: 1, pMoney: 85, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 25, name: "Storm Eye", fleet: [[0,0,1],[2,3,1],[4,7,0],[7,0,1],[9,5,1]], aiMoney: 45, aiMines: 1, pMoney: 85, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 26, name: "Cold Front", fleet: [[5,0,0],[0,2,1],[2,7,0],[7,4,1],[0,8,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 27, name: "High Noon", fleet: [[1,0,1],[3,6,1],[5,1,1],[7,5,1],[9,0,1]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 28, name: "Dusk Patrol", fleet: [[0,3,1],[4,0,0],[4,8,0],[6,2,1],[8,6,1]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 29, name: "Moon Wake", fleet: [[2,0,0],[0,5,1],[4,4,1],[8,4,1],[0,0,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 30, name: "Starboard", fleet: [[0,0,1],[2,6,1],[5,2,0],[5,8,0],[8,0,0]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 64, objective: "Sink all enemy ships within 64 shots" },
+    { id: 31, name: "Port Side", fleet: [[1,2,1],[3,0,0],[6,4,1],[8,2,1],[8,0,0]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 32, name: "Crosswind", fleet: [[0,4,0],[0,0,0],[7,0,1],[2,6,1],[9,6,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 33, name: "Riptide", fleet: [[2,1,1],[4,6,0],[0,7,1],[7,2,1],[9,8,1]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 34, name: "Undertow", fleet: [[0,0,0],[0,5,1],[5,2,1],[7,7,0],[9,0,1]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 35, name: "Breakwater", fleet: [[3,3,1],[0,1,1],[5,0,0],[7,5,1],[1,7,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 36, name: "Lighthouse", fleet: [[0,2,1],[2,0,0],[4,5,1],[6,3,1],[8,6,1]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 37, name: "Beacon Point", fleet: [[1,5,0],[6,0,1],[0,0,1],[2,7,0],[8,8,0]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 38, name: "Harbor Master", fleet: [[2,4,1],[0,0,0],[5,1,1],[7,6,1],[0,8,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 39, name: "Sea Wall", fleet: [[0,1,1],[3,6,0],[6,0,1],[8,4,1],[0,7,0]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 40, name: "Dock Yard", fleet: [[4,2,1],[0,3,1],[2,7,1],[7,0,1],[9,6,1]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 1, shotLimit: 62, objective: "Sink all enemy ships within 62 shots" },
+    { id: 41, name: "Gun Deck", fleet: [[0,0,1],[2,4,0],[6,6,0],[7,0,1],[9,3,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 42, name: "Broadside", fleet: [[1,1,1],[3,5,1],[5,0,0],[5,8,0],[8,2,1]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 43, name: "Iron Hull", fleet: [[0,5,1],[2,0,1],[4,4,1],[6,8,0],[8,0,1]], aiMoney: 55, aiMines: 2, pMoney: 80, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 44, name: "Steel Wake", fleet: [[3,0,1],[0,6,0],[5,4,1],[7,0,0],[9,5,1]], aiMoney: 60, aiMines: 2, pMoney: 80, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 45, name: "Naval Line", fleet: [[0,2,0],[0,8,0],[5,4,1],[7,5,1],[9,0,1]], aiMoney: 50, aiMines: 2, pMoney: 80, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 46, name: "Fleet Edge", fleet: [[2,3,1],[4,0,0],[0,0,1],[6,6,1],[9,6,1]], aiMoney: 65, aiMines: 2, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 47, name: "War Buoy", fleet: [[1,0,0],[0,5,1],[4,2,1],[6,7,0],[8,0,1]], aiMoney: 70, aiMines: 2, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 48, name: "Sonar Ping", fleet: [[0,4,1],[3,1,1],[5,6,0],[7,0,1],[9,5,1]], aiMoney: 60, aiMines: 2, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 49, name: "Depth Charge", fleet: [[2,0,1],[0,7,0],[4,4,0],[6,0,0],[8,5,1]], aiMoney: 65, aiMines: 2, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 50, name: "Mine Field", fleet: [[0,1,1],[2,6,0],[5,0,1],[7,5,1],[9,2,1]], aiMoney: 70, aiMines: 2, pMoney: 75, aiSkill: 2, shotLimit: 60, objective: "Sink all enemy ships within 60 shots" },
+    { id: 51, name: "Red Alert", fleet: [[1,3,1],[3,0,1],[5,5,0],[7,1,1],[9,7,1]], aiMoney: 60, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 52, name: "Silent Run", fleet: [[0,0,0],[0,4,1],[5,6,0],[6,0,1],[8,4,0]], aiMoney: 65, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 53, name: "Wolf Pack", fleet: [[2,2,1],[4,7,0],[0,0,1],[6,1,1],[8,9,0]], aiMoney: 70, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 54, name: "Ghost Fleet", fleet: [[0,6,0],[5,0,1],[3,2,1],[7,4,1],[9,0,1]], aiMoney: 60, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 55, name: "Dark Water", fleet: [[1,0,1],[3,5,1],[5,0,0],[7,6,1],[9,2,1]], aiMoney: 65, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 56, name: "Night Raid", fleet: [[0,3,1],[2,0,0],[4,6,1],[6,2,1],[8,8,0]], aiMoney: 70, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 57, name: "Ambush Bay", fleet: [[2,5,1],[0,1,0],[5,0,1],[7,4,1],[9,0,1]], aiMoney: 60, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 58, name: "Strike Zone", fleet: [[0,0,1],[3,3,0],[5,7,0],[7,0,0],[9,5,1]], aiMoney: 65, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 59, name: "Fire Line", fleet: [[1,4,1],[4,0,1],[6,5,1],[0,0,0],[8,2,1]], aiMoney: 70, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 60, name: "Shell Shock", fleet: [[0,2,0],[2,6,1],[5,0,0],[7,6,0],[9,1,1]], aiMoney: 60, aiMines: 3, pMoney: 75, aiSkill: 2, shotLimit: 58, objective: "Sink all enemy ships within 58 shots" },
+    { id: 61, name: "Torpedo Alley", fleet: [[3,1,1],[0,7,0],[5,5,1],[7,0,0],[9,4,1]], aiMoney: 65, aiMines: 3, pMoney: 75, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 62, name: "Smoke Screen", fleet: [[0,0,1],[2,6,0],[6,1,1],[8,6,1],[4,2,1]], aiMoney: 70, aiMines: 3, pMoney: 75, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 63, name: "Iron Curtain", fleet: [[1,2,1],[3,7,0],[5,0,1],[7,4,0],[9,0,1]], aiMoney: 60, aiMines: 3, pMoney: 75, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 64, name: "Battle Cape", fleet: [[0,5,0],[5,2,0],[0,0,1],[7,7,0],[1,7,1]], aiMoney: 65, aiMines: 3, pMoney: 75, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 65, name: "Siege Sea", fleet: [[2,0,1],[4,5,0],[6,0,0],[4,2,0],[0,6,1]], aiMoney: 70, aiMines: 3, pMoney: 75, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 66, name: "Thunder Head", fleet: [[0,3,1],[3,0,0],[5,4,1],[8,1,1],[9,6,1]], aiMoney: 70, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 67, name: "Squall Line", fleet: [[1,1,0],[0,6,1],[4,3,1],[6,8,0],[8,0,1]], aiMoney: 75, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 68, name: "Gale Force", fleet: [[2,4,1],[0,0,1],[5,1,0],[7,5,1],[9,0,1]], aiMoney: 80, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 69, name: "Rogue Wave", fleet: [[0,0,0],[2,5,1],[5,4,0],[6,6,0],[8,2,0]], aiMoney: 70, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 70, name: "Maelstrom", fleet: [[1,5,1],[3,0,1],[5,6,0],[7,2,1],[9,8,1]], aiMoney: 75, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 56, objective: "Sink all enemy ships within 56 shots" },
+    { id: 71, name: "Black Reef", fleet: [[0,2,1],[2,0,0],[4,4,1],[8,0,1],[8,5,1]], aiMoney: 80, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 72, name: "Shark Tooth", fleet: [[3,3,1],[0,0,1],[5,8,0],[7,1,1],[9,6,1]], aiMoney: 70, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 73, name: "Kraken Deep", fleet: [[0,6,0],[5,0,1],[2,2,1],[7,5,1],[9,0,1]], aiMoney: 75, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 74, name: "Abyss Gate", fleet: [[1,0,1],[3,6,1],[5,2,0],[7,0,0],[0,8,0]], aiMoney: 80, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 75, name: "Trench Run", fleet: [[2,1,1],[4,7,0],[0,4,1],[6,0,1],[8,5,0]], aiMoney: 70, aiMines: 3, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 76, name: "Vortex", fleet: [[0,0,0],[0,5,1],[5,3,1],[7,8,0],[9,0,1]], aiMoney: 75, aiMines: 4, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 77, name: "Dead Calm", fleet: [[1,4,1],[3,0,0],[5,5,1],[3,3,1],[9,7,1]], aiMoney: 80, aiMines: 4, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 78, name: "Last Stand", fleet: [[0,3,0],[2,6,1],[5,0,0],[7,4,1],[9,0,1]], aiMoney: 70, aiMines: 4, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 79, name: "No Retreat", fleet: [[2,0,1],[4,6,0],[0,2,1],[6,2,1],[4,0,1]], aiMoney: 75, aiMines: 4, pMoney: 70, aiSkill: 3, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 80, name: "Final Shot", fleet: [[0,5,1],[3,1,1],[5,7,0],[7,0,1],[9,4,1]], aiMoney: 80, aiMines: 4, pMoney: 70, aiSkill: 3, shotLimit: 54, objective: "Sink all enemy ships within 54 shots" },
+    { id: 81, name: "Iron Tide", fleet: [[1,0,0],[0,4,1],[4,2,1],[6,7,0],[8,1,1]], aiMoney: 70, aiMines: 4, pMoney: 70, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 82, name: "Steel Storm", fleet: [[2,3,1],[0,0,1],[5,0,0],[7,5,1],[9,2,1]], aiMoney: 75, aiMines: 4, pMoney: 70, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 83, name: "War Horizon", fleet: [[0,1,1],[2,7,0],[4,0,1],[6,4,0],[8,8,0]], aiMoney: 80, aiMines: 4, pMoney: 70, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 84, name: "Crimson Sea", fleet: [[3,0,1],[0,6,0],[5,5,1],[7,0,0],[9,3,1]], aiMoney: 70, aiMines: 4, pMoney: 70, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 85, name: "Grim Harbor", fleet: [[0,4,0],[2,0,0],[5,6,1],[7,2,1],[9,7,1]], aiMoney: 75, aiMines: 4, pMoney: 70, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 86, name: "Ember Wake", fleet: [[1,2,1],[3,0,0],[5,4,1],[7,8,0],[9,0,1]], aiMoney: 90, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 87, name: "Ash Current", fleet: [[0,0,1],[2,5,0],[6,1,1],[8,6,1],[8,3,0]], aiMoney: 80, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 88, name: "Bone Reef", fleet: [[1,6,0],[6,0,1],[0,1,1],[9,1,1],[8,5,1]], aiMoney: 85, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 89, name: "Skull Bay", fleet: [[2,2,1],[0,8,0],[5,0,0],[7,4,1],[9,0,1]], aiMoney: 90, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 90, name: "Dread Line", fleet: [[0,3,1],[3,0,1],[5,6,0],[7,2,1],[9,7,1]], aiMoney: 80, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 52, objective: "Sink all enemy ships within 52 shots" },
+    { id: 91, name: "Ghost Current", fleet: [[1,0,1],[3,5,0],[5,1,1],[9,4,1],[9,0,1]], aiMoney: 85, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 92, name: "Phantom Fleet", fleet: [[0,2,0],[2,4,1],[4,0,0],[6,5,1],[8,1,1]], aiMoney: 90, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 93, name: "Void Water", fleet: [[0,0,1],[2,6,1],[5,2,0],[7,7,0],[9,0,1]], aiMoney: 80, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 94, name: "Night Siege", fleet: [[1,3,1],[3,0,0],[5,5,1],[7,7,1],[3,8,1]], aiMoney: 85, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 95, name: "Storm Breaker", fleet: [[2,0,1],[4,5,1],[6,1,0],[8,6,1],[0,7,0]], aiMoney: 90, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 96, name: "Admiral Wrath", fleet: [[0,4,1],[3,2,0],[5,7,0],[7,0,0],[9,5,1]], aiMoney: 80, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 97, name: "Titan Fall", fleet: [[1,1,1],[3,6,0],[5,0,1],[7,4,0],[9,0,1]], aiMoney: 85, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 98, name: "Sea Serpent", fleet: [[0,0,0],[2,3,1],[4,8,0],[6,0,1],[8,4,1]], aiMoney: 90, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 99, name: "Leviathan", fleet: [[2,5,1],[0,1,1],[5,0,0],[7,6,1],[9,2,1]], aiMoney: 80, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 0, objective: "Sink the enemy fleet" },
+    { id: 100, name: "Endgame Waters", fleet: [[0,2,1],[2,0,0],[4,6,1],[6,2,1],[8,7,0]], aiMoney: 85, aiMines: 4, pMoney: 65, aiSkill: 4, shotLimit: 45, objective: "Sink all enemy ships within 45 shots" },
+  ];
     /* ---------- local UI (not synced) ---------- */
+    let campaign = online ? null : loadCampaign();
+    let levelCfg = online ? null : levelConfig(campaign.current);
     let sel = 0, orient = "H";
     let cursor = { r: 4, c: 4 }, cursorOn = false;
     let hover = { you: null, foe: null };
@@ -310,19 +509,30 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- state ---------- */
-    function newPlayer(name) {
+    function newPlayer(name, money = START_MONEY) {
         return {
-            name, money: START_MONEY, ready: false, stun: false,
+            name, money, ready: false, stun: false,
             ships: FLEET.map((f) => ({ name: f[0], len: f[1], cells: null, horiz: true, hits: 0, sunk: false })),
             mines: [], shots: {}, scans: {}
         };
     }
     function newState() {
         const hostSide = online ? rand(2) : 0;
-        const p = [newPlayer("Player 1"), newPlayer("Player 2")];
+        const pMoney = (!online && levelCfg) ? levelCfg.pMoney : START_MONEY;
+        const aiMoney = (!online && levelCfg) ? levelCfg.aiMoney : START_MONEY;
+        const p = [newPlayer("Player 1", pMoney), newPlayer("Player 2", aiMoney)];
         if (online) p[hostSide].name = (playerName || "Player").slice(0, 20);
         else { p[0].name = (playerName || "You").slice(0, 20); p[1].name = "AI"; }
-        return { phase: "setup", hostSide, turn: 0, winner: null, ev: { id: 0 }, players: p };
+        return {
+            phase: "setup", hostSide, turn: 0, winner: null, ev: { id: 0 }, players: p,
+            campaignLevel: (!online && levelCfg) ? levelCfg.id : null,
+            campaignName: (!online && levelCfg) ? levelCfg.name : "",
+            objective: (!online && levelCfg) ? levelCfg.objective : "",
+            shotLimit: (!online && levelCfg) ? (levelCfg.shotLimit | 0) : 0,
+            aiSkill: (!online && levelCfg) ? (levelCfg.aiSkill | 0) : 2,
+            endless: (!online && levelCfg) ? !!levelCfg.endless : false,
+            shotsFiredBy: [0, 0],
+        };
     }
     function setEv(type, board, cells, extra) {
         const id = ((state.ev && state.ev.id) || 0) + 1;
@@ -367,8 +577,31 @@ export function mount(root, context = {}) {
     function checkWin(a) {
         if (!allSunk(state.players[1 - a])) return false;
         state.phase = "over"; state.winner = a;
-        setEv("over", null, null, { winner: a });
+        setEv("over", null, null, { winner: a, campaignLevel: state.campaignLevel, objective: state.objective });
+        if (!online && a === mySide()) onCampaignWin();
         return true;
+    }
+    function onCampaignWin() {
+        if (!campaign || !levelCfg) return;
+        const wonId = levelCfg.id | 0;
+        const next = wonId + 1;
+        if (next > (campaign.maxUnlocked | 0)) campaign.maxUnlocked = next;
+        // Advance current to next if player just cleared the frontier; don't regress.
+        if (wonId >= (campaign.current | 0)) campaign.current = next;
+        else campaign.current = Math.max(campaign.current | 0, next);
+        saveCampaign();
+    }
+    function maybeFailShotLimit(actor) {
+        if (online || !state || state.phase !== "battle") return;
+        if (actor !== 0) return;
+        const limit = state.shotLimit | 0;
+        if (!limit) return;
+        const fired = state.shotsFiredBy[0] | 0;
+        if (fired >= limit && state.winner == null) {
+            state.phase = "over";
+            state.winner = AI_SIDE;
+            setEv("over", null, null, { winner: AI_SIDE, campaignLevel: state.campaignLevel, objective: state.objective, reason: "shotlimit" });
+        }
     }
     function passTurn(from) {
         let nxt = 1 - from;
@@ -549,7 +782,7 @@ export function mount(root, context = {}) {
     function startBattle() {
         state.phase = "battle";
         state.turn = rand(2);   // random first turn
-        setEv("start", null, null, { name: state.players[state.turn].name });
+        setEv("start", null, null, { name: state.players[state.turn].name, level: state.campaignLevel, objective: state.objective });
     }
 
     /* ---------- actions (host-authoritative) ---------- */
@@ -584,8 +817,10 @@ export function mount(root, context = {}) {
                 p.ready = true;
                 if (!online && actor === 0) {
                     const a = state.players[AI_SIDE];
-                    autoFleet(a);
-                    for (let i = 0; i < 2; i++) { const sp = mineSpot(AI_SIDE); if (sp) doMine(AI_SIDE, sp[0], sp[1]); }
+                    if (levelCfg && levelCfg.fleet) placeFleetFromSpec(a, levelCfg.fleet);
+                    else autoFleet(a);
+                    const mineCount = (levelCfg && levelCfg.aiMines != null) ? (levelCfg.aiMines | 0) : 2;
+                    for (let i = 0; i < mineCount; i++) { const sp = mineSpot(AI_SIDE); if (sp) doMine(AI_SIDE, sp[0], sp[1]); }
                     a.ready = true;
                 }
                 if (state.players[0].ready && state.players[1].ready) startBattle();
@@ -633,7 +868,9 @@ export function mount(root, context = {}) {
                 if (state.phase !== "battle" || state.turn !== actor) return;
                 const r = action.r | 0, c = action.c | 0;
                 if (!inb(r, c) || p.shots[key(r, c)]) return;
+                state.shotsFiredBy[actor] = (state.shotsFiredBy[actor] | 0) + 1;
                 doFire(actor, r, c);
+                maybeFailShotLimit(actor);
                 break;
             }
             default:
@@ -709,19 +946,29 @@ export function mount(root, context = {}) {
         if (online || !state || destroyed || paused) return;
         if (state.phase !== "battle" || state.turn !== AI_SIDE || state.winner != null || cheats.freeze) return;
         const p = state.players[AI_SIDE], d = state.players[1 - AI_SIDE];
+        const skill = Math.max(0, Math.min(4, state.aiSkill | 0));
         const dmg = p.ships.some((s) => s.cells && !s.sunk && s.hits > 0);
-        if (dmg && p.money >= COST.repair && Math.random() < 0.45) doRepair(AI_SIDE);
-        if (p.money >= COST.mine && p.mines.length < 4 && Math.random() < 0.15) {
+        if (dmg && p.money >= COST.repair && Math.random() < (0.20 + skill * 0.08)) doRepair(AI_SIDE);
+        if (p.money >= COST.mine && p.mines.length < (2 + skill) && Math.random() < (0.05 + skill * 0.04)) {
             const sp = mineSpot(AI_SIDE); if (sp) doMine(AI_SIDE, sp[0], sp[1]);
         }
         const ctr = strikeCenter(AI_SIDE);
-        if (ctr && p.money >= COST.nuclear && Math.random() < 0.12 && doNuclear(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
-        if (ctr && p.money >= COST.aircraft && Math.random() < 0.18 && doAircraft(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
-        if (p.money >= COST.submarine && Math.random() < 0.18 && doSubmarine(AI_SIDE)) { publish(); return; }
-        if (p.money >= COST.emp && !d.stun && Math.random() < 0.12 && doEmp(AI_SIDE)) { publish(); return; }
-        if (ctr && p.money >= COST.strike && Math.random() < 0.5 && doStrike(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
-        if (p.money >= COST.radar && Math.random() < 0.2) { doRadar(AI_SIDE, rand(N), rand(N)); publish(); return; }
-        const pick = aiPick(AI_SIDE);
+        if (skill >= 3 && ctr && p.money >= COST.nuclear && Math.random() < (0.08 + skill * 0.02) && doNuclear(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
+        if (skill >= 2 && ctr && p.money >= COST.aircraft && Math.random() < (0.10 + skill * 0.03) && doAircraft(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
+        if (skill >= 2 && p.money >= COST.submarine && Math.random() < (0.10 + skill * 0.03) && doSubmarine(AI_SIDE)) { publish(); return; }
+        if (skill >= 2 && p.money >= COST.emp && !d.stun && Math.random() < (0.06 + skill * 0.03) && doEmp(AI_SIDE)) { publish(); return; }
+        if (skill >= 1 && ctr && p.money >= COST.strike && Math.random() < (0.20 + skill * 0.10) && doStrike(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
+        if (skill >= 1 && p.money >= COST.radar && Math.random() < (0.10 + skill * 0.04)) { doRadar(AI_SIDE, rand(N), rand(N)); publish(); return; }
+        let pick = aiPick(AI_SIDE);
+        if (skill <= 0 && Math.random() < 0.35) {
+            const free = [];
+            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!p.shots[key(r, c)]) free.push([r, c]);
+            if (free.length) pick = free[rand(free.length)];
+        } else if (skill === 1 && Math.random() < 0.15) {
+            const free = [];
+            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!p.shots[key(r, c)]) free.push([r, c]);
+            if (free.length) pick = free[rand(free.length)];
+        }
         if (pick) doFire(AI_SIDE, pick[0], pick[1]); else passTurn(AI_SIDE);
         publish();
     }
@@ -741,6 +988,8 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
         { raw: '<span class="gui-chip bs-chip status" data-status data-tone="idle">Ready</span>' },
+        { raw: '<span class="gui-chip bs-chip" data-level-chip hidden>Level<b data-hud="level">1</b></span>' },
+        { raw: '<span class="gui-chip bs-chip" data-obj-chip hidden>Goal<b data-hud="objective">—</b></span>' },
         { raw: '<span class="gui-chip bs-chip" data-side hidden>You: P1</span>' },
         { raw: '<span class="gui-chip bs-chip">Credits<b data-hud="money">$60</b></span>' },
         { raw: '<span class="gui-chip bs-chip">Shots<b data-hud="shots">0</b></span>' },
@@ -801,9 +1050,9 @@ export function mount(root, context = {}) {
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         over: {
           title: '<span data-el="overTitle">Victory</span>',
-          body: '<p data-el="overStats"></p>',
-          note: "Fleet report",
-          primary: "Play again", primaryAction: "again",
+          body: '<p data-el="overStats"></p><p data-el="overLevel" style="margin-top:8px;opacity:.85;font-size:12px"></p><div style="margin-top:10px"><button class="gui-btn" type="button" data-act="replay-level" data-replay-level>Replay level</button></div>',
+          note: "Campaign",
+          primary: "Continue", primaryAction: "again",
         },
         help: {
           title: "How to play",
@@ -1013,6 +1262,21 @@ export function mount(root, context = {}) {
         const sideChip = $("[data-side]");
         sideChip.hidden = !online;
         sideChip.textContent = "You: P" + (mySide() + 1);
+        const lvlChip = $("[data-level-chip]");
+        const objChip = $("[data-obj-chip]");
+        const showCampaign = !online && state.campaignLevel;
+        if (lvlChip) {
+            lvlChip.hidden = !showCampaign;
+            const lbl = state.endless ? ("Endless " + ((state.campaignLevel | 0) - 100)) : ("" + (state.campaignLevel | 0));
+            const el = lvlChip.querySelector('[data-hud="level"]');
+            if (el) el.textContent = lbl;
+        }
+        if (objChip) {
+            const limit = state.shotLimit | 0;
+            objChip.hidden = !showCampaign;
+            const el = objChip.querySelector('[data-hud="objective"]');
+            if (el) el.textContent = limit ? ((state.shotsFiredBy[0] | 0) + "/" + limit + " shots") : "Sink fleet";
+        }
         $("[data-stun]").hidden = !d.stun;
         let text, tone;
         if (state.phase === "setup") { text = p.ready ? "Waiting for opponent" : "Deploy your fleet"; tone = "idle"; }
@@ -1110,9 +1374,29 @@ export function mount(root, context = {}) {
         const p = me();
         const shots = Object.keys(p.shots).length;
         const hits = Object.keys(p.shots).filter((k) => p.shots[k] !== "miss").length;
-        $('[data-el="overStats"]').textContent = "Shots " + shots + " · Hits " + hits + " · Accuracy " +
-            (shots ? Math.round(hits / shots * 100) : 0) + "% · Credits $" + p.money;
-        $("[data-again]").hidden = online;
+        const limit = state.shotLimit | 0;
+        const reason = (state.ev && state.ev.reason === "shotlimit") ? " · Shot limit reached" : "";
+        $('[data-el="overStats"]').textContent = "Shots " + shots + (limit ? ("/" + limit) : "") + " · Hits " + hits + " · Accuracy " +
+            (shots ? Math.round(hits / shots * 100) : 0) + "% · Credits $" + p.money + reason;
+        const lvl = state.campaignLevel;
+        const overLevel = $('[data-el="overLevel"]');
+        if (overLevel) {
+            if (!online && lvl) {
+                const nextId = win ? (lvl + 1) : lvl;
+                const nextCfg = levelConfig(nextId);
+                const label = nextCfg.endless ? ("Endless " + (nextId - 100)) : ("Level " + nextId);
+                overLevel.textContent = "Level " + lvl + (state.campaignName ? (": " + state.campaignName) : "") + (win ? (" · Next: " + label) : " · Try again");
+            } else {
+                overLevel.textContent = "";
+            }
+        }
+        const againBtn = $("[data-again]");
+        if (againBtn) {
+            againBtn.hidden = online;
+            againBtn.textContent = (!online && win) ? "Next Level" : "Try Again";
+        }
+        const replayBtn = $("[data-replay-level]");
+        if (replayBtn) replayBtn.hidden = online || !win;
     }
     function evText(ev) {
         const mine = ev.actor === mySide();
@@ -1369,7 +1653,13 @@ export function mount(root, context = {}) {
         if (el.closest("[data-close]")) { cheatOpen = false; render(); return; }
         if (el.closest("[data-pause]")) { setPaused(); return; }
         if (el.closest("[data-resume]")) { setPaused(false); return; }
-        if (el.closest("[data-restart]") || el.closest("[data-again]")) { restart(); return; }
+        if (el.closest("[data-replay-level]")) { restartCurrentLevel(); return; }
+        if (el.closest("[data-restart]")) { restartCurrentLevel(); return; }
+        if (el.closest("[data-again]")) {
+            if (!online && state && state.phase === "over" && state.winner === mySide()) nextCampaignLevel();
+            else restartCurrentLevel();
+            return;
+        }
         const cheatBtn = el.closest("[data-cheat]");
         if (cheatBtn) { runCheat(cheatBtn.dataset.cheat); return; }
         if (helpOpen || cheatOpen || paused || autoConfirmOpen) return;
@@ -1460,17 +1750,28 @@ export function mount(root, context = {}) {
         }
         if (k === "Escape") { if (aim) { aim = null; render(); } return; }
     }
-    function restart() {
+    function startLevel(n, showToast) {
         if (online) return;
         clearTimers();
         if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
-        paused = false; cheatOpen = false; helpOpen = false; autoConfirmOpen = false;
+        paused = false; cheatOpen = false; autoConfirmOpen = false;
         aim = null; sel = 0; orient = "H"; seenEv = 0; cursorOn = false;
         boards.you.fx.innerHTML = ""; boards.foe.fx.innerHTML = "";
-        $("[data-toasts]").innerHTML = "";
+        $('[data-toasts]').innerHTML = "";
+        campaign = loadCampaign();
+        activeLevelNum = Math.max(1, n | 0);
+        levelCfg = levelConfig(activeLevelNum);
         state = newState();
         render();
+        if (showToast && levelCfg) toast("Level " + levelCfg.id + ": " + levelCfg.name, "info");
     }
+    function restartCurrentLevel() { startLevel(activeLevelNum, false); }
+    function nextCampaignLevel() {
+        if (online) return;
+        campaign = loadCampaign();
+        startLevel(Math.max(campaign.current | 0, activeLevelNum + 1), true);
+    }
+    function restart() { restartCurrentLevel(); }
 
     /* ---------- wiring ---------- */
     root.addEventListener("click", handleClick);
@@ -1491,6 +1792,7 @@ export function mount(root, context = {}) {
     } else {
         state = newState();
         render();
+        if (levelCfg) toast("Level " + levelCfg.id + ": " + levelCfg.name + " — " + levelCfg.objective, "info");
     }
 
     return {
@@ -1508,3 +1810,5 @@ export function mount(root, context = {}) {
         }
     };
 }
+
+

@@ -30,7 +30,137 @@ export function mount(root, context = {}) {
     const ALARM_MAX = 3, HEADSTART = 0.9, COUNT_T = 3.4;
     const SEAT_COL = ["#22d3ee", "#fb7185"];
     const SEAT_NAME = ["Ninja Biru", "Ninja Merah"];
-    const BEST_KEY = META.bestKey;
+    const BEST_KEY = "stickmanNinjaBest_v2";
+    const CAMPAIGN_KEY = "stickmanNinjaCampaign_v1";
+    const MAX_PREDEF = 100;
+
+    /* 100 handcrafted predefined stealth-stage levels (static, in-file).
+       Shape: { id, seed, w, guards, gSpd:[min,max], lamps, bush, gap, crate, coin, target:{time,alarms,coins} }
+       Objective: ambil gulungan lalu capai gerbang. Target = par waktu/alarm/koin.
+       Level 101+ uses deterministic generator from level number. */
+    const LEVELS = [
+      { id:1, seed:2654435761, w:2240, guards:2, gSpd:[36,57], lamps:590, bush:0.9, gap:0.08, crate:0.3, coin:1.1, target:{time:120, alarms:3, coins:3} },
+      { id:2, seed:1013904226, w:2298, guards:2, gSpd:[38,62], lamps:577, bush:0.9, gap:0.08, crate:0.3, coin:1.1, target:{time:119, alarms:3, coins:3} },
+      { id:3, seed:3668339987, w:2356, guards:2, gSpd:[35,62], lamps:565, bush:0.89, gap:0.08, crate:0.31, coin:1.09, target:{time:119, alarms:3, coins:3} },
+      { id:4, seed:2027808452, w:2415, guards:2, gSpd:[37,55], lamps:552, bush:0.89, gap:0.09, crate:0.36, coin:1.09, target:{time:118, alarms:3, coins:3} },
+      { id:5, seed:387276917, w:2273, guards:2, gSpd:[39,60], lamps:539, bush:0.88, gap:0.09, crate:0.31, coin:1.09, target:{time:118, alarms:3, coins:1} },
+      { id:6, seed:3041712678, w:2331, guards:3, gSpd:[36,60], lamps:527, bush:0.88, gap:0.12, crate:0.32, coin:1.08, target:{time:117, alarms:3, coins:3} },
+      { id:7, seed:1401181143, w:2389, guards:3, gSpd:[38,65], lamps:584, bush:0.87, gap:0.09, crate:0.32, coin:1.08, target:{time:117, alarms:3, coins:3} },
+      { id:8, seed:4055616904, w:2447, guards:3, gSpd:[40,58], lamps:572, bush:0.87, gap:0.1, crate:0.37, coin:1.08, target:{time:116, alarms:3, coins:4} },
+      { id:9, seed:2415085369, w:2505, guards:3, gSpd:[36,57], lamps:559, bush:0.86, gap:0.1, crate:0.32, coin:1.07, target:{time:116, alarms:3, coins:4} },
+      { id:10, seed:774553834, w:2364, guards:3, gSpd:[39,63], lamps:546, bush:0.94, gap:0.1, crate:0.33, coin:1.07, target:{time:115, alarms:3, coins:2} },
+      { id:11, seed:3428989595, w:2422, guards:3, gSpd:[41,68], lamps:534, bush:0.85, gap:0.1, crate:0.33, coin:1.06, target:{time:114, alarms:3, coins:4} },
+      { id:12, seed:1788458060, w:2480, guards:3, gSpd:[37,55], lamps:521, bush:0.85, gap:0.13, crate:0.38, coin:1.06, target:{time:114, alarms:3, coins:4} },
+      { id:13, seed:147926525, w:2538, guards:3, gSpd:[40,61], lamps:508, bush:0.85, gap:0.11, crate:0.34, coin:1.06, target:{time:113, alarms:3, coins:4} },
+      { id:14, seed:2802362286, w:2596, guards:3, gSpd:[42,66], lamps:566, bush:0.84, gap:0.11, crate:0.34, coin:1.05, target:{time:113, alarms:3, coins:4} },
+      { id:15, seed:1161830751, w:2455, guards:3, gSpd:[38,65], lamps:553, bush:0.84, gap:0.11, crate:0.34, coin:1.05, target:{time:112, alarms:3, coins:2} },
+      { id:16, seed:3816266512, w:2513, guards:4, gSpd:[41,59], lamps:541, bush:0.83, gap:0.11, crate:0.4, coin:1.05, target:{time:112, alarms:3, coins:4} },
+      { id:17, seed:2175734977, w:2571, guards:4, gSpd:[43,64], lamps:528, bush:0.83, gap:0.12, crate:0.35, coin:1.04, target:{time:111, alarms:3, coins:4} },
+      { id:18, seed:535203442, w:2629, guards:4, gSpd:[39,63], lamps:515, bush:0.82, gap:0.15, crate:0.35, coin:1.04, target:{time:111, alarms:3, coins:4} },
+      { id:19, seed:3189639203, w:2687, guards:4, gSpd:[41,68], lamps:503, bush:0.82, gap:0.12, crate:0.35, coin:1.04, target:{time:110, alarms:3, coins:4} },
+      { id:20, seed:1549107668, w:2545, guards:4, gSpd:[44,62], lamps:490, bush:0.89, gap:0.12, crate:0.41, coin:1.03, target:{time:109, alarms:3, coins:3} },
+      { id:21, seed:4203543429, w:2604, guards:4, gSpd:[40,61], lamps:547, bush:0.81, gap:0.12, crate:0.36, coin:1.03, target:{time:109, alarms:2, coins:5} },
+      { id:22, seed:2563011894, w:2662, guards:4, gSpd:[42,66], lamps:535, bush:0.8, gap:0.13, crate:0.36, coin:1.03, target:{time:108, alarms:2, coins:5} },
+      { id:23, seed:922480359, w:2720, guards:4, gSpd:[45,72], lamps:522, bush:0.8, gap:0.13, crate:0.37, coin:1.02, target:{time:108, alarms:2, coins:5} },
+      { id:24, seed:3576916120, w:2778, guards:4, gSpd:[41,59], lamps:510, bush:0.8, gap:0.16, crate:0.42, coin:1.02, target:{time:107, alarms:2, coins:5} },
+      { id:25, seed:1936384585, w:2636, guards:4, gSpd:[43,64], lamps:497, bush:0.79, gap:0.13, crate:0.37, coin:1.02, target:{time:107, alarms:2, coins:3} },
+      { id:26, seed:295853050, w:2695, guards:4, gSpd:[46,70], lamps:484, bush:0.79, gap:0.14, crate:0.38, coin:1.01, target:{time:106, alarms:2, coins:5} },
+      { id:27, seed:2950288811, w:2753, guards:4, gSpd:[42,69], lamps:472, bush:0.78, gap:0.14, crate:0.38, coin:1.01, target:{time:106, alarms:2, coins:5} },
+      { id:28, seed:1309757276, w:2811, guards:4, gSpd:[44,62], lamps:529, bush:0.78, gap:0.14, crate:0.43, coin:1, target:{time:105, alarms:2, coins:5} },
+      { id:29, seed:3964193037, w:2869, guards:4, gSpd:[46,67], lamps:516, bush:0.77, gap:0.14, crate:0.38, coin:1, target:{time:104, alarms:2, coins:5} },
+      { id:30, seed:2323661502, w:2727, guards:4, gSpd:[43,67], lamps:504, bush:0.85, gap:0.17, crate:0.39, coin:1, target:{time:104, alarms:2, coins:3} },
+      { id:31, seed:683129967, w:2785, guards:5, gSpd:[45,72], lamps:491, bush:0.76, gap:0.15, crate:0.39, coin:0.99, target:{time:103, alarms:2, coins:5} },
+      { id:32, seed:3337565728, w:2844, guards:5, gSpd:[47,65], lamps:479, bush:0.76, gap:0.15, crate:0.44, coin:0.99, target:{time:103, alarms:2, coins:6} },
+      { id:33, seed:1697034193, w:2902, guards:5, gSpd:[44,65], lamps:466, bush:0.75, gap:0.15, crate:0.4, coin:0.99, target:{time:102, alarms:2, coins:6} },
+      { id:34, seed:56502658, w:2960, guards:5, gSpd:[46,70], lamps:453, bush:0.75, gap:0.15, crate:0.4, coin:0.98, target:{time:102, alarms:2, coins:6} },
+      { id:35, seed:2710938419, w:2818, guards:5, gSpd:[48,75], lamps:511, bush:0.75, gap:0.16, crate:0.4, coin:0.98, target:{time:101, alarms:2, coins:4} },
+      { id:36, seed:1070406884, w:2876, guards:5, gSpd:[45,63], lamps:498, bush:0.74, gap:0.19, crate:0.46, coin:0.98, target:{time:101, alarms:2, coins:6} },
+      { id:37, seed:3724842645, w:2935, guards:5, gSpd:[47,68], lamps:485, bush:0.74, gap:0.16, crate:0.41, coin:0.97, target:{time:100, alarms:2, coins:6} },
+      { id:38, seed:2084311110, w:2993, guards:5, gSpd:[49,73], lamps:473, bush:0.73, gap:0.16, crate:0.41, coin:0.97, target:{time:99, alarms:2, coins:6} },
+      { id:39, seed:443779575, w:3051, guards:5, gSpd:[46,73], lamps:460, bush:0.73, gap:0.16, crate:0.42, coin:0.97, target:{time:99, alarms:2, coins:6} },
+      { id:40, seed:3098215336, w:2909, guards:5, gSpd:[48,66], lamps:448, bush:0.8, gap:0.17, crate:0.47, coin:0.96, target:{time:98, alarms:2, coins:4} },
+      { id:41, seed:1457683801, w:2967, guards:5, gSpd:[50,71], lamps:435, bush:0.72, gap:0.17, crate:0.42, coin:0.96, target:{time:98, alarms:2, coins:6} },
+      { id:42, seed:4112119562, w:3025, guards:5, gSpd:[46,70], lamps:492, bush:0.71, gap:0.2, crate:0.42, coin:0.96, target:{time:97, alarms:2, coins:6} },
+      { id:43, seed:2471588027, w:3084, guards:5, gSpd:[49,76], lamps:480, bush:0.71, gap:0.17, crate:0.43, coin:0.95, target:{time:97, alarms:2, coins:6} },
+      { id:44, seed:831056492, w:3142, guards:5, gSpd:[51,69], lamps:467, bush:0.7, gap:0.18, crate:0.48, coin:0.95, target:{time:96, alarms:2, coins:6} },
+      { id:45, seed:3485492253, w:3000, guards:5, gSpd:[47,68], lamps:454, bush:0.7, gap:0.18, crate:0.43, coin:0.94, target:{time:96, alarms:2, coins:5} },
+      { id:46, seed:1844960718, w:3058, guards:5, gSpd:[50,74], lamps:442, bush:0.7, gap:0.18, crate:0.44, coin:0.94, target:{time:95, alarms:2, coins:7} },
+      { id:47, seed:204429183, w:3116, guards:5, gSpd:[52,79], lamps:429, bush:0.69, gap:0.18, crate:0.44, coin:0.94, target:{time:94, alarms:2, coins:7} },
+      { id:48, seed:2858864944, w:3175, guards:5, gSpd:[48,66], lamps:417, bush:0.69, gap:0.21, crate:0.49, coin:0.93, target:{time:94, alarms:2, coins:7} },
+      { id:49, seed:1218333409, w:3233, guards:5, gSpd:[51,72], lamps:474, bush:0.68, gap:0.19, crate:0.45, coin:0.93, target:{time:93, alarms:2, coins:7} },
+      { id:50, seed:3872769170, w:3091, guards:5, gSpd:[53,77], lamps:461, bush:0.76, gap:0.19, crate:0.45, coin:0.93, target:{time:93, alarms:2, coins:5} },
+      { id:51, seed:2232237635, w:3149, guards:5, gSpd:[49,76], lamps:449, bush:0.67, gap:0.19, crate:0.45, coin:0.92, target:{time:92, alarms:2, coins:7} },
+      { id:52, seed:591706100, w:3207, guards:5, gSpd:[51,69], lamps:436, bush:0.67, gap:0.19, crate:0.5, coin:0.92, target:{time:92, alarms:2, coins:7} },
+      { id:53, seed:3246141861, w:3265, guards:5, gSpd:[54,75], lamps:423, bush:0.66, gap:0.2, crate:0.46, coin:0.92, target:{time:91, alarms:2, coins:7} },
+      { id:54, seed:1605610326, w:3324, guards:5, gSpd:[50,74], lamps:411, bush:0.66, gap:0.23, crate:0.46, coin:0.91, target:{time:91, alarms:2, coins:7} },
+      { id:55, seed:4260046087, w:3182, guards:5, gSpd:[52,79], lamps:398, bush:0.65, gap:0.2, crate:0.46, coin:0.91, target:{time:90, alarms:2, coins:5} },
+      { id:56, seed:2619514552, w:3240, guards:6, gSpd:[55,73], lamps:456, bush:0.65, gap:0.2, crate:0.52, coin:0.91, target:{time:99, alarms:2, coins:7} },
+      { id:57, seed:978983017, w:3298, guards:6, gSpd:[51,72], lamps:443, bush:0.65, gap:0.2, crate:0.47, coin:0.9, target:{time:99, alarms:2, coins:8} },
+      { id:58, seed:3633418778, w:3356, guards:6, gSpd:[53,77], lamps:430, bush:0.64, gap:0.21, crate:0.47, coin:0.9, target:{time:98, alarms:2, coins:8} },
+      { id:59, seed:1992887243, w:3415, guards:6, gSpd:[56,83], lamps:418, bush:0.64, gap:0.21, crate:0.48, coin:0.89, target:{time:98, alarms:2, coins:8} },
+      { id:60, seed:352355708, w:3273, guards:6, gSpd:[52,70], lamps:405, bush:0.71, gap:0.24, crate:0.53, coin:0.89, target:{time:97, alarms:2, coins:6} },
+      { id:61, seed:3006791469, w:3331, guards:6, gSpd:[54,75], lamps:392, bush:0.63, gap:0.21, crate:0.48, coin:0.89, target:{time:97, alarms:2, coins:8} },
+      { id:62, seed:1366259934, w:3389, guards:6, gSpd:[56,80], lamps:380, bush:0.62, gap:0.22, crate:0.48, coin:0.88, target:{time:96, alarms:2, coins:8} },
+      { id:63, seed:4020695695, w:3447, guards:6, gSpd:[53,80], lamps:437, bush:0.62, gap:0.22, crate:0.49, coin:0.88, target:{time:96, alarms:2, coins:8} },
+      { id:64, seed:2380164160, w:3505, guards:6, gSpd:[55,73], lamps:425, bush:0.61, gap:0.22, crate:0.54, coin:0.88, target:{time:95, alarms:2, coins:8} },
+      { id:65, seed:739632625, w:3364, guards:6, gSpd:[57,78], lamps:412, bush:0.61, gap:0.22, crate:0.49, coin:0.87, target:{time:94, alarms:2, coins:6} },
+      { id:66, seed:3394068386, w:3422, guards:6, gSpd:[54,78], lamps:399, bush:0.6, gap:0.25, crate:0.5, coin:0.87, target:{time:94, alarms:2, coins:8} },
+      { id:67, seed:1753536851, w:3480, guards:6, gSpd:[56,83], lamps:387, bush:0.6, gap:0.23, crate:0.5, coin:0.87, target:{time:93, alarms:2, coins:8} },
+      { id:68, seed:113005316, w:3538, guards:6, gSpd:[58,76], lamps:374, bush:0.6, gap:0.23, crate:0.55, coin:0.86, target:{time:93, alarms:2, coins:8} },
+      { id:69, seed:2767441077, w:3596, guards:6, gSpd:[55,76], lamps:361, bush:0.59, gap:0.23, crate:0.51, coin:0.86, target:{time:92, alarms:2, coins:8} },
+      { id:70, seed:1126909542, w:3455, guards:6, gSpd:[57,81], lamps:419, bush:0.67, gap:0.23, crate:0.51, coin:0.86, target:{time:92, alarms:2, coins:7} },
+      { id:71, seed:3781345303, w:3513, guards:6, gSpd:[59,86], lamps:406, bush:0.58, gap:0.24, crate:0.51, coin:0.85, target:{time:91, alarms:2, coins:9} },
+      { id:72, seed:2140813768, w:3571, guards:6, gSpd:[56,74], lamps:394, bush:0.58, gap:0.27, crate:0.57, coin:0.85, target:{time:91, alarms:2, coins:9} },
+      { id:73, seed:500282233, w:3629, guards:6, gSpd:[58,79], lamps:381, bush:0.57, gap:0.24, crate:0.52, coin:0.85, target:{time:90, alarms:2, coins:9} },
+      { id:74, seed:3154717994, w:3687, guards:6, gSpd:[60,84], lamps:368, bush:0.57, gap:0.24, crate:0.52, coin:0.84, target:{time:89, alarms:2, coins:9} },
+      { id:75, seed:1514186459, w:3545, guards:6, gSpd:[56,83], lamps:356, bush:0.56, gap:0.24, crate:0.52, coin:0.84, target:{time:89, alarms:2, coins:7} },
+      { id:76, seed:4168622220, w:3604, guards:6, gSpd:[59,77], lamps:343, bush:0.56, gap:0.25, crate:0.58, coin:0.83, target:{time:88, alarms:2, coins:9} },
+      { id:77, seed:2528090685, w:3662, guards:6, gSpd:[61,82], lamps:400, bush:0.55, gap:0.25, crate:0.53, coin:0.83, target:{time:88, alarms:2, coins:9} },
+      { id:78, seed:887559150, w:3720, guards:6, gSpd:[57,81], lamps:388, bush:0.55, gap:0.28, crate:0.53, coin:0.83, target:{time:87, alarms:2, coins:9} },
+      { id:79, seed:3541994911, w:3778, guards:6, gSpd:[60,87], lamps:375, bush:0.55, gap:0.25, crate:0.54, coin:0.82, target:{time:87, alarms:2, coins:9} },
+      { id:80, seed:1901463376, w:3636, guards:6, gSpd:[62,80], lamps:363, bush:0.62, gap:0.26, crate:0.59, coin:0.82, target:{time:86, alarms:2, coins:7} },
+      { id:81, seed:260931841, w:3695, guards:7, gSpd:[58,79], lamps:350, bush:0.54, gap:0.26, crate:0.54, coin:0.82, target:{time:86, alarms:2, coins:9} },
+      { id:82, seed:2915367602, w:3753, guards:7, gSpd:[61,85], lamps:337, bush:0.53, gap:0.26, crate:0.55, coin:0.81, target:{time:85, alarms:2, coins:10} },
+      { id:83, seed:1274836067, w:3811, guards:7, gSpd:[63,90], lamps:325, bush:0.53, gap:0.26, crate:0.55, coin:0.81, target:{time:84, alarms:2, coins:10} },
+      { id:84, seed:3929271828, w:3869, guards:7, gSpd:[59,77], lamps:382, bush:0.52, gap:0.29, crate:0.6, coin:0.81, target:{time:84, alarms:2, coins:10} },
+      { id:85, seed:2288740293, w:3727, guards:7, gSpd:[61,82], lamps:369, bush:0.52, gap:0.27, crate:0.55, coin:0.8, target:{time:83, alarms:2, coins:8} },
+      { id:86, seed:648208758, w:3785, guards:7, gSpd:[64,88], lamps:357, bush:0.51, gap:0.27, crate:0.56, coin:0.8, target:{time:83, alarms:2, coins:10} },
+      { id:87, seed:3302644519, w:3844, guards:7, gSpd:[60,87], lamps:344, bush:0.51, gap:0.27, crate:0.56, coin:0.8, target:{time:82, alarms:2, coins:10} },
+      { id:88, seed:1662112984, w:3902, guards:7, gSpd:[62,80], lamps:332, bush:0.5, gap:0.27, crate:0.61, coin:0.79, target:{time:82, alarms:2, coins:10} },
+      { id:89, seed:21581449, w:3960, guards:7, gSpd:[65,86], lamps:319, bush:0.5, gap:0.28, crate:0.57, coin:0.79, target:{time:81, alarms:2, coins:10} },
+      { id:90, seed:2676017210, w:3818, guards:7, gSpd:[61,85], lamps:306, bush:0.58, gap:0.31, crate:0.57, coin:0.79, target:{time:81, alarms:2, coins:8} },
+      { id:91, seed:1035485675, w:3876, guards:7, gSpd:[63,90], lamps:364, bush:0.49, gap:0.28, crate:0.57, coin:0.78, target:{time:80, alarms:2, coins:10} },
+      { id:92, seed:3689921436, w:3935, guards:7, gSpd:[66,84], lamps:351, bush:0.49, gap:0.28, crate:0.63, coin:0.78, target:{time:79, alarms:2, coins:10} },
+      { id:93, seed:2049389901, w:3993, guards:7, gSpd:[62,83], lamps:338, bush:0.48, gap:0.28, crate:0.58, coin:0.77, target:{time:79, alarms:2, coins:10} },
+      { id:94, seed:408858366, w:4051, guards:7, gSpd:[64,88], lamps:326, bush:0.48, gap:0.29, crate:0.58, coin:0.77, target:{time:78, alarms:2, coins:11} },
+      { id:95, seed:3063294127, w:3909, guards:8, gSpd:[66,93], lamps:313, bush:0.47, gap:0.29, crate:0.58, coin:0.77, target:{time:78, alarms:2, coins:9} },
+      { id:96, seed:1422762592, w:3967, guards:8, gSpd:[63,81], lamps:301, bush:0.47, gap:0.32, crate:0.64, coin:0.76, target:{time:77, alarms:2, coins:11} },
+      { id:97, seed:4077198353, w:4025, guards:8, gSpd:[65,86], lamps:288, bush:0.46, gap:0.29, crate:0.59, coin:0.76, target:{time:77, alarms:2, coins:11} },
+      { id:98, seed:2436666818, w:4084, guards:8, gSpd:[67,91], lamps:345, bush:0.46, gap:0.3, crate:0.59, coin:0.76, target:{time:76, alarms:2, coins:11} },
+      { id:99, seed:796135283, w:4142, guards:8, gSpd:[64,91], lamps:333, bush:0.45, gap:0.3, crate:0.6, coin:0.75, target:{time:76, alarms:2, coins:11} },
+      { id:100, seed:3450571044, w:4000, guards:8, gSpd:[66,84], lamps:320, bush:0.53, gap:0.3, crate:0.65, coin:0.75, target:{time:75, alarms:2, coins:9} },
+    ];
+
+    function getLevelDef(levelNum) {
+        const n = Math.max(1, Math.floor(levelNum));
+        if (n <= MAX_PREDEF) return LEVELS[n - 1];
+        // 101+ endless: deterministic generator from level number
+        const i = n;
+        const t = Math.min(1, (i - 101) / 120); // ramps then caps
+        const seed = ((i * 2654435761) ^ 0xA5A5A5A5) >>> 0;
+        const w = Math.round(3400 + (i % 9) * 90 + Math.min(900, (i - 100) * 6));
+        const guards = clamp(6 + Math.floor((i - 101) / 18), 6, 9);
+        const spdMin = Math.round(52 + Math.min(28, (i - 101) * 0.35) + (i % 4) * 2);
+        const spdMax = Math.round(spdMin + 20 + (i % 3) * 4);
+        const lamps = Math.max(220, Math.round(420 - Math.min(160, (i - 101) * 1.5) - (i % 5) * 12));
+        const bush = clamp(0.62 - Math.min(0.25, (i - 101) * 0.002) + ((i % 7 === 0) ? 0.08 : 0), 0.2, 0.75);
+        const gap = clamp(0.18 + Math.min(0.14, (i - 101) * 0.0012) + ((i % 6 === 0) ? 0.03 : 0), 0.1, 0.35);
+        const crate = clamp(0.42 + Math.min(0.2, (i - 101) * 0.0015) + ((i % 4 === 0) ? 0.04 : 0), 0.3, 0.7);
+        const coin = clamp(0.9 - Math.min(0.25, (i - 101) * 0.002), 0.45, 1.0);
+        const time = Math.max(55, Math.round(95 - Math.min(25, (i - 101) * 0.2)));
+        const coins = Math.max(6, Math.round(8 + Math.min(8, (i - 101) * 0.08)));
+        return { id:i, seed, w, guards, gSpd:[spdMin, spdMax], lamps, bush, gap, crate, coin, target:{time, alarms:2, coins}, endless:true };
+    }
 
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -80,13 +210,15 @@ export function mount(root, context = {}) {
     }
 
     /* ================= generator level (deterministik + tervalidasi) ================= */
-    function genCore(seed) {
+    function genCore(seed, def) {
         const r = mulberry32(seed);
-        const W = Math.floor(2800 + r() * 1400);
+        const W = Math.floor(def?.w || (2800 + r() * 1400));
+        const gapChance = clamp(def?.gap ?? 0.22, 0.05, 0.35);
+        const crateChance = clamp(def?.crate ?? 0.40, 0.2, 0.75);
         const grounds = [[0, 520]]; const crates = []; let x = 520;
         while (x < W - 560) {
             const feat = r();
-            if (feat < 0.22) {
+            if (feat < gapChance) {
                 x += 90 + r() * 60;                       // jurang <= 150 (lompat ganda aman)
                 const seg = 280 + r() * 260;
                 grounds.push([x, Math.min(x + seg, W - 380)]); x += seg;
@@ -94,7 +226,7 @@ export function mount(root, context = {}) {
                 const seg = 320 + r() * 260;
                 const g0 = x, g1 = Math.min(x + seg, W - 380);
                 grounds.push([g0, g1]); x = g1;
-                if (feat < 0.62 && g1 - g0 > 240) {
+                if (feat < gapChance + crateChance && g1 - g0 > 240) {
                     const n = 1 + Math.floor(r() * 2);
                     for (let i = 0; i < n; i++) {
                         const cx = g0 + 90 + r() * (g1 - g0 - 200);
@@ -143,22 +275,25 @@ export function mount(root, context = {}) {
         return false;
     }
 
-    function buildLevel(seed) {
+    function buildLevel(seed, def) {
         let core = null, used = seed >>> 0;
         for (let i = 0; i < 8; i++) {
-            const c = genCore((used + i) >>> 0);
+            const c = genCore((used + i) >>> 0, def);
             if (validateLevel(c)) { core = c; used = (used + i) >>> 0; break; }
         }
-        if (!core) { core = genCore(used); core.grounds = [[0, core.W]]; core.crates = []; } // fallback: pasti rata
-        const L = { seed: used, W: core.W, grounds: core.grounds, crates: core.crates, plats: [], bushes: [], lamps: [], guards: [], coins: [], cps: [], scroll: { x: core.W - 360, y: GY }, gate: { x: core.W - 110 }, hills: [], pagodas: [], stars: [] };
+        if (!core) { core = genCore(used, def); core.grounds = [[0, core.W]]; core.crates = []; } // fallback: pasti rata
+        const L = { seed: used, W: core.W, grounds: core.grounds, crates: core.crates, plats: [], bushes: [], lamps: [], guards: [], coins: [], cps: [], scroll: { x: core.W - 360, y: GY }, gate: { x: core.W - 110 }, hills: [], pagodas: [], stars: [], def: def || null, levelNum: def?.id || 0 };
         const r = mulberry32(used ^ 0x9e3779b9);
+        const bushChance = clamp(def?.bush ?? 0.7, 0.15, 0.95);
+        const lampEvery = Math.max(220, def?.lamps || 480);
+        const coinMul = clamp(def?.coin ?? 1, 0.4, 1.4);
 
         for (const g of L.grounds) {
             const len = g[1] - g[0];
             if (len > 300 && r() < 0.55) L.plats.push([g[0] + 60 + r() * (len - 220), GY - 118 - r() * 24, 90 + r() * 60]);
-            if (len > 220 && r() < 0.7) L.bushes.push({ x: g[0] + 50 + r() * (len - 160), w: 70 + r() * 40 });
+            if (len > 220 && r() < bushChance) L.bushes.push({ x: g[0] + 50 + r() * (len - 160), w: 70 + r() * 40 });
         }
-        for (let lx = 320; lx < L.W - 320; lx += 380 + r() * 200)
+        for (let lx = 320; lx < L.W - 320; lx += lampEvery * (0.8 + r() * 0.4))
             if (groundAt(L, lx)) L.lamps.push({ x: lx, r: 90 + r() * 30 });
 
         L.cps.push(70);
@@ -168,7 +303,9 @@ export function mount(root, context = {}) {
             if (seg) { cx = clamp(cx, seg[0] + 40, seg[1] - 40); L.cps.push(cx); }
         }
         const eligible = L.grounds.filter((g) => g[0] > 420 && g[1] < L.W - 420 && g[1] - g[0] > 180);
-        const want = clamp(Math.round(L.W / 560), 4, 7);
+        const want = clamp(def?.guards ?? Math.round(L.W / 560), 2, 9);
+        const spdMin = def?.gSpd?.[0] ?? 42;
+        const spdMax = def?.gSpd?.[1] ?? 68;
         for (const g of eligible) {
             if (L.guards.length >= want) break;
             let a = g[0] + 40, b = g[1] - 40;
@@ -179,15 +316,15 @@ export function mount(root, context = {}) {
             a = best[0]; b = best[1];
             for (const cp of L.cps) if (cp > a - 130 && cp < b + 130) { if (cp - a < b - cp) a = Math.max(a, cp + 130); else b = Math.min(b, cp - 130); }
             if (b - a < 120) continue;
-            L.guards.push({ a, b, x: a + r() * (b - a), spd: 42 + r() * 26, dir: r() < 0.5 ? -1 : 1 });
+            L.guards.push({ a, b, x: a + r() * (b - a), spd: spdMin + r() * Math.max(1, spdMax - spdMin), dir: r() < 0.5 ? -1 : 1 });
         }
         let cid = 0;
-        for (const c of L.crates) if (r() < 0.5) for (let i = 0; i < 3; i++) L.coins.push({ id: cid++, x: c[0] + c[2] / 2 + (i - 1) * 26, y: c[1] - 34 - (i === 1 ? 14 : 0) });
+        for (const c of L.crates) if (r() < (0.35 + 0.35 * coinMul)) for (let i = 0; i < 3; i++) L.coins.push({ id: cid++, x: c[0] + c[2] / 2 + (i - 1) * 26, y: c[1] - 34 - (i === 1 ? 14 : 0) });
         for (let i = 0; i < L.grounds.length - 1; i++) {
             const g0 = L.grounds[i][1], g1 = L.grounds[i + 1][0];
-            if (g1 > g0) for (let k = 0; k < 3; k++) L.coins.push({ id: cid++, x: g0 + (g1 - g0) * (k + 1) / 4, y: GY - 120 - (k === 1 ? 16 : 0) });
+            if (g1 > g0) for (let k = 0; k < 3; k++) if (r() < coinMul) L.coins.push({ id: cid++, x: g0 + (g1 - g0) * (k + 1) / 4, y: GY - 120 - (k === 1 ? 16 : 0) });
         }
-        for (const p of L.plats) for (let k = 0; k < 3; k++) L.coins.push({ id: cid++, x: p[0] + p[2] * (k + 1) / 4, y: p[1] - 22 });
+        for (const p of L.plats) for (let k = 0; k < 3; k++) if (r() < coinMul) L.coins.push({ id: cid++, x: p[0] + p[2] * (k + 1) / 4, y: p[1] - 22 });
         for (let i = 0; i < 40; i++) { const hx = i * 170; L.hills.push([hx, 50 + r() * 90]); }
         for (let px = 200; px < L.W * 0.45 + VW; px += 420 + r() * 260) L.pagodas.push([px, 40 + r() * 40]);
         for (let i = 0; i < 70; i++) L.stars.push([r() * VW, r() * 200, r() * 6.28]);
@@ -198,14 +335,14 @@ export function mount(root, context = {}) {
     const ui = createGameShell(root, {
       prefix: "sn",
       category: context.category || META.category,
-      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      hud: { hiddenChips: ["score", "hp", "lives", "combo"] },
       info: [
         { raw: '<span class="gui-chip" data-h-mode>Solo</span>' },
+        { raw: '<span class="gui-chip">LEVEL <b data-h-level>1</b><span data-h-level-tag></span></span>' },
         { raw: '<span class="gui-chip">TIME <b data-h-time>0.0</b>s</span>' },
         { raw: '<span class="gui-chip" data-h-scroll>SCROLL —</span>' },
         { raw: '<span class="gui-chip">ALARM <b data-h-alarm>0</b>/3</span>' },
         { raw: '<span class="gui-chip">SMOKE <b data-h-smk>2</b> · STONE <b data-h-stn>3</b></span>' },
-        { raw: '<span class="gui-chip" data-h-seed>Seed —</span>' },
         { raw: '<span class="gui-chip acc" data-h-best>Best —</span>' },
         { raw: '<span class="gui-chip bad" data-h-cheat hidden>CHEAT</span>' },
       ],
@@ -228,11 +365,11 @@ export function mount(root, context = {}) {
       overlays: {
         menu: {
           title: "Stickman Ninja",
-          headExtra: '<span class="gui-tag">Stealth race</span>',
-          body: '<p class="sub">Run and sneak to the right, take the scroll, then reach the gate — both happen on touch. Avoid guard vision cones, hide in bushes/darkness, and takedown from behind.</p>' +
+          headExtra: '<span class="gui-tag">Stealth campaign</span>',
+          body: '<p class="sub">Run and sneak to the right, take the scroll, then reach the gate. 100 stage stealth terkurasi, lalu endless dari level 101+.</p>' +
             '<div class="gui-actions" data-menu-modes><button class="gui-btn gui-primary" type="button" data-act="solo">Solo</button><button class="gui-btn" type="button" data-act="bot">Race vs Bot</button><button class="gui-btn gui-primary" type="button" data-act="online" hidden>Start race</button></div>' +
             '<p class="sub" data-menu-wait hidden>Waiting for the host to start the race…</p>' +
-            '<div class="gui-actions"><span class="gui-chip" data-menu-seed>Seed —</span><button class="gui-btn ghost" type="button" data-act="shuffle" data-shuffle-btn>Random level</button><span class="gui-chip acc" data-menu-best>Best —</span></div>',
+            '<div class="gui-actions"><button class="gui-btn ghost" type="button" data-act="prev-level" data-prev-btn>◀</button><span class="gui-chip" data-menu-level>Level 1</span><button class="gui-btn ghost" type="button" data-act="next-level" data-next-btn>▶</button><span class="gui-chip acc" data-menu-best>Best —</span></div>',
           footHTML: '<div class="gui-foot"><span class="gui-note">Press H for help</span><div class="gui-actions"><button class="gui-btn" type="button" data-act="help">How to play</button></div></div>',
         },
         help: {
@@ -276,7 +413,7 @@ export function mount(root, context = {}) {
         end: {
           title: '<span data-end-title>Misi Selesai</span><span class="gui-tag">Hasil</span>',
           body: '<div class="sn-big" data-end-rank>S</div><div class="sn-stats" data-end-stats></div>',
-          footHTML: '<div class="gui-foot"><div class="gui-actions" data-end-btns><button class="gui-btn gui-primary" type="button" data-act="new">New level</button><button class="gui-btn" type="button" data-act="again">Same level</button><button class="gui-btn ghost" type="button" data-act="menu">Menu</button></div><p class="sub" data-end-wait hidden>Waiting for the host to start a new level…</p></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions" data-end-btns><button class="gui-btn gui-primary" type="button" data-act="next-level-play">Next Level</button><button class="gui-btn" type="button" data-act="again">Retry Level</button><button class="gui-btn ghost" type="button" data-act="menu">Menu</button></div><p class="sub" data-end-wait hidden>Waiting for the host to start a new level…</p></div>',
         },
       },
       pad: {
@@ -345,11 +482,11 @@ export function mount(root, context = {}) {
         app: $("[data-sn]"), cv: $("[data-cv]"), board: $("[data-board]"), meter: $("[data-meter]"), meterFill: $("[data-meter] i"),
         toasts: $("[data-toasts]"), count: $("[data-count]"), countNum: $("[data-count] b"), touch: $("[data-touch]"),
         ovMenu: $('[data-ov="menu"]'), ovHelp: $('[data-ov="help"]'), ovCheat: $('[data-ov="cheat"]'), ovPause: $('[data-ov="pause"]'), ovEnd: $('[data-ov="end"]'),
-        menuModes: $("[data-menu-modes]"), menuWait: $("[data-menu-wait]"), menuSeed: $("[data-menu-seed]"), menuBest: $("[data-menu-best]"),
-        btnOnline: $('[data-act="online"]'), btnSolo: $('[data-act="solo"]'), btnBot: $('[data-act="bot"]'), btnShuffle: $("[data-shuffle-btn]"),
+        menuModes: $("[data-menu-modes]"), menuWait: $("[data-menu-wait]"), menuLevel: $("[data-menu-level]"), menuBest: $("[data-menu-best]"),
+        btnOnline: $('[data-act="online"]'), btnSolo: $('[data-act="solo"]'), btnBot: $('[data-act="bot"]'), btnPrev: $("[data-prev-btn]"), btnNext: $("[data-next-btn]"),
         endTitle: $("[data-end-title]"), endRank: $("[data-end-rank]"), endStats: $("[data-end-stats]"), endBtns: $("[data-end-btns]"), endWait: $("[data-end-wait]"),
-        hMode: $("[data-h-mode]"), hTime: $("[data-h-time]"), hScroll: $("[data-h-scroll]"), hAlarm: $("[data-h-alarm]"),
-        hSmk: $("[data-h-smk]"), hStn: $("[data-h-stn]"), hSeed: $("[data-h-seed]"), hBest: $("[data-h-best]"), hCheat: $("[data-h-cheat]"),
+        hMode: $("[data-h-mode]"), hLevel: $("[data-h-level]"), hLevelTag: $("[data-h-level-tag]"), hTime: $("[data-h-time]"), hScroll: $("[data-h-scroll]"), hAlarm: $("[data-h-alarm]"),
+        hSmk: $("[data-h-smk]"), hStn: $("[data-h-stn]"), hBest: $("[data-h-best]"), hCheat: $("[data-h-cheat]"),
         cheatBtn: $("[data-cheat-btn]"), pauseBtn: $("[data-pause-btn]"), restartBtn: $("[data-restart-btn]"), soundBtn: $('[data-act="sound"]'),
     };
     /* UI-kit alias: tombol standar memakai atribut lama. */
@@ -365,6 +502,7 @@ export function mount(root, context = {}) {
 
     /* ================= state ================= */
     let L = null, S = null, destroyed = false;
+    let curLevelNum = 1;
     let curSeed = randomSeed(), gameKind = "solo";
     let mySeat = 0, oppName = online ? "Pemain 2" : "BOT";
     let roomData = room?.room || null;
@@ -376,6 +514,13 @@ export function mount(root, context = {}) {
     let helpOpen = false, cheatsOpen = false, nowShift = 0, pauseStart = 0;
     const nowMs = () => performance.now() - nowShift;
     let best = 0; try { best = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch (e) { }
+    let campaign = { unlocked: 1 };
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && typeof raw === "object" && Number.isFinite(raw.unlocked)) campaign.unlocked = clamp(Math.floor(raw.unlocked), 1, 9999);
+    } catch (e) { campaign = { unlocked: 1 }; }
+    function saveCampaign() { try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(campaign)); } catch (e) { } }
+    curLevelNum = clamp(campaign.unlocked, 1, 9999);
     let muted = false; try { muted = localStorage.getItem("snMuted") === "1"; } catch (e) { }
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("sn-help-seen") === "1"; } catch (e) { seenHelp = true; }
@@ -450,9 +595,14 @@ export function mount(root, context = {}) {
     function makeGuards() {
         return L.guards.map((g, i) => ({ id: i, x: g.x, a: g.a, b: g.b, dir: g.dir, spd: g.spd, faceA: g.dir > 0 ? 0 : Math.PI, state: "patrol", pauseT: 0, investT: 0, investX: 0, alertT: 0, koT: 0, tx: g.x }));
     }
-    function freshState(kind, seed) {
+    function buildLevelFor(levelNum) {
+        const def = getLevelDef(levelNum);
+        return buildLevel(def.seed, def);
+    }
+    function freshState(kind, levelNum) {
         gameKind = kind;
-        L = buildLevel(seed); curSeed = L.seed;
+        curLevelNum = Math.max(1, Math.floor(levelNum || curLevelNum || 1));
+        L = buildLevelFor(curLevelNum); curSeed = L.seed;
         const roles = online ? (Math.random() < 0.5 ? { host: 0, guest: 1 } : { host: 1, guest: 0 }) : { host: 0, guest: 1 };
         mySeat = online ? (isHost ? roles.host : roles.guest) : 0;
         const first = Math.random() < 0.5 ? 0 : 1; // acak: siapa jalan duluan
@@ -461,31 +611,33 @@ export function mount(root, context = {}) {
         const r1 = two ? makeRacer(1, first === 1 ? 110 : 70, SEAT_NAME[1], kind === "bot") : null;
         if (online) { r0.bot = false; r1.bot = false; }
         return {
-            phase: "count", kind, seed: L.seed, t: 0, count: COUNT_T, first, roles, rel: [first === 0 ? 0 : HEADSTART, first === 1 ? 0 : HEADSTART],
+            phase: "count", kind, seed: L.seed, levelNum: curLevelNum, t: 0, count: COUNT_T, first, roles, rel: [first === 0 ? 0 : HEADSTART, first === 1 ? 0 : HEADSTART],
             racers: two ? [r0, r1] : [r0, null], guards: makeGuards(), smokes: [], stones: [], coinsTaken: {},
             scrollTaken: -1, winner: null, cheated: false, ev: [],
         };
     }
     function menuState() {
-        L = buildLevel(curSeed); curSeed = L.seed;
-        return { phase: "menu", kind: gameKind, seed: L.seed, t: 0, count: 0, first: 0, roles: { host: 0, guest: 1 }, rel: [0, 0], racers: [makeRacer(0, 70, "", false), null], guards: makeGuards(), smokes: [], stones: [], coinsTaken: {}, scrollTaken: -1, winner: null, cheated: false, ev: [] };
+        L = buildLevelFor(curLevelNum); curSeed = L.seed;
+        return { phase: "menu", kind: gameKind, seed: L.seed, levelNum: curLevelNum, t: 0, count: 0, first: 0, roles: { host: 0, guest: 1 }, rel: [0, 0], racers: [makeRacer(0, 70, "", false), null], guards: makeGuards(), smokes: [], stones: [], coinsTaken: {}, scrollTaken: -1, winner: null, cheated: false, ev: [] };
     }
-    function startMatch(kind, seed) {
+    function startMatch(kind, levelNum) {
         Object.keys(cheats).forEach((k) => (cheats[k] = false));
         root.querySelectorAll("[data-cheat]").forEach((c) => {
             c.classList.remove("on");
             const em = c.querySelector("em");
             if (em) em.textContent = "OFF";
         });
-        S = freshState(kind, seed);
+        S = freshState(kind, levelNum == null ? curLevelNum : levelNum);
         inputs = [{ ...keys }, {}];
         autopilot = false; lastGuestInput = nowMs();
         parts = []; camX = 0; shake = 0; hitstop = 0;
         hideAllOv(); el.count.hidden = false;
+        const lvlMsg = `Level ${S.levelNum}${S.levelNum > MAX_PREDEF ? " (Endless)" : ""}`;
         if (online) {
-            toast(`Kamu: ${SEAT_NAME[mySeat]} (${mySeat === 0 ? "P1" : "P2"}) — diacak!`);
+            toast(`${lvlMsg} — Kamu: ${SEAT_NAME[mySeat]} (${mySeat === 0 ? "P1" : "P2"})`);
             netToast(`${SEAT_NAME[S.first]} jalan duluan!`);
-        } else if (kind === "bot") toast(`${S.first === 0 ? "Kamu" : "Bot"} jalan duluan! (diacak)`);
+        } else if (kind === "bot") toast(`${lvlMsg} — ${S.first === 0 ? "Kamu" : "Bot"} jalan duluan!`);
+        else toast(`${lvlMsg} — Ambil gulungan, capai gerbang!`);
         publish(true);
     }
 
@@ -1068,19 +1220,23 @@ export function mount(root, context = {}) {
     function hud() {
         if (!S) return;
         const me = myRacer();
+        const lvl = S.levelNum || curLevelNum;
+        const def = getLevelDef(lvl);
         el.hMode.textContent = online ? "Online" : S.kind === "bot" ? "vs Bot" : "Solo";
+        if (el.hLevel) el.hLevel.textContent = String(lvl);
+        if (el.hLevelTag) el.hLevelTag.textContent = lvl > MAX_PREDEF ? " ∞" : "";
         el.hTime.textContent = S.t.toFixed(1);
-        el.hScroll.textContent = S.scrollTaken < 0 ? "SCROLL belum diambil" : S.scrollTaken === mySeat ? "SCROLL dibawamu!" : "SCROLL dibawa lawan";
+        const targetTxt = def?.target ? ` · Target ${def.target.time}s / ≤${def.target.alarms} alarm` : "";
+        el.hScroll.textContent = (S.scrollTaken < 0 ? "SCROLL belum diambil" : S.scrollTaken === mySeat ? "SCROLL dibawamu!" : "SCROLL dibawa lawan") + (S.phase === "menu" ? targetTxt : "");
         el.hAlarm.textContent = me ? me.alarms : 0;
         el.hSmk.textContent = me ? (cheatActive() && cheats.gad ? "∞" : me.gad.smoke) : GAD_MAX.smoke;
         el.hStn.textContent = me ? (cheatActive() && cheats.gad ? "∞" : me.gad.stone) : GAD_MAX.stone;
-        el.hSeed.textContent = "Seed " + (S.seed % 100000);
         el.hBest.textContent = "Best " + (best || "—");
         el.hCheat.hidden = !cheatActive();
         const m = me ? me.meter : 0;
         el.meterFill.style.width = m + "%";
         el.meter.classList.toggle("hot", m > 60);
-        el.menuSeed.textContent = "Seed " + (curSeed % 100000);
+        if (el.menuLevel) el.menuLevel.textContent = `Level ${curLevelNum}${curLevelNum > MAX_PREDEF ? " (Endless)" : ""}`;
         el.menuBest.textContent = "Best " + (best || "—");
         if (S.phase === "count") { el.count.hidden = false; el.countNum.textContent = S.count > 0.4 ? Math.ceil(S.count - 0.4) : "GO!"; }
         else el.count.hidden = true;

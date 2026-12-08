@@ -69,7 +69,7 @@ const GAME_CSS = `
 
 
 
-/* ===== PUZZLE CATEGORY â€” gameplay CSS (shared Game UI kit migration) ===== */
+/* ===== PUZZLE CATEGORY — gameplay CSS (shared Game UI kit migration) ===== */
 `;
 
 
