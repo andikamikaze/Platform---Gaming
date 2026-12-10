@@ -1,0 +1,156 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import { MAX_MISS, MAX_SKIP, QUESTIONS, TARGET } from "./logic";
+import { WhoIsItScene } from "./scene";
+
+class WhoIsItGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: WhoIsItScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new WhoIsItScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const state = this.scene;
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Cheat runs are marked assisted and are not saved as a best score.",
+      }),
+      actions: [
+        {
+          label: `Reveal opponent card: ${state.revealCheatEnabled ? "ON" : "OFF"}`,
+          close: false,
+          onClick: () => {
+            state.toggleRevealCheat();
+            this.cheats();
+          },
+        },
+        {
+          label: `Auto-flip your board: ${state.autoFlipEnabled ? "ON" : "OFF"}`,
+          close: false,
+          onClick: () => {
+            state.toggleAutoFlipCheat();
+            this.cheats();
+          },
+        },
+        { label: "Skip current turn", onClick: () => state.skipTurnCheat() },
+        { label: "Add +1 score", onClick: () => state.awardScoreCheat() },
+        { label: "Show a hint", onClick: () => state.hintCheat() },
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function helpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  const groups: Array<{ group: string; items: string[] }> = [];
+  for (const question of QUESTIONS) {
+    let entry = groups.find((group) => group.group === question.group);
+    if (!entry) {
+      entry = { group: question.group, items: [] };
+      groups.push(entry);
+    }
+    entry.items.push(question.text.replace(/\?$/, ""));
+  }
+  const groupLines = groups.map((group) => `${group.group}: ${group.items.join(" \u00b7 ")}`);
+
+  return h(
+    "div",
+    {},
+    section("Goal", [
+      "Each player gets one secret character. Ask yes/no questions, eliminate faces, and guess the opponent's mystery character before they guess yours.",
+    ]),
+    section("How to play", [
+      "On your turn, ask ONE yes/no question about the opponent's character. The game answers truthfully.",
+      "Tap cards to flip down anyone who no longer matches. Tap again to flip them back up.",
+      "Instead of asking, you may guess a character. A correct guess wins the round; a wrong guess uses your turn.",
+      `3 wrong guesses in one round = you lose the round. 3 skipped turns (30s timer) = you lose the round.`,
+      `First player to win ${TARGET} rounds wins the match. Questions about names are not allowed - use a Guess instead.`,
+    ]),
+    section("Question groups", groupLines),
+    section("Desktop", [
+      "Arrow keys move the card cursor; Space/Enter flips the card at the cursor.",
+      "A asks the selected question, G toggles guess mode, Q/E cycle questions.",
+      "H help \u00b7 C cheats \u00b7 P/Esc pause \u00b7 R restart \u00b7 M menu.",
+    ]),
+    section("Mobile", [
+      "Tap cards, questions and buttons directly.",
+      "The touch pad also has Ask, Guess and Hint.",
+    ]),
+    section("Campaign", [
+      "Campaign mode plays the 100 handcrafted cases in order, then endless 101+.",
+      "Win a case to unlock the next; lose and the same case is retried.",
+      `The 3-miss rule (max ${MAX_MISS}) and the ${MAX_SKIP}-skip limit stay on in every case.`,
+      "Progress and best scores are saved automatically in gamespace.v2.who-is-it.",
+    ]),
+  );
+}
+
+export const whoIsItGame: GameDefinition = {
+  meta: {
+    id: "who-is-it",
+    name: "Who Is It?",
+    category: "puzzle",
+    catLabel: "Puzzle",
+    description:
+      "Ask yes/no questions, eliminate faces and guess the mystery character. 100 handcrafted cases, then endless 101+.",
+    modes: ["soloBot", "local"],
+    layouts: ["hotseat", "single"],
+    maxPlayers: 2,
+    hiddenInfo: true,
+    hud: [
+      { key: "status", label: "STATUS", initial: "Ready" },
+      { key: "level", label: "LEVEL", initial: "\u2013" },
+      { key: "p1", label: "P1", initial: "0" },
+      { key: "p2", label: "P2", initial: "0" },
+      { key: "miss", label: "MISS", initial: `0/${MAX_MISS}` },
+      { key: "skip", label: "SKIP", initial: `0/${MAX_SKIP}` },
+      { key: "time", label: "TIME", initial: "\u2013" },
+      { key: "best", label: "BEST", initial: "\u2014" },
+    ],
+    pad: {
+      dpad: false,
+      actions: [
+        { id: "ask", label: "Ask", variant: "primary" },
+        { id: "guess", label: "Guess" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new WhoIsItGame(shell);
+  },
+};

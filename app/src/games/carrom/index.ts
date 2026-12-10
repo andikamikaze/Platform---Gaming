@@ -1,0 +1,136 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import { CarromScene } from "./scene";
+import type { CheatKey } from "./session";
+
+class CarromGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: CarromScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new CarromScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const cheats = this.scene.cheats;
+    const toggle = (key: CheatKey, label: string): { label: string; close: boolean; onClick: () => void } => ({
+      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
+      close: false,
+      onClick: () => {
+        this.scene.toggleCheat(key);
+        this.cheats();
+      },
+    });
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Solo vs AI only. These mirror the legacy carrom cheat menu.",
+      }),
+      actions: [
+        toggle("assist", "Aim assist"),
+        toggle("magnet", "Magnet pockets"),
+        toggle("noFoul", "Ignore fouls"),
+        toggle("slow", "Slow motion"),
+        toggle("weakAI", "Weak AI"),
+        { label: "Skip AI turn", onClick: () => this.scene.skipAiCheat() },
+        { label: "Pocket a white", onClick: () => this.scene.pocketWhiteCheat() },
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function helpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  return h(
+    "div",
+    {},
+    section("Desktop", [
+      "Left/Right (or drag the baseline) slides the striker; A/D rotates the aim.",
+      "Up/Down raises or lowers power; Space or Enter shoots.",
+      "Drag the striker backwards on the board to slingshot, then release.",
+      "H help, C cheats, I aim-assist hint, P pause, R restart, Esc closes dialogs.",
+    ]),
+    section("Mobile", [
+      "The pad moves the striker (left/right), rotates the aim (up/down as power) and shoots.",
+      "Or drag anywhere near the striker to aim and release to shoot.",
+      "Hint toggles the aim-assist guide; Help, Cheats, Pause and Restart are in the top bar.",
+    ]),
+    section("Rules", [
+      "Pocket all 9 of your colour before your opponent does.",
+      "The red queen is worth +200; every normal coin is +100.",
+      "Pocketing a coin earns an extra turn; pocketing the striker is a foul (-50).",
+      "You play white from the bottom baseline; the AI plays black from the top.",
+      "Trick levels give a limited number of shots to pocket the target coins.",
+    ]),
+    section("Campaign", [
+      "Levels 1-100 are the handcrafted legacy levels; 101+ is a deterministic endless generator.",
+      "Win a level to unlock the next one. Progress and best score are saved in gamespace.v2.carrom.",
+    ]),
+  );
+}
+
+export const carromGame: GameDefinition = {
+  meta: {
+    id: "carrom",
+    name: "Carrom",
+    category: "board",
+    catLabel: "Board",
+    description:
+      "Minimalist carrom duel - flick the striker, pocket your coins and beat the AI. 100 handcrafted levels, endless 101+.",
+    modes: ["soloBot"],
+    layouts: ["single"],
+    maxPlayers: 1,
+    hiddenInfo: false,
+    hud: [
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "shots", label: "SHOTS", initial: "3" },
+      { key: "white", label: "WHITE", initial: "9" },
+      { key: "black", label: "BLACK", initial: "9" },
+      { key: "turn", label: "TURN", initial: "YOUR TURN" },
+      { key: "power", label: "POWER", initial: "55%" },
+      { key: "note", label: "NOTE", initial: "" },
+      { key: "best", label: "BEST", initial: "0" },
+    ],
+    pad: {
+      dpad: true,
+      actions: [
+        { id: "shoot", label: "Shoot", variant: "primary" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new CarromGame(shell);
+  },
+};

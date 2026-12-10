@@ -1,0 +1,196 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { PAYTABLE, RTP, type SlotCheatOp, type SymbolId } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
+import { SlotMachineScene } from "./scene";
+
+class SlotMachineGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: SlotMachineScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new SlotMachineScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const scene = this.scene;
+    const cheats = scene.cheats;
+    const toggle = (label: string, on: boolean, op: SlotCheatOp): DialogAction => ({
+      label: `${label}: ${on ? "ON" : "OFF"}`,
+      close: false,
+      onClick: () => {
+        scene.applyCheat(op);
+        this.cheats();
+      },
+    });
+    const force = (symbol: SymbolId): DialogAction => ({
+      label: `${cheats.force === symbol ? "\u2022 " : ""}Force 3\u00d7 ${symbol}`,
+      close: false,
+      onClick: () => {
+        scene.applyCheat("force", symbol);
+        this.cheats();
+      },
+    });
+
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      wide: true,
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Offline only. Cheat runs still unlock levels, but do not count toward best scores.",
+      }),
+      actions: [
+        toggle("Free spins", cheats.free, "free"),
+        toggle("Lucky reels", cheats.lucky, "lucky"),
+        {
+          label: "+100 credits",
+          close: false,
+          onClick: () => {
+            scene.applyCheat("credits");
+            this.cheats();
+          },
+        },
+        {
+          label: "Finish level",
+          onClick: () => {
+            this.shell.hideDialog("cheats");
+            scene.applyCheat("win");
+          },
+        },
+        {
+          label: "Reroll level",
+          close: false,
+          onClick: () => {
+            scene.applyCheat("reroll");
+            this.cheats();
+          },
+        },
+        force("cherry"),
+        force("lemon"),
+        force("bell"),
+        force("star"),
+        force("diamond"),
+        force("seven"),
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function section(title: string, items: readonly string[]): HTMLElement {
+  return h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+}
+
+function helpBody(): HTMLElement {
+  const payRows = [
+    `Triple 7 - x${PAYTABLE.seven3}`,
+    `Three diamonds - x${PAYTABLE.diamond3}`,
+    `Three bells - x${PAYTABLE.bell3}`,
+    `Three stars - x${PAYTABLE.star3}`,
+    `Three lemons - x${PAYTABLE.lemon3}`,
+    `Three cherries - x${PAYTABLE.cherry3}`,
+    `Two 7s - x${PAYTABLE.seven2}`,
+    `Two cherries - x${PAYTABLE.cherry2}`,
+    `One cherry - x${PAYTABLE.cherry1}`,
+  ];
+
+  return h(
+    "div",
+    {},
+    section("Goal", [
+      "You duel the bot on a 3-reel slot machine. Reach the level's credit target before the bot does.",
+      "Every spin costs your bet; matching symbols pay according to the table (multiplier x bet).",
+    ]),
+    section("Duel rules", [
+      "A coin toss each round decides who acts first, then turns alternate.",
+      "Seats are swapped every round, so 'first' is not always the same seat.",
+      "Credits >= target wins instantly. Credits below the 5 minimum bet means bust: the other seat wins.",
+      "If both seats run out of spins, the final credits are compared (a draw is possible).",
+    ]),
+    section(`Paytable (RTP ~${(RTP * 100).toFixed(1)}%)`, payRows),
+    section("Campaign", [
+      `Levels 1-${CAMPAIGN_LEVELS} are the handcrafted casino scenarios from the original game (10 tiers).`,
+      `Level ${CAMPAIGN_LEVELS + 1}+ is endless: the legacy generator is made deterministic per level with a seeded RNG.`,
+      "Each level fixes the bankroll, target, spin limit and table theme. Win to unlock the next level; a loss or draw retries the same one.",
+      "Progress and best scores are saved in this browser (gamespace.v2.slot-machine).",
+    ]),
+    section("Desktop", [
+      "Space / Enter spin - Up/Down or +/- bet - 1-3 chip presets - M max bet.",
+      "T turbo - V theme - I hint - H help - C cheats - P pause - R restart - N next level.",
+      "Click the reels or the SPIN button with the mouse; scroll is reserved for the page.",
+    ]),
+    section("Mobile", [
+      "Tap the reel cabinet or SPIN. The pad has Spin, Bet -, Bet +, Max, Turbo and Hint.",
+      "Help, Cheats, Pause and Restart live in the top bar.",
+    ]),
+    section("Cheats", [
+      "Free spins: spins do not cost credits. Lucky reels: heavier high-value symbols.",
+      "You can also force the next triple, add credits, finish the level or reroll the scenario.",
+    ]),
+  );
+}
+
+export const slotMachineGame: GameDefinition = {
+  meta: {
+    id: "slot-machine",
+    name: "Slot Machine",
+    category: "casino",
+    catLabel: "Casino",
+    description:
+      "Duel the bot on a 3-reel slot machine: toss the coin, size your bet and reach the credit target first. 100 handcrafted levels, endless 101+.",
+    modes: ["soloBot"],
+    layouts: ["single"],
+    maxPlayers: 1,
+    hiddenInfo: false,
+    hud: [
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "target", label: "TARGET", initial: "150" },
+      { key: "spins", label: "SPINS", initial: "18" },
+      { key: "rate", label: "PASS", initial: "82%" },
+      { key: "credit", label: "CREDIT", initial: "120" },
+      { key: "turn", label: "TURN", initial: "You" },
+      { key: "best", label: "BEST", initial: "\u2014" },
+    ],
+    pad: {
+      dpad: false,
+      actions: [
+        { id: "spin", label: "Spin", variant: "primary" },
+        { id: "bet-down", label: "Bet -", variant: "ghost" },
+        { id: "bet-up", label: "Bet +", variant: "ghost" },
+        { id: "max", label: "Max", variant: "ghost" },
+        { id: "turbo", label: "Turbo", variant: "ghost" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new SlotMachineGame(shell);
+  },
+};

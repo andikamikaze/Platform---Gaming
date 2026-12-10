@@ -1,0 +1,416 @@
+/*
+ * Ludo campaign session: match state, AI turns, cheats, score and saved
+ * progress. Rules and AI live in logic.ts; this file is the playable session
+ * around them. No Phaser, no DOM.
+ *
+ * Progress uses the gamespace.v2 namespace; the legacy ludoCampaign_v1,
+ * ludoBestLevel_v1 and ludoBest keys are intentionally ignored.
+ */
+import {
+  type LudoLevelData,
+  type LudoMatchState,
+  type LudoObjective,
+  type RandomFn,
+  type Seat,
+  HOME_POS,
+  applyPawnMove,
+  applyRoll,
+  createMatch,
+  hintPawn as bestHintPawn,
+  homeCount,
+  objectiveText,
+  pickBestPawn,
+  refreshMovable,
+  rollDie,
+} from "./logic";
+import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+
+const STORAGE_KEY = "gamespace.v2.ludo";
+const SCHEMA = 1;
+
+export interface LudoScore {
+  wins: number;
+  losses: number;
+}
+
+export interface LudoResult {
+  level: number;
+  name: string;
+  won: boolean;
+  cleared: boolean;
+  cheated: boolean;
+  winner: Seat;
+  captures: [number, number];
+  rolls: [number, number];
+  objective: LudoObjective;
+  tip: string;
+  nextUnlocked: boolean;
+}
+
+/** A pawn that moved, used by the scene for its slide animation. */
+export interface LudoMove {
+  seat: Seat;
+  pawn: number;
+  from: number;
+}
+
+interface Progress {
+  schema: number;
+  unlocked: number;
+  lastLevel: number;
+  bestLevel: number;
+}
+
+export interface LudoEvents {
+  onHud?: () => void;
+  onResult?: (result: LudoResult) => void;
+}
+
+export class LudoSession {
+  levelIndex = 1;
+  level: LudoLevelData = levelConfig(1);
+  state: LudoMatchState = createMatch(this.level.setup, 0);
+  score: LudoScore = { wins: 0, losses: 0 };
+  forceDice: number | null = null;
+  hintPawnIndex: number | null = null;
+  lastResult: LudoResult | null = null;
+  lastMove: LudoMove | null = null;
+
+  private progress: Progress;
+  private assisted = false;
+  private settled = false;
+  private readonly events: LudoEvents;
+  private readonly random: RandomFn;
+
+  constructor(events: LudoEvents = {}, random: RandomFn = Math.random) {
+    this.events = events;
+    this.random = random;
+    this.progress = loadProgress();
+    // setup() emits no events: the scene is not assigned during construction.
+    this.setup(Math.min(this.progress.lastLevel, this.progress.unlocked));
+  }
+
+  /* ------------------------------- read state ------------------------------ */
+
+  get over(): boolean {
+    return this.state.winner !== null;
+  }
+
+  get humanTurn(): boolean {
+    return !this.over && this.state.turn === 0;
+  }
+
+  get needsAi(): boolean {
+    return !this.over && this.state.turn === 1;
+  }
+
+  get canHumanRoll(): boolean {
+    return this.humanTurn && this.state.phase === "roll";
+  }
+
+  get canHumanChoose(): boolean {
+    return this.humanTurn && this.state.phase === "choose";
+  }
+
+  get aiDelay(): number {
+    return this.state.phase === "roll" ? 620 : 480;
+  }
+
+  get levelLabel(): string {
+    return this.levelIndex > CAMPAIGN_LEVELS
+      ? `${this.levelIndex}+`
+      : `${this.levelIndex}/${CAMPAIGN_LEVELS}`;
+  }
+
+  get bestLevel(): number {
+    return this.progress.bestLevel;
+  }
+
+  get bestLabel(): string {
+    return this.progress.bestLevel > 0 ? String(this.progress.bestLevel) : "\u2014";
+  }
+
+  get unlocked(): number {
+    return this.progress.unlocked;
+  }
+
+  get modeLabel(): string {
+    return this.levelIndex > CAMPAIGN_LEVELS ? "Endless" : "Campaign";
+  }
+
+  get objectiveLabel(): string {
+    return objectiveText(this.level.objective);
+  }
+
+  get humanHome(): number {
+    return homeCount(this.state.pawns[0]);
+  }
+
+  get aiHome(): number {
+    return homeCount(this.state.pawns[1]);
+  }
+
+  /* -------------------------------- lifecycle ------------------------------ */
+
+  restart(): void {
+    this.setup(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  next(): void {
+    const cleared = this.state.levelCleared;
+    this.setup(this.levelIndex + (cleared ? 1 : 0));
+    this.events.onHud?.();
+  }
+
+  /* -------------------------------- gameplay ------------------------------- */
+
+  rollHuman(): boolean {
+    if (!this.canHumanRoll) return false;
+    const forced = this.forceDice;
+    this.forceDice = null;
+    const previous = this.state;
+    this.state = applyRoll(this.state, 0, forced ?? rollDie(this.random), this.level.objective);
+    this.hintPawnIndex = null;
+    this.afterAction(previous);
+    return true;
+  }
+
+  choosePawn(index: number): boolean {
+    if (!this.canHumanChoose || !this.state.movable.includes(index)) return false;
+    const previous = this.state;
+    this.state = applyPawnMove(this.state, 0, index, this.level.objective);
+    this.hintPawnIndex = null;
+    this.afterAction(previous);
+    return true;
+  }
+
+  /** One AI action: rolls when it must, otherwise moves its best pawn. */
+  aiStep(): boolean {
+    if (!this.needsAi) return false;
+    const previous = this.state;
+    if (this.state.phase === "roll") {
+      this.state = applyRoll(this.state, 1, rollDie(this.random), this.level.objective);
+    } else if (this.state.phase === "choose") {
+      const pick = pickBestPawn(
+        this.state,
+        1,
+        this.state.movable,
+        this.state.dice,
+        this.level.ai,
+        this.random,
+      );
+      this.state = applyPawnMove(this.state, 1, pick, this.level.objective);
+    }
+    this.afterAction(previous);
+    return true;
+  }
+
+  /** Pops the last pawn move so the scene animates it exactly once. */
+  consumeLastMove(): LudoMove | null {
+    const move = this.lastMove;
+    this.lastMove = null;
+    return move;
+  }
+
+  showHint(): number | null {
+    if (!this.canHumanChoose) return null;
+    const pick = bestHintPawn(this.state, this.level.ai);
+    this.hintPawnIndex = pick;
+    if (pick !== null) this.assisted = true;
+    this.events.onHud?.();
+    return pick;
+  }
+
+  clearHint(): void {
+    this.hintPawnIndex = null;
+  }
+
+  /* --------------------------------- cheats -------------------------------- */
+
+  armDice(value: number): void {
+    if (this.over || !Number.isInteger(value) || value < 1 || value > 6) return;
+    this.forceDice = value;
+    this.assisted = true;
+    this.state.msg = `Cheat armed - next roll is ${value}.`;
+    this.events.onHud?.();
+  }
+
+  toggleShield(): boolean {
+    if (this.over) return this.state.shield;
+    this.state = { ...this.state, shield: !this.state.shield };
+    this.state.msg = `Cheat - shield ${this.state.shield ? "on" : "off"}.`;
+    this.assisted = true;
+    this.events.onHud?.();
+    return this.state.shield;
+  }
+
+  releaseAll(): void {
+    if (this.over) return;
+    this.state.pawns[0] = this.state.pawns[0].map((position) =>
+      position === -1 ? 0 : position,
+    );
+    this.state.msg = "Cheat - all pawns released.";
+    this.assisted = true;
+    this.afterCheat();
+  }
+
+  warpHome(): void {
+    if (this.over) return;
+    let bestIndex = -1;
+    let bestPosition = -2;
+    this.state.pawns[0].forEach((position, index) => {
+      if (position < HOME_POS && position > bestPosition) {
+        bestPosition = position;
+        bestIndex = index;
+      }
+    });
+    if (bestIndex < 0) return;
+    this.state.pawns[0][bestIndex] = HOME_POS;
+    this.state.msg = "Cheat - a pawn warped home.";
+    this.assisted = true;
+    if (this.state.pawns[0].every((position) => position === HOME_POS)) {
+      this.state.winner = 0;
+      this.state.phase = "over";
+      this.state.movable = [];
+      this.state.msg = "You win!";
+    }
+    this.afterCheat();
+  }
+
+  banishFoes(): void {
+    if (this.over) return;
+    this.state.pawns[1] = this.state.pawns[1].map((position) =>
+      position >= 0 && position < HOME_POS ? -1 : position,
+    );
+    this.state.msg = "Cheat - foes sent to the yard.";
+    this.assisted = true;
+    this.afterCheat();
+  }
+
+  winInstantly(): void {
+    if (this.over) return;
+    this.state.pawns[0] = [HOME_POS, HOME_POS, HOME_POS, HOME_POS];
+    this.state.winner = 0;
+    this.state.phase = "over";
+    this.state.movable = [];
+    this.state.levelCleared = false; // legacy instant win does not unlock the level
+    this.state.msg = "You win!";
+    this.assisted = true;
+    this.afterCheat();
+  }
+
+  /* -------------------------------- internals ------------------------------ */
+
+  private setup(index: number): void {
+    this.levelIndex = Math.max(1, Math.floor(index));
+    this.level = levelConfig(this.levelIndex);
+    this.state = this.freshMatch();
+    this.forceDice = null;
+    this.hintPawnIndex = null;
+    this.lastMove = null;
+    this.assisted = false;
+    this.settled = false;
+    this.lastResult = null;
+    this.progress.lastLevel = this.levelIndex;
+    saveProgress(this.progress);
+  }
+
+  private freshMatch(): LudoMatchState {
+    const first: Seat = this.random() < 0.5 ? 0 : 1;
+    const message =
+      `Level ${this.levelIndex}: ${this.level.name}. ${objectiveText(this.level.objective)}. ` +
+      `${first === 0 ? "You start" : "Blue starts"}.`;
+    return createMatch(this.level.setup, first, message);
+  }
+
+  private afterAction(previous: LudoMatchState): void {
+    this.lastMove = findMove(previous, this.state);
+    if (this.state.winner !== null && !this.settled) this.finishResult();
+    this.events.onHud?.();
+  }
+
+  private afterCheat(): void {
+    this.state = refreshMovable(this.state);
+    if (this.state.winner !== null && !this.settled) this.finishResult();
+    this.events.onHud?.();
+  }
+
+  private finishResult(): void {
+    const winner = this.state.winner;
+    if (winner === null || this.settled) return;
+    this.settled = true;
+
+    const won = winner === 0;
+    const cleared = won && this.state.levelCleared;
+    if (won) this.score.wins += 1;
+    else this.score.losses += 1;
+
+    const nextUnlocked = cleared && this.levelIndex >= this.progress.unlocked;
+    if (cleared) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      this.progress.lastLevel = Math.min(9999, this.levelIndex + 1);
+      if (!this.assisted) {
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+      }
+    }
+    saveProgress(this.progress);
+
+    const result: LudoResult = {
+      level: this.levelIndex,
+      name: this.level.name,
+      won,
+      cleared,
+      cheated: this.assisted,
+      winner,
+      captures: [this.state.caps[0], this.state.caps[1]],
+      rolls: [this.state.rolls[0], this.state.rolls[1]],
+      objective: this.level.objective,
+      tip: this.level.tip,
+      nextUnlocked,
+    };
+    this.lastResult = result;
+    this.events.onResult?.(result);
+  }
+}
+
+function findMove(previous: LudoMatchState, next: LudoMatchState): LudoMove | null {
+  for (const seat of [0, 1] as const) {
+    for (let pawn = 0; pawn < 4; pawn += 1) {
+      const before = previous.pawns[seat][pawn] ?? -1;
+      const after = next.pawns[seat][pawn] ?? -1;
+      if (after > before) return { seat, pawn, from: before };
+    }
+  }
+  return null;
+}
+
+function freshProgress(): Progress {
+  return { schema: SCHEMA, unlocked: 1, lastLevel: 1, bestLevel: 0 };
+}
+
+function loadProgress(): Progress {
+  try {
+    const raw = JSON.parse(
+      globalThis.localStorage?.getItem(STORAGE_KEY) ?? "null",
+    ) as Partial<Progress> | null;
+    if (!raw || raw.schema !== SCHEMA) return freshProgress();
+    const unlocked = Math.max(1, Math.min(9999, Math.floor(Number(raw.unlocked) || 1)));
+    return {
+      schema: SCHEMA,
+      unlocked,
+      lastLevel: Math.max(1, Math.min(unlocked, Math.floor(Number(raw.lastLevel) || 1))),
+      bestLevel: Math.max(0, Math.min(9999, Math.floor(Number(raw.bestLevel) || 0))),
+    };
+  } catch {
+    return freshProgress();
+  }
+}
+
+function saveProgress(progress: Progress): void {
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    /* storage blocked: progress stays in memory for this session */
+  }
+}

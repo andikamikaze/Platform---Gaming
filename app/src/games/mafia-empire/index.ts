@@ -1,0 +1,140 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import { MafiaEmpireScene } from "./scene";
+
+class MafiaEmpireGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: MafiaEmpireScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new MafiaEmpireScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "Cara Bermain",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Mengerti, Bos!", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const scene = this.scene;
+    this.shell.showDialog("cheats", {
+      title: "Cheat",
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Cheat menandai level ini; progres campaign tidak disimpan.",
+      }),
+      actions: [
+        { label: "+$1.000", close: false, onClick: () => scene.cheat("money") },
+        { label: "+30 detik", close: false, onClick: () => scene.cheat("time") },
+        { label: "Menang instan", onClick: () => scene.cheat("win") },
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function section(title: string, items: string[]): HTMLElement {
+  return h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+}
+
+function helpBody(): HTMLElement {
+  return h(
+    "div",
+    {},
+    section("Campaign", [
+      "Mode campaign berisi 100 level handcrafted, lalu endless dari level 101+.",
+      "Setiap level punya target uang/nilai dan batas waktu. Capai target sebelum waktu habis dan sebelum rival menguasai kota.",
+      "Beberapa level memakai net worth (kas + nilai aset) sebagai target; lihat chip TARGET.",
+      "Menang membuka level berikutnya dan menyimpan nilai terbaik. Progress tersimpan di gamespace.v2.mafia-empire.",
+    ]),
+    section("Tujuan", [
+      "Bangun kerajaan kriminal dari nol.",
+      "Pangkat naik dengan menguasai wilayah: 1 Sindikat Lokal, 3 Keluarga Mafia, 5 Kerajaan Kriminal.",
+    ]),
+    section("Sumber Daya", [
+      "Uang: untuk merekrut, menyuap, dan upgrade.",
+      "Preman: meningkatkan pendapatan pasif dan pemerasan.",
+      "Pengaruh: dibutuhkan untuk ekspansi wilayah.",
+    ]),
+    section("Aksi", [
+      "Pemerasan: dapatkan uang cepat (klik atau tombol).",
+      "Rekrut: tambah anggota geng.",
+      "Suap: +10 pengaruh.",
+      "Upgrade: senjata memperkuat pemerasan, cuci uang memperkuat pendapatan pasif.",
+      "Ekspansi: -$500 dan -50 pengaruh untuk menambah wilayah.",
+    ]),
+    section("Rival AI", [
+      "Bar rival naik seiring waktu. Makin tinggi skill/aggression, makin cepat.",
+      "Setiap wilayah menambah pendapatan (sesuai modifier level) dan memperlambat rival 10% (maksimal 50%).",
+      "Jika bar rival penuh sebelum target tercapai, level gagal.",
+    ]),
+    section("Kontrol", [
+      "Klik tombol aksi, atau tekan 1-6 (Spasi = pemerasan).",
+      "I hint · H bantuan · C cheat · P jeda · R ulang · N level berikutnya setelah selesai.",
+      "Mobile: tombol aksi di kanvas atau pad bawah (Pemerasan, Rekrut, Suap, Senjata, Cuci, Ekspansi, Hint).",
+    ]),
+  );
+}
+
+export const mafiaEmpireGame: GameDefinition = {
+  meta: {
+    id: "mafia-empire",
+    name: "Mafia Empire",
+    category: "strategy",
+    catLabel: "Strategy",
+    description:
+      "Bangun organisasi mafia dari kelompok kecil menjadi kerajaan kriminal. Kelola uang, preman, dan pengaruh untuk mendominasi kota. 100 level handcrafted, lalu endless 101+.",
+    modes: ["solo"],
+    layouts: ["single"],
+    maxPlayers: 1,
+    hiddenInfo: false,
+    hud: [
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "target", label: "TARGET", initial: "$0" },
+      { key: "time", label: "TIME", initial: "0:00" },
+      { key: "rival", label: "RIVAL", initial: "Rookie · 0%" },
+      { key: "money", label: "UANG", initial: "$100" },
+      { key: "thugs", label: "PREMAM", initial: "2" },
+      { key: "influence", label: "PENGARUH", initial: "0" },
+      { key: "rank", label: "PANGKAT", initial: "Geng Jalanan" },
+      { key: "best", label: "TERBAIK", initial: "—" },
+    ],
+    pad: {
+      dpad: false,
+      actions: [
+        { id: "extort", label: "Pemerasan", variant: "primary" },
+        { id: "recruit", label: "Rekrut" },
+        { id: "bribe", label: "Suap" },
+        { id: "weapons", label: "Senjata" },
+        { id: "laundering", label: "Cuci" },
+        { id: "expand", label: "Ekspansi" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new MafiaEmpireGame(shell);
+  },
+};

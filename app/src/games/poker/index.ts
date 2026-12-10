@@ -1,0 +1,152 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { PokerScene } from "./scene";
+
+class PokerGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: PokerScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new PokerScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const scene = this.scene;
+    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
+      label: `${label}: ${on ? "ON" : "OFF"}`,
+      close: false,
+      onClick: () => {
+        action();
+        this.cheats();
+      },
+    });
+
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Offline only. Using a cheat stops best-level recording for this run.",
+      }),
+      actions: [
+        toggle("X-ray vision", scene.peekEnabled, () => scene.togglePeekCheat()),
+        toggle("Timid bots", scene.timidEnabled, () => scene.toggleTimidCheat()),
+        toggle("Turbo", scene.turboEnabled, () => scene.toggleTurboCheat()),
+        { label: "Rig next deal (royal flush)", onClick: () => scene.armRigCheat() },
+        { label: "+1,000 chips", onClick: () => scene.addChipsCheat() },
+        { label: "Force bots to fold", onClick: () => scene.forceFoldCheat() },
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function helpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  return h(
+    "div",
+    {},
+    section("Goal", [
+      "Win pots with the best hand at showdown, or by making everyone else fold.",
+      "Campaign: clear 100 handcrafted table scenarios by busting every rival. Level 101+ is endless.",
+      "Every scenario is fair: your stack is at least 50 big blinds and never smaller than any rival's.",
+    ]),
+    section("A hand in 4 steps", [
+      "1 - Deal: you get 2 private cards; two players post blinds (forced bets).",
+      "2 - Bet: Fold, Check/Call, Raise (slider sets the amount) or All-in.",
+      "3 - Shared cards: Flop (3), Turn (1), River (1), with betting after each.",
+      "4 - Showdown: best 5-card hand from your 2 + the 5 shared cards wins. All-in players only contest chips they could match (side pots).",
+    ]),
+    section("Hand rankings (strong to weak)", [
+      "Royal Flush - A K Q J 10, same suit",
+      "Straight Flush - 5 in a row, same suit",
+      "Four of a Kind - 4 same rank",
+      "Full House - 3 + 2 of a kind",
+      "Flush - 5 same suit",
+      "Straight - 5 in a row",
+      "Three of a Kind - 3 same rank",
+      "Two Pair - 2 + 2 same rank",
+      "Pair - 2 same rank",
+      "High Card - nothing above",
+    ]),
+    section("Desktop", [
+      "F fold, Q check/call, B bet/raise, A all-in, N next hand.",
+      "Left/Right or mouse wheel adjusts the raise amount; drag the slider too.",
+      "H help, C cheats, P pause, R restart, Esc closes dialogs.",
+    ]),
+    section("Mobile", [
+      "Tap the table buttons, or use the pad: Fold, Call, Raise, All-in and Next.",
+      "Drag the raise slider to size your bet; Mini/Half/Pot/Max jump to presets.",
+      "Help, Cheats and Pause live in the top bar.",
+    ]),
+    section("Tips", [
+      "Follow the hint under your cards - it grades your hand and suggests an action.",
+      "Play weak hands cheaply and strong hands aggressively; that alone beats most bots.",
+      "The button (D) rotates every hand; in heads-up the button posts the small blind.",
+    ]),
+  );
+}
+
+export const pokerGame: GameDefinition = {
+  meta: {
+    id: "poker",
+    name: "Poker",
+    category: "cards",
+    catLabel: "Cards",
+    description:
+      "Texas Hold'em campaign against bots. Clear 100 handcrafted table scenarios, then endless 101+.",
+    modes: ["soloBot"],
+    layouts: ["single"],
+    maxPlayers: 1,
+    hiddenInfo: true,
+    hud: [
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "blinds", label: "BLINDS", initial: "10/20" },
+      { key: "hand", label: "HAND", initial: "0" },
+      { key: "chips", label: "CHIPS", initial: "1400" },
+      { key: "pot", label: "POT", initial: "0" },
+      { key: "best", label: "BEST", initial: "1" },
+    ],
+    pad: {
+      dpad: false,
+      actions: [
+        { id: "fold", label: "Fold", variant: "ghost" },
+        { id: "call", label: "Call", variant: "primary" },
+        { id: "raise", label: "Raise", variant: "ghost" },
+        { id: "allin", label: "All-in", variant: "ghost" },
+        { id: "next", label: "Next", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new PokerGame(shell);
+  },
+};

@@ -1,0 +1,1992 @@
+{
+  "sliding-puzzle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:00:44.704Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pairs-memory": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:00:46.956Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "water-sort": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:00:49.096Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "number-merge": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:00:51.533Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "remember-where": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:00:53.336Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "atom-merge": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:31:41.128Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tangram": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:31:43.647Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tap-match": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:31:45.417Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "block-puzzle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T04:31:47.510Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "minesweeper": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T05:26:23.441Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "petdoku": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T05:26:25.199Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "nonogram": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T05:26:26.856Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "shikaku": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T05:26:28.660Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "block-fill": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T06:04:26.120Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "arrow-maze": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T06:04:27.836Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "parking-jam": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T06:04:47.177Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pipe-connect": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T06:04:48.969Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pusher-square": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T07:14:53.740Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "number-connect": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T07:14:55.747Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "number-link": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T07:14:57.628Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "screw-out": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T07:15:00.483Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mahjong": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T08:27:19.599Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "block-pop": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T08:27:21.467Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "color-block": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T08:27:23.613Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "block-shift": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T08:27:31.491Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "block-paint": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T09:09:12.445Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "sudoku": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T09:09:14.554Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "food-match-swipe": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T09:09:18.369Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "maze-escape": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T09:09:21.422Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "jigsaw-puzzle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T10:04:24.018Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "little-detective": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T10:04:27.972Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "border-desk": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T10:04:30.403Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "who-is-it": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T10:04:32.904Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "connect-four": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T11:53:00.750Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "dots-and-boxes": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T11:53:03.135Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "reversi": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T11:53:05.595Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "battleship": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T11:53:07.931Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "checkers": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T12:45:32.040Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "chomp": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T12:45:34.345Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tic-tac-toe": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T12:45:36.953Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "domino": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T12:45:39.341Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "ludo": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T13:33:36.755Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "sling-puck": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T13:33:39.184Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "carrom": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T13:33:41.144Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "snakes-and-ladders": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T13:33:43.923Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "chess": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T14:59:49.501Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "monopoly": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T15:00:06.381Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "sorry": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T15:00:30.306Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pesta-bintang": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T15:00:49.635Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "number-hunt": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T16:19:06.540Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stack-tower": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T16:19:09.683Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "bubble-shooter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T16:19:12.505Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pool": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T16:19:15.523Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "true-or-false": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T17:25:09.880Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "target-24": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T17:25:12.594Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "rock-paper-scissors": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T17:25:14.437Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "emoji-guess": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T17:25:16.264Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "uno": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T18:39:31.168Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "poker": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T18:39:35.480Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "solitaire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T18:39:39.347Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "freecell": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T18:40:52.612Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "odd-one-out": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T19:25:38.876Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "counting-farm": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T19:25:41.542Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pattern-party": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T19:25:44.228Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "balloon-pop": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T19:25:46.811Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "music-memory": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:10:45.576Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "beat-maker": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:10:49.035Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "edm-pad": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:10:53.149Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "shape-sorter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:10:55.674Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "piano-tiles": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:59:01.419Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "circuit-sprint": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:59:03.961Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "virtual-piano": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:59:06.549Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "boat-slalom": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T20:59:10.267Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "drag-strip": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T22:01:55.373Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "hill-climb": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T22:01:59.041Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "cave-explorer": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T22:02:01.440Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "lane-rush": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T22:02:05.151Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "escape-room": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T23:33:05.494Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mini-dungeon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T23:33:09.141Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "haunted-house": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T23:33:11.579Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "lost-island": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-08T23:33:15.098Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "word-guess": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:19:33.264Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "word-chain": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:19:34.996Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "crossword-mini": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:19:37.350Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "word-builder": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:19:39.702Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "wordle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:46:44.724Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "word-search": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:46:46.575Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "word-scramble": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:46:49.389Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "badminton": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T00:46:52.024Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "basketball-shot": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T01:23:02.777Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "golf-mini": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T01:23:05.842Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "arena-battle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T01:23:08.861Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "bowling": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T01:23:12.368Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tennis": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T02:19:42.529Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mini-soccer": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T02:19:46.717Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "bunker-prepper": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T02:19:51.282Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "airport-manager": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T02:19:54.467Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "traffic-control": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:05:47.456Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "farming-mini": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:05:51.694Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mini-city-builder": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:05:55.981Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "selling-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:06:00.243Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "count-the-cube": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:34:01.363Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "alphabet-match": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:34:03.810Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "alphabet-learning": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:34:06.208Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "war-of-survivors": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T03:34:08.710Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "math-challenge": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:06:46.633Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "guess-who": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:06:49.653Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "geography-quiz": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:06:52.570Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "dont-blink": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:06:54.517Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "number-learning": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:49:16.942Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "periodic-quiz": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:49:19.436Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "one-page-quest": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:49:22.820Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "sword-master": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T04:49:25.861Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "coin-flip": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T05:50:20.186Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "blackjack": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T05:50:23.181Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "dice-roller": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T05:50:25.974Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "farkle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T05:50:27.915Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "lucky-wheel": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T06:26:23.921Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "roulette": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T06:26:27.401Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "slot-machine": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T06:26:30.741Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "yahtzee": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T06:26:33.977Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "clash-royale": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T07:14:22.705Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "clash-quest": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T07:14:25.698Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "city-take-over": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T07:14:27.826Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "alien-siege": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T07:14:30.903Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "clash-tactic": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T08:12:50.336Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pemimpin-nusantara": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T08:13:01.154Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "hexa-polis": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T08:13:05.025Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "clash-village": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T08:13:08.964Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tower-guard": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:01:56.136Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "rise-of-empires": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:02:02.578Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-war": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:02:07.638Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "poly-tribes": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:02:13.575Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "clash-smash": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:53:18.769Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "fruit-slice": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:53:20.606Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "space-shooter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:53:23.132Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "knife-throw": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T09:53:25.815Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-fighter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T13:46:25.216Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-hack-slash": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T13:46:28.248Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-ninja": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T13:46:31.373Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mini-gta": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T13:46:33.533Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "snake": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T15:13:07.801Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tank-battle": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T15:13:10.905Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "whack-a-mole": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T15:13:12.976Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "zombie-survival": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T15:13:15.904Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pac-man": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T16:03:06.098Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "space-invaders": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T16:03:09.451Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tetris": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T16:03:12.744Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "pong": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T16:03:15.867Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mob-control": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T22:24:07.502Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "marble-blast": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T22:24:11.179Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "road-crossing": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T22:24:13.891Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "paper-io": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-09T22:24:16.800Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "bridge-construction-sim": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T02:48:20.741Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "nuts-sort": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T02:49:26.264Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "salah-sambung": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T02:49:28.792Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "triple": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T02:49:31.424Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "cat-crash": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T03:26:16.482Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "cat-vs-dog": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T03:26:19.973Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "hole-io": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T03:26:22.768Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "star-catcher": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T03:26:25.270Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "count-master": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:06:37.090Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "snakes-io": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:06:39.648Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "sprout-defense": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:06:43.157Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-shooter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:06:45.582Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "airplane-combat": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:48:01.696Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "cats-wars": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:48:05.813Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "ship-combat": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:48:09.337Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "tank-combat": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T04:48:12.987Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "car-driving-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T05:26:48.861Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "flight-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T05:26:51.709Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "motorcycle-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T05:26:54.222Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "rally-racer": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T05:26:56.868Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mini-battle-royale": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:09:35.205Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "ship-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:09:37.948Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "stickman-beat-em-up": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:09:41.266Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "truck-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:09:44.544Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "agriculture-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:47:14.268Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "airport-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:47:16.774Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "courier-company-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:47:19.259Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "courthouse-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T06:47:21.740Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "banking-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T07:17:19.053Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "mafia-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T07:17:23.073Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "military-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T07:17:27.436Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "police-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T07:17:31.442Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "detective-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:03:52.336Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "kelola-kos": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:03:55.942Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "supermarket-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:03:58.757Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "train-simulator": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:04:01.312Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "livestock-empire": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:31:48.494Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "port-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:31:50.884Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "prison-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:31:54.269Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "public-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T08:31:56.932Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "railway-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:12:47.380Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "truck-empire-tycoon": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:12:49.788Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "reflex-race": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:12:53.127Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "slot-cars": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:12:56.628Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "charades": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:46:15.285Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  },
+  "imposter": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-10T09:46:17.649Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
+  }
+}

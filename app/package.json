@@ -1,0 +1,36 @@
+{
+  "name": "game-platform-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Phaser + TypeScript rewrite of the Game Platform.",
+  "scripts": {
+    "dev": "vite",
+    "predev": "npm run generate",
+    "build": "tsc --noEmit && vite build",
+    "prebuild": "npm run generate",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "pretypecheck": "npm run generate",
+    "generate": "npm run build:data && npm run build:tokens && npm run build:textures",
+    "build:data": "node tools/build-games-data.mjs",
+    "build:tokens": "node tools/build-tokens.mjs",
+    "build:textures": "node tools/build-textures.mjs",
+    "test": "vitest run",
+    "pretest": "npm run generate",
+    "verify:game": "node tools/verify-game.mjs"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0",
+    "gsap": "^3.15.1",
+    "phaser": "^4.2.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,202 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import type { CheatAction, CheatFlags, CheatKey } from "./logic";
+import { ZombieSurvivalScene } from "./scene";
+
+const CHEAT_TOGGLES: ReadonlyArray<{ key: CheatKey; label: string }> = [
+  { key: "god", label: "God mode" },
+  { key: "onehit", label: "One-hit kills" },
+  { key: "ammo", label: "Infinite ammo" },
+  { key: "slowmo", label: "Slow motion x0.5" },
+  { key: "freeze", label: "Freeze zombies" },
+];
+
+const CHEAT_ACTIONS: ReadonlyArray<{ action: CheatAction; label: string }> = [
+  { action: "heal", label: "Full heal" },
+  { action: "score", label: "+500 score" },
+  { action: "skip", label: "Clear current wave" },
+  { action: "boss", label: "Spawn boss" },
+  { action: "weapon", label: "Cycle weapon" },
+  { action: "skill", label: "+1 random skill" },
+  { action: "reroll", label: "Reroll layout" },
+];
+
+class ZombieSurvivalGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: ZombieSurvivalScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new ZombieSurvivalScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play - Zombie Survival",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const cheats: CheatFlags = this.scene.cheats;
+    const button = (label: string, run: () => void): HTMLElement => {
+      const node = h("button", { class: "shell-button", type: "button" }, label);
+      node.addEventListener("click", run);
+      return node;
+    };
+    const toggle = (key: CheatKey, label: string): HTMLElement =>
+      button(`${label}: ${cheats[key] ? "ON" : "OFF"}`, () => {
+        this.scene.toggleCheat(key);
+        this.cheats();
+      });
+    const action = (id: CheatAction, label: string): HTMLElement =>
+      button(label, () => {
+        this.scene.runCheatAction(id);
+        this.cheats();
+      });
+    const levelInput = h("input", {
+      type: "number",
+      min: 1,
+      max: 9999,
+      placeholder: "Level #",
+      "aria-label": "Level number",
+    });
+    const jump = (): void => {
+      const value = Math.floor(Number(levelInput.value));
+      if (!Number.isFinite(value) || value < 1) return;
+      this.shell.hideDialog("cheats");
+      this.scene.loadLevel(value);
+    };
+
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      wide: true,
+      body: h(
+        "div",
+        {},
+        h("p", {
+          class: "shell-cheat-note",
+          text: "Using cheats marks the run - best score and campaign progress are not saved.",
+        }),
+        h(
+          "div",
+          { class: "shell-cheats" },
+          ...CHEAT_TOGGLES.map((entry) => toggle(entry.key, entry.label)),
+        ),
+        h(
+          "div",
+          { class: "shell-cheats" },
+          ...CHEAT_ACTIONS.map((entry) => action(entry.action, entry.label)),
+        ),
+        h(
+          "div",
+          { class: "shell-cheats" },
+          levelInput,
+          button("Load level", jump),
+          button("Hint", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.hint();
+          }),
+        ),
+      ),
+      actions: [{ label: "Close" }],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function helpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  return h(
+    "div",
+    {},
+    section("Goal", [
+      "Campaign mode: 100 handcrafted levels. Every level is a curated arena/wave scenario with a clear objective.",
+      "Clear each wave, draft a skill, then continue to the next level. Level 100 is the boss milestone; 101+ is the deterministic endless generator.",
+      "You only lose when the horde takes you down. Score, kills and drafted skills carry across levels in a run.",
+    ]),
+    section("Desktop controls", [
+      "WASD / arrow keys move - the mouse aims (auto-aim when there is no pointer).",
+      "Click or Space attacks (hold for auto-attack) - Shift or right-click dashes (brief invulnerability).",
+      "1-3 pick a draft skill - I hint - H help - C cheats - R restart - P pause.",
+    ]),
+    section("Mobile controls", [
+      "D-pad to move - HIT to attack (auto-aims at the nearest zombie) - DASH to dodge.",
+      "The hint button toggles tactical tips.",
+    ]),
+    section("Combat", [
+      "Zombies raise their arms and show a red ! before striking - step away or dash during the wind-up.",
+      "Your hits knock zombies back and interrupt their wind-ups.",
+      "The boss telegraphs a stomp ring and a charge lane, and summons minions. Keep moving.",
+    ]),
+    section("Roguelite draft", [
+      "After each cleared wave or level pick 1 of 3 skills. Every skill stacks without limit - combine burn, frost, corpse bombs and orbit blades.",
+      "The draft auto-picks after 25 seconds, so keep moving.",
+    ]),
+    section("Loot", [
+      "Weapons: Katana, War Hammer, Spear, Pistol, Shotgun, SMG, Rail Rifle (guns use ammo; empty guns revert to the bat).",
+      "Items: medkit, ammo box, gem (score), coffee (speed), shield (blocks 2 hits), nuke (clears the screen).",
+    ]),
+    section("Campaign", [
+      "Progress and the best score are stored in the gamespace.v2.zombie-survival namespace.",
+      "A cleared level unlocks the next one. Cheat-assisted runs never save progress.",
+    ]),
+  );
+}
+
+export const zombieSurvivalGame: GameDefinition = {
+  meta: {
+    id: "zombie-survival",
+    name: "Zombie Survival",
+    category: "action",
+    catLabel: "Action",
+    description:
+      "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, grab weapon drops and survive the 100-level campaign.",
+    modes: ["solo"],
+    layouts: ["single"],
+    maxPlayers: 1,
+    hiddenInfo: false,
+    hud: [
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "wave", label: "WAVE", initial: "1/1" },
+      { key: "hp", label: "HP", initial: "100" },
+      { key: "score", label: "SCORE", initial: "0" },
+      { key: "best", label: "BEST", initial: "0" },
+      { key: "kills", label: "KILLS", initial: "0/0" },
+      { key: "status", label: "STATUS", initial: "Ready" },
+      { key: "cheat", label: "CHEAT", initial: "off" },
+    ],
+    pad: {
+      dpad: true,
+      actions: [
+        { id: "hit", label: "Hit", variant: "primary" },
+        { id: "dash", label: "Dash" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new ZombieSurvivalGame(shell);
+  },
+};

@@ -1,0 +1,162 @@
+import { h } from "../../app/dom";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import { BattleshipScene } from "./scene";
+
+class BattleshipGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: BattleshipScene;
+
+  constructor(shell: GameShell) {
+    this.shell = shell;
+    this.scene = new BattleshipScene(shell, {
+      onHelp: () => this.help(),
+      onCheats: () => this.cheats(),
+    });
+    this.scenes = [this.scene];
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showDialog("help", {
+      title: "How to play",
+      wide: true,
+      body: helpBody(),
+      actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  cheats(): void {
+    this.shell.hideDialog("help");
+    const scene = this.scene;
+    this.shell.showDialog("cheats", {
+      title: "Cheats",
+      body: h("p", {
+        class: "shell-cheat-note",
+        text: "Cheat runs are marked assisted and do not save campaign progress or the best score.",
+      }),
+      actions: [
+        { label: "+ $500", onClick: () => scene.addCashCheat() },
+        {
+          label: `Reveal fleet: ${scene.revealEnabled ? "ON" : "OFF"}`,
+          close: false,
+          onClick: () => {
+            scene.toggleRevealCheat();
+            this.cheats();
+          },
+        },
+        {
+          label: `Reveal mines: ${scene.minesEnabled ? "ON" : "OFF"}`,
+          close: false,
+          onClick: () => {
+            scene.toggleMinesCheat();
+            this.cheats();
+          },
+        },
+        {
+          label: `Freeze AI: ${scene.freezeEnabled ? "ON" : "OFF"}`,
+          close: false,
+          onClick: () => {
+            scene.toggleFreezeCheat();
+            this.cheats();
+          },
+        },
+        { label: "Guaranteed hit", onClick: () => scene.snipeCheat() },
+        { label: "Disable enemy", onClick: () => scene.stunCheat() },
+        {
+          label: "Sink all - win",
+          variant: "primary",
+          onClick: () => scene.winCheat(),
+        },
+      ],
+    });
+  }
+
+  destroy(): void {}
+}
+
+function helpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  return h(
+    "div",
+    {},
+    section("Goal", [
+      "Deploy your fleet, hunt the enemy fleet and sink all five ships before yours go down.",
+      "Hits earn credits; sinking a ship pays a bonus and reveals it.",
+      "A miss passes the turn; a hit lets you fire again.",
+    ]),
+    section("Desktop", [
+      "Select a ship, then click your grid to deploy it. Ships need a 1-cell gap.",
+      "R rotates - 1-5 selects a ship - Auto asks for confirmation before deploying.",
+      "Arrow keys or WASD move the cursor; Enter or click fires.",
+      "Right-click cancels targeting or rotates the selected ship.",
+      "H help - C cheats - P pause - Shift+R restart - I hint.",
+    ]),
+    section("Mobile", [
+      "Tap a ship, then tap your grid to deploy. Tap enemy waters to fire.",
+      "The pad moves the cursor and has Place/Fire, Rotate and Hint.",
+      "Fleet and shop buttons sit above and below the two grids.",
+    ]),
+    section("Weapons", [
+      "Mine: lay it on your own waters; it skips the enemy's next turn. Mines can be laid during deployment too.",
+      "Radar scans a 3x3 area and always passes the turn.",
+      "Airstrike hits a plus shape and passes the turn when it misses.",
+      "Torpedo runs along a full row or column until it hits a ship; R flips the axis.",
+      "Aircraft bombs a 3x2 area; submarine guarantees a hit plus a 3x3 sonar sweep.",
+      "Nuclear sinks every ship in a 3x3 blast; EMP disables the enemy's next turn; Repair patches your worst-hit ship.",
+    ]),
+    section("Campaign", [
+      "Levels 1-100 are the handcrafted legacy levels; 101+ is a deterministic endless generator.",
+      "Some levels cap the number of shots you may fire - watch the GOAL chip.",
+      "Progress and best score are saved automatically in gamespace.v2.battleship.",
+      "2P mode is pass-and-play: each player deploys in secret behind the pass-device shield, then turns alternate.",
+    ]),
+  );
+}
+
+export const battleshipGame: GameDefinition = {
+  meta: {
+    id: "battleship",
+    name: "Battleship",
+    category: "board",
+    catLabel: "Board",
+    description:
+      "Place your fleet, hunt the enemy, spend credits on mines and special weapons and sink all five ships first. 100 handcrafted levels, endless 101+.",
+    modes: ["soloBot", "local"],
+    layouts: ["hotseat", "single"],
+    maxPlayers: 2,
+    hiddenInfo: true,
+    hud: [
+      { key: "status", label: "STATUS", initial: "Ready" },
+      { key: "level", label: "LEVEL", initial: "1/100" },
+      { key: "goal", label: "GOAL", initial: "Sink 5" },
+      { key: "money", label: "CREDITS", initial: "$60" },
+      { key: "shots", label: "SHOTS", initial: "0" },
+      { key: "hits", label: "HITS", initial: "0" },
+      { key: "sunk", label: "ENEMY", initial: "0/5" },
+      { key: "best", label: "BEST", initial: "0" },
+    ],
+    pad: {
+      dpad: true,
+      actions: [
+        { id: "act", label: "Fire", variant: "primary" },
+        { id: "rotate", label: "Rotate" },
+        { id: "hint", label: "Hint", variant: "ghost" },
+      ],
+    },
+  },
+  create({ shell }) {
+    return new BattleshipGame(shell);
+  },
+};
