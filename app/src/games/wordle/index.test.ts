@@ -37,7 +37,7 @@ describe("wordle game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(wordleGame.meta.id).toBe("wordle");
-    expect(wordleGame.meta.maxPlayers).toBe(1);
+    expect(wordleGame.meta.maxPlayers).toBe(4);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(3);
     // Hint and restart actions only (no d-pad).
     expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(2);

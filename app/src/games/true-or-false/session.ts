@@ -3,8 +3,11 @@
  * countdown, cheats and saved progress. Pure TypeScript (no Phaser), so the
  * rules stay testable headlessly.
  */
-import { LIVES, REVEAL_AUTO_MS, TOTAL } from "./logic";
+import type { RoomContext } from "../../core/rooms/types";
+import { RaceRoom, type RaceAction, type RaceState } from "../../core/rooms/race-room";
+import { LIVES, REVEAL_AUTO_MS, TOTAL, type TfQuestion } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig, type TfLevelData } from "./levels";
+import { TF_RACE } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.true-or-false";
 const SCHEMA = 1;
@@ -61,7 +64,9 @@ export class TfSession {
   cheated = false;
   hintVisible = false;
   cheats: TfCheats = { reveal: false, freeze: false, lives: false, auto: false };
+  race: RaceRoom<TfQuestion, boolean> | null = null;
 
+  private raceResultSent = false;
   private progress: Progress;
   private readonly events: TfSessionEvents;
   private readonly now: () => number;
@@ -90,14 +95,20 @@ export class TfSession {
   }
 
   get question() {
+    if (this.race) return this.race.state.question;
     return this.level.questions[this.questionIndex] ?? null;
   }
 
   get timeLimitMs(): number {
+    if (this.race) return TF_RACE.timeLimitMs;
     return Math.max(1, this.level.timeLimit) * 1000;
   }
 
   get remainingMs(): number {
+    if (this.race) {
+      if (this.phase !== "ask" || this.race.state.endsAt === null) return 0;
+      return Math.max(0, this.race.state.endsAt - Date.now());
+    }
     if (this.phase !== "ask") return 0;
     if (this.suspendedRemaining !== null) return this.suspendedRemaining;
     if (this.cheats.freeze && this.frozenLeft !== null) return this.frozenLeft;
@@ -114,11 +125,75 @@ export class TfSession {
 
   /** The answer is exposed by the one-shot hint or the reveal cheat. */
   get answerRevealed(): boolean {
+    if (this.race) return this.race.state.phase === "reveal";
     return this.hintVisible || this.cheats.reveal;
   }
 
   get over(): boolean {
+    if (this.race) return this.race.state.phase === "done";
     return this.phase === "over";
+  }
+
+  get onlineMode(): boolean {
+    return this.race !== null;
+  }
+
+  get raceTotalRounds(): number {
+    return this.race?.state.totalRounds ?? TF_RACE.rounds;
+  }
+
+  get raceRound(): number {
+    return this.race?.state.round ?? 0;
+  }
+
+  get raceCode(): string {
+    return this.race?.code ?? "";
+  }
+
+  enableOnline(room: RoomContext<RaceState<TfQuestion, boolean>, RaceAction<boolean>>): void {
+    this.race = new RaceRoom(room, {
+      ...TF_RACE,
+      onChange: (state) => this.applyRaceView(state),
+    });
+    this.applyRaceView(this.race.state);
+  }
+
+  startOnline(): void {
+    this.race?.start();
+  }
+
+  destroyOnline(): void {
+    this.race?.destroy();
+    this.race = null;
+  }
+
+  private applyRaceView(state: RaceState<TfQuestion, boolean>): void {
+    this.questionIndex = Math.max(0, state.round - 1);
+    this.phase =
+      state.phase === "question" ? "ask" : state.phase === "reveal" ? "reveal" : state.phase === "done" ? "over" : "ask";
+    const mine = state.answers.find((entry) => entry.seat === (this.race?.seat ?? 0));
+    this.picked = mine?.answer ?? null;
+    this.lastGood = mine?.correct ?? null;
+    this.correct = state.scores[this.race?.seat ?? 0] ?? 0;
+
+    if (state.phase === "done") {
+      const best = Math.max(...state.scores);
+      this.winner = (state.scores[this.race?.seat ?? 0] ?? 0) >= best ? "win" : "lose";
+      if (!this.raceResultSent) {
+        this.raceResultSent = true;
+        this.events.onWin?.({
+          level: 0,
+          correct: this.correct,
+          lives: LIVES,
+          campaignComplete: false,
+          cheated: false,
+        });
+      }
+    } else {
+      this.winner = null;
+      this.raceResultSent = false;
+    }
+    this.events.onHud?.();
   }
 
   get campaignComplete(): boolean {
@@ -126,6 +201,7 @@ export class TfSession {
   }
 
   start(index: number): void {
+    if (this.race) return;
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.phase = "ask";
@@ -146,6 +222,10 @@ export class TfSession {
 
   /** Retries the current level, keeping cheat toggles like the legacy restart. */
   restart(): void {
+    if (this.race) {
+      this.race.rematch();
+      return;
+    }
     this.start(this.levelIndex);
     this.events.onHud?.();
   }
@@ -158,13 +238,18 @@ export class TfSession {
   /** Answers the current statement; null is a timeout. */
   answer(value: boolean | null): boolean {
     if (this.phase !== "ask") return false;
+    if (this.race) {
+      if (this.race.answered) return false;
+      this.race.submit(value ?? false);
+      return true;
+    }
     this.resolve(value);
     return true;
   }
 
   /** Reveals the answer for this question only and flags the run assisted. */
   hint(): boolean {
-    if (this.phase !== "ask") return false;
+    if (this.race || this.phase !== "ask") return false;
     if (this.answerRevealed) return false;
     this.hintVisible = true;
     this.cheated = true;
@@ -174,7 +259,7 @@ export class TfSession {
 
   /** Legacy cheat: drops the current question without points or life loss. */
   skip(): boolean {
-    if (this.phase !== "ask") return false;
+    if (this.race || this.phase !== "ask") return false;
     this.cheated = true;
     this.advance();
     return true;
@@ -182,11 +267,16 @@ export class TfSession {
 
   next(): boolean {
     if (this.phase !== "reveal") return false;
+    if (this.race) {
+      this.race.next();
+      return true;
+    }
     this.advance();
     return true;
   }
 
   toggleCheat(key: TfCheatKey): boolean {
+    if (this.race) return false;
     const now = this.now();
     this.cheats[key] = !this.cheats[key];
     if (this.cheats[key]) {
@@ -203,6 +293,7 @@ export class TfSession {
 
   /** Pauses the countdown while a dialog or the pause overlay is open. */
   setSuspended(suspended: boolean): void {
+    if (this.race) return;
     if (suspended) {
       if (this.suspendedAt !== null) return;
       this.suspendedRemaining = this.remainingMs;
@@ -225,6 +316,15 @@ export class TfSession {
 
   /** Drives the countdown, auto-advance, auto-answer and timeouts. */
   tick(): void {
+    if (this.race) {
+      this.race.tick();
+      const second = this.remainingSec;
+      if (second !== this.lastSecond) {
+        this.lastSecond = second;
+        this.events.onHud?.();
+      }
+      return;
+    }
     if (this.suspended || this.phase === "over") return;
     const now = this.now();
     if (this.phase === "ask") {

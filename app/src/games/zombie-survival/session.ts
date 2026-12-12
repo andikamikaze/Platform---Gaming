@@ -22,6 +22,7 @@ import {
   toggleCheat,
 } from "./logic";
 import { isEndless, levelConfig } from "./levels";
+import type { ZombieOnline, ZombieOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.zombie-survival";
 const SCHEMA = 1;
@@ -88,6 +89,8 @@ export class ZombieSession {
   levelIndex: number;
   state: RunState;
   hintOn = false;
+  /** Set only when the match was opened from a private room. */
+  online: ZombieOnline | null = null;
 
   private progress: Progress;
   private readonly events: ZombieSessionEvents;
@@ -132,6 +135,23 @@ export class ZombieSession {
 
   get hint(): string {
     return hintLine(this.state);
+  }
+
+  /* -------------------------------- online ------------------------------- */
+
+  setOnline(online: ZombieOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /**
+   * Adopts a host snapshot: guests render it, the host keeps its live state in
+   * sync. `emit` is false for the host's per-tick sync to avoid HUD churn.
+   */
+  applyOnlineState(state: ZombieOnlineState, emit = true): void {
+    this.state = state.run;
+    this.levelIndex = clampLevel(state.run.levelNum);
+    if (emit) this.events.onHud?.();
   }
 
   /* ------------------------------ lifecycle ------------------------------ */

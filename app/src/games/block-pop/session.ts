@@ -67,7 +67,8 @@ export class BlockPopSession {
   constructor(events: BlockPopEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
-    this.level = levelConfig(this.progress.unlocked);
+    this.levelIndex = this.progress.unlocked;
+    this.level = levelConfig(this.levelIndex);
     const created = createState(this.level);
     this.state = created.state;
     this.rng = created.rng;

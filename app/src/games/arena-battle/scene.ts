@@ -21,6 +21,7 @@ import {
   timerText,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { fromCommand } from "./online";
 import { ArenaSession, type ArenaMatchResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
@@ -234,7 +235,14 @@ export class ArenaBattleScene extends Phaser.Scene {
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (!frozen) this.session.advance(dt, this.buildCommands());
+    if (!frozen) {
+      if (this.session.online) {
+        this.session.online.sendLocalInput(fromCommand(this.buildCommand()));
+        this.session.online.update();
+      } else {
+        this.session.advance(dt, this.buildCommands());
+      }
+    }
     for (const event of this.session.takeEvents()) this.handleEvent(event, dt);
     this.stepEffects(dt);
     this.render();
@@ -253,12 +261,14 @@ export class ArenaBattleScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.restart();
     this.resetView();
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.next();
     this.resetView();
@@ -271,6 +281,7 @@ export class ArenaBattleScene extends Phaser.Scene {
   }
 
   cycleFighter(direction = 1): void {
+    if (this.session.online) return;
     this.session.cycleFighter(direction);
     this.resetView();
     this.showToast(`${fighterAt(this.session.fighter).name} \u00b7 P1`, 1.4);
@@ -403,7 +414,11 @@ export class ArenaBattleScene extends Phaser.Scene {
     return { x: (px - cx) / s, y: (py - cy) / (s * K) };
   }
 
-  private buildCommands(): Array<Command | null> {
+  private localSeat(): number {
+    return this.session.online?.seat ?? 0;
+  }
+
+  private buildCommand(): Command {
     const input = this.inputState();
     const mx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const my = (input.down ? 1 : 0) - (input.up ? 1 : 0);
@@ -414,7 +429,7 @@ export class ArenaBattleScene extends Phaser.Scene {
       aimX = world.x;
       aimY = world.y;
     } else if (mx || my) {
-      const player = this.session.state.players[0];
+      const player = this.session.state.players[this.localSeat()];
       if (player) {
         aimX = player.x + mx * 140;
         aimY = player.y + my * 140;
@@ -433,7 +448,11 @@ export class ArenaBattleScene extends Phaser.Scene {
     this.pending.skill = false;
     this.pending.dash = false;
     this.pending.grab = false;
-    return [cmd, null, null, null];
+    return cmd;
+  }
+
+  private buildCommands(): Array<Command | null> {
+    return [this.buildCommand(), null, null, null];
   }
 
   private togglePad(): void {
@@ -1200,7 +1219,7 @@ export class ArenaBattleScene extends Phaser.Scene {
 
   private hintLine(): string {
     const st = this.session.state;
-    const me = st.players[0];
+    const me = st.players[this.localSeat()];
     if (!me) return "";
     if (st.phase === "countdown") return "Hint: bersiap \u00b7 WASD gerak \u00b7 klik serang \u00b7 Spasi dash";
     if (st.phase === "goal") return "Hint: gol! Barrier pulih di ronde baru";
@@ -1499,7 +1518,7 @@ export class ArenaBattleScene extends Phaser.Scene {
   private updateHud(): void {
     const session = this.session;
     const st = session.state;
-    this.shell.setChip("level", session.endless ? `E${session.levelIndex}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`);
+    this.shell.setChip("level", session.onlineMode ? "ONLINE" : session.endless ? `E${session.levelIndex}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`);
     this.shell.setChip("score", `${st.score[0]} : ${st.score[1]}`);
     this.shell.setChip("timer", timerText(st));
     this.shell.setChip("round", `R${st.round} \u00b7 ${st.wins[0]}-${st.wins[1]}`);
@@ -1513,7 +1532,7 @@ export class ArenaBattleScene extends Phaser.Scene {
       case "countdown":
         return "Kickoff";
       case "play":
-        return st.sd ? "Sudden death" : st.ball.carrier === 0 ? "Carry" : "Play";
+        return st.sd ? "Sudden death" : st.ball.carrier === this.localSeat() ? "Carry" : "Play";
       case "goal":
         return "Goal!";
       case "roundend":

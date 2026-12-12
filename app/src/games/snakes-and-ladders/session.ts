@@ -7,6 +7,7 @@
  * intentionally ignored.
  */
 import {
+  CLASSIC_BOARD,
   DICE_FACES,
   LAST_SQUARE,
   START_SQUARE,
@@ -19,6 +20,16 @@ import {
   resolveRoll,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type SnakesLevel, levelConfig } from "./levels";
+import type { RoomContext, SeatIndex } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
+import {
+  type OnlineSnakesAction,
+  type OnlineSnakesState,
+  ONLINE_SEATS,
+  applyOnlineSnakes,
+  createOnlineSnakesState,
+  isSeat,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.snakes-and-ladders";
 const SCHEMA = 1;
@@ -54,7 +65,7 @@ export interface Cheats {
 
 export interface LastMove {
   id: number;
-  seat: Seat;
+  seat: SeatIndex;
   outcome: RollOutcome;
 }
 
@@ -65,8 +76,10 @@ interface Progress {
   bestByLevel: Record<string, number>;
 }
 
-export function seatName(seat: Seat): string {
-  return seat === 0 ? "You" : "Bot";
+export function seatName(seat: number): string {
+  if (seat === 0) return "You";
+  if (seat === 1) return "Bot";
+  return `P${seat + 1}`;
 }
 
 function describeRoll(seat: Seat, outcome: RollOutcome): string {
@@ -88,10 +101,10 @@ export class SnakesSession {
   level: SnakesLevel = levelConfig(1);
   positions: [number, number] = [START_SQUARE, START_SQUARE];
   rolls: [number, number] = [0, 0];
-  turn: Seat = 0;
+  turn: SeatIndex = 0;
   first: Seat = 0;
   phase: Phase = "roll";
-  winner: Seat | null = null;
+  winner: SeatIndex | null = null;
   die = DICE_FACES;
   /** 1 = Chill, 0.55 = Fast (legacy speed). */
   speed = 1;
@@ -99,7 +112,11 @@ export class SnakesSession {
   message = "";
   cheated = false;
   cheats: Cheats = { nextRoll: null, shield: false };
+  online: OnlineTurnRoom<OnlineSnakesState, OnlineSnakesAction> | null = null;
 
+  private onlineResultRound = 0;
+  private onlinePositions: number[] = [START_SQUARE, START_SQUARE, START_SQUARE, START_SQUARE];
+  private onlineRolls: number[] = [0, 0, 0, 0];
   private progress: Progress;
   private moveSeq = 0;
   private tallied = false;
@@ -117,6 +134,7 @@ export class SnakesSession {
   /* ------------------------------- read state ------------------------------ */
 
   get board(): Board {
+    if (this.online) return CLASSIC_BOARD;
     return { ladders: this.level.ladders, snakes: this.level.snakes };
   }
 
@@ -144,27 +162,115 @@ export class SnakesSession {
     return Math.round(1300 * this.level.aiDelayMul * this.speed);
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): SeatIndex {
+    const seat = this.online?.seat ?? 0;
+    return isSeat(seat) ? seat : 0;
+  }
+
+  /** Seats currently taking part in the room (2-4 online, 2 offline). */
+  get onlinePlayers(): number {
+    if (!this.online) return 2;
+    return Math.max(2, Math.min(ONLINE_SEATS, this.online.playerCount));
+  }
+
+  positionOf(seat: number): number {
+    if (this.online) return this.onlinePositions[seat] ?? START_SQUARE;
+    return this.positions[seat === 1 ? 1 : 0];
+  }
+
+  get totalRolls(): number {
+    if (this.online) return this.onlineRolls.reduce((total, value) => total + value, 0);
+    return this.rolls[0] + this.rolls[1];
+  }
+
+  get turnIsHuman(): boolean {
+    return this.online ? this.turn === this.onlineSeat && !this.over : this.turn === 0;
+  }
+
+  enableOnline(room: RoomContext<OnlineSnakesState, OnlineSnakesAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineSnakesState,
+      apply: (state, seat, action) =>
+        isSeat(seat)
+          ? applyOnlineSnakes(state, seat, action, this.random)
+          : { state, error: "Kursi tidak valid." },
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  private applyOnlineView(state: OnlineSnakesState): void {
+    this.onlinePositions = [...state.positions];
+    this.onlineRolls = [...state.rolls];
+    this.turn = isSeat(state.turn) ? state.turn : 0;
+    this.phase = state.phase;
+    this.winner = state.winner !== null && isSeat(state.winner) ? state.winner : null;
+    this.die = state.die;
+    this.lastMove = state.lastMove;
+    this.message = state.message;
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      this.events.onResult?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        won: state.winner === this.onlineSeat,
+        rolls: this.onlineRolls.reduce((total, value) => total + value, 0),
+        targetRolls: 0,
+        metTarget: false,
+        best: false,
+        cheated: false,
+        endless: false,
+        campaignComplete: false,
+      });
+    }
+  }
+
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.setup(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.setup(this.levelIndex + 1);
     this.events.onHud?.();
   }
 
-  canRoll(seat: Seat): boolean {
+  canRoll(seat: SeatIndex): boolean {
     return this.phase === "roll" && this.turn === seat && this.winner === null;
   }
 
   /* -------------------------------- gameplay ------------------------------- */
 
   /** Rolls for one seat. Returns the resolved move so the scene can animate it. */
-  roll(seat: Seat): RollOutcome | null {
+  roll(seat: SeatIndex): RollOutcome | null {
     if (!this.canRoll(seat)) return null;
+    if (this.online) {
+      this.online.send({ type: "roll" });
+      return null;
+    }
+    if (seat !== 0 && seat !== 1) return null;
     let die: number;
     if (seat === 0 && this.cheats.nextRoll !== null) {
       die = this.cheats.nextRoll;
@@ -194,10 +300,15 @@ export class SnakesSession {
   /** Called by the scene when the hop/jump animation has played out. */
   completeMove(): boolean {
     if (this.phase !== "anim") return false;
+    if (this.online) {
+      this.online.send({ type: "done" });
+      return true;
+    }
     if (this.winner !== null) {
       const winner = this.winner;
+      const slot = winner === 1 ? 1 : 0;
       this.phase = "over";
-      this.message = `${seatName(winner)} ${winner === 0 ? "win" : "wins"} in ${this.rolls[winner]} rolls!`;
+      this.message = `${seatName(winner)} ${winner === 0 ? "win" : "wins"} in ${this.rolls[slot]} rolls!`;
       const result = this.finishRound();
       this.events.onHud?.();
       this.events.onResult?.(result);
@@ -210,14 +321,17 @@ export class SnakesSession {
   }
 
   aiNeedsRoll(): boolean {
+    if (this.online) return false;
     return !this.over && this.phase === "roll" && this.turn === 1;
   }
 
   aiRoll(): RollOutcome | null {
+    if (this.online) return null;
     return this.roll(1);
   }
 
   hint(): RollHint {
+    if (this.online) return hintRoll(this.board, this.positionOf(this.onlineSeat));
     return hintRoll(this.board, this.positions[0], this.cheats.shield);
   }
 
@@ -231,6 +345,7 @@ export class SnakesSession {
 
   /** Cycles forced face 1-6 then back to random. */
   cycleNextRoll(): number | null {
+    if (this.online) return null;
     const current = this.cheats.nextRoll;
     const next = current === null ? 1 : current >= DICE_FACES ? null : current + 1;
     this.cheats.nextRoll = next;
@@ -240,6 +355,7 @@ export class SnakesSession {
   }
 
   toggleShield(): boolean {
+    if (this.online) return false;
     this.cheats.shield = !this.cheats.shield;
     if (this.cheats.shield) this.cheated = true;
     this.events.onHud?.();
@@ -247,6 +363,7 @@ export class SnakesSession {
   }
 
   teleport(square: number): boolean {
+    if (this.online) return false;
     if (this.phase !== "roll") return false;
     const target = Math.max(START_SQUARE, Math.min(LAST_SQUARE - 1, Math.trunc(square) || START_SQUARE));
     this.positions[0] = target;
@@ -257,6 +374,7 @@ export class SnakesSession {
   }
 
   skipBotTurn(): boolean {
+    if (this.online) return false;
     if (this.phase !== "roll" || this.turn !== 1) return false;
     this.turn = 0;
     this.cheated = true;
@@ -266,6 +384,7 @@ export class SnakesSession {
   }
 
   instantWin(): boolean {
+    if (this.online) return false;
     if (this.phase === "anim" || this.phase === "over") return false;
     this.positions[0] = LAST_SQUARE;
     this.winner = 0;
@@ -280,6 +399,7 @@ export class SnakesSession {
 
   /** Debug cheat: rebuild the board from a seed while keeping the level number. */
   loadSeed(raw: string): boolean {
+    if (this.online) return false;
     const text = raw.trim();
     if (!text) return false;
     const radix = /^[0-9a-f]+$/i.test(text) ? 16 : 10;
@@ -335,7 +455,7 @@ export class SnakesSession {
 
   private finishRound(): SnakesResult {
     const won = this.winner === 0;
-    const rolls = this.winner === null ? 0 : this.rolls[this.winner];
+    const rolls = this.winner === null ? 0 : this.rolls[this.winner === 1 ? 1 : 0];
     let best = false;
     if (!this.tallied) {
       this.tallied = true;

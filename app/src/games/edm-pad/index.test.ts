@@ -30,7 +30,8 @@ describe("edm-pad game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(edmPadGame.meta.id).toBe("edm-pad");
-    expect(edmPadGame.meta.modes).toEqual(["soloBot"]);
+    expect(edmPadGame.meta.modes).toEqual(["soloBot", "room"]);
+    expect(edmPadGame.meta.maxPlayers).toBe(4);
     expect(edmPadGame.meta.hud?.map((chip) => chip.key)).toEqual([
       "mode",
       "level",

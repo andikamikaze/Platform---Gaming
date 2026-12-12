@@ -8,6 +8,7 @@ import {
   RECRUIT_CD,
   SIDE_NAME,
   applyCheat,
+  canUpgrade,
   cityAtPoint,
   colorOf,
   cycleOwned,
@@ -26,6 +27,7 @@ import {
 } from "./logic";
 import type { GameState } from "./logic";
 import { levelDataFor } from "./levels";
+import type { CityOnline, OnlineCityState } from "./online";
 import { bestFor, loadProgress, recordWin } from "./session";
 import type { CampaignProgress } from "./session";
 
@@ -65,6 +67,7 @@ export class CityTakeOverScene extends Phaser.Scene {
 
   private state: GameState;
   private levelIndex: number;
+  private online: CityOnline | null = null;
 
   private selected = -1;
   private target = -1;
@@ -150,7 +153,10 @@ export class CityTakeOverScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     if (!this.state) return;
     const dt = Math.min(0.05, delta / 1000);
-    if (!this.isFrozen() && !this.state.over) {
+    if (this.online) {
+      // The room simulation keeps running while a local overlay is open.
+      this.online.update();
+    } else if (!this.isFrozen() && !this.state.over) {
       stepGame(this.state, dt, true);
       if (this.state.over) this.showResult();
     }
@@ -171,10 +177,12 @@ export class CityTakeOverScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.online) return;
     this.startLevel(this.levelIndex);
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.startLevel(this.levelIndex + 1);
   }
 
@@ -188,6 +196,15 @@ export class CityTakeOverScene extends Phaser.Scene {
   }
 
   openCheats(): void {
+    if (this.online) {
+      this.shell.hideDialog("help");
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: "Cheats are disabled in online rooms.",
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     if (this.state.over) return;
     this.shell.hideDialog("help");
     this.shell.showDialog("cheats", {
@@ -199,6 +216,30 @@ export class CityTakeOverScene extends Phaser.Scene {
 
   dispose(): void {
     this.shutdown();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Online room                                                         */
+  /* ------------------------------------------------------------------ */
+
+  get campaignLevel(): number {
+    return this.levelIndex;
+  }
+
+  setOnline(online: CityOnline): void {
+    this.online = online;
+  }
+
+  /** Adopts the host's authoritative snapshot (both seats render the same). */
+  applyOnlineState(state: OnlineCityState): void {
+    this.state = state.game;
+    if (this.state.over) this.showResult();
+    this.updateHud();
+  }
+
+  /** Seat this client controls: the room seat online, side 0 offline. */
+  private get side(): number {
+    return this.online?.seat ?? 0;
   }
 
   /* ------------------------------------------------------------------ */
@@ -229,18 +270,20 @@ export class CityTakeOverScene extends Phaser.Scene {
   private showResult(): void {
     if (this.resultShown || !this.state.over) return;
     this.resultShown = true;
-    const won = this.state.winner === 0;
+    const won = this.state.winner === this.side;
     const draw = this.state.winner === -2;
-    const you = sideSummary(this.state, 0);
-    const levelLabel = this.state.endless
-      ? `Endless ${this.state.levelNum - 100}`
-      : `Level ${this.levelIndex} / 100`;
+    const you = sideSummary(this.state, this.side);
+    const levelLabel = this.online
+      ? "Online room"
+      : this.state.endless
+        ? `Endless ${this.state.levelNum - 100}`
+        : `Level ${this.levelIndex} / 100`;
 
-    if (won) {
+    if (won && !this.online) {
       recordWin(this.progress, this.levelIndex, this.state.t);
       this.updateHud();
     }
-    const best = bestFor(this.progress, this.levelIndex);
+    const best = this.online ? null : bestFor(this.progress, this.levelIndex);
 
     const body = document.createElement("div");
     const stats = document.createElement("p");
@@ -254,8 +297,10 @@ export class CityTakeOverScene extends Phaser.Scene {
       body.append(bestLine);
     }
 
-    const actions: DialogAction[] = [{ label: "Retry", onClick: () => this.restartLevel() }];
-    if (won) {
+    const actions: DialogAction[] = this.online
+      ? [{ label: "Close" }]
+      : [{ label: "Retry", onClick: () => this.restartLevel() }];
+    if (won && !this.online) {
       actions.push({ label: "Next level", variant: "primary", onClick: () => this.nextLevel() });
     }
 
@@ -358,7 +403,7 @@ export class CityTakeOverScene extends Phaser.Scene {
       g.lineStyle(2.5, color, 1);
       g.strokeCircle(city.x, city.y, radius);
 
-      if (city.owner === 0 && city.rc > 0) {
+      if (city.owner === this.side && city.rc > 0) {
         g.lineStyle(2, 0xf8fafc, 0.35);
         g.beginPath();
         g.arc(
@@ -500,7 +545,7 @@ export class CityTakeOverScene extends Phaser.Scene {
     this.dragging = false;
     this.dragPoint = point;
 
-    const mine = this.state.b[index]?.owner === 0;
+    const mine = this.state.b[index]?.owner === this.side;
     this.longPress?.remove(false);
     this.longPress = null;
     if (mine) {
@@ -528,7 +573,7 @@ export class CityTakeOverScene extends Phaser.Scene {
       this.longPress = null;
     }
     this.dragPoint = point;
-    if (this.dragging && this.state.b[this.dragFrom]?.owner === 0) {
+    if (this.dragging && this.state.b[this.dragFrom]?.owner === this.side) {
       this.target = this.hover >= 0 && this.hover !== this.dragFrom ? this.hover : -1;
     }
   };
@@ -543,7 +588,7 @@ export class CityTakeOverScene extends Phaser.Scene {
     if (this.isFrozen() || this.state.over) return;
 
     if (wasDragging) {
-      if (this.state.b[from]?.owner === 0 && drop >= 0 && drop !== from) {
+      if (this.state.b[from]?.owner === this.side && drop >= 0 && drop !== from) {
         this.submitSend(from, drop);
       } else {
         this.selected = from;
@@ -555,12 +600,12 @@ export class CityTakeOverScene extends Phaser.Scene {
 
     if (drop >= 0) {
       const now = performance.now();
-      const mine = this.state.b[drop]?.owner === 0;
+      const mine = this.state.b[drop]?.owner === this.side;
       const doubleTap = this.lastTap.i === drop && now - this.lastTap.t < DOUBLE_TAP_MS;
       this.lastTap = doubleTap ? { i: -1, t: 0 } : { i: drop, t: now };
       if (doubleTap && mine) {
         this.selected = drop;
-        const destination = nearestTarget(this.state, drop, 0);
+        const destination = nearestTarget(this.state, drop, this.side);
         if (destination >= 0 && destination !== drop) this.submitSend(drop, destination);
         this.target = -1;
       } else {
@@ -581,7 +626,7 @@ export class CityTakeOverScene extends Phaser.Scene {
   private interact(index: number): void {
     const city = this.state.b[index];
     if (!city) return;
-    if (city.owner === 0) {
+    if (city.owner === this.side) {
       if (this.selected === index) this.submitRecruit(index);
       else {
         this.selected = index;
@@ -595,17 +640,32 @@ export class CityTakeOverScene extends Phaser.Scene {
 
   private submitSend(from: number, to: number): void {
     if (this.isFrozen()) return;
+    if (this.online) {
+      this.online.sendLocalInput({ type: "send", from, to, frac: this.fraction });
+      return;
+    }
     sendTroop(this.state, 0, from, to, this.fraction);
   }
 
   private submitRecruit(index: number): void {
     if (this.isFrozen()) return;
+    if (this.online) {
+      this.online.sendLocalInput({ type: "recruit", index });
+      return;
+    }
     recruit(this.state, 0, index);
   }
 
   private playerUpgrade(index: number): void {
     const city = this.state?.b[index];
-    if (!city || city.owner !== 0 || this.state.over || this.isFrozen()) return;
+    if (!city || city.owner !== this.side || this.state.over || this.isFrozen()) return;
+    if (this.online) {
+      // The host re-validates; never mutate the local snapshot here.
+      if (canUpgrade(this.state, this.side, index)) {
+        this.online.sendLocalInput({ type: "upgrade", index });
+      }
+      return;
+    }
     const cost = upgradeCost(city.s);
     if (cost === null) {
       pushFx(this.state, city.x, city.y - radiusOf(city.s) - 8, "MAX", "#f87171");
@@ -625,7 +685,7 @@ export class CityTakeOverScene extends Phaser.Scene {
   }
 
   private cycleSelection(dir: number): void {
-    this.selected = cycleOwned(this.state, 0, this.selected, dir);
+    this.selected = cycleOwned(this.state, this.side, this.selected, dir);
     this.target = -1;
   }
 
@@ -634,7 +694,7 @@ export class CityTakeOverScene extends Phaser.Scene {
   }
 
   private useHint(): void {
-    const move = hintMove(this.state, 0);
+    const move = hintMove(this.state, this.side);
     if (!move) return;
     this.selected = move.from;
     this.target = move.to;
@@ -667,7 +727,7 @@ export class CityTakeOverScene extends Phaser.Scene {
       case "send": {
         if (this.selected < 0) break;
         const destination =
-          this.target >= 0 ? this.target : nearestTarget(this.state, this.selected, 0);
+          this.target >= 0 ? this.target : nearestTarget(this.state, this.selected, this.side);
         if (destination >= 0 && destination !== this.selected) {
           this.submitSend(this.selected, destination);
           this.target = -1;
@@ -759,29 +819,34 @@ export class CityTakeOverScene extends Phaser.Scene {
   private updateHud(): void {
     const st = this.state;
     if (!st) return;
-    const you = sideSummary(st, 0);
-    const rival = sideSummary(st, 1);
-    this.shell.setChip("level", String(this.levelIndex));
+    const you = sideSummary(st, this.side);
+    const rival = sideSummary(st, 1 - this.side);
+    this.shell.setChip("level", this.online ? "Online" : String(this.levelIndex));
     this.shell.setChip("map", st.endless ? `Endless ${st.levelNum - 100}` : st.levelName);
     this.shell.setChip("you", `${you.cities}c \u00b7 ${you.troops}u`);
     this.shell.setChip("rival", `${rival.cities}c \u00b7 ${rival.troops}u`);
     this.shell.setChip("time", `${Math.floor(st.t)}s`);
-    this.shell.setChip("first", st.first === 0 ? "YOU" : "BOT");
-    const best = bestFor(this.progress, this.levelIndex);
+    this.shell.setChip(
+      "first",
+      this.online ? (st.first === this.side ? "YOU" : "RIVAL") : st.first === 0 ? "YOU" : "BOT",
+    );
+    const best = this.online ? null : bestFor(this.progress, this.levelIndex);
     this.shell.setChip("best", best === null ? "\u2013" : `${best}s`);
     this.shell.setChip(
       "status",
       st.over
-        ? st.winner === 0
+        ? st.winner === this.side
           ? "Victory"
           : st.winner === -2
             ? "Draw"
             : "Defeat"
-        : st.t < 6
-          ? st.first === 0
-            ? "You move first"
-            : "Bot moves first"
-          : `You are ${SIDE_NAME[0]}`,
+        : this.online
+          ? `You are ${SIDE_NAME[this.side] ?? SIDE_NAME[0]}`
+          : st.t < 6
+            ? st.first === 0
+              ? "You move first"
+              : "Bot moves first"
+            : `You are ${SIDE_NAME[0]}`,
     );
   }
 

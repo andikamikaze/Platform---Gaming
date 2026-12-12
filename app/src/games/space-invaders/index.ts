@@ -1,14 +1,37 @@
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import { InvaderOnline } from "./online";
 import { SpaceInvadersScene } from "./scene";
 
 class SpaceInvadersGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
   private readonly scene: SpaceInvadersScene;
+  private readonly online: InvaderOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
+    this.shell = shell;
     this.scene = new SpaceInvadersScene(shell);
+    this.online = room
+      ? new InvaderOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat <= 1 ? (room.seat as 0 | 1) : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.scene.startRoom();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -27,7 +50,9 @@ class SpaceInvadersGame implements GameInstance {
     this.scene.toggleCheats();
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 export const spaceInvadersGame: GameDefinition = {
@@ -37,8 +62,8 @@ export const spaceInvadersGame: GameDefinition = {
     category: "arcade",
     catLabel: "Arcade",
     description:
-      "Formation shooter: clear 100 handcrafted invader formations, then endless 101+. Solo, VS Bot or 2P local.",
-    modes: ["solo", "soloBot", "local"],
+      "Formation shooter: clear 100 handcrafted invader formations, then endless 101+. Solo, VS Bot, 2P local or online room.",
+    modes: ["solo", "soloBot", "local", "room"],
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
@@ -57,7 +82,7 @@ export const spaceInvadersGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new SpaceInvadersGame(shell);
+  create({ shell, room }) {
+    return new SpaceInvadersGame(shell, room);
   },
 };

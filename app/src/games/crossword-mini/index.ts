@@ -3,30 +3,53 @@
  * shared GameShell (HUD chips, dialogs, pause, touch pad) and the Phaser scene.
  */
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import type { CrosswordSlot } from "./logic";
+import { CROSSWORD_ADAPTER, CROSSWORD_RACE } from "./online";
 import { CrosswordMiniScene } from "./scene";
 
 class CrosswordMiniGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: CrosswordMiniScene;
+  private readonly scene: CrosswordMiniScene | null;
+  private readonly race: RaceQuizGame<CrosswordSlot, string> | null;
+  private readonly raceScene: RaceQuizScene<CrosswordSlot, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new CrosswordMiniScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, CROSSWORD_RACE, CROSSWORD_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new CrosswordMiniScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -39,6 +62,16 @@ class CrosswordMiniGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -46,15 +79,17 @@ class CrosswordMiniGame implements GameInstance {
         text: "Assists flag the run: it still unlocks the next level, but the best score is not saved.",
       }),
       actions: [
-        { label: "Reveal letter", onClick: () => this.scene.hint() },
-        { label: "Reveal word", onClick: () => this.scene.revealWordCheat() },
-        { label: "Peek (2s)", onClick: () => this.scene.peekCheat() },
-        { label: "Solve grid", variant: "primary", onClick: () => this.scene.solveCheat() },
+        { label: "Reveal letter", onClick: () => scene.hint() },
+        { label: "Reveal word", onClick: () => scene.revealWordCheat() },
+        { label: "Peek (2s)", onClick: () => scene.peekCheat() },
+        { label: "Solve grid", variant: "primary", onClick: () => scene.solveCheat() },
       ],
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -100,9 +135,9 @@ export const crosswordMiniGame: GameDefinition = {
     catLabel: "Word",
     description:
       "Solve a 5x5 mini crossword at your own pace, one letter at a time. 100 handcrafted grids, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -123,7 +158,7 @@ export const crosswordMiniGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new CrosswordMiniGame(shell);
+  create({ shell, room }) {
+    return new CrosswordMiniGame(shell, room);
   },
 };

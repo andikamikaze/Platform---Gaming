@@ -71,7 +71,7 @@ interface HandMetrics {
 export class UnoScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: UnoSceneHooks;
-  private readonly session: UnoSession;
+  readonly session: UnoSession;
 
   private oppLayer: Phaser.GameObjects.Container | null = null;
   private tableLayer: Phaser.GameObjects.Container | null = null;
@@ -979,7 +979,7 @@ export class UnoScene extends Phaser.Scene {
     this.shell.setChip("hand", String(this.session.hand.length));
     this.shell.setChip("deck", String(this.session.state.deck.length));
     this.shell.setChip("best", this.session.bestLabel);
-    this.shell.setActiveSeat(this.session.twoPlayer ? this.session.viewer : 0);
+    this.shell.setActiveSeat(this.session.mySeat as 0 | 1 | 2 | 3);
   }
 
   /* --------------------------------- result ---------------------------------- */
@@ -1001,6 +1001,22 @@ export class UnoScene extends Phaser.Scene {
   }
 
   private showResult(result: UnoResult): void {
+    if (result.online) {
+      const title = result.win ? "You win!" : `${result.winnerName ?? "Player"} wins`;
+      const parts = [`Room ${this.session.online?.code ?? ""}.`];
+      if (result.reason === "stalemate") parts.push("The piles ran dry - fewest cards took the round.");
+      else if (result.win) parts.push("You shed every card first.");
+      else parts.push(`${result.winnerName ?? "They"} shed every card first.`);
+      this.shell.showDialog("result", {
+        title,
+        body: parts.join(" "),
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const title = result.win
       ? result.twoPlayer
         ? `${result.winnerName ?? "Player"} wins!`
@@ -1061,6 +1077,20 @@ export class UnoScene extends Phaser.Scene {
   private openMenu(): void {
     if (this.isFrozen()) return;
     const session = this.session;
+    if (session.onlineMode) {
+      this.shell.showDialog("menu", {
+        title: "Online room",
+        body: h("p", {
+          text: `Room ${session.online?.code ?? ""}. ${
+            session.over ? "Round selesai." : "Mode online aktif - menu campaign dinonaktifkan."
+          }`,
+        }),
+        actions: session.over
+          ? [{ label: "Rematch", variant: "primary", onClick: () => session.restart() }]
+          : [{ label: "Close" }],
+      });
+      return;
+    }
     const body = h(
       "div",
       { class: "shell-cheats" },

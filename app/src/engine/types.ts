@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import type { RoomContext } from "../core/rooms/types";
 import type { GameHudChipMeta, GamePadMeta, LayoutMode } from "../shared/player";
 import type { GameShell } from "../shell/GameShell";
 export type { LayoutMode } from "../shared/player";
@@ -34,6 +35,8 @@ export interface GameMeta {
 /** Shared services injected by the shell. No game imports Firebase or storage directly. */
 export interface GameServices {
   shell: GameShell;
+  /** Present only when the match was opened from a private room. */
+  room?: RoomContext;
 }
 
 export interface GameInstance {
@@ -42,6 +45,8 @@ export interface GameInstance {
   restart?(): void;
   help?(): void;
   cheats?(): void;
+  /** Host pressed Start in the room lobby. */
+  startRoom?(): void;
   destroy(): void;
 }
 

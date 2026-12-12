@@ -29,6 +29,7 @@ import {
   tryDash,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import type { ZombieOnlineInput } from "./online";
 import { ZombieSession, type ZombieResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
@@ -97,6 +98,8 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   private lastCleared = 0;
   private lastWave = 0;
   private lastLevel = 0;
+  private dashQueued = false;
+  private onlineResultShown = false;
 
   constructor(shell: GameShell, hooks: ZombieSceneHooks) {
     super("zombie-survival");
@@ -138,7 +141,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     this.lastLevel = this.session.levelIndex;
     this.ready = true;
     this.updateHud();
-    this.openStartDialog();
+    if (!this.session.online) this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -159,7 +162,19 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     const run = this.session.state;
     const draft = run.phase === "draft";
     const frozen = this.shell.isPaused() || (this.shell.isDialogOpen() && !draft);
-    if (this.started && !frozen) this.session.advance(dt, this.buildInput());
+    const online = this.session.online;
+    if (online) {
+      if (this.started && !frozen) {
+        online.sendLocalInput(this.buildOnlineInput());
+        online.update();
+      }
+      if (this.session.state.phase === "over" && !this.onlineResultShown) {
+        this.onlineResultShown = true;
+        this.showOnlineResult();
+      }
+    } else if (this.started && !frozen) {
+      this.session.advance(dt, this.buildInput());
+    }
     if (this.session.state.phase === "draft") this.syncDraftDialog();
     else if (this.shell.isDialogOpen("draft")) {
       this.shell.hideDialog("draft");
@@ -190,6 +205,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.shell.hideDialog("draft");
@@ -201,6 +217,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.shell.hideDialog("draft");
@@ -212,11 +229,23 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   loadLevel(index: number): void {
+    if (this.session.online) return;
     this.shell.hideDialog("levels");
     this.shell.hideDialog("result");
     this.shell.hideDialog("draft");
     this.draftSig = "";
     if (!this.session.load(index)) return;
+    this.started = true;
+    this.resetView();
+    this.updateHud();
+  }
+
+  /** Host pressed Start in the room lobby. */
+  startRoom(): void {
+    this.shell.hideDialog("start");
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("draft");
+    this.draftSig = "";
     this.started = true;
     this.resetView();
     this.updateHud();
@@ -233,11 +262,13 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   toggleCheat(key: CheatKey): void {
+    if (this.session.online) return;
     this.session.setCheat(key);
     this.updateHud();
   }
 
   runCheatAction(action: CheatAction): void {
+    if (this.session.online) return;
     this.session.runCheat(action);
     this.updateHud();
   }
@@ -256,7 +287,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
-    if (!this.started) {
+    if (!this.started && !this.session.online) {
       this.startRun(this.session.levelIndex);
       return;
     }
@@ -284,7 +315,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
       case "Space":
       case "Enter":
         event.preventDefault();
-        if (!this.started) this.startRun(this.session.levelIndex);
+        if (!this.started && !this.session.online) this.startRun(this.session.levelIndex);
         break;
       case "KeyH":
         event.preventDefault();
@@ -312,11 +343,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
         const run = this.session.state;
         if (run.phase === "draft" && run.draft) {
           const id = run.draft.options[Number(event.code.slice(5)) - 1];
-          if (id) {
-            this.session.pickDraft(id);
-            this.shell.hideDialog("draft");
-            this.draftSig = "";
-          }
+          if (id) this.pickSkill(id);
         }
         break;
       }
@@ -337,7 +364,9 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   private pollPad(): void {
     if (this.shell.consumePress(0, "hint")) this.hint();
     if (this.shell.consumePress(0, "dash")) this.dash();
-    if (!this.started && this.shell.isControlDown(0, "hit")) this.startRun(this.session.levelIndex);
+    if (!this.started && !this.session.online && this.shell.isControlDown(0, "hit")) {
+      this.startRun(this.session.levelIndex);
+    }
   }
 
   private buildInput(): InputState {
@@ -345,7 +374,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     const right = this.keys.has("KeyD") || this.keys.has("ArrowRight") || this.shell.isControlDown(0, "right");
     const up = this.keys.has("KeyW") || this.keys.has("ArrowUp") || this.shell.isControlDown(0, "up");
     const down = this.keys.has("KeyS") || this.keys.has("ArrowDown") || this.shell.isControlDown(0, "down");
-    const me = this.session.state.players[0];
+    const me = this.localPlayer();
     let aim: number | null = null;
     let aimMode: InputState["aimMode"] = "auto";
     if (this.pointerAim && me) {
@@ -361,7 +390,27 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     };
   }
 
+  /** Scene input to the online wire format; a queued dash fires once. */
+  private buildOnlineInput(): ZombieOnlineInput {
+    const input = this.buildInput();
+    const dash = this.dashQueued;
+    this.dashQueued = false;
+    return {
+      type: "move",
+      mx: input.mx,
+      my: input.my,
+      aim: input.aim,
+      atk: input.atk,
+      aimMode: input.aimMode,
+      dash,
+    };
+  }
+
   private dash(): void {
+    if (this.session.online) {
+      this.dashQueued = true;
+      return;
+    }
     const run = this.session.state;
     const me = run.players[0];
     if (me) tryDash(run, me);
@@ -422,7 +471,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     const sig = `${draft.options.join(",")}|${JSON.stringify(draft.picks)}|${run.wave}|${run.levelNum}|${draft.nextAction.type}`;
     if (sig !== this.draftSig || !this.shell.isDialogOpen("draft")) {
       this.draftSig = sig;
-      const me = run.players[0];
+      const me = this.localPlayer();
       const timer = h("p", { class: "shell-cheat-note", text: "" });
       this.draftTimerEl = timer;
       this.shell.showDialog("draft", {
@@ -461,6 +510,13 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   private pickSkill(id: SkillId): void {
+    if (this.session.online) {
+      this.session.online.sendLocalInput({ type: "draft", skill: id });
+      this.shell.hideDialog("draft");
+      this.draftSig = "";
+      this.draftTimerEl = null;
+      return;
+    }
     this.session.pickDraft(id);
     this.shell.hideDialog("draft");
     this.draftSig = "";
@@ -487,6 +543,26 @@ export class ZombieSurvivalScene extends Phaser.Scene {
         { label: "Start menu", onClick: () => this.openStartDialog() },
       ],
     });
+  }
+
+  private showOnlineResult(): void {
+    const run = this.session.state;
+    const over = run.over;
+    this.started = false;
+    this.shell.showDialog("result", {
+      title: over?.win ? "Arena cleared" : "The horde got you",
+      wide: true,
+      body: h(
+        "div",
+        {},
+        h("p", {
+          text: `Level ${run.levelNum} - score ${over?.score ?? run.score} - kills ${over?.kills ?? run.kills}.`,
+        }),
+        h("p", { text: "The room run has ended. Leave the room to start another one." }),
+      ),
+      actions: [{ label: "Close", onClick: () => this.shell.hideDialog("result") }],
+    });
+    this.updateHud();
   }
 
   /* -------------------------------- layout -------------------------------- */
@@ -618,7 +694,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     }
 
     /* aim reticle */
-    const me = run.players[0];
+    const me = this.localPlayer();
     if (this.pointerAim && me?.alive && run.phase === "fight") {
       g.lineStyle(1.5 * s, COL.green, 0.8);
       g.strokeCircle(this.px(this.pointerAim.x), this.py(this.pointerAim.y), 6 * s);
@@ -978,10 +1054,22 @@ export class ZombieSurvivalScene extends Phaser.Scene {
 
   /* -------------------------------- helpers -------------------------------- */
 
+  /** Seat this client controls: the room seat online, seat 0 offline. */
+  private localSeat(): number {
+    const seat = this.session.online?.seat ?? 0;
+    return seat >= 0 && seat < this.session.state.players.length ? seat : 0;
+  }
+
+  private localPlayer(): PlayerState | null {
+    return this.session.state.players[this.localSeat()] ?? null;
+  }
+
   private resetView(): void {
     this.keys.clear();
     this.pointerAttack = false;
     this.pointerAim = null;
+    this.dashQueued = false;
+    this.onlineResultShown = false;
     for (const node of this.popTexts.values()) node.destroy();
     this.popTexts.clear();
     this.lastCleared = 0;
@@ -1026,7 +1114,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
 
   private updateHud(): void {
     const run = this.session.state;
-    const me = run.players[0];
+    const me = this.localPlayer();
     const level = this.session.levelIndex;
     this.shell.setChip("level", this.session.endless ? `E${level}` : `${level}/${CAMPAIGN_LEVELS}`);
     this.shell.setChip("wave", `${Math.min(run.wave, run.levelDef.waves.length)}/${run.levelDef.waves.length}`);

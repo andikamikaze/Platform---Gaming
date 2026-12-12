@@ -1,21 +1,32 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
-import { SCORING_COMBOS, formatNumber } from "./logic";
+import { SCORING_COMBOS, formatNumber, type FarkleState } from "./logic";
+import type { OnlineFarkleAction } from "./online";
+import { FarkleOnline } from "./online-controller";
 import { FarkleScene } from "./scene";
 
 class FarkleGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: FarkleScene;
+  private readonly online: FarkleOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new FarkleScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new FarkleOnline(room as RoomContext<FarkleState, OnlineFarkleAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +49,14 @@ class FarkleGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const cheat = (label: string, onClick: () => void): HTMLElement =>
       h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
     this.shell.showDialog("cheats", {
@@ -55,7 +74,9 @@ class FarkleGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -102,9 +123,9 @@ export const farkleGame: GameDefinition = {
     category: "casino",
     catLabel: "Casino",
     description: "Push-your-luck dice duel. Bank combos, dodge farkles, race to the target. 100 levels, then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -124,7 +145,7 @@ export const farkleGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new FarkleGame(shell);
+  create({ shell, room }) {
+    return new FarkleGame(shell, room);
   },
 };

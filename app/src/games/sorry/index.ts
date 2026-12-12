@@ -1,21 +1,33 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import type { SorryCard } from "./logic";
+import type { OnlineSorryAction } from "./online";
+import { SorryOnline } from "./online-controller";
 import { SorryScene } from "./scene";
+import type { SorryState } from "./session";
 
 class SorryGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: SorryScene;
+  private readonly online: SorryOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new SorryScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new SorryOnline(room as RoomContext<SorryState, OnlineSorryAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -39,6 +51,14 @@ class SorryGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const forced = scene.forcedCard;
     const armed = (card: SorryCard): boolean =>
       forced !== null &&
@@ -95,7 +115,9 @@ class SorryGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -106,7 +128,7 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Goal", [
-      "Race all three of your pawns from the pen to the HOME flag before Blue does.",
+      "Race all three of your pawns from the pen to the HOME flag before any rival does.",
       "The campaign has 100 handcrafted setups, then endless 101+ setups. A win unlocks the next level.",
     ]),
     section("Cards", [
@@ -144,9 +166,9 @@ export const sorryGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Draw cards to race 3 pawns home: move, swap, kill, split. 100 campaign levels vs the bot, then endless.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
@@ -171,7 +193,7 @@ export const sorryGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new SorryGame(shell);
+  create({ shell, room }) {
+    return new SorryGame(shell, room);
   },
 };

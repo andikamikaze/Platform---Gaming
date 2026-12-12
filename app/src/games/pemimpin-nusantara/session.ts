@@ -68,6 +68,14 @@ export interface SaveData {
   best: number;
 }
 
+/** Raw save shape, including flat level fields written by older builds or tools. */
+type StoredSave = Partial<SaveData> & {
+  level?: unknown;
+  unlocked?: unknown;
+  currentLevel?: unknown;
+  unlockedLevel?: unknown;
+};
+
 export type Phase = "staff" | "janji" | "budget" | "play" | "end";
 export type SubPhase = "event" | "instr";
 
@@ -133,21 +141,32 @@ function defaultSave(): SaveData {
   return { schema: SCHEMA, progress: defaultProgress(), career: defaultCareer(), rank: 0, best: 0 };
 }
 
+function storedLevel(value: unknown): number {
+  return clamp(Number(value) || 1, 1, 9999);
+}
+
 export function loadSave(storage: StorageLike | null): SaveData {
   const fresh = defaultSave();
   try {
-    const raw = JSON.parse(storage?.getItem(STORAGE_KEY) ?? "null") as Partial<SaveData> | null;
+    const raw = JSON.parse(storage?.getItem(STORAGE_KEY) ?? "null") as StoredSave | null;
     if (!raw || raw.schema !== SCHEMA) return fresh;
-    const progress = raw.progress && typeof raw.progress === "object" ? raw.progress : fresh.progress;
+    const progress = raw.progress && typeof raw.progress === "object" ? raw.progress : null;
     const career = raw.career && typeof raw.career === "object" ? raw.career : fresh.career;
+    // Older builds and the audit level override write the level at the top
+    // level. Migrate it into progress so the nested resume point stays the
+    // single source of truth.
+    const flatLevel = storedLevel(raw.currentLevel ?? raw.level ?? raw.unlockedLevel ?? raw.unlocked);
+    const flatUnlocked = storedLevel(raw.unlockedLevel ?? raw.unlocked ?? flatLevel);
+    const nestedLevel = Number(progress?.currentLevel);
+    const nestedUnlocked = Number(progress?.unlockedLevel);
     return {
       schema: SCHEMA,
       progress: {
         schemaVersion: SCHEMA,
-        unlockedLevel: clamp(Number(progress.unlockedLevel) || 1, 1, 9999),
-        currentLevel: clamp(Number(progress.currentLevel) || 1, 1, 9999),
+        unlockedLevel: clamp(nestedUnlocked > 0 ? nestedUnlocked : flatUnlocked, 1, 9999),
+        currentLevel: clamp(nestedLevel > 0 ? nestedLevel : flatLevel, 1, 9999),
         lastResult:
-          progress.lastResult && typeof progress.lastResult === "object" ? progress.lastResult : null,
+          progress?.lastResult && typeof progress.lastResult === "object" ? progress.lastResult : null,
       },
       career: { ...defaultCareer(), ...career },
       rank: Math.max(0, Number(raw.rank) || 0),
@@ -199,6 +218,11 @@ export class PemimpinSession {
     return this.state.lv;
   }
 
+  /** HUD level chip text, always derived from the active level. */
+  get levelLabel(): string {
+    return `L${this.levelNum}`;
+  }
+
   get over(): OverState | null {
     return this.state.over;
   }
@@ -248,6 +272,9 @@ export class PemimpinSession {
   /** Starts (or restarts) a level. */
   newGame(levelNum = this.levelNum): void {
     this.levelNum = clamp(levelNum, 1, 9999);
+    // Starting a level makes it the resume point: without this a jump or a
+    // replay left save.progress.currentLevel on the previous level.
+    this.save.progress.currentLevel = this.levelNum;
     this.rng = makeRng(this.levelNum * 88675123);
     this.reportSeq = 0;
     this.savedBest = false;

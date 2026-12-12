@@ -87,7 +87,7 @@ interface ButtonNode {
 export class WhoIsItScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: WhoIsItSceneHooks;
-  private readonly session: WhoIsItSession;
+  readonly session: WhoIsItSession;
 
   private setupLayer: Phaser.GameObjects.Container | null = null;
   private gameLayer: Phaser.GameObjects.Container | null = null;
@@ -124,6 +124,7 @@ export class WhoIsItScene extends Phaser.Scene {
   private lastSecond = -1;
   private lastHandoffKey = "";
   private botTimer: Phaser.Time.TimerEvent | null = null;
+  private onlineKey = "";
 
   constructor(shell: GameShell, hooks: WhoIsItSceneHooks) {
     super("who-is-it");
@@ -153,6 +154,7 @@ export class WhoIsItScene extends Phaser.Scene {
 
   update(_time: number, _delta: number): void {
     if (!this.gameLayer) return;
+    this.syncOnline();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
     this.session.pause(frozen);
     if (!frozen) this.session.tick();
@@ -161,6 +163,25 @@ export class WhoIsItScene extends Phaser.Scene {
     this.pollPad();
     this.advanceHintFlash();
     this.tickClockChip();
+  }
+
+  private syncOnline(): void {
+    if (!this.session.onlineMode) return;
+    const state = this.session.state;
+    const viewer = this.session.viewer();
+    const key = [
+      state.phase,
+      state.turn,
+      state.round,
+      state.log.length,
+      state.scores[0],
+      state.scores[1],
+      state.secrets[viewer],
+      state.flipped[viewer]?.filter(Boolean).length ?? 0,
+    ].join("|");
+    if (key === this.onlineKey) return;
+    this.onlineKey = key;
+    this.refresh();
   }
 
   /* ------------------------------- lifecycle ------------------------------ */
@@ -726,6 +747,10 @@ export class WhoIsItScene extends Phaser.Scene {
     if (this.secretRemaining) {
       if (handoff) {
         this.secretRemaining.setText("Pass the device").setColor(TEXT_MUTED);
+      } else if (this.session.onlineMode) {
+        this.secretRemaining
+          .setText(`Room ${this.session.online?.code ?? ""}`)
+          .setColor(TEXT_MUTED);
       } else if (this.revealEnabled) {
         const secret = characterAt(state.secrets[opponent]);
         this.secretRemaining.setText(`${this.session.nameFor(opponent)}: ${secret.name} (revealed)`).setColor(WARNING_TEXT);
@@ -1204,13 +1229,15 @@ export class WhoIsItScene extends Phaser.Scene {
     this.shell.setChip("status", status);
     this.shell.setChip(
       "level",
-      state.campaign
-        ? state.levelNum > CAMPAIGN_LEVELS
-          ? `E${state.levelNum}`
-          : `${state.levelNum}/${CAMPAIGN_LEVELS}`
-        : state.round > 0
-          ? String(state.round)
-          : "\u2013",
+      this.session.onlineMode
+        ? "Online"
+        : state.campaign
+          ? state.levelNum > CAMPAIGN_LEVELS
+            ? `E${state.levelNum}`
+            : `${state.levelNum}/${CAMPAIGN_LEVELS}`
+          : state.round > 0
+            ? String(state.round)
+            : "\u2013",
     );
     this.shell.setChip("p1", String(Math.min(TARGET, state.scores[0])));
     this.shell.setChip("p2", String(Math.min(TARGET, state.scores[1])));
@@ -1221,10 +1248,23 @@ export class WhoIsItScene extends Phaser.Scene {
     this.shell.setChip("skip", `${Math.min(MAX_SKIP, state.skipped[viewer])}/${MAX_SKIP}`);
     this.shell.setChip(
       "time",
-      state.phase === "playing" ? `${Math.ceil(this.session.remainingMs() / 1000)}s` : "\u2013",
+      this.session.onlineMode
+        ? "\u2013"
+        : state.phase === "playing"
+          ? `${Math.ceil(this.session.remainingMs() / 1000)}s`
+          : "\u2013",
     );
-    this.shell.setChip("best", this.session.bestLabel);
-    this.shell.setActiveSeat(state.phase === "playing" ? state.turn : 0);
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : this.session.bestLabel,
+    );
+    this.shell.setActiveSeat(
+      (this.session.onlineMode
+        ? this.session.onlineSeat
+        : state.phase === "playing"
+          ? state.turn
+          : 0) as 0 | 1,
+    );
   }
 
   /* -------------------------------- results -------------------------------- */

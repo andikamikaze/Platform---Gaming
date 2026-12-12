@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineConnectAction, OnlineConnectState } from "./online";
 import { ConnectFourScene } from "./scene";
 
 class ConnectFourGame implements GameInstance {
@@ -8,13 +10,20 @@ class ConnectFourGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ConnectFourScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ConnectFourScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineConnectState, OnlineConnectAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +47,14 @@ class ConnectFourGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -90,7 +107,9 @@ class ConnectFourGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -128,9 +147,9 @@ export const connectFourGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Drop discs and connect four in a row before the AI does. 100 handcrafted levels, then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
@@ -149,7 +168,7 @@ export const connectFourGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ConnectFourGame(shell);
+  create({ shell, room }) {
+    return new ConnectFourGame(shell, room);
   },
 };

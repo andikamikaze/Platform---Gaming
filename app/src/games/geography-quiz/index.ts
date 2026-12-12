@@ -1,28 +1,51 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import type { GqQuestion } from "./logic";
+import { GEO_ADAPTER, GEO_RACE } from "./online";
 import { GeographyQuizScene } from "./scene";
 
 class GeographyQuizGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: GeographyQuizScene;
+  private readonly scene: GeographyQuizScene | null;
+  private readonly race: RaceQuizGame<GqQuestion, string> | null;
+  private readonly raceScene: RaceQuizScene<GqQuestion, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new GeographyQuizScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, GEO_RACE, GEO_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new GeographyQuizScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -35,6 +58,16 @@ class GeographyQuizGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const action = (label: string, run: () => void): HTMLElement =>
       h(
         "button",
@@ -58,17 +91,19 @@ class GeographyQuizGame implements GameInstance {
           class: "shell-cheat-note",
           text: "Practice aids from the legacy game. Using them still follows the legacy progress rules.",
         }),
-        action("Reveal answer", () => this.scene.runCheat("reveal")),
-        action("Reset timer", () => this.scene.runCheat("time")),
-        action("+1 correct", () => this.scene.runCheat("correct")),
-        action("Skip question", () => this.scene.runCheat("skip")),
-        action("Instant pass", () => this.scene.runCheat("pass")),
+        action("Reveal answer", () => scene.runCheat("reveal")),
+        action("Reset timer", () => scene.runCheat("time")),
+        action("+1 correct", () => scene.runCheat("correct")),
+        action("Skip question", () => scene.runCheat("skip")),
+        action("Instant pass", () => scene.runCheat("pass")),
       ),
       actions: [{ label: "Close" }],
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -95,6 +130,10 @@ function helpBody(): HTMLElement {
       "Level 101+ is the deterministic endless expedition generator.",
       "Best level and the last played level are saved in this browser.",
     ]),
+    section("Online", [
+      "Di room, semua pemain mendapat soal yang sama dan menjawab sekali per ronde.",
+      "Host menilai jawaban; skor dan penjelasan tampil setelah reveal.",
+    ]),
     section("Cheats", [
       "Reveal answer, reset timer, +1 correct, skip question and instant pass.",
       "The clock stops while any dialog or the pause overlay is open.",
@@ -109,9 +148,9 @@ export const geographyQuizGame: GameDefinition = {
     category: "educational",
     catLabel: "Educational",
     description: "100 curated geography levels, then endless expeditions - capitals, continents and flags.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -130,7 +169,7 @@ export const geographyQuizGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new GeographyQuizGame(shell);
+  create({ shell, room }) {
+    return new GeographyQuizGame(shell, room);
   },
 };

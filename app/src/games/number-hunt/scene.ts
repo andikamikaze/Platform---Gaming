@@ -7,7 +7,7 @@ import Phaser from "phaser";
 import { tokenColor, tokenValue } from "../../assets/tokens";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./logic";
-import { NumberHuntSession, type HuntResult } from "./session";
+import { NumberHuntSession, type HuntResult, levelLabel } from "./session";
 
 const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
 const MONO_FONT = "'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace";
@@ -403,8 +403,7 @@ export class NumberHuntScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    const level = session.levelIndex;
-    this.shell.setChip("level", level > CAMPAIGN_LEVELS ? `${level}+` : `${level}/${CAMPAIGN_LEVELS}`);
+    this.shell.setChip("level", levelLabel(session.levelIndex));
     this.shell.setChip("tries", `${session.state.tries}/${session.state.attempts}`);
     this.shell.setChip("left", String(Math.max(0, session.state.attempts - session.state.tries)));
     this.shell.setChip("range", `${session.state.range[0]}-${session.state.range[1]}`);

@@ -3,6 +3,8 @@
  * progress. Rules live in logic.ts, level data in levels.ts. Progress uses
  * the gamespace.v2 namespace; legacy dotsBoxes* keys are ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   applySetup,
   cloneState,
@@ -21,6 +23,12 @@ import {
   type DotsObjective,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig, type DotsLevel } from "./levels";
+import {
+  type OnlineDotsAction,
+  type OnlineDotsState,
+  applyOnlineDots,
+  createOnlineDotsState,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.dots-and-boxes";
 const SCHEMA = 1;
@@ -66,7 +74,9 @@ export class DotsSession {
   hintKey: string | null = null;
   cheats: DotsCheats = { dumb: false, counts: false };
   cheated = false;
+  online: OnlineTurnRoom<OnlineDotsState, OnlineDotsAction> | null = null;
 
+  private onlineResultRound = 0;
   private progress: Progress;
   private random: () => number;
   private hintRandom: () => number;
@@ -91,14 +101,17 @@ export class DotsSession {
   }
 
   get canPlay(): boolean {
+    if (this.online) return !this.state.over && this.state.turn === this.online.seat + 1;
     return !this.state.over && this.state.turn === 1;
   }
 
   get you(): number {
+    if (this.online) return this.state.scores[this.online.seat] ?? 0;
     return scoreOf(this.state, 1);
   }
 
   get them(): number {
+    if (this.online) return this.state.scores[this.online.seat === 0 ? 1 : 0] ?? 0;
     return scoreOf(this.state, 2);
   }
 
@@ -123,24 +136,80 @@ export class DotsSession {
   }
 
   get objectiveText(): string {
+    if (this.online) return "Klaim kotak terbanyak.";
     return objectiveText(this.level.objective);
   }
 
   get objectiveLabel(): string {
+    if (this.online) return "Most boxes";
     return objectiveLabel(this.level.objective);
   }
 
   get levelLabel(): string {
+    if (this.online) return "Online";
     return this.levelIndex > CAMPAIGN_LEVELS ? `${this.levelIndex} / \u221e` : `${this.levelIndex} / ${CAMPAIGN_LEVELS}`;
   }
 
   get modeLabel(): string {
+    if (this.online) return "Online";
     return this.levelIndex > CAMPAIGN_LEVELS ? "Endless" : "Campaign";
   }
 
   get turnLabel(): string {
     if (this.state.over) return "\u2013";
+    if (this.online) return this.online.playerName(this.state.turn - 1);
     return this.state.turn === 1 ? "You" : "Bot";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get turnIsHuman(): boolean {
+    return !this.state.over && this.state.turn === this.onlineSeat + 1;
+  }
+
+  enableOnline(room: RoomContext<OnlineDotsState, OnlineDotsAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineDotsState,
+      apply: applyOnlineDots,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  private applyOnlineView(state: OnlineDotsState): void {
+    this.state = cloneState(state.board);
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const seat = this.onlineSeat;
+      const won = state.winner === seat;
+      this.events.onRoundEnd?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        won,
+        you: this.you,
+        them: this.them,
+        objective: { type: "win" },
+        best: false,
+        cheated: false,
+      });
+    }
   }
 
   get objectiveMet(): boolean {
@@ -154,17 +223,23 @@ export class DotsSession {
   /* ------------------------------ lifecycle ------------------------------- */
 
   start(index: number): void {
+    if (this.online) return;
     this.levelIndex = clampLevel(index);
     this.attempt = 0;
     this.begin();
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.attempt += 1;
     this.begin();
   }
 
   next(): void {
+    if (this.online) return;
     this.levelIndex = clampLevel(this.levelIndex + 1);
     this.attempt = 0;
     this.begin();
@@ -187,6 +262,11 @@ export class DotsSession {
   /** Draws one edge for the human. Returns the boxes it claimed, or null. */
   playHuman(key: string): number | null {
     if (!this.canPlay || !(key in this.state.edges) || this.state.edges[key]) return null;
+    if (this.online) {
+      const gained = gainOf(this.state, key);
+      this.online.send({ type: "edge", key });
+      return gained;
+    }
     this.pushHistory();
     const result = playEdge(this.state, key, 1);
     if (!result) return null;
@@ -198,6 +278,7 @@ export class DotsSession {
 
   /** Plays one bot move (the scene schedules the delay). */
   botMove(): number | null {
+    if (this.online) return null;
     if (this.state.over || this.state.turn !== 2) return null;
     const key = pickMove(this.state, this.effectiveDumb(), this.random);
     if (!key) {
@@ -214,7 +295,7 @@ export class DotsSession {
 
   /** Best available move for the hint button. */
   hint(): string | null {
-    if (!this.canPlay) return null;
+    if (this.online || !this.canPlay) return null;
     const key = pickMove(this.state, 0, this.hintRandom);
     this.hintKey = key;
     return key;
@@ -222,7 +303,7 @@ export class DotsSession {
 
   /** Cheat: claim every box that is immediately claimable. */
   autoClaim(): number {
-    if (!this.canPlay) return 0;
+    if (this.online || !this.canPlay) return 0;
     const hasGain = freeKeys(this.state).some((key) => gainOf(this.state, key) > 0);
     if (!hasGain) return 0;
     this.pushHistory();
@@ -244,6 +325,7 @@ export class DotsSession {
 
   /** Cheat: restore the position before the last human action. */
   undo(): boolean {
+    if (this.online) return false;
     const previous = this.history.pop();
     if (!previous) return false;
     this.state = cloneState(previous);
@@ -256,6 +338,7 @@ export class DotsSession {
 
   /** Cheat: hand the turn back to the player. */
   skipBot(): boolean {
+    if (this.online) return false;
     if (this.state.over || this.state.turn !== 2) return false;
     this.pushHistory();
     this.state = { ...cloneState(this.state), turn: 1 };
@@ -265,12 +348,14 @@ export class DotsSession {
   }
 
   toggleDumb(): boolean {
+    if (this.online) return false;
     this.cheats = { ...this.cheats, dumb: !this.cheats.dumb };
     this.cheated = true;
     return this.cheats.dumb;
   }
 
   toggleCounts(): boolean {
+    if (this.online) return false;
     this.cheats = { ...this.cheats, counts: !this.cheats.counts };
     return this.cheats.counts;
   }

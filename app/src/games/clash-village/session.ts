@@ -175,7 +175,7 @@ interface Snapshot {
 }
 
 interface PersistedCampaign {
-  mission: number;
+  level: number;
   round: number;
   best: number;
   mode: VillageMode;
@@ -214,6 +214,12 @@ const asNumber = (value: unknown, fallback = 0): number => {
 const asString = (value: unknown, fallback: string): string =>
   typeof value === "string" && value.length > 0 ? value : fallback;
 
+/** A saved level number, or null when the field is absent/invalid. */
+const asLevel = (value: unknown): number | null => {
+  const n = Math.round(asNumber(value, NaN));
+  return Number.isFinite(n) && n >= 1 ? n : null;
+};
+
 const readMode = (value: unknown): VillageMode =>
   value === "bb" || value === "cc" || value === "hv" ? value : "hv";
 
@@ -242,7 +248,7 @@ function freshGbis(): GbisState {
 
 function freshCampaign(): PersistedCampaign {
   return {
-    mission: 1,
+    level: 1,
     round: 1,
     best: 0,
     mode: "hv",
@@ -335,10 +341,15 @@ function loadPersisted(): PersistedState {
     if (asNumber(record.schema) !== SCHEMA) return fresh;
     const campaign = asRecord(record.campaign);
     const levels = asRecord(campaign.levels);
+    // The nested campaign level is the resume point. Older builds saved it as
+    // `mission`, while the audit level override writes flat `level`/`unlocked`
+    // fields, so migrate those into the same value before the session starts.
+    const level =
+      asLevel(campaign.level) ?? asLevel(record.level) ?? asLevel(record.unlocked) ?? asLevel(campaign.mission) ?? 1;
     return {
       schema: SCHEMA,
       campaign: {
-        mission: Math.max(1, Math.round(asNumber(campaign.mission, 1))),
+        level,
         round: Math.max(1, Math.round(asNumber(campaign.round, 1))),
         best: Math.max(0, Math.round(asNumber(campaign.best))),
         mode: readMode(campaign.mode),
@@ -389,7 +400,7 @@ export class ClashVillageSession {
     this.state = {
       phase: "build",
       round: loaded.campaign.round,
-      mission: loaded.campaign.mission,
+      mission: loaded.campaign.level,
       mode: loaded.campaign.mode,
       levels: loaded.campaign.levels,
       district: loaded.campaign.district,
@@ -411,6 +422,16 @@ export class ClashVillageSession {
 
   get mission(): MissionDef {
     return levelConfig(this.state.mission);
+  }
+
+  /** Campaign level index: the resume point shared by the HUD and next flow. */
+  get levelIndex(): number {
+    return this.state.mission;
+  }
+
+  /** HUD level chip text, derived from the same index as the campaign. */
+  get levelLabel(): string {
+    return `${this.state.mission}${this.endless ? "+" : ""}`;
   }
 
   get endless(): boolean {
@@ -1055,16 +1076,38 @@ export class ClashVillageSession {
         this.toBuild();
         break;
       case "gameover":
-        this.restart();
+        this.restartCampaign();
         break;
     }
   }
 
+  /** Retries the current campaign level; the resumed index stays the resume point. */
   restart(): void {
+    this.state.phase = "build";
+    this.state.battle = null;
+    this.state.enemy = null;
+    this.state.aiArmy = null;
+    this.state.lastResult = null;
+    this.past = [];
+    this.future = [];
+    this.preview = null;
+    this.cheated = false;
+    this.flags.god = false;
+    this.flags.onehit = false;
+    this.flags.freeze = false;
+    this.goalNoted = false;
+    this.analysisCache = null;
+    this.applyMissionStart(this.mission);
+    this.save();
+    this.emitHud();
+  }
+
+  /** Wipes campaign progress and starts over at mission 1. */
+  restartCampaign(): void {
     const campaign = freshCampaign();
     this.state.phase = "build";
     this.state.round = campaign.round;
-    this.state.mission = campaign.mission;
+    this.state.mission = campaign.level;
     this.state.mode = campaign.mode;
     this.state.levels = campaign.levels;
     this.state.district = campaign.district;
@@ -1300,7 +1343,7 @@ export class ClashVillageSession {
     const payload: PersistedState = {
       schema: SCHEMA,
       campaign: {
-        mission: this.state.mission,
+        level: this.state.mission,
         round: this.state.round,
         best: this.best,
         mode: this.state.mode,

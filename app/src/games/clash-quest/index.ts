@@ -1,7 +1,9 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { TROOPS, TROOP_KEYS } from "./logic";
+import type { OnlineClashAction, OnlineClashState } from "./online";
 import { ClashQuestScene } from "./scene";
 
 class ClashQuestGame implements GameInstance {
@@ -9,13 +11,19 @@ class ClashQuestGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ClashQuestScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext<OnlineClashState, OnlineClashAction>) {
     this.shell = shell;
     this.scene = new ClashQuestScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) this.scene.session.enableOnline(room);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +46,14 @@ class ClashQuestGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const action = (label: string, cheat: "coins" | "spawn" | "refill" | "win"): HTMLElement =>
       h(
         "button",
@@ -69,7 +85,9 @@ class ClashQuestGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -137,9 +155,9 @@ export const clashQuestGame: GameDefinition = {
     catLabel: "Strategy",
     description:
       "Merge troops on a grid, build your army and conquer 100 handcrafted campaign levels, then endless battles.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "Map" },
@@ -159,7 +177,10 @@ export const clashQuestGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ClashQuestGame(shell);
+  create({ shell, room }) {
+    return new ClashQuestGame(
+      shell,
+      room as RoomContext<OnlineClashState, OnlineClashAction> | undefined,
+    );
   },
 };

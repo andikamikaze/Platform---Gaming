@@ -1,21 +1,32 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
-import { MAX_MISS, MAX_SKIP, QUESTIONS, TARGET } from "./logic";
+import { MAX_MISS, MAX_SKIP, QUESTIONS, TARGET, type WhoIsItState } from "./logic";
+import type { OnlineWhoAction } from "./online";
+import { WhoOnline } from "./online-controller";
 import { WhoIsItScene } from "./scene";
 
 class WhoIsItGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: WhoIsItScene;
+  private readonly online: WhoOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new WhoIsItScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new WhoOnline(room as RoomContext<WhoIsItState, OnlineWhoAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -69,7 +80,9 @@ class WhoIsItGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -127,7 +140,7 @@ export const whoIsItGame: GameDefinition = {
     catLabel: "Puzzle",
     description:
       "Ask yes/no questions, eliminate faces and guess the mystery character. 100 handcrafted cases, then endless 101+.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["hotseat", "single"],
     maxPlayers: 2,
     hiddenInfo: true,
@@ -150,7 +163,7 @@ export const whoIsItGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new WhoIsItGame(shell);
+  create({ shell, room }) {
+    return new WhoIsItGame(shell, room);
   },
 };

@@ -344,6 +344,8 @@ export interface FarkleEngineDeps {
   onLevelEnd?: (outcome: FarkleOutcome) => void;
   /** Dialog/pause guard: scheduled bot steps wait instead of running. */
   isFrozen?: () => boolean;
+  /** Private room: both seats are humans, so never drive the bot. */
+  isOnline?: () => boolean;
 }
 
 export interface FarkleHint {
@@ -684,6 +686,7 @@ export class FarkleEngine {
       });
       return;
     }
+    if (this.deps.isOnline?.()) return;
     if (S.turn !== 1) return;
 
     if (S.phase === "roll") {

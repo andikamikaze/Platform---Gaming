@@ -18,12 +18,21 @@ import {
   createMatch,
   hintPawn as bestHintPawn,
   homeCount,
+  isSeat,
   objectiveText,
   pickBestPawn,
   refreshMovable,
   rollDie,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
+import {
+  type OnlineLudoAction,
+  type OnlineLudoState,
+  applyOnlineLudo,
+  createOnlineLudoState,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.ludo";
 const SCHEMA = 1;
@@ -40,8 +49,8 @@ export interface LudoResult {
   cleared: boolean;
   cheated: boolean;
   winner: Seat;
-  captures: [number, number];
-  rolls: [number, number];
+  captures: number[];
+  rolls: number[];
   objective: LudoObjective;
   tip: string;
   nextUnlocked: boolean;
@@ -75,7 +84,9 @@ export class LudoSession {
   hintPawnIndex: number | null = null;
   lastResult: LudoResult | null = null;
   lastMove: LudoMove | null = null;
+  online: OnlineTurnRoom<OnlineLudoState, OnlineLudoAction> | null = null;
 
+  private onlineResultRound = 0;
   private progress: Progress;
   private assisted = false;
   private settled = false;
@@ -97,11 +108,62 @@ export class LudoSession {
   }
 
   get humanTurn(): boolean {
+    if (this.online) return !this.over && this.state.turn === this.onlineSeat;
     return !this.over && this.state.turn === 0;
   }
 
   get needsAi(): boolean {
+    if (this.online) return false;
     return !this.over && this.state.turn === 1;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Seat {
+    const seat = this.online?.seat ?? 0;
+    return isSeat(seat) ? seat : 0;
+  }
+
+  enableOnline(room: RoomContext<OnlineLudoState, OnlineLudoAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineLudoState,
+      apply: (state, seat, action) => applyOnlineLudo(state, seat, action, this.random),
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  private applyOnlineView(state: OnlineLudoState): void {
+    this.state = state.game;
+    this.events.onHud?.();
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const winner: Seat = state.winner !== null && isSeat(state.winner) ? state.winner : 0;
+      this.events.onResult?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        won: winner === this.onlineSeat,
+        cleared: false,
+        cheated: false,
+        winner,
+        captures: state.game.caps.slice(),
+        rolls: state.game.rolls.slice(),
+        objective: { type: "win" },
+        tip: "",
+        nextUnlocked: false,
+      });
+    }
   }
 
   get canHumanRoll(): boolean {
@@ -117,6 +179,7 @@ export class LudoSession {
   }
 
   get levelLabel(): string {
+    if (this.online) return "Online";
     return this.levelIndex > CAMPAIGN_LEVELS
       ? `${this.levelIndex}+`
       : `${this.levelIndex}/${CAMPAIGN_LEVELS}`;
@@ -127,6 +190,7 @@ export class LudoSession {
   }
 
   get bestLabel(): string {
+    if (this.online) return `Room ${this.online.code}`;
     return this.progress.bestLevel > 0 ? String(this.progress.bestLevel) : "\u2014";
   }
 
@@ -135,29 +199,41 @@ export class LudoSession {
   }
 
   get modeLabel(): string {
+    if (this.online) return "Online";
     return this.levelIndex > CAMPAIGN_LEVELS ? "Endless" : "Campaign";
   }
 
   get objectiveLabel(): string {
+    if (this.online) return "Win the match";
     return objectiveText(this.level.objective);
   }
 
   get humanHome(): number {
+    if (this.online) return homeCount(this.state.pawns[this.onlineSeat]);
     return homeCount(this.state.pawns[0]);
   }
 
   get aiHome(): number {
+    if (this.online) {
+      const rival = (this.onlineSeat + 1) % Math.max(2, this.state.activeSeats);
+      return homeCount(this.state.pawns[isSeat(rival) ? rival : 0]);
+    }
     return homeCount(this.state.pawns[1]);
   }
 
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.setup(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     const cleared = this.state.levelCleared;
     this.setup(this.levelIndex + (cleared ? 1 : 0));
     this.events.onHud?.();
@@ -167,6 +243,10 @@ export class LudoSession {
 
   rollHuman(): boolean {
     if (!this.canHumanRoll) return false;
+    if (this.online) {
+      this.online.send({ type: "roll" });
+      return true;
+    }
     const forced = this.forceDice;
     this.forceDice = null;
     const previous = this.state;
@@ -178,6 +258,10 @@ export class LudoSession {
 
   choosePawn(index: number): boolean {
     if (!this.canHumanChoose || !this.state.movable.includes(index)) return false;
+    if (this.online) {
+      this.online.send({ type: "pawn", index });
+      return true;
+    }
     const previous = this.state;
     this.state = applyPawnMove(this.state, 0, index, this.level.objective);
     this.hintPawnIndex = null;
@@ -187,7 +271,7 @@ export class LudoSession {
 
   /** One AI action: rolls when it must, otherwise moves its best pawn. */
   aiStep(): boolean {
-    if (!this.needsAi) return false;
+    if (this.online || !this.needsAi) return false;
     const previous = this.state;
     if (this.state.phase === "roll") {
       this.state = applyRoll(this.state, 1, rollDie(this.random), this.level.objective);
@@ -214,7 +298,7 @@ export class LudoSession {
   }
 
   showHint(): number | null {
-    if (!this.canHumanChoose) return null;
+    if (this.online || !this.canHumanChoose) return null;
     const pick = bestHintPawn(this.state, this.level.ai);
     this.hintPawnIndex = pick;
     if (pick !== null) this.assisted = true;
@@ -229,7 +313,7 @@ export class LudoSession {
   /* --------------------------------- cheats -------------------------------- */
 
   armDice(value: number): void {
-    if (this.over || !Number.isInteger(value) || value < 1 || value > 6) return;
+    if (this.online || this.over || !Number.isInteger(value) || value < 1 || value > 6) return;
     this.forceDice = value;
     this.assisted = true;
     this.state.msg = `Cheat armed - next roll is ${value}.`;
@@ -237,6 +321,7 @@ export class LudoSession {
   }
 
   toggleShield(): boolean {
+    if (this.online) return false;
     if (this.over) return this.state.shield;
     this.state = { ...this.state, shield: !this.state.shield };
     this.state.msg = `Cheat - shield ${this.state.shield ? "on" : "off"}.`;
@@ -246,7 +331,7 @@ export class LudoSession {
   }
 
   releaseAll(): void {
-    if (this.over) return;
+    if (this.online || this.over) return;
     this.state.pawns[0] = this.state.pawns[0].map((position) =>
       position === -1 ? 0 : position,
     );
@@ -256,7 +341,7 @@ export class LudoSession {
   }
 
   warpHome(): void {
-    if (this.over) return;
+    if (this.online || this.over) return;
     let bestIndex = -1;
     let bestPosition = -2;
     this.state.pawns[0].forEach((position, index) => {
@@ -279,7 +364,7 @@ export class LudoSession {
   }
 
   banishFoes(): void {
-    if (this.over) return;
+    if (this.online || this.over) return;
     this.state.pawns[1] = this.state.pawns[1].map((position) =>
       position >= 0 && position < HOME_POS ? -1 : position,
     );
@@ -289,7 +374,7 @@ export class LudoSession {
   }
 
   winInstantly(): void {
-    if (this.over) return;
+    if (this.online || this.over) return;
     this.state.pawns[0] = [HOME_POS, HOME_POS, HOME_POS, HOME_POS];
     this.state.winner = 0;
     this.state.phase = "over";
@@ -363,8 +448,8 @@ export class LudoSession {
       cleared,
       cheated: this.assisted,
       winner,
-      captures: [this.state.caps[0], this.state.caps[1]],
-      rolls: [this.state.rolls[0], this.state.rolls[1]],
+      captures: this.state.caps.slice(),
+      rolls: this.state.rolls.slice(),
       objective: this.level.objective,
       tip: this.level.tip,
       nextUnlocked,
@@ -375,7 +460,8 @@ export class LudoSession {
 }
 
 function findMove(previous: LudoMatchState, next: LudoMatchState): LudoMove | null {
-  for (const seat of [0, 1] as const) {
+  for (const seat of [0, 1, 2, 3] as const) {
+    if (seat >= next.activeSeats) continue;
     for (let pawn = 0; pawn < 4; pawn += 1) {
       const before = previous.pawns[seat][pawn] ?? -1;
       const after = next.pawns[seat][pawn] ?? -1;

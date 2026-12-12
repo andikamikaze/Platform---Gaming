@@ -42,7 +42,7 @@ export interface ChompSceneHooks {
 export class ChompScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ChompSceneHooks;
-  private readonly session: ChompSession;
+  readonly session: ChompSession;
 
   private trayGraphics: Phaser.GameObjects.Graphics | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
@@ -55,6 +55,7 @@ export class ChompScene extends Phaser.Scene {
   private cursorVisible = false;
   private hintMove: ChompMove | null = null;
   private status: string | null = null;
+  private onlineVersion = -1;
 
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
@@ -93,6 +94,14 @@ export class ChompScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.updateAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.afterMove();
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -199,6 +208,7 @@ export class ChompScene extends Phaser.Scene {
 
   private canAct(): boolean {
     if (this.isFrozen() || this.session.over) return false;
+    if (this.session.onlineMode) return this.session.turnIsHuman;
     return this.session.mode === "versusLocal" || this.session.turn === 0;
   }
 
@@ -367,7 +377,7 @@ export class ChompScene extends Phaser.Scene {
   private tryBite(r: number, c: number): void {
     if (!this.canAct() || !isLegalMove(this.session.widths, r, c)) return;
     const oldWidths = [...this.session.widths];
-    if (!this.session.bite(r, c)) return;
+    if (!this.session.humanBite(r, c)) return;
     this.spawnCrumbs(oldWidths, r, c);
     this.afterMove();
   }
@@ -594,6 +604,12 @@ export class ChompScene extends Phaser.Scene {
 
   private derivedStatus(): string {
     const session = this.session;
+    if (session.onlineMode) {
+      if (session.over) {
+        return session.winner === null ? "Game over" : `${session.playerLabel(session.winner)} wins`;
+      }
+      return session.turnIsHuman ? "Your turn" : `${session.playerLabel(session.turn)} thinking\u2026`;
+    }
     if (session.over) {
       return session.winner === null ? "Game over" : `${session.playerLabel(session.winner)} wins`;
     }
@@ -608,16 +624,22 @@ export class ChompScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
+    const online = session.onlineMode;
     this.shell.setChip("turn", session.over ? "OVER" : session.playerLabel(session.turn));
     this.shell.setChip("status", this.status ?? this.derivedStatus());
-    this.shell.setChip("level", levelLabel(session.levelIndex));
-    this.shell.setChip("score", `${session.score.wins}W \u00b7 ${session.score.losses}L`);
-    this.shell.setChip("best", session.bestLabel);
+    this.shell.setChip("level", online ? "Online" : levelLabel(session.levelIndex));
+    this.shell.setChip(
+      "score",
+      online
+        ? `${session.online?.state.scores[session.onlineSeat] ?? 0}W`
+        : `${session.score.wins}W \u00b7 ${session.score.losses}L`,
+    );
+    this.shell.setChip("best", online ? `Room ${session.online?.code ?? ""}` : session.bestLabel);
     this.shell.setChip(
       "mode",
-      session.mode === "soloBot" ? `Vs Bot \u00b7 ${session.difficulty}` : "2 Players",
+      online ? "Online" : session.mode === "soloBot" ? `Vs Bot \u00b7 ${session.difficulty}` : "2 Players",
     );
-    this.shell.setActiveSeat(session.mode === "versusLocal" ? session.turn : 0);
+    this.shell.setActiveSeat((online ? session.onlineSeat : session.mode === "versusLocal" ? session.turn : 0) as 0 | 1 | 2 | 3);
   }
 
   /* --------------------------------- dialogs -------------------------------- */
@@ -658,6 +680,18 @@ export class ChompScene extends Phaser.Scene {
   }
 
   private showResult(result: ChompResult): void {
+    if (this.session.onlineMode) {
+      const title = result.humanWon ? "You win!" : "You lose";
+      this.shell.showDialog("result", {
+        title,
+        body: `Room ${this.session.online?.code ?? ""}. ${result.turns} bites.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const title =
       result.mode === "versusLocal"
         ? `${result.winner === 0 ? "P1" : "P2"} wins!`

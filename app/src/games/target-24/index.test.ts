@@ -28,7 +28,7 @@ describe("target-24 game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(target24Game.meta.id).toBe("target-24");
-    expect(target24Game.meta.maxPlayers).toBe(1);
+    expect(target24Game.meta.maxPlayers).toBe(4);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(5);
     // No d-pad: Undo, Hint, Skip and Reset actions only.
     expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(4);

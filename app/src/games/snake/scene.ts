@@ -48,7 +48,7 @@ export interface SnakeSceneHooks {
 export class SnakeScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: SnakeSceneHooks;
-  private readonly session: SnakeSession;
+  readonly session: SnakeSession;
 
   private panelG: Phaser.GameObjects.Graphics | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
@@ -128,18 +128,21 @@ export class SnakeScene extends Phaser.Scene {
   /* ------------------------------ public actions ----------------------------- */
 
   restartLevel(): void {
+    if (this.denyOnline()) return;
     this.shell.hideDialog("result");
     this.session.restart();
     this.resetView();
   }
 
   nextLevel(): void {
+    if (this.denyOnline()) return;
     this.shell.hideDialog("result");
     this.session.next();
     this.resetView();
   }
 
   previousLevel(): void {
+    if (this.denyOnline()) return;
     if (!this.session.canNavigate(this.session.levelIndex - 1)) return;
     this.shell.hideDialog("result");
     this.session.previous();
@@ -147,10 +150,17 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   toggleMode(): void {
+    if (this.denyOnline()) return;
     this.shell.hideDialog("result");
     const mode = this.session.toggleMode();
     this.resetView();
     this.showToast(mode === "duel" ? "VS Bot duel" : "Solo run");
+  }
+
+  private denyOnline(): boolean {
+    if (!this.session.onlineMode) return false;
+    this.showToast("Not available in online rooms");
+    return true;
   }
 
   setPaused(paused: boolean): void {
@@ -164,6 +174,7 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   toggleCheat(key: CheatKey): boolean {
+    if (this.denyOnline()) return false;
     const on = this.session.toggleCheat(key);
     this.updateHud();
     return on;
@@ -175,6 +186,7 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   hint(): void {
+    if (this.denyOnline()) return;
     if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) return;
     const path = this.session.hintPath();
     if (path.length === 0) {
@@ -322,7 +334,7 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   private steer(dir: Dir): void {
-    this.session.queueDir(0, dir);
+    this.session.queueDir(this.session.localSeat, dir);
   }
 
   private steerToward(cell: number): void {
@@ -514,6 +526,11 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   private updateCaption(): void {
+    if (this.session.onlineMode) {
+      const color = this.session.localSeat === 0 ? "green" : "amber";
+      this.captionText?.setText(`Online duel · you are the ${color} snake`);
+      return;
+    }
     const level = this.session.level;
     const mods = level.mods.length > 0 ? ` · ${level.mods.join(" + ")}` : "";
     this.captionText?.setText(`${levelLabel(this.session.levelIndex)} · ${level.name}${mods}`);
@@ -537,11 +554,15 @@ export class SnakeScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("level", levelLabel(session.levelIndex));
-    this.shell.setChip("score", String(session.scores[0]));
-    this.shell.setChip("length", String(session.snakes[0].length));
-    this.shell.setChip("goal", `${session.level.target.food} food`);
-    this.shell.setChip("mode", session.twoPlayers ? "VS Bot" : "Solo");
+    const seat = session.localSeat;
+    this.shell.setChip("level", session.onlineMode ? "Online" : levelLabel(session.levelIndex));
+    this.shell.setChip("score", String(session.scores[seat] ?? 0));
+    this.shell.setChip("length", String(session.snakes[seat]?.length ?? 0));
+    this.shell.setChip(
+      "goal",
+      session.onlineMode ? `${session.target} length` : `${session.level.target.food} food`,
+    );
+    this.shell.setChip("mode", session.onlineMode ? "Online" : session.twoPlayers ? "VS Bot" : "Solo");
     this.shell.setChip("best", String(session.bestScore));
   }
 

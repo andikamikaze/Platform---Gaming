@@ -9,6 +9,7 @@ import { h } from "../../app/dom";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { H, TAU, W, type ObstacleState, type RunState, clamp, lerp } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import type { ClashSmashOnline } from "./online";
 import { type ClashResult, ClashSession, hintLine } from "./session";
 
 const HUD_INTERVAL_MS = 120;
@@ -89,6 +90,7 @@ export class ClashSmashScene extends Phaser.Scene {
   private readonly floaterTexts: Phaser.GameObjects.Text[] = [];
 
   private projection: Projection = { s: 1, cx: 0, cy: 0 };
+  private online: ClashSmashOnline | null = null;
   private aim: AimState | null = null;
   private padVisible = false;
   private hudAccumulator = 0;
@@ -141,7 +143,10 @@ export class ClashSmashScene extends Phaser.Scene {
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (!frozen) this.session.advance(dt);
+    if (!frozen) {
+      if (this.online) this.online.update(this.clockMs);
+      else this.session.advance(dt);
+    }
     this.syncBanner();
     this.render();
     this.hudAccumulator += delta;
@@ -158,10 +163,19 @@ export class ClashSmashScene extends Phaser.Scene {
     else this.scene.resume();
   }
 
+  /** Room mode: the online controller owns the clock and the authoritative run. */
+  setOnline(online: ClashSmashOnline | null): void {
+    this.online = online;
+  }
+
   restartLevel(): void {
     this.closeDialogs();
-    this.session.restart();
     this.aim = null;
+    if (this.online) {
+      this.online.requestRestart();
+      return;
+    }
+    this.session.restart();
     this.lastWave = this.session.run.waveIndex;
     this.lastGateOpen = this.session.run.gateOpen;
     this.lastPhase = this.session.run.phase;
@@ -186,6 +200,7 @@ export class ClashSmashScene extends Phaser.Scene {
 
   /** Cheat: jump to the next stage without a result screen (legacy behaviour). */
   skipStage(): void {
+    if (this.online) return;
     this.closeDialogs();
     this.session.cheatSkip();
     this.aim = null;
@@ -254,7 +269,9 @@ export class ClashSmashScene extends Phaser.Scene {
     const dy = aim.startY - aim.curY;
     const dist = Math.hypot(dx, dy);
     if (dist > 12) {
-      this.session.beginDash(dx, dy, clamp(dist / 180, 0, 1));
+      const power = clamp(dist / 180, 0, 1);
+      if (this.online) this.online.sendDash(dx, dy, power);
+      else this.session.beginDash(dx, dy, power);
     }
   };
 

@@ -20,6 +20,21 @@ export interface PlayerConfig {
   name: string;
 }
 
+export interface RoomLobbyPlayer {
+  name: string;
+  seat: SeatIndex;
+  role: "host" | "guest";
+}
+
+export interface RoomLobbyConfig {
+  code: string;
+  seat: SeatIndex;
+  isHost: boolean;
+  players: RoomLobbyPlayer[];
+  onStart?: () => void;
+  onLeave?: () => void;
+}
+
 export interface GameShellOptions {
   title: string;
   categoryLabel?: string;
@@ -39,6 +54,8 @@ export interface GameShellOptions {
   onRestart?: () => void;
   onHelp?: () => void;
   onCheats?: () => void;
+  /** Private-room lobby shown above the stage until the match starts. */
+  room?: RoomLobbyConfig | null;
 }
 
 export interface PassDeviceOptions {
@@ -110,6 +127,10 @@ export class GameShell {
   private readonly passDeviceMessage: HTMLElement;
   private readonly passDeviceReady: HTMLButtonElement;
   private passDeviceCallbacks: { onReady?: () => void; onCancel?: () => void } | null = null;
+  private readonly roomOverlay: HTMLElement | null;
+  private readonly roomPlayers: HTMLElement | null;
+  private readonly roomStart: HTMLButtonElement | null;
+  private roomConfig: RoomLobbyConfig | null;
   private activeSeat: SeatIndex = 0;
   private paused = false;
 
@@ -297,11 +318,74 @@ export class GameShell {
       ),
     );
 
+    this.roomConfig = options.room ?? null;
+    if (this.roomConfig) {
+      const config = this.roomConfig;
+      const players = h("div", { class: "shell-room-players" });
+      const start = h(
+        "button",
+        {
+          class: "shell-button primary",
+          type: "button",
+          onclick: () => {
+            // The lobby always closes on start; games own the match state.
+            this.hideRoomLobby();
+            this.roomConfig?.onStart?.();
+          },
+        },
+        "Start match",
+      );
+      const copy = h(
+        "button",
+        {
+          class: "shell-button",
+          type: "button",
+          onclick: () => {
+            void navigator.clipboard?.writeText(config.code);
+          },
+        },
+        "Copy code",
+      );
+      const leave = h(
+        "button",
+        { class: "shell-button", type: "button", onclick: () => this.roomConfig?.onLeave?.() },
+        "Leave room",
+      );
+      this.roomOverlay = h(
+        "div",
+        { class: "shell-overlay", "data-overlay": "room", hidden: false },
+        h(
+          "div",
+          { class: "shell-overlay-card" },
+          h("p", { class: "shell-overlay-eyebrow", text: "Private room" }),
+          h("h2", {}, "Room ", h("strong", { class: "shell-room-code", text: config.code })),
+          h("p", {
+            text: "Share the code with your friends. The host starts the match when everyone is in.",
+          }),
+          players,
+          h("div", { class: "shell-overlay-actions" }, start, copy, leave),
+        ),
+      );
+      // Phaser also tracks pointer events globally; keep lobby clicks out of
+      // the game so pressing Start never drops a piece underneath the button.
+      for (const type of ["pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click"] as const) {
+        this.roomOverlay.addEventListener(type, (event) => event.stopPropagation());
+      }
+      this.roomPlayers = players;
+      this.roomStart = start;
+      this.updateRoomLobby(config);
+    } else {
+      this.roomOverlay = null;
+      this.roomPlayers = null;
+      this.roomStart = null;
+    }
+
     this.root = h(
       "div",
       { class: "game-shell", "data-layout": this.layout, "data-active-seat": "0" },
       header,
       this.stage,
+      this.roomOverlay,
       this.pauseOverlay,
       this.dialogLayer,
       this.passDeviceOverlay,
@@ -502,6 +586,44 @@ export class GameShell {
 
   hidePassDevice(): void {
     this.passDeviceOverlay.hidden = true;
+  }
+
+  updateRoomLobby(config: RoomLobbyConfig): void {
+    this.roomConfig = config;
+    if (!this.roomPlayers || !this.roomStart) return;
+    this.roomPlayers.replaceChildren(
+      ...config.players.map((player) =>
+        h(
+          "span",
+          { class: `shell-room-player${player.seat === config.seat ? " me" : ""}` },
+          h("b", { text: `P${player.seat + 1}` }),
+          h("span", { text: player.name }),
+          player.role === "host" ? h("em", { text: "host" }) : null,
+        ),
+      ),
+    );
+    if (config.players.length === 0) {
+      this.roomPlayers.append(h("span", { class: "shell-room-empty", text: "Waiting for players..." }));
+    }
+    this.roomStart.hidden = !config.isHost;
+    this.roomStart.disabled = config.players.length < 2;
+  }
+
+  setRoomPlayers(players: RoomLobbyPlayer[]): void {
+    if (!this.roomConfig) return;
+    this.updateRoomLobby({ ...this.roomConfig, players });
+  }
+
+  hideRoomLobby(): void {
+    if (this.roomOverlay) this.roomOverlay.hidden = true;
+  }
+
+  showRoomLobby(): void {
+    if (this.roomOverlay) this.roomOverlay.hidden = false;
+  }
+
+  isRoomLobbyOpen(): boolean {
+    return this.roomOverlay !== null && !this.roomOverlay.hidden;
   }
 
   isPassDeviceOpen(): boolean {

@@ -1,6 +1,7 @@
 export type Route =
   | { name: "dashboard" }
   | { name: "audit" }
+  | { name: "rooms" }
   | { name: "game"; id: string }
   | { name: "play"; id: string }
   | { name: "smoke" }
@@ -10,6 +11,7 @@ export function parseRoute(hash: string = window.location.hash): Route {
   const path = hash.replace(/^#/, "").replace(/\/+$/, "") || "/";
   if (path === "/") return { name: "dashboard" };
   if (path === "/audit") return { name: "audit" };
+  if (path === "/rooms") return { name: "rooms" };
   if (path === "/smoke") return { name: "smoke" };
   const play = /^\/play\/([a-z0-9-]+)$/.exec(path);
   if (play?.[1]) return { name: "play", id: play[1] };

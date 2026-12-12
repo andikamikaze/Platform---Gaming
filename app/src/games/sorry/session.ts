@@ -21,13 +21,16 @@ import {
   cardName,
   hasLoopPawns,
   isPawnOnBoard,
+  isSeat,
   isWin,
   movePath,
-  nearestOpponent,
+  nearestRival,
+  nextSeat,
   splitModeKey,
   trackCell,
 } from "./logic";
 import { type SorryLevelData, levelConfig } from "./levels";
+import type { OnlineSorryAction, SorryOnlineBridge } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.sorry";
 const SCHEMA = 1;
@@ -59,10 +62,15 @@ export interface SorryMove {
   list: SorryMoveEntry[];
 }
 
+/** Four pawn lists, one per seat; unused seats stay in the pen. */
+export type SeatPawns = [number[], number[], number[], number[]];
+/** Per-seat counters (cards drawn, kills, swaps, wins). */
+export type SeatCounters = [number, number, number, number];
+
 export interface SorryState {
   seq: number;
   level: SorryLevelData;
-  pawns: [number[], number[]];
+  pawns: SeatPawns;
   turn: Seat;
   phase: SorryPhase;
   pick: SorryPick | null;
@@ -73,9 +81,11 @@ export interface SorryState {
   afterAnim: "end" | "leg" | null;
   moves: SorryMove | null;
   moveId: number;
-  cards: [number, number];
-  kills: [number, number];
-  swaps: [number, number];
+  cards: SeatCounters;
+  kills: SeatCounters;
+  swaps: SeatCounters;
+  /** Wins per seat, kept across rematches. */
+  scores: SeatCounters;
   winner: Seat | null;
   forcedCard: SorryCard | null;
   cheated: boolean;
@@ -99,9 +109,9 @@ export interface SorryResult {
   won: boolean;
   cheated: boolean;
   winner: Seat;
-  cards: [number, number];
-  kills: [number, number];
-  swaps: [number, number];
+  cards: SeatCounters;
+  kills: SeatCounters;
+  swaps: SeatCounters;
   best: boolean;
   endless: boolean;
   campaignComplete: boolean;
@@ -133,7 +143,10 @@ export class SorrySession {
   state!: SorryState;
   hint: SorryHint = null;
   cheated = false;
+  online: SorryOnlineBridge | null = null;
 
+  private applyingOnline = false;
+  private onlineEnded = false;
   private progress: Progress;
   private settled = false;
   private readonly events: SorryEvents;
@@ -154,11 +167,109 @@ export class SorrySession {
   }
 
   get humanTurn(): boolean {
+    if (this.online) return !this.over && this.state.turn === this.online.seat;
     return !this.over && this.state.turn === 0;
   }
 
   get aiTurn(): boolean {
+    if (this.online) return false;
     return !this.over && this.state.turn === 1;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Seat {
+    return this.online?.seat ?? 0;
+  }
+
+  /** Seats taking part right now: the room's seats online, seats 0-1 offline. */
+  get seats(): Seat[] {
+    const seats = this.online?.seats;
+    if (!seats || seats.length === 0) return [0, 1];
+    const unique = [...new Set(seats)].filter(isSeat).sort((a, b) => a - b);
+    return unique.length > 0 ? unique : [0, 1];
+  }
+
+  setOnline(bridge: SorryOnlineBridge): void {
+    this.online = bridge;
+    this.events.onHud?.();
+  }
+
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    const scores: SeatCounters = this.state
+      ? [this.state.scores[0], this.state.scores[1], this.state.scores[2], this.state.scores[3]]
+      : [0, 0, 0, 0];
+    this.setup(1, scores);
+    this.state.msg = `Room ${this.online.code} - ${SEAT_LABELS[this.state.turn]} draws first.`;
+    this.onlineEnded = false;
+    this.online.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  applyOnlineAction(action: OnlineSorryAction, seat: Seat): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.over) this.startOnline();
+      return;
+    }
+    if (!this.seats.includes(seat) || this.state.turn !== seat) return;
+
+    this.applyingOnline = true;
+    try {
+      switch (action.type) {
+        case "draw":
+          this.draw();
+          break;
+        case "playCard":
+          this.playCard();
+          break;
+        case "split":
+          this.setSplit(action.mode);
+          break;
+        case "pick":
+          this.pick(action.pl, action.pi);
+          break;
+        case "done":
+          this.completeAnim();
+          break;
+        case "endTurn":
+          this.endTurn();
+          break;
+      }
+    } finally {
+      this.applyingOnline = false;
+    }
+    this.online.publish(this.state);
+  }
+
+  applyPublishedState(state: SorryState): void {
+    this.state = state;
+    this.events.onHud?.();
+    if (state.winner !== null && !this.onlineEnded) {
+      this.onlineEnded = true;
+      this.events.onResult?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        won: state.winner === this.onlineSeat,
+        cheated: false,
+        winner: state.winner,
+        cards: state.cards,
+        kills: state.kills,
+        swaps: state.swaps,
+        best: false,
+        endless: false,
+        campaignComplete: false,
+      });
+    } else if (state.winner === null) {
+      this.onlineEnded = false;
+    }
+  }
+
+  destroyOnline(): void {
+    this.online = null;
   }
 
   get best(): number {
@@ -180,11 +291,16 @@ export class SorrySession {
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.setup(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.setup(this.levelIndex + 1);
     this.events.onHud?.();
   }
@@ -194,6 +310,10 @@ export class SorrySession {
   draw(): boolean {
     const state = this.state;
     if (state.phase !== "draw" || state.winner !== null) return false;
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "draw" });
+      return true;
+    }
     const seat = state.turn;
     const deck = state.level.deck;
     let card: SorryCard;
@@ -217,22 +337,26 @@ export class SorrySession {
   playCard(): boolean {
     const state = this.state;
     if (state.phase !== "reveal" || !state.card || state.winner !== null) return false;
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "playCard" });
+      return true;
+    }
     const seat = state.turn;
-    const foe = otherSeat(seat);
+    const rivals = this.rivals(seat);
     const card = state.card;
     if (card.t === "n") {
       state.phase = "choose";
       state.pick = { kind: "n", v: card.v };
       state.msg = `${SEAT_LABELS[seat]}: pick a pawn to advance ${card.v}.`;
     } else if (card.t === "swipe") {
-      if (!hasLoopPawns(state.pawns[seat]) || !hasLoopPawns(state.pawns[foe])) {
+      if (!hasLoopPawns(state.pawns[seat]) || !rivals.some((foe) => hasLoopPawns(state.pawns[foe]))) {
         return this.discard("Swipe needs both sides on the track");
       }
       state.phase = "choose";
       state.pick = { kind: "swipe" };
       state.msg = "Swipe - pick your pawn to swap with the nearest foe.";
     } else if (card.t === "sorry") {
-      if (!state.pawns[foe].some(isPawnOnBoard)) {
+      if (!rivals.some((foe) => state.pawns[foe].some(isPawnOnBoard))) {
         return this.discard("Sorry needs a foe pawn on the board");
       }
       state.phase = "choose";
@@ -250,6 +374,10 @@ export class SorrySession {
     const state = this.state;
     if (state.phase !== "splitpick") return false;
     if (mode !== "1+3" && mode !== "3+1" && mode !== "2+2") return false;
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "split", mode });
+      return true;
+    }
     state.legs = mode === "1+3" ? [1, 3] : mode === "3+1" ? [3, 1] : [2, 2];
     state.legIdx = 0;
     state.phase = "leg";
@@ -261,14 +389,18 @@ export class SorrySession {
   pick(pl: Seat, pi: number): boolean {
     const state = this.state;
     if (state.winner !== null || pi < 0 || pi >= PAWNS_PER_SEAT) return false;
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "pick", pl, pi });
+      return true;
+    }
     const seat = state.turn;
     if (state.phase === "choose" && state.pick) {
       const pick = state.pick;
       if (pick.kind === "sorry") {
-        if (pl !== otherSeat(seat)) return false;
+        if (pl === seat || !this.seats.includes(pl)) return false;
         const progress = state.pawns[pl][pi] ?? -1;
         if (!isPawnOnBoard(progress)) return false;
-        return this.kill(seat, pi);
+        return this.kill(seat, pl, pi);
       }
       if (pl !== seat) return false;
       const progress = state.pawns[seat][pi] ?? -1;
@@ -278,9 +410,9 @@ export class SorrySession {
       }
       if (pick.kind === "swipe") {
         if (progress < 0 || progress > 39) return false;
-        const target = nearestOpponent(state.pawns, seat, pi);
-        if (target < 0) return false;
-        return this.swap(seat, pi, target);
+        const target = nearestRival(state.pawns, seat, pi);
+        if (!target) return false;
+        return this.swap(seat, pi, target.seat, target.pi);
       }
     } else if (state.phase === "leg") {
       if (pl !== seat) return false;
@@ -297,6 +429,10 @@ export class SorrySession {
   completeAnim(): boolean {
     const state = this.state;
     if (state.phase !== "anim") return false;
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "done" });
+      return true;
+    }
     const mover = state.turn;
     if (isWin(state.pawns[mover])) {
       this.gameOver(mover);
@@ -314,7 +450,11 @@ export class SorrySession {
   endTurn(): boolean {
     const state = this.state;
     if (state.winner !== null) return false;
-    state.turn = otherSeat(state.turn);
+    if (this.online && !this.applyingOnline) {
+      this.online.send({ type: "endTurn" });
+      return true;
+    }
+    state.turn = nextSeat(state.turn, this.seats);
     state.phase = "draw";
     state.card = null;
     state.cardBy = null;
@@ -330,6 +470,7 @@ export class SorrySession {
   /* ----------------------------------- AI ---------------------------------- */
 
   aiStep(): boolean {
+    if (this.online) return false;
     const state = this.state;
     if (state.winner !== null || state.turn !== 1) return false;
     switch (state.phase) {
@@ -363,7 +504,7 @@ export class SorrySession {
     }
     if (pick.kind === "swipe") {
       const choice = bestSwipe(state.pawns, 1);
-      if (choice) return this.swap(1, choice.pi, choice.j);
+      if (choice) return this.swap(1, choice.pi, 0, choice.j);
       return this.discard("Blue: no profitable swap");
     }
     let target = -1;
@@ -375,13 +516,14 @@ export class SorrySession {
         target = index;
       }
     }
-    if (target >= 0) return this.kill(1, target);
+    if (target >= 0) return this.kill(1, 0, target);
     return this.discard("Blue: no target");
   }
 
   /* ---------------------------------- hint --------------------------------- */
 
   showHint(): SorryHint {
+    if (this.online) return null;
     this.hint = this.computeHint();
     return this.hint;
   }
@@ -430,31 +572,34 @@ export class SorrySession {
   targets(): PawnTarget[] {
     const state = this.state;
     const out: PawnTarget[] = [];
-    if (state.winner !== null || state.turn !== 0) return out;
+    const seat = this.onlineSeat;
+    if (state.winner !== null || state.turn !== seat) return out;
     if (state.phase === "choose" && state.pick) {
       const pick = state.pick;
       if (pick.kind === "sorry") {
-        for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
-          if (isPawnOnBoard(state.pawns[1][index] ?? -1)) {
-            out.push({ pl: 1, pi: index, kind: "target" });
+        for (const foe of this.rivals(seat)) {
+          for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
+            if (isPawnOnBoard(state.pawns[foe][index] ?? -1)) {
+              out.push({ pl: foe, pi: index, kind: "target" });
+            }
           }
         }
       } else if (pick.kind === "swipe") {
         for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
-          const progress = state.pawns[0][index] ?? -1;
-          if (progress >= 0 && progress <= 39) out.push({ pl: 0, pi: index, kind: "movable" });
+          const progress = state.pawns[seat][index] ?? -1;
+          if (progress >= 0 && progress <= 39) out.push({ pl: seat, pi: index, kind: "movable" });
         }
       } else {
         for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
-          if ((state.pawns[0][index] ?? -1) !== HOME_PROGRESS) {
-            out.push({ pl: 0, pi: index, kind: "movable" });
+          if ((state.pawns[seat][index] ?? -1) !== HOME_PROGRESS) {
+            out.push({ pl: seat, pi: index, kind: "movable" });
           }
         }
       }
     } else if (state.phase === "leg") {
       for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
-        if ((state.pawns[0][index] ?? -1) !== HOME_PROGRESS) {
-          out.push({ pl: 0, pi: index, kind: "movable" });
+        if ((state.pawns[seat][index] ?? -1) !== HOME_PROGRESS) {
+          out.push({ pl: seat, pi: index, kind: "movable" });
         }
       }
     }
@@ -464,7 +609,7 @@ export class SorrySession {
   /* --------------------------------- cheats -------------------------------- */
 
   armCard(card: SorryCard): void {
-    if (this.over) return;
+    if (this.online || this.over) return;
     this.state.forcedCard = { ...card };
     this.cheated = true;
     this.state.cheated = true;
@@ -473,7 +618,7 @@ export class SorrySession {
   }
 
   warpHome(index: number): boolean {
-    if (this.over || index < 0 || index >= PAWNS_PER_SEAT) return false;
+    if (this.online || this.over || index < 0 || index >= PAWNS_PER_SEAT) return false;
     const state = this.state;
     const from = state.pawns[0][index] ?? -1;
     state.pawns[0][index] = HOME_PROGRESS;
@@ -494,7 +639,7 @@ export class SorrySession {
   }
 
   resetFoe(): boolean {
-    if (this.over) return false;
+    if (this.online || this.over) return false;
     const state = this.state;
     const before = [state.pawns[1][0] ?? -1, state.pawns[1][1] ?? -1, state.pawns[1][2] ?? -1];
     state.pawns[1] = [-1, -1, -1];
@@ -515,6 +660,7 @@ export class SorrySession {
   }
 
   skipFoe(): boolean {
+    if (this.online) return false;
     const state = this.state;
     if (this.over || state.turn !== 1 || state.phase === "anim") return false;
     this.cheated = true;
@@ -524,7 +670,7 @@ export class SorrySession {
   }
 
   winInstantly(): boolean {
-    if (this.over) return false;
+    if (this.online || this.over) return false;
     const state = this.state;
     state.pawns[0] = [HOME_PROGRESS, HOME_PROGRESS, HOME_PROGRESS];
     this.cheated = true;
@@ -535,21 +681,29 @@ export class SorrySession {
 
   /* -------------------------------- internals ------------------------------ */
 
-  private setup(index: number): void {
+  private rivals(seat: Seat): Seat[] {
+    return this.seats.filter((other) => other !== seat);
+  }
+
+  private setup(index: number, scores: SeatCounters = [0, 0, 0, 0]): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.hint = null;
     this.cheated = false;
     this.settled = false;
-    const starts: [number[], number[]] = [
+    const starts: SeatPawns = [
       this.level.starts[0].slice(),
       this.level.starts[1].slice(),
+      [-1, -1, -1],
+      [-1, -1, -1],
     ];
+    const seats = this.seats;
+    const first = seats.includes(this.level.first) ? this.level.first : (seats[0] ?? 0);
     this.state = {
       seq: 0,
       level: this.level,
       pawns: starts,
-      turn: this.level.first,
+      turn: first,
       phase: "draw",
       pick: null,
       card: null,
@@ -559,13 +713,14 @@ export class SorrySession {
       afterAnim: null,
       moves: null,
       moveId: 0,
-      cards: [0, 0],
-      kills: [0, 0],
-      swaps: [0, 0],
+      cards: [0, 0, 0, 0],
+      kills: [0, 0, 0, 0],
+      swaps: [0, 0, 0, 0],
+      scores,
       winner: null,
       forcedCard: null,
       cheated: false,
-      msg: `Level ${this.levelIndex}: ${this.level.name} - ${SEAT_LABELS[this.level.first]} goes first.`,
+      msg: `Level ${this.levelIndex}: ${this.level.name} - ${SEAT_LABELS[first]} goes first.`,
     };
     this.progress.lastLevel = this.levelIndex;
     saveProgress(this.progress);
@@ -599,9 +754,8 @@ export class SorrySession {
     return true;
   }
 
-  private swap(seat: Seat, pi: number, j: number): boolean {
+  private swap(seat: Seat, pi: number, foe: Seat, j: number): boolean {
     const state = this.state;
-    const foe = otherSeat(seat);
     const myProgress = state.pawns[seat][pi] ?? -1;
     const foeProgress = state.pawns[foe][j] ?? -1;
     const mine = trackCell(seat, myProgress);
@@ -627,9 +781,8 @@ export class SorrySession {
     return true;
   }
 
-  private kill(seat: Seat, j: number): boolean {
+  private kill(seat: Seat, foe: Seat, j: number): boolean {
     const state = this.state;
-    const foe = otherSeat(seat);
     const from = state.pawns[foe][j] ?? -1;
     state.pawns[foe][j] = -1;
     state.kills[seat] += 1;
@@ -649,6 +802,11 @@ export class SorrySession {
     state.phase = "over";
     state.winner = winner;
     state.pick = null;
+    state.scores[winner] += 1;
+    if (this.online) {
+      state.seq += 1;
+      return;
+    }
 
     const humanWon = winner === 0;
     let best = false;
@@ -678,9 +836,9 @@ export class SorrySession {
       won: humanWon,
       cheated: this.cheated,
       winner,
-      cards: [state.cards[0], state.cards[1]],
-      kills: [state.kills[0], state.kills[1]],
-      swaps: [state.swaps[0], state.swaps[1]],
+      cards: state.cards,
+      kills: state.kills,
+      swaps: state.swaps,
       best,
       endless: this.endless,
       campaignComplete: humanWon && !this.cheated && this.levelIndex >= 100,

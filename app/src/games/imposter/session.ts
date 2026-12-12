@@ -24,6 +24,12 @@ import {
   tallyVotes,
 } from "./logic";
 import { levelConfig, levelLabel } from "./levels";
+import type {
+  ImposterOnlineBridge,
+  OnlineImposterAction,
+  OnlineImposterSecret,
+  OnlineImposterState,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.imposter";
 const SCHEMA = 1;
@@ -67,6 +73,9 @@ export class ImposterSession {
   private progress: Progress;
   private recorded = false;
   private readonly events: ImposterSessionEvents;
+  online: ImposterOnlineBridge | null = null;
+  private onlineView: OnlineImposterState | null = null;
+  private onlinePrivate: OnlineImposterSecret | null = null;
 
   constructor(events: ImposterSessionEvents = {}) {
     this.events = events;
@@ -95,6 +104,49 @@ export class ImposterSession {
 
   get human(): ImposterPlayer {
     return humanPlayer(this.game);
+  }
+
+  /* --------------------------------- online -------------------------------- */
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineState(): OnlineImposterState | null {
+    return this.onlineView;
+  }
+
+  get onlineSecret(): OnlineImposterSecret | null {
+    return this.onlinePrivate;
+  }
+
+  setOnline(bridge: ImposterOnlineBridge): void {
+    this.online = bridge;
+    this.events.onHud?.();
+  }
+
+  /** Host opens the online match; guests just wait for the published state. */
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    this.online.start();
+  }
+
+  sendOnline(action: OnlineImposterAction): void {
+    this.online?.send(action);
+  }
+
+  /** Public table state plus this seat's private payload, as published. */
+  applyPublishedOnline(
+    state: OnlineImposterState | null,
+    secret: OnlineImposterSecret | null,
+  ): void {
+    this.onlineView = state;
+    this.onlinePrivate = secret;
+    this.events.onHud?.();
   }
 
   /* -------------------------------- lifecycle ----------------------------- */

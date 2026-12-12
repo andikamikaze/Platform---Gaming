@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineReversiAction, OnlineReversiState } from "./online";
 import { ReversiScene } from "./scene";
 
 class ReversiGame implements GameInstance {
@@ -8,13 +10,20 @@ class ReversiGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ReversiScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ReversiScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineReversiState, OnlineReversiAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -37,6 +46,14 @@ class ReversiGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -78,7 +95,9 @@ class ReversiGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -125,9 +144,9 @@ export const reversiGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Trap AI discs between yours to flip them. Clear 100 handcrafted levels, then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -147,7 +166,7 @@ export const reversiGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ReversiGame(shell);
+  create({ shell, room }) {
+    return new ReversiGame(shell, room);
   },
 };

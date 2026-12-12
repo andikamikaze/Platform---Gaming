@@ -37,7 +37,11 @@ service cloud.firestore {
       allow update: if signedIn() && (
         isHost(code)
         || (
-          request.auth.uid in request.resource.data.players
+          // New membership allows joining; old membership allows leaving.
+          (
+            request.auth.uid in request.resource.data.players
+            || request.auth.uid in resource.data.players
+          )
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['players', 'status', 'updatedAt'])
         )
@@ -51,6 +55,15 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.type is string;
         allow update, delete: if isHost(code);
+      }
+
+      /*
+       * Hidden information (hands, roles). The host writes every player's
+       * secret; a player may only read their own document.
+       */
+      match /secrets/{uid} {
+        allow read: if isPlayer(code) && request.auth.uid == uid;
+        allow write: if isHost(code);
       }
     }
   }

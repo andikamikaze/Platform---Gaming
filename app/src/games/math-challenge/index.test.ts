@@ -26,7 +26,7 @@ describe("math-challenge game wiring", () => {
 
     expect(mathChallengeGame.meta.id).toBe("math-challenge");
     expect(mathChallengeGame.meta.category).toBe("educational");
-    expect(mathChallengeGame.meta.maxPlayers).toBe(1);
+    expect(mathChallengeGame.meta.maxPlayers).toBe(4);
     expect(mathChallengeGame.meta.hiddenInfo).toBe(false);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(7);

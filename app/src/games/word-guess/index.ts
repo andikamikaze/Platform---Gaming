@@ -3,7 +3,9 @@
  * GameShell (HUD chips, dialogs, pause, touch pad) and the Phaser scene.
  */
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
+import { mountRace } from "../../shell/RaceQuizScene";
 import { HINT_AT, LIVES } from "./logic";
+import { WORD_GUESS_ADAPTER, WORD_GUESS_RACE } from "./online";
 import { WordGuessScene } from "./scene";
 import { WordGuessSession, type WordGuessState } from "./session";
 
@@ -14,9 +16,9 @@ const meta: GameMeta = {
   catLabel: "Word",
   description:
     "Guess hidden words letter by letter across 100 handcrafted campaign levels. Use the category and hint, avoid six misses, then tackle endless levels from 101+.",
-  modes: ["solo"],
+  modes: ["solo", "room"],
   layouts: ["single"],
-  maxPlayers: 1,
+  maxPlayers: 4,
   hiddenInfo: false,
   hud: [
     { key: "level", label: "LEVEL", initial: "1" },
@@ -86,7 +88,17 @@ function paragraphBody(lines: readonly string[]): HTMLElement {
 
 export const wordGuessGame: GameDefinition = {
   meta,
-  create({ shell }: GameServices): GameInstance {
+  create({ shell, room }: GameServices): GameInstance {
+    if (room) {
+      const mounted = mountRace(shell, room, WORD_GUESS_RACE, WORD_GUESS_ADAPTER);
+      return {
+        scenes: [mounted.scene],
+        startRoom: () => mounted.race.start(),
+        pause: (paused) => mounted.scene.setPaused(paused),
+        restart: () => mounted.race.rematch(),
+        destroy: () => mounted.race.destroy(),
+      };
+    }
     const session = new WordGuessSession();
     const scene = new WordGuessScene((letter) => {
       if (shell.isPaused() || shell.isDialogOpen()) return;

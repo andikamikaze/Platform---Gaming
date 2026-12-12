@@ -16,6 +16,7 @@ import {
   serveTarget,
   surfaceById,
   type Ball,
+  type Seat,
   type ShotMod,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -200,7 +201,16 @@ export class TennisScene extends Phaser.Scene {
     this.clockMs += delta;
     this.pollPad();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (!frozen) this.session.advance(dt, this.intent());
+    if (!frozen) {
+      const online = this.session.online;
+      if (online) {
+        const intent = this.intent();
+        online.sendLocalInput(intent.dx, intent.dy, this.aimPreview());
+        online.update();
+      } else {
+        this.session.advance(dt, this.intent());
+      }
+    }
     this.watch();
     this.decay(dt);
     this.render();
@@ -219,18 +229,21 @@ export class TennisScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.onlineMode) return;
     this.closeDialogs();
     this.session.restart();
     this.resetView();
   }
 
   nextLevel(): void {
+    if (this.session.onlineMode) return;
     this.closeDialogs();
     this.session.next();
     this.resetView();
   }
 
   goLevel(delta: number): void {
+    if (this.session.onlineMode) return;
     const target = this.session.levelIndex + delta;
     if (target < 1) return;
     this.closeDialogs();
@@ -268,6 +281,7 @@ export class TennisScene extends Phaser.Scene {
   }
 
   reroll(): void {
+    if (this.session.onlineMode) return;
     this.closeDialogs();
     this.session.reroll();
     this.resetView();
@@ -320,9 +334,9 @@ export class TennisScene extends Phaser.Scene {
     this.pointer.x = x;
     this.pointer.y = y;
     const st = this.session.state;
-    if (st.phase === "serve" && st.server === 0) {
+    if (st.phase === "serve" && st.server === this.session.onlineSeat) {
       this.pointer.charging = true;
-      this.session.pressAction(null);
+      this.pressAction(null);
     }
   }
 
@@ -338,9 +352,9 @@ export class TennisScene extends Phaser.Scene {
     this.pointer.y = this.localY(pointer);
     if (this.pointer.charging) {
       this.pointer.charging = false;
-      this.session.releaseAction(this.pointerAim());
+      this.releaseAction(this.pointerAim());
     } else {
-      this.session.pressAction(this.currentMod());
+      this.pressAction(this.currentMod());
     }
     this.pointer.down = false;
   }
@@ -374,7 +388,7 @@ export class TennisScene extends Phaser.Scene {
         event.preventDefault();
         if (!this.spaceHeld) {
           this.spaceHeld = true;
-          this.session.pressAction(this.currentMod());
+          this.pressAction(this.currentMod());
         }
         break;
       case "KeyH":
@@ -425,7 +439,7 @@ export class TennisScene extends Phaser.Scene {
     if (direction) this.keys[direction] = false;
     if (event.code === "Space") {
       this.spaceHeld = false;
-      this.session.releaseAction(this.keyAim());
+      this.releaseAction(this.keyAim());
     }
   }
 
@@ -433,8 +447,8 @@ export class TennisScene extends Phaser.Scene {
     const held = this.shell.isControlDown(0, "swing");
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
     if (!frozen) {
-      if (held && !this.padSwingHeld) this.session.pressAction(this.currentMod());
-      if (!held && this.padSwingHeld) this.session.releaseAction(this.keyAim());
+      if (held && !this.padSwingHeld) this.pressAction(this.currentMod());
+      if (!held && this.padSwingHeld) this.releaseAction(this.keyAim());
       if (this.shell.consumePress(0, "hint")) this.session.hint();
     }
     this.padSwingHeld = held;
@@ -447,7 +461,7 @@ export class TennisScene extends Phaser.Scene {
   private intent(): Intent {
     let dx = (this.held("right") ? 1 : 0) - (this.held("left") ? 1 : 0);
     let dy = (this.held("down") ? 1 : 0) - (this.held("up") ? 1 : 0);
-    const pl = this.session.state.players[0];
+    const pl = this.session.state.players[this.session.onlineSeat];
     if (this.pointer.down && !this.pointer.charging && dx === 0 && dy === 0) {
       const px = this.pointer.x - pl.x;
       const py = this.pointer.y - pl.y;
@@ -471,8 +485,26 @@ export class TennisScene extends Phaser.Scene {
   }
 
   private pointerAim(): number {
-    const pl = this.session.state.players[0];
+    const pl = this.session.state.players[this.session.onlineSeat];
     return clamp((this.pointer.x - pl.x) / 120, -1, 1);
+  }
+
+  private pressAction(mod: ShotMod): void {
+    const online = this.session.online;
+    if (online) {
+      online.pressAction(mod, this.aimPreview());
+      return;
+    }
+    this.session.pressAction(mod);
+  }
+
+  private releaseAction(aim: number): void {
+    const online = this.session.online;
+    if (online) {
+      online.releaseAction(aim);
+      return;
+    }
+    this.session.releaseAction(aim);
   }
 
   private aimPreview(): number {
@@ -609,12 +641,14 @@ export class TennisScene extends Phaser.Scene {
       }
     }
 
-    if ((st.phase === "serve" || st.phase === "toss") && st.server === 0) {
+    const localSeat = this.session.onlineSeat;
+    if ((st.phase === "serve" || st.phase === "toss") && st.server === localSeat) {
       const plan = st.plan;
-      const p = st.phase === "toss" && plan ? plan.p : this.session.charge;
+      const p = st.phase === "toss" && plan ? plan.p : this.session.onlineMode ? 0.65 : this.session.charge;
       const aim = st.phase === "toss" && plan ? plan.aim : this.aimPreview();
-      const target = serveTarget(0, p, aim, st.boxLeft);
-      const ok = inServiceBox(target.x, target.y, 1, st.boxLeft) && p <= 0.925;
+      const receiver: Seat = localSeat === 0 ? 1 : 0;
+      const target = serveTarget(localSeat, p, aim, st.boxLeft);
+      const ok = inServiceBox(target.x, target.y, receiver, st.boxLeft) && p <= 0.925;
       const col = ok ? 0x16a34a : 0xdc2626;
       this.dashedCircle(g, target.x, target.y, 13, col);
       g.fillStyle(col, 0.85);
@@ -683,7 +717,7 @@ export class TennisScene extends Phaser.Scene {
     ball: Ball | null,
   ): void {
     const pl = st.players[side];
-    const mine = side === 0;
+    const mine = side === this.session.onlineSeat;
     const body = mine ? ME_COL : OP_COL;
     const dark = mine ? ME_DARK : OP_DARK;
     const px = pl.x + pl.input.x * 2;
@@ -741,11 +775,11 @@ export class TennisScene extends Phaser.Scene {
     const g = this.powerG;
     if (!g) return;
     g.clear();
-    const show = (st.phase === "serve" || st.phase === "toss") && st.server === 0;
+    const show = (st.phase === "serve" || st.phase === "toss") && st.server === this.session.onlineSeat;
     this.powerText?.setVisible(show);
     if (!show) return;
     const plan = st.plan;
-    const p = st.phase === "toss" && plan ? plan.p : this.session.charge;
+    const p = st.phase === "toss" && plan ? plan.p : this.session.onlineMode ? 0.65 : this.session.charge;
     const x = 60;
     const y = 762;
     const w = 480;
@@ -885,8 +919,8 @@ export class TennisScene extends Phaser.Scene {
   }
 
   private sideName(side: number): string {
-    if (side === 0) return "You";
-    if (side === 1) return "CPU";
+    if (side === this.session.onlineSeat) return "You";
+    if (side === 0 || side === 1) return this.session.onlineMode ? "Rival" : "CPU";
     return "";
   }
 
@@ -958,12 +992,15 @@ export class TennisScene extends Phaser.Scene {
     const session = this.session;
     const st = session.state;
     const labels = session.scoreLabels;
-    this.shell.setChip("level", session.endless ? `E${session.levelIndex}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`);
+    this.shell.setChip(
+      "level",
+      session.onlineMode ? "ONLINE" : session.endless ? `E${session.levelIndex}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
     this.shell.setChip("score", `${labels[0]} \u00b7 ${labels[1]}`);
     this.shell.setChip("games", session.gamesLabel);
     this.shell.setChip("state", session.stateLabel || "\u2013");
     this.shell.setChip("serve", st.phase === "over" ? "\u2013" : session.serverName);
-    this.shell.setChip("best", String(session.bestLevel));
+    this.shell.setChip("best", session.onlineMode ? "\u2013" : String(session.bestLevel));
     this.shell.setChip("status", session.phaseText);
   }
 

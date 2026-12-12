@@ -5,6 +5,7 @@
  * Progress uses the gamespace.v2 namespace; legacy warOfSurvivors* keys are
  * intentionally ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
 import type { SurvivorAction, SurvivorHint, WarLevelData, WarState } from "./logic";
 import {
   CAP,
@@ -18,6 +19,8 @@ import {
   scoreOf,
 } from "./logic";
 import { isEndless, levelConfig } from "./levels";
+import type { OnlineWarAction, OnlineWarState } from "./online";
+import { WarOnline } from "./online-controller";
 
 const STORAGE_KEY = "gamespace.v2.war-of-survivors";
 const SCHEMA = 1;
@@ -90,6 +93,9 @@ export class WarSession {
   private progress: Progress;
   private ended = false;
   private readonly events: WarSessionEvents;
+  private online: WarOnline | null = null;
+  private onlineEnded = false;
+  private onlineResultRound = -1;
 
   constructor(events: WarSessionEvents = {}) {
     this.events = events;
@@ -119,10 +125,77 @@ export class WarSession {
   }
 
   canAct(): boolean {
-    return !this.paused && this.state.phase === "play";
+    return !this.paused && this.state.phase === "play" && !this.onlineEnded;
+  }
+
+  /* -------------------------------- online -------------------------------- */
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineCode(): string {
+    return this.online?.code ?? "";
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineReady(): boolean {
+    return this.onlineEnded;
+  }
+
+  enableOnline(room: RoomContext<OnlineWarState, OnlineWarAction>): void {
+    this.online = new WarOnline(room, this);
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+    this.onlineEnded = false;
+  }
+
+  /** Mirrors the host-authoritative snapshot into the fields the scene draws. */
+  applyOnlineView(state: OnlineWarState): void {
+    this.state = state.war;
+    this.levelIndex = state.war.levelNum;
+    this.onlineEnded = state.ended[this.online?.seat ?? 0] ?? false;
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      this.events.onEnd?.(this.onlineResult(state));
+    }
+    this.events.onHud?.();
+  }
+
+  private onlineResult(state: OnlineWarState): WarResult {
+    const st = state.war;
+    const won = st.phase === "won";
+    const score = Object.values(st.scores).reduce((sum, value) => sum + value, 0);
+    const alive = st.party.filter((p) => p.alive).length;
+    const target = st.level.target;
+    return {
+      level: st.levelNum,
+      levelName: st.level.name,
+      won,
+      score,
+      targetScore: target.score,
+      alive,
+      minAlive: target.minAlive,
+      targetsMet: alive >= target.minAlive && score >= target.score,
+      best: false,
+      cheated: false,
+      endless: isEndless(st.levelNum),
+    };
   }
 
   start(index: number): void {
+    if (this.online) return;
     this.levelIndex = clampLevel(index);
     this.ended = false;
     this.paused = false;
@@ -131,10 +204,18 @@ export class WarSession {
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state.phase !== "play") this.online.rematch();
+      return;
+    }
     this.start(this.levelIndex);
   }
 
   next(): void {
+    if (this.online) {
+      if (this.state.phase !== "play") this.online.rematch();
+      return;
+    }
     this.start(this.levelIndex + 1);
   }
 
@@ -142,6 +223,10 @@ export class WarSession {
     if (!this.canAct()) return false;
     const survivor = this.state.party.find((p) => p.id === pid);
     if (!survivor || !survivor.alive) return false;
+    if (this.online) {
+      this.online.assign(pid, sanitizeAction(action));
+      return true;
+    }
     survivor.action = sanitizeAction(action);
     this.events.onHud?.();
     return true;
@@ -149,6 +234,10 @@ export class WarSession {
 
   endDay(): void {
     if (!this.canAct()) return;
+    if (this.online) {
+      this.online.endDay();
+      return;
+    }
     const resolution = resolveDay(this.state, { god: this.state.cheats.god });
     this.state = resolution.next;
     for (const line of resolution.report) this.state.log.push({ d: this.state.day - 1, t: line });
@@ -164,6 +253,7 @@ export class WarSession {
 
   /** Applies a cheat. `level` jumps to another scenario without marking the run. */
   cheat(op: CheatOp, value?: number): void {
+    if (this.online) return;
     if (op === "level") {
       const target = Math.floor(Number(value));
       if (Number.isFinite(target) && target >= 1) this.start(Math.min(MAX_LEVEL, target));

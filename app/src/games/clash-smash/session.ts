@@ -204,6 +204,16 @@ export class ClashSession {
     this.events.onHud?.();
   }
 
+  /**
+   * Online room: adopt the host's authoritative run for rendering. Progress is
+   * not tallied here - the room match does not award campaign stars or coins.
+   */
+  applyOnlineRun(run: RunState, level: ClashLevel): void {
+    this.run = run;
+    this.level = level;
+    this.levelIndex = level.id;
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
     this.events.onHud?.();

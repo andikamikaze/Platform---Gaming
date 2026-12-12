@@ -27,7 +27,8 @@ describe("zombie-survival game wiring", () => {
 
     expect(zombieSurvivalGame.meta.id).toBe("zombie-survival");
     expect(zombieSurvivalGame.meta.layouts).toEqual(["single"]);
-    expect(zombieSurvivalGame.meta.maxPlayers).toBe(1);
+    expect(zombieSurvivalGame.meta.modes).toContain("room");
+    expect(zombieSurvivalGame.meta.maxPlayers).toBe(2);
     expect(zombieSurvivalGame.meta.pad?.actions?.map((action) => action.id)).toEqual([
       "hit",
       "dash",

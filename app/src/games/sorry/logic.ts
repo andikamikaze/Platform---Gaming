@@ -20,24 +20,54 @@ export const LOOP_LENGTH = 40;
 export const HOME_PROGRESS = 42;
 export const PAWNS_PER_SEAT = 3;
 
-export type Seat = 0 | 1;
+export type Seat = 0 | 1 | 2 | 3;
 export type RandomFn = () => number;
 export type CellCoord = readonly [number, number];
+
+/** Every seat a room may use; the campaign only fills seats 0 and 1. */
+export const SEATS: readonly Seat[] = [0, 1, 2, 3];
+
+export function isSeat(value: number): value is Seat {
+  return value === 0 || value === 1 || value === 2 || value === 3;
+}
+
+/** Next seat in a rotation, skipping seats that are not in `seats`. */
+export function nextSeat(seat: Seat, seats: readonly Seat[] = SEATS): Seat {
+  const ring = seats.length > 0 ? seats : SEATS;
+  const index = ring.indexOf(seat);
+  if (index < 0) return ring[0] ?? 0;
+  return ring[(index + 1) % ring.length] ?? ring[0] ?? 0;
+}
 
 export interface Point {
   x: number;
   y: number;
 }
 
-export const SEAT_LABELS: readonly [string, string] = ["Red", "Blue"];
+export const SEAT_LABELS: readonly [string, string, string, string] = ["Red", "Blue", "Green", "Gold"];
 
-/** Track index where each seat's start cell sits. */
-export const SEAT_START: readonly [number, number] = [0, 20];
+/** Track index where each seat's start cell sits (10 cells apart). */
+export const SEAT_START: readonly [number, number, number, number] = [0, 20, 10, 30];
 
-/** CSS colours of the legacy board. */
-export const SEAT_CSS_COLORS: readonly [string, string] = ["#ef4444", "#3b82f6"];
-export const SEAT_PALE_CSS: readonly [string, string] = ["#fee2e2", "#dbeafe"];
-export const SEAT_DARK_CSS: readonly [string, string] = ["#b91c1c", "#1d4ed8"];
+/** CSS colours of the board, one entry per seat. */
+export const SEAT_CSS_COLORS: readonly [string, string, string, string] = [
+  "#ef4444",
+  "#3b82f6",
+  "#22c55e",
+  "#eab308",
+];
+export const SEAT_PALE_CSS: readonly [string, string, string, string] = [
+  "#fee2e2",
+  "#dbeafe",
+  "#dcfce7",
+  "#fef9c3",
+];
+export const SEAT_DARK_CSS: readonly [string, string, string, string] = [
+  "#b91c1c",
+  "#1d4ed8",
+  "#15803d",
+  "#a16207",
+];
 
 /* ------------------------------- geometry --------------------------------- */
 
@@ -57,6 +87,8 @@ export const LOOP: readonly CellCoord[] = buildLoop();
 export const BRANCH: readonly (readonly CellCoord[])[] = [
   [[1, 7], [2, 7], [3, 7]],
   [[11, 1], [10, 1], [9, 1]],
+  [[11, 7], [10, 7], [9, 7]],
+  [[1, 1], [2, 1], [3, 1]],
 ];
 
 /** Pen parking spots in board pixels. */
@@ -70,6 +102,16 @@ export const PEN: readonly (readonly Point[])[] = [
     { x: 198, y: 90 },
     { x: 258, y: 90 },
     { x: 318, y: 90 },
+  ],
+  [
+    { x: 330, y: 234 },
+    { x: 366, y: 234 },
+    { x: 402, y: 234 },
+  ],
+  [
+    { x: 66, y: 90 },
+    { x: 102, y: 90 },
+    { x: 138, y: 90 },
   ],
 ];
 
@@ -226,16 +268,47 @@ export function homeCount(pawns: readonly number[]): number {
   return pawns.filter((progress) => progress === HOME_PROGRESS).length;
 }
 
+/** Nearest rival pawn on the loop across every other seat, by circular distance. */
+export function nearestRival(
+  pawns: readonly number[][],
+  seat: Seat,
+  pawn: number,
+): { seat: Seat; pi: number } | null {
+  const position = pawns[seat]?.[pawn] ?? -1;
+  if (position < 0 || position > 39) return null;
+  const mine = trackCell(seat, position);
+  let best: { seat: Seat; pi: number } | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let otherSeat = 0; otherSeat < pawns.length; otherSeat += 1) {
+    if (otherSeat === seat || !isSeat(otherSeat)) continue;
+    const foe = pawns[otherSeat] ?? [];
+    for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
+      const other = foe[index] ?? -1;
+      if (other < 0 || other > 39) continue;
+      const abs = trackCell(otherSeat, other);
+      const distance = Math.min(
+        (mine - abs + LOOP_LENGTH) % LOOP_LENGTH,
+        (abs - mine + LOOP_LENGTH) % LOOP_LENGTH,
+      );
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { seat: otherSeat, pi: index };
+      }
+    }
+  }
+  return best;
+}
+
 /** Nearest foe pawn on the loop, by circular distance; -1 when none. */
 export function nearestOpponent(
-  pawns: readonly [number[], number[]],
+  pawns: readonly number[][],
   seat: Seat,
   pawn: number,
 ): number {
-  const position = pawns[seat][pawn] ?? -1;
+  const position = pawns[seat]?.[pawn] ?? -1;
   if (position < 0 || position > 39) return -1;
   const mine = trackCell(seat, position);
-  const foe = pawns[seat === 0 ? 1 : 0];
+  const foe = pawns[seat === 0 ? 1 : 0] ?? [];
   let best = -1;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (let index = 0; index < PAWNS_PER_SEAT; index += 1) {
@@ -305,14 +378,14 @@ export interface SwipeChoice {
 }
 
 /** Legacy aiSwipe(), generalised to either seat. */
-export function bestSwipe(pawns: readonly [number[], number[]], seat: Seat): SwipeChoice | null {
+export function bestSwipe(pawns: readonly number[][], seat: Seat): SwipeChoice | null {
   const foe = seat === 0 ? 1 : 0;
   let best: SwipeChoice | null = null;
   for (let pi = 0; pi < PAWNS_PER_SEAT; pi += 1) {
-    const pos = pawns[seat][pi] ?? -1;
+    const pos = pawns[seat]?.[pi] ?? -1;
     if (pos < 0 || pos > 39) continue;
     for (let j = 0; j < PAWNS_PER_SEAT; j += 1) {
-      const other = pawns[foe][j] ?? -1;
+      const other = pawns[foe]?.[j] ?? -1;
       if (other < 0 || other > 39) continue;
       const otherAbs = trackCell(foe, other);
       const gain = ((otherAbs - SEAT_START[seat] + LOOP_LENGTH) % LOOP_LENGTH) - pos;

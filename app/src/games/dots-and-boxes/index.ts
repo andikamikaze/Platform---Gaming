@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineDotsAction, OnlineDotsState } from "./online";
 import { DotsAndBoxesScene } from "./scene";
 
 class DotsAndBoxesGame implements GameInstance {
@@ -8,13 +10,20 @@ class DotsAndBoxesGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: DotsAndBoxesScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new DotsAndBoxesScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineDotsState, OnlineDotsAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -37,6 +46,14 @@ class DotsAndBoxesGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -68,7 +85,9 @@ class DotsAndBoxesGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -107,9 +126,9 @@ export const dotsAndBoxesGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Draw lines, close boxes and outscore the bot. 100 handcrafted campaign levels, endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1 / 100" },
@@ -130,7 +149,7 @@ export const dotsAndBoxesGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new DotsAndBoxesGame(shell);
+  create({ shell, room }) {
+    return new DotsAndBoxesGame(shell, room);
   },
 };

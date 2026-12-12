@@ -19,6 +19,7 @@ import { levelConfig } from "./levels";
 
 const STORAGE_KEY = "gamespace.v2.remember-where";
 const SCHEMA = 1;
+const MAX_LEVEL = 9999;
 const CLEAR_DELAY_MS = 1200;
 const BOT_MIN_DELAY_MS = 800;
 const BOT_EXTRA_DELAY_MS = 800;
@@ -92,6 +93,8 @@ export class RememberSession {
     this.now = now;
     this.progress = loadProgress();
     this.best = this.progress.best;
+    /* bestLevel is the saved campaign position: resume there instead of 1. */
+    this.levelIndex = clampLevel(this.progress.bestLevel);
   }
 
   get k(): number {
@@ -116,7 +119,7 @@ export class RememberSession {
 
   startRun(mode: GameMode): void {
     this.mode = mode;
-    this.levelIndex = 1;
+    /* A run starts at the resumed/current campaign level, not back at 1. */
     this.lives = START_LIVES;
     this.scores = [0, 0];
     this.mistakes = [0, 0];
@@ -134,7 +137,8 @@ export class RememberSession {
     this.round = null;
     this.tray = [];
     this.placed = {};
-    this.levelIndex = 1;
+    /* Back to the saved campaign position; the run state itself is discarded. */
+    this.levelIndex = clampLevel(this.progress.bestLevel);
     this.lives = START_LIVES;
     this.scores = [0, 0];
     this.mistakes = [0, 0];
@@ -430,6 +434,12 @@ export class RememberSession {
   }
 }
 
+function clampLevel(index: number): number {
+  const value = Math.floor(Number(index));
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(MAX_LEVEL, value));
+}
+
 function freshProgress(): Progress {
   return { schema: SCHEMA, best: 0, bestLevel: 1 };
 }
@@ -441,7 +451,7 @@ function loadProgress(): Progress {
     return {
       schema: SCHEMA,
       best: Math.max(0, Math.floor(Number(raw.best) || 0)),
-      bestLevel: Math.max(1, Math.floor(Number(raw.bestLevel) || 1)),
+      bestLevel: clampLevel(Number(raw.bestLevel ?? 1)),
     };
   } catch {
     return freshProgress();

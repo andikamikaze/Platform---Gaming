@@ -32,7 +32,8 @@ describe("snake game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(snakeGame.meta.id).toBe("snake");
-    expect(snakeGame.meta.modes).toEqual(["solo", "soloBot"]);
+    expect(snakeGame.meta.modes).toEqual(["solo", "soloBot", "room"]);
+    expect(snakeGame.meta.maxPlayers).toBe(2);
     expect(snakeGame.meta.hud?.map((chip) => chip.key)).toEqual([
       "level",
       "score",

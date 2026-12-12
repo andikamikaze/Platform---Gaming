@@ -1,20 +1,32 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { DominoOnline } from "./online-controller";
+import type { OnlineDominoAction } from "./online";
+import type { DominoRound } from "./logic";
 import { DominoScene } from "./scene";
 
 class DominoGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: DominoScene;
+  private readonly online: DominoOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new DominoScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new DominoOnline(room as RoomContext<DominoRound, OnlineDominoAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnlineRound();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +50,14 @@ class DominoGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
       close: false,
@@ -78,7 +98,9 @@ class DominoGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -126,7 +148,7 @@ export const dominoGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Draw, Block or All Fives domino against the bot. Clear 100 handcrafted levels, then endless 101+.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: true,
@@ -151,7 +173,7 @@ export const dominoGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new DominoGame(shell);
+  create({ shell, room }) {
+    return new DominoGame(shell, room);
   },
 };

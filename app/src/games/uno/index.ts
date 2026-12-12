@@ -1,20 +1,32 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { UnoState } from "./logic";
+import type { UnoOnlineAction } from "./online";
+import { UnoOnline } from "./online-controller";
 import { UnoScene } from "./scene";
 
 class UnoGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: UnoScene;
+  private readonly online: UnoOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new UnoScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new UnoOnline(room as RoomContext<UnoState, UnoOnlineAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnlineRound();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +50,14 @@ class UnoGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const disabled = scene.twoPlayer;
     const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
@@ -71,7 +91,9 @@ class UnoGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -117,9 +139,9 @@ export const unoGame: GameDefinition = {
     catLabel: "Cards",
     description:
       "Match colors and numbers, play action cards and empty your hand first. 100 handcrafted campaign levels, endless 101+, cheats, hint and 2-player pass & play.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["single"],
-    maxPlayers: 2,
+    maxPlayers: 4,
     hiddenInfo: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -139,7 +161,7 @@ export const unoGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new UnoGame(shell);
+  create({ shell, room }) {
+    return new UnoGame(shell, room);
   },
 };

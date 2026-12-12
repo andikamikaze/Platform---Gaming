@@ -558,6 +558,8 @@ export interface MatchState {
   botThinkMin: number;
   botThinkMax: number;
   botAggression: number;
+  /** False in online duels where both sides are human: skips the bot AI. */
+  botEnabled?: boolean;
   elixirRateMul: number;
   frozen: boolean;
   random: RandomFn;
@@ -637,6 +639,7 @@ export function newMatch(levelNum: number, level: ClashLevel, random: RandomFn =
     botThinkMin: level.bot?.thinkMin ?? 0.9,
     botThinkMax: level.bot?.thinkMax ?? 1.8,
     botAggression: level.bot?.aggression ?? 0.35,
+    botEnabled: true,
     elixirRateMul: level.elixirRateMul ?? 1,
     frozen: false,
     random,
@@ -1018,6 +1021,7 @@ function updateElixir(state: MatchState, dt: number): void {
 }
 
 function botThink(state: MatchState, dt: number): void {
+  if (state.botEnabled === false) return;
   state.botTimer -= dt;
   if (state.botTimer > 0 || state.phase === "over") return;
   const thinkMin = state.botThinkMin ?? 0.9;

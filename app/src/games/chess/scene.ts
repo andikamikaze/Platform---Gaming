@@ -66,13 +66,14 @@ export interface ChessSceneHooks {
 export class ChessScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ChessSceneHooks;
-  private readonly session: ChessSession;
+  readonly session: ChessSession;
   private readonly squares: Phaser.GameObjects.Rectangle[] = [];
   private readonly pieceTexts: Phaser.GameObjects.Text[] = [];
   private readonly rankTexts: Phaser.GameObjects.Text[] = [];
   private readonly fileTexts: Phaser.GameObjects.Text[] = [];
 
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
+  private onlineVersion = -1;
   private highlight: Phaser.GameObjects.Graphics | null = null;
   private cursorRect: Phaser.GameObjects.Rectangle | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
@@ -153,6 +154,15 @@ export class ChessScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.maybeAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.updateHud();
+    this.refresh();
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -762,7 +772,10 @@ export class ChessScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("turn", session.turnLabel);
+    this.shell.setChip(
+      "turn",
+      session.onlineMode ? (session.humanTurn ? "YOU" : "THEM") : session.turnLabel,
+    );
     this.shell.setChip("status", session.statusText());
     this.shell.setChip("level", session.levelLabel);
     this.shell.setChip("objective", session.objectiveLabel);
@@ -770,6 +783,7 @@ export class ChessScene extends Phaser.Scene {
     this.shell.setChip("last", session.lastMoveLabel());
     this.shell.setChip("best", session.bestLabel);
     this.shell.setChip("mode", session.modeLabel);
+    this.shell.setActiveSeat((session.onlineMode ? session.onlineSeat : 0) as 0 | 1 | 2 | 3);
   }
 
   private handleResult(result: ChessResult): void {
@@ -787,6 +801,17 @@ export class ChessScene extends Phaser.Scene {
   }
 
   private showResult(result: ChessResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.title,
+        body: `Room ${this.session.online?.code ?? ""}. ${result.detail}`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const lines = [result.detail];
     if (result.best) lines.push(`New best: ${result.moves} moves.`);
     if (result.cheated) lines.push("Cheat run: no best score saved.");

@@ -31,8 +31,8 @@ describe("word-scramble game wiring", () => {
     expect(game.scenes).toHaveLength(1);
     expect(wordScrambleGame.meta.id).toBe("word-scramble");
     expect(wordScrambleGame.meta.category).toBe("words");
-    expect(wordScrambleGame.meta.modes).toEqual(["solo"]);
-    expect(wordScrambleGame.meta.maxPlayers).toBe(1);
+    expect(wordScrambleGame.meta.modes).toEqual(["solo", "room"]);
+    expect(wordScrambleGame.meta.maxPlayers).toBe(4);
     expect(wordScrambleGame.meta.hud?.map((chip) => chip.key)).toEqual([
       "level",
       "score",

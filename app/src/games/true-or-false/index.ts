@@ -1,7 +1,9 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceAction, RaceState } from "../../core/rooms/race-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
-import { LIVES, TOTAL } from "./logic";
+import { LIVES, TOTAL, type TfQuestion } from "./logic";
 import { CAMPAIGN_LEVELS, QUESTION_BANK } from "./levels";
 import { TrueOrFalseScene } from "./scene";
 import type { TfCheatKey } from "./session";
@@ -11,13 +13,22 @@ class TrueOrFalseGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: TrueOrFalseScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new TrueOrFalseScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(
+        room as RoomContext<RaceState<TfQuestion, boolean>, RaceAction<boolean>>,
+      );
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +49,14 @@ class TrueOrFalseGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const cheats = this.scene.cheats;
     const playing = this.scene.phase !== "over";
     const toggle = (key: TfCheatKey, label: string): HTMLElement =>
@@ -102,7 +121,9 @@ class TrueOrFalseGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -147,9 +168,9 @@ export const trueOrFalseGame: GameDefinition = {
     category: "trivia",
     catLabel: "Trivia",
     description: "Fakta atau mitos? 100 level campaign terkurasi, lalu endless dari level 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -169,7 +190,7 @@ export const trueOrFalseGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new TrueOrFalseGame(shell);
+  create({ shell, room }) {
+    return new TrueOrFalseGame(shell, room);
   },
 };

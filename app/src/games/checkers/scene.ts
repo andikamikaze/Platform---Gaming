@@ -61,10 +61,11 @@ export interface CheckersSceneHooks {
 export class CheckersScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: CheckersSceneHooks;
-  private readonly session: CheckersSession;
+  readonly session: CheckersSession;
   private readonly squares: Phaser.GameObjects.Rectangle[] = [];
 
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
+  private onlineVersion = -1;
   private highlight: Phaser.GameObjects.Graphics | null = null;
   private pieces: Phaser.GameObjects.Graphics | null = null;
   private cursorRect: Phaser.GameObjects.Rectangle | null = null;
@@ -135,6 +136,15 @@ export class CheckersScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.updateAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.updateHud();
+    this.refresh();
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -675,7 +685,10 @@ export class CheckersScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("turn", colorName(session.turn).toUpperCase());
+    this.shell.setChip(
+      "turn",
+      session.onlineMode ? (session.humanTurn ? "YOU" : "THEM") : colorName(session.turn).toUpperCase(),
+    );
     this.shell.setChip("status", session.statusText());
     this.shell.setChip(
       "captured",
@@ -685,6 +698,7 @@ export class CheckersScene extends Phaser.Scene {
     this.shell.setChip("objective", session.objectiveLabel);
     this.shell.setChip("best", session.bestLabel);
     this.shell.setChip("mode", session.modeLabel);
+    this.shell.setActiveSeat((session.onlineMode ? session.onlineSeat : 0) as 0 | 1 | 2 | 3);
   }
 
   private handleResult(result: CheckersResult): void {
@@ -702,6 +716,17 @@ export class CheckersScene extends Phaser.Scene {
   }
 
   private showResult(result: CheckersResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.title,
+        body: `Room ${this.session.online?.code ?? ""}. ${result.detail}`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const lines = [result.detail];
     if (result.best) lines.push(`New best: ${result.moves} moves.`);
     if (result.cheated) lines.push("Cheat run: no best score saved.");

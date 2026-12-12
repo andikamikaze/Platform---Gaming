@@ -12,9 +12,11 @@ import {
   type YahtzeeLater,
   type YahtzeeOutcome,
   type YahtzeeState,
+  legalCategories,
   makeRng,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { OnlineYahtzeeAction, YahtzeeOnlineBridge } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.yahtzee";
 const SCHEMA = 1;
@@ -52,9 +54,13 @@ export interface YahtzeeScheduler {
 export class YahtzeeSession {
   levelIndex = 1;
 
+  online: YahtzeeOnlineBridge | null = null;
+
   private readonly engine: YahtzeeEngine;
   private readonly events: YahtzeeSessionEvents;
   private readonly progress: Progress;
+  private onlineView: YahtzeeState | null = null;
+  private onlineResultSent = false;
 
   constructor(events: YahtzeeSessionEvents, scheduler: YahtzeeScheduler) {
     this.events = events;
@@ -62,9 +68,14 @@ export class YahtzeeSession {
     this.levelIndex = this.progress.unlocked;
     this.engine = new YahtzeeEngine({
       later: scheduler.later,
-      publish: () => this.events.onHud?.(),
+      publish: () => {
+        this.events.onHud?.();
+        const state = this.engine.state;
+        if (state && this.online) this.online.publish(state);
+      },
       onLevelEnd: (outcome) => this.handleLevelEnd(outcome),
       isFrozen: events.isFrozen,
+      isOnline: () => this.online !== null,
     });
     // Silent setup: the scene's `session` field is not assigned yet, so no HUD
     // or result events may fire from here.
@@ -74,7 +85,72 @@ export class YahtzeeSession {
   /* ------------------------------- read state ------------------------------ */
 
   get state(): YahtzeeState | null {
-    return this.engine.state;
+    return this.onlineView ?? this.engine.state;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): 0 | 1 {
+    return this.online?.seat ?? 0;
+  }
+
+  get myTurn(): boolean {
+    const state = this.state;
+    return Boolean(state && state.status === "playing" && state.turn === this.onlineSeat);
+  }
+
+  setOnline(bridge: YahtzeeOnlineBridge): void {
+    this.online = bridge;
+    this.events.onHud?.();
+  }
+
+  /** Host opens the online match. */
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    const base = levelConfig(1);
+    const level = {
+      ...base,
+      bot: { ...base.bot, name: this.online.names[1] ?? "P2" },
+    };
+    this.onlineView = null;
+    this.onlineResultSent = false;
+    this.engine.load(level, makeRng(base.seed));
+    this.engine.begin();
+  }
+
+  applyOnlineAction(action: OnlineYahtzeeAction, seat: 0 | 1): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.state?.status === "over") this.startOnline();
+      return;
+    }
+    this.engine.action(action, seat);
+  }
+
+  applyPublishedState(state: YahtzeeState): void {
+    this.onlineView = state;
+    this.events.onHud?.();
+    if (state.status === "over" && !this.onlineResultSent) {
+      this.onlineResultSent = true;
+      const seat = this.onlineSeat;
+      const winner = state.result?.winner ?? -1;
+      this.events.onLevelEnd?.({
+        a: state.result?.a ?? 0,
+        b: state.result?.b ?? 0,
+        winner,
+        target: state.result?.target ?? 0,
+        cleared: winner === seat,
+        levelId: 0,
+        endless: false,
+        best: 0,
+        newBest: false,
+        cheated: false,
+      });
+    } else if (state.status !== "over") {
+      this.onlineResultSent = false;
+    }
   }
 
   get levelLabel(): string {
@@ -101,29 +177,38 @@ export class YahtzeeSession {
 
   /** Announces the loaded level; call from the scene once the view exists. */
   begin(): void {
+    if (this.online) return;
     this.engine.begin();
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state?.status === "over") this.online.send({ type: "rematch" });
+      return;
+    }
     this.engine.load(levelConfig(this.levelIndex), makeRng(levelConfig(this.levelIndex).seed));
     this.engine.begin();
   }
 
   next(): void {
+    if (this.online) return;
     if (this.engine.state?.result?.cleared) this.levelIndex += 1;
     this.restart();
   }
 
   previous(): void {
+    if (this.online) return;
     this.load(this.levelIndex - 1);
   }
 
   /** Jump to a level, clamped to the unlocked range (used by the cheats dialog). */
   startAt(index: number): void {
+    if (this.online) return;
     this.load(index);
   }
 
   private load(index: number): void {
+    if (this.online) return;
     this.levelIndex = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
     this.engine.load(levelConfig(this.levelIndex), makeRng(levelConfig(this.levelIndex).seed));
     this.engine.begin();
@@ -136,42 +221,71 @@ export class YahtzeeSession {
   /* --------------------------------- actions ------------------------------- */
 
   roll(): void {
+    if (this.online) {
+      if (!this.myTurn) return;
+      this.online.send({ type: "roll" });
+      return;
+    }
     this.engine.action({ type: "roll" }, 0);
   }
 
   toggleHold(index: number): void {
+    if (this.online) {
+      if (!this.myTurn) return;
+      this.online.send({ type: "hold", i: index });
+      return;
+    }
     this.engine.toggleHold(index);
   }
 
   holdAll(value: boolean): void {
+    if (this.online) {
+      if (!this.myTurn) return;
+      this.online.send({ type: "holdSet", mask: [value, value, value, value, value] });
+      return;
+    }
     this.engine.holdAll(value);
   }
 
   score(cat: CategoryId): void {
+    if (this.online) {
+      if (!this.myTurn) return;
+      this.online.send({ type: "score", cat });
+      return;
+    }
     this.engine.action({ type: "score", cat }, 0);
   }
 
   scoreBest(): void {
+    if (this.online) return;
     this.engine.scoreBest();
   }
 
   hint(): YahtzeeHint | null {
+    if (this.online) return null;
     return this.engine.hint();
   }
 
-  legal(): ReturnType<YahtzeeEngine["legalForPlayer"]> {
+  legal(): CategoryId[] {
+    if (this.online) {
+      const state = this.state;
+      return state ? legalCategories(state, this.onlineSeat) : [];
+    }
     return this.engine.legalForPlayer();
   }
 
   setCheat(kind: "loaded" | "infinite" | "dumb" | "off", value = 0): void {
+    if (this.online) return;
     this.engine.setCheat(kind, value);
   }
 
   editDie(index: number, delta: number): void {
+    if (this.online) return;
     this.engine.editDie(index, delta);
   }
 
   instantYahtzee(): void {
+    if (this.online) return;
     this.engine.instantYahtzee();
   }
 

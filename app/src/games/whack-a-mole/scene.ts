@@ -73,7 +73,7 @@ export interface WhackAMoleSceneHooks {
 export class WhackAMoleScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: WhackAMoleSceneHooks;
-  private readonly session: WhackAMoleSession;
+  readonly session: WhackAMoleSession;
   private readonly holes: HoleNode[] = [];
 
   private board: Phaser.GameObjects.Container | null = null;
@@ -86,6 +86,7 @@ export class WhackAMoleScene extends Phaser.Scene {
   private hintHole = -1;
   private hintUntil = 0;
   private shownSeconds = -1;
+  private onlineResultShown = false;
 
   constructor(shell: GameShell, hooks: WhackAMoleSceneHooks) {
     super("whack-a-mole");
@@ -144,6 +145,14 @@ export class WhackAMoleScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.pollPad();
+    if (this.session.online) {
+      if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
+      this.session.online.update();
+      this.drawCritters();
+      this.updateTimer();
+      this.showOnlineResult();
+      return;
+    }
     if (this.isFrozen()) return;
     const dt = (Math.min(delta, 100) / 1000) * this.session.slowFactor;
     this.session.tick(this.session.waveState.elapsed + dt);
@@ -155,6 +164,10 @@ export class WhackAMoleScene extends Phaser.Scene {
   /* ------------------------------ public actions ----------------------------- */
 
   restartRun(): void {
+    if (this.session.online) {
+      this.toast("Restart is disabled in online rooms");
+      return;
+    }
     this.hideResult();
     this.shell.hideDialog("cheats");
     this.session.restartRun();
@@ -166,6 +179,7 @@ export class WhackAMoleScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.hideResult();
     this.shell.hideDialog("cheats");
     this.session.nextLevel();
@@ -217,7 +231,9 @@ export class WhackAMoleScene extends Phaser.Scene {
   /* -------------------------------- lifecycle -------------------------------- */
 
   private isFrozen(): boolean {
-    return this.shell.isPaused() || this.shell.isDialogOpen() || this.session.ended;
+    if (this.shell.isPaused() || this.shell.isDialogOpen()) return true;
+    if (this.session.online) return this.session.onlineOver;
+    return this.session.ended;
   }
 
   private handleShutdown(): void {
@@ -634,8 +650,13 @@ export class WhackAMoleScene extends Phaser.Scene {
     if (this.isFrozen()) return;
     this.selectedHole = hole;
     this.drawCursor();
-    const outcome = this.session.whack(hole);
     const node = this.holes[hole];
+    if (this.session.online) {
+      this.session.online.sendLocalInput({ hole });
+      if (node) this.popRing(node.cx, node.cy - 26, 0xf59e0b);
+      return;
+    }
+    const outcome = this.session.whack(hole);
     if (!node) return;
     if (outcome.kind === "mole") {
       this.popText(node.cx, node.cy - 58, `+${HIT_POINTS}`, "#059669");
@@ -674,6 +695,21 @@ export class WhackAMoleScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.waveState;
+    const online = this.session.online;
+    if (online) {
+      const scores = online.state.scores;
+      this.shell.setChip("level", `ROOM ${scores.length}P`);
+      this.shell.setChip("score", String(scores[online.seat] ?? 0));
+      this.shell.setChip(
+        "misses",
+        `${"\u25cf".repeat(Math.min(state.waveMisses, state.missLimit))}${"\u25cb".repeat(
+          Math.max(0, state.missLimit - state.waveMisses),
+        )}`,
+      );
+      this.shell.setChip("best", String(scores.reduce((max, score) => Math.max(max, score), 0)));
+      this.updateTimer();
+      return;
+    }
     this.shell.setChip("level", levelLabel(this.session.levelIndex));
     this.shell.setChip("score", String(this.session.score));
     this.shell.setChip(
@@ -687,7 +723,11 @@ export class WhackAMoleScene extends Phaser.Scene {
   }
 
   private updateTimer(): void {
-    const seconds = Math.ceil(this.session.timeRemaining);
+    const online = this.session.online;
+    const remaining = online
+      ? Math.max(0, online.state.roundMs - online.state.elapsedMs) / 1000
+      : this.session.timeRemaining;
+    const seconds = Math.ceil(remaining);
     if (seconds === this.shownSeconds) return;
     this.shownSeconds = seconds;
     this.shell.setChip("time", `${seconds}s`);
@@ -699,6 +739,25 @@ export class WhackAMoleScene extends Phaser.Scene {
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.shell.hideDialog("result");
+  }
+
+  private showOnlineResult(): void {
+    const online = this.session.online;
+    if (!online || !online.state.over || this.onlineResultShown) return;
+    this.onlineResultShown = true;
+    const scores = online.state.scores;
+    const winner = online.state.winner;
+    const title =
+      winner === null
+        ? "Round over - draw"
+        : winner === online.seat
+          ? "You win!"
+          : `Seat ${winner + 1} wins`;
+    this.shell.showDialog("result", {
+      title,
+      body: scores.map((score, seat) => `Seat ${seat + 1}: ${score}`).join(" \u00b7 "),
+      actions: [{ label: "Close" }],
+    });
   }
 
   private handleResult(result: LevelResult): void {

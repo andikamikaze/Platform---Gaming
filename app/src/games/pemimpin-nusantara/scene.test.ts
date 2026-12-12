@@ -82,6 +82,7 @@ vi.mock("phaser", () => {
 import { GameShell } from "../../shell/GameShell";
 import { pemimpinNusantaraGame } from "./index";
 import type { PemimpinScene } from "./scene";
+import { loadSave, saveSave } from "./session";
 
 interface SceneInternals {
   tab: string;
@@ -121,6 +122,24 @@ function key(k: string, code = ""): KeyboardEvent {
 
 describe("pemimpin-nusantara scene", () => {
   beforeEach(() => localStorage.clear());
+
+  function seedResumeSave(level: number): void {
+    const save = loadSave(localStorage);
+    save.progress.unlockedLevel = level;
+    save.progress.currentLevel = level;
+    saveSave(localStorage, save);
+  }
+
+  it.each([100, 101])("shows resumed level %i in the HUD level chip", (level) => {
+    seedResumeSave(level);
+    const { shell, scene } = mount();
+    expect(scene.session.levelNum).toBe(level);
+    const chip = [...shell.root.querySelectorAll(".shell-chip")].find(
+      (node) => node.querySelector(".shell-chip-label")?.textContent?.trim() === "LEVEL",
+    );
+    expect(chip?.querySelector("b")?.textContent).toBe(`L${level}`);
+    shell.destroy();
+  });
 
   it("mounts, renders and wires the shell dialogs", () => {
     const { shell, scene, game } = mount();

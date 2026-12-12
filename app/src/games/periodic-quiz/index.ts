@@ -1,32 +1,54 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
-import { LIVES, MAX_LIVES, TURN_MS } from "./logic";
+import { LIVES, MAX_LIVES, TURN_MS, type PqQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { PERIODIC_ADAPTER, PERIODIC_RACE } from "./online";
 import { PeriodicQuizScene } from "./scene";
 import type { PqCheatAction } from "./session";
 
 class PeriodicQuizGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: PeriodicQuizScene;
+  private readonly scene: PeriodicQuizScene | null;
+  private readonly race: RaceQuizGame<PqQuestion, string> | null;
+  private readonly raceScene: RaceQuizScene<PqQuestion, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new PeriodicQuizScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-      onLevels: () => this.levels(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, PERIODIC_RACE, PERIODIC_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new PeriodicQuizScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+        onLevels: () => this.levels(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -39,9 +61,19 @@ class PeriodicQuizGame implements GameInstance {
   }
 
   cheats(): void {
-    const session = this.scene.session;
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
+    const session = scene.session;
     const run = (action: PqCheatAction, close: boolean): void => {
-      const done = this.scene.runCheat(action);
+      const done = scene.runCheat(action);
       if (close && done) {
         this.shell.hideDialog("cheats");
         return;
@@ -72,6 +104,7 @@ class PeriodicQuizGame implements GameInstance {
   }
 
   levels(): void {
+    if (this.race || !this.scene) return;
     const unlocked = this.scene.session.unlocked;
     const current = this.scene.session.levelIndex;
     const input = h("input", {
@@ -83,7 +116,7 @@ class PeriodicQuizGame implements GameInstance {
     });
     const play = (index: number): void => {
       this.shell.hideDialog("levels");
-      this.scene.startLevel(index);
+      this.scene?.startLevel(index);
     };
     const playInput = (): void => {
       const value = Math.floor(Number(input.value));
@@ -120,7 +153,9 @@ class PeriodicQuizGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -169,9 +204,9 @@ export const periodicQuizGame: GameDefinition = {
     catLabel: "Educational",
     description:
       "Campaign periodic-table quiz: 100 handcrafted element levels, then endless generated element packs from level 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -191,7 +226,7 @@ export const periodicQuizGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new PeriodicQuizGame(shell);
+  create({ shell, room }) {
+    return new PeriodicQuizGame(shell, room);
   },
 };

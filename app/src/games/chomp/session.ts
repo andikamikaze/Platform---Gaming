@@ -6,6 +6,8 @@
  * Progress uses the gamespace.v2 namespace; legacy chompBest/chompStats/
  * chompSettings/chompProgress keys are intentionally ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   type ChompMove,
   type Difficulty,
@@ -20,6 +22,12 @@ import {
   winningMove,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type ChompLevel, levelConfig } from "./levels";
+import {
+  type OnlineChompAction,
+  type OnlineChompState,
+  applyOnlineChomp,
+  createOnlineChompState,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.chomp";
 const SCHEMA = 1;
@@ -82,7 +90,11 @@ export class ChompSession {
   assisted = false;
   score: ChompScore = { wins: 0, losses: 0 };
   memo: SolverMemo = new Map();
+  online: OnlineTurnRoom<OnlineChompState, OnlineChompAction> | null = null;
 
+  private onlineResultRound = 0;
+  private rowsCache: number | null = null;
+  private colsCache: number | null = null;
   private progress: Progress;
   private history: Snapshot[] = [];
   private streak = 0;
@@ -102,11 +114,11 @@ export class ChompSession {
   /* ------------------------------- read state ------------------------------ */
 
   get rows(): number {
-    return this.level.rows;
+    return this.rowsCache ?? this.level.rows;
   }
 
   get cols(): number {
-    return this.level.cols;
+    return this.colsCache ?? this.level.cols;
   }
 
   get bestLevel(): number {
@@ -130,33 +142,107 @@ export class ChompSession {
   }
 
   playerLabel(seat: Player): string {
+    if (this.online) return this.online.playerName(seat);
     if (this.mode === "soloBot") return seat === 0 ? "You" : "Bot";
     return seat === 0 ? "P1" : "P2";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get turnIsHuman(): boolean {
+    return !this.over && this.turn === this.onlineSeat;
+  }
+
+  enableOnline(room: RoomContext<OnlineChompState, OnlineChompAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: (round, scores) => createOnlineChompState(this.rows, this.cols, round, scores),
+      apply: applyOnlineChomp,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  /** Human input: local bite or an online intent. */
+  humanBite(r: number, c: number): boolean {
+    if (!this.online) return this.bite(r, c);
+    if (!this.turnIsHuman || !isLegalMove(this.widths, r, c)) return false;
+    this.online.send({ type: "bite", r, c });
+    return true;
+  }
+
+  private applyOnlineView(state: OnlineChompState): void {
+    this.widths = [...state.widths];
+    this.rowsCache = state.rows;
+    this.colsCache = state.cols;
+    this.turn = state.turn as Player;
+    this.over = state.over;
+    this.winner = state.winner === null ? null : (state.winner as Player);
+    this.lastMove = state.lastMove;
+    this.moves += 1;
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const seat = this.onlineSeat;
+      this.events.onRoundEnd?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        winner: this.winner,
+        humanWon: state.winner === seat,
+        assisted: false,
+        turns: this.moves,
+        mode: "versusLocal",
+      });
+    }
   }
 
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.setup(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.setup(this.levelIndex + 1);
     this.events.onHud?.();
   }
 
   previous(): void {
+    if (this.online) return;
     this.setup(Math.max(1, this.levelIndex - 1));
     this.events.onHud?.();
   }
 
   load(index: number): void {
+    if (this.online) return;
     this.setup(index);
     this.events.onHud?.();
   }
 
   private setup(index: number): void {
+    this.rowsCache = null;
+    this.colsCache = null;
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.widths = [...this.level.widths];
@@ -180,6 +266,7 @@ export class ChompSession {
 
   /** Applies a bite for the side to move. Returns false when it is illegal. */
   bite(r: number, c: number): boolean {
+    if (this.online) return false;
     if (this.over || !isLegalMove(this.widths, r, c)) return false;
     this.history.push(this.snapshot());
     this.lastMove = { r, c };
@@ -205,6 +292,7 @@ export class ChompSession {
   }
 
   needsAi(): boolean {
+    if (this.online) return false;
     return !this.over && this.mode === "soloBot" && this.turn === 1;
   }
 
@@ -216,7 +304,7 @@ export class ChompSession {
 
   /** Best bite for the side to move; random legal fallback when lost. */
   hint(): ChompMove | null {
-    if (this.over) return null;
+    if (this.online || this.over) return null;
     const move = winningMove(this.widths, this.memo);
     if (move) {
       this.assisted = true;
@@ -230,7 +318,7 @@ export class ChompSession {
 
   /** Cheat: the hard AI plays the current side's move. */
   autoMove(): boolean {
-    if (this.over) return false;
+    if (this.online || this.over) return false;
     this.assisted = true;
     const move = pickAiMove(this.widths, "hard", this.memo, this.random);
     return this.bite(move.r, move.c);
@@ -238,6 +326,7 @@ export class ChompSession {
 
   /** Rewinds past the last decision (including an AI reply). */
   undo(): boolean {
+    if (this.online) return false;
     if (this.history.length === 0) return false;
     while (this.history.length > 0) {
       const snapshot = this.history.pop();
@@ -260,12 +349,14 @@ export class ChompSession {
   /* --------------------------------- modes --------------------------------- */
 
   toggleMode(): ChompMode {
+    if (this.online) return this.mode;
     this.mode = this.mode === "soloBot" ? "versusLocal" : "soloBot";
     this.events.onHud?.();
     return this.mode;
   }
 
   toggleDifficulty(): Difficulty {
+    if (this.online) return this.difficulty;
     this.difficulty = this.difficulty === "hard" ? "easy" : "hard";
     this.events.onHud?.();
     return this.difficulty;

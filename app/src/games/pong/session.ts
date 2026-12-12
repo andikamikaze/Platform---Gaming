@@ -22,6 +22,7 @@ import {
   stepGame,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { PongOnline } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.pong";
 const SCHEMA = 1;
@@ -100,6 +101,7 @@ export class PongSession {
   state: PongState;
   cheats: PongCheats = freshCheats();
   hintOn = false;
+  online: PongOnline | null = null;
 
   private progress: PongProgress;
   private readonly events: PongEvents;
@@ -150,6 +152,26 @@ export class PongSession {
     return this.levelIndex < MAX_LEVEL;
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Seat {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(online: PongOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Guest: adopts the host snapshot. */
+  applyOnlineState(state: PongState): void {
+    this.state = state;
+    this.level = state.level;
+    this.events.onHud?.();
+  }
+
   /* ------------------------------ campaign ------------------------------- */
 
   /** Loads a level and starts a fresh match. Emits nothing. */
@@ -186,10 +208,10 @@ export class PongSession {
   /* ------------------------------ simulation ----------------------------- */
 
   /** Advances the match clock. Called once per frame by the scene. */
-  advance(dt: number, input: PongInput): void {
+  advance(dt: number, input: PongInput, foeInput?: PongInput): void {
     const step = clamp(dt, 0, 0.05);
     if (step <= 0 || this.state.phase === "over") return;
-    const events = stepGame(this.state, step, input, this.cheats, this.random);
+    const events = stepGame(this.state, step, input, this.cheats, this.random, foeInput);
     if (events.pickup) {
       const def = ABILITIES[events.pickup.type];
       this.events.onToast?.(

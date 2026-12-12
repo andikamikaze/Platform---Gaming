@@ -24,6 +24,7 @@ import {
   stepSim,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { StickmanOnline, StickmanOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.stickman-war";
 const SCHEMA = 1;
@@ -97,6 +98,7 @@ export class StickmanSession {
   /** Set when the player panned the camera away from auto-follow. */
   follow = true;
   speed = 1;
+  online: StickmanOnline | null = null;
 
   private progress: StickmanProgress;
   private readonly events: StickmanSessionEvents;
@@ -131,16 +133,20 @@ export class StickmanSession {
     return this.levelIndex > CAMPAIGN_LEVELS;
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
   get canNavigate(): boolean {
     return this.levelIndex < MAX_LEVEL;
   }
 
   get playerArmy(): Army {
-    return this.sim.sides[0];
+    return this.online ? this.online.seat : this.sim.sides[0];
   }
 
   get opponentArmy(): Army {
-    return (1 - this.sim.sides[0]) as Army;
+    return (1 - this.playerArmy) as Army;
   }
 
   get phase(): SimState["phase"] {
@@ -166,41 +172,67 @@ export class StickmanSession {
   }
 
   restart(): void {
+    if (this.online) return;
     this.load(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.load(this.levelIndex + 1);
     this.events.onHud?.();
   }
 
   previous(): void {
+    if (this.online) return;
     this.load(this.levelIndex - 1);
     this.events.onHud?.();
   }
 
   goTo(index: number): boolean {
+    if (this.online) return false;
     if (index < 1 || index > MAX_LEVEL) return false;
     this.load(index);
     this.events.onHud?.();
     return true;
   }
 
+  /* ------------------------------- online -------------------------------- */
+
+  setOnline(online: StickmanOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Adopts the authoritative realtime snapshot for rendering and HUD. */
+  applyOnlineState(state: StickmanOnlineState): void {
+    this.sim = { ...state.sim, rnd: () => 0 };
+    this.events.onHud?.();
+  }
+
   /* -------------------------------- input -------------------------------- */
 
   start(): void {
+    if (this.online) {
+      this.online.startMatch();
+      return;
+    }
     startPlay(this.sim);
     this.events.onHud?.();
   }
 
   buy(key: UnitKey): boolean {
+    if (this.online) {
+      this.online.buy(key);
+      return true;
+    }
     const ok = buyUnit(this.sim, key);
     if (ok) this.events.onHud?.();
     return ok;
   }
 
   toggleSpeed(): number {
+    if (this.online) return this.speed;
     this.speed = setSpeed(this.sim, this.speed === 1 ? 2 : 1);
     this.events.onHud?.();
     return this.speed;
@@ -212,6 +244,7 @@ export class StickmanSession {
   }
 
   toggleHint(): boolean {
+    if (this.online) return false;
     this.hintOn = !this.hintOn;
     this.events.onHud?.();
     return this.hintOn;
@@ -220,6 +253,7 @@ export class StickmanSession {
   /* -------------------------------- cheats ------------------------------- */
 
   applyCheat(key: CheatKey): string | null {
+    if (this.online) return null;
     const message = applyCheat(this.sim, key);
     this.events.onHud?.();
     return message;
@@ -229,6 +263,10 @@ export class StickmanSession {
 
   /** Advances the battle by a real-time delta. */
   advance(dt: number): void {
+    if (this.online) {
+      this.online.update();
+      return;
+    }
     if (this.tallied) return;
     const step = Math.min(0.05, Math.max(0, dt));
     if (this.sim.phase === "play") {

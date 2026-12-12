@@ -33,6 +33,13 @@ export interface BeatMakerSceneCallbacks {
   onCheats?: () => void;
 }
 
+/** Routes pad, tempo and playback input to the room while the jam is online. */
+export interface BeatMakerOnlineControls {
+  toggle(r: number, s: number): void;
+  nudgeBpm(delta: number): void;
+  setPlaying(playing: boolean): void;
+}
+
 interface CellNode {
   rect: Phaser.GameObjects.Rectangle;
   r: number;
@@ -99,6 +106,7 @@ export class BeatMakerScene extends Phaser.Scene {
   private playStep = -1;
   private playAccum = 0;
   private slowPreview = false;
+  private onlineControls: BeatMakerOnlineControls | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
   private messageText: Phaser.GameObjects.Text | null = null;
 
@@ -143,6 +151,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.onlineControls) return;
     this.shell.hideDialog("result");
     this.cancelResult();
     this.stopPlayback();
@@ -152,6 +161,7 @@ export class BeatMakerScene extends Phaser.Scene {
 
   /** Always replays the current level, even after a clear. */
   replayLevel(): void {
+    if (this.onlineControls) return;
     this.shell.hideDialog("result");
     this.cancelResult();
     this.stopPlayback();
@@ -160,6 +170,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.onlineControls) return;
     this.shell.hideDialog("result");
     this.cancelResult();
     this.stopPlayback();
@@ -168,6 +179,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   prevLevel(): void {
+    if (this.onlineControls) return;
     this.shell.hideDialog("result");
     this.cancelResult();
     this.stopPlayback();
@@ -176,6 +188,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   toggleMode(): void {
+    if (this.onlineControls) return;
     this.shell.hideDialog("result");
     this.cancelResult();
     this.stopPlayback();
@@ -205,6 +218,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   cheatFillNext(): void {
+    if (this.onlineControls) return;
     const cell = this.session.fillNext();
     if (cell) this.flash(cell.r, cell.s);
     this.refreshCells();
@@ -212,12 +226,17 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   cheatFillAll(): void {
+    if (this.onlineControls) return;
     this.session.fillAll();
     this.refreshCells();
     this.updateHud();
   }
 
   cheatTempo(delta: number): void {
+    if (this.onlineControls) {
+      this.onlineControls.nudgeBpm(delta);
+      return;
+    }
     this.session.setBpm(delta);
     this.updateHud();
   }
@@ -229,6 +248,28 @@ export class BeatMakerScene extends Phaser.Scene {
 
   isSlow(): boolean {
     return this.slowPreview;
+  }
+
+  /** The campaign session shared with the online controller. */
+  get beatSession(): BeatMakerSession {
+    return this.session;
+  }
+
+  setOnlineControls(controls: BeatMakerOnlineControls | null): void {
+    this.onlineControls = controls;
+  }
+
+  /** Redraws grid, HUD and playhead after an online snapshot arrives. */
+  refreshOnline(): void {
+    this.refreshCells();
+    this.updateHud();
+    this.updatePlayhead();
+  }
+
+  /** Applies the shared playing flag without sending another action. */
+  setOnlinePlaying(playing: boolean): void {
+    if (playing) this.startPlayback();
+    else this.stopPlayback();
   }
 
   private afterLevelChange(): void {
@@ -395,6 +436,11 @@ export class BeatMakerScene extends Phaser.Scene {
     this.showCursor = true;
     this.cursor = { r, s };
     if (this.hintPad?.r === r && this.hintPad.s === s) this.hintPad = null;
+    if (this.onlineControls) {
+      this.onlineControls.toggle(r, s);
+      this.refreshCells();
+      return;
+    }
     const on = this.session.toggle(r, s);
     this.refreshCells();
     this.updateHud();
@@ -402,6 +448,7 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   private checkCampaign(): void {
+    if (this.onlineControls) return;
     if (!this.session.campaignMode) {
       this.showMessage("Free play has no target", WARN);
       return;
@@ -410,6 +457,10 @@ export class BeatMakerScene extends Phaser.Scene {
   }
 
   private togglePlayback(): void {
+    if (this.onlineControls) {
+      this.onlineControls.setPlaying(!this.playing);
+      return;
+    }
     if (this.playing) this.stopPlayback();
     else this.startPlayback();
   }

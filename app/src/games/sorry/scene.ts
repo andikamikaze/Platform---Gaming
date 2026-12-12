@@ -14,6 +14,7 @@ import {
   LOOP,
   PAWNS_PER_SEAT,
   PEN,
+  SEAT_CSS_COLORS,
   SEAT_DARK_CSS,
   SEAT_LABELS,
   SEAT_START,
@@ -50,11 +51,21 @@ const CELL_LINE = 0x263349;
 const INK = 0xf8fafc;
 const RED = 0xef4444;
 const BLUE = 0x3b82f6;
+const GREEN = 0x22c55e;
+const GOLD = 0xeab308;
 const RED_PALE = 0x2a1418;
 const BLUE_PALE = 0x14213d;
+const GREEN_PALE = 0x122a1b;
+const GOLD_PALE = 0x2a2410;
 const RED_DARK = 0xb91c1c;
 const BLUE_DARK = 0x1d4ed8;
+const GREEN_DARK = 0x15803d;
+const GOLD_DARK = 0xa16207;
 const PEN_BG = 0x0e1830;
+
+const SEAT_FILL = [RED, BLUE, GREEN, GOLD] as const;
+const SEAT_PALE = [RED_PALE, BLUE_PALE, GREEN_PALE, GOLD_PALE] as const;
+const SEAT_DARK = [RED_DARK, BLUE_DARK, GREEN_DARK, GOLD_DARK] as const;
 
 const HOP_MS = 170;
 const HOP_LEAD_MS = 140;
@@ -82,7 +93,7 @@ interface PawnNode {
 export class SorryScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: SorrySceneHooks;
-  private readonly session: SorrySession;
+  readonly session: SorrySession;
 
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private cardGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -175,7 +186,18 @@ export class SorryScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  private onlineSeq = -1;
+
+  private syncOnline(): void {
+    if (!this.session.onlineMode) return;
+    const seq = this.session.state.seq;
+    if (seq === this.onlineSeq) return;
+    this.onlineSeq = seq;
+    this.afterSession();
+  }
+
   update(): void {
+    this.syncOnline();
     this.pollPad();
     this.drive();
   }
@@ -414,7 +436,7 @@ export class SorryScene extends Phaser.Scene {
   private primary(): void {
     if (this.isFrozen() || this.busy) return;
     const state = this.session.state;
-    if (state.turn !== 0) return;
+    if (state.turn !== this.session.onlineSeat) return;
     if (state.phase === "draw") {
       if (this.session.draw()) this.afterSession();
     } else if (state.phase === "reveal") {
@@ -429,17 +451,19 @@ export class SorryScene extends Phaser.Scene {
   private tryPick(index: number): void {
     if (this.isFrozen() || this.busy) return;
     const state = this.session.state;
-    if (state.turn !== 0) return;
-    const pl: Seat = state.phase === "choose" && state.pick?.kind === "sorry" ? 1 : 0;
+    const seat = this.session.onlineSeat;
+    if (state.turn !== seat) return;
+    const pl: Seat =
+      state.phase === "choose" && state.pick?.kind === "sorry"
+        ? (this.session.targets().find((entry) => entry.kind === "target" && entry.pi === index)?.pl ?? seat)
+        : seat;
     if (this.session.pick(pl, index)) this.afterSession();
   }
 
   private tryPickPawn(pl: Seat, pi: number): void {
     if (this.isFrozen() || this.busy) return;
     const state = this.session.state;
-    if (state.turn !== 0) return;
-    const expected: Seat = state.phase === "choose" && state.pick?.kind === "sorry" ? 1 : 0;
-    if (pl !== expected) return;
+    if (state.turn !== this.session.onlineSeat) return;
     if (this.session.pick(pl, pi)) this.afterSession();
   }
 
@@ -510,6 +534,7 @@ export class SorryScene extends Phaser.Scene {
     }
     const state = this.session.state;
     if (this.busy || state.phase === "anim") return;
+    if (this.session.onlineMode && state.turn !== this.session.onlineSeat) return;
     if (state.phase === "discard") {
       if (!this.autoTimer) {
         this.autoTimer = this.time.delayedCall(DISCARD_MS, () => {
@@ -521,7 +546,7 @@ export class SorryScene extends Phaser.Scene {
       }
       return;
     }
-    if (state.phase === "reveal" && state.turn === 0) {
+    if (state.phase === "reveal" && state.turn === this.session.onlineSeat) {
       if (!this.autoTimer) {
         this.autoTimer = this.time.delayedCall(REVEAL_MS, () => {
           this.autoTimer = null;
@@ -531,6 +556,7 @@ export class SorryScene extends Phaser.Scene {
       }
       return;
     }
+    if (this.session.onlineMode) return;
     if (state.turn !== 1) return;
     if (this.aiTimer) return;
     this.aiTimer = this.time.delayedCall(this.aiDelay(), () => {
@@ -655,23 +681,23 @@ export class SorryScene extends Phaser.Scene {
 
     for (const [column, row] of LOOP) this.drawCell(graphics, px, py, scale, column, row, CELL_FILL);
 
-    for (let seat = 0; seat < 2; seat += 1) {
+    for (let seat = 0; seat < SEAT_FILL.length; seat += 1) {
       const start = LOOP[SEAT_START[seat] ?? 0];
       if (start) {
-        this.drawCell(graphics, px, py, scale, start[0], start[1], seat === 0 ? RED_PALE : BLUE_PALE);
+        this.drawCell(graphics, px, py, scale, start[0], start[1], SEAT_PALE[seat] ?? CELL_FILL);
       }
       const marker = LOOP[((SEAT_START[seat] ?? 0) - 1 + 40) % 40];
       if (marker) {
-        this.drawCell(graphics, px, py, scale, marker[0], marker[1], CELL_FILL, seat === 0 ? RED : BLUE, 2.5);
+        this.drawCell(graphics, px, py, scale, marker[0], marker[1], CELL_FILL, SEAT_FILL[seat] ?? RED, 2.5);
       }
     }
 
     BRANCH.forEach((cells, seat) => {
       cells.forEach(([column, row], index) => {
         if (index < 2) {
-          this.drawCell(graphics, px, py, scale, column, row, seat === 0 ? RED_PALE : BLUE_PALE, seat === 0 ? RED : BLUE, 1.2);
+          this.drawCell(graphics, px, py, scale, column, row, SEAT_PALE[seat] ?? CELL_FILL, SEAT_FILL[seat] ?? RED, 1.2);
         } else {
-          this.drawCell(graphics, px, py, scale, column, row, seat === 0 ? RED : BLUE, seat === 0 ? RED_DARK : BLUE_DARK, 2);
+          this.drawCell(graphics, px, py, scale, column, row, SEAT_FILL[seat] ?? RED, SEAT_DARK[seat] ?? RED_DARK, 2);
         }
       });
     });
@@ -685,11 +711,13 @@ export class SorryScene extends Phaser.Scene {
     // Pen trays and parking spots.
     this.tray(graphics, px(126), py(216), 192 * scale, 36 * scale, 10 * scale, RED_PALE, RED);
     this.tray(graphics, px(174), py(72), 168 * scale, 36 * scale, 10 * scale, BLUE_PALE, BLUE);
+    this.tray(graphics, px(246), py(252), 192 * scale, 36 * scale, 10 * scale, GREEN_PALE, GREEN);
+    this.tray(graphics, px(54), py(36), 168 * scale, 36 * scale, 10 * scale, GOLD_PALE, GOLD);
     PEN.forEach((spots, seat) => {
       for (const spot of spots) {
         graphics.fillStyle(PEN_BG, 1);
         graphics.fillCircle(px(spot.x), py(spot.y), 12 * scale);
-        graphics.lineStyle(Math.max(1, 1.4 * scale), seat === 0 ? RED : BLUE, 0.9);
+        graphics.lineStyle(Math.max(1, 1.4 * scale), SEAT_FILL[seat] ?? RED, 0.9);
         graphics.strokeCircle(px(spot.x), py(spot.y), 12 * scale);
       }
     });
@@ -720,8 +748,10 @@ export class SorryScene extends Phaser.Scene {
     this.chevron(graphics, px(234), py(18), Math.PI, 0x64748b, scale);
     this.chevron(graphics, px(18), py(162), Math.PI / 2, 0x64748b, scale);
 
-    this.boardLabel(px(118), py(238), "RED", 9 * scale, SEAT_DARK_CSS[0], 800, 0.5);
-    this.boardLabel(px(166), py(94), "BLUE", 9 * scale, SEAT_DARK_CSS[1], 800, 0.5);
+    this.boardLabel(px(118), py(238), "RED", 9 * scale, SEAT_CSS_COLORS[0], 800, 0.5);
+    this.boardLabel(px(166), py(94), "BLUE", 9 * scale, SEAT_CSS_COLORS[1], 800, 0.5);
+    this.boardLabel(px(238), py(274), "GREEN", 9 * scale, SEAT_CSS_COLORS[2], 800, 0.5);
+    this.boardLabel(px(46), py(58), "GOLD", 9 * scale, SEAT_CSS_COLORS[3], 800, 0.5);
   }
 
   private drawCell(
@@ -819,10 +849,10 @@ export class SorryScene extends Phaser.Scene {
     if (!layer) return;
     this.tweens.killAll();
     layer.removeAll(true);
-    this.pawnNodes = Array.from({ length: PAWNS_PER_SEAT * 2 }, () => null);
+    this.pawnNodes = Array.from({ length: PAWNS_PER_SEAT * 4 }, () => null);
     const state = this.session.state;
     const groups = new Map<string, number[]>();
-    for (let pl = 0; pl < 2; pl += 1) {
+    for (let pl = 0; pl < 4; pl += 1) {
       for (let pi = 0; pi < PAWNS_PER_SEAT; pi += 1) {
         const key = locationKey(pl as Seat, pi, state.pawns[pl]?.[pi] ?? -1);
         const list = groups.get(key) ?? [];
@@ -848,7 +878,7 @@ export class SorryScene extends Phaser.Scene {
 
   private makePawn(seat: Seat, pawn: number, x: number, y: number): PawnNode {
     const scale = this.metrics.scale;
-    const color = seat === 0 ? RED : BLUE;
+    const color = SEAT_FILL[seat] ?? RED;
     const ring = this.add
       .circle(0, 0, 14 * scale)
       .setStrokeStyle(Math.max(1, 2.6 * scale), color, 1)
@@ -905,10 +935,11 @@ export class SorryScene extends Phaser.Scene {
     const y = this.cardY;
     const height = this.cardH;
     const state = this.session.state;
+    const seat = this.session.onlineSeat;
     const canAct =
       !this.busy &&
       !this.isFrozen() &&
-      state.turn === 0 &&
+      state.turn === seat &&
       (state.phase === "draw" || state.phase === "reveal" || state.phase === "discard");
 
     graphics.clear();
@@ -932,7 +963,11 @@ export class SorryScene extends Phaser.Scene {
       .setText(card ? glyphFor(card) : "?");
 
     const title = card
-      ? `${cardName(card)}${state.cardBy === 0 ? " \u00b7 you" : " \u00b7 Blue"}`
+      ? `${cardName(card)}${
+          state.cardBy === seat
+            ? " \u00b7 you"
+            : ` \u00b7 ${state.cardBy === null ? "" : SEAT_LABELS[state.cardBy]}`
+        }`
       : state.phase === "over"
         ? "Game over"
         : "Draw a card";
@@ -949,14 +984,14 @@ export class SorryScene extends Phaser.Scene {
       .setText(hint);
 
     const button =
-      state.phase === "draw" && state.turn === 0
+      state.phase === "draw" && state.turn === seat
         ? "DRAW"
-        : state.phase === "reveal" && state.cardBy === 0
+        : state.phase === "reveal" && state.cardBy === seat
           ? "PLAY"
           : state.phase === "discard"
             ? "PASS"
-            : state.turn === 1
-              ? "BLUE"
+            : state.turn !== seat
+              ? SEAT_LABELS[state.turn].toUpperCase()
               : "";
     this.cardButtonText?.setPosition(x + panelW - 12, y + height / 2).setText(button);
 
@@ -969,21 +1004,37 @@ export class SorryScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.state;
-    this.shell.setChip("turn", this.session.over ? "OVER" : state.turn === 0 ? "RED" : "BLUE");
-    this.shell.setChip("you", "RED");
-    this.shell.setChip("home", `${homeCount(state.pawns[0])}/3`);
-    this.shell.setChip("foe", `${homeCount(state.pawns[1])}/3`);
-    this.shell.setChip("cards", String(state.cards[0] + state.cards[1]));
-    this.shell.setChip("level", levelLabel(this.session.levelIndex));
-    this.shell.setChip("best", this.session.bestLabel);
+    const seat = this.session.onlineSeat;
+    const rival = this.session.seats.find((other) => other !== seat) ?? 0;
+    this.shell.setChip("turn", this.session.over ? "OVER" : SEAT_LABELS[state.turn]);
+    this.shell.setChip("you", SEAT_LABELS[seat]);
+    this.shell.setChip("home", `${homeCount(state.pawns[seat])}/3`);
+    this.shell.setChip("foe", `${homeCount(state.pawns[rival])}/3`);
+    this.shell.setChip("cards", String(state.cards.reduce((total, value) => total + value, 0)));
+    this.shell.setChip(
+      "level",
+      this.session.onlineMode ? "Online" : levelLabel(this.session.levelIndex),
+    );
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : this.session.bestLabel,
+    );
     this.shell.setChip("status", this.statusText());
+    this.shell.setActiveSeat(seat);
   }
 
   private statusText(): string {
     const state = this.session.state;
-    if (state.phase === "over") return state.winner === 0 ? "You win" : "Blue wins";
+    if (state.phase === "over") {
+      if (this.session.onlineMode) return state.winner === this.session.onlineSeat ? "You win" : "You lose";
+      return state.winner === 0 ? "You win" : "Blue wins";
+    }
     if (this.busy) return "Moving";
-    if (state.turn === 1) return state.phase === "anim" ? "Blue moving" : "Blue turn";
+    if (this.session.onlineMode && state.turn !== this.session.onlineSeat) {
+      const label = SEAT_LABELS[state.turn];
+      return state.phase === "anim" ? `${label} moving` : `${label} turn`;
+    }
+    if (!this.session.onlineMode && state.turn === 1) return state.phase === "anim" ? "Blue moving" : "Blue turn";
     switch (state.phase) {
       case "draw":
         return "Draw";
@@ -1013,6 +1064,17 @@ export class SorryScene extends Phaser.Scene {
   }
 
   private showResult(result: SorryResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.won ? "You win!" : "You lose",
+        body: `Room ${this.session.online?.code ?? ""}. Cards ${result.cards.join(" - ")}.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const title = result.won ? (result.cheated ? "You win (assisted)" : "You win!") : "Blue wins";
     const lines = [
       `Level ${result.level}${result.endless ? " (endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}.`,

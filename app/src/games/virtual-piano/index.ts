@@ -1,6 +1,9 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlinePianoAction, OnlinePianoState } from "./online";
+import { VirtualPianoOnline } from "./online-controller";
 import { VirtualPianoScene } from "./scene";
 import type { CheatName } from "./session";
 
@@ -8,14 +11,22 @@ class VirtualPianoGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: VirtualPianoScene;
+  private readonly online: VirtualPianoOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new VirtualPianoScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new VirtualPianoOnline(room as RoomContext<OnlinePianoState, OnlinePianoAction>)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
   }
 
   pause(paused: boolean): void {
@@ -77,7 +88,9 @@ class VirtualPianoGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -129,9 +142,9 @@ export const virtualPianoGame: GameDefinition = {
     catLabel: "Music",
     description:
       "Play a glowing three-octave piano and repeat melodies across 100 handcrafted challenge levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "mode", label: "MODE", initial: "CHALLENGE" },
@@ -155,7 +168,7 @@ export const virtualPianoGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new VirtualPianoGame(shell);
+  create({ shell, room }) {
+    return new VirtualPianoGame(shell, room);
   },
 };

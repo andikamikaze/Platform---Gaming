@@ -1,21 +1,43 @@
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { fighterAt } from "./logic";
+import { ArenaOnline } from "./online";
 import { ArenaBattleScene } from "./scene";
 
 class ArenaBattleGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: ArenaBattleScene;
+  private readonly room: RoomContext | null;
+  private online: ArenaOnline | null = null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
+    this.room = room ?? null;
     this.scene = new ArenaBattleScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    if (this.room && !this.online) {
+      this.online = new ArenaOnline(
+        this.scene.session,
+        createRoomMesh(this.room, { db: getFirebaseServices().database }),
+        this.room.seat <= 1 ? (this.room.seat as 0 | 1) : 0,
+        this.room.isHost,
+        this.room.code,
+      );
+      this.scene.session.setOnline(this.online);
+    }
+    this.online?.start();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +60,14 @@ class ArenaBattleGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheat",
+        body: h("p", { class: "shell-cheat-note", text: "Cheat dinonaktifkan di room online." }),
+        actions: [{ label: "Tutup" }],
+      });
+      return;
+    }
     const session = this.scene.session;
     const grid = h("div", { class: "shell-cheats" });
     const action = (label: string, run: () => void): void => {
@@ -66,7 +96,9 @@ class ArenaBattleGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -116,9 +148,9 @@ export const arenaBattleGame: GameDefinition = {
     catLabel: "Sports",
     description:
       "Brawl bola 2v2 di arena: pukul bola ke gawang lawan, pakai skill dan dash, rebut ronde. 100 level campaign lalu endless 101+.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["single"],
-    maxPlayers: 4,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -140,7 +172,7 @@ export const arenaBattleGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ArenaBattleGame(shell);
+  create({ shell, room }) {
+    return new ArenaBattleGame(shell, room);
   },
 };

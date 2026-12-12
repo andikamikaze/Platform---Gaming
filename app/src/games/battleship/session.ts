@@ -39,6 +39,7 @@ import {
   useTorpedo,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type BattleshipLevel, levelConfig } from "./levels";
+import type { OnlineBattleAction, BattleOnlineBridge } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.battleship";
 const SCHEMA = 1;
@@ -66,6 +67,7 @@ export interface EndResult {
   reason: "fleet" | "shotlimit";
   local: boolean;
   endless: boolean;
+  online?: boolean;
 }
 
 export interface BattleshipEvents {
@@ -102,6 +104,7 @@ export class BattleshipSession {
   cheats = { reveal: false, mines: false, freeze: false };
   cheated = false;
   ended = false;
+  online: BattleOnlineBridge | null = null;
 
   private progress: Progress;
   private readonly events: BattleshipEvents;
@@ -127,32 +130,156 @@ export class BattleshipSession {
   }
 
   get viewer(): Side {
+    if (this.online) return this.online.seat;
     if (this.mode === "ai") return 0;
     if (this.state.phase === "setup") return this.setupSide;
     return this.state.turn;
   }
 
   get localReadyLabel(): string {
+    if (this.online) {
+      if (this.state.phase === "battle") return "Battle";
+      const player = this.state.players[this.online.seat];
+      if (player.ready) return "Waiting for rival";
+      return allPlaced(player) ? "Ready" : "Place fleet";
+    }
     return this.setupSide === 0 ? "P1 ready" : "Start battle";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Side {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(bridge: BattleOnlineBridge): void {
+    this.online = bridge;
+    this.mode = "local";
+    this.setupSide = bridge.seat;
+    this.cheats = { reveal: false, mines: false, freeze: false };
+    this.events.onHud?.();
+  }
+
+  /** Host opens (or restarts) the online battle room. */
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    this.state = createState({
+      level: 0,
+      levelName: `Room ${this.online.code}`,
+      objective: "Sink the enemy fleet",
+      aiSkill: 2,
+      shotLimit: 0,
+      playerMoney: Math.max(START_MONEY, this.level.playerMoney),
+      aiMoney: Math.max(START_MONEY, this.level.playerMoney),
+      playerName: this.online.names[0] ?? "P1",
+      aiName: this.online.names[1] ?? "P2",
+    });
+    this.ended = false;
+    this.cheated = false;
+    this.setupSide = this.online.seat;
+    this.online.publish(this.state);
+    this.notify();
+  }
+
+  /** Host applies a seat action to the authoritative state. */
+  applyOnlineAction(action: OnlineBattleAction, seat: Side): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      this.startOnline();
+      return;
+    }
+    const player = this.state.players[seat];
+    switch (action.type) {
+      case "place":
+        if (placeShip(player, action.shipIndex, action.row, action.col, action.horiz)) this.notify();
+        break;
+      case "auto":
+        autoPlaceFleet(player, this.random);
+        this.notify();
+        break;
+      case "clear":
+        clearFleet(player);
+        this.notify();
+        break;
+      case "mine":
+        if (placeMine(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "ready": {
+        if (this.state.phase === "setup" && allPlaced(player)) player.ready = true;
+        if (this.state.players[0].ready && this.state.players[1].ready) {
+          startBattle(this.state, this.random);
+          this.afterAction();
+        }
+        break;
+      }
+      case "fire":
+        if (fire(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "radar":
+        if (useRadar(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "strike":
+        if (useStrike(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "torpedo":
+        if (useTorpedo(this.state, seat, action.row, action.col, action.horiz)) this.afterAction();
+        break;
+      case "aircraft":
+        if (useAircraft(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "nuclear":
+        if (useNuclear(this.state, seat, action.row, action.col)) this.afterAction();
+        break;
+      case "submarine":
+        if (useSubmarine(this.state, seat, this.random)) this.afterAction();
+        break;
+      case "emp":
+        if (useEmp(this.state, seat)) this.afterAction();
+        break;
+      case "repair":
+        if (useRepair(this.state, seat)) this.afterAction();
+        break;
+    }
+    this.publishOnline();
+  }
+
+  /** Guest applies the public battle plus its private player view. */
+  applyPublishedState(state: BattleshipState): void {
+    this.state = state;
+    this.notify();
+    if (this.state.phase === "over" && !this.ended) this.finish();
+  }
+
+  private publishOnline(): void {
+    this.online?.publish(this.state);
   }
 
   /* ------------------------------ lifecycle ------------------------------- */
 
   loadLevel(index: number): void {
+    if (this.online) return;
     this.levelIndex = clampLevel(index);
     this.level = levelConfig(this.levelIndex);
     this.reset();
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state.phase === "over") this.online.send({ type: "rematch" });
+      return;
+    }
     this.reset();
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.loadLevel(this.levelIndex + 1);
   }
 
   setMode(mode: GameMode): void {
+    if (this.online) return;
     if (this.mode === mode) return;
     this.mode = mode;
     this.reset();
@@ -196,12 +323,12 @@ export class BattleshipSession {
     this.ended = true;
     const state = this.state;
     const winner: Side = state.winner ?? 1;
-    const won = winner === 0;
+    const won = this.online ? winner === this.online.seat : winner === 0;
     const score = levelScore(state);
     const previousBest = this.progress.bestScore;
     const best = !this.cheated && score > previousBest;
 
-    if (this.mode === "ai" && !this.cheated) {
+    if (!this.online && this.mode === "ai" && !this.cheated) {
       if (won) {
         this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
         this.progress.current = Math.max(this.progress.current, this.levelIndex + 1);
@@ -227,6 +354,7 @@ export class BattleshipSession {
       reason: state.reason === "shotlimit" ? "shotlimit" : "fleet",
       local: this.mode === "local",
       endless: this.level.endless === true,
+      online: this.onlineMode,
     });
   }
 
@@ -234,6 +362,14 @@ export class BattleshipSession {
 
   placeShip(shipIndex: number, row: number, col: number, horiz: boolean): boolean {
     if (this.state.phase !== "setup") return false;
+    if (this.online) {
+      const player = this.state.players[this.online.seat];
+      const ship = player.ships[shipIndex];
+      if (!ship || ship.cells) return false;
+      if (!canPlace(fleetGrid(player), row, col, ship.len, horiz)) return false;
+      this.online.send({ type: "place", shipIndex, row, col, horiz });
+      return true;
+    }
     const ok = placeShip(this.state.players[this.setupSide], shipIndex, row, col, horiz);
     if (ok) this.notify();
     return ok;
@@ -241,6 +377,10 @@ export class BattleshipSession {
 
   autoDeploy(): boolean {
     if (this.state.phase !== "setup") return false;
+    if (this.online) {
+      this.online.send({ type: "auto" });
+      return true;
+    }
     const ok = autoPlaceFleet(this.state.players[this.setupSide], this.random);
     this.notify();
     return ok;
@@ -248,6 +388,10 @@ export class BattleshipSession {
 
   clearDeployment(): void {
     if (this.state.phase !== "setup") return;
+    if (this.online) {
+      this.online.send({ type: "clear" });
+      return;
+    }
     clearFleet(this.state.players[this.setupSide]);
     this.notify();
   }
@@ -270,6 +414,10 @@ export class BattleshipSession {
   }
 
   layMine(row: number, col: number): boolean {
+    if (this.online) {
+      this.online.send({ type: "mine", row, col });
+      return true;
+    }
     const ok = placeMine(this.state, this.viewer, row, col);
     if (ok) this.afterAction();
     return ok;
@@ -279,6 +427,11 @@ export class BattleshipSession {
   beginBattle(): boolean {
     if (this.state.phase !== "setup") return false;
     const player = this.state.players[this.setupSide];
+    if (this.online) {
+      if (this.setupSide !== this.online.seat || !allPlaced(player)) return false;
+      this.online.send({ type: "ready" });
+      return true;
+    }
     if (!allPlaced(player)) return false;
 
     if (this.mode === "ai") {
@@ -301,12 +454,22 @@ export class BattleshipSession {
   /* -------------------------------- battle -------------------------------- */
 
   fire(row: number, col: number): boolean {
+    if (this.online) return this.sendBattleAction({ type: "fire", row, col });
     const ok = fire(this.state, this.viewer, row, col);
     if (ok) this.afterAction();
     return ok;
   }
 
+  private sendBattleAction(action: OnlineBattleAction): boolean {
+    if (!this.online || this.state.phase !== "battle" || this.state.turn !== this.online.seat) {
+      return false;
+    }
+    this.online.send(action);
+    return true;
+  }
+
   aiMove(): boolean {
+    if (this.online) return false;
     if (this.mode !== "ai") return false;
     const ok = aiTurn(this.state, this.random);
     if (ok) this.afterAction();
@@ -320,34 +483,42 @@ export class BattleshipSession {
   }
 
   radar(row: number, col: number): boolean {
+    if (this.online) return this.sendBattleAction({ type: "radar", row, col });
     return this.spend((side) => useRadar(this.state, side, row, col));
   }
 
   strike(row: number, col: number): boolean {
+    if (this.online) return this.sendBattleAction({ type: "strike", row, col });
     return this.spend((side) => useStrike(this.state, side, row, col));
   }
 
   torpedo(row: number, col: number, horiz: boolean): boolean {
+    if (this.online) return this.sendBattleAction({ type: "torpedo", row, col, horiz });
     return this.spend((side) => useTorpedo(this.state, side, row, col, horiz));
   }
 
   aircraft(row: number, col: number): boolean {
+    if (this.online) return this.sendBattleAction({ type: "aircraft", row, col });
     return this.spend((side) => useAircraft(this.state, side, row, col));
   }
 
   submarine(): boolean {
+    if (this.online) return this.sendBattleAction({ type: "submarine" });
     return this.spend((side) => useSubmarine(this.state, side, this.random));
   }
 
   nuclear(row: number, col: number): boolean {
+    if (this.online) return this.sendBattleAction({ type: "nuclear", row, col });
     return this.spend((side) => useNuclear(this.state, side, row, col));
   }
 
   emp(): boolean {
+    if (this.online) return this.sendBattleAction({ type: "emp" });
     return this.spend((side) => useEmp(this.state, side));
   }
 
   repair(): boolean {
+    if (this.online) return this.sendBattleAction({ type: "repair" });
     return this.spend((side) => useRepair(this.state, side));
   }
 
@@ -360,6 +531,7 @@ export class BattleshipSession {
   /* -------------------------------- cheats -------------------------------- */
 
   addCash(): void {
+    if (this.online) return;
     this.cheated = true;
     const player = this.state.players[this.viewer];
     player.money += 500;
@@ -368,6 +540,7 @@ export class BattleshipSession {
   }
 
   toggleReveal(): boolean {
+    if (this.online) return false;
     this.cheats.reveal = !this.cheats.reveal;
     if (this.cheats.reveal) this.cheated = true;
     this.notify();
@@ -375,6 +548,7 @@ export class BattleshipSession {
   }
 
   toggleMines(): boolean {
+    if (this.online) return false;
     this.cheats.mines = !this.cheats.mines;
     if (this.cheats.mines) this.cheated = true;
     this.notify();
@@ -382,6 +556,7 @@ export class BattleshipSession {
   }
 
   toggleFreeze(): boolean {
+    if (this.online) return false;
     this.cheats.freeze = !this.cheats.freeze;
     if (this.cheats.freeze) this.cheated = true;
     this.notify();
@@ -389,6 +564,7 @@ export class BattleshipSession {
   }
 
   snipe(): boolean {
+    if (this.online) return false;
     const side = this.viewer;
     if (this.state.phase !== "battle" || this.state.turn !== side) return false;
     const player = this.state.players[side];
@@ -407,6 +583,7 @@ export class BattleshipSession {
   }
 
   stunEnemy(): boolean {
+    if (this.online) return false;
     const side = this.viewer;
     if (this.state.phase !== "battle") return false;
     const enemy = this.state.players[opponent(side)];
@@ -418,6 +595,7 @@ export class BattleshipSession {
   }
 
   sinkAll(): boolean {
+    if (this.online) return false;
     const side = this.viewer;
     if (this.state.phase !== "battle") return false;
     const player = this.state.players[side];

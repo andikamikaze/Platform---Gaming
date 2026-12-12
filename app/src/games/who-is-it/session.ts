@@ -23,6 +23,7 @@ import {
   viewerSeat,
 } from "./logic";
 import { levelConfig } from "./levels";
+import type { OnlineWhoAction, WhoOnlineBridge } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.who-is-it";
 const SCHEMA = 1;
@@ -64,6 +65,7 @@ export class WhoIsItSession {
   private pausedAt: number | null = null;
   private handoff = false;
   private assisted = false;
+  online: WhoOnlineBridge | null = null;
 
   constructor(events: WhoIsItSessionEvents = {}, options: WhoIsItSessionOptions = {}) {
     this.events = events;
@@ -96,6 +98,7 @@ export class WhoIsItSession {
   /* -------------------------------- lifecycle ----------------------------- */
 
   start(options: StartOptions): void {
+    if (this.online) return;
     const campaign = Boolean(options.campaign);
     const levelNum = campaign ? clampLevel(options.levelNum ?? this.progress.unlocked) : 1;
     this.assisted = false;
@@ -113,7 +116,57 @@ export class WhoIsItSession {
     );
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Seat {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(bridge: WhoOnlineBridge): void {
+    this.online = bridge;
+    this.state = { ...this.state, vsBot: false, campaign: false, phase: "setup" };
+    this.handoff = false;
+    this.events.onHud?.();
+  }
+
+  /** Host opens the online match (both seats human). */
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    const before = this.state;
+    this.state = applyAction(before, { type: "start", vsBot: false }, 0, this.random);
+    this.turnEndsAt = this.now() + TURN_MS;
+    this.online.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  /** Host applies an action from either seat, then republishes. */
+  applyOnlineAction(action: OnlineWhoAction, seat: Seat): void {
+    if (!this.online?.isHost) return;
+    const before = this.state;
+    const after = applyAction(before, action, seat, this.random);
+    if (after === before) return;
+    this.state = after;
+    this.afterChange(before);
+    this.online.publish(after);
+  }
+
+  /** Guest applies the public state with its private card/board merged in. */
+  applyPublishedWho(state: WhoIsItState): void {
+    const before = this.state;
+    this.state = state;
+    this.events.onHud?.();
+    if (before.phase === "playing" && state.phase === "roundEnd") {
+      this.events.onRoundEnd?.(state.roundResult ?? { winner: 0, reason: "guess" });
+    }
+    if (before.phase === "playing" && state.phase === "matchEnd") {
+      this.events.onMatchEnd?.(state.matchWinner ?? 0, false);
+    }
+  }
+
   toMenu(): void {
+    if (this.online) return;
     this.state = createInitialState();
     this.turnEndsAt = null;
     this.pausedAt = null;
@@ -160,12 +213,14 @@ export class WhoIsItSession {
   }
 
   botMove(): boolean {
+    if (this.online) return false;
     const action = botAction(this.state, this.random);
     if (!action) return false;
     return this.dispatch(action, 1);
   }
 
   shouldBotMove(): boolean {
+    if (this.online) return false;
     return this.state.phase === "playing" && this.state.vsBot && this.state.turn === 1;
   }
 
@@ -174,20 +229,24 @@ export class WhoIsItSession {
   }
 
   viewer(): Seat {
+    if (this.online) return this.online.seat;
     return viewerSeat(this.state);
   }
 
   nameFor(seat: Seat): string {
+    if (this.online) return this.online.names[seat] ?? `P${seat + 1}`;
     return playerName(seat, this.state.vsBot);
   }
 
   isLocal2p(): boolean {
+    if (this.online) return false;
     return isLocal2p(this.state);
   }
 
   /* --------------------------------- timer -------------------------------- */
 
   tick(): void {
+    if (this.online) return;
     if (this.state.phase !== "playing" || this.handoff || this.pausedAt !== null) return;
     if (this.turnEndsAt !== null && this.now() >= this.turnEndsAt) {
       this.dispatch({ type: "timeout" }, this.state.turn);
@@ -214,23 +273,25 @@ export class WhoIsItSession {
 
   /** Freezes the clock while the pass-device shield is up. */
   setHandoff(active: boolean): void {
+    if (this.online) return;
     this.handoff = active;
     if (!active && this.state.phase === "playing") this.turnEndsAt = this.now() + TURN_MS;
   }
 
   isHandoff(): boolean {
-    return this.handoff;
+    return this.online ? false : this.handoff;
   }
 
   /* --------------------------------- cheats ------------------------------- */
 
   skipTurnCheat(): boolean {
+    if (this.online) return false;
     this.assisted = true;
     return this.dispatch({ type: "timeout" }, this.state.turn);
   }
 
   awardScoreCheat(): boolean {
-    if (this.state.phase !== "playing") return false;
+    if (this.online || this.state.phase !== "playing") return false;
     this.assisted = true;
     const before = this.state;
     const after = awardScore(before, this.viewer());
@@ -243,6 +304,11 @@ export class WhoIsItSession {
   /* -------------------------------- internals ----------------------------- */
 
   private dispatch(action: WhoIsItAction, actor: Seat = this.actor()): boolean {
+    if (this.online) {
+      if (actor !== this.online.seat) return false;
+      this.online.send(action);
+      return true;
+    }
     const before = this.state;
     const after = applyAction(before, action, actor, this.random);
     if (after === before) return false;
@@ -252,6 +318,7 @@ export class WhoIsItSession {
   }
 
   private actor(): Seat {
+    if (this.online) return this.online.seat;
     return isLocal2p(this.state) && this.state.phase === "playing" ? this.state.turn : 0;
   }
 
@@ -279,7 +346,7 @@ export class WhoIsItSession {
   }
 
   private saveProgress(before: WhoIsItState, after: WhoIsItState): void {
-    if (this.assisted) return;
+    if (this.online || this.assisted) return;
     const enteredResult =
       before.phase === "playing" && (after.phase === "roundEnd" || after.phase === "matchEnd");
     if (!enteredResult) return;

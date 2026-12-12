@@ -52,6 +52,15 @@ Games render gameplay in Phaser; chrome, HUD, pause/cheat/help overlays and touc
 
 Only one agent may edit a given `src/games/<id>/` folder at a time. Shared engine/shell files are frozen during parallel migration.
 
+## Private rooms (online)
+
+- Open `#/rooms` to create a room or join with a 6-character code. The player name is shared with the legacy site through `gamespace_player_name`.
+- The room document is host-authoritative: guests append intents to `rooms/{code}/actions`, the host validates them and publishes the next `state` + `stateVersion`.
+- Hidden information never goes into the shared state. The host redacts hands and the draw pile, then writes each player's private payload to `rooms/{code}/secrets/{uid}`; Firestore rules let a player read only their own secret.
+- Room-capable games are listed in `ROOM_GAMES` (`src/games/registry.ts`). Batch 0-2: tic-tac-toe, connect-four, reversi, chomp, dots-and-boxes, checkers, chess, domino, who-is-it, battleship, poker and uno. A game receives the room through `create({ shell, room })` and uses `RoomContext` from `src/core/rooms/types.ts`; seat-based games share `OnlineTurnRoom` from `src/core/rooms/turn-room.ts`, while hidden-info games publish per-seat secrets.
+- Reconnect after a reload: anonymous auth keeps the uid, and the Rooms page keeps the last code in sessionStorage.
+- Deploy the rules before testing online: `firebase deploy --only firestore:rules`.
+
 ## Multiplayer layout rules
 
 - 1-4 players everywhere.

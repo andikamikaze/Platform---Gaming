@@ -21,6 +21,7 @@ import {
   levelTarget,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type EdmPadLevel, levelConfig } from "./levels";
+import type { EdmPadOnlineAction } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.edm-pad";
 const SCHEMA = 1;
@@ -67,6 +68,12 @@ export interface EdmSessionEvents {
   onBattleResult?: (result: BattleResult) => void;
 }
 
+/** Minimal bridge the online controller implements for the session. */
+export interface EdmPadOnlineLink {
+  readonly seat: number;
+  send(action: EdmPadOnlineAction): void;
+}
+
 export interface StepTick {
   step: number;
   cycle: number;
@@ -98,6 +105,7 @@ export class EdmPadSession {
   };
   cheated = false;
   lastEcho: EchoResult | null = null;
+  online: EdmPadOnlineLink | null = null;
 
   private readonly callbacks: EdmSessionEvents;
   private progress: EdmProgress;
@@ -138,6 +146,7 @@ export class EdmPadSession {
   }
 
   get modeLabel(): string {
+    if (this.online) return "Shared jam";
     if (this.mode === "free") return "Free jam";
     if (this.mode === "loop") return "Loop studio";
     return "VS Bot";
@@ -313,6 +322,11 @@ export class EdmPadSession {
   /** A pad press from keyboard, touch or canvas. Returns pads to flash. */
   hit(pad: number): number[] {
     const value = Math.max(0, Math.min(PADS - 1, Math.floor(pad)));
+    if (this.online) {
+      this.online.send({ type: "hit", pad: value, step: this.loopStep });
+      this.callbacks.onHud?.();
+      return [value];
+    }
     if (this.mode === "loop") {
       if (!this.loopPlaying) {
         this.loopPlaying = true;
@@ -335,6 +349,7 @@ export class EdmPadSession {
   /* -------------------------------- modes --------------------------------- */
 
   setMode(mode: EdmMode): void {
+    if (this.online && mode !== "loop") return;
     if (this.mode === mode) return;
     this.mode = mode;
     this.loopPlaying = false;
@@ -354,6 +369,25 @@ export class EdmPadSession {
     this.callbacks.onHud?.();
   }
 
+  /* -------------------------------- online -------------------------------- */
+
+  /** Switches the session to the shared jam; offline play is untouched. */
+  enableOnline(link: EdmPadOnlineLink): void {
+    this.online = link;
+    this.setMode("loop");
+  }
+
+  destroyOnline(): void {
+    this.online = null;
+  }
+
+  /** Mirrors the host-authoritative shared pattern into the loop player. */
+  applyOnlineState(pattern: readonly EdmEvent[], playing: boolean): void {
+    this.loopHits = pattern.map((event) => ({ step: event.step, pad: event.pad }));
+    this.loopPlaying = playing;
+    this.callbacks.onHud?.();
+  }
+
   /* -------------------------------- cheats -------------------------------- */
 
   cheatEnabled(key: CheatKey): boolean {
@@ -370,6 +404,10 @@ export class EdmPadSession {
   /* ----------------------------- loop studio ------------------------------ */
 
   toggleLoopPlay(): void {
+    if (this.online) {
+      this.online.send({ type: "play" });
+      return;
+    }
     this.loopPlaying = !this.loopPlaying;
     this.loopPosMs = this.loopPlaying ? this.loopPosMs : 0;
     this.loopLastAbs = -1;
@@ -385,6 +423,11 @@ export class EdmPadSession {
   }
 
   restartLoop(): void {
+    if (this.online) {
+      this.online.send({ type: "clear" });
+      this.online.send({ type: "play" });
+      return;
+    }
     this.loopPosMs = 0;
     this.loopLastAbs = -1;
     this.loopPlaying = true;
@@ -398,6 +441,10 @@ export class EdmPadSession {
   }
 
   clearLoop(): void {
+    if (this.online) {
+      this.online.send({ type: "clear" });
+      return;
+    }
     this.loopHits = [];
     this.callbacks.onHud?.();
   }

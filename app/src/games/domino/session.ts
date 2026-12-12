@@ -26,6 +26,7 @@ import {
   playable,
 } from "./logic";
 import { type DominoLevel, levelConfig, levelLabel } from "./levels";
+import type { DominoOnlineBridge, OnlineDominoAction } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.domino";
 const SCHEMA = 1;
@@ -93,7 +94,9 @@ export class DominoSession {
   assisted = false;
   lastResult: DominoResult | null = null;
   aiDifficulty: DominoAi = "normal";
+  online: DominoOnlineBridge | null = null;
 
+  private onlineEndedRound = 0;
   private progress: Progress;
   private history: DominoRound[] = [];
   private readonly events: DominoEvents;
@@ -110,7 +113,111 @@ export class DominoSession {
   /* ------------------------------- read state ------------------------------ */
 
   get mySeat(): Seat {
+    if (this.online) return this.online.seat;
     return this.twoPlayer ? this.viewer : 0;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): Seat {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(bridge: DominoOnlineBridge): void {
+    this.online = bridge;
+    this.twoPlayer = false;
+    this.handoffPending = false;
+    this.events.onHud?.();
+  }
+
+  /** Host deals the first (or next) online round. */
+  startOnlineRound(): void {
+    if (!this.online?.isHost) return;
+    this.mode = "free";
+    this.freeMode = "draw";
+    this.state = dealRound("draw", {
+      random: this.random,
+      turn: "random",
+      ai: "normal",
+      round: this.state.round + 1,
+      score: this.state.score,
+    });
+    this.resetRoundState();
+    this.online.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  /** Host applies a player's intent, then publishes the next table. */
+  applyOnlineAction(action: OnlineDominoAction, seat: Seat): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.state.over) this.startOnlineRound();
+      return;
+    }
+    if (this.state.over || this.state.turn !== seat) return;
+
+    if (action.type === "play") {
+      const placed = placeTile(this.state, seat, action.tileIdx, action.side);
+      if (!placed.state) return;
+      this.state = placed.state;
+      if (!this.state.hands[seat].length) {
+        this.state = finishRound(this.state, seat, "domino");
+      } else if (this.state.mode === "fives" && this.state.score[seat] >= TARGET) {
+        this.state = finishOnTarget(this.state, seat, placed.gained);
+      }
+      this.afterOnlineAction();
+      return;
+    }
+    if (action.type === "draw") {
+      const result = drawAuto(this.state, seat);
+      this.state = result.stuck
+        ? { ...passTurn(result.state), last: { by: seat, kind: "drawpass", drew: result.drew } }
+        : result.state;
+      this.afterOnlineAction();
+      return;
+    }
+    this.state = passTurn(this.state);
+    this.afterOnlineAction();
+  }
+
+  /** Guest applies the public table (own hand already merged by the controller). */
+  applyPublishedRound(round: DominoRound): void {
+    this.state = round;
+    if (round.over) this.endOnlineRound();
+    this.events.onHud?.();
+  }
+
+  private afterOnlineAction(): void {
+    this.online?.publish(this.state);
+    if (this.state.over) this.endOnlineRound();
+    this.events.onHud?.();
+  }
+
+  private endOnlineRound(): void {
+    if (this.onlineEndedRound === this.state.round) return;
+    this.onlineEndedRound = this.state.round;
+    const seat = this.onlineSeat;
+    const winner = this.state.winner;
+    const end = this.state.endInfo;
+    this.events.onRoundEnd?.({
+      level: 0,
+      name: `Room ${this.online?.code ?? ""}`,
+      mode: this.state.mode,
+      endless: false,
+      campaign: false,
+      objective: { type: "win" },
+      met: winner === seat,
+      winner,
+      tie: winner === null,
+      roundPoints: this.state.roundPoints,
+      score: this.state.score,
+      margin: end ? end.pips[otherSeat(seat)] - end.pips[seat] : 0,
+      best: false,
+      cheated: false,
+      matchOver: this.matchOver,
+    });
   }
 
   get hand(): DominoRound["hands"][number] {
@@ -126,11 +233,13 @@ export class DominoSession {
   }
 
   get turnIsHuman(): boolean {
+    if (this.online) return !this.state.over && this.state.turn === this.online.seat;
     if (this.state.over || this.handoffPending) return false;
     return this.twoPlayer ? this.state.turn === this.viewer : this.state.turn === 0;
   }
 
   get needsAi(): boolean {
+    if (this.online) return false;
     return !this.twoPlayer && !this.state.over && this.state.turn === 1;
   }
 
@@ -174,11 +283,13 @@ export class DominoSession {
   }
 
   get bestLabel(): string {
+    if (this.online) return `Room ${this.online.code}`;
     const best = this.bestValue;
     return best === null ? "\u2014" : String(best);
   }
 
   get levelChip(): string {
+    if (this.online) return "Online";
     return this.mode === "campaign" ? levelLabel(this.levelIndex) : "Free";
   }
 
@@ -191,6 +302,7 @@ export class DominoSession {
   }
 
   get objectiveLabel(): string {
+    if (this.online) return "Win the round";
     if (this.mode !== "campaign") return "Win the round";
     const objective = this.level.objective;
     if (objective.type === "win_margin") return `Win by ${objective.margin}+ pips`;
@@ -221,6 +333,7 @@ export class DominoSession {
 
   /** Loads a campaign level silently; the caller refreshes the view. */
   startLevel(index: number): void {
+    if (this.online) return;
     this.mode = "campaign";
     this.twoPlayer = false;
     this.viewer = 0;
@@ -238,6 +351,7 @@ export class DominoSession {
 
   /** Starts a free-play round (Draw / Block / All Fives) with a random deal. */
   startFreePlay(mode: DominoMode, twoPlayer = this.twoPlayer): void {
+    if (this.online) return;
     this.mode = "free";
     this.freeMode = mode;
     this.twoPlayer = twoPlayer;
@@ -263,18 +377,24 @@ export class DominoSession {
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state.over) this.online.send({ type: "rematch" });
+      return;
+    }
     if (this.mode === "campaign") this.startLevel(this.levelIndex);
     else this.startFreePlay(this.freeMode);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.startLevel(this.levelIndex + 1);
     this.events.onHud?.();
   }
 
   /** All Fives free play: deal the next round and keep the running score. */
   nextRound(): void {
+    if (this.online) return;
     if (!this.state.over || this.mode !== "free" || this.state.mode !== "fives") return;
     this.state = dealRound("fives", {
       random: this.random,
@@ -292,6 +412,7 @@ export class DominoSession {
   }
 
   setTwoPlayer(on: boolean): void {
+    if (this.online) return;
     if (on === this.twoPlayer && this.mode === "free") return;
     this.startFreePlay(this.freeMode, on);
     this.events.onHud?.();
@@ -307,6 +428,10 @@ export class DominoSession {
 
   playTile(tileIdx: number, side: Side): boolean {
     if (!this.turnIsHuman) return false;
+    if (this.online) {
+      this.online.send({ type: "play", tileIdx, side });
+      return true;
+    }
     const seat = this.mySeat;
     const placed = placeTile(this.state, seat, tileIdx, side);
     if (!placed.state) return false;
@@ -318,6 +443,10 @@ export class DominoSession {
 
   drawTile(): boolean {
     if (!this.canDraw) return false;
+    if (this.online) {
+      this.online.send({ type: "draw" });
+      return true;
+    }
     const seat = this.mySeat;
     this.history.push(this.state);
     const result = drawAuto(this.state, seat);
@@ -330,6 +459,10 @@ export class DominoSession {
 
   passMove(): boolean {
     if (!this.canPass) return false;
+    if (this.online) {
+      this.online.send({ type: "pass" });
+      return true;
+    }
     this.history.push(this.state);
     this.state = passTurn(this.state);
     this.afterAction();
@@ -338,7 +471,7 @@ export class DominoSession {
 
   /** Plays one bot action. Returns false when it is not the bot's turn. */
   botStep(): boolean {
-    if (this.twoPlayer || this.state.over || this.state.turn !== 1) return false;
+    if (this.online || this.twoPlayer || this.state.over || this.state.turn !== 1) return false;
     const seat: Seat = 1;
     const moves = playable(this.state, seat);
     if (moves.length) {
@@ -398,6 +531,7 @@ export class DominoSession {
   /* --------------------------------- cheats -------------------------------- */
 
   toggleReveal(): boolean {
+    if (this.online) return false;
     this.cheats.reveal = !this.cheats.reveal;
     if (this.cheats.reveal) this.assisted = true;
     this.events.onHud?.();
@@ -405,6 +539,7 @@ export class DominoSession {
   }
 
   togglePeek(): boolean {
+    if (this.online) return false;
     this.cheats.peek = !this.cheats.peek;
     if (this.cheats.peek) this.assisted = true;
     this.events.onHud?.();
@@ -412,6 +547,7 @@ export class DominoSession {
   }
 
   toggleHint(): boolean {
+    if (this.online) return false;
     this.cheats.hint = !this.cheats.hint;
     if (this.cheats.hint) this.assisted = true;
     this.events.onHud?.();
@@ -419,6 +555,7 @@ export class DominoSession {
   }
 
   undo(): boolean {
+    if (this.online) return false;
     const previous = this.history.pop();
     if (!previous) return false;
     this.state = previous;
@@ -430,7 +567,7 @@ export class DominoSession {
   }
 
   skipBot(): boolean {
-    if (this.twoPlayer || this.state.over || this.state.turn !== 1) return false;
+    if (this.online || this.twoPlayer || this.state.over || this.state.turn !== 1) return false;
     this.history.push(this.state);
     this.state = { ...this.state, turn: 0, passes: 0, last: { by: 1, kind: "skip" } };
     this.assisted = true;
@@ -439,7 +576,7 @@ export class DominoSession {
   }
 
   addPoints(): boolean {
-    if (this.twoPlayer || this.state.over || this.state.mode !== "fives") return false;
+    if (this.online || this.twoPlayer || this.state.over || this.state.mode !== "fives") return false;
     this.history.push(this.state);
     const score: [number, number] = [this.state.score[0] + 25, this.state.score[1]];
     let next: DominoRound = { ...this.state, score, last: { by: 0, kind: "cheat" } };
@@ -452,7 +589,7 @@ export class DominoSession {
   }
 
   winRound(): boolean {
-    if (this.twoPlayer || this.state.over) return false;
+    if (this.online || this.twoPlayer || this.state.over) return false;
     this.history.push(this.state);
     this.state = finishRound({ ...this.state, last: { by: 0, kind: "cheat" } }, 0, "domino");
     this.assisted = true;

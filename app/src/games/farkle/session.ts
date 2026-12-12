@@ -13,6 +13,7 @@ import {
   makeRng,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { FarkleOnlineBridge, OnlineFarkleAction } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.farkle";
 const SCHEMA = 1;
@@ -48,10 +49,14 @@ export interface FarkleScheduler {
 export class FarkleSession {
   levelIndex = 1;
 
+  online: FarkleOnlineBridge | null = null;
+
   private readonly engine: FarkleEngine;
   private readonly events: FarkleSessionEvents;
   private readonly salt: () => number;
   private readonly progress: Progress;
+  private onlineView: FarkleState | null = null;
+  private onlineResultSent = false;
 
   constructor(
     events: FarkleSessionEvents,
@@ -64,9 +69,14 @@ export class FarkleSession {
     this.levelIndex = this.progress.unlocked;
     this.engine = new FarkleEngine({
       later: scheduler.later,
-      publish: () => this.events.onHud?.(),
+      publish: () => {
+        this.events.onHud?.();
+        const state = this.engine.state;
+        if (state && this.online) this.online.publish(state);
+      },
       onLevelEnd: (outcome) => this.handleLevelEnd(outcome),
       isFrozen: events.isFrozen,
+      isOnline: () => this.online !== null,
     });
     // Silent setup: the scene's `session` field is not assigned yet, so no HUD
     // or result events may fire from here.
@@ -76,7 +86,64 @@ export class FarkleSession {
   /* ------------------------------- read state ------------------------------ */
 
   get state(): FarkleState | null {
-    return this.engine.state;
+    return this.onlineView ?? this.engine.state;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): 0 | 1 {
+    return this.online?.seat ?? 0;
+  }
+
+  get myTurn(): boolean {
+    const state = this.state;
+    return Boolean(state && state.phase !== "over" && state.turn === this.onlineSeat);
+  }
+
+  setOnline(bridge: FarkleOnlineBridge): void {
+    this.online = bridge;
+    this.events.onHud?.();
+  }
+
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    this.onlineView = null;
+    this.onlineResultSent = false;
+    this.engine.load(this.levelFor(1), this.rngFor(1));
+    this.engine.begin();
+  }
+
+  applyOnlineAction(action: OnlineFarkleAction, seat: 0 | 1): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.state?.phase === "over") this.startOnline();
+      return;
+    }
+    this.engine.action(action, seat);
+  }
+
+  applyPublishedState(state: FarkleState): void {
+    this.onlineView = state;
+    this.events.onHud?.();
+    if (state.phase === "over" && !this.onlineResultSent) {
+      this.onlineResultSent = true;
+      const seat = this.onlineSeat;
+      const winner = state.winner ?? -1;
+      this.events.onLevelEnd?.({
+        level: 0,
+        cleared: winner === seat,
+        cheated: false,
+        winner,
+        playerScore: state.totals[seat],
+        rivalScore: state.totals[seat === 0 ? 1 : 0],
+        best: 0,
+        newBest: false,
+      });
+    } else if (state.phase !== "over") {
+      this.onlineResultSent = false;
+    }
   }
 
   get level() {
@@ -113,20 +180,27 @@ export class FarkleSession {
 
   /** Announces the loaded level; call from the scene once the view exists. */
   begin(): void {
+    if (this.online) return;
     this.engine.begin();
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.state?.phase === "over") this.online.send({ type: "rematch" });
+      return;
+    }
     this.engine.load(this.levelFor(this.levelIndex), this.rngFor(this.levelIndex));
     this.engine.begin();
   }
 
   next(): void {
+    if (this.online) return;
     if (this.engine.state?.cleared) this.levelIndex += 1;
     this.restart();
   }
 
   startAt(index: number): void {
+    if (this.online) return;
     this.levelIndex = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
     this.restart();
   }
@@ -138,22 +212,36 @@ export class FarkleSession {
   /* --------------------------------- actions ------------------------------- */
 
   toggle(index: number): void {
+    if (this.online) {
+      if (this.myTurn) this.online.send({ type: "toggle", index });
+      return;
+    }
     this.engine.action({ type: "toggle", index }, 0);
   }
 
   roll(): void {
+    if (this.online) {
+      if (this.myTurn) this.online.send({ type: "roll" });
+      return;
+    }
     this.engine.action({ type: "roll" }, 0);
   }
 
   bank(): void {
+    if (this.online) {
+      if (this.myTurn) this.online.send({ type: "bank" });
+      return;
+    }
     this.engine.action({ type: "bank" }, 0);
   }
 
   cheat(kind: CheatKind): void {
+    if (this.online) return;
     this.engine.action({ type: "cheat", kind }, 0);
   }
 
   hint(): FarkleHint | null {
+    if (this.online) return null;
     return this.engine.hint();
   }
 
@@ -171,6 +259,7 @@ export class FarkleSession {
   }
 
   private handleLevelEnd(outcome: FarkleOutcome): void {
+    if (this.online) return;
     const key = String(outcome.level);
     let newBest = false;
     if (outcome.cleared) {

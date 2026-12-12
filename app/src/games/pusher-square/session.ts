@@ -76,7 +76,8 @@ export class PusherSession {
   constructor(events: PusherEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
-    this.level = levelConfig(this.progress.unlocked);
+    this.levelIndex = Math.max(1, this.progress.unlocked);
+    this.level = levelConfig(this.levelIndex);
     this.state = parseMap(this.level.map);
   }
 
@@ -110,7 +111,19 @@ export class PusherSession {
 
   load(index: number): void {
     const maxIndex = Math.max(CAMPAIGN_LEVELS, this.progress.unlocked);
-    this.levelIndex = Math.max(1, Math.min(maxIndex, Math.floor(index)));
+    this.start(Math.max(1, Math.min(maxIndex, Math.floor(index))));
+  }
+
+  restart(): void {
+    this.start(this.levelIndex);
+  }
+
+  next(): void {
+    this.start(this.levelIndex + 1);
+  }
+
+  private start(index: number): void {
+    this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.state = parseMap(this.level.map);
     this.moves = 0;
@@ -118,14 +131,6 @@ export class PusherSession {
     this.won = false;
     this.hintsUsed = 0;
     this.cheated = false;
-  }
-
-  restart(): void {
-    this.load(this.levelIndex);
-  }
-
-  next(): void {
-    this.load(this.levelIndex + 1);
   }
 
   move(direction: Direction): boolean {

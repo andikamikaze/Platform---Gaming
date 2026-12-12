@@ -1,22 +1,33 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
-import { CATS } from "./logic";
+import { CATS, type YahtzeeState } from "./logic";
+import type { OnlineYahtzeeAction } from "./online";
+import { YahtzeeOnline } from "./online-controller";
 import { YahtzeeScene } from "./scene";
 
 class YahtzeeGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: YahtzeeScene;
+  private readonly online: YahtzeeOnline | null;
   private cheatBody: HTMLElement | null = null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new YahtzeeScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new YahtzeeOnline(room as RoomContext<YahtzeeState, OnlineYahtzeeAction>, this.scene.session)
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -39,6 +50,14 @@ class YahtzeeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.cheatBody = h("div", { class: "shell-cheats" });
     this.renderCheats();
     this.shell.showDialog("cheats", { title: "Cheats", body: this.cheatBody });
@@ -148,7 +167,9 @@ class YahtzeeGame implements GameInstance {
     );
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -197,9 +218,9 @@ export const yahtzeeGame: GameDefinition = {
     catLabel: "Casino",
     description:
       "Roll up to 3 times, hold your best dice and fill 13 boxes against the bot. +35 upper bonus, +100 Yahtzee bonus and Joker rules. 100 levels, then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -221,7 +242,7 @@ export const yahtzeeGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new YahtzeeGame(shell);
+  create({ shell, room }) {
+    return new YahtzeeGame(shell, room);
   },
 };

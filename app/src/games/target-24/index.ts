@@ -1,28 +1,50 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import { TARGET24_ADAPTER, TARGET24_RACE, type T24RaceQuestion } from "./online";
 import { Target24Scene } from "./scene";
 
 class Target24Game implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: Target24Scene;
+  private readonly scene: Target24Scene | null;
+  private readonly race: RaceQuizGame<T24RaceQuestion, string> | null;
+  private readonly raceScene: RaceQuizScene<T24RaceQuestion, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new Target24Scene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, TARGET24_RACE, TARGET24_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new Target24Scene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartRun();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartRun();
   }
 
   help(): void {
@@ -37,6 +59,16 @@ class Target24Game implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const cheat = (label: string, action: () => void): HTMLElement =>
       h(
         "button",
@@ -63,18 +95,20 @@ class Target24Game implements GameInstance {
         h(
           "div",
           { class: "shell-overlay-actions" },
-          cheat("Hint", () => this.scene.doHint()),
-          cheat("Solve puzzle", () => this.scene.solveCheat()),
-          cheat("Reset timer", () => this.scene.resetTimerCheat()),
-          cheat("+1 level", () => this.scene.levelUpCheat()),
-          cheat("Reveal solution", () => this.scene.revealCheat()),
-          cheat("Go to level 100", () => this.scene.gotoLevelCheat(100)),
+          cheat("Hint", () => scene.doHint()),
+          cheat("Solve puzzle", () => scene.solveCheat()),
+          cheat("Reset timer", () => scene.resetTimerCheat()),
+          cheat("+1 level", () => scene.levelUpCheat()),
+          cheat("Reveal solution", () => scene.revealCheat()),
+          cheat("Go to level 100", () => scene.gotoLevelCheat(100)),
         ),
       ),
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -119,9 +153,9 @@ export const target24Game: GameDefinition = {
     catLabel: "Trivia",
     description:
       "Four numbers, four operations - build an expression worth 24 across 100 campaign levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -140,7 +174,7 @@ export const target24Game: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new Target24Game(shell);
+  create({ shell, room }) {
+    return new Target24Game(shell, room);
   },
 };

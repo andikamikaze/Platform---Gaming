@@ -25,6 +25,11 @@ import {
   levelConfig,
   levelLabel,
 } from "./levels";
+import {
+  type UnoOnlineAction,
+  type UnoOnlineBridge,
+  mergeOwnHand,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.uno";
 const SCHEMA = 1;
@@ -35,6 +40,7 @@ export interface UnoResult {
   endless: boolean;
   campaign: boolean;
   twoPlayer: boolean;
+  online: boolean;
   win: boolean;
   winner: number | null;
   winnerName: string | null;
@@ -67,7 +73,10 @@ export class UnoSession {
   cheats = { reveal: false, freePlay: false };
   assisted = false;
   lastResult: UnoResult | null = null;
+  online: UnoOnlineBridge | null = null;
 
+  private onlineEnded = false;
+  private onlineRound = 0;
   private progress: Progress;
   private readonly events: UnoEvents;
   private readonly random: RandomFn;
@@ -83,6 +92,7 @@ export class UnoSession {
   /* ------------------------------- read state ------------------------------ */
 
   get mySeat(): number {
+    if (this.online) return this.online.seat;
     return this.twoPlayer ? this.viewer : 0;
   }
 
@@ -95,19 +105,26 @@ export class UnoSession {
   }
 
   get turnIsHuman(): boolean {
+    if (this.online) return !this.over && this.state.turn === this.online.seat;
     if (this.over || this.handoffPending) return false;
     return this.isHumanSeat(this.state.turn);
   }
 
   get needsAi(): boolean {
+    if (this.online) return false;
     return !this.over && !this.isHumanSeat(this.state.turn);
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
   get levelChip(): string {
-    return levelLabel(this.levelIndex);
+    return this.online ? "Online" : levelLabel(this.levelIndex);
   }
 
   get skillLabel(): string {
+    if (this.online) return `${this.online.playerCount}P online`;
     if (this.twoPlayer) return "2P pass & play";
     return `${SKILL_LABEL[this.level.skill] ?? "Smart"} bots`;
   }
@@ -117,6 +134,7 @@ export class UnoSession {
   }
 
   get bestLabel(): string {
+    if (this.online) return `P${this.online.seat + 1}`;
     return this.progress.bestLevel > 0 ? String(this.progress.bestLevel) : "\u2014";
   }
 
@@ -129,6 +147,7 @@ export class UnoSession {
   }
 
   isHumanSeat(seat: number): boolean {
+    if (this.online) return seat === this.online.seat;
     if (this.twoPlayer) return seat === 0 || seat === 1;
     return seat === 0;
   }
@@ -168,6 +187,7 @@ export class UnoSession {
 
   /** Loads a campaign level silently; the caller refreshes the view. */
   startLevel(index: number): void {
+    if (this.online) return;
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.level = levelConfig(this.levelIndex);
     this.assisted = false;
@@ -190,6 +210,10 @@ export class UnoSession {
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.startLevel(this.levelIndex);
     this.events.onHud?.();
   }
@@ -200,6 +224,7 @@ export class UnoSession {
   }
 
   setTwoPlayer(on: boolean): void {
+    if (this.online) return;
     if (on === this.twoPlayer) return;
     this.twoPlayer = on;
     this.startLevel(this.levelIndex);
@@ -212,10 +237,122 @@ export class UnoSession {
     this.events.onHud?.();
   }
 
+  /* --------------------------------- online -------------------------------- */
+
+  setOnline(bridge: UnoOnlineBridge): void {
+    this.online = bridge;
+    this.twoPlayer = false;
+    this.handoffPending = false;
+    this.onlineEnded = false;
+    this.events.onHud?.();
+  }
+
+  /** Host starts (or rematches) an online round. */
+  startOnlineRound(): void {
+    const bridge = this.online;
+    if (!bridge?.isHost) return;
+    this.onlineRound += 1;
+    const names = bridge.names.length ? bridge.names : ["P1", "P2", "P3", "P4"];
+    const nPlayers = Math.max(2, Math.min(4, bridge.playerCount || names.length));
+    this.state = createRound({
+      seed: Math.floor(this.random() * 2147483647) + this.onlineRound,
+      nPlayers,
+      skill: 1,
+      names: names.slice(0, nPlayers),
+      humanSeats: names.slice(0, nPlayers).map((_, seat) => seat),
+    });
+    this.state.lastAction = `Room ${bridge.code} - ${this.playerName(this.state.starter)} goes first`;
+    this.onlineEnded = false;
+    bridge.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  /** Host applies a guest (or its own) action, then republishes. */
+  applyOnlineAction(action: UnoOnlineAction, fromSeat: number): void {
+    const bridge = this.online;
+    if (!bridge?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.over) this.startOnlineRound();
+      return;
+    }
+    if (this.over || this.state.turn !== fromSeat) return;
+
+    if (action.type === "play") {
+      const player = this.state.players[fromSeat];
+      const card = player?.hand[action.index];
+      if (!card) return;
+      if (!canPlay(card, topCard(this.state), this.state.currentColor)) return;
+      const next = applyPlay(this.state, fromSeat, action.index, {
+        ...(action.color ? { color: action.color } : {}),
+        random: this.random,
+      });
+      if (!next) return;
+      this.state = next;
+    } else {
+      const next = applyDraw(this.state, fromSeat, this.random);
+      if (!next) return;
+      this.state = next;
+    }
+    this.afterOnlineAction();
+  }
+
+  /** Guest receives the redacted public state plus its private hand. */
+  applyPublishedState(publicState: UnoState, ownHand: UnoCard[]): void {
+    if (!this.online || this.online.isHost) return;
+    this.state = mergeOwnHand(publicState, this.online.seat, ownHand);
+    if (this.state.phase === "over") {
+      this.endOnlineRound();
+    } else {
+      this.onlineEnded = false;
+      this.events.onHud?.();
+    }
+  }
+
+  private afterOnlineAction(): void {
+    if (this.over) this.endOnlineRound();
+    else this.online?.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  private endOnlineRound(): void {
+    const bridge = this.online;
+    if (!bridge) return;
+    if (bridge.isHost) bridge.publish(this.state);
+    if (this.onlineEnded) return;
+    this.onlineEnded = true;
+
+    const winner = this.state.winner;
+    const result: UnoResult = {
+      level: 0,
+      name: `Room ${bridge.code}`,
+      endless: false,
+      campaign: false,
+      twoPlayer: false,
+      online: true,
+      win: winner === this.mySeat,
+      winner,
+      winnerName: winner === null ? null : this.playerName(winner),
+      reason: this.state.winReason,
+      best: false,
+      cheated: false,
+      clearedCampaign: false,
+    };
+    this.lastResult = result;
+    this.events.onHud?.();
+    this.events.onRoundEnd?.(result);
+  }
+
   /* -------------------------------- gameplay ------------------------------- */
 
   playCard(index: number, color?: UnoColor): boolean {
     if (!this.turnIsHuman) return false;
+    if (this.online) {
+      const card = this.hand[index];
+      if (!card) return false;
+      if (!canPlay(card, topCard(this.state), this.state.currentColor)) return false;
+      this.online.send({ type: "play", index, ...(color ? { color } : {}) });
+      return true;
+    }
     const next = applyPlay(this.state, this.mySeat, index, {
       color,
       free: this.cheats.freePlay,
@@ -229,6 +366,10 @@ export class UnoSession {
 
   drawCard(): boolean {
     if (!this.turnIsHuman) return false;
+    if (this.online) {
+      this.online.send({ type: "draw" });
+      return true;
+    }
     const next = applyDraw(this.state, this.mySeat, this.random);
     if (!next) return false;
     this.state = next;
@@ -238,6 +379,7 @@ export class UnoSession {
 
   /** Advances one bot turn. Returns false when it is not a bot's turn. */
   botStep(): boolean {
+    if (this.online) return false;
     if (this.over || this.isHumanSeat(this.state.turn)) return false;
     const next = botPlay(this.state, this.state.turn, this.random);
     if (!next) return false;
@@ -266,7 +408,7 @@ export class UnoSession {
   /* --------------------------------- cheats -------------------------------- */
 
   toggleReveal(): boolean {
-    if (this.twoPlayer) return false;
+    if (this.online || this.twoPlayer) return false;
     this.cheats.reveal = !this.cheats.reveal;
     if (this.cheats.reveal) this.assisted = true;
     this.events.onHud?.();
@@ -274,7 +416,7 @@ export class UnoSession {
   }
 
   toggleFreePlay(): boolean {
-    if (this.twoPlayer) return false;
+    if (this.online || this.twoPlayer) return false;
     this.cheats.freePlay = !this.cheats.freePlay;
     if (this.cheats.freePlay) this.assisted = true;
     this.events.onHud?.();
@@ -282,7 +424,7 @@ export class UnoSession {
   }
 
   addWild(): boolean {
-    if (this.twoPlayer || this.over) return false;
+    if (this.online || this.twoPlayer || this.over) return false;
     const me = this.state.players[this.mySeat];
     if (!me) return false;
     me.hand.push({ color: "wild", kind: "wild" });
@@ -294,7 +436,7 @@ export class UnoSession {
   }
 
   burnThree(): boolean {
-    if (this.twoPlayer || this.over) return false;
+    if (this.online || this.twoPlayer || this.over) return false;
     const me = this.state.players[this.mySeat];
     if (!me) return false;
     const burn = Math.min(3, me.hand.length - 1);
@@ -308,7 +450,7 @@ export class UnoSession {
   }
 
   taxBots(): boolean {
-    if (this.twoPlayer || this.over) return false;
+    if (this.online || this.twoPlayer || this.over) return false;
     for (let seat = 0; seat < this.state.nPlayers; seat += 1) {
       if (seat === this.mySeat) continue;
       this.state = drawInto(this.state, seat, 2, this.random);
@@ -320,7 +462,7 @@ export class UnoSession {
   }
 
   instantWin(): boolean {
-    if (this.twoPlayer || this.over) return false;
+    if (this.online || this.twoPlayer || this.over) return false;
     const seat = this.mySeat;
     const players = this.state.players.map((player, index) =>
       index === seat ? { ...player, hand: [], calledUno: false } : player,
@@ -363,6 +505,7 @@ export class UnoSession {
       endless: Boolean(this.level.endless),
       campaign,
       twoPlayer: this.twoPlayer,
+      online: false,
       win,
       winner,
       winnerName: winner === null ? null : this.playerName(winner),

@@ -1,20 +1,48 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { BeatOnlineAction, BeatOnlineState } from "./online";
+import { BeatOnline } from "./online-controller";
 import { BeatMakerScene } from "./scene";
 
 class BeatMakerGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: BeatMakerScene;
+  private readonly online: BeatOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new BeatMakerScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      const online = new BeatOnline(
+        room as RoomContext<BeatOnlineState, BeatOnlineAction>,
+        this.scene.beatSession,
+        {
+          onChange: (state) => {
+            this.scene.setOnlinePlaying(state.playing);
+            this.scene.refreshOnline();
+          },
+        },
+      );
+      this.online = online;
+      this.scene.setOnlineControls({
+        toggle: (r, s) => online.toggle(r, s),
+        nudgeBpm: (delta) => online.nudgeBpm(delta),
+        setPlaying: (playing) => online.setPlaying(playing),
+      });
+    } else {
+      this.online = null;
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
   }
 
   pause(paused: boolean): void {
@@ -37,6 +65,14 @@ class BeatMakerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -60,7 +96,9 @@ class BeatMakerGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -104,10 +142,10 @@ export const beatMakerGame: GameDefinition = {
     category: "music",
     catLabel: "Music",
     description:
-      "Build beats on a 16-step drum grid and recreate target patterns across 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+      "Build beats on a 16-step drum grid, recreate target patterns across 100 handcrafted levels, or jam online with up to four players on one shared grid.",
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -127,7 +165,7 @@ export const beatMakerGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new BeatMakerGame(shell);
+  create({ shell, room }) {
+    return new BeatMakerGame(shell, room);
   },
 };

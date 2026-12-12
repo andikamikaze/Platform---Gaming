@@ -21,6 +21,7 @@ import {
   stepMatch,
 } from "./logic";
 import { CAMPAIGN_LEVELS, isEndless, levelConfig } from "./levels";
+import type { InvaderOnline, InvaderOnlineState, InvaderShield } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.space-invaders";
 const SCHEMA = 1;
@@ -100,6 +101,8 @@ export class InvaderSession {
   state: InvaderMatch;
   hintOn = false;
   cheats: CheatFlags = defaultCheats();
+  online: InvaderOnline | null = null;
+  shields: InvaderShield[] = [];
 
   private progress: Progress;
   private readonly events: InvaderSessionEvents;
@@ -171,6 +174,25 @@ export class InvaderSession {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.start(this.mode, index);
     return true;
+  }
+
+  /* -------------------------------- online ------------------------------- */
+
+  setOnline(online: InvaderOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /**
+   * Adopts a host snapshot: guests render it, the host keeps its live state in
+   * sync. `emit` is false for the host's per-tick sync to avoid HUD churn.
+   */
+  applyOnlineState(state: InvaderOnlineState, emit = true): void {
+    this.state = state.match;
+    this.shields = state.shields;
+    this.levelIndex = clampLevel(state.match.level);
+    this.mode = state.match.mode;
+    if (emit) this.events.onHud?.();
   }
 
   /* -------------------------------- input -------------------------------- */

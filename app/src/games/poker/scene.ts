@@ -67,7 +67,7 @@ interface ButtonOptions {
 export class PokerScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PokerSceneHooks;
-  private readonly session: PokerSession;
+  readonly session: PokerSession;
 
   private seatsLayer: Phaser.GameObjects.Container | null = null;
   private tableLayer: Phaser.GameObjects.Container | null = null;
@@ -650,7 +650,7 @@ export class PokerScene extends Phaser.Scene {
 
   private renderMe(state: PokerState, m: Metrics): void {
     const layer = this.meLayer;
-    const me = state.players[0];
+    const me = state.players[this.session.onlineSeat];
     if (!layer || !me) return;
     const x = m.margin;
     const y = m.meTop;
@@ -659,7 +659,7 @@ export class PokerScene extends Phaser.Scene {
     const u = m.unit;
 
     const panel = this.add.graphics();
-    const acting = state.phase === "betting" && state.turnIdx === 0;
+    const acting = state.phase === "betting" && state.turnIdx === this.session.onlineSeat;
     panel.fillStyle(PANEL, 0.94);
     panel.fillRoundedRect(x, y, width, height, 10);
     panel.lineStyle(acting ? 2 : 1, acting ? ACCENT : EDGE, 1);
@@ -673,7 +673,7 @@ export class PokerScene extends Phaser.Scene {
       this.card(layer, x + 10 * u + index * (cardW + 6), cardsY, cardW, cardH, card, true);
     });
 
-    if (state.dealerIdx === 0 && state.phase !== "idle") {
+    if (state.dealerIdx === this.session.onlineSeat && state.phase !== "idle") {
       const dealer = this.add.graphics();
       dealer.fillStyle(ACCENT, 1);
       dealer.fillCircle(x + 10 * u + cardW * 2 + 12, cardsY + 6, 8 * u);
@@ -702,7 +702,7 @@ export class PokerScene extends Phaser.Scene {
     if (state.phase === "betting") {
       const actor = state.players[state.turnIdx];
       if (!actor) return "";
-      if (state.turnIdx === 0) {
+      if (state.turnIdx === this.session.onlineSeat) {
         const toCall = Math.max(0, state.curBet - actor.betRound);
         return toCall <= 0 ? "Your turn - check or bet" : `Your turn - call ${toCall}, raise or fold`;
       }
@@ -716,14 +716,19 @@ export class PokerScene extends Phaser.Scene {
 
   private renderControls(state: PokerState, m: Metrics): void {
     const layer = this.controlsLayer;
-    const me = state.players[0];
+    const me = state.players[this.session.onlineSeat];
     if (!layer || !me) return;
     const u = m.unit;
     const x = m.margin;
     const width = m.width - m.margin * 2;
     const y = m.controlsTop;
     const legal = this.session.legalMoves();
-    const myTurn = state.phase === "betting" && state.turnIdx === 0 && !me.folded && !me.allIn && !me.out;
+    const myTurn =
+      state.phase === "betting" &&
+      state.turnIdx === this.session.onlineSeat &&
+      !me.folded &&
+      !me.allIn &&
+      !me.out;
 
     this.text(layer, m.width / 2, y + 2, this.currentMessage(state), 10 * u, MUTED, 0.5);
 
@@ -907,12 +912,18 @@ export class PokerScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.state;
-    this.shell.setChip("level", levelLabel(this.session.levelIndex));
+    this.shell.setChip(
+      "level",
+      this.session.onlineMode ? "Online" : levelLabel(this.session.levelIndex),
+    );
     this.shell.setChip("blinds", state ? `${state.level.sb}/${state.level.bb}` : "-");
     this.shell.setChip("hand", String(this.session.handNum));
     this.shell.setChip("chips", String(this.session.myChips));
     this.shell.setChip("pot", String(this.session.pot));
-    this.shell.setChip("best", String(this.session.bestLevel));
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : String(this.session.bestLevel),
+    );
   }
 
   /* --------------------------------- result -------------------------------- */
@@ -927,6 +938,17 @@ export class PokerScene extends Phaser.Scene {
   }
 
   private showResult(result: PokerLevelResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.cleared ? "You win!" : "You lose",
+        body: `Room ${this.session.online?.code ?? ""}. ${result.hands} hand${result.hands === 1 ? "" : "s"}.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const title = result.cleared
       ? result.cheated
         ? "Level cleared with cheats"

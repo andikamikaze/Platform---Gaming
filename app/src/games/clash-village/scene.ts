@@ -1244,7 +1244,7 @@ export class ClashVillageScene extends Phaser.Scene {
     const state = session.state;
     const analysis = session.analysis();
     const battle = state.battle;
-    this.shell.setChip("level", `${state.mission}${session.endless ? "+" : ""}`);
+    this.shell.setChip("level", session.levelLabel);
     this.shell.setChip("mode", modeShort(state.mode));
     this.shell.setChip("gold", String(Math.floor(state.gold)));
     this.shell.setChip("elixir", String(Math.floor(state.elixir)));

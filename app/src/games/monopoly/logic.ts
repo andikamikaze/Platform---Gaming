@@ -10,7 +10,10 @@
  */
 
 export const BOARD_TILES = 40;
+/** Default campaign table: one human plus two bots. */
 export const PLAYER_SEATS = 3;
+/** Room tables can seat four humans. */
+export const MAX_PLAYER_SEATS = 4;
 export const GO_TILE = 0;
 export const JAIL_TILE = 10;
 export const FREE_PARKING_TILE = 20;
@@ -84,8 +87,8 @@ export function isDifficulty(value: string): value is Difficulty {
   return value === "easy" || value === "normal" || value === "hard";
 }
 
-/** Seat colours, same order as the legacy renderer. */
-export const SEAT_COLORS: readonly string[] = ["#818cf8", "#f472b6", "#fbbf24"];
+/** Seat colours, same order as the legacy renderer plus a fourth room seat. */
+export const SEAT_COLORS: readonly string[] = ["#818cf8", "#f472b6", "#fbbf24", "#34d399"];
 
 /** Monopoly bill denominations, biggest first. */
 export const DENOMS: readonly number[] = [500, 100, 50, 20, 10, 5, 1];
@@ -219,6 +222,8 @@ export type MonopolyAction =
 export interface StartOptions {
   seed: number;
   difficulty: Difficulty;
+  /** Human seat count for room tables; defaults to the 3-seat campaign table. */
+  playerCount?: number;
   seatActor: number[];
   names: string[];
   levelNum: number;
@@ -503,7 +508,7 @@ export function lobbyState(): MonopolyState {
 }
 
 export function isStarted(s: MonopolyState): boolean {
-  return s.tiles.length === BOARD_TILES && s.players.length === PLAYER_SEATS;
+  return s.tiles.length === BOARD_TILES && s.players.length >= 2;
 }
 
 function log(s: MonopolyState, t: string, k = ""): void {
@@ -738,12 +743,15 @@ function checkOver(s: MonopolyState): boolean {
   const alive = aliveSeats(s);
   let winner: number | null = null;
   let reason = "";
-  if (s.players[0]?.bankrupt) {
+  // Campaign tables end as soon as the human seat is out; all-human room
+  // tables keep playing until a single seat survives.
+  const allHuman = s.seatActor.slice(0, s.players.length).every((actor) => actor !== 2);
+  if (!allHuman && s.players[0]?.bankrupt) {
     winner = alive.sort((a, b) => netWorth(s, b) - netWorth(s, a))[0] ?? null;
     reason = "You went bankrupt.";
   } else if (alive.length <= 1) {
     winner = alive[0] ?? null;
-    reason = "Every rival is bankrupt.";
+    reason = alive.length === 0 ? "Everyone went bankrupt." : "Every rival is bankrupt.";
   }
   if (winner === null && reason === "") return false;
   s.phase = "over";
@@ -849,9 +857,10 @@ function settleNow(s: MonopolyState): void {
 function nextTurn(s: MonopolyState): void {
   s.dbl = 0;
   s.curDbl = false;
+  const seats = Math.max(1, s.players.length);
   let n = s.turn;
   do {
-    n = (n + 1) % PLAYER_SEATS;
+    n = (n + 1) % seats;
   } while (s.players[n]?.bankrupt === true);
   s.turn = n;
   s.phase = "roll";
@@ -1227,7 +1236,11 @@ export function createGame(o: StartOptions): MonopolyState {
     }
   }
   s.tiles = tiles ?? makeTiles(s, true);
-  s.players = Array.from({ length: PLAYER_SEATS }, (_, seat) => ({
+  const seatCount = Math.max(
+    2,
+    Math.min(MAX_PLAYER_SEATS, Math.floor(Number(o.playerCount) || PLAYER_SEATS)),
+  );
+  s.players = Array.from({ length: seatCount }, (_, seat) => ({
     cash: s.seatActor[seat] === 2 ? aiCash : playerCash,
     pos: 0,
     jail: 0,
@@ -1247,9 +1260,9 @@ export function createGame(o: StartOptions): MonopolyState {
     CHEST.map((_, i) => i),
   );
   /* Random opening roll: highest sum goes first. */
-  const rolled = [0, 1, 2].map(() => die(s) + die(s));
+  const rolled = s.players.map(() => die(s) + die(s));
   let best = Math.max(...rolled);
-  let tied = [0, 1, 2].filter((i) => rolled[i] === best);
+  let tied = s.players.map((_, i) => i).filter((i) => rolled[i] === best);
   let guard = 0;
   while (tied.length > 1 && guard < 30) {
     guard += 1;

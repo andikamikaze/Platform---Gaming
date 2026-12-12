@@ -1,28 +1,55 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import {
+  ROULETTE_ADAPTER,
+  ROULETTE_RACE,
+  type RouletteColor,
+  type RouletteQuestion,
+} from "./online";
 import { RouletteScene } from "./scene";
 
 class RouletteGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: RouletteScene;
+  private readonly scene: RouletteScene | null;
+  private readonly race: RaceQuizGame<RouletteQuestion, RouletteColor> | null;
+  private readonly raceScene: RaceQuizScene<RouletteQuestion, RouletteColor> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new RouletteScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, ROULETTE_RACE, ROULETTE_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new RouletteScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -37,7 +64,16 @@ class RouletteGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
+    if (!scene) return;
     const action = (label: string, onClick: () => void): DialogAction => ({ label, onClick });
     this.shell.showDialog("cheats", {
       title: "Cheats",
@@ -70,7 +106,9 @@ class RouletteGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -114,9 +152,9 @@ export const rouletteGame: GameDefinition = {
     catLabel: "Casino",
     description:
       "Duel the bot at European roulette. 100 handcrafted bankroll levels, endless 101+, cheats and hints.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -136,7 +174,7 @@ export const rouletteGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new RouletteGame(shell);
+  create({ shell, room }) {
+    return new RouletteGame(shell, room);
   },
 };

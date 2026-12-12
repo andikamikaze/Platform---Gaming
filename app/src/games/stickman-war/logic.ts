@@ -24,6 +24,10 @@ export const ARMY_COL: readonly [string, string] = ["#38bdf8", "#f87171"];
 export type Army = 0 | 1;
 export type RandomFn = () => number;
 
+/** Sentinel for a human-vs-human duel: no bot army controls either side. */
+export const NO_BOT = -1;
+export type BotArmy = Army | typeof NO_BOT;
+
 export function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
@@ -308,7 +312,7 @@ export interface SimState {
   level: number;
   seed: number;
   L: NormalizedLevel;
-  bot: Army;
+  bot: BotArmy;
   sides: [Army, Army];
   initiative: Army;
   phase: SimPhase;
@@ -333,6 +337,8 @@ export interface SimOptions {
   seed: number;
   sides?: [Army, Army];
   initiative?: Army;
+  /** Human-vs-human: no bot army, so both sides get player income and kill rewards. */
+  duel?: boolean;
 }
 
 export function playerArmy(s: SimState): Army {
@@ -343,9 +349,9 @@ export function botArmy(s: SimState): Army {
   return (1 - s.sides[0]) as Army;
 }
 
-export function createSim({ level, seed, sides = [0, 1], initiative = 0 }: SimOptions): SimState {
+export function createSim({ level, seed, sides = [0, 1], initiative = 0, duel = false }: SimOptions): SimState {
   const L = normalizeLevelDef(level);
-  const bot = (1 - sides[0]) as Army;
+  const bot: BotArmy = duel ? NO_BOT : ((1 - sides[0]) as Army);
   const s: SimState = {
     rnd: rng((seed ^ 0x9e3779b9 ^ (level.id * 1013904223)) >>> 0),
     level: L.id,

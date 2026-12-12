@@ -11,6 +11,7 @@ import {
   orderBy,
   query,
   runTransaction,
+  setDoc,
   updateDoc,
   type CollectionReference,
   type DocumentData,
@@ -28,7 +29,9 @@ import {
   makeRoomCode,
   nextFreeSeat,
   normalizeRoomCode,
+  rotateSeats,
 } from "./room-logic";
+import { decodeRoomValue, encodeRoomValue } from "./room-codec";
 import type {
   RoomAdapter,
   RoomCallbacks,
@@ -76,29 +79,39 @@ export interface FirestoreRoomConfig {
 export class FirestoreRoomAdapter<State, Action> implements RoomAdapter<State, Action> {
   readonly code: string;
   readonly uid: string;
+  readonly gameId: string;
   readonly isHost: boolean;
   readonly seat: SeatIndex;
+  readonly maxPlayers: number;
 
+  private readonly db: Firestore;
   private readonly roomRef: DocumentReference<DocumentData>;
   private readonly actionsRef: CollectionReference<DocumentData>;
   private callbacks: RoomCallbacks<State, Action> = {};
+  private lastPlayers: RoomPlayer[] = [];
   private readonly unsubscribers: Array<() => void> = [];
   private readonly processedActions = new Set<string>();
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private lastStateVersion = -1;
+  private lastState: State | null = null;
   private connected = false;
 
   constructor(db: Firestore, config: FirestoreRoomConfig) {
     this.code = config.code;
     this.uid = config.uid;
+    this.gameId = config.gameId;
     this.isHost = config.isHost;
     this.seat = config.seat;
+    this.maxPlayers = config.maxPlayers;
+    this.db = db;
     this.roomRef = doc(db, "rooms", config.code);
     this.actionsRef = collection(this.roomRef, "actions");
   }
 
   setCallbacks(callbacks: RoomCallbacks<State, Action>): void {
     this.callbacks = { ...this.callbacks, ...callbacks };
+    // The first snapshot may arrive before the session attaches its handlers.
+    if (this.lastState !== null) this.callbacks.onState?.(this.lastState, this.lastStateVersion);
   }
 
   async connect(): Promise<void> {
@@ -110,16 +123,16 @@ export class FirestoreRoomAdapter<State, Action> implements RoomAdapter<State, A
       (snapshot) => {
         const room = snapshot.data() as RoomData<State> | undefined;
         if (!room) return;
-        this.callbacks.onPlayers?.(
-          Object.values(room.players ?? {}).sort((a, b) => a.seat - b.seat),
-        );
+        this.lastPlayers = Object.values(room.players ?? {}).sort((a, b) => a.seat - b.seat);
+        this.callbacks.onPlayers?.(this.lastPlayers);
         if (
           room.state !== null &&
           room.state !== undefined &&
           room.stateVersion !== this.lastStateVersion
         ) {
           this.lastStateVersion = room.stateVersion;
-          this.callbacks.onState?.(room.state, room.stateVersion);
+          this.lastState = decodeRoomValue<State>(room.state);
+          if (this.lastState !== null) this.callbacks.onState?.(this.lastState, room.stateVersion);
         }
       },
       (error) => this.callbacks.onError?.(error),
@@ -178,7 +191,8 @@ export class FirestoreRoomAdapter<State, Action> implements RoomAdapter<State, A
   async publishState(state: State): Promise<void> {
     if (!this.isHost) throw new Error("Only the host can publish state.");
     await updateDoc(this.roomRef, {
-      state,
+      // Firestore rejects nested arrays (boards are arrays of rows).
+      state: encodeRoomValue(state),
       stateVersion: increment(1),
       updatedAt: Date.now(),
     });
@@ -190,9 +204,45 @@ export class FirestoreRoomAdapter<State, Action> implements RoomAdapter<State, A
       uid: this.uid,
       seat: this.seat,
       type,
-      payload,
+      payload: encodeRoomValue(payload),
       createdAt: Date.now(),
     });
+  }
+
+  async publishSecret(uid: string, data: unknown): Promise<void> {
+    if (!this.isHost) throw new Error("Only the host can publish secrets.");
+    await setDoc(doc(this.db, "rooms", this.code, "secrets", uid), {
+      data: encodeRoomValue(data),
+      updatedAt: Date.now(),
+    });
+  }
+
+  async swapSeats(): Promise<void> {
+    if (!this.isHost) throw new Error("Only the host can swap seats.");
+    const rotated = rotateSeats(this.lastPlayers);
+    if (rotated.length === 0) return;
+    const update: Record<string, unknown> = { updatedAt: Date.now() };
+    for (const { uid, seat } of rotated) update[`players.${uid}.seat`] = seat;
+    await updateDoc(this.roomRef, update);
+  }
+
+  subscribeSecret(uid: string, handler: (data: unknown) => void): () => void {
+    const secretRef = doc(this.db, "rooms", this.code, "secrets", uid);
+    const stop = onSnapshot(
+      secretRef,
+      (snapshot) => handler(decodeRoomValue(snapshot.data()?.data)),
+      (error) => this.callbacks.onError?.(error),
+    );
+    this.unsubscribers.push(stop);
+    return () => {
+      stop();
+      const index = this.unsubscribers.indexOf(stop);
+      if (index >= 0) this.unsubscribers.splice(index, 1);
+    };
+  }
+
+  getPlayers(): RoomPlayer[] {
+    return this.lastPlayers;
   }
 
   private async processActions(snapshot: QuerySnapshot<DocumentData>): Promise<void> {
@@ -208,7 +258,7 @@ export class FirestoreRoomAdapter<State, Action> implements RoomAdapter<State, A
         uid: String(data.uid ?? ""),
         seat: (data.seat ?? 0) as SeatIndex,
         type: String(data.type ?? ""),
-        payload: data.payload as Action,
+        payload: decodeRoomValue<Action>(data.payload) as Action,
         createdAt: Number(data.createdAt ?? 0),
       });
 

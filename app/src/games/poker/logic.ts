@@ -486,6 +486,12 @@ export function legalMoves(state: PokerState, seat: number): LegalMoves {
 
 /* ----------------------------- table engine ----------------------------- */
 
+export interface OnlineTableConfig {
+  active: boolean;
+  names: string[];
+  chips: number;
+}
+
 export interface PokerDeps {
   rng?: RandomFn;
   later: (ms: number, fn: () => void) => void;
@@ -493,6 +499,8 @@ export interface PokerDeps {
   publish?: () => void;
   onLevelClear?: (num: number, cheated: boolean) => void;
   onGameOver?: () => void;
+  /** Mutable switch used by private rooms: all seats are human. */
+  onlineTable?: OnlineTableConfig;
 }
 
 function freshPlayer(
@@ -526,6 +534,14 @@ export function buildAiPlayers(level: PokerLevel): PlayerState[] {
     players.push(freshPlayer(rival.name, true, rival.color, styleById(rival.styleId), rival.chips));
   }
   return players;
+}
+
+/** Every seat is a human, used by the private-room table. */
+export function buildHumanPlayers(names: readonly string[], chips: number): PlayerState[] {
+  const colors = ["#4f46e5", "#dc2626", "#059669", "#d97706"];
+  return names.slice(0, 4).map((name, index) =>
+    freshPlayer(name, false, colors[index] ?? "#4f46e5", null, chips),
+  );
 }
 
 /**
@@ -564,6 +580,12 @@ export class PokerEngine {
 
   private N(): number {
     return this.S?.players.length ?? 0;
+  }
+
+  private makePlayers(level: PokerLevel): PlayerState[] {
+    const online = this.deps.onlineTable;
+    if (online?.active) return buildHumanPlayers(online.names, online.chips);
+    return buildAiPlayers(level);
   }
 
   private potTotal(): number {
@@ -610,7 +632,7 @@ export class PokerEngine {
       phase: "idle",
       stage: "preflop",
       level,
-      players: buildAiPlayers(level),
+      players: this.makePlayers(level),
       deck: [],
       community: [],
       rigBoard: [],
@@ -633,7 +655,7 @@ export class PokerEngine {
   begin(): void {
     const S = this.require();
     this.deps.clearTimers?.();
-    S.players = buildAiPlayers(S.level);
+    S.players = this.makePlayers(S.level);
     S.banner = null;
     S.over = null;
     S.handNum = 0;
@@ -958,6 +980,17 @@ export class PokerEngine {
       }
     }
     S.turnIdx = -1;
+    if (this.deps.onlineTable?.active) {
+      const alive = S.players.filter((player) => !player.out);
+      if (alive.length <= 1) {
+        S.phase = "over";
+        S.over = { win: false, reason: "Match over" };
+        S.banner = null;
+        this.deps.onGameOver?.();
+      }
+      this.publish();
+      return;
+    }
     const me = S.players[0];
     if (!me) return;
     if (me.out) {
@@ -1068,14 +1101,20 @@ export class PokerEngine {
 
   /** Human action for seat 0; returns false when it is not your turn. */
   act(kind: "fold" | "call" | "raise" | "allin", to?: number): boolean {
+    return this.actFor(0, kind, to);
+  }
+
+  /** Same action for any seat; the online host validates the acting seat. */
+  actFor(seat: number, kind: "fold" | "call" | "raise" | "allin", to?: number): boolean {
     const S = this.require();
-    if (S.phase !== "betting" || S.turnIdx !== 0) return false;
-    const player = S.players[0];
-    if (!player || player.ai || !this.canAct(player)) return false;
-    if (kind === "fold") this.doFold(0);
-    else if (kind === "call") this.doCall(0);
-    else if (kind === "allin") this.doRaise(0, player.betRound + player.chips);
-    else this.doRaise(0, to ?? 0);
+    if (S.phase !== "betting" || S.turnIdx !== seat) return false;
+    const player = S.players[seat];
+    if (!player || !this.canAct(player)) return false;
+    if (!this.deps.onlineTable?.active && player.ai) return false;
+    if (kind === "fold") this.doFold(seat);
+    else if (kind === "call") this.doCall(seat);
+    else if (kind === "allin") this.doRaise(seat, player.betRound + player.chips);
+    else this.doRaise(seat, to ?? 0);
     return true;
   }
 

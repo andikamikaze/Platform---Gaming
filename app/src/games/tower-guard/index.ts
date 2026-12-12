@@ -1,10 +1,64 @@
-import type { GameDefinition } from "../../engine/types";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import type { Seat } from "./logic";
+import { TowerGuardOnline } from "./online";
 import { TowerGuardScene } from "./scene";
 
 /**
- * Tower Guard - tower-defense duel against the bot.
- * 100 handcrafted campaign levels from the legacy game, endless maps at 101+.
+ * Tower Guard - tower-defense duel against the bot offline, or a two-seat
+ * online room defense. 100 handcrafted campaign levels, endless maps at 101+.
  */
+class TowerGuardGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: TowerGuardScene;
+  private readonly online: TowerGuardOnline | null;
+
+  constructor(shell: GameShell, room?: RoomContext) {
+    this.shell = shell;
+    this.scene = new TowerGuardScene(shell);
+    this.online = room
+      ? new TowerGuardOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat <= 1 ? (room.seat as Seat) : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
+    this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.shell.hideRoomLobby();
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.scene.openHelp();
+  }
+
+  cheats(): void {
+    this.scene.openCheats();
+  }
+
+  destroy(): void {
+    this.online?.destroy();
+  }
+}
+
 export const towerGuardGame: GameDefinition = {
   meta: {
     id: "tower-guard",
@@ -12,10 +66,10 @@ export const towerGuardGame: GameDefinition = {
     category: "strategy",
     catLabel: "Strategy",
     description:
-      "Build Arrow, Frost and Cannon towers on a winding map, share lives with the rival bot and hold 8 waves. 100 campaign levels plus endless 101+.",
-    modes: ["soloBot"],
+      "Build Arrow, Frost and Cannon towers on a winding map, share lives with the rival bot and hold 8 waves. 100 campaign levels plus endless 101+, or defend online with a friend.",
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -37,15 +91,7 @@ export const towerGuardGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    const scene = new TowerGuardScene(shell);
-    return {
-      scenes: [scene],
-      pause: (paused) => scene.setPaused(paused),
-      restart: () => scene.restartLevel(),
-      help: () => scene.openHelp(),
-      cheats: () => scene.openCheats(),
-      destroy: () => undefined,
-    };
+  create({ shell, room }) {
+    return new TowerGuardGame(shell, room);
   },
 };

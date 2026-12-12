@@ -13,7 +13,6 @@ import {
   UPPER_BONUS_TARGET,
   grand,
   jokerActive,
-  legalCats,
   scoreFor,
   upperBonus,
   upperSum,
@@ -134,7 +133,7 @@ export interface CheatView {
 export class YahtzeeScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: YahtzeeSceneHooks;
-  private readonly session: YahtzeeSession;
+  readonly session: YahtzeeSession;
 
   private cardLayer: Phaser.GameObjects.Container | null = null;
   private infoLayer: Phaser.GameObjects.Container | null = null;
@@ -265,7 +264,9 @@ export class YahtzeeScene extends Phaser.Scene {
     return {
       ...this.session.cheats,
       dice: state ? [...state.dice] : [0, 0, 0, 0, 0],
-      canEdit: Boolean(state && state.status === "playing" && state.turn === 0),
+      canEdit: Boolean(
+        state && state.status === "playing" && state.turn === this.session.onlineSeat,
+      ),
     };
   }
 
@@ -558,7 +559,7 @@ export class YahtzeeScene extends Phaser.Scene {
     if (!layer) return;
 
     const playing = state?.status === "playing";
-    const myTurn = Boolean(playing && state?.turn === 0);
+    const myTurn = Boolean(playing && state?.turn === this.session.onlineSeat);
     const joker = Boolean(state && playing && jokerActive(state.scores[state.turn], state.dice));
     const turnText = !state
       ? ""
@@ -568,7 +569,7 @@ export class YahtzeeScene extends Phaser.Scene {
           ? "Joker rule active \u2014 matching upper box first, else any open lower box"
           : myTurn
             ? "Your turn \u2014 roll, hold, then pick a box"
-            : `${state.level.bot.name} is playing\u2026`;
+            : `${this.session.onlineMode ? this.session.online?.names[state.turn] ?? "Rival" : state.level.bot.name} is playing\u2026`;
     const turn = this.text(
       layer,
       m.turnX,
@@ -607,7 +608,9 @@ export class YahtzeeScene extends Phaser.Scene {
     if (!layer) return;
     layer.removeAll(true);
     const playing = state?.status === "playing";
-    const canHold = Boolean(playing && state?.turn === 0 && (state?.rolls ?? 0) >= 1);
+    const canHold = Boolean(
+      playing && state?.turn === this.session.onlineSeat && (state?.rolls ?? 0) >= 1,
+    );
     const size = m.diceSize;
     const half = size / 2;
     const radius = Math.max(5, size * 0.18);
@@ -652,12 +655,14 @@ export class YahtzeeScene extends Phaser.Scene {
   private buildRows(state: YahtzeeState | null): CardRow[] {
     const rows: CardRow[] = [];
     const playing = state?.status === "playing";
-    const myTurn = Boolean(playing && state?.turn === 0);
-    const legal = state && myTurn && state.rolls >= 1 ? legalCats(state.scores[0], state.dice) : [];
+    const seat = this.session.onlineSeat;
+    const rival = seat === 0 ? 1 : 0;
+    const myTurn = Boolean(playing && state?.turn === seat);
+    const legal = state && myTurn && state.rolls >= 1 ? this.session.legal() : [];
 
     for (const category of CATS) {
-      const youScore = state?.scores[0][category.id];
-      const botScore = state?.scores[1][category.id];
+      const youScore = state?.scores[seat][category.id];
+      const botScore = state?.scores[rival][category.id];
       let you = "";
       let youState: CellState = "empty";
       if (youScore !== undefined) {
@@ -665,7 +670,7 @@ export class YahtzeeScene extends Phaser.Scene {
         youState = "taken";
       } else if (state && myTurn && state.rolls >= 1) {
         if (legal.includes(category.id)) {
-          you = String(scoreFor(category.id, state.dice, state.scores[0]));
+          you = String(scoreFor(category.id, state.dice, state.scores[seat]));
           youState = "free";
         } else {
           you = "\u00b7";
@@ -684,8 +689,8 @@ export class YahtzeeScene extends Phaser.Scene {
       });
     }
 
-    const upper0 = state ? upperSum(state.scores[0]) : 0;
-    const upper1 = state ? upperSum(state.scores[1]) : 0;
+    const upper0 = state ? upperSum(state.scores[seat]) : 0;
+    const upper1 = state ? upperSum(state.scores[rival]) : 0;
     rows.push({
       kind: "sub",
       label: `Upper /${UPPER_BONUS_TARGET}`,
@@ -705,16 +710,16 @@ export class YahtzeeScene extends Phaser.Scene {
     rows.push({
       kind: "sub",
       label: "Yahtzee bonus \u00d7100",
-      you: state ? String(state.bonuses[0]) : "0",
-      bot: state ? String(state.bonuses[1]) : "0",
+      you: state ? String(state.bonuses[seat]) : "0",
+      bot: state ? String(state.bonuses[rival]) : "0",
       youState: "taken",
       botState: "taken",
     });
     rows.push({
       kind: "sub",
       label: "Total",
-      you: state ? String(grand(state.scores[0], state.bonuses[0])) : "0",
-      bot: state ? String(grand(state.scores[1], state.bonuses[1])) : "0",
+      you: state ? String(grand(state.scores[seat], state.bonuses[seat])) : "0",
+      bot: state ? String(grand(state.scores[rival], state.bonuses[rival])) : "0",
       youState: "taken",
       botState: "taken",
     });
@@ -746,14 +751,32 @@ export class YahtzeeScene extends Phaser.Scene {
     const subFont = Math.max(6.5, fontSize - 0.5);
 
     this.text(layer, catX, y + headerH / 2, "CATEGORY", fontSize * 0.82, MUTED, 0, 0.5);
+    const seat = this.session.onlineSeat;
+    const rival = seat === 0 ? 1 : 0;
     this.text(layer, youCenter, y + headerH / 2, "YOU", fontSize * 0.82, MUTED, 0.5, 0.5);
-    this.text(layer, botCenter, y + headerH / 2, state ? state.level.bot.name.toUpperCase() : "BOT", fontSize * 0.82, MUTED, 0.5, 0.5);
+    this.text(
+      layer,
+      botCenter,
+      y + headerH / 2,
+      state
+        ? this.session.onlineMode
+          ? (this.session.online?.names[rival] ?? "P2").toUpperCase()
+          : state.level.bot.name.toUpperCase()
+        : "BOT",
+      fontSize * 0.82,
+      MUTED,
+      0.5,
+      0.5,
+    );
     const headerLine = this.add.graphics();
     layer.add(headerLine);
     headerLine.lineStyle(1, EDGE, 0.9);
     headerLine.lineBetween(x + 6, y + headerH, x + width - 6, y + headerH);
 
-    const legal = state && state.status === "playing" && state.turn === 0 && state.rolls >= 1 ? legalCats(state.scores[0], state.dice) : [];
+    const legal =
+      state && state.status === "playing" && state.turn === seat && state.rolls >= 1
+        ? this.session.legal()
+        : [];
 
     rows.forEach((row, index) => {
       const rowY = y + headerH + index * m.rowH;

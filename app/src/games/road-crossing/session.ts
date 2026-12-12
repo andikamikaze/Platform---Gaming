@@ -103,6 +103,10 @@ export class RoadCrossingSession {
   constructor(events: RoadCrossingEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
+    // Resume at the saved level: levelIndex, level and the run all derive from
+    // progress.unlocked so the HUD and next/restart flow agree with the save.
+    this.levelIndex = this.progress.unlocked;
+    this.level = levelConfig(this.levelIndex);
     // No HUD/result events here: the scene's session field is not assigned yet.
     this.run = this.makeRun();
   }
@@ -160,7 +164,7 @@ export class RoadCrossingSession {
   }
 
   next(): void {
-    this.load(Math.min(this.levelIndex + 1, this.progress.unlocked), true);
+    this.load(this.levelIndex + 1, true);
   }
 
   goTo(index: number): boolean {
@@ -289,6 +293,11 @@ export class RoadCrossingSession {
 
   levelLabel(): string {
     return this.endless ? `Endless ${this.levelIndex}` : `Level ${this.levelIndex}/${CAMPAIGN_LEVELS}`;
+  }
+
+  /** Level chip text for the HUD: "42/100" in the campaign, "E3" in endless. */
+  chipLabel(): string {
+    return this.endless ? `E${this.levelIndex - CAMPAIGN_LEVELS}` : `${this.levelIndex}/${CAMPAIGN_LEVELS}`;
   }
 
   bestLabel(): string {

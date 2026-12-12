@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineLudoAction, OnlineLudoState } from "./online";
 import { LudoScene } from "./scene";
 
 class LudoGame implements GameInstance {
@@ -8,13 +10,20 @@ class LudoGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: LudoScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new LudoScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineLudoState, OnlineLudoAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +47,14 @@ class LudoGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const diceActions = [1, 2, 3, 4, 5, 6].map((value) => ({
       label: scene.forcedDice === value ? `Next roll: ${value} (armed)` : `Force next roll: ${value}`,
       close: false,
@@ -71,7 +88,9 @@ class LudoGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -116,9 +135,9 @@ export const ludoGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Race 4 pawns home through 100 handcrafted campaign scenarios vs AI, then endless 101+ scenarios.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
@@ -139,7 +158,7 @@ export const ludoGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new LudoGame(shell);
+  create({ shell, room }) {
+    return new LudoGame(shell, room);
   },
 };

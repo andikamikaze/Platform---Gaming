@@ -1,28 +1,51 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import type { OddOneOutLevel } from "./levels";
+import { ODD_ADAPTER, ODD_RACE } from "./online";
 import { OddOneOutScene } from "./scene";
 
 class OddOneOutGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: OddOneOutScene;
+  private readonly scene: OddOneOutScene | null;
+  private readonly race: RaceQuizGame<OddOneOutLevel, number> | null;
+  private readonly raceScene: RaceQuizScene<OddOneOutLevel, number> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new OddOneOutScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, ODD_RACE, ODD_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new OddOneOutScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -35,6 +58,16 @@ class OddOneOutGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const toggle = (label: string, on: boolean, onClick: () => void): HTMLElement =>
       h(
         "button",
@@ -50,12 +83,12 @@ class OddOneOutGame implements GameInstance {
         h("p", {
           text: "Using cheats marks the round as assisted. The timer pauses while this menu is open.",
         }),
-        toggle("X-ray vision", this.scene.isXray(), () => {
-          this.scene.toggleXray();
+        toggle("X-ray vision", scene.isXray(), () => {
+          scene.toggleXray();
           this.cheats();
         }),
-        toggle("Freeze timer", this.scene.isFrozen(), () => {
-          this.scene.freezeCheat();
+        toggle("Freeze timer", scene.isFrozen(), () => {
+          scene.freezeCheat();
           this.cheats();
         }),
         h(
@@ -64,7 +97,7 @@ class OddOneOutGame implements GameInstance {
             class: "shell-button",
             type: "button",
             onclick: () => {
-              this.scene.addTimeCheat();
+              scene.addTimeCheat();
               this.cheats();
             },
           },
@@ -77,7 +110,7 @@ class OddOneOutGame implements GameInstance {
             type: "button",
             onclick: () => {
               this.shell.hideDialog("cheats");
-              this.scene.autoAnswer();
+              scene.autoAnswer();
             },
           },
           "Auto-answer",
@@ -86,7 +119,9 @@ class OddOneOutGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -129,9 +164,9 @@ export const oddOneOutGame: GameDefinition = {
     catLabel: "Kids",
     description:
       "Spot the one picture that is different before the timer runs out. 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -147,7 +182,7 @@ export const oddOneOutGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new OddOneOutGame(shell);
+  create({ shell, room }) {
+    return new OddOneOutGame(shell, room);
   },
 };

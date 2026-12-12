@@ -1,28 +1,51 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { WordChainLevel } from "./levels";
+import { CHAIN_ADAPTER, CHAIN_RACE } from "./online";
 import { WordChainScene } from "./scene";
 
 class WordChainGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: WordChainScene;
+  private readonly scene: WordChainScene | null;
+  private readonly race: RaceQuizGame<WordChainLevel, string> | null;
+  private readonly raceScene: RaceQuizScene<WordChainLevel, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new WordChainScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, CHAIN_RACE, CHAIN_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new WordChainScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -37,6 +60,16 @@ class WordChainGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const cheat = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
       label,
       variant,
@@ -50,16 +83,18 @@ class WordChainGame implements GameInstance {
         text: "Cheats are for practice: they flag the round and stop best-score saving.",
       }),
       actions: [
-        cheat("Reveal a word", () => this.scene.revealCheat()),
-        cheat("Auto-play", () => this.scene.autoplayCheat()),
-        cheat("+15 seconds", () => this.scene.timeCheat()),
-        cheat("Freeze timer", () => this.scene.freezeCheat()),
-        cheat("+2 skips", () => this.scene.skipsCheat(), "primary"),
+        cheat("Reveal a word", () => scene.revealCheat()),
+        cheat("Auto-play", () => scene.autoplayCheat()),
+        cheat("+15 seconds", () => scene.timeCheat()),
+        cheat("Freeze timer", () => scene.freezeCheat()),
+        cheat("+2 skips", () => scene.skipsCheat(), "primary"),
       ],
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -107,9 +142,9 @@ export const wordChainGame: GameDefinition = {
     catLabel: "Word",
     description:
       "Link words head-to-tail and complete the chain before time or links run out. 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -129,7 +164,8 @@ export const wordChainGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
+  create({ shell, room }) {
+    if (room) return new WordChainGame(shell, room);
     return new WordChainGame(shell);
   },
 };

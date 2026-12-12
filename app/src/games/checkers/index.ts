@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineCheckersAction, OnlineCheckersState } from "./online";
 import { CheckersScene } from "./scene";
 
 class CheckersGame implements GameInstance {
@@ -8,13 +10,20 @@ class CheckersGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: CheckersScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new CheckersScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineCheckersState, OnlineCheckersAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +47,14 @@ class CheckersGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const toggle = (label: string, on: boolean, onClick: () => void) => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
       close: false,
@@ -81,7 +98,9 @@ class CheckersGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -130,7 +149,7 @@ export const checkersGame: GameDefinition = {
     catLabel: "Board",
     description:
       "American checkers with forced jumps and king chains. 100 handcrafted levels, endless 101+, Elo bots and 2-player hotseat.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["single", "hotseat"],
     maxPlayers: 2,
     hiddenInfo: false,
@@ -152,7 +171,7 @@ export const checkersGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new CheckersGame(shell);
+  create({ shell, room }) {
+    return new CheckersGame(shell, room);
   },
 };

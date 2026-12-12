@@ -17,6 +17,7 @@
     "build:tokens": "node tools/build-tokens.mjs",
     "build:textures": "node tools/build-textures.mjs",
     "test": "vitest run",
+    "test:e2e": "node tests/e2e/connect-four-room.mjs && node tests/e2e/reversi-room.mjs && node tests/e2e/chomp-room.mjs && node tests/e2e/dots-and-boxes-room.mjs && node tests/e2e/checkers-room.mjs && node tests/e2e/chess-room.mjs",
     "pretest": "npm run generate",
     "verify:game": "node tools/verify-game.mjs"
   },
@@ -27,6 +28,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@resvg/resvg-js": "^2.6.2",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",

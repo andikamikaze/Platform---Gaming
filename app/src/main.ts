@@ -2,6 +2,7 @@ import "./style.css";
 import { createAuditPage } from "./app/pages/audit";
 import { createDashboardPage } from "./app/pages/dashboard";
 import { createGamePage, createNotFoundPage } from "./app/pages/game";
+import { createRoomsPage } from "./app/pages/rooms";
 import type { Page } from "./app/pages/types";
 import { onRouteChange, parseRoute, type Route } from "./app/router";
 import { applyTheme, settingsStore } from "./core/stores/settings";
@@ -22,6 +23,8 @@ async function createPage(route: Route): Promise<Page> {
       return createDashboardPage();
     case "audit":
       return createAuditPage();
+    case "rooms":
+      return createRoomsPage();
     case "game":
       return createGamePage(route.id);
     case "play": {

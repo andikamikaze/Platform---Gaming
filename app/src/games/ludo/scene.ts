@@ -9,11 +9,10 @@ import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_PX,
   CELL,
-  DECOR_START,
-  DECOR_STRETCH,
   HOME_POS,
   HOME_SPOTS,
   SAFE_TRACK,
+  SEAT_LABELS,
   SEAT_START,
   SEAT_STRETCH,
   TRACK,
@@ -21,6 +20,7 @@ import {
   type CellCoord,
   type Point,
   type Seat,
+  isSeat,
   objectiveText,
   pawnPoint,
   stackOffsets,
@@ -77,6 +77,17 @@ const YELLOW_PALETTE: Palette = {
   tri: 0xca8a04,
 };
 
+const SEAT_PALETTES: readonly Palette[] = [
+  RED_PALETTE,
+  BLUE_PALETTE,
+  GREEN_PALETTE,
+  YELLOW_PALETTE,
+];
+
+function paletteFor(seat: Seat): Palette {
+  return SEAT_PALETTES[seat] ?? RED_PALETTE;
+}
+
 const STAR_SHAPE: readonly (readonly [number, number])[] = [
   [0, -7.2],
   [1.8, -2.5],
@@ -115,10 +126,11 @@ interface BoardMetrics {
 export class LudoScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: LudoSceneHooks;
-  private readonly session: LudoSession;
+  readonly session: LudoSession;
 
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private pawnLayer: Phaser.GameObjects.Container | null = null;
+  private onlineVersion = -1;
   private dieGraphics: Phaser.GameObjects.Graphics | null = null;
   private dieZone: Phaser.GameObjects.Rectangle | null = null;
   private forceLabel: Phaser.GameObjects.Text | null = null;
@@ -189,6 +201,16 @@ export class LudoScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.updateAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.selectedPawn = this.session.canHumanChoose ? (this.session.state.movable[0] ?? null) : null;
+    this.updateHud();
+    this.refresh(false);
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -508,21 +530,35 @@ export class LudoScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.state;
-    this.shell.setChip("turn", this.session.over ? "OVER" : state.turn === 0 ? "RED" : "BLUE");
+    this.shell.setChip(
+      "turn",
+      this.session.over ? "OVER" : (SEAT_LABELS[state.turn] ?? "?").toUpperCase(),
+    );
     this.shell.setChip("status", this.statusText());
     this.shell.setChip("level", this.session.levelLabel);
     this.shell.setChip("objective", this.session.objectiveLabel);
-    this.shell.setChip("you", `${this.session.humanHome}/4 \u00b7 ${state.caps[0]} caps`);
-    this.shell.setChip("ai", `${this.session.aiHome}/4 \u00b7 ${state.caps[1]} caps`);
+    const seat = this.session.onlineSeat;
+    const rivalSeat = (seat + 1) % Math.max(2, state.activeSeats);
+    const rival: Seat = isSeat(rivalSeat) ? rivalSeat : 0;
+    this.shell.setChip("you", `${this.session.humanHome}/4 \u00b7 ${state.caps[seat]} caps`);
+    this.shell.setChip("ai", `${this.session.aiHome}/4 \u00b7 ${state.caps[rival]} caps`);
     this.shell.setChip("best", this.session.bestLabel);
     this.shell.setChip("mode", this.session.modeLabel);
+    this.shell.setActiveSeat(seat);
   }
 
   private statusText(): string {
     const state = this.session.state;
     if (this.session.over) {
+      if (this.session.onlineMode) {
+        return state.winner === this.session.onlineSeat ? "You win" : "You lose";
+      }
       if (state.winner === 0) return state.levelCleared ? "Level cleared" : "You win";
       return "Blue wins";
+    }
+    if (this.session.onlineMode) {
+      if (this.session.humanTurn) return state.phase === "choose" ? "Pick a pawn" : "Your turn";
+      return state.phase === "choose" ? `P${state.turn + 1} picking` : `P${state.turn + 1} thinking`;
     }
     if (state.turn === 0) return state.phase === "choose" ? "Pick a pawn" : "Your turn";
     return state.phase === "choose" ? "Blue picking" : "Blue thinking";
@@ -584,38 +620,25 @@ export class LudoScene extends Phaser.Scene {
     this.drawYard(graphics, px, py, scale, 360, 360, BLUE_PALETTE);
 
     const trackFill = (trackIndex: number): number => {
-      if (trackIndex === SEAT_START[0]) return RED_PALETTE.start;
-      if (trackIndex === DECOR_START[0]) return GREEN_PALETTE.start;
-      if (trackIndex === SEAT_START[1]) return BLUE_PALETTE.start;
-      if (trackIndex === DECOR_START[1]) return YELLOW_PALETTE.start;
+      const seat = SEAT_START.indexOf(trackIndex);
+      if (isSeat(seat)) return paletteFor(seat).start;
       return TRACK_FILL;
     };
     TRACK.forEach((coord, index) => {
       this.drawCell(graphics, px, py, scale, coord, trackFill(index));
     });
 
-    SEAT_STRETCH.forEach((cells, seat) => {
-      const palette = seat === 0 ? RED_PALETTE : BLUE_PALETTE;
-      for (const coord of cells) this.drawCell(graphics, px, py, scale, coord, palette.stretch);
-    });
-    DECOR_STRETCH.forEach((cells, index) => {
-      const palette = index === 0 ? GREEN_PALETTE : YELLOW_PALETTE;
+    SEAT_STRETCH.forEach((cells, index) => {
+      const seat = isSeat(index) ? index : 0;
+      const palette = paletteFor(seat);
       for (const coord of cells) this.drawCell(graphics, px, py, scale, coord, palette.stretch);
     });
 
     for (const trackIndex of SAFE_TRACK) {
       const coord = TRACK[trackIndex];
       if (!coord) continue;
-      const color =
-        trackIndex === SEAT_START[0]
-          ? RED_PALETTE.color
-          : trackIndex === DECOR_START[0]
-            ? GREEN_PALETTE.color
-            : trackIndex === SEAT_START[1]
-              ? BLUE_PALETTE.color
-              : trackIndex === DECOR_START[1]
-                ? YELLOW_PALETTE.color
-                : SAFE_STROKE;
+      const startSeat = SEAT_START.indexOf(trackIndex);
+      const color = isSeat(startSeat) ? paletteFor(startSeat).color : SAFE_STROKE;
       this.drawStar(graphics, px(coord[0] * CELL + CELL / 2), py(coord[1] * CELL + CELL / 2), scale, color);
     }
 
@@ -628,8 +651,9 @@ export class LudoScene extends Phaser.Scene {
     graphics.fillStyle(YELLOW_PALETTE.tri, 0.95);
     graphics.fillTriangle(px(240), py(360), px(360), py(360), px(300), py(300));
 
-    YARD_SLOTS.forEach((slots, seat) => {
-      const palette = seat === 0 ? RED_PALETTE : BLUE_PALETTE;
+    YARD_SLOTS.forEach((slots, index) => {
+      const seat = isSeat(index) ? index : 0;
+      const palette = paletteFor(seat);
       for (const point of slots) {
         graphics.fillStyle(0x0b1220, 1);
         graphics.fillCircle(px(point.x), py(point.y), 17 * scale);
@@ -638,8 +662,9 @@ export class LudoScene extends Phaser.Scene {
       }
     });
 
-    HOME_SPOTS.forEach((spots, seat) => {
-      const palette = seat === 0 ? RED_PALETTE : BLUE_PALETTE;
+    HOME_SPOTS.forEach((spots, index) => {
+      const seat = isSeat(index) ? index : 0;
+      const palette = paletteFor(seat);
       for (const point of spots) {
         graphics.fillStyle(0x0b1220, 0.9);
         graphics.fillCircle(px(point.x), py(point.y), 7.5 * scale);
@@ -710,9 +735,10 @@ export class LudoScene extends Phaser.Scene {
 
     const state = this.session.state;
     const groups = new Map<string, number[]>();
-    for (let seat = 0; seat < 2; seat += 1) {
+    for (const seat of [0, 1, 2, 3] as const) {
+      if (seat >= state.activeSeats) continue;
       for (let pawn = 0; pawn < 4; pawn += 1) {
-        const key = this.locationKey(seat as Seat, pawn);
+        const key = this.locationKey(seat, pawn);
         const list = groups.get(key) ?? [];
         list.push(seat * 4 + pawn);
         groups.set(key, list);
@@ -763,13 +789,13 @@ export class LudoScene extends Phaser.Scene {
     y: number,
   ): Phaser.GameObjects.Container {
     const scale = this.metrics.scale;
-    const palette = seat === 0 ? RED_PALETTE : BLUE_PALETTE;
+    const palette = paletteFor(seat);
     const canPick =
       !this.isFrozen() &&
       this.session.canHumanChoose &&
-      seat === 0 &&
+      seat === this.session.onlineSeat &&
       this.session.state.movable.includes(pawn);
-    const hinted = seat === 0 && this.session.hintPawnIndex === pawn;
+    const hinted = seat === this.session.onlineSeat && this.session.hintPawnIndex === pawn;
 
     const ring = this.add.circle(0, 0, 15.5 * scale);
     ring.setStrokeStyle(Math.max(1, 3 * scale), hinted ? ACCENT : palette.color, 1);

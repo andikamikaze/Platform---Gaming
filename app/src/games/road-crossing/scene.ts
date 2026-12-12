@@ -877,10 +877,7 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip(
-      "level",
-      session.endless ? `E${session.levelIndex - CAMPAIGN_LEVELS}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,
-    );
+    this.shell.setChip("level", session.chipLabel());
     this.shell.setChip("status", session.statusText(this.shell.isPaused()));
     this.shell.setChip("time", session.timeText());
     this.shell.setChip("target", String(session.level.target));

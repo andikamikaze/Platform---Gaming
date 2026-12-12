@@ -112,6 +112,16 @@ describe("pemimpin-nusantara session", () => {
     expect(loadSave(storage).best).toBe(0);
   });
 
+  it("migrates a flat level field into progress", () => {
+    const storage = new MemoryStorage();
+    // Shape written by the audit level override on a fresh save.
+    storage.setItem(STORAGE_KEY, JSON.stringify({ schema: 2, unlocked: 100, level: 100, unlockedLevel: 100, currentLevel: 100 }));
+    const loaded = loadSave(storage);
+    expect(loaded.progress.currentLevel).toBe(100);
+    expect(loaded.progress.unlockedLevel).toBe(100);
+    expect(new PemimpinSession(storage).levelNum).toBe(100);
+  });
+
   it("plays a full level to an end state without crashing", () => {
     const session = new PemimpinSession(new MemoryStorage(), 1);
     session.announcePromises([0, 1, 2]);
@@ -146,5 +156,56 @@ describe("pemimpin-nusantara session", () => {
     expect(session.state.phase).toBe("end");
     expect(guard).toBeLessThan(200);
     expect(session.state.log.length).toBeGreaterThan(0);
+  });
+});
+
+describe("pemimpin-nusantara resume", () => {
+  function resumeStorage(level: number): MemoryStorage {
+    const storage = new MemoryStorage();
+    const save = loadSave(storage);
+    save.progress.unlockedLevel = level;
+    save.progress.currentLevel = level;
+    saveSave(storage, save);
+    return storage;
+  }
+
+  it.each([100, 101])("restores level %i from progress.currentLevel", (level) => {
+    const session = new PemimpinSession(resumeStorage(level));
+    expect(session.levelNum).toBe(level);
+    expect(session.state.levelNum).toBe(level);
+    expect(session.levelLabel).toBe(`L${level}`);
+    expect(session.level.id).toBe(level);
+  });
+
+  it.each([100, 101])("keeps level %i on restart and advances past it after a win", (level) => {
+    const storage = resumeStorage(level);
+    const session = new PemimpinSession(storage);
+
+    session.newGame();
+    expect(session.levelNum).toBe(level);
+    expect(loadSave(storage).progress.currentLevel).toBe(level);
+
+    session.state.over = { win: true, why: "test", sc: 0, levelNum: level, nextLevel: level + 1 };
+    session.continueAfterEnd();
+    expect(session.levelNum).toBe(level + 1);
+    expect(session.state.levelNum).toBe(level + 1);
+    expect(session.levelLabel).toBe(`L${level + 1}`);
+    expect(loadSave(storage).progress.currentLevel).toBe(level + 1);
+  });
+
+  it("retries the resumed level instead of falling back to the first levels", () => {
+    const session = new PemimpinSession(resumeStorage(100));
+    session.state.over = { win: false, why: "test", sc: 0, levelNum: 100, nextLevel: 100 };
+    session.continueAfterEnd();
+    expect(session.levelNum).toBe(100);
+    expect(session.state.levelNum).toBe(100);
+  });
+
+  it("persists a level jump as the resume point", () => {
+    const storage = new MemoryStorage();
+    const session = new PemimpinSession(storage);
+    session.newGame(57);
+    expect(loadSave(storage).progress.currentLevel).toBe(57);
+    expect(new PemimpinSession(storage).levelNum).toBe(57);
   });
 });

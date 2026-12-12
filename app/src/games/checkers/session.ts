@@ -6,6 +6,8 @@
  * Progress uses the gamespace.v2 namespace; legacy checkersCampaign keys are
  * intentionally ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   type BotConfig,
   type Color,
@@ -30,6 +32,13 @@ import {
   standardBoard,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type CheckersLevel, levelConfig } from "./levels";
+import {
+  type OnlineCheckersAction,
+  type OnlineCheckersState,
+  applyOnlineCheckers,
+  createOnlineCheckersState,
+  seatColor,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.checkers";
 const SCHEMA = 1;
@@ -101,7 +110,9 @@ export class CheckersSession {
   cheats: CheckersCheats = { remove: false, free: false, extra: false };
   movesThisLevel = 0;
   lastResult: CheckersResult | null = null;
+  online: OnlineTurnRoom<OnlineCheckersState, OnlineCheckersAction> | null = null;
 
+  private onlineResultRound = 0;
   private progress: Progress;
   private history: GameState[] = [];
   private cheated = false;
@@ -156,7 +167,66 @@ export class CheckersSession {
   }
 
   get needsAi(): boolean {
+    if (this.online) return false;
     return !this.state.result && this.mode !== "local" && this.state.turn === "b";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get myColor(): Color {
+    return this.online ? seatColor(this.online.seat) : "r";
+  }
+
+  enableOnline(room: RoomContext<OnlineCheckersState, OnlineCheckersAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineCheckersState,
+      apply: applyOnlineCheckers,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  private applyOnlineView(state: OnlineCheckersState): void {
+    this.state = { ...state.game, board: state.game.board.slice() };
+    this.selected = this.state.chain >= 0 ? this.state.chain : -1;
+    this.hint = null;
+    this.events.onHud?.();
+
+    if (this.state.result && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const winner = this.state.result.winner;
+      this.events.onResult?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        winner,
+        reason: this.state.result.reason,
+        won: winner === this.myColor,
+        draw: winner === null,
+        objectiveMet: winner === this.myColor,
+        moves: this.movesThisLevel,
+        best: false,
+        cheated: false,
+        endless: false,
+        mode: "local",
+        title: winner === null ? "Draw" : winner === this.myColor ? "You win!" : "You lose",
+        detail: `Kamu ${this.myColor === "r" ? "Red" : "Black"}.`,
+      });
+    }
   }
 
   get canUndo(): boolean {
@@ -172,17 +242,20 @@ export class CheckersSession {
   }
 
   get bestLabel(): string {
+    if (this.online) return `Room ${this.online.code}`;
     const best = this.bestMoves;
     return best === null ? "\u2014" : String(best);
   }
 
   get modeLabel(): string {
+    if (this.online) return "Online";
     if (this.mode === "campaign") return "Campaign";
     if (this.mode === "bot") return `vs Bot ${this.elo}`;
     return "2 Players";
   }
 
   get levelLabel(): string {
+    if (this.online) return "Online";
     if (this.mode !== "campaign") return this.mode === "bot" ? "AI" : "2P";
     return this.levelIndex > CAMPAIGN_LEVELS
       ? `E${this.levelIndex - CAMPAIGN_LEVELS}`
@@ -190,6 +263,7 @@ export class CheckersSession {
   }
 
   get objectiveLabel(): string {
+    if (this.online) return "Win the game";
     if (this.mode !== "campaign") return "Win the game";
     return objectiveText(this.level.objective);
   }
@@ -205,6 +279,7 @@ export class CheckersSession {
   }
 
   isHumanColor(color: Color): boolean {
+    if (this.online) return color === this.myColor;
     return this.mode === "local" || color === "r";
   }
 
@@ -218,6 +293,15 @@ export class CheckersSession {
 
   statusText(): string {
     const result = this.state.result;
+    if (this.online) {
+      if (result) {
+        if (result.winner === null) return "Draw";
+        return result.winner === this.myColor ? "You win" : "You lose";
+      }
+      if (this.state.chain >= 0) return "Chain jump";
+      if (this.humanTurn) return movesFor(this.state).type === "jump" ? "Forced jump" : "Your turn";
+      return `${colorName(this.state.turn)} thinking\u2026`;
+    }
     if (result) {
       if (result.winner === null) return "Draw";
       if (this.mode === "local") return `${colorName(result.winner)} wins`;
@@ -232,31 +316,40 @@ export class CheckersSession {
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     if (this.mode === "campaign") this.setup(this.levelIndex);
     else this.startMode(this.mode);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     if (this.mode === "campaign") this.setup(this.levelIndex + 1);
     else this.startMode(this.mode);
     this.events.onHud?.();
   }
 
   load(index: number): void {
+    if (this.online) return;
     this.setup(index);
     this.events.onHud?.();
   }
 
   previousLevel(): void {
+    if (this.online) return;
     this.load(Math.max(1, this.levelIndex - 1));
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.load(this.levelIndex + 1);
   }
 
   startMode(mode: Submode): void {
+    if (this.online) return;
     this.mode = mode;
     this.selected = -1;
     this.hint = null;
@@ -276,6 +369,7 @@ export class CheckersSession {
   }
 
   cycleMode(): Submode {
+    if (this.online) return this.mode;
     const next: Submode =
       this.mode === "campaign" ? "bot" : this.mode === "bot" ? "local" : "campaign";
     this.startMode(next);
@@ -283,6 +377,7 @@ export class CheckersSession {
   }
 
   cycleElo(): number {
+    if (this.online) return this.elo;
     const index = ELO_LADDER.indexOf(this.elo);
     this.elo = ELO_LADDER[(index + 1) % ELO_LADDER.length] ?? 1200;
     this.events.onHud?.();
@@ -332,6 +427,13 @@ export class CheckersSession {
   applyMove(f: number, t: number, fromAi = false): boolean {
     const before = this.state;
     if (before.result) return false;
+    if (this.online) {
+      if (!this.humanTurn) return false;
+      const move = this.legalNow().list.find((entry) => entry.f === f && entry.t === t);
+      if (!move) return false;
+      this.online.send({ type: "step", f, t });
+      return true;
+    }
     const list = fromAi ? movesFor(before).list : this.legalNow().list;
     const move = list.find((m) => m.f === f && m.t === t);
     if (!move) return false;
@@ -354,7 +456,7 @@ export class CheckersSession {
 
   /** The AI turn as a full jump chain, or null when it is not the AI's turn. */
   chooseAiTurn(): TurnMove | null {
-    if (!this.needsAi) return null;
+    if (this.online || !this.needsAi) return null;
     return chooseBotMove(
       this.state.board,
       this.state.turn,
@@ -366,7 +468,7 @@ export class CheckersSession {
 
   /** Deterministic best move for the hint action. */
   showHint(): StepMove | null {
-    if (this.state.result || !this.humanTurn) return null;
+    if (this.online || this.state.result || !this.humanTurn) return null;
     const move = bestTurnMove(this.state.board, this.state.turn, 5);
     this.hint = move?.steps[0] ?? null;
     return this.hint;
@@ -377,6 +479,7 @@ export class CheckersSession {
   }
 
   undo(): boolean {
+    if (this.online) return false;
     let snapshot = this.history.pop();
     if (!snapshot) return false;
     if (this.mode !== "local") {
@@ -400,6 +503,7 @@ export class CheckersSession {
   /* --------------------------------- cheats -------------------------------- */
 
   toggleCheat(key: keyof CheckersCheats): boolean {
+    if (this.online) return false;
     this.cheats[key] = !this.cheats[key];
     if (key === "remove") this.selected = -1;
     this.hint = null;
@@ -408,6 +512,7 @@ export class CheckersSession {
   }
 
   cheatRemove(index: number): boolean {
+    if (this.online) return false;
     if (!this.cheatGuard()) return false;
     const piece = pieceAt(this.state.board, index);
     if (!piece || colorOf(piece) === this.state.turn) return false;
@@ -427,6 +532,7 @@ export class CheckersSession {
   }
 
   cheatCrown(): boolean {
+    if (this.online) return false;
     if (!this.cheatGuard()) return false;
     this.pushSnapshot();
     const board = this.state.board.slice();
@@ -443,6 +549,7 @@ export class CheckersSession {
   }
 
   cheatWin(): boolean {
+    if (this.online) return false;
     if (!this.cheatGuard()) return false;
     this.pushSnapshot();
     const board = this.state.board.slice();

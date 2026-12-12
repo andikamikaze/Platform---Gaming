@@ -1,20 +1,34 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineImposterAction, OnlineImposterState } from "./online";
+import { ImposterOnline } from "./online-controller";
 import { ImposterScene } from "./scene";
 
 class ImposterGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: ImposterScene;
+  private readonly online: ImposterOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ImposterScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new ImposterOnline(
+          room as RoomContext<OnlineImposterState, OnlineImposterAction>,
+          this.scene.session,
+        )
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -79,7 +93,9 @@ class ImposterGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -123,9 +139,9 @@ export const imposterGame: GameDefinition = {
     catLabel: "Casual",
     description:
       "Blend in, give clues and vote out the liar. 100 campaign matches vs AI bots, then endless tables.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -145,7 +161,7 @@ export const imposterGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ImposterGame(shell);
+  create({ shell, room }) {
+    return new ImposterGame(shell, room);
   },
 };

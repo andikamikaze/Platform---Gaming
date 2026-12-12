@@ -1,30 +1,52 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
-import { CAMPAIGN_LEVELS } from "./levels";
+import { CAMPAIGN_LEVELS, type PatternPartyLevel } from "./levels";
+import { PATTERN_ADAPTER, PATTERN_RACE } from "./online";
 import { PatternPartyScene } from "./scene";
 import type { CheatName } from "./session";
 
 class PatternPartyGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: PatternPartyScene;
+  private readonly scene: PatternPartyScene | null;
+  private readonly race: RaceQuizGame<PatternPartyLevel, number> | null;
+  private readonly raceScene: RaceQuizScene<PatternPartyLevel, number> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new PatternPartyScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, PATTERN_RACE, PATTERN_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new PatternPartyScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -37,6 +59,16 @@ class PatternPartyGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const toggle = (name: CheatName, label: string): HTMLElement =>
       h(
         "button",
@@ -44,11 +76,11 @@ class PatternPartyGame implements GameInstance {
           class: "shell-button",
           type: "button",
           onclick: () => {
-            this.scene.toggleCheat(name);
+            scene.toggleCheat(name);
             this.cheats();
           },
         },
-        `${label}: ${this.scene.isCheatOn(name) ? "ON" : "OFF"}`,
+        `${label}: ${scene.isCheatOn(name) ? "ON" : "OFF"}`,
       );
 
     this.shell.showDialog("cheats", {
@@ -72,7 +104,7 @@ class PatternPartyGame implements GameInstance {
               class: "shell-button",
               type: "button",
               onclick: () => {
-                this.scene.addPointCheat();
+                scene.addPointCheat();
                 this.shell.hideDialog("cheats");
               },
             },
@@ -83,7 +115,9 @@ class PatternPartyGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -123,9 +157,9 @@ export const patternPartyGame: GameDefinition = {
     catLabel: "Kids",
     description:
       "Spot the rule and tap the tile that comes next in this singleplayer pattern puzzle. 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1 / 100" },
@@ -143,7 +177,7 @@ export const patternPartyGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new PatternPartyGame(shell);
+  create({ shell, room }) {
+    return new PatternPartyGame(shell, room);
   },
 };

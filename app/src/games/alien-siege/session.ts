@@ -18,6 +18,7 @@ import {
   stepGame,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig, levelLabel } from "./levels";
+import type { AlienOnlineState, AlienSiegeOnline } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.alien-siege";
 const SCHEMA = 1;
@@ -56,6 +57,7 @@ export class AlienSiegeSession {
   state: GameState | null = null;
   speed = 1;
   paused = false;
+  online: AlienSiegeOnline | null = null;
 
   private progress: Progress;
   private readonly events: AlienSiegeEvents;
@@ -146,15 +148,32 @@ export class AlienSiegeSession {
     this.start(index);
   }
 
+  /* --------------------------------- online -------------------------------- */
+
+  setOnline(online: AlienSiegeOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Adopts a host snapshot: guests render it, the host keeps its live state. */
+  applyOnlineState(state: AlienOnlineState): void {
+    this.state = state.game;
+    this.levelIndex = Math.max(1, Math.floor(state.game.levelNum) || 1);
+  }
+
   /* -------------------------------- gameplay ------------------------------- */
 
   apply(action: PlayerAction, actor = 0): void {
     if (!this.state) return;
+    if (this.online) {
+      this.online.sendAction(action);
+      return;
+    }
     applyAction(this.state, action, actor);
   }
 
   cheat(code: string): void {
-    if (!this.state) return;
+    if (!this.state || this.online) return;
     if (code === "speed") {
       this.speed = this.speed >= 3 ? 1 : this.speed + 1;
       this.state.cheated = 1;
@@ -166,7 +185,7 @@ export class AlienSiegeSession {
   /** Advances the simulation in fixed 1/30s steps. Emits the result once. */
   step(deltaSeconds: number): void {
     const S = this.state;
-    if (!S || this.paused) return;
+    if (!S || this.paused || this.online) return;
     if (S.over) {
       if (!this.reported) this.finish(S);
       return;

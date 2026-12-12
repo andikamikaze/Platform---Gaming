@@ -6,6 +6,8 @@
  * Progress uses the gamespace.v2 namespace; legacy reversiCampaignV2 keys are
  * intentionally ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   BLACK,
   BOARD_SIZE,
@@ -27,6 +29,13 @@ import {
   parseBoardRows,
 } from "./logic";
 import { type ReversiLevel, levelConfig } from "./levels";
+import {
+  type OnlineReversiAction,
+  type OnlineReversiState,
+  applyOnlineReversi,
+  createOnlineReversiState,
+  seatDisc,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.reversi";
 const SCHEMA = 1;
@@ -82,7 +91,9 @@ export class ReversiSession {
   notice: string | null = null;
   moves = 0;
   lastResult: ReversiResult | null = null;
+  online: OnlineTurnRoom<OnlineReversiState, OnlineReversiAction> | null = null;
 
+  private onlineResultRound = 0;
   private progress: Progress;
   private cheated = false;
   private lastAiPass = false;
@@ -129,23 +140,105 @@ export class ReversiSession {
   }
 
   get hintMove(): Move | null {
-    if (this.over || this.awaiting !== "player") return null;
+    if (this.online || this.over || this.awaiting !== "player") return null;
     return bestMove(legalMoves(this.board, BLACK));
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get myDisc(): Player {
+    return this.online ? seatDisc(this.online.seat) : BLACK;
+  }
+
+  get turnIsHuman(): boolean {
+    return !this.over && this.turn === this.myDisc;
+  }
+
+  enableOnline(room: RoomContext<OnlineReversiState, OnlineReversiAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineReversiState,
+      apply: applyOnlineReversi,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  /** Online intent; returns a local preview Move for the flip animation. */
+  humanPlace(row: number, col: number): Move | null {
+    if (!this.online) return null;
+    if (!this.turnIsHuman) return null;
+    const flips = flipsFor(this.board, row, col, this.myDisc);
+    if (!flips) return null;
+    this.online.send({ type: "move", row, col });
+    return { row, col, flips };
+  }
+
+  private applyOnlineView(state: OnlineReversiState): void {
+    this.board = state.board.map((row) => row.slice());
+    this.turn = seatDisc(state.turn);
+    this.over = state.over;
+    this.awaiting = state.over ? "over" : state.turn === this.onlineSeat ? "player" : "ai";
+    this.notice = state.notice;
+    this.moves += 1;
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const { black, white } = countDiscs(this.board);
+      const seat = this.onlineSeat;
+      const won = state.winner === seat;
+      this.events.onWin?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        objective: { type: "win" },
+        met: won,
+        gameWon: won,
+        draw: state.winner === null,
+        black,
+        white,
+        margin: black - white,
+        moves: 0,
+        best: false,
+        cheated: false,
+        endless: false,
+      });
+    }
   }
 
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.setup(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.setup(this.levelIndex + 1);
     this.events.onHud?.();
   }
 
   load(index: number): void {
+    if (this.online) return;
     this.setup(index);
     this.events.onHud?.();
   }
@@ -154,6 +247,7 @@ export class ReversiSession {
 
   /** Human places a black disc. Returns the applied move or null. */
   place(row: number, col: number): Move | null {
+    if (this.online) return this.humanPlace(row, col);
     if (this.over || this.awaiting !== "player" || this.turn !== BLACK) return null;
     const flips = flipsFor(this.board, row, col, BLACK);
     if (!flips) return null;
@@ -166,6 +260,7 @@ export class ReversiSession {
 
   /** AI places a white disc. Returns the applied move or null. */
   playAi(): Move | null {
+    if (this.online) return null;
     if (this.over || this.awaiting !== "ai" || this.turn !== WHITE) return null;
     const move = chooseAiMove(this.board, WHITE, this.aiDifficulty, this.random);
     if (!move) {
@@ -189,6 +284,7 @@ export class ReversiSession {
 
   /** Cheat: the human best move is played automatically. */
   playAuto(): Move | null {
+    if (this.online) return null;
     if (this.over || this.awaiting !== "player" || !this.cheats.auto) return null;
     const move = bestMove(legalMoves(this.board, BLACK));
     if (!move) return null;
@@ -201,6 +297,7 @@ export class ReversiSession {
   /* --------------------------------- cheats -------------------------------- */
 
   toggleAuto(): boolean {
+    if (this.online) return false;
     this.cheats.auto = !this.cheats.auto;
     if (this.cheats.auto) this.cheated = true;
     this.events.onHud?.();
@@ -208,6 +305,7 @@ export class ReversiSession {
   }
 
   toggleHint(): boolean {
+    if (this.online) return false;
     this.cheats.hint = !this.cheats.hint;
     if (this.cheats.hint) this.cheated = true;
     this.events.onHud?.();
@@ -215,6 +313,7 @@ export class ReversiSession {
   }
 
   toggleDifficulty(): AiDifficulty {
+    if (this.online) return this.aiDifficulty;
     this.aiDifficulty = this.aiDifficulty === "greedy" ? "easy" : "greedy";
     if (this.aiDifficulty !== this.level.ai) this.cheated = true;
     this.events.onHud?.();
@@ -223,7 +322,7 @@ export class ReversiSession {
 
   /** Cheat: flip one random AI disc to black. */
   cheatFlip(): boolean {
-    if (this.over) return false;
+    if (this.online || this.over) return false;
     const whites: { row: number; col: number }[] = [];
     for (let row = 0; row < BOARD_SIZE; row += 1) {
       for (let col = 0; col < BOARD_SIZE; col += 1) {
@@ -243,7 +342,7 @@ export class ReversiSession {
 
   /** Cheat: make every disc black and end the level as a win. */
   cheatWin(): boolean {
-    if (this.over) return false;
+    if (this.online || this.over) return false;
     this.board = this.board.map((row) => row.map((): typeof BLACK => BLACK));
     this.cheated = true;
     this.finish();

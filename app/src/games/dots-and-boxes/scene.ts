@@ -37,7 +37,7 @@ export interface DotsSceneHooks {
 export class DotsAndBoxesScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: DotsSceneHooks;
-  private readonly session: DotsSession;
+  readonly session: DotsSession;
 
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private boxGfx: Phaser.GameObjects.Graphics | null = null;
@@ -55,6 +55,7 @@ export class DotsAndBoxesScene extends Phaser.Scene {
   private cursorKey = "";
   private hoverKey: string | null = null;
   private botElapsed = 0;
+  private onlineVersion = -1;
   private flashMessage = "";
   private lastStatus = "";
   private flashTimer: Phaser.Time.TimerEvent | null = null;
@@ -87,6 +88,7 @@ export class DotsAndBoxesScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.syncOnline();
     this.refreshStatus();
     if (!this.boardLayer) return;
 
@@ -102,7 +104,7 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     }
     if (this.session.state.over) return;
 
-    if (this.session.state.turn === 2) {
+    if (this.session.state.turn === 2 && !this.session.onlineMode) {
       this.botElapsed += delta;
       const delay = this.session.cheats.dumb ? 320 : this.session.effectiveDumb() > 0.5 ? 380 : 560;
       if (this.botElapsed >= delay) {
@@ -113,6 +115,15 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     } else {
       this.botElapsed = 0;
     }
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.ensureCursor();
+    this.updateHud();
+    this.renderBoard();
   }
 
   /* ------------------------------ lifecycle ------------------------------ */
@@ -240,6 +251,13 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     if (this.shell.isDialogOpen("help")) return "How to play";
     if (this.shell.isDialogOpen("cheats")) return "Cheats";
     const state = this.session.state;
+    if (this.session.onlineMode) {
+      if (state.over) {
+        if (this.session.you === this.session.them) return "Draw";
+        return this.session.you > this.session.them ? "You win!" : "You lose";
+      }
+      return this.canAct() ? "Your turn" : `${this.session.turnLabel} thinking...`;
+    }
     if (state.over) {
       if (this.session.objectiveMet) return "Level clear!";
       return this.session.you === this.session.them ? "Draw - try again" : "Objective failed - try again";
@@ -263,7 +281,13 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     this.shell.setChip("left", String(this.session.remaining));
     this.shell.setChip("goal", this.session.objectiveLabel);
     this.shell.setChip("mode", this.session.modeLabel);
-    this.shell.setChip("best", String(this.session.bestScore));
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : String(this.session.bestScore),
+    );
+    this.shell.setActiveSeat(
+      (this.session.onlineMode ? this.session.onlineSeat : this.session.state.turn - 1) as 0 | 1 | 2 | 3,
+    );
     this.refreshStatus();
   }
 
@@ -277,6 +301,19 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     this.updateHud();
     this.resultTimer?.remove(false);
     this.resultTimer = this.time.delayedCall(420, () => {
+      if (this.session.onlineMode) {
+        const title =
+          result.you === result.them ? "Draw" : result.won ? "You win!" : "You lose";
+        this.shell.showDialog("result", {
+          title,
+          body: `Room ${this.session.online?.code ?? ""}. Kamu ${result.you} - ${result.them} lawan.`,
+          actions: [
+            { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+            { label: "Close" },
+          ],
+        });
+        return;
+      }
       if (!this.session.over || this.session.levelIndex !== result.level) return;
       const title = result.won
         ? result.best

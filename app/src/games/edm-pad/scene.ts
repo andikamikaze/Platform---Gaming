@@ -156,6 +156,11 @@ export class EdmPadScene extends Phaser.Scene {
     this.paintSteps();
   }
 
+  /** Session shared with the online controller when the game runs in a room. */
+  get padSession(): EdmPadSession {
+    return this.session;
+  }
+
   savedLoops(): SavedLoop[] {
     return this.session.savedLoops.map((loop) => ({ ...loop, hits: loop.hits.map((hit) => ({ ...hit })) }));
   }

@@ -23,6 +23,7 @@ import {
   whackEvent,
 } from "./logic";
 import { CAMPAIGN_LEVELS, clampLevelIndex, levelConfig, type WhackAMoleLevel } from "./levels";
+import type { WhackAMoleOnline, WhackOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.whack-a-mole";
 const SCHEMA = 1;
@@ -120,6 +121,7 @@ export class WhackAMoleSession {
     reveal: false,
   };
   cheated = false;
+  online: WhackAMoleOnline | null = null;
 
   private progress: WhackAMoleProgress;
   private readonly events: WhackAMoleEvents;
@@ -175,6 +177,38 @@ export class WhackAMoleSession {
 
   get ended(): boolean {
     return this.waveState.status === "ended";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineOver(): boolean {
+    return this.online?.state.over ?? false;
+  }
+
+  get onlineWinner(): number | null {
+    return this.online?.state.winner ?? null;
+  }
+
+  get onlineScores(): readonly number[] {
+    return this.online?.state.scores ?? [];
+  }
+
+  setOnline(online: WhackAMoleOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Host snapshot bridge: the scene renders the authoritative board. */
+  applyOnlineState(state: WhackOnlineState): void {
+    this.waveState = state.board;
+    this.score = state.scores[this.online?.seat ?? 0] ?? 0;
+    this.events.onHud?.();
   }
 
   /* ------------------------------- lifecycle ------------------------------ */

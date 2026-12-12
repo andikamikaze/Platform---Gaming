@@ -4,9 +4,11 @@
  * generator for 101+, with progress stored under gamespace.v2.clash-tactic.
  */
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { TRAITS, TRAIT_IDS, UNITS } from "./logic";
+import type { OnlineClashAction, OnlineClashState } from "./online";
 import { ClashTacticScene } from "./scene";
 import type { CheatAction } from "./session";
 
@@ -15,13 +17,23 @@ class ClashTacticGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ClashTacticScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ClashTacticScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(
+        room as RoomContext<OnlineClashState, OnlineClashAction>,
+      );
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -44,6 +56,14 @@ class ClashTacticGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const session = this.scene.session;
     const action = (label: string, cheat: CheatAction): HTMLElement => {
       const button = h("button", { class: "shell-button", type: "button" }, label);
@@ -96,7 +116,9 @@ class ClashTacticGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -179,9 +201,9 @@ export const clashTacticGame: GameDefinition = {
     catLabel: "Strategy",
     description:
       "Auto-battler tactics: draft units, build synergies, merge, and outlast the enemy across 100 campaign stages plus endless battles.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "turn", label: "STAGE", initial: "L1 R1" },
@@ -201,7 +223,7 @@ export const clashTacticGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ClashTacticGame(shell);
+  create({ shell, room }) {
+    return new ClashTacticGame(shell, room);
   },
 };

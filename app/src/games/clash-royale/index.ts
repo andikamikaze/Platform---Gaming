@@ -4,22 +4,42 @@
  * generator for 101+, with progress stored under gamespace.v2.clash-royale.
  */
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import { ClashOnline } from "./online";
 import { ClashRoyaleScene } from "./scene";
 
 class ClashRoyaleGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: ClashRoyaleScene;
+  private readonly online: ClashOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ClashRoyaleScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new ClashOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat <= 1 ? (room.seat as 0 | 1) : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -42,6 +62,14 @@ class ClashRoyaleGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const session = this.scene.session;
     const grid = h("div", { class: "shell-cheats" });
     const action = (label: string, run: () => void, keepOpen = false): void => {
@@ -69,7 +97,9 @@ class ClashRoyaleGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -115,9 +145,9 @@ export const clashRoyaleGame: GameDefinition = {
     catLabel: "Strategy",
     description:
       "Deploy cards, spend elixir and destroy enemy towers in a fast 1v1 arena battle. 100 level campaign then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -138,7 +168,7 @@ export const clashRoyaleGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ClashRoyaleGame(shell);
+  create({ shell, room }) {
+    return new ClashRoyaleGame(shell, room);
   },
 };

@@ -22,6 +22,7 @@ import {
   tickDelay,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { SnakeOnline, SnakeOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.snake";
 const SCHEMA = 1;
@@ -139,8 +140,10 @@ export class SnakeSession {
     double: false,
   };
   cheated = false;
+  online: SnakeOnline | null = null;
 
   private progress: SnakeProgress;
+  private onlineOverShown = false;
   private readonly events: SnakeEvents;
   private order: Array<0 | 1> = [0];
   private walls = new Set<number>();
@@ -161,6 +164,15 @@ export class SnakeSession {
 
   get twoPlayers(): boolean {
     return this.mode === "duel";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  /** Seat this client controls: the room seat online, seat 0 offline. */
+  get localSeat(): number {
+    return this.online?.seat ?? 0;
   }
 
   get bestScore(): number {
@@ -208,6 +220,47 @@ export class SnakeSession {
     };
   }
 
+  setOnline(online: SnakeOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Adopts the authoritative realtime snapshot for rendering and HUD. */
+  applyOnlineState(state: SnakeOnlineState): void {
+    this.arena = {
+      size: state.size,
+      seed: 0,
+      walls: [...state.walls],
+      wrap: state.wrap,
+      name: "Online Duel",
+      fallback: false,
+    };
+    this.walls = new Set(state.walls);
+    this.snakes = [[...state.snakes[0]], [...state.snakes[1]]];
+    this.dirs = [state.dirs[0], state.dirs[1]];
+    this.alive = [state.alive[0], state.alive[1]];
+    this.food = state.food;
+    this.scores = [state.scores[0], state.scores[1]];
+    this.target = state.target;
+    this.tick = state.tick;
+    this.phase = state.over ? "over" : state.countMs > 0 ? "count" : "playing";
+    this.count = Math.max(1, Math.ceil(state.countMs / 1000));
+    this.winner = state.winner;
+    this.mode = "duel";
+    this.queues = [[], []];
+    if (state.over) {
+      if (!this.onlineOverShown) {
+        this.onlineOverShown = true;
+        this.events.onToast?.(
+          state.winner === this.localSeat ? "You win!" : state.winner === -1 ? "Draw" : "You lose",
+        );
+      }
+    } else {
+      this.onlineOverShown = false;
+    }
+    this.events.onHud?.();
+  }
+
   /** Loads a level and starts a fresh match. Emits nothing; callers sync once. */
   load(index: number): void {
     this.levelIndex = Math.max(1, Math.floor(index));
@@ -244,6 +297,7 @@ export class SnakeSession {
     this.queues = [[], []];
     this.cheated = this.anyCheat();
     this.frozen = false;
+    this.onlineOverShown = false;
   }
 
   restart(): void {
@@ -288,6 +342,10 @@ export class SnakeSession {
 
   /** Advances countdown and tick clocks. Called once per frame by the scene. */
   update(deltaMs: number): void {
+    if (this.online) {
+      this.online.update();
+      return;
+    }
     if (this.frozen || this.phase === "over" || deltaMs <= 0) return;
 
     if (this.phase === "count") {
@@ -318,6 +376,10 @@ export class SnakeSession {
   }
 
   queueDir(seat: number, dir: Dir): void {
+    if (this.online) {
+      if (seat === this.localSeat) this.online.sendLocalInput(dir);
+      return;
+    }
     if (this.phase !== "playing" && this.phase !== "count") return;
     if (seat !== 0 && seat !== 1) return;
     if (!this.alive[seat] || this.snakes[seat].length === 0 || this.isAuto(seat)) return;

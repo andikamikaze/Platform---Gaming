@@ -1,25 +1,48 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { EmojiGuessCard } from "./logic";
+import { EMOJI_ADAPTER, EMOJI_RACE } from "./online";
 import { EmojiGuessScene } from "./scene";
 
 class EmojiGuessGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: EmojiGuessScene;
+  private readonly scene: EmojiGuessScene | null;
+  private readonly race: RaceQuizGame<EmojiGuessCard, string> | null;
+  private readonly raceScene: RaceQuizScene<EmojiGuessCard, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new EmojiGuessScene(shell);
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, EMOJI_RACE, EMOJI_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new EmojiGuessScene(shell);
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -32,6 +55,16 @@ class EmojiGuessGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const action = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
       label,
       variant,
@@ -45,15 +78,17 @@ class EmojiGuessGame implements GameInstance {
         text: "Cheat runs are marked assisted and are not saved as progress.",
       }),
       actions: [
-        action("Reveal answer", () => this.scene.revealCheat()),
-        action("Solve this card", () => this.scene.solveCheat(), "primary"),
-        action("Free letter", () => this.scene.freeLetterCheat()),
-        action("Refill tries", () => this.scene.refillTriesCheat()),
+        action("Reveal answer", () => scene.revealCheat()),
+        action("Solve this card", () => scene.solveCheat(), "primary"),
+        action("Free letter", () => scene.freeLetterCheat()),
+        action("Refill tries", () => scene.refillTriesCheat()),
       ],
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -65,7 +100,7 @@ function helpBody(): HTMLElement {
     {},
     section("Desktop", [
       "Type the word with your keyboard, then press Enter (or click Go).",
-      "? reveals a letter · Backspace deletes one character.",
+      "? reveals a letter \u00b7 Backspace deletes one character.",
       "Help, Cheats, Pause and Restart live in the top bar; Esc closes dialogs or pauses.",
     ]),
     section("Mobile", [
@@ -83,6 +118,10 @@ function helpBody(): HTMLElement {
       "Level 101+ is a deterministic endless generator from the same card bank.",
       "Progress and the best cleared count are saved in gamespace.v2.emoji-guess.",
     ]),
+    section("Online", [
+      "Di room, semua pemain mendapat kartu yang sama dan memilih satu jawaban per ronde.",
+      "Host menilai jawaban; skor tampil setelah reveal.",
+    ]),
   );
 }
 
@@ -94,9 +133,9 @@ export const emojiGuessGame: GameDefinition = {
     catLabel: "Trivia",
     description:
       "Two pictograms, one word - solve as many as you can. 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -115,7 +154,7 @@ export const emojiGuessGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new EmojiGuessGame(shell);
+  create({ shell, room }) {
+    return new EmojiGuessGame(shell, room);
   },
 };

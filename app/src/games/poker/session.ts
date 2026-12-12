@@ -9,8 +9,10 @@ import {
   type LegalMoves,
   type PokerState,
   type RandomFn,
+  legalMoves as legalMovesForSeat,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { OnlinePokerAction, PokerOnlineBridge } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.poker";
 const SCHEMA = 1;
@@ -48,6 +50,10 @@ export class PokerSession {
   private readonly events: PokerEvents;
   private readonly progress: Progress;
   private carry = 0;
+  online: PokerOnlineBridge | null = null;
+  private onlineView: PokerState | null = null;
+  private onlineResultShown = false;
+  private readonly onlineTable = { active: false, names: [] as string[], chips: 0 };
 
   constructor(events: PokerEvents, scheduler: PokerScheduler, rng: RandomFn = Math.random) {
     this.events = events;
@@ -57,9 +63,13 @@ export class PokerSession {
       rng,
       later: scheduler.later,
       clearTimers: scheduler.clearTimers,
-      publish: () => this.events.onHud?.(),
+      publish: () => {
+        this.events.onHud?.();
+        this.publishOnline();
+      },
       onLevelClear: (num, cheated) => this.handleLevelClear(num, cheated),
       onGameOver: () => this.handleGameOver(),
+      onlineTable: this.onlineTable,
     });
     // Silent setup: the scene is not assigned yet, so no HUD/result events.
     this.engine.load(this.tableFor(this.levelIndex, 0));
@@ -68,7 +78,71 @@ export class PokerSession {
   /* ------------------------------- read state ------------------------------ */
 
   get state(): PokerState | null {
-    return this.engine.state;
+    return this.onlineView ?? this.engine.state;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(bridge: PokerOnlineBridge): void {
+    this.online = bridge;
+    this.onlineTable.active = true;
+    this.onlineTable.names = bridge.names.slice(0, 4);
+    this.onlineTable.chips = 500;
+  }
+
+  /** Host deals the first online hand. */
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    this.onlineTable.active = true;
+    this.onlineTable.names = this.online.names.slice(0, 4);
+    this.onlineTable.chips = 500;
+    this.onlineView = null;
+    this.onlineResultShown = false;
+    this.engine.load(this.tableFor(1, 0));
+    this.engine.begin();
+  }
+
+  applyOnlineAction(action: OnlinePokerAction, seat: number): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      this.startOnline();
+      return;
+    }
+    if (action.type === "nextHand") {
+      this.engine.nextHand();
+      return;
+    }
+    this.engine.actFor(seat, action.kind, action.to);
+  }
+
+  applyPublishedState(state: PokerState): void {
+    this.onlineView = state;
+    this.events.onHud?.();
+    if ((state.phase === "over" || state.phase === "levelEnd") && !this.onlineResultShown) {
+      this.onlineResultShown = true;
+      const seat = this.onlineSeat;
+      const alive = state.players.filter((player) => !player.out);
+      const winner = alive.length === 1 ? state.players.indexOf(alive[0]!) : -1;
+      this.events.onLevelEnd?.({
+        level: 0,
+        cleared: winner === seat,
+        cheated: false,
+        hands: state.handNum,
+        best: 0,
+        newBest: false,
+      });
+    }
+  }
+
+  private publishOnline(): void {
+    const state = this.engine.state;
+    if (state && this.online) this.online.publish(state);
   }
 
   get level() {
@@ -92,7 +166,7 @@ export class PokerSession {
   }
 
   get myChips(): number {
-    return this.engine.state?.players[0]?.chips ?? 0;
+    return this.state?.players[this.onlineSeat]?.chips ?? 0;
   }
 
   get handNum(): number {
@@ -100,12 +174,12 @@ export class PokerSession {
   }
 
   get phase(): PokerState["phase"] {
-    return this.engine.state?.phase ?? "idle";
+    return this.state?.phase ?? "idle";
   }
 
   get turnIsHuman(): boolean {
-    const state = this.engine.state;
-    return Boolean(state && state.phase === "betting" && state.turnIdx === 0);
+    const state = this.state;
+    return Boolean(state && state.phase === "betting" && state.turnIdx === this.onlineSeat);
   }
 
   get cheatsUsed(): boolean {
@@ -117,23 +191,29 @@ export class PokerSession {
   }
 
   legalMoves(): LegalMoves | null {
-    const state = this.engine.state;
-    return state ? legalMovesFor(state) : null;
+    const state = this.state;
+    return state ? legalMovesForSeat(state, this.onlineSeat) : null;
   }
 
   /* -------------------------------- lifecycle ------------------------------ */
 
   /** Deals the first hand; call from the scene once the view exists. */
   begin(): void {
+    if (this.online) return;
     this.engine.begin();
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.phase === "over" || this.phase === "levelEnd") this.online.send({ type: "rematch" });
+      return;
+    }
     this.engine.load(this.tableFor(this.levelIndex, this.carry));
     this.engine.begin();
   }
 
   next(): void {
+    if (this.online) return;
     const carry = this.myChips;
     this.levelIndex += 1;
     this.carry = this.levelIndex > CAMPAIGN_LEVELS ? carry : 0;
@@ -142,6 +222,7 @@ export class PokerSession {
   }
 
   startAt(index: number): void {
+    if (this.online) return;
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.carry = 0;
     this.engine.load(this.tableFor(this.levelIndex, 0));
@@ -149,22 +230,34 @@ export class PokerSession {
   }
 
   nextHand(): void {
+    if (this.online) {
+      this.online.send({ type: "nextHand" });
+      return;
+    }
     this.engine.nextHand();
   }
 
   act(kind: "fold" | "call" | "raise" | "allin", to?: number): boolean {
+    if (this.online) {
+      if (!this.turnIsHuman) return false;
+      this.online.send({ type: "act", kind, ...(to === undefined ? {} : { to }) });
+      return true;
+    }
     return this.engine.act(kind, to);
   }
 
   setCheat(key: keyof CheatState, on: boolean): void {
+    if (this.online) return;
     this.engine.setCheat(key, on);
   }
 
   addChips(): void {
+    if (this.online) return;
     this.engine.addChips();
   }
 
   forceFold(): void {
+    if (this.online) return;
     this.engine.forceFold();
   }
 
@@ -183,6 +276,7 @@ export class PokerSession {
   }
 
   private handleLevelClear(num: number, cheated: boolean): void {
+    if (this.online) return;
     const newBest = !cheated && num > this.progress.bestLevel;
     if (!cheated) {
       this.progress.bestLevel = Math.max(this.progress.bestLevel, num);
@@ -201,6 +295,7 @@ export class PokerSession {
   }
 
   private handleGameOver(): void {
+    if (this.online) return;
     this.events.onLevelEnd?.({
       level: this.levelIndex,
       cleared: false,
@@ -210,17 +305,6 @@ export class PokerSession {
       newBest: false,
     });
   }
-}
-
-function legalMovesFor(state: PokerState): LegalMoves {
-  const player = state.players[0];
-  const betRound = player?.betRound ?? 0;
-  const chips = player?.chips ?? 0;
-  const toCall = Math.max(0, state.curBet - betRound);
-  const maxTo = betRound + chips;
-  const minTo = state.curBet + state.minRaise;
-  const pot = state.players.reduce((sum, entry) => sum + entry.contributed, 0);
-  return { toCall, maxTo, minTo, pot, canRaise: chips > toCall && maxTo >= minTo };
 }
 
 function freshProgress(): Progress {

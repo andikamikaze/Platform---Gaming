@@ -1,30 +1,52 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { PAYTABLE, RTP, type SlotCheatOp, type SymbolId } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { SLOT_ADAPTER, SLOT_RACE, type SlotQuestion } from "./online";
 import { SlotMachineScene } from "./scene";
 
 class SlotMachineGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: SlotMachineScene;
+  private readonly scene: SlotMachineScene | null;
+  private readonly race: RaceQuizGame<SlotQuestion, boolean> | null;
+  private readonly raceScene: RaceQuizScene<SlotQuestion, boolean> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new SlotMachineScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, SLOT_RACE, SLOT_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new SlotMachineScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -39,7 +61,16 @@ class SlotMachineGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
+    if (!scene) return;
     const cheats = scene.cheats;
     const toggle = (label: string, on: boolean, op: SlotCheatOp): DialogAction => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
@@ -101,7 +132,9 @@ class SlotMachineGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function section(title: string, items: readonly string[]): HTMLElement {
@@ -165,9 +198,9 @@ export const slotMachineGame: GameDefinition = {
     catLabel: "Casino",
     description:
       "Duel the bot on a 3-reel slot machine: toss the coin, size your bet and reach the credit target first. 100 handcrafted levels, endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -190,7 +223,7 @@ export const slotMachineGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new SlotMachineGame(shell);
+  create({ shell, room }) {
+    return new SlotMachineGame(shell, room);
   },
 };

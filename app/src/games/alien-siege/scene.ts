@@ -168,7 +168,10 @@ export class AlienSiegeScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.pollPad();
     this.panCamera(delta);
-    if (!this.isFrozen()) this.session.step(delta / 1000);
+    if (!this.isFrozen()) {
+      if (this.session.online) this.session.online.update();
+      else this.session.step(delta / 1000);
+    }
     this.drawEntities();
     this.drawFx();
     this.checkMessageSound();
@@ -246,25 +249,35 @@ export class AlienSiegeScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.loadLevel(this.session.levelIndex);
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.loadLevel(this.session.levelIndex + 1);
   }
 
   prevLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.loadLevel(Math.max(1, this.session.levelIndex - 1));
   }
 
+  /** Host pressed Start in the room lobby. */
+  startRoom(): void {
+    this.shell.hideDialog("result");
+    this.resultShown = false;
+    this.updateHud();
+  }
+
   loadLevel(index: number): void {
-    this.session.start(index);
+    if (!this.session.online) this.session.start(index);
     this.selection.clear();
     this.placing = null;
     this.commandMode = "";
@@ -275,7 +288,7 @@ export class AlienSiegeScene extends Phaser.Scene {
     this.centerOnBase();
     this.refreshUi();
     this.updateHud();
-    this.showToast(`Level ${this.session.levelIndex}: ${this.session.levelName}`);
+    if (!this.session.online) this.showToast(`Level ${this.session.levelIndex}: ${this.session.levelName}`);
   }
 
   /* -------------------------------- getters -------------------------------- */
@@ -335,6 +348,7 @@ export class AlienSiegeScene extends Phaser.Scene {
   }
 
   cheat(code: string): void {
+    if (this.session.online) return;
     this.session.cheat(code);
     this.updateHud();
   }

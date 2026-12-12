@@ -82,6 +82,10 @@ export interface PestaSessionOptions {
   random?: RandomFn;
   events?: PestaEvents;
   persist?: boolean;
+  /** Online rooms: force the active player count (2-4) regardless of the level. */
+  playerCount?: number;
+  /** Online rooms: display name per seat (index = seat). */
+  names?: readonly string[];
 }
 
 export type WaitKind = "roll" | "item" | "fork" | "shop" | "itemTarget" | "skip";
@@ -210,6 +214,8 @@ export class PestaSession {
   private readonly random: RandomFn;
   private readonly events: PestaEvents;
   private readonly persist: boolean;
+  private readonly playerCount: number | null;
+  private readonly seatNames: readonly string[];
   private humanSeats: boolean[];
   private progress: PestaProgress;
   private runner: MatchGen | null = null;
@@ -220,6 +226,11 @@ export class PestaSession {
     this.random = options.random ?? Math.random;
     this.events = options.events ?? {};
     this.persist = options.persist ?? true;
+    this.playerCount =
+      options.playerCount !== undefined
+        ? Math.max(2, Math.min(MAX_SEATS, Math.floor(options.playerCount)))
+        : null;
+    this.seatNames = options.names ?? [];
     this.humanSeats = normalizeSeats(options.humanSeats);
     this.progress = this.persist ? loadProgress() : freshProgress();
     const requested =
@@ -302,7 +313,15 @@ export class PestaSession {
     this.state = createMatchState(this.levelNum, levelDef, this.humanSeats);
     const s = this.state;
     s.turns = Math.max(5, Math.floor(levelDef.turns) || s.turns);
-    s.count = Math.max(2, Math.min(MAX_SEATS, Math.floor(levelDef.players) || 2));
+    s.count = Math.max(
+      2,
+      Math.min(MAX_SEATS, Math.floor(this.playerCount ?? levelDef.players) || 2),
+    );
+    for (let seat = 0; seat < s.count; seat += 1) {
+      const player = s.players[seat];
+      const name = this.seatNames[seat];
+      if (player && name) player.name = name;
+    }
     const startStar = Number.isInteger(levelDef.board.startStar) ? levelDef.board.startStar : -1;
     s.star =
       startStar >= 0 && startStar < BOARD.length && startStar !== 0

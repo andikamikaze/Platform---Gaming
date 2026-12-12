@@ -113,7 +113,7 @@ export interface FarkleSceneHooks {
 export class FarkleScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: FarkleSceneHooks;
-  private readonly session: FarkleSession;
+  readonly session: FarkleSession;
 
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private diceLayer: Phaser.GameObjects.Container | null = null;
@@ -428,11 +428,22 @@ export class FarkleScene extends Phaser.Scene {
       graphics.fillRoundedRect(barX, barY, barW, 5 * m.unit, 2.5);
       const ratio = target > 0 ? Math.min(1, total / target) : 0;
       if (ratio > 0) {
-        graphics.fillStyle(seat === 0 ? SUCCESS : WARNING, 1);
+        graphics.fillStyle(seat === this.session.onlineSeat ? SUCCESS : WARNING, 1);
         graphics.fillRoundedRect(barX, barY, Math.max(3, barW * ratio), 5 * m.unit, 2.5);
       }
 
-      this.label(layer, x + 12 * m.unit, y + 8 * m.unit, seat === 0 ? "YOU" : "RIVAL", 11 * m.unit, active ? ACCENT : MUTED);
+      this.label(
+        layer,
+        x + 12 * m.unit,
+        y + 8 * m.unit,
+        seat === this.session.onlineSeat
+          ? "YOU"
+          : this.session.onlineMode
+            ? (this.session.online?.names[seat] ?? "RIVAL").toUpperCase()
+            : "RIVAL",
+        11 * m.unit,
+        active ? ACCENT : MUTED,
+      );
       this.label(layer, x + panelW - 12 * m.unit, y + 5 * m.unit, formatNumber(total), 18 * m.unit, TEXT, 1, 0);
 
       const badges: string[] = [];
@@ -585,7 +596,7 @@ export class FarkleScene extends Phaser.Scene {
         }
       }
 
-      if (!ghost && state && state.phase === "select" && state.turn === 0) {
+      if (!ghost && state && state.phase === "select" && state.turn === this.session.onlineSeat) {
         const zone = this.add
           .zone(x, y, layout.size, layout.size)
           .setOrigin(0.5)
@@ -599,7 +610,7 @@ export class FarkleScene extends Phaser.Scene {
   private renderControls(state: FarkleState | null, m: Metrics): void {
     const layer = this.controlsLayer;
     if (!layer) return;
-    const myTurn = Boolean(state && state.phase !== "over" && state.turn === 0);
+    const myTurn = Boolean(state && state.phase !== "over" && state.turn === this.session.onlineSeat);
     const phase = state?.phase ?? "over";
     const selected = state?.sel.length ?? 0;
     const selPts = state ? selectionScore(state.dice, state.sel) : 0;
@@ -663,15 +674,21 @@ export class FarkleScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.state;
-    this.shell.setChip("level", this.session.levelLabel);
+    const seat = this.session.onlineSeat;
+    const rival = seat === 0 ? 1 : 0;
+    this.shell.setChip("level", this.session.onlineMode ? "Online" : this.session.levelLabel);
     this.shell.setChip("target", formatNumber(state?.level.target ?? 0));
     const left = this.session.turnsLeft();
     this.shell.setChip("turns", left === null ? "\u221e" : String(left));
-    this.shell.setChip("score", formatNumber(state?.totals[0] ?? 0));
-    this.shell.setChip("rival", formatNumber(state?.totals[1] ?? 0));
+    this.shell.setChip("score", formatNumber(state?.totals[seat] ?? 0));
+    this.shell.setChip("rival", formatNumber(state?.totals[rival] ?? 0));
     this.shell.setChip("pot", formatNumber((state?.turnPts ?? 0) + (state ? selectionScore(state.dice, state.sel) : 0)));
     const best = this.session.bestForLevel;
-    this.shell.setChip("best", best > 0 ? formatNumber(best) : "\u2014");
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : best > 0 ? formatNumber(best) : "\u2014",
+    );
+    this.shell.setActiveSeat(seat);
   }
 
   /* --------------------------------- result -------------------------------- */
@@ -685,6 +702,17 @@ export class FarkleScene extends Phaser.Scene {
   }
 
   private showResult(result: FarkleLevelResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.cleared ? "You win!" : result.winner === -1 ? "Draw" : "You lose",
+        body: `Room ${this.session.online?.code ?? ""}. ${result.playerScore} - ${result.rivalScore}.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const target = this.session.state?.level.target ?? 0;
     const title = result.cleared
       ? result.newBest

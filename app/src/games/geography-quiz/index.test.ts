@@ -26,7 +26,7 @@ describe("geography-quiz game wiring", () => {
 
     expect(geographyQuizGame.meta.id).toBe("geography-quiz");
     expect(geographyQuizGame.meta.category).toBe("educational");
-    expect(geographyQuizGame.meta.maxPlayers).toBe(1);
+    expect(geographyQuizGame.meta.maxPlayers).toBe(4);
     expect(geographyQuizGame.meta.hiddenInfo).toBe(false);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(7);

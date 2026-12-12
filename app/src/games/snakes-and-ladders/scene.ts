@@ -19,7 +19,7 @@ import {
   jumpAt,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
-import { SnakesSession, type Seat, type SnakesResult } from "./session";
+import { SnakesSession, type SnakesResult } from "./session";
 
 const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
 const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
@@ -28,7 +28,7 @@ const MUTED_TEXT = tokenValue("color-text-muted", "dark") || "#667085";
 const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
 const HIGHLIGHT = tokenColor("color-primary", "dark") ?? 0x3b82f6;
 
-const PLAYER_COLORS = [0xef4444, 0x3b82f6] as const;
+const PLAYER_COLORS = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b] as const;
 const SNAKE_COLORS = [0x63b189, 0x8fbf6a, 0x5bb3ae, 0xa9b95c] as const;
 const LADDER_RAIL = 0xc98a3d;
 const LADDER_RUNG = 0xe0a35c;
@@ -109,7 +109,7 @@ interface Point {
 export class SnakesScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: SnakesSceneHooks;
-  private readonly session: SnakesSession;
+  readonly session: SnakesSession;
 
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private overlayGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -120,7 +120,12 @@ export class SnakesScene extends Phaser.Scene {
   private readonly labels: Phaser.GameObjects.Text[] = [];
   private readonly tokens: Phaser.GameObjects.Container[] = [];
   private readonly tokenDots: Array<[Phaser.GameObjects.Arc, Phaser.GameObjects.Arc]> = [];
-  private readonly tokenSquares: [number, number] = [START_SQUARE, START_SQUARE];
+  private readonly tokenSquares: number[] = [
+    START_SQUARE,
+    START_SQUARE,
+    START_SQUARE,
+    START_SQUARE,
+  ];
 
   private metrics: BoardMetrics = { left: 0, top: 0, cell: 40, size: 400 };
   private dieMetrics: DieMetrics = { x: 0, y: 0, size: 52 };
@@ -129,6 +134,7 @@ export class SnakesScene extends Phaser.Scene {
   private hint: { die: number; final: number } | null = null;
 
   private animTimer: Phaser.Time.TimerEvent | null = null;
+  private onlineVersion = -1;
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -167,7 +173,7 @@ export class SnakesScene extends Phaser.Scene {
     this.boardZone.on("pointermove", (pointer: Phaser.Input.Pointer) => this.inspectAt(pointer));
     this.boardZone.on("pointerout", () => this.clearInspect());
 
-    for (let seat = 0; seat < 2; seat += 1) this.tokens.push(this.makeToken(seat));
+    for (let seat = 0; seat < 4; seat += 1) this.tokens.push(this.makeToken(seat));
 
     this.dieGraphics = this.add.graphics().setDepth(6);
     this.dieZone = this.add
@@ -200,6 +206,26 @@ export class SnakesScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.updateAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.updateHud();
+    if (this.busy) return;
+    if (this.session.phase === "anim" && this.session.lastMove) {
+      this.startRollAnimation(this.session.lastMove.outcome);
+      return;
+    }
+    for (let seat = 0; seat < this.tokenSquares.length; seat += 1) {
+      this.tokenSquares[seat] = this.session.positionOf(seat);
+    }
+    this.paintTokens(true);
+    if (!this.shell.isDialogOpen() && !this.shell.isPaused()) {
+      this.setCaption(this.defaultCaption());
+    }
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -246,7 +272,7 @@ export class SnakesScene extends Phaser.Scene {
   }
 
   showHint(): void {
-    if (this.isFrozen() || !this.session.canRoll(0)) return;
+    if (this.isFrozen() || !this.session.canRoll(this.session.onlineSeat)) return;
     const hint = this.session.hint();
     this.hint = { die: hint.die, final: hint.outcome.final };
     this.redrawOverlay();
@@ -329,8 +355,9 @@ export class SnakesScene extends Phaser.Scene {
   }
 
   private resetView(): void {
-    this.tokenSquares[0] = this.session.positions[0];
-    this.tokenSquares[1] = this.session.positions[1];
+    for (let seat = 0; seat < this.tokenSquares.length; seat += 1) {
+      this.tokenSquares[seat] = this.session.positionOf(seat);
+    }
     this.showDie(this.session.die);
     this.drawBoard();
     this.redrawOverlay();
@@ -422,8 +449,8 @@ export class SnakesScene extends Phaser.Scene {
   }
 
   private tryRoll(): void {
-    if (this.isFrozen() || !this.session.canRoll(0)) return;
-    const outcome = this.session.roll(0);
+    if (this.isFrozen() || !this.session.canRoll(this.session.onlineSeat)) return;
+    const outcome = this.session.roll(this.session.onlineSeat);
     if (!outcome) return;
     this.cancelHint();
     this.redrawOverlay();
@@ -459,7 +486,7 @@ export class SnakesScene extends Phaser.Scene {
     tick();
   }
 
-  private hopTo(outcome: RollOutcome, seat: Seat, index: number): void {
+  private hopTo(outcome: RollOutcome, seat: number, index: number): void {
     const square = outcome.path[index];
     if (square !== undefined) {
       this.tokenSquares[seat] = square;
@@ -484,8 +511,9 @@ export class SnakesScene extends Phaser.Scene {
   private finishAnimation(): void {
     this.animTimer = null;
     this.busy = false;
-    this.tokenSquares[0] = this.session.positions[0];
-    this.tokenSquares[1] = this.session.positions[1];
+    for (let seat = 0; seat < this.tokenSquares.length; seat += 1) {
+      this.tokenSquares[seat] = this.session.positionOf(seat);
+    }
     this.paintTokens(true);
     this.session.completeMove();
     this.updateHud();
@@ -715,15 +743,29 @@ export class SnakesScene extends Phaser.Scene {
   }
 
   private paintTokens(instant: boolean, duration = 220): void {
-    const same = this.tokenSquares[0] === this.tokenSquares[1];
-    for (let seat = 0; seat < 2; seat += 1) {
+    const visible = this.session.onlinePlayers;
+    const groups = new Map<number, number[]>();
+    for (let seat = 0; seat < visible; seat += 1) {
+      const square = this.tokenSquares[seat] ?? START_SQUARE;
+      const group = groups.get(square) ?? [];
+      group.push(seat);
+      groups.set(square, group);
+    }
+
+    for (let seat = 0; seat < this.tokens.length; seat += 1) {
       const token = this.tokens[seat];
       if (!token) continue;
+      token.setVisible(seat < visible);
+      if (seat >= visible) continue;
       const square = this.tokenSquares[seat] ?? START_SQUARE;
       const center = this.squareCenter(square);
-      const offset = same ? (seat === 0 ? -this.metrics.cell * 0.18 : this.metrics.cell * 0.18) : 0;
-      const x = center.x + offset;
-      const y = center.y + (same ? this.metrics.cell * 0.12 : 0);
+      const group = groups.get(square) ?? [seat];
+      const slot = Math.max(0, group.indexOf(seat));
+      const count = Math.max(1, group.length);
+      const angle = (Math.PI * 2 * slot) / count - Math.PI / 2;
+      const radius = count > 1 ? this.metrics.cell * 0.18 : 0;
+      const x = center.x + Math.cos(angle) * radius;
+      const y = center.y + Math.sin(angle) * radius;
       this.tweens.killTweensOf(token);
       if (instant) {
         token.setPosition(x, y);
@@ -812,31 +854,39 @@ export class SnakesScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("level", levelLabel(session.levelIndex));
-    this.shell.setChip("target", String(session.level.targetRolls));
+    const online = session.onlineMode;
+    this.shell.setChip("level", online ? "Online" : levelLabel(session.levelIndex));
+    this.shell.setChip("target", online ? "\u2013" : String(session.level.targetRolls));
     this.shell.setChip(
       "turn",
       session.phase === "over"
         ? "Finished"
         : this.busy
           ? "Moving"
-          : session.turn === 0
+          : session.turn === session.onlineSeat
             ? "You"
-            : "Bot",
+            : `P${session.turn + 1}`,
     );
-    this.shell.setChip("you", String(session.positions[0]));
-    this.shell.setChip("bot", String(session.positions[1]));
-    this.shell.setChip("rolls", String(session.rolls[0] + session.rolls[1]));
-    this.shell.setChip("best", session.bestLabel);
+    this.shell.setChip("you", String(session.positionOf(session.onlineSeat)));
+    this.shell.setChip(
+      "bot",
+      String(session.positionOf(online ? (session.onlineSeat + 1) % 4 : 1)),
+    );
+    this.shell.setChip("rolls", String(session.totalRolls));
+    this.shell.setChip(
+      "best",
+      online ? `Room ${session.online?.code ?? ""}` : session.bestLabel,
+    );
     this.shell.setChip("speed", session.speedLabel);
+    this.shell.setActiveSeat(session.onlineSeat);
   }
 
   private defaultCaption(): string {
     if (this.session.over) return "Game over - check the result dialog.";
     if (this.busy) return this.session.message;
     if (this.session.phase !== "roll") return this.session.message;
-    if (this.session.turn === 0) return "Your move - tap the board, the die, or Roll.";
-    return "Bot is rolling...";
+    if (this.session.turnIsHuman) return "Your move - tap the board, the die, or Roll.";
+    return "Rival is rolling...";
   }
 
   private setCaption(message: string): void {
@@ -848,6 +898,17 @@ export class SnakesScene extends Phaser.Scene {
     this.cancelResult();
     this.resultTimer = this.time.delayedCall(650, () => {
       this.resultTimer = null;
+      if (this.session.onlineMode) {
+        this.shell.showDialog("result", {
+          title: result.won ? "You win!" : "You lose",
+          body: `Room ${this.session.online?.code ?? ""}. ${result.rolls} rolls.`,
+          actions: [
+            { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+            { label: "Close" },
+          ],
+        });
+        return;
+      }
       const title = result.won ? "You win!" : "Bot wins";
       const lines = [
         `Level ${result.level}${result.endless ? " (endless)" : `/${CAMPAIGN_LEVELS}`} - ${result.name}.`,

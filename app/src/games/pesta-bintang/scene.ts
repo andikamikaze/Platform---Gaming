@@ -22,6 +22,7 @@ import {
   miniGameTypeLabel,
 } from "./logic";
 import { PestaSession, type PestaMatchResult } from "./session";
+import type { PestaViewController } from "./controller";
 
 const FONT = "system-ui, 'Segoe UI', sans-serif";
 const MONO = "ui-monospace, 'Cascadia Mono', Consolas, monospace";
@@ -68,7 +69,8 @@ interface Area {
 export class PestaScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PestaSceneHooks;
-  private readonly session: PestaSession;
+  private session: PestaViewController;
+  private ready = false;
 
   private ui: Phaser.GameObjects.Container | null = null;
   private readonly dyn = new Map<string, Phaser.GameObjects.GameObject>();
@@ -89,7 +91,29 @@ export class PestaScene extends Phaser.Scene {
     });
   }
 
+  /** Swaps the match driver before (or after) Phaser boots. */
+  setController(controller: PestaViewController): void {
+    const previous = this.session;
+    this.session = controller;
+    this.viewKey = "";
+    this.lastRevision = -1;
+    if (this.ready && previous !== controller) previous.stop();
+    if (this.ready) {
+      this.updateHud();
+      this.render();
+    }
+  }
+
+  get isOnline(): boolean {
+    return this.session.online === true;
+  }
+
+  get roomCode(): string | null {
+    return this.session.roomCode ?? null;
+  }
+
   create(): void {
+    this.ready = true;
     this.cameras.main.setBackgroundColor(BG);
     this.bindInput();
     this.scale.on("resize", this.onResize, this);
@@ -265,7 +289,7 @@ export class PestaScene extends Phaser.Scene {
       if (event.code === "Space" || event.code === "Enter") {
         const passed = state.campaignResult?.passed;
         event.preventDefault();
-        if (passed) this.nextLevel();
+        if (passed && this.session.online !== true) this.nextLevel();
         else this.restartLevel();
       }
     }
@@ -350,7 +374,7 @@ export class PestaScene extends Phaser.Scene {
       if (state.phase === "board" && state.sub === "pre" && state.current !== null) {
         this.session.submit({ t: "roll" });
       } else if (state.phase === "results") {
-        if (state.campaignResult?.passed) this.nextLevel();
+        if (state.campaignResult?.passed && this.session.online !== true) this.nextLevel();
         else this.restartLevel();
       }
     }
@@ -1493,21 +1517,34 @@ export class PestaScene extends Phaser.Scene {
       wordWrap: { width: width - 20 },
     }).setOrigin(0.5, 0);
 
+    const online = this.session.online === true;
     const campaignResult = state.campaignResult;
-    const passed = Boolean(campaignResult?.passed);
+    const passed = online ? false : Boolean(campaignResult?.passed);
     this.label(
       null,
       width / 2,
       42,
-      `${this.session.levelLabel}: ${state.levelDef.name} \u2014 ${passed ? "\u2705 CLEARED" : "\u274C NOT CLEARED"}`,
+      online
+        ? `${this.session.levelLabel} \u00b7 ${state.levelDef.name} \u2014 \u{1F3C1} MATCH OVER`
+        : `${this.session.levelLabel}: ${state.levelDef.name} \u2014 ${passed ? "\u2705 CLEARED" : "\u274C NOT CLEARED"}`,
       11,
-      passed ? "#4ade80" : "#f87171",
+      online ? GOLD : passed ? "#4ade80" : "#f87171",
       { align: "center", wordWrap: { width: width - 20 } },
     ).setOrigin(0.5, 0);
-    this.label(null, width / 2, 60, campaignResult?.reason ?? "", 9, MUTED, {
-      align: "center",
-      wordWrap: { width: width - 20 },
-    }).setOrigin(0.5, 0);
+    this.label(
+      null,
+      width / 2,
+      60,
+      online
+        ? "Most Stars wins; ties break on coins, minigame wins and events."
+        : (campaignResult?.reason ?? ""),
+      9,
+      MUTED,
+      {
+        align: "center",
+        wordWrap: { width: width - 20 },
+      },
+    ).setOrigin(0.5, 0);
 
     const podiumTop = 84;
     const podiumHeight = Math.min(130, height * 0.24);
@@ -1548,11 +1585,32 @@ export class PestaScene extends Phaser.Scene {
     });
 
     const noteY = Math.min(height - 70, tableTop + 30 + ranking.length * 16);
-    this.label(null, 8, noteY, `Unlocked: level ${this.session.unlocked} \u00b7 Best: ${this.session.bestLabel} \u00b7 Campaign wins: ${this.session.campaignWins}`, 9, MUTED, {
-      wordWrap: { width: width - 16 },
-    });
+    this.label(
+      null,
+      8,
+      noteY,
+      online
+        ? `Room ${this.session.roomCode ?? ""} \u00b7 Match wins: ${this.session.bestLabel}`
+        : `Unlocked: level ${this.session.unlocked} \u00b7 Best: ${this.session.bestLabel} \u00b7 Campaign wins: ${this.session.campaignWins}`,
+      9,
+      MUTED,
+      {
+        wordWrap: { width: width - 16 },
+      },
+    );
 
     const buttonY = height - 38;
+    if (online) {
+      const onlineW = Math.min(170, (width - 24) / 2);
+      this.button("results-rematch", 8, buttonY, onlineW, 30, "\u{1F501} Rematch", () => this.restartLevel(), {
+        variant: "primary",
+        size: 11,
+      });
+      this.button("results-setup", 12 + onlineW, buttonY, onlineW, 30, "\u2699 Room", () => this.hooks.onSetup(), {
+        size: 11,
+      });
+      return;
+    }
     const buttonW = Math.min(140, (width - 24) / 3);
     this.button("results-next", 8, buttonY, buttonW, 30, passed ? "\u25B6 Next level" : "\u{1F501} Replay", () => {
       if (passed) this.nextLevel();

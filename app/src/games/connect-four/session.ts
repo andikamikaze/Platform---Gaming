@@ -3,6 +3,8 @@
  * progress. Rules/AI live in logic.ts; this file is the play state around
  * them. Progress uses the gamespace.v2 namespace (legacy keys are ignored).
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   type CellRef,
   type Grid,
@@ -17,6 +19,12 @@ import {
   lowRow,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type ConnectFourLevel, levelConfig } from "./levels";
+import {
+  type OnlineConnectAction,
+  type OnlineConnectState,
+  applyOnlineConnect,
+  createOnlineConnectState,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.connect-four";
 const SCHEMA = 1;
@@ -92,6 +100,8 @@ export class ConnectFourSession {
   private assistedRound = false;
   private hintCache: { key: number; col: number | null } = { key: -1, col: null };
   private threatCache: { key: number; map: ReturnType<typeof analyzeThreats> } | null = null;
+  online: OnlineTurnRoom<OnlineConnectState, OnlineConnectAction> | null = null;
+  private onlineResultRound = 0;
   private readonly events: ConnectFourEvents;
   private readonly random: RandomFn;
 
@@ -124,12 +134,92 @@ export class ConnectFourSession {
   }
 
   get objectiveText(): string {
+    if (this.online) return "Main sampai selesai";
     return this.level.objective.type === "win_in"
       ? `Win in ${this.level.objective.moves} move${this.level.objective.moves === 1 ? "" : "s"}`
       : "Win the match";
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  /** 1 = Red, 2 = Blue. Online seats map 0 -> Red, 1 -> Blue. */
+  get myColor(): Player {
+    return this.online ? ((this.online.seat + 1) as Player) : 1;
+  }
+
+  get turnIsHuman(): boolean {
+    if (this.over) return false;
+    return this.turn === this.myColor;
+  }
+
+  enableOnline(room: RoomContext<OnlineConnectState, OnlineConnectAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineConnectState,
+      apply: applyOnlineConnect,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  /** Human input: local campaign drop or an online intent. */
+  humanDrop(col: number): boolean {
+    if (this.online) {
+      if (!this.turnIsHuman) return false;
+      this.online.send({ type: "drop", col });
+      return true;
+    }
+    return this.drop(col, 1);
+  }
+
+  private applyOnlineView(state: OnlineConnectState): void {
+    this.grid = cloneGrid(state.grid);
+    this.turn = (state.turn + 1) as Player;
+    this.over = state.over;
+    this.winner = state.winner === null ? 0 : ((state.winner + 1) as Player);
+    this.winCells = state.winCells;
+    this.lastMove = state.lastMove;
+    this.moves = countDiscs(this.grid).filled;
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const seat = this.online?.seat ?? 0;
+      const won = state.winner === seat;
+      const rival = 1 - seat;
+      this.events.onRoundEnd?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        won,
+        draw: state.winner === null,
+        assisted: false,
+        nextUnlocked: false,
+        campaignComplete: false,
+        score: {
+          wins: state.scores[seat] ?? 0,
+          losses: state.scores[rival] ?? 0,
+          draws: 0,
+        },
+      });
+    }
+  }
+
   start(index: number): void {
+    if (this.online) return;
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.grid = cloneGrid(this.level.grid);
@@ -149,11 +239,16 @@ export class ConnectFourSession {
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.start(this.levelIndex);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     this.start(this.levelIndex + 1);
     this.events.onHud?.();
   }
@@ -194,6 +289,7 @@ export class ConnectFourSession {
   }
 
   needsAi(): boolean {
+    if (this.online) return false;
     return !this.over && this.turn === 2;
   }
 
@@ -216,7 +312,7 @@ export class ConnectFourSession {
 
   /** Best column for the human, cached per board so it does not flicker. */
   hintColumn(): number | null {
-    if (this.over || this.turn !== 1) return null;
+    if (this.online || this.over || this.turn !== 1) return null;
     if (this.hintCache.key === this.moves) return this.hintCache.col;
     const col = bestColumn(this.grid, 1, 4, true, this.random);
     const result = col >= 0 && lowRow(this.grid, col) >= 0 ? col : null;
@@ -225,7 +321,7 @@ export class ConnectFourSession {
   }
 
   threats(): ReturnType<typeof analyzeThreats> | null {
-    if (this.over) return null;
+    if (this.online || this.over) return null;
     if (this.threatCache?.key === this.moves) return this.threatCache.map;
     const map = analyzeThreats(this.grid, 3);
     this.threatCache = { key: this.moves, map };
@@ -269,6 +365,7 @@ export class ConnectFourSession {
 
   /** Rewinds to before the last human move (the AI reply included). */
   undo(): boolean {
+    if (this.online) return false;
     const snapshot = this.history.pop();
     if (!snapshot) return false;
     if (this.tallied) {

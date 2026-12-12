@@ -1,7 +1,11 @@
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { ABILITIES, ABILITY_TYPES } from "./logic";
+import { PongOnline } from "./online";
 import { PongScene } from "./scene";
 import { CHEAT_LIST } from "./session";
 
@@ -9,14 +13,30 @@ class PongGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: PongScene;
+  private readonly online: PongOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new PongScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new PongOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat <= 1 ? (room.seat as 0 | 1) : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -39,6 +59,14 @@ class PongGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const grid = h("div", { class: "shell-cheats" });
     for (const [key, label] of CHEAT_LIST) {
       const button = h(
@@ -72,7 +100,9 @@ class PongGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -120,9 +150,9 @@ export const pongGame: GameDefinition = {
     catLabel: "Arcade",
     description:
       "Minimalist Pong duel: angle your shots, grab ability pickups and clear 100 court variants, then endless 101+. First to the level target.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -138,7 +168,7 @@ export const pongGame: GameDefinition = {
       actions: [{ id: "hint", label: "Hint", variant: "ghost" }],
     },
   },
-  create({ shell }) {
-    return new PongGame(shell);
+  create({ shell, room }) {
+    return new PongGame(shell, room);
   },
 };

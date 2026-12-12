@@ -199,18 +199,27 @@ export class TrueOrFalseScene extends Phaser.Scene {
     const phase = session.phase;
 
     if (this.hearts) {
-      const on = "\u2665".repeat(session.lives);
-      const off = "\u2661".repeat(Math.max(0, LIVES - session.lives));
-      this.hearts.setText(on + off);
-      this.hearts.setColor(DANGER_TEXT);
+      if (session.onlineMode) {
+        this.hearts.setText(`ROUND ${Math.min(session.raceRound, session.raceTotalRounds)}/${session.raceTotalRounds}`);
+        this.hearts.setColor(SUCCESS_TEXT);
+      } else {
+        const on = "\u2665".repeat(session.lives);
+        const off = "\u2661".repeat(Math.max(0, LIVES - session.lives));
+        this.hearts.setText(on + off);
+        this.hearts.setColor(DANGER_TEXT);
+      }
     }
-    this.scoreText?.setText(`Benar ${session.correct}/${TOTAL}`);
+    this.scoreText?.setText(
+      session.onlineMode ? `Skor ${session.correct}` : `Benar ${session.correct}/${TOTAL}`,
+    );
 
     if (this.noticeText) {
       this.noticeText.setText(
         phase === "over"
           ? "Pertandingan selesai."
-          : `Level ${session.levelIndex} \u00b7 ${session.level.theme} \u00b7 Soal ${Math.min(session.questionIndex + 1, TOTAL)} dari ${TOTAL}`,
+          : session.onlineMode
+            ? `Room ${session.raceCode} \u00b7 Soal ${Math.min(session.questionIndex + 1, session.raceTotalRounds)} dari ${session.raceTotalRounds}`
+            : `Level ${session.levelIndex} \u00b7 ${session.level.theme} \u00b7 Soal ${Math.min(session.questionIndex + 1, TOTAL)} dari ${TOTAL}`,
       );
     }
     if (this.metaText) this.metaText.setText(item ? item.c : "Trivia");
@@ -241,6 +250,8 @@ export class TrueOrFalseScene extends Phaser.Scene {
         } else {
           this.feedbackText.setText(`Salah. Jawabannya: ${truth}.`).setColor(DANGER_TEXT);
         }
+      } else if (session.onlineMode) {
+        this.feedbackText.setText("Match selesai.");
       } else {
         this.feedbackText.setText(session.winner === "win" ? "Level tuntas." : "Nyawa habis.");
       }
@@ -312,11 +323,23 @@ export class TrueOrFalseScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("level", String(session.levelIndex));
-    this.shell.setChip("question", session.phase === "over" ? "\u2013" : `${Math.min(session.questionIndex + 1, TOTAL)}/${TOTAL}`);
+    this.shell.setChip("level", session.onlineMode ? "Online" : String(session.levelIndex));
+    this.shell.setChip(
+      "question",
+      session.phase === "over"
+        ? "\u2013"
+        : `${Math.min(session.questionIndex + 1, session.onlineMode ? session.raceTotalRounds : TOTAL)}/${session.onlineMode ? session.raceTotalRounds : TOTAL}`,
+    );
     this.shell.setChip("score", String(session.correct));
-    this.shell.setChip("lives", String(session.lives));
-    this.shell.setChip("best", session.bestLevel > 0 ? `LV ${session.bestLevel}` : "\u2014");
+    this.shell.setChip("lives", session.onlineMode ? "\u2013" : String(session.lives));
+    this.shell.setChip(
+      "best",
+      session.onlineMode
+        ? `Room ${session.raceCode}`
+        : session.bestLevel > 0
+          ? `LV ${session.bestLevel}`
+          : "\u2014",
+    );
     this.shell.setChip("status", this.statusLabel());
   }
 
@@ -572,6 +595,18 @@ export class TrueOrFalseScene extends Phaser.Scene {
     this.resultTimer?.remove(false);
     this.resultTimer = this.time.delayedCall(450, () => {
       this.resultTimer = null;
+      if (this.session.onlineMode) {
+        if (!this.session.over) return;
+        this.shell.showDialog("result", {
+          title: this.session.winner === "win" ? "You win!" : "You lose",
+          body: `Room ${this.session.raceCode}. Skor ${result.correct}.`,
+          actions: [
+            { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+            { label: "Close" },
+          ],
+        });
+        return;
+      }
       if (!this.session.over || this.session.levelIndex !== result.level) return;
       const next = result.level + 1;
       const title = result.campaignComplete

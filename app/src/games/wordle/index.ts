@@ -5,8 +5,10 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance, GameMeta, GameServices } from "../../engine/types";
 import type { DialogAction } from "../../shell/GameShell";
+import { mountRace } from "../../shell/RaceQuizScene";
 import { BASE_TRIES, revealPattern } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { WORDLE_ADAPTER, WORDLE_RACE } from "./online";
 import { WordleScene } from "./scene";
 import { WordleSession, type WordleState } from "./session";
 
@@ -17,9 +19,9 @@ const meta: GameMeta = {
   catLabel: "Word",
   description:
     "Guess the hidden five-letter word in six tries across 100 handcrafted levels, then endless levels from 101+. Green is the right spot, yellow another spot, grey not in the word.",
-  modes: ["solo"],
+  modes: ["solo", "room"],
   layouts: ["single"],
-  maxPlayers: 1,
+  maxPlayers: 4,
   hiddenInfo: false,
   hud: [
     { key: "level", label: "LEVEL", initial: "1" },
@@ -95,7 +97,17 @@ function helpBody(): HTMLElement {
 
 export const wordleGame: GameDefinition = {
   meta,
-  create({ shell }: GameServices): GameInstance {
+  create({ shell, room }: GameServices): GameInstance {
+    if (room) {
+      const mounted = mountRace(shell, room, WORDLE_RACE, WORDLE_ADAPTER);
+      return {
+        scenes: [mounted.scene],
+        startRoom: () => mounted.race.start(),
+        pause: (paused) => mounted.scene.setPaused(paused),
+        restart: () => mounted.race.rematch(),
+        destroy: () => mounted.race.destroy(),
+      };
+    }
     const session = new WordleSession();
     const scene = new WordleScene((key) => {
       if (shell.isPaused() || shell.isDialogOpen()) return;

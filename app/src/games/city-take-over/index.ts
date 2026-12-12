@@ -1,9 +1,64 @@
-import type { GameDefinition } from "../../engine/types";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
+import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameShell } from "../../shell/GameShell";
+import { CityOnline } from "./online";
 import { CityTakeOverScene } from "./scene";
 
+class CityTakeOverGame implements GameInstance {
+  readonly scenes: GameInstance["scenes"];
+  private readonly shell: GameShell;
+  private readonly scene: CityTakeOverScene;
+  private readonly online: CityOnline | null;
+
+  constructor(shell: GameShell, room?: RoomContext) {
+    this.shell = shell;
+    this.scene = new CityTakeOverScene(shell);
+    this.online = room
+      ? new CityOnline(createRoomMesh(room, { db: getFirebaseServices().database }), {
+          seat: room.seat <= 1 ? (room.seat as 0 | 1) : 0,
+          isHost: room.isHost,
+          code: room.code,
+          levelIndex: this.scene.campaignLevel,
+          onState: (state) => this.scene.applyOnlineState(state),
+        })
+      : null;
+    if (this.online) this.scene.setOnline(this.online);
+    this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.shell.hideRoomLobby();
+  }
+
+  pause(paused: boolean): void {
+    this.scene.setPaused(paused);
+  }
+
+  restart(): void {
+    this.scene.restartLevel();
+  }
+
+  help(): void {
+    this.scene.openHelp();
+  }
+
+  cheats(): void {
+    this.scene.openCheats();
+  }
+
+  destroy(): void {
+    this.online?.destroy();
+    this.scene.dispose();
+  }
+}
+
 /**
- * City Take Over - 1v1 real-time conquest duel against the bot.
- * 100 handcrafted campaign levels from the legacy game, endless maps after.
+ * City Take Over - 1v1 real-time conquest duel.
+ * SoloBot runs the 100-level campaign; Room is a host-authoritative online
+ * duel over the WebRTC mesh (the Firestore room stays the lobby).
  */
 export const cityTakeOverGame: GameDefinition = {
   meta: {
@@ -12,9 +67,9 @@ export const cityTakeOverGame: GameDefinition = {
     category: "strategy",
     catLabel: "Strategy",
     description: "Duel 1v1: grow your cities, upgrade them, and wipe the rival off the map.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -38,15 +93,7 @@ export const cityTakeOverGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    const scene = new CityTakeOverScene(shell);
-    return {
-      scenes: [scene],
-      pause: (paused) => scene.setPaused(paused),
-      restart: () => scene.restartLevel(),
-      help: () => scene.openHelp(),
-      cheats: () => scene.openCheats(),
-      destroy: () => scene.dispose(),
-    };
+  create({ shell, room }) {
+    return new CityTakeOverGame(shell, room);
   },
 };

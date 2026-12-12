@@ -345,15 +345,22 @@ export function findGridHint(grid: readonly (TroopCard | null)[]): GridHint {
 
 /* --------------------------------- random -------------------------------- */
 
+/** One mulberry32 step plus the next cursor, so callers can serialise the RNG. */
+export function nextSeededRandom(seed: number): { seed: number; value: number } {
+  const value = (seed + 0x6d2b79f5) >>> 0;
+  let t = value;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return { seed: value, value: ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
+}
+
 /** Small deterministic PRNG (mulberry32) for gameplay and tests. */
 export function createSeededRandom(seed: number): () => number {
   let value = seed >>> 0;
   return () => {
-    value = (value + 0x6d2b79f5) >>> 0;
-    let t = value;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const next = nextSeededRandom(value);
+    value = next.seed;
+    return next.value;
   };
 }
 

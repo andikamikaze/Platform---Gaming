@@ -157,6 +157,8 @@ export class ClashTacticScene extends Phaser.Scene {
   private clockMs = 0;
   private noteMessage = "";
   private noteUntil = 0;
+  private onlineVersion = -1;
+  private onlineResultRound = 0;
 
   constructor(shell: GameShell, hooks: ClashTacticHooks) {
     super("clash-tactic");
@@ -222,7 +224,16 @@ export class ClashTacticScene extends Phaser.Scene {
     this.pollPad();
     const changed = this.session.tick(delta / 1000);
     this.updateStatus();
+    this.syncOnline();
     if (changed) this.refresh();
+  }
+
+  /** Redraws when the host publishes a new authoritative version. */
+  private syncOnline(): void {
+    const online = this.session.online;
+    if (!online || online.version === this.onlineVersion) return;
+    this.onlineVersion = online.version;
+    this.refresh();
   }
 
   setPaused(paused: boolean): void {
@@ -537,6 +548,7 @@ export class ClashTacticScene extends Phaser.Scene {
     this.updateBanner();
     this.updateStatus();
     this.updateHud();
+    this.maybeShowOnlineResult();
   }
 
   private selectedUid(): string | null {
@@ -635,15 +647,17 @@ export class ClashTacticScene extends Phaser.Scene {
   private renderActions(): void {
     const session = this.session;
     const deploy = session.phase === "deploy";
+    const canAct = deploy && !session.onlineReady;
     for (const node of this.actionNodes) {
       let enabled = false;
-      if (node.action === "reroll") enabled = deploy && session.elixir >= 1;
-      else if (node.action === "sell") enabled = deploy && Boolean(session.selectedUnit());
-      else if (node.action === "deploy") enabled = deploy;
+      if (node.action === "reroll") enabled = canAct && session.elixir >= 1;
+      else if (node.action === "sell") enabled = canAct && Boolean(session.selectedUnit());
+      else if (node.action === "deploy") enabled = canAct;
       else enabled = true;
       node.enabled = enabled;
       node.bg.setFillStyle(enabled ? PANEL : PANEL_DIM).setStrokeStyle(1, enabled ? LINE : 0x1e293b);
       node.label.setAlpha(enabled ? 1 : 0.4);
+      if (node.action === "deploy") node.label.setText(session.onlineMode ? "Ready" : "End Deploy");
     }
   }
 
@@ -655,6 +669,12 @@ export class ClashTacticScene extends Phaser.Scene {
 
   private updateBanner(): void {
     if (!this.bannerText) return;
+    if (this.session.onlineMode) {
+      this.bannerText
+        .setText(`Room ${this.session.online?.code ?? ""} · Round ${this.session.round}`)
+        .setColor(INK);
+      return;
+    }
     const level = this.session.level;
     this.bannerText
       .setText(`${this.session.label}: ${level.name}${level.endless ? " · ENDLESS" : ""}`)
@@ -671,13 +691,26 @@ export class ClashTacticScene extends Phaser.Scene {
         : session.phase === "battle"
           ? `Battle ${timer}s`
           : session.phaseLabel;
+    const online = session.onlineMode;
+    const rival = online ? "Rival" : "Enemy";
+    const standings = online ? ` · ${session.onlineStandings}` : "";
     this.statusText.setText(
-      `${phase} · Round ${session.round}/${session.level.maxRounds} · You ${session.playerHp}/${session.level.playerHp} · Enemy ${session.enemyHp}/${session.level.enemyHp} · Cap ${countBoardUnits(session.player)}/${session.cap}`,
+      `${phase} · Round ${session.round}/${session.maxRounds} · You ${session.playerHp}/${session.playerHpMax} · ${rival} ${session.enemyHp}/${session.enemyHpMax} · Cap ${countBoardUnits(session.player)}/${session.cap}${standings}`,
     );
   }
 
   private updateHud(): void {
     const session = this.session;
+    if (session.onlineMode) {
+      this.shell.setChip("turn", `Room ${session.online?.code ?? ""}`);
+      this.shell.setChip("gold", String(session.elixir));
+      this.shell.setChip("score", String(session.playerHp));
+      this.shell.setChip("best", `R${session.round}`);
+      this.shell.setChip("cap", `${countBoardUnits(session.player)}/${session.cap}`);
+      this.shell.setChip("phase", session.onlineReady ? "Ready" : session.phaseLabel);
+      this.shell.setActiveSeat(session.onlineSeat as 0 | 1 | 2 | 3);
+      return;
+    }
     this.shell.setChip("turn", `${session.label} R${session.round}`);
     this.shell.setChip("gold", String(session.elixir));
     this.shell.setChip("score", String(session.playerHp));
@@ -693,6 +726,28 @@ export class ClashTacticScene extends Phaser.Scene {
   }
 
   /* --------------------------------- result -------------------------------- */
+
+  private maybeShowOnlineResult(): void {
+    const session = this.session;
+    const online = session.online;
+    if (!online || !online.state.over) return;
+    if (this.onlineResultRound === online.state.round) return;
+    this.onlineResultRound = online.state.round;
+    const winner = online.state.winner;
+    const title = winner === null ? "Draw" : winner === online.seat ? "You win!" : "You lose";
+    this.shell.showDialog("result", {
+      title,
+      body: `Room ${online.code}. ${session.onlineStandings}.`,
+      actions: [
+        {
+          label: "Rematch",
+          variant: "primary",
+          onClick: () => this.restartLevel(),
+        },
+        { label: "Close" },
+      ],
+    });
+  }
 
   private showResult(result: ClashResult): void {
     const body = h(

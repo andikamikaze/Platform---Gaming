@@ -1,7 +1,11 @@
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatAction, CheatFlags, CheatKey } from "./logic";
+import { ZombieOnline } from "./online";
 import { ZombieSurvivalScene } from "./scene";
 
 const CHEAT_TOGGLES: ReadonlyArray<{ key: CheatKey; label: string }> = [
@@ -26,14 +30,31 @@ class ZombieSurvivalGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: ZombieSurvivalScene;
+  private readonly online: ZombieOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ZombieSurvivalScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new ZombieOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat <= 1 ? (room.seat as 0 | 1) : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.scene.startRoom();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -56,6 +77,14 @@ class ZombieSurvivalGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const cheats: CheatFlags = this.scene.cheats;
     const button = (label: string, run: () => void): HTMLElement => {
       const node = h("button", { class: "shell-button", type: "button" }, label);
@@ -121,7 +150,9 @@ class ZombieSurvivalGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -173,9 +204,9 @@ export const zombieSurvivalGame: GameDefinition = {
     catLabel: "Action",
     description:
       "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, grab weapon drops and survive the 100-level campaign.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -196,7 +227,7 @@ export const zombieSurvivalGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ZombieSurvivalGame(shell);
+  create({ shell, room }) {
+    return new ZombieSurvivalGame(shell, room);
   },
 };

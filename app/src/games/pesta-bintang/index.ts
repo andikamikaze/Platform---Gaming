@@ -1,8 +1,11 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { CHARACTERS } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { PestaOnlineAction, PestaOnlineState } from "./online";
+import { PestaOnline, PestaOnlineView } from "./online-controller";
 import { PestaScene } from "./scene";
 import type { PestaMatchResult } from "./session";
 
@@ -10,8 +13,9 @@ class PestaBintangGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: PestaScene;
+  private readonly online: PestaOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new PestaScene(shell, {
       onHelp: () => this.help(),
@@ -19,7 +23,15 @@ class PestaBintangGame implements GameInstance {
       onSetup: () => this.setup(),
       onResult: (result) => this.showResult(result),
     });
+    this.online = room
+      ? new PestaOnline(room as RoomContext<PestaOnlineState, PestaOnlineAction>)
+      : null;
+    if (this.online) this.scene.setController(new PestaOnlineView(this.online));
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
   }
 
   pause(paused: boolean): void {
@@ -42,6 +54,14 @@ class PestaBintangGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.isOnline) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
     this.shell.showDialog("cheats", {
       title: "Cheats",
@@ -60,6 +80,16 @@ class PestaBintangGame implements GameInstance {
 
   setup(): void {
     const scene = this.scene;
+    if (scene.isOnline) {
+      this.shell.showDialog("setup", {
+        title: "Online room",
+        body: h("p", {
+          text: `Room ${scene.roomCode ?? ""}. Seats, turns and the board are shared by the host; the host starts the match from the room lobby.`,
+        }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const level = levelConfig(scene.levelNum);
     const humans = scene.humans;
     const characters = scene.characters;
@@ -160,6 +190,7 @@ class PestaBintangGame implements GameInstance {
   }
 
   destroy(): void {
+    this.online?.destroy();
     this.scene.destroySession();
   }
 }
@@ -218,7 +249,7 @@ export const pestaBintangGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Party board game: roll 1-10, grab coins, buy Stars and battle through 10 minigames. 100 handmade levels, then endless.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["hotseat"],
     maxPlayers: 4,
     hiddenInfo: false,
@@ -240,7 +271,7 @@ export const pestaBintangGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new PestaBintangGame(shell);
+  create({ shell, room }) {
+    return new PestaBintangGame(shell, room);
   },
 };

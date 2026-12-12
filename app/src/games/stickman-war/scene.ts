@@ -189,6 +189,10 @@ export class StickmanWarScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.onlineMode) {
+      this.toastMsg("Room online: mulai ulang lewat room.");
+      return;
+    }
     this.closeDialogs();
     this.session.restart();
     this.resetView();
@@ -421,7 +425,7 @@ export class StickmanWarScene extends Phaser.Scene {
     if (this.session.phase === "ready") this.startBattle();
     if (this.session.phase !== "play") return;
     const sim = this.session.sim;
-    const my = sim.sides[0];
+    const my = this.session.playerArmy;
     if (countArmy(sim.units, my) >= CAP) {
       this.toastMsg(`Pasukan penuh (${CAP}).`);
       return;
@@ -674,7 +678,7 @@ export class StickmanWarScene extends Phaser.Scene {
     const label = this.baseLabels[army];
     if (label) {
       label
-        .setText(army === this.session.playerArmy ? "KAMU" : "BOT")
+        .setText(army === this.session.playerArmy ? "KAMU" : this.session.onlineMode ? "LAWAN" : "BOT")
         .setColor(ARMY_COL[army])
         .setPosition(bx, y0 - 52 * s)
         .setVisible(true);
@@ -942,7 +946,7 @@ export class StickmanWarScene extends Phaser.Scene {
 
   private toastSide(): void {
     const my = this.session.playerArmy;
-    const first = this.session.sim.initiative === my ? "KAMU" : "BOT";
+    const first = this.session.sim.initiative === my ? "KAMU" : this.session.onlineMode ? "LAWAN" : "BOT";
     this.toastMsg(`Sisi: ${my === 0 ? "KIRI (biru)" : "KANAN (merah)"} \u00b7 giliran pertama: ${first}.`);
   }
 
@@ -958,14 +962,14 @@ export class StickmanWarScene extends Phaser.Scene {
 
   private updateHud(): void {
     const sim = this.session.sim;
-    const my = sim.sides[0];
+    const my = this.session.playerArmy;
     const foe = (1 - my) as Army;
-    this.shell.setChip("level", this.session.endless ? `E${this.session.levelIndex}` : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`);
+    this.shell.setChip("level", this.session.onlineMode ? "Online" : this.session.endless ? `E${this.session.levelIndex}` : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`);
     this.shell.setChip("gold", String(Math.floor(sim.gold[my])));
     this.shell.setChip("base", String(Math.max(0, Math.ceil(sim.bases[my].hp))));
     this.shell.setChip("enemy", String(Math.max(0, Math.ceil(sim.bases[foe].hp))));
     this.shell.setChip("army", `${countArmy(sim.units, my)}/${CAP}`);
-    this.shell.setChip("first", sim.initiative === my ? "Kamu" : "BOT");
+    this.shell.setChip("first", sim.initiative === my ? "Kamu" : this.session.onlineMode ? "Lawan" : "BOT");
     this.shell.setChip("best", String(this.session.bestLevel));
     this.shell.setChip("status", this.statusText());
   }

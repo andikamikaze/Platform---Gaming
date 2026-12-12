@@ -63,6 +63,7 @@ export function createDashboardPage(): Page {
     h(
       "div",
       { class: "home-actions" },
+      action("Private Rooms", "Buat atau join room online, lalu main bersama lewat kode 6 karakter.", () => navigate("/rooms")),
       action("Game Audit", `Mainkan dan test logic/UI/gameplay semua ${GAMES.length} game langsung di browser.`, () => navigate("/audit")),
       action("Engine Smoke Test", "Cek Phaser, resize, input, HUD, dan pause berjalan.", () => navigate("/smoke")),
     ),

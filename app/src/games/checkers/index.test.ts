@@ -46,7 +46,7 @@ describe("checkers game wiring", () => {
 
   it("declares two player modes without hidden information", () => {
     expect(checkersGame.meta.id).toBe("checkers");
-    expect(checkersGame.meta.modes).toEqual(["soloBot", "local"]);
+    expect(checkersGame.meta.modes).toEqual(["soloBot", "local", "room"]);
     expect(checkersGame.meta.layouts).toEqual(["single", "hotseat"]);
     expect(checkersGame.meta.maxPlayers).toBe(2);
     expect(checkersGame.meta.hiddenInfo).toBe(false);

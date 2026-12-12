@@ -923,7 +923,7 @@ export class PemimpinScene extends Phaser.Scene {
     const s = this.session;
     const lv = s.level;
     this.shell.setChip("status", this.statusLabel());
-    this.shell.setChip("level", `L${s.levelNum}`);
+    this.shell.setChip("level", s.levelLabel);
     this.shell.setChip("tier", lv.tierName);
     this.shell.setChip("round", `${Math.min(s.state.round + 1, lv.term)}/${lv.term}`);
     this.shell.setChip("score", String(s.score));

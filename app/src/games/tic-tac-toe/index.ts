@@ -1,20 +1,35 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineTicAction, OnlineTicState } from "./online";
+import { TicTacToeOnline } from "./online-controller";
+import { TicTacToeOnlineScene } from "./online-scene";
 import { TicTacToeScene } from "./scene";
 
 class TicTacToeGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: TicTacToeScene;
+  private readonly scene: TicTacToeScene | TicTacToeOnlineScene;
+  private readonly online: TicTacToeOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new TicTacToeScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
+    if (room) {
+      this.online = new TicTacToeOnline(room as RoomContext<OnlineTicState, OnlineTicAction>);
+      this.scene = new TicTacToeOnlineScene(shell, this.online, { onHelp: () => this.help() });
+    } else {
+      this.online = null;
+      this.scene = new TicTacToeScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
   }
 
   pause(paused: boolean): void {
@@ -30,14 +45,22 @@ class TicTacToeGame implements GameInstance {
     this.shell.showDialog("help", {
       title: "How to play",
       wide: true,
-      body: helpBody(),
+      body: this.online ? onlineHelpBody() : helpBody(),
       actions: [{ label: "Got it", variant: "primary" }],
     });
   }
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const scene = this.scene;
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene as TicTacToeScene;
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -85,7 +108,29 @@ class TicTacToeGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
+}
+
+function onlineHelpBody(): HTMLElement {
+  const section = (title: string, items: string[]): HTMLElement =>
+    h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
+  return h(
+    "div",
+    {},
+    section("Online room", [
+      "Share the 6-character room code. Seat P1 is X and opens; seat P2 is O.",
+      "The host is authoritative: every move is validated and the board is synced to all players.",
+      "The lobby hides automatically when the match starts.",
+    ]),
+    section("Controls", [
+      "Click a cell, use 1-9, or move with the arrow keys and press Enter.",
+      "Mobile: tap a cell or use the pad (arrows + Place).",
+      "H help, P pause. Cheats are disabled online.",
+    ]),
+  );
 }
 
 function helpBody(): HTMLElement {
@@ -128,9 +173,9 @@ export const ticTacToeGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Line up three marks. Blue X versus red O with a minimax bot. 100 handcrafted levels, then endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "turn", label: "TURN", initial: "X" },
@@ -149,7 +194,7 @@ export const ticTacToeGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new TicTacToeGame(shell);
+  create({ shell, room }) {
+    return new TicTacToeGame(shell, room);
   },
 };

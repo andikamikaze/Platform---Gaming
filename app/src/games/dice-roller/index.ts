@@ -1,28 +1,50 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import { DICE_ADAPTER, DICE_RACE, type DiceQuestion, type Parity } from "./online";
 import { DiceRollerScene } from "./scene";
 
 class DiceRollerGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: DiceRollerScene;
+  private readonly scene: DiceRollerScene | null;
+  private readonly race: RaceQuizGame<DiceQuestion, Parity> | null;
+  private readonly raceScene: RaceQuizScene<DiceQuestion, Parity> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new DiceRollerScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, DICE_RACE, DICE_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new DiceRollerScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -37,7 +59,16 @@ class DiceRollerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
+    if (!scene) return;
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -56,7 +87,9 @@ class DiceRollerGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -99,9 +132,9 @@ export const diceRollerGame: GameDefinition = {
     catLabel: "Casino",
     description:
       "Dice duel campaign: 100 handcrafted table scenarios, then endless generated scenarios from level 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -119,7 +152,7 @@ export const diceRollerGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new DiceRollerGame(shell);
+  create({ shell, room }) {
+    return new DiceRollerGame(shell, room);
   },
 };

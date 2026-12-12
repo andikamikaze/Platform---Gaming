@@ -40,7 +40,7 @@ interface BoardMetrics {
 export class ConnectFourScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ConnectFourSceneHooks;
-  private readonly session: ConnectFourSession;
+  readonly session: ConnectFourSession;
 
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private hoverGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -52,6 +52,7 @@ export class ConnectFourScene extends Phaser.Scene {
   private hoverColumn: number | null = null;
   private cursorColumn = 3;
   private cursorVisible = false;
+  private onlineVersion = -1;
   private oneShotHint: number | null = null;
   private busy = false;
 
@@ -95,6 +96,15 @@ export class ConnectFourScene extends Phaser.Scene {
   update(): void {
     this.pollPad();
     this.updateAi();
+    this.syncOnline();
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.rebuild(true);
+    this.updateHud();
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -193,7 +203,7 @@ export class ConnectFourScene extends Phaser.Scene {
   }
 
   private canPlay(): boolean {
-    return !this.isFrozen() && !this.session.over && this.session.turn === 1;
+    return !this.isFrozen() && !this.session.over && this.session.turnIsHuman;
   }
 
   private bindInput(): void {
@@ -226,7 +236,7 @@ export class ConnectFourScene extends Phaser.Scene {
       return;
     }
 
-    if (this.isFrozen() || this.session.over || this.session.turn !== 1) return;
+    if (this.isFrozen() || this.session.over || !this.session.turnIsHuman) return;
     if (target instanceof HTMLElement && target.closest("button")) return;
     if (event.code === "ArrowLeft") {
       event.preventDefault();
@@ -506,7 +516,7 @@ export class ConnectFourScene extends Phaser.Scene {
   private currentHint(): number | null {
     if (this.session.over) return null;
     if (this.oneShotHint !== null) return this.oneShotHint;
-    if (this.session.cheats.hint && this.session.turn === 1) return this.session.hintColumn();
+    if (this.session.cheats.hint && this.session.turnIsHuman) return this.session.hintColumn();
     return null;
   }
 
@@ -519,13 +529,14 @@ export class ConnectFourScene extends Phaser.Scene {
     const { left, top, cell } = this.metrics;
     graphics.fillStyle(0xffffff, 0.07);
     graphics.fillRoundedRect(left + col * cell + 2, top + 2, cell - 4, cell * ROWS - 4, 10);
-    if (this.session.over || this.session.turn !== 1) return;
+    if (this.session.over || !this.session.turnIsHuman) return;
     const row = lowRow(this.session.grid, col);
     if (row < 0) return;
     const center = this.cellCenter(row, col);
-    graphics.fillStyle(RED, 0.22);
+    const color = this.session.myColor === 1 ? RED : BLUE;
+    graphics.fillStyle(color, 0.22);
     graphics.fillCircle(center.x, center.y, this.discRadius);
-    graphics.lineStyle(2, RED, 0.55);
+    graphics.lineStyle(2, color, 0.55);
     graphics.strokeCircle(center.x, center.y, this.discRadius);
   }
 
@@ -554,7 +565,7 @@ export class ConnectFourScene extends Phaser.Scene {
     if (!this.canPlay()) return;
     this.cursorColumn = col;
     this.cursorVisible = true;
-    if (this.session.drop(col, 1)) this.afterMove();
+    if (this.session.humanDrop(col)) this.afterMove();
   }
 
   private afterMove(): void {
@@ -606,20 +617,34 @@ export class ConnectFourScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
+    const online = session.onlineMode;
     this.shell.setChip("turn", session.over ? "OVER" : session.turn === 1 ? "RED" : "BLUE");
     this.shell.setChip("status", this.statusText());
-    this.shell.setChip("you", "You: Red");
-    this.shell.setChip("level", levelLabel(session.levelIndex));
+    this.shell.setChip("you", online ? `You: ${session.myColor === 1 ? "Red" : "Blue"}` : "You: Red");
+    this.shell.setChip("level", online ? "Online" : levelLabel(session.levelIndex));
     this.shell.setChip(
       "score",
-      `${session.score.wins}W \u00b7 ${session.score.losses}L \u00b7 ${session.score.draws}D`,
+      online
+        ? `${session.online?.state.scores[session.onlineSeat] ?? 0}W`
+        : `${session.score.wins}W \u00b7 ${session.score.losses}L \u00b7 ${session.score.draws}D`,
     );
-    this.shell.setChip("best", session.bestStreak > 0 ? `${session.bestStreak}W` : "\u2014");
-    this.shell.setChip("mode", `AI ${this.aiStrength}`);
+    this.shell.setChip(
+      "best",
+      online ? `Room ${session.online?.code ?? ""}` : session.bestStreak > 0 ? `${session.bestStreak}W` : "\u2014",
+    );
+    this.shell.setChip("mode", online ? "Online" : `AI ${this.aiStrength}`);
+    this.shell.setActiveSeat(session.onlineSeat as 0 | 1 | 2 | 3);
   }
 
   private statusText(): string {
     const session = this.session;
+    if (session.onlineMode) {
+      if (session.over) {
+        if (session.winner === 0) return "Draw";
+        return session.winner === session.myColor ? "You win" : "You lose";
+      }
+      return session.turnIsHuman ? "Your turn" : `P${session.turn} thinking`;
+    }
     if (session.over) {
       if (session.winner === 0) return "Draw";
       return session.winner === 1 ? "You win" : "AI wins";
@@ -650,6 +675,19 @@ export class ConnectFourScene extends Phaser.Scene {
   }
 
   private showResult(result: RoundResult): void {
+    if (this.session.onlineMode) {
+      const title = result.draw ? "Draw" : result.won ? "You win!" : "You lose";
+      const actions: DialogAction[] = [
+        { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+        { label: "Close" },
+      ];
+      this.shell.showDialog("result", {
+        title,
+        body: `Room ${this.session.online?.code ?? ""}. ${title === "Draw" ? "Papan penuh." : title === "You win!" ? "Kamu menyambung empat lebih dulu." : "Lawan menyambung empat lebih dulu."}`,
+        actions,
+      });
+      return;
+    }
     const title = result.draw ? "Draw" : result.won ? "You win!" : "AI wins";
     const parts = [`Level ${result.level} \u00b7 ${result.name}. ${this.session.objectiveText}.`];
     parts.push(`Session ${result.score.wins}-${result.score.losses}-${result.score.draws}.`);

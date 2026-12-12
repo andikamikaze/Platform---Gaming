@@ -162,6 +162,7 @@ export class ClashQuestScene extends Phaser.Scene {
   private keyboardActive = false;
   private noteUntil = 0;
   private clockMs = 0;
+  private onlineVersion = -1;
 
   constructor(shell: GameShell, hooks: ClashQuestHooks) {
     super("clash-quest");
@@ -205,7 +206,7 @@ export class ClashQuestScene extends Phaser.Scene {
       this.input.keyboard?.off("keydown", this.handleKey, this);
     });
 
-    if (!this.session.tutorialSeen) {
+    if (!this.session.tutorialSeen && !this.session.onlineMode) {
       this.session.markTutorialSeen();
       this.time.delayedCall(250, () => this.hooks.onHelp());
     }
@@ -215,7 +216,14 @@ export class ClashQuestScene extends Phaser.Scene {
     this.clockMs += delta;
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
     this.pollPad();
-    if (this.session.screen === "play" && this.session.phase === "battle") {
+    if (this.session.onlineMode) {
+      this.session.tickOnline(delta);
+      const version = this.session.onlineVersion;
+      if (version !== this.onlineVersion) {
+        this.onlineVersion = version;
+        this.refreshPlay();
+      }
+    } else if (this.session.screen === "play" && this.session.phase === "battle") {
       if (this.session.tick(delta / 1000)) {
         this.renderArena();
         this.updateBanner();
@@ -233,6 +241,10 @@ export class ClashQuestScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.onlineMode) {
+      this.session.restart();
+      return;
+    }
     this.shell.hideDialog("result");
     this.session.restart();
     this.refresh();
@@ -245,6 +257,10 @@ export class ClashQuestScene extends Phaser.Scene {
   }
 
   openMap(): void {
+    if (this.session.onlineMode) {
+      this.showNote("Finish the room match first.");
+      return;
+    }
     this.shell.hideDialog("result");
     this.session.openMap();
     this.refresh();
@@ -265,6 +281,10 @@ export class ClashQuestScene extends Phaser.Scene {
   }
 
   applyCheat(action: CheatAction): void {
+    if (this.session.onlineMode) {
+      this.showNote("Cheats are disabled online.");
+      return;
+    }
     const message = this.session.cheat(action);
     this.showNote(message);
     this.refresh();
@@ -499,6 +519,12 @@ export class ClashQuestScene extends Phaser.Scene {
     if (this.session.screen !== "play") return;
     if (this.session.phase !== "deploy") {
       this.showNote("Recruit in deploy phase");
+      return;
+    }
+    if (this.session.onlineMode) {
+      this.session.recruit();
+      this.showNote("Recruit sent");
+      this.refreshPlay();
       return;
     }
     const added = this.session.recruit();

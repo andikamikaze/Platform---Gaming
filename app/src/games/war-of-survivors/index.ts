@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineWarAction, OnlineWarState } from "./online";
 import { WarOfSurvivorsScene } from "./scene";
 
 class WarOfSurvivorsGame implements GameInstance {
@@ -8,13 +10,19 @@ class WarOfSurvivorsGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: WarOfSurvivorsScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext<OnlineWarState, OnlineWarAction>) {
     this.shell = shell;
     this.scene = new WarOfSurvivorsScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) this.scene.enableOnline(room);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.startRoom();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -37,6 +45,17 @@ class WarOfSurvivorsGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.scene.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", {
+          class: "shell-cheat-note",
+          text: "Cheats are disabled in online rooms: the host runs the rules for both seats.",
+        }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
     const levelInput = h("input", {
       type: "number",
@@ -90,7 +109,9 @@ class WarOfSurvivorsGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -133,6 +154,11 @@ function helpBody(): HTMLElement {
       "Progress and the best score are stored in the gamespace.v2.war-of-survivors namespace.",
       "A win unlocks the next scenario. Cheat-assisted runs never save progress.",
     ]),
+    section("Online co-op", [
+      "Room mode seats two players in the same shelter: both can give any survivor an action, and each presses End Day when the plan is ready.",
+      "The day resolves once both seats are ready. The host runs the rules; the room code picks the scenario, so both players see the same run.",
+      "Cheats are disabled online. A win moves the rematch to the next scenario, a loss retries the same one.",
+    ]),
   );
 }
 
@@ -144,9 +170,9 @@ export const warOfSurvivorsGame: GameDefinition = {
     catLabel: "Simulation",
     description:
       "Give each survivor one simple action per day, then end the day. 100 handcrafted campaign scenarios, then endless raids from 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "status", label: "STATUS", initial: "Ready" },
@@ -173,7 +199,10 @@ export const warOfSurvivorsGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new WarOfSurvivorsGame(shell);
+  create({ shell, room }) {
+    return new WarOfSurvivorsGame(
+      shell,
+      room as RoomContext<OnlineWarState, OnlineWarAction> | undefined,
+    );
   },
 };

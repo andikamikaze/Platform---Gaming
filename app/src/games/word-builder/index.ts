@@ -1,33 +1,60 @@
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import type { WordBuilderLevel } from "./levels";
+import { BUILDER_ADAPTER, BUILDER_RACE } from "./online";
 import { WordBuilderScene } from "./scene";
 
 class WordBuilderGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
-  private readonly scene: WordBuilderScene;
+  private readonly scene: WordBuilderScene | null;
+  private readonly race: RaceQuizGame<WordBuilderLevel, string> | null;
+  private readonly raceScene: RaceQuizScene<WordBuilderLevel, string> | null;
 
-  constructor(shell: GameShell) {
-    this.scene = new WordBuilderScene(shell);
-    this.scenes = [this.scene];
+  constructor(shell: GameShell, room?: RoomContext) {
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, BUILDER_RACE, BUILDER_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new WordBuilderScene(shell);
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
-    this.scene.openHelp();
+    if (this.race) return;
+    this.scene?.openHelp();
   }
 
   cheats(): void {
-    this.scene.openCheats();
+    if (this.race) return;
+    this.scene?.openCheats();
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 export const wordBuilderGame: GameDefinition = {
@@ -38,9 +65,9 @@ export const wordBuilderGame: GameDefinition = {
     catLabel: "Word",
     description:
       "Build words from a 7-letter rack and hit the target before the clock runs out. 100 handcrafted levels, then endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -60,7 +87,7 @@ export const wordBuilderGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new WordBuilderGame(shell);
+  create({ shell, room }) {
+    return new WordBuilderGame(shell, room);
   },
 };

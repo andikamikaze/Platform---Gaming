@@ -25,6 +25,7 @@ import {
   type TowerType,
 } from "./logic";
 import { levelData } from "./levels";
+import type { TowerGuardOnline } from "./online";
 
 export const PROGRESS_KEY = "gamespace.v2.tower-guard";
 const SCHEMA = 1;
@@ -116,6 +117,7 @@ export class TowerGuardSession {
   state: MatchState;
   speed = 1;
   paused = false;
+  online: TowerGuardOnline | null = null;
 
   private progress: Progress;
   private readonly events: TowerGuardEvents;
@@ -177,6 +179,33 @@ export class TowerGuardSession {
     if (this.progress.helpSeen) return;
     this.progress.helpSeen = true;
     saveProgress(this.progress);
+  }
+
+  /* -------------------------------- online -------------------------------- */
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  setOnline(online: TowerGuardOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /**
+   * Adopts the host's authoritative match. The host calls it every tick with
+   * emit=false; guests call it once per snapshot so the HUD follows. Shots are
+   * moved into the scene buffer and cleared from the rendered state.
+   */
+  applyOnlineState(state: MatchState, emit = true): void {
+    const shots = state.shots;
+    this.state = shots.length ? { ...state, shots: [] } : state;
+    this.levelIndex = state.levelNum;
+    if (shots.length) {
+      this.shots.push(...shots);
+      if (this.shots.length > 80) this.shots.splice(0, this.shots.length - 80);
+    }
+    if (emit) this.events.onHud?.();
   }
 
   /* ------------------------------ lifecycle ------------------------------- */
@@ -260,9 +289,9 @@ export class TowerGuardSession {
 
   /* --------------------------------- hint --------------------------------- */
 
-  hint(type: TowerType): BuildOption | null {
+  hint(type: TowerType, seat: Seat = 0): BuildOption | null {
     if (this.state.over) return null;
-    return hintBuild(this.state, 0, type);
+    return hintBuild(this.state, seat, type);
   }
 
   /* -------------------------------- stepping ------------------------------ */

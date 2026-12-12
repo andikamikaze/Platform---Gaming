@@ -1,7 +1,11 @@
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { AlienSiegeOnline } from "./online";
 import {
   AlienSiegeScene,
   type MenuKind,
@@ -15,8 +19,9 @@ class AlienSiegeGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: AlienSiegeScene;
+  private readonly online: AlienSiegeOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new AlienSiegeScene(shell, {
       onHelp: () => this.help(),
@@ -24,7 +29,23 @@ class AlienSiegeGame implements GameInstance {
       onMenu: (kind) => this.openMenu(kind),
       onLevels: () => this.openLevels(),
     });
+    this.online = room
+      ? new AlienSiegeOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat === 1 ? 1 : 0,
+          room.isHost,
+          room.code,
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.scene.startRoom();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -132,7 +153,9 @@ class AlienSiegeGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 
   /* ------------------------------- command menus --------------------------- */
 
@@ -299,9 +322,9 @@ export const alienSiegeGame: GameDefinition = {
     catLabel: "Strategy",
     description:
       "RTS + tower defense against insect aliens: build a base, train land/sea/air units, research tech and hold 100 campaign levels plus endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 2,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -325,7 +348,7 @@ export const alienSiegeGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new AlienSiegeGame(shell);
+  create({ shell, room }) {
+    return new AlienSiegeGame(shell, room);
   },
 };

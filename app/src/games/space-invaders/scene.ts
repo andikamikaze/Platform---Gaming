@@ -24,6 +24,7 @@ import {
   mulberry32,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
+import { SHIELD_H, SHIELD_HP, SHIELD_W, toInvaderInput } from "./online";
 import { InvaderSession, type InvaderResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
@@ -36,6 +37,7 @@ const COL = {
   enemy: 0xe8eaf0,
   bullet: [0x93c5fd, 0xfcd34d] as const,
   bomb: 0xff6b6b,
+  shield: 0x22d3ee,
   white: 0xffffff,
   danger: 0xff6b6b,
   amber: 0xfde68a,
@@ -139,7 +141,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    this.openStartDialog();
+    if (!this.session.online) this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -157,7 +159,14 @@ export class SpaceInvadersScene extends Phaser.Scene {
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (this.started && !frozen) this.session.advance(dt, this.buildInput());
+    if (this.started && !frozen) {
+      if (this.session.online) {
+        this.session.online.sendLocalInput(toInvaderInput(this.buildInput()));
+        this.session.online.update();
+      } else {
+        this.session.advance(dt, this.buildInput());
+      }
+    }
     this.stepPoofs(dt);
     this.render();
     this.hudAccumulator += delta;
@@ -179,7 +188,17 @@ export class SpaceInvadersScene extends Phaser.Scene {
     }
   }
 
+  /** Host pressed Start in the room lobby. */
+  startRoom(): void {
+    this.shell.hideDialog("start");
+    this.shell.hideDialog("result");
+    this.started = true;
+    this.resetView();
+    this.updateHud();
+  }
+
   restartLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.session.restart();
@@ -189,6 +208,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.session.next();
@@ -198,6 +218,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   loadLevel(index: number): void {
+    if (this.session.online) return;
     this.shell.hideDialog("levels");
     this.shell.hideDialog("result");
     if (!this.session.load(index)) return;
@@ -213,10 +234,12 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   toggleCheat(key: keyof CheatFlags): void {
+    if (this.session.online) return;
     this.session.toggleCheat(key);
   }
 
   cheatSkip(): void {
+    if (this.session.online) return;
     this.shell.hideDialog("cheats");
     this.shell.hideDialog("help");
     this.session.cheatSkip();
@@ -353,6 +376,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   private startMode(mode: InvaderMode): void {
+    if (this.session.online) return;
     this.started = true;
     this.shell.hideDialog("start");
     this.shell.hideDialog("result");
@@ -385,6 +409,14 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   private showCheatsDialog(): void {
+    if (this.session.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const cheats = this.session.cheats;
     const button = (label: string, run: () => void): HTMLElement => {
       const node = h("button", { class: "shell-button", type: "button" }, label);
@@ -621,6 +653,12 @@ export class SpaceInvadersScene extends Phaser.Scene {
     }
     this.diffFormation(st.lvl.cells, st.lvl.n, st.ox, st.oy);
 
+    /* Shields (online rooms only). */
+    for (const shield of this.session.shields) {
+      g.fillStyle(COL.shield, clamp(shield.hp / SHIELD_HP, 0.25, 1));
+      g.fillRect(this.px(shield.x - SHIELD_W / 2), this.py(shield.y), SHIELD_W * s, SHIELD_H * s);
+    }
+
     /* Ships. */
     const duel = st.mode !== "solo";
     for (let i = 0; i < 2; i += 1) {
@@ -780,6 +818,10 @@ export class SpaceInvadersScene extends Phaser.Scene {
       if (st.mode === "solo") return st.winner === 0 ? "Complete" : "Game over";
       if (st.winner === 2) return "Draw";
       return `${st.slots[st.winner === 1 ? 1 : 0].name} wins`;
+    }
+    if (this.session.online) {
+      const mine = st.active === this.session.online.seat;
+      return `${mine ? "Your turn" : "Rival turn"} \u00b7 ${Math.max(0, Math.ceil(st.turnT))}s`;
     }
     if (st.mode === "solo") return `Level ${this.session.levelIndex}`;
     const who = st.mode === "bot" ? (st.active === 0 ? "Your turn" : "Bot turn") : `P${st.active + 1} turn`;

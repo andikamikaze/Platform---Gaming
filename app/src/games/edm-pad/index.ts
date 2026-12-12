@@ -1,6 +1,9 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import { EdmPadOnline } from "./online-controller";
+import type { EdmPadOnlineAction, EdmPadOnlineState } from "./online";
 import { EdmPadScene } from "./scene";
 import type { BattleResult, CheatKey } from "./session";
 
@@ -8,8 +11,9 @@ class EdmPadGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: EdmPadScene;
+  private readonly online: EdmPadOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new EdmPadScene(shell, {
       onHelp: () => this.help(),
@@ -17,7 +21,17 @@ class EdmPadGame implements GameInstance {
       onLoops: () => this.showLoops(),
       onResult: (result) => this.showResult(result),
     });
+    this.online = room
+      ? new EdmPadOnline(
+          room as RoomContext<EdmPadOnlineState, EdmPadOnlineAction>,
+          this.scene.padSession,
+        )
+      : null;
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
   }
 
   pause(paused: boolean): void {
@@ -75,7 +89,9 @@ class EdmPadGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 
   private showLoops(): void {
     const list = h("div", { class: "shell-cheats" });
@@ -168,9 +184,9 @@ export const edmPadGame: GameDefinition = {
     catLabel: "Music",
     description:
       "Jam on 8 synth pads, record 16-step loops and echo beat patterns against the bot. 100 handcrafted levels, endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "mode", label: "MODE", initial: "VS Bot" },
@@ -191,7 +207,7 @@ export const edmPadGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new EdmPadGame(shell);
+  create({ shell, room }) {
+    return new EdmPadGame(shell, room);
   },
 };

@@ -46,7 +46,7 @@ describe("chess game wiring", () => {
 
   it("declares two player modes without hidden information", () => {
     expect(chessGame.meta.id).toBe("chess");
-    expect(chessGame.meta.modes).toEqual(["soloBot", "local"]);
+    expect(chessGame.meta.modes).toEqual(["soloBot", "local", "room"]);
     expect(chessGame.meta.layouts).toEqual(["single", "hotseat"]);
     expect(chessGame.meta.maxPlayers).toBe(2);
     expect(chessGame.meta.hiddenInfo).toBe(false);

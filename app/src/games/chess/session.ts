@@ -6,6 +6,8 @@
  * Progress uses the gamespace.v2 namespace; legacy chess_campaign_v2 keys are
  * intentionally ignored.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   CAT_BOTS,
   type CatBot,
@@ -35,6 +37,13 @@ import {
   sanDisambiguation,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type ChessLevel, objectiveText, stateFromLevel, levelConfig } from "./levels";
+import {
+  type OnlineChessAction,
+  type OnlineChessState,
+  applyOnlineChess,
+  createOnlineChessState,
+  seatColor,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.chess";
 const SCHEMA = 1;
@@ -111,7 +120,9 @@ export class ChessSession {
   pendingCheat: CheatKind | null = null;
   movesThisLevel = 0;
   lastResult: ChessResult | null = null;
+  online: OnlineTurnRoom<OnlineChessState, OnlineChessAction> | null = null;
 
+  private onlineResultRound = 0;
   private progress: Progress;
   private history: ChessState[] = [];
   private cheated = false;
@@ -134,6 +145,7 @@ export class ChessSession {
   }
 
   get humanColor(): Color | null {
+    if (this.online) return seatColor(this.online.seat);
     if (this.mode === "local") return null;
     if (this.mode === "campaign") return this.level.player;
     return WHITE;
@@ -141,12 +153,69 @@ export class ChessSession {
 
   get humanTurn(): boolean {
     if (this.over) return false;
+    if (this.online) return this.state.turn === this.humanColor;
     if (this.mode === "local") return true;
     return this.state.turn === this.humanColor;
   }
 
   get needsAi(): boolean {
+    if (this.online) return false;
     return !this.over && this.mode !== "local" && this.state.turn !== this.humanColor;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  enableOnline(room: RoomContext<OnlineChessState, OnlineChessAction>): void {
+    this.online = new OnlineTurnRoom(room, {
+      createState: createOnlineChessState,
+      apply: applyOnlineChess,
+      onChange: (state) => this.applyOnlineView(state),
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  private applyOnlineView(state: OnlineChessState): void {
+    this.state = cloneState(state.game);
+    this.selected = -1;
+    this.hint = null;
+    this.events.onHud?.();
+
+    if (state.over && this.onlineResultRound !== state.round) {
+      this.onlineResultRound = state.round;
+      const win = state.game.over?.win ?? null;
+      const won = win !== null && win === this.humanColor;
+      this.events.onResult?.({
+        level: 0,
+        name: `Room ${this.online?.code ?? ""}`,
+        winner: win,
+        reason: state.game.over?.kind ?? "draw",
+        won,
+        draw: win === null,
+        objectiveMet: won,
+        moves: this.movesThisLevel,
+        best: false,
+        cheated: false,
+        endless: false,
+        mode: "local",
+        title: win === null ? "Draw" : won ? "You win!" : "You lose",
+        detail: `Kamu ${this.humanColor === "w" ? "White" : "Black"}.`,
+      });
+    }
   }
 
   get canUndo(): boolean {
@@ -162,6 +231,7 @@ export class ChessSession {
   }
 
   get bestLabel(): string {
+    if (this.online) return `Room ${this.online.code}`;
     if (this.mode !== "campaign") return "\u2014";
     const best = this.bestMoves;
     return best === null ? "\u2014" : String(best);
@@ -179,12 +249,14 @@ export class ChessSession {
   }
 
   get modeLabel(): string {
+    if (this.online) return "Online";
     if (this.mode === "campaign") return "Campaign";
     if (this.mode === "bot") return `vs Bot ${this.aiConfig.elo}`;
     return "2 Players";
   }
 
   get levelLabel(): string {
+    if (this.online) return "Online";
     if (this.mode !== "campaign") return this.mode === "bot" ? "AI" : "2P";
     return this.levelIndex > CAMPAIGN_LEVELS
       ? `E${this.levelIndex - CAMPAIGN_LEVELS}`
@@ -192,6 +264,7 @@ export class ChessSession {
   }
 
   get objectiveLabel(): string {
+    if (this.online) return "Win the game";
     if (this.mode !== "campaign") return "Win the game";
     return objectiveText(this.level.objective);
   }
@@ -201,6 +274,7 @@ export class ChessSession {
   }
 
   isHumanColor(color: Color): boolean {
+    if (this.online) return color === this.humanColor;
     return this.mode === "local" || color === this.humanColor;
   }
 
@@ -209,6 +283,16 @@ export class ChessSession {
   }
 
   statusText(): string {
+    if (this.online) {
+      if (this.state.over) {
+        if (this.state.over.win === null) return drawReason(this.state.over.kind);
+        return this.state.over.win === this.humanColor ? "You win" : "You lose";
+      }
+      if (this.humanTurn) {
+        return inCheck(this.state.b, this.state.turn) ? "Your king is in check" : "Your turn";
+      }
+      return `${colorName(this.state.turn)} thinking\u2026`;
+    }
     if (this.lastResult) return this.lastResult.title;
     if (this.settled) return "Level cleared";
     if (this.state.over) {
@@ -252,31 +336,40 @@ export class ChessSession {
   /* -------------------------------- lifecycle ------------------------------ */
 
   restart(): void {
+    if (this.online) {
+      if (this.over) this.online.send({ type: "rematch" });
+      return;
+    }
     if (this.mode === "campaign") this.setup(this.levelIndex);
     else this.startMode(this.mode);
     this.events.onHud?.();
   }
 
   next(): void {
+    if (this.online) return;
     if (this.mode === "campaign") this.setup(this.levelIndex + 1);
     else this.startMode(this.mode);
     this.events.onHud?.();
   }
 
   load(index: number): void {
+    if (this.online) return;
     this.setup(index);
     this.events.onHud?.();
   }
 
   previousLevel(): void {
+    if (this.online) return;
     this.load(Math.max(1, this.levelIndex - 1));
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.load(this.levelIndex + 1);
   }
 
   startMode(mode: ChessMode): void {
+    if (this.online) return;
     this.mode = mode;
     this.history = [];
     this.movesThisLevel = 0;
@@ -297,6 +390,7 @@ export class ChessSession {
   }
 
   cycleMode(): ChessMode {
+    if (this.online) return this.mode;
     const next: ChessMode =
       this.mode === "campaign" ? "bot" : this.mode === "bot" ? "local" : "campaign";
     this.startMode(next);
@@ -304,6 +398,7 @@ export class ChessSession {
   }
 
   cycleElo(): number {
+    if (this.online) return this.aiConfig.elo;
     this.eloIndex = (this.eloIndex + 1) % CAT_BOTS.length;
     this.events.onHud?.();
     return this.aiConfig.elo;
@@ -343,18 +438,23 @@ export class ChessSession {
     if (!fromAi && !this.humanTurn) return false;
     const move = this.legalNow().find((entry) => entry.f === f && entry.t === t);
     if (!move) return false;
+    if (this.online) {
+      this.online.send({ type: "move", f, t });
+      this.selected = -1;
+      return true;
+    }
     return this.commitMove(move, fromAi);
   }
 
   /** The AI turn as a single move, or null when it is not the AI's turn. */
   chooseAiMove(): Move | null {
-    if (!this.needsAi) return null;
+    if (this.online || !this.needsAi) return null;
     return catPick(this.state, this.aiConfig, this.random);
   }
 
   /** Deterministic best move for the hint action. */
   showHint(): Move | null {
-    if (this.over || !this.humanTurn) return null;
+    if (this.online || this.over || !this.humanTurn) return null;
     const scores = analyzeScores(this.state, HINT_DEPTH, this.legalNow(), true);
     this.hint = scores[0]?.m ?? null;
     return this.hint;
@@ -365,6 +465,7 @@ export class ChessSession {
   }
 
   undo(): boolean {
+    if (this.online) return false;
     let snapshot = this.history.pop();
     if (!snapshot) return false;
     if (this.mode !== "local") {
@@ -388,12 +489,14 @@ export class ChessSession {
   /* --------------------------------- cheats -------------------------------- */
 
   toggleFreeze(): boolean {
+    if (this.online) return false;
     this.cheats.freeze = !this.cheats.freeze;
     this.events.onHud?.();
     return this.cheats.freeze;
   }
 
   armCheat(kind: CheatKind): void {
+    if (this.online) return;
     if (this.over) return;
     this.pendingCheat = kind;
     this.selected = -1;
@@ -401,6 +504,7 @@ export class ChessSession {
   }
 
   cheatTarget(index: number): boolean {
+    if (this.online) return false;
     const kind = this.pendingCheat;
     if (!kind || this.over) return false;
     const piece = this.state.b[index];
@@ -428,6 +532,7 @@ export class ChessSession {
   }
 
   cheatSkip(): boolean {
+    if (this.online) return false;
     if (this.over) return false;
     this.pushSnapshot();
     this.state.turn = opponent(this.state.turn);

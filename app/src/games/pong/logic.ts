@@ -510,6 +510,7 @@ export function stepGame(
   input: PongInput,
   cheats: PongCheats,
   rng: () => number = Math.random,
+  foeInput?: PongInput,
 ): StepEvents {
   const out: StepEvents = { scored: null, pickup: null, shieldSave: null, launched: false };
 
@@ -550,7 +551,8 @@ export function stepGame(
   }
   state.slowBall = Math.max(0, state.slowBall - dt);
   updateSelf(state, input, dt, cheats);
-  updateFoe(state, dt, cheats);
+  if (foeInput) controlPad(state, 1, foeInput.dir, foeInput.y, dt, cheats);
+  else updateFoe(state, dt, cheats);
   return out;
 }
 

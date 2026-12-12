@@ -15,10 +15,12 @@ import {
   clamp,
   createMatch,
   drainEvents,
+  mulberry32,
   setMessage,
   simulate,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { MiniSoccerOnline } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.mini-soccer";
 const SCHEMA = 1;
@@ -112,6 +114,7 @@ export class MiniSoccerSession {
   state: MatchState;
   hintOn = false;
   mode: "level" | "match" = "level";
+  online: MiniSoccerOnline | null = null;
   readonly cheats: Record<CheatKey, boolean> = {
     speed: false,
     power: false,
@@ -156,6 +159,23 @@ export class MiniSoccerSession {
 
   get canNavigate(): boolean {
     return this.levelIndex < MAX_LEVEL;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  setOnline(online: MiniSoccerOnline): void {
+    this.online = online;
+    this.mode = "match";
+    this.events.onHud?.();
+  }
+
+  /** Online: adopts the authoritative match data from a host snapshot. */
+  applyOnlineState(match: Omit<MatchState, "random">): void {
+    this.state = { ...match, random: mulberry32(0) };
+    this.mode = "match";
+    this.events.onHud?.();
   }
 
   /* ------------------------------ campaign ------------------------------- */

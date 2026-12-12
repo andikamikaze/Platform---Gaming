@@ -65,6 +65,10 @@ function levelSeconds(level: ScrewOutLevel): number {
   return Math.max(1, Math.round(level.limits?.timeSeconds ?? 90));
 }
 
+function levelNumber(index: number): number {
+  return Math.max(1, Math.floor(index));
+}
+
 export class ScrewOutSession {
   levelIndex = 1;
   level: ScrewOutLevel;
@@ -97,7 +101,8 @@ export class ScrewOutSession {
   constructor(events: ScrewOutEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
-    this.level = levelConfig(this.progress.unlocked);
+    this.levelIndex = levelNumber(this.progress.unlocked);
+    this.level = levelConfig(this.levelIndex);
     this.panels = toPanels(this.level.panels);
     this.timeTotal = levelSeconds(this.level);
     this.timeLeft = this.timeTotal;
@@ -181,7 +186,7 @@ export class ScrewOutSession {
   }
 
   private load(index: number): void {
-    this.levelIndex = Math.max(1, Math.floor(index));
+    this.levelIndex = levelNumber(index);
     this.level = levelConfig(this.levelIndex);
     this.panels = toPanels(this.level.panels);
     this.slots = [];

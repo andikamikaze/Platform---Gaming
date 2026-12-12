@@ -120,6 +120,10 @@ export class LaneRushSession {
   constructor(events: LaneRushEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
+    // Resume at the furthest unlocked level so the run, HUD label, best-time
+    // lookup and next/restart flow all use the saved level, not level 1.
+    this.levelIndex = this.progress.unlocked;
+    this.level = levelConfig(this.levelIndex);
     // No HUD/result events here: the scene's session field is not assigned yet.
     this.run = this.makeRun();
   }
@@ -187,7 +191,9 @@ export class LaneRushSession {
   }
 
   next(): void {
-    this.load(Math.min(this.levelIndex + 1, this.progress.unlocked), true);
+    // Always advance one level: at the resume frontier levelIndex already
+    // equals progress.unlocked, so clamping here would replay the same level.
+    this.load(this.levelIndex + 1, true);
   }
 
   goTo(index: number): boolean {
@@ -347,6 +353,13 @@ export class LaneRushSession {
 
   levelLabel(): string {
     return this.endless ? `Endless ${this.levelIndex}` : `Level ${this.levelIndex}/${CAMPAIGN_LEVELS}`;
+  }
+
+  /** Compact level chip for the HUD (the scene renders it verbatim). */
+  hudLevelText(): string {
+    return this.endless
+      ? `E${this.levelIndex - CAMPAIGN_LEVELS}`
+      : `${this.levelIndex}/${CAMPAIGN_LEVELS}`;
   }
 
   timeText(): string {

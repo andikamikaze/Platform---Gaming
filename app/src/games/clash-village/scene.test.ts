@@ -98,6 +98,7 @@ vi.mock("phaser", () => {
 import { GameShell } from "../../shell/GameShell";
 import { clashVillageGame } from "./index";
 import type { ClashVillageScene } from "./scene";
+import { STORAGE_KEY } from "./session";
 
 interface Mounted {
   shell: GameShell;
@@ -134,6 +135,17 @@ function sendKey(code: string, extra: Record<string, unknown> = {}): void {
 describe("clash-village scene", () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it("shows the resumed campaign level in the HUD level chip", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: 1, campaign: { level: 100 } }));
+    const { shell, scene } = mount();
+    const levelChip = Array.from(shell.root.querySelectorAll(".shell-chip")).find(
+      (chip) => chip.querySelector(".shell-chip-label")?.textContent?.toLowerCase() === "level",
+    );
+    expect(levelChip?.querySelector("b")?.textContent).toBe("100");
+    expect(scene.session.levelIndex).toBe(100);
+    shell.destroy();
   });
 
   it("mounts, renders and wires help/cheats/pause through the shell", () => {

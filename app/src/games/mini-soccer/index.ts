@@ -1,6 +1,10 @@
 import { h } from "../../app/dom";
+import { getFirebaseServices } from "../../core/firebase/client";
+import type { RoomContext } from "../../core/rooms/types";
+import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import { ONLINE_MAX_SEATS, MiniSoccerOnline } from "./online";
 import { CHEAT_LIST } from "./session";
 import { MiniSoccerScene } from "./scene";
 
@@ -8,14 +12,31 @@ class MiniSoccerGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: MiniSoccerScene;
+  private readonly online: MiniSoccerOnline | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new MiniSoccerScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    this.online = room
+      ? new MiniSoccerOnline(
+          this.scene.session,
+          createRoomMesh(room, { db: getFirebaseServices().database }),
+          room.seat,
+          room.isHost,
+          room.code,
+          Math.min(ONLINE_MAX_SEATS, Math.max(2, room.players().length)),
+        )
+      : null;
+    if (this.online) this.scene.session.setOnline(this.online);
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.online?.start();
+    this.shell.hideRoomLobby();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +59,14 @@ class MiniSoccerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheat",
+        body: h("p", { class: "shell-cheat-note", text: "Cheat dinonaktifkan di room online." }),
+        actions: [{ label: "Tutup" }],
+      });
+      return;
+    }
     const grid = h("div", { class: "shell-cheats" });
     for (const [key, label] of CHEAT_LIST) {
       const button = h(
@@ -80,7 +109,9 @@ class MiniSoccerGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.online?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -133,9 +164,9 @@ export const miniSoccerGame: GameDefinition = {
     catLabel: "Sports",
     description:
       "Sepak bola arcade top-down: dribble, slide, pass dan tembak ke gawang bot. 100 level campaign lalu endless 101+.",
-    modes: ["soloBot"],
+    modes: ["soloBot", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -156,7 +187,7 @@ export const miniSoccerGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new MiniSoccerGame(shell);
+  create({ shell, room }) {
+    return new MiniSoccerGame(shell, room);
   },
 };

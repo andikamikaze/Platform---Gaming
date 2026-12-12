@@ -77,3 +77,23 @@ export function canSendAction(room: RoomData | null, uid: string, now = Date.now
   if (!room.players[uid]) return false;
   return activePlayers(room.players, now).some((player) => player.uid === uid);
 }
+
+/**
+ * Rotates seats among active players (host lobby action). For a 2P room this
+ * is a plain swap; for 3-4P every player moves one seat up, wrapping around.
+ * Returns the new seat per uid, or [] when there is nothing to rotate.
+ */
+export function rotateSeats(
+  players: readonly RoomPlayer[],
+  now = Date.now(),
+): Array<{ uid: string; seat: SeatIndex }> {
+  const active = players
+    .filter((player) => now - player.lastSeen <= PRESENCE_TIMEOUT_MS)
+    .sort((a, b) => a.seat - b.seat);
+  if (active.length < 2) return [];
+  const seats = active.map((player) => player.seat);
+  return active.map((player, index) => ({
+    uid: player.uid,
+    seat: seats[(index + 1) % seats.length] as SeatIndex,
+  }));
+}

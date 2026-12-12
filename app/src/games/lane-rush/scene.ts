@@ -811,10 +811,7 @@ export class LaneRushScene extends Phaser.Scene {
   private updateHud(): void {
     const session = this.session;
     const player = session.player;
-    this.shell.setChip(
-      "level",
-      session.endless ? `E${session.levelIndex - CAMPAIGN_LEVELS}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,
-    );
+    this.shell.setChip("level", session.hudLevelText());
     this.shell.setChip("status", session.statusText(this.shell.isPaused()));
     this.shell.setChip("time", session.timeText());
     this.shell.setChip("target", formatTenths(session.level.targetTime));

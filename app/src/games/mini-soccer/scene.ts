@@ -171,7 +171,13 @@ export class MiniSoccerScene extends Phaser.Scene {
     this.pollPad();
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
     if (!frozen) {
-      this.session.advance(dt, this.buildInput());
+      const input = this.buildInput();
+      if (this.session.online) {
+        this.session.online.sendLocalInput(input);
+        this.session.online.update();
+      } else {
+        this.session.advance(dt, input);
+      }
       for (const event of this.session.takeEvents()) this.handleEvent(event);
     }
     this.render();
@@ -190,18 +196,21 @@ export class MiniSoccerScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.restart();
     this.resetView();
   }
 
   nextLevel(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.next();
     this.resetView();
   }
 
   goLevel(delta: number): void {
+    if (this.session.online) return;
     const target = this.session.mode === "match" ? this.session.levelIndex : this.session.levelIndex + delta;
     if (target < 1) return;
     this.closeDialogs();
@@ -238,12 +247,14 @@ export class MiniSoccerScene extends Phaser.Scene {
   }
 
   startFriendly(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.startFriendly();
     this.resetView();
   }
 
   resumeCampaign(): void {
+    if (this.session.online) return;
     this.closeDialogs();
     this.session.resumeCampaign();
     this.resetView();
@@ -739,11 +750,13 @@ export class MiniSoccerScene extends Phaser.Scene {
     const state = session.state;
     this.shell.setChip(
       "level",
-      session.mode === "match"
-        ? "FRIENDLY"
-        : session.endless
-          ? `E${session.levelIndex}`
-          : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,
+      session.onlineMode
+        ? "ONLINE"
+        : session.mode === "match"
+          ? "FRIENDLY"
+          : session.endless
+            ? `E${session.levelIndex}`
+            : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,
     );
     this.shell.setChip("score", `${state.score[0]} : ${state.score[1]}`);
     this.shell.setChip("target", state.level ? `${state.score[0]}/${state.level.target}` : "\u2013");

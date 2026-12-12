@@ -331,7 +331,7 @@
   },
   "connect-four": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T11:53:00.750Z",
+    "verifiedAt": "2026-12-10T13:19:26.999Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -341,7 +341,7 @@
   },
   "dots-and-boxes": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T11:53:03.135Z",
+    "verifiedAt": "2026-12-10T13:20:07.883Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -351,7 +351,7 @@
   },
   "reversi": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T11:53:05.595Z",
+    "verifiedAt": "2026-12-10T13:19:41.234Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -371,7 +371,7 @@
   },
   "checkers": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T12:45:32.040Z",
+    "verifiedAt": "2026-12-10T13:20:18.215Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -381,7 +381,7 @@
   },
   "chomp": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T12:45:34.345Z",
+    "verifiedAt": "2026-12-10T13:19:56.129Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -391,7 +391,7 @@
   },
   "tic-tac-toe": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T12:45:36.953Z",
+    "verifiedAt": "2026-12-10T11:53:13.275Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -411,7 +411,7 @@
   },
   "ludo": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T13:33:36.755Z",
+    "verifiedAt": "2026-12-10T15:39:29.632Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -441,7 +441,7 @@
   },
   "snakes-and-ladders": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T13:33:43.923Z",
+    "verifiedAt": "2026-12-10T15:39:27.473Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -451,7 +451,7 @@
   },
   "chess": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T14:59:49.501Z",
+    "verifiedAt": "2026-12-10T13:20:28.907Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -461,7 +461,7 @@
   },
   "monopoly": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T15:00:06.381Z",
+    "verifiedAt": "2026-12-10T15:49:38.775Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -471,7 +471,7 @@
   },
   "sorry": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T15:00:30.306Z",
+    "verifiedAt": "2026-12-10T15:39:31.852Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -531,7 +531,7 @@
   },
   "true-or-false": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T17:25:09.880Z",
+    "verifiedAt": "2026-12-10T16:41:41.559Z",
     "checks": {
       "typecheck": true,
       "tests": true,
@@ -571,7 +571,7 @@
   },
   "uno": {
     "status": "migrated",
-    "verifiedAt": "2026-12-08T18:39:31.168Z",
+    "verifiedAt": "2026-12-10T11:53:16.559Z",
     "checks": {
       "typecheck": true,
       "tests": true,

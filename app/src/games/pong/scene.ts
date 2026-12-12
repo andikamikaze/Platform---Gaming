@@ -161,7 +161,14 @@ export class PongScene extends Phaser.Scene {
     this.pollPad();
 
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (!frozen) this.session.advance(dt, this.readInput());
+    if (!frozen) {
+      if (this.session.online) {
+        this.session.online.sendLocalInput(this.readInput());
+        this.session.online.update();
+      } else {
+        this.session.advance(dt, this.readInput());
+      }
+    }
 
     this.render();
     this.hudAccumulator += delta;

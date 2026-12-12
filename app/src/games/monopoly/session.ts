@@ -20,6 +20,7 @@ import {
   netWorth,
 } from "./logic";
 import { CAMPAIGN_LEVELS, type MonopolyLevel, levelConfig, levelLabel } from "./levels";
+import type { MonopolyOnlineBridge, OnlineMonopolyAction } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.monopoly";
 const SCHEMA = 1;
@@ -57,7 +58,9 @@ export class MonopolySession {
   level: MonopolyLevel = levelConfig(1);
   state: MonopolyState;
   cheated = false;
+  online: MonopolyOnlineBridge | null = null;
 
+  private onlineResultSent = false;
   private progress: Progress;
   private resultSent = false;
   private readonly events: MonopolyEvents;
@@ -77,19 +80,103 @@ export class MonopolySession {
   }
 
   get humanSeat(): number {
-    return 0;
+    return this.online?.seat ?? 0;
   }
 
   get humanTurn(): boolean {
-    return this.state.turn === 0 && this.state.players[0]?.bankrupt !== true && !this.over;
+    const seat = this.humanSeat;
+    return this.state.turn === seat && this.state.players[seat]?.bankrupt !== true && !this.over;
   }
 
   get humanPlayer() {
-    return this.state.players[0];
+    return this.state.players[this.humanSeat];
   }
 
   get needsAuto(): boolean {
+    if (this.online && !this.online.isHost) return false;
     return this.state.auto !== null && !this.over;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  setOnline(bridge: MonopolyOnlineBridge): void {
+    this.online = bridge;
+    this.events.onHud?.();
+  }
+
+  startOnline(): void {
+    if (!this.online?.isHost) return;
+    const seats = Math.max(2, Math.min(4, this.online.playerCount));
+    // Unique actor ids per seat; 2 means AI, so human seats use 0,1,3,4.
+    const actors = [0, 1, 3, 4].slice(0, seats);
+    this.state = createGame({
+      seed: (Date.now() ^ 0x9e3779b9) >>> 0,
+      difficulty: this.level.difficulty,
+      playerCount: seats,
+      seatActor: actors,
+      names: this.online.names.slice(0, seats),
+      levelNum: 1,
+      levelName: `Room ${this.online.code}`,
+      levelNote: "",
+      objective: { type: "win", text: "Bankrupt all rivals" },
+      turnLimit: 999,
+      potStart: 0,
+      startCash: 1500,
+      aiCash: 1500,
+    });
+    this.onlineResultSent = false;
+    this.online.publish(this.state);
+    this.events.onHud?.();
+  }
+
+  applyOnlineAction(action: OnlineMonopolyAction, seat: number): void {
+    if (!this.online?.isHost) return;
+    if (action.type === "rematch") {
+      if (this.over) this.startOnline();
+      return;
+    }
+    if (action.type === "cheat") return;
+    if (!Number.isInteger(seat) || seat < 0 || seat >= this.state.players.length) return;
+    // seatActor is the engine's actor id for that seat (0, 1, 3 or 4 for humans).
+    const actor = this.state.seatActor[seat] ?? seat;
+    if (applyAction(this.state, action, actor)) this.afterChange();
+  }
+
+  applyPublishedState(state: MonopolyState): void {
+    this.state = state;
+    this.events.onHud?.();
+    if (this.state.phase === "over" && !this.onlineResultSent) {
+      this.onlineResultSent = true;
+      this.events.onResult?.(this.onlineResult());
+    } else if (this.state.phase !== "over") {
+      this.onlineResultSent = false;
+    }
+  }
+
+  destroyOnline(): void {
+    this.online = null;
+  }
+
+  private onlineResult(): MonopolyResult {
+    const seat = this.humanSeat;
+    const won = this.state.winner === seat;
+    const mine = this.state.tiles.filter((tile) => tile.owner === seat);
+    return {
+      level: 0,
+      name: `Room ${this.online?.code ?? ""}`,
+      won,
+      reason: this.state.reason || (won ? "You win!" : "You lose."),
+      netWorth: netWorth(this.state, seat),
+      properties: mine.length,
+      houses: mine.reduce((total, tile) => total + (tile.level < 5 ? tile.level : 0), 0),
+      hotels: mine.filter((tile) => tile.level === 5).length,
+      best: false,
+      cheated: false,
+      endless: false,
+      campaignComplete: false,
+    };
   }
 
   get wait(): number {
@@ -176,6 +263,10 @@ export class MonopolySession {
   /** Applies a human action. Returns true when the rules accepted it. */
   dispatchHuman(action: MonopolyAction): boolean {
     if (this.over) return false;
+    if (this.online) {
+      this.online.send(action);
+      return true;
+    }
     const ok = applyAction(this.state, action, 0);
     if (ok) {
       if (action.type === "cheat") this.cheated = true;
@@ -187,6 +278,7 @@ export class MonopolySession {
   /** Runs the timed step queued by the state machine (dice, move, AI, settle). */
   runAuto(): boolean {
     if (this.over) return false;
+    if (this.online && !this.online.isHost) return false;
     const ok = autoStep(this.state);
     if (ok) this.afterChange();
     return ok;
@@ -204,7 +296,7 @@ export class MonopolySession {
       if (cash < (t.price ?? 0)) return `Pass \u2014 you cannot afford ${t.name ?? "this deed"}.`;
       if (t.t === "prop" && t.g !== undefined) {
         const gi = groupIdx(s, t.g);
-        const mine = gi.filter((i) => s.tiles[i]?.owner === 0).length;
+        const mine = gi.filter((i) => s.tiles[i]?.owner === this.humanSeat).length;
         if (mine === gi.length - 1) return `Buy ${t.name ?? "it"} \u2014 it completes your colour set!`;
       }
       return `Buy ${t.name ?? "it"} for $${t.price ?? 0}, or pass to keep cash.`;
@@ -212,7 +304,7 @@ export class MonopolySession {
     if (!this.humanTurn) {
       return `${s.names[s.turn] ?? "Rival"} is thinking\u2026`;
     }
-    const p = s.players[0];
+    const p = this.humanPlayer;
     if (!p) return "Wait for the match to start.";
     if (p.jail > 0) {
       if (p.free > 0) return "Use your Get-out-of-Jail card (J).";
@@ -223,7 +315,7 @@ export class MonopolySession {
       if (s.curDbl) return "Doubles! Roll again (Space).";
       for (let i = 0; i < s.tiles.length; i += 1) {
         const t = s.tiles[i];
-        if (t && canBuild(s, 0, i) && (p.cash - (t.hc ?? 0) > 100)) {
+        if (t && canBuild(s, this.humanSeat, i) && (p.cash - (t.hc ?? 0) > 100)) {
           return `You can build on ${t.name ?? "a street"} for $${t.hc ?? 0} \u2014 open its deed.`;
         }
       }
@@ -262,6 +354,11 @@ export class MonopolySession {
   }
 
   private afterChange(): void {
+    if (this.online) {
+      this.online.publish(this.state);
+      this.events.onHud?.();
+      return;
+    }
     if (this.state.phase === "over" && !this.resultSent) {
       this.resultSent = true;
       const result = this.finish();

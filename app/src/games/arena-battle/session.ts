@@ -22,6 +22,7 @@ import {
   stepSim,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { ArenaOnline } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.arena-battle";
 const SCHEMA = 1;
@@ -102,6 +103,7 @@ export class ArenaSession {
   level: ArenaLevel;
   state: MatchState;
   hintOn = false;
+  online: ArenaOnline | null = null;
   /** P1 fighter pick (slot 0). Slots 1/3 come from the level foe list. */
   fighter = 0;
   ally = 2;
@@ -148,6 +150,25 @@ export class ArenaSession {
 
   get phaseDone(): boolean {
     return this.state.phase === "done";
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): 0 | 1 {
+    return this.online?.seat ?? 0;
+  }
+
+  setOnline(online: ArenaOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Guest (and host) view of the authoritative online match. */
+  applyOnlineState(state: MatchState): void {
+    this.state = state;
+    this.events.onHud?.();
   }
 
   /* ------------------------------ campaign ------------------------------- */

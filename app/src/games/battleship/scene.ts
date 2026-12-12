@@ -99,6 +99,7 @@ export class BattleshipScene extends Phaser.Scene {
   private root: Phaser.GameObjects.Container | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
+  private onlineKey = "";
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
   private geometry: Geometry | null = null;
@@ -157,6 +158,7 @@ export class BattleshipScene extends Phaser.Scene {
   }
 
   update(): void {
+    this.syncOnline();
     this.handlePad();
     if (this.hoverDirty) {
       this.hoverDirty = false;
@@ -294,6 +296,26 @@ export class BattleshipScene extends Phaser.Scene {
     );
   }
 
+  private syncOnline(): void {
+    if (!this.session.onlineMode) return;
+    const state = this.session.state;
+    const player = state.players[this.session.viewer];
+    const key = [
+      state.phase,
+      state.turn,
+      state.ev.id,
+      player.money,
+      player.ready,
+      player.ships.map((ship) => (ship.cells ? "1" : "0")).join(""),
+      Object.keys(player.shots).length,
+      Object.keys(player.scans).length,
+      player.mines.length,
+    ].join("|");
+    if (key === this.onlineKey) return;
+    this.onlineKey = key;
+    this.refresh();
+  }
+
   private refresh(): void {
     this.updateHud();
     this.rebuild();
@@ -325,6 +347,7 @@ export class BattleshipScene extends Phaser.Scene {
   }
 
   private syncHandoff(): void {
+    if (this.session.onlineMode) return;
     if (this.session.mode !== "local") return;
     if (this.shell.isPaused() || this.shell.isDialogOpen() || this.shell.isPassDeviceOpen()) return;
     if (this.session.state.phase === "over") return;
@@ -1180,7 +1203,7 @@ export class BattleshipScene extends Phaser.Scene {
     const hits = Object.values(player.shots).filter((mark) => mark !== "miss").length;
 
     this.shell.setChip("status", this.statusText());
-    this.shell.setChip("level", levelLabel(session.levelIndex));
+    this.shell.setChip("level", session.onlineMode ? "Online" : levelLabel(session.levelIndex));
     this.shell.setChip(
       "goal",
       state.shotLimit ? `${state.shotsFiredBy[0]}/${state.shotLimit}` : "Sink 5",
@@ -1188,8 +1211,18 @@ export class BattleshipScene extends Phaser.Scene {
     this.shell.setChip("money", `$${player.money}`);
     this.shell.setChip("shots", String(shots));
     this.shell.setChip("hits", String(hits));
-    this.shell.setChip("sunk", `${enemy.ships.filter((ship) => ship.sunk).length}/5`);
-    this.shell.setChip("best", String(session.bestScore));
+    this.shell.setChip(
+      "sunk",
+      `${
+        session.onlineMode
+          ? Object.values(player.shots).filter((mark) => mark === "sunk").length
+          : enemy.ships.filter((ship) => ship.sunk).length
+      }/5`,
+    );
+    this.shell.setChip(
+      "best",
+      session.onlineMode ? `Room ${session.online?.code ?? ""}` : String(session.bestScore),
+    );
     this.shell.setActiveSeat(viewer);
   }
 
@@ -1297,6 +1330,17 @@ export class BattleshipScene extends Phaser.Scene {
 
   private handleEnd(result: EndResult): void {
     const session = this.session;
+    if (result.online) {
+      this.shell.showDialog("result", {
+        title: result.won ? "You win!" : "You lose",
+        body: `Room ${session.online?.code ?? ""}. Shots ${result.shots} - hits ${result.hits} - accuracy ${result.accuracy}%.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     let title: string;
     if (result.local) {
       title = `${session.state.players[result.winner].name} wins!`;

@@ -16,6 +16,7 @@ import {
   W,
   WALL,
   clamp,
+  findBestShot,
   groupLabel,
   groupOfSeat,
   inGroup,
@@ -25,6 +26,7 @@ import {
   type Vec,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import type { PoolOnline } from "./online";
 import { PoolSession, type PoolMode, type PoolRoundResult } from "./session";
 
 const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
@@ -60,6 +62,7 @@ export class PoolScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PoolSceneHooks;
   readonly session: PoolSession;
+  online: PoolOnline | null = null;
 
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private tableGfx: Phaser.GameObjects.Graphics | null = null;
@@ -112,7 +115,7 @@ export class PoolScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    this.showStartDialog();
+    if (!this.online) this.showStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -132,7 +135,8 @@ export class PoolScene extends Phaser.Scene {
     const dt = Math.min(0.05, delta / 1000);
     this.pollPad(delta);
     if (!this.frozen()) {
-      this.session.advance(dt);
+      if (this.online) this.online.update();
+      else this.session.advance(dt);
       this.applyHeldAim(dt);
     }
     this.renderBalls();
@@ -147,6 +151,10 @@ export class PoolScene extends Phaser.Scene {
 
   /* ------------------------------- public API ------------------------------- */
 
+  setOnline(online: PoolOnline): void {
+    this.online = online;
+  }
+
   setPaused(paused: boolean): void {
     if (paused) {
       this.aiTimer?.remove(false);
@@ -159,6 +167,7 @@ export class PoolScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.online) return;
     this.shell.hideDialog("result");
     this.clearAiTimer();
     this.session.restart();
@@ -168,6 +177,7 @@ export class PoolScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.shell.hideDialog("result");
     this.clearAiTimer();
     this.session.next();
@@ -208,11 +218,25 @@ export class PoolScene extends Phaser.Scene {
   /* ------------------------------- lifecycle -------------------------------- */
 
   private frozen(): boolean {
-    return this.shell.isPaused() || this.shell.isDialogOpen() || this.shell.isPassDeviceOpen();
+    return (
+      this.shell.isPaused() ||
+      this.shell.isDialogOpen() ||
+      this.shell.isPassDeviceOpen() ||
+      this.shell.isRoomLobbyOpen()
+    );
   }
 
   private canAim(): boolean {
-    return this.session.canAim && !this.frozen();
+    if (this.frozen()) return false;
+    if (this.online) {
+      const state = this.online.state;
+      return state.phase === "aim" && state.turn === this.online.seat;
+    }
+    return this.session.canAim;
+  }
+
+  private balls(): Ball[] {
+    return this.online ? this.online.state.balls : this.session.currentBalls;
   }
 
   private clearAiTimer(): void {
@@ -334,7 +358,7 @@ export class PoolScene extends Phaser.Scene {
     const g = this.ballGfx;
     if (!g) return;
     g.clear();
-    const balls = this.session.currentBalls;
+    const balls = this.balls();
     for (const ball of balls) this.drawBall(g, ball);
     this.syncLabels(balls);
   }
@@ -399,15 +423,15 @@ export class PoolScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     if (!this.aim.visible || !this.canAim()) return;
-    const cue = this.session.currentBalls.find((ball) => ball.n === 0);
+    const cue = this.balls().find((ball) => ball.n === 0);
     if (!cue) return;
     const dx = Math.cos(this.aim.angle);
     const dy = Math.sin(this.aim.angle);
     const sx = cue.x + dx * (BR + 2);
     const sy = cue.y + dy * (BR + 2);
 
-    if (this.session.cheats.guide) {
-      const cast = raycast(cue, { x: dx, y: dy }, this.session.currentBalls);
+    if (!this.online && this.session.cheats.guide) {
+      const cast = raycast(cue, { x: dx, y: dy }, this.balls());
       this.dashedLine(g, sx, sy, cast.x, cast.y, AIM, 2, 6, 5);
       g.lineStyle(1.5, AIM, 0.8);
       g.strokeCircle(cast.x, cast.y, BR);
@@ -501,7 +525,7 @@ export class PoolScene extends Phaser.Scene {
   }
 
   private aimFromPoint(point: Vec, withPower: boolean): void {
-    const cue = this.session.currentBalls.find((ball) => ball.n === 0);
+    const cue = this.balls().find((ball) => ball.n === 0);
     if (!cue) return;
     const dx = point.x - cue.x;
     const dy = point.y - cue.y;
@@ -657,10 +681,10 @@ export class PoolScene extends Phaser.Scene {
 
   private ensureAim(): void {
     if (this.aim.init) return;
-    const balls = this.session.state.balls;
+    const balls = this.balls();
     const cue = balls.find((ball) => ball.n === 0);
     if (!cue) return;
-    let targets = balls.filter((ball) => inGroup(ball.n, groupOfSeat(0)));
+    let targets = balls.filter((ball) => inGroup(ball.n, groupOfSeat(this.online?.seat ?? 0)));
     if (!targets.length) targets = balls.filter((ball) => ball.n === 8);
     if (!targets.length) {
       this.aim.init = true;
@@ -696,6 +720,11 @@ export class PoolScene extends Phaser.Scene {
     if (!this.canAim()) return;
     this.ensureAim();
     this.aim.visible = false;
+    if (this.online) {
+      this.online.sendLocalInput({ angle: this.aim.angle, power: this.aim.power });
+      this.updateHud();
+      return;
+    }
     if (this.session.shoot(Math.cos(this.aim.angle), Math.sin(this.aim.angle), this.aim.power, 0)) {
       this.updateHud();
     }
@@ -703,6 +732,11 @@ export class PoolScene extends Phaser.Scene {
 
   private useHint(): void {
     if (!this.canAim()) return;
+    if (this.online) {
+      const shot = findBestShot(this.balls(), groupOfSeat(this.online.seat));
+      if (shot) this.aim = { angle: shot.angle, power: shot.power, visible: true, init: true };
+      return;
+    }
     const shot = this.session.hint();
     if (shot) {
       this.aim = { angle: shot.angle, power: shot.power, visible: true, init: true };
@@ -734,6 +768,10 @@ export class PoolScene extends Phaser.Scene {
   /* ---------------------------------- HUD ----------------------------------- */
 
   private updateHud(): void {
+    if (this.online) {
+      this.updateOnlineHud();
+      return;
+    }
     const state = this.session.state;
     this.shell.setChip("level", this.session.endless ? `${state.level}+` : `${state.level}/${CAMPAIGN_LEVELS}`);
     this.shell.setChip("group", groupLabel(groupOfSeat(0)));
@@ -744,6 +782,31 @@ export class PoolScene extends Phaser.Scene {
     this.shell.setChip("best", this.session.bestLevel > 0 ? `Lv ${this.session.bestLevel}` : "0");
     this.shell.setChip("status", this.statusText());
     this.shell.setChip("note", shorten(state.msg, 44));
+  }
+
+  private updateOnlineHud(): void {
+    const online = this.online;
+    if (!online) return;
+    const state = online.state;
+    const seat = online.seat;
+    this.shell.setChip("level", "Online");
+    this.shell.setChip("group", groupLabel(state.groups[seat]));
+    this.shell.setChip("left", String(state.remaining[seat]));
+    this.shell.setChip("fouls", `${state.fouls[seat]}/${FOUL_MAX}`);
+    this.shell.setChip("shots", "\u2013");
+    this.shell.setChip("best", "\u2013");
+    this.shell.setChip("status", this.onlineStatusText());
+    const note = state.reason || (state.turn === seat ? "Your turn" : "Opponent's turn");
+    this.shell.setChip("note", shorten(note, 44));
+  }
+
+  private onlineStatusText(): string {
+    const online = this.online;
+    if (!online) return "";
+    const state = online.state;
+    if (state.over) return state.winner === online.seat ? "You win!" : "You lose";
+    if (state.phase === "shooting") return "Balls moving";
+    return state.turn === online.seat ? "Your turn" : "Opponent";
   }
 
   private statusText(): string {

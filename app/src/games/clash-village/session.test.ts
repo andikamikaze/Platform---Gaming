@@ -60,7 +60,7 @@ describe("clash-village session", () => {
     session.state.round = 3;
     session.save();
     const raw = localStorage.getItem(STORAGE_KEY);
-    expect(raw).toContain('"mission":7');
+    expect(raw).toContain('"level":7');
     const reloaded = new ClashVillageSession({});
     expect(reloaded.state.mission).toBe(7);
     expect(reloaded.state.round).toBe(3);
@@ -96,9 +96,94 @@ describe("clash-village session", () => {
     const session = new ClashVillageSession({});
     session.state.mission = 9;
     session.state.round = 4;
-    session.restart();
+    session.restartCampaign();
     expect(session.state.mission).toBe(1);
     expect(session.state.round).toBe(1);
     expect(session.state.phase).toBe("build");
+  });
+});
+
+function saveCampaign(level: number): void {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      schema: 1,
+      campaign: {
+        level,
+        round: 1,
+        best: 0,
+        mode: "hv",
+        levels: { hv: 6, bb: 6, cc: 2 },
+        district: "peak",
+        gold: 5000,
+        elixir: 5000,
+        army: { barb: 2, arch: 1, giant: 0 },
+        layouts: {},
+      },
+      gbis: { weights: {}, battles: [], templates: {}, profile: "war" },
+    }),
+  );
+}
+
+function labelFor(level: number): string {
+  return level > 100 ? `${level}+` : String(level);
+}
+
+function clearCurrentMission(session: ClashVillageSession): void {
+  session.startAttack();
+  session.cheat("win");
+  session.endAttack();
+  expect(session.state.phase).toBe("final");
+  expect(session.state.lastResult?.kind).toBe("attack");
+  expect(session.state.lastResult?.kind === "attack" && session.state.lastResult.cleared).toBe(true);
+  session.toBuild();
+}
+
+describe("clash-village resume", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", makeStorage());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([100, 101])("restores level %i from the campaign store", (level) => {
+    saveCampaign(level);
+    const session = new ClashVillageSession();
+    expect(session.levelIndex).toBe(level);
+    expect(session.levelLabel).toBe(labelFor(level));
+    expect(session.state.mission).toBe(level);
+  });
+
+  it.each([100, 101])("resumes level %i from the audit override fields", (level) => {
+    // Shape the audit level override writes when the save has no nested level field.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: 1, unlocked: level, level }));
+    const session = new ClashVillageSession();
+    expect(session.levelIndex).toBe(level);
+    expect(session.levelLabel).toBe(labelFor(level));
+  });
+
+  it.each([100, 101])("advances past resumed level %i instead of back to 1", (level) => {
+    saveCampaign(level);
+    const session = new ClashVillageSession();
+    clearCurrentMission(session);
+    expect(session.levelIndex).toBe(level + 1);
+    expect(session.levelLabel).toBe(labelFor(level + 1));
+  });
+
+  it("keeps the resumed level on restart and resets only via restartCampaign", () => {
+    saveCampaign(101);
+    const session = new ClashVillageSession();
+    session.restart();
+    expect(session.levelIndex).toBe(101);
+    session.restartCampaign();
+    expect(session.levelIndex).toBe(1);
+  });
+
+  it("still loads legacy saves that stored the level as mission", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: 1, campaign: { mission: 42 } }));
+    const session = new ClashVillageSession();
+    expect(session.levelIndex).toBe(42);
   });
 });

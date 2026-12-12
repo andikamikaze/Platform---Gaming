@@ -1,7 +1,9 @@
+import type { RoomContext, RoomPlayer } from "../core/rooms/types";
+import { leaveActiveRoom } from "../core/stores/room";
 import { PhaserHost } from "../engine/PhaserHost";
 import type { GameInstance, GameMeta } from "../engine/types";
 import { GAME_LOADERS } from "../games/registry";
-import { GameShell } from "../shell/GameShell";
+import { GameShell, type RoomLobbyPlayer } from "../shell/GameShell";
 
 /**
  * A game mounted in a reusable shell + Phaser host. Shared by the play route
@@ -21,6 +23,16 @@ export interface GamePreview {
 
 export interface GamePreviewOptions {
   onExit?: () => void;
+  /** Set when the match was opened from a private room. */
+  room?: RoomContext;
+}
+
+function lobbyPlayers(players: RoomPlayer[]): RoomLobbyPlayer[] {
+  return players.map((player) => ({
+    name: player.name,
+    seat: player.seat,
+    role: player.role,
+  }));
 }
 
 export async function createGamePreview(
@@ -32,6 +44,7 @@ export async function createGamePreview(
 
   const definition = await loader();
   const { meta } = definition;
+  const room = options.room;
   const host = new PhaserHost();
   let instance: GameInstance | null = null;
 
@@ -40,8 +53,10 @@ export async function createGamePreview(
     categoryLabel: meta.catLabel,
     hiddenInfo: meta.hiddenInfo,
     layout: meta.layouts[0] ?? "single",
-    playerCount: meta.maxPlayers,
-    players: Array.from({ length: meta.maxPlayers }, (_, index) => ({ name: `P${index + 1}` })),
+    playerCount: room?.maxPlayers ?? meta.maxPlayers,
+    players: Array.from({ length: room?.maxPlayers ?? meta.maxPlayers }, (_, index) => ({
+      name: room?.players().find((player) => player.seat === index)?.name ?? `P${index + 1}`,
+    })),
     chips: meta.hud?.map((chip) => ({ key: chip.key, label: chip.label, value: chip.initial })),
     pad: meta.pad ?? null,
     onExit: options.onExit,
@@ -49,9 +64,25 @@ export async function createGamePreview(
     onRestart: () => instance?.restart?.(),
     onHelp: () => instance?.help?.(),
     onCheats: () => instance?.cheats?.(),
+    room: room
+      ? {
+          code: room.code,
+          seat: room.seat,
+          isHost: room.isHost,
+          players: lobbyPlayers(room.players()),
+          onStart: () => instance?.startRoom?.(),
+          onLeave: () => {
+            void leaveActiveRoom().finally(() => options.onExit?.());
+          },
+        }
+      : null,
   });
 
-  instance = definition.create({ shell });
+  const stopPlayers = room?.onPlayers((players) => shell.setRoomPlayers(lobbyPlayers(players)));
+  // Guests have no Start button, so their lobby must close when the host
+  // publishes the opening state.
+  const stopLobby = room?.onState(() => shell.hideRoomLobby());
+  instance = definition.create(room ? { shell, room } : { shell });
   const created = instance;
   let mounted = false;
 
@@ -68,6 +99,8 @@ export async function createGamePreview(
       host.mount({ parent: shell.stage, scenes: created.scenes });
     },
     destroy() {
+      stopPlayers?.();
+      stopLobby?.();
       host.destroy();
       created.destroy();
       shell.destroy();

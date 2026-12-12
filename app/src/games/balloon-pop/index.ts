@@ -1,28 +1,50 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { BALLOON_ADAPTER, BALLOON_RACE, type BalloonQuestion } from "./online";
 import { BalloonPopScene } from "./scene";
 
 class BalloonPopGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: BalloonPopScene;
+  private readonly scene: BalloonPopScene | null;
+  private readonly race: RaceQuizGame<BalloonQuestion, number> | null;
+  private readonly raceScene: RaceQuizScene<BalloonQuestion, number> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new BalloonPopScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, BALLOON_RACE, BALLOON_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new BalloonPopScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -37,7 +59,16 @@ class BalloonPopGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const scene = this.scene;
+    if (!scene) return;
     const toggle = (label: string, on: boolean, apply: () => void): DialogAction => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
       onClick: () => {
@@ -62,7 +93,9 @@ class BalloonPopGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -104,9 +137,9 @@ export const balloonPopGame: GameDefinition = {
     catLabel: "Kids",
     description:
       "Pop only the balloons that match the target color before time runs out. Dodge disguised rockets, keep your lives, and clear 100 handcrafted levels before the endless 101+ campaign.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -124,7 +157,7 @@ export const balloonPopGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new BalloonPopGame(shell);
+  create({ shell, room }) {
+    return new BalloonPopGame(shell, room);
   },
 };

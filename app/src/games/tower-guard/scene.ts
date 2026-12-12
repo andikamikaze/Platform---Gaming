@@ -78,7 +78,7 @@ const hexColor = (hex: string): number => Number.parseInt(hex.replace("#", ""), 
 
 export class TowerGuardScene extends Phaser.Scene {
   private readonly shell: GameShell;
-  private readonly session: TowerGuardSession;
+  readonly session: TowerGuardSession;
 
   private paused = false;
   private resultShown = false;
@@ -173,9 +173,13 @@ export class TowerGuardScene extends Phaser.Scene {
     const blocked = this.keysBlocked();
 
     if (!blocked) {
-      this.session.step(delta / 1000);
+      if (this.session.online) {
+        this.session.online.update();
+      } else {
+        this.session.step(delta / 1000);
+        this.runBot(delta);
+      }
       if (this.session.state.toast !== this.lastToast) this.toast(this.session.state.toast);
-      this.runBot(delta);
     }
 
     for (const fx of this.shots) fx.ttl -= delta;
@@ -202,6 +206,10 @@ export class TowerGuardScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.online) {
+      this.toast("Not available in online rooms");
+      return;
+    }
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.botClock = 0;
@@ -211,6 +219,10 @@ export class TowerGuardScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.session.online) {
+      this.toast("Not available in online rooms");
+      return;
+    }
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.botClock = 0;
@@ -220,6 +232,10 @@ export class TowerGuardScene extends Phaser.Scene {
   }
 
   previousLevel(): void {
+    if (this.session.online) {
+      this.toast("Not available in online rooms");
+      return;
+    }
     this.shell.hideDialog("result");
     this.resultShown = false;
     this.botClock = 0;
@@ -267,6 +283,17 @@ export class TowerGuardScene extends Phaser.Scene {
   openCheats(): void {
     if (this.session.state.over) return;
     this.shell.hideDialog("help");
+    if (this.session.online) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", {
+          class: "shell-cheat-note",
+          text: "Cheats are disabled in online rooms.",
+        }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const state = this.session.state;
     const button = (label: string, run: () => void): HTMLElement => {
       const node = h("button", { class: "shell-button", type: "button" }, label);
@@ -371,6 +398,23 @@ export class TowerGuardScene extends Phaser.Scene {
     this.resultShown = true;
     const win = state.won;
     const title = win ? "The gate holds!" : "Gate breached";
+    if (this.session.online) {
+      const seat = this.session.online.seat;
+      const rival = seat === 0 ? 1 : 0;
+      this.shell.showDialog("result", {
+        title,
+        body: h(
+          "div",
+          {},
+          h("p", {
+            text: `Online room ${this.session.online.code} - You ${state.earned[seat]}g - Rival ${state.earned[rival]}g.`,
+          }),
+          h("p", { text: "Room matches do not change campaign progress." }),
+        ),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const body = h("div", {});
     body.append(
       h("p", {
@@ -409,13 +453,18 @@ export class TowerGuardScene extends Phaser.Scene {
 
   private updateHud(): void {
     const state = this.session.state;
+    const seat = this.session.online?.seat ?? 0;
     this.shell.setChip(
       "level",
-      state.endless ? `${this.session.levelIndex} +` : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
+      this.session.online
+        ? "Online"
+        : state.endless
+          ? `${this.session.levelIndex} +`
+          : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
     );
     this.shell.setChip("lives", `${state.lives}/${state.maxLives}`);
     this.shell.setChip("wave", `${state.wave}/${WAVES}`);
-    this.shell.setChip("gold", String(state.gold[0]));
+    this.shell.setChip("gold", String(state.gold[seat]));
     this.shell.setChip("score", `${state.earned[0]} - ${state.earned[1]}`);
     this.shell.setChip("best", String(Math.max(this.session.bestForLevel, this.session.bestScore)));
     this.shell.setChip(
@@ -428,9 +477,13 @@ export class TowerGuardScene extends Phaser.Scene {
           ? "Paused"
           : state.phase === "wave"
             ? `Wave ${state.wave}`
-            : state.turn === 0
-              ? "Your build"
-              : "Bot builds",
+            : this.session.online
+              ? state.turn === seat
+                ? "Your build"
+                : "Rival builds"
+              : state.turn === 0
+                ? "Your build"
+                : "Bot builds",
     );
     this.shell.setChip("map", state.mapName);
     this.drawUi();
@@ -677,16 +730,17 @@ export class TowerGuardScene extends Phaser.Scene {
       g.strokeCircle(this.px(this.hint.c * CELL + CELL / 2), this.py(this.hint.r * CELL + CELL / 2), 18 * scale);
     }
 
+    const seat = this.session.online?.seat ?? 0;
     const tower = state.towers.find((entry) => entry.c === this.cursor.c && entry.r === this.cursor.r);
     if (this.tool === "sell") {
-      if (tower && tower.owner === 0) {
+      if (tower && tower.owner === seat) {
         g.lineStyle(Math.max(1.5, 2.5 * scale), 0xf87171, 1);
         g.strokeCircle(cx, cy, 18 * scale);
       }
       return;
     }
     const spec = TOWERS[this.tool];
-    const affordable = state.gold[0] >= towerCost(state, this.tool);
+    const affordable = state.gold[seat] >= towerCost(state, this.tool);
     const ok = canBuild(state, this.cursor.c, this.cursor.r) && affordable;
     g.fillStyle(hexColor(spec.color), 0.07);
     g.fillCircle(cx, cy, spec.range * scale);
@@ -724,6 +778,7 @@ export class TowerGuardScene extends Phaser.Scene {
   private drawUi(): void {
     if (!this.uiLayer) return;
     const state = this.session.state;
+    const seat = this.session.online?.seat ?? 0;
     const width = this.view.boardW;
     const x0 = this.view.x;
     const y0 = this.view.y + this.view.boardH + 6;
@@ -732,7 +787,7 @@ export class TowerGuardScene extends Phaser.Scene {
       ...TOWER_KEYS.map((type) => ({
         id: type,
         label: `${TOWERS[type].name} ${towerCost(state, type)}`,
-        enabled: state.gold[0] >= towerCost(state, type) && !state.over,
+        enabled: state.gold[seat] >= towerCost(state, type) && !state.over,
         active: this.tool === type,
       })),
       {
@@ -743,9 +798,10 @@ export class TowerGuardScene extends Phaser.Scene {
       },
       {
         id: "ready",
-        label: state.phase === "wave" ? `Wave ${state.wave}` : state.ready[0] ? "Ready!" : "Ready",
-        enabled: state.phase === "build" && !state.ready[0] && !state.over,
-        active: state.ready[0],
+        label:
+          state.phase === "wave" ? `Wave ${state.wave}` : state.ready[seat] ? "Ready!" : "Ready",
+        enabled: state.phase === "build" && !state.ready[seat] && !state.over,
+        active: state.ready[seat],
       },
       {
         id: "speed",
@@ -761,12 +817,13 @@ export class TowerGuardScene extends Phaser.Scene {
       this.view.boardW,
       this.tool,
       this.session.speed,
+      seat,
       state.phase,
       state.wave,
-      state.ready[0],
+      state.ready[seat],
       state.over,
       state.cheats.free,
-      state.gold[0],
+      state.gold[seat],
     ].join("|");
     if (signature === this.uiSignature) return;
     this.uiSignature = signature;
@@ -949,6 +1006,10 @@ export class TowerGuardScene extends Phaser.Scene {
 
   private ready(): void {
     if (this.keysBlocked()) return;
+    if (this.session.online) {
+      this.session.online.sendAction({ type: "ready" });
+      return;
+    }
     const message = this.session.ready(0);
     if (message) this.toast(message);
     this.updateHud();
@@ -964,6 +1025,10 @@ export class TowerGuardScene extends Phaser.Scene {
 
   private buildAt(c: number, r: number): void {
     if (this.keysBlocked() || this.tool === "sell") return;
+    if (this.session.online) {
+      this.session.online.sendAction({ type: "build", t: this.tool, c, r });
+      return;
+    }
     const message = this.session.build(this.tool, c, r);
     this.toast(message);
     this.updateHud();
@@ -976,6 +1041,15 @@ export class TowerGuardScene extends Phaser.Scene {
       this.toast("No tower on this cell");
       return;
     }
+    if (this.session.online) {
+      const seat = this.session.online.seat;
+      if (tower.owner !== seat) {
+        this.toast("You can only sell your own towers");
+        return;
+      }
+      this.session.online.sendAction({ type: "sell", id: tower.id });
+      return;
+    }
     const message = this.session.sell(tower.id);
     this.toast(message || "You can only sell your own towers");
     this.updateHud();
@@ -984,7 +1058,7 @@ export class TowerGuardScene extends Phaser.Scene {
   private showHint(): void {
     if (this.keysBlocked()) return;
     const type: TowerType = this.tool === "sell" ? "arrow" : this.tool;
-    const option = this.session.hint(type);
+    const option = this.session.hint(type, this.session.online?.seat ?? 0);
     if (!option) {
       this.toast("No good spot for that tower right now");
       return;
@@ -1000,6 +1074,7 @@ export class TowerGuardScene extends Phaser.Scene {
   /* ---------------------------------- bot ----------------------------------- */
 
   private runBot(delta: number): void {
+    if (this.session.online) return;
     const state = this.session.state;
     if (state.phase !== "build" || state.over || state.turn !== 1 || state.ready[1]) {
       this.botClock = 0;

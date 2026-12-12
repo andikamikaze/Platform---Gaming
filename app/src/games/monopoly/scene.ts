@@ -17,6 +17,7 @@ import {
   GO_TO_JAIL_TILE,
   GROUPS,
   JAIL_TILE,
+  MAX_PLAYER_SEATS,
   SEAT_COLORS,
   canBuild,
   canSellHouse,
@@ -53,9 +54,10 @@ const COLOR = {
 const SEAT_HEX = SEAT_COLORS.map((value) => Number.parseInt(value.slice(1), 16));
 
 const TOKEN_OFFSETS: readonly (readonly [number, number])[] = [
-  [-12, -13],
-  [12, -13],
-  [0, 15],
+  [-14, -14],
+  [14, -14],
+  [-14, 14],
+  [14, 14],
 ];
 
 const PIPS: Record<number, ReadonlyArray<readonly [number, number]>> = {
@@ -129,7 +131,7 @@ export interface MonopolySceneHooks {
 export class MonopolyScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: MonopolySceneHooks;
-  private readonly session: MonopolySession;
+  readonly session: MonopolySession;
 
   private boardRoot: Phaser.GameObjects.Container | null = null;
   private tileGfx: Phaser.GameObjects.Graphics | null = null;
@@ -144,11 +146,14 @@ export class MonopolyScene extends Phaser.Scene {
   private readonly tokens: Phaser.GameObjects.Container[] = [];
 
   private autoTimer: Phaser.Time.TimerEvent | null = null;
-  private hopTimers: Array<Phaser.Time.TimerEvent | null> = [null, null, null];
+  private hopTimers: Array<Phaser.Time.TimerEvent | null> = Array.from(
+    { length: MAX_PLAYER_SEATS },
+    () => null,
+  );
   private diceTimer: Phaser.Time.TimerEvent | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
-  private readonly shownPos = [0, 0, 0];
-  private readonly warpSeen = [0, 0, 0];
+  private readonly shownPos = Array.from({ length: MAX_PLAYER_SEATS }, () => 0);
+  private readonly warpSeen = Array.from({ length: MAX_PLAYER_SEATS }, () => 0);
   private lastState: MonopolyState | null = null;
   private lastRollId = 0;
   private lastFx = 0;
@@ -242,14 +247,15 @@ export class MonopolyScene extends Phaser.Scene {
     if (this.shell.isPaused()) return;
     this.shell.hideDialog("portfolio");
     const s = this.session.state;
+    const seat = this.session.humanSeat;
     const mine = s.tiles
       .map((t, i) => ({ t, i }))
-      .filter(({ t }) => t.owner === 0)
+      .filter(({ t }) => t.owner === seat)
       .sort((a, b) => (a.t.g ?? 9) - (b.t.g ?? 9) || (a.t.price ?? 0) - (b.t.price ?? 0));
     const body = h("div", {});
     body.append(
       h("p", {
-        text: `Cash ${money(this.session.humanPlayer?.cash ?? 0)} · Net worth ${money(netWorth(s, 0))} · ${mine.length} deed(s)`,
+        text: `Cash ${money(this.session.humanPlayer?.cash ?? 0)} · Net worth ${money(netWorth(s, seat))} · ${mine.length} deed(s)`,
       }),
     );
     if (mine.length === 0) body.append(h("p", { text: "No properties yet \u2014 land on a street and buy it." }));
@@ -545,7 +551,9 @@ export class MonopolyScene extends Phaser.Scene {
     }
 
     this.drawCenter();
-    for (let seat = 0; seat < 3; seat += 1) this.tokens.push(this.makeToken(seat));
+    for (let seat = 0; seat < this.session.state.players.length; seat += 1) {
+      this.tokens.push(this.makeToken(seat));
+    }
   }
 
   private drawTiles(): void {
@@ -693,7 +701,7 @@ export class MonopolyScene extends Phaser.Scene {
 
   private resetTransient(): void {
     const s = this.session.state;
-    for (let seat = 0; seat < 3; seat += 1) {
+    for (let seat = 0; seat < MAX_PLAYER_SEATS; seat += 1) {
       const p = s.players[seat];
       this.shownPos[seat] = p?.pos ?? 0;
       this.warpSeen[seat] = p?.warp ?? 0;
@@ -713,15 +721,16 @@ export class MonopolyScene extends Phaser.Scene {
   private onCenterClick(): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
     const s = this.session.state;
-    if (s.phase === "card" && s.turn === 0) {
+    const seat = this.session.humanSeat;
+    if (s.phase === "card" && s.turn === seat) {
       this.act({ type: "cardOk" });
       return;
     }
-    if (s.phase === "buy" && s.turn === 0 && s.pending !== null) {
+    if (s.phase === "buy" && s.turn === seat && s.pending !== null) {
       this.openDeed(s.pending);
       return;
     }
-    if (s.phase === "roll" && s.turn === 0 && (s.players[0]?.jail ?? 0) > 0) {
+    if (s.phase === "roll" && s.turn === seat && (s.players[seat]?.jail ?? 0) > 0) {
       this.act({ type: "jailPay" });
       return;
     }
@@ -785,7 +794,7 @@ export class MonopolyScene extends Phaser.Scene {
 
   private syncTokens(): void {
     const s = this.session.state;
-    for (let seat = 0; seat < 3; seat += 1) {
+    for (let seat = 0; seat < s.players.length; seat += 1) {
       const token = this.tokens[seat];
       const p = s.players[seat];
       if (!token) continue;
@@ -906,8 +915,8 @@ export class MonopolyScene extends Phaser.Scene {
     } else if (s.phase === "over") {
       text = `${s.winner !== null ? `${s.names[s.winner] ?? "Player"} wins` : "Game over"} \u2014 ${s.reason}`;
       color = s.campaignResult === "win" ? COLOR.good : COLOR.bad;
-    } else if (s.turn === 0 && s.phase === "roll" && (s.players[0]?.jail ?? 0) > 0) {
-      const p = s.players[0];
+    } else if (s.turn === this.session.humanSeat && s.phase === "roll" && (s.players[this.session.humanSeat]?.jail ?? 0) > 0) {
+      const p = s.players[this.session.humanSeat];
       text = `In Jail (${p?.jail ?? 0} tries) \u2014 roll doubles, or tap here to pay $50 / use a card.`;
       color = COLOR.amber;
     } else {
@@ -960,14 +969,18 @@ export class MonopolyScene extends Phaser.Scene {
 
   private updateHud(): void {
     const s = this.session.state;
-    this.shell.setChip("level", this.session.levelLabel);
+    this.shell.setChip("level", this.session.onlineMode ? "Online" : this.session.levelLabel);
     this.shell.setChip("cash", money(this.session.humanPlayer?.cash ?? 0));
     this.shell.setChip("pot", money(s.pot));
     this.shell.setChip("turn", s.phase === "over" ? "Over" : (s.names[s.turn] ?? "\u2014"));
     this.shell.setChip("dice", s.rollId > 0 ? `${s.dice[0]}+${s.dice[1]}=${s.dice[0] + s.dice[1]}` : "\u2014");
     this.shell.setChip("city", this.session.cityLabel);
-    this.shell.setChip("objective", this.session.objectiveLabel);
-    this.shell.setChip("best", this.session.bestLabel);
+    this.shell.setChip("objective", this.session.onlineMode ? "Win the match" : this.session.objectiveLabel);
+    this.shell.setChip(
+      "best",
+      this.session.onlineMode ? `Room ${this.session.online?.code ?? ""}` : this.session.bestLabel,
+    );
+    this.shell.setActiveSeat(this.session.humanSeat as 0 | 1 | 2 | 3);
   }
 
   /* --------------------------------- dialogs -------------------------------- */
@@ -975,6 +988,7 @@ export class MonopolyScene extends Phaser.Scene {
   private openDeed(i: number): void {
     if (this.shell.isPaused()) return;
     const s = this.session.state;
+    const seat = this.session.humanSeat;
     const t = s.tiles[i];
     if (!t) return;
     this.shell.hideDialog("deed");
@@ -1009,7 +1023,7 @@ export class MonopolyScene extends Phaser.Scene {
         { go: "Collect $200 when passing", jail: "Just visiting unless sent here", park: "Scoop the tax pot", gotojail: "Straight to Jail, no GO salary", chance: "Draw a Chance card", chest: "Draw a Community Chest card", tax: "Pay into the Free Parking pot" }[t.t] ?? "",
       ]);
     }
-    if (s.phase === "buy" && s.pending === i && s.turn === 0) {
+    if (s.phase === "buy" && s.pending === i && s.turn === seat) {
       if (this.session.canBuy) {
         actions.push({
           label: `Buy for ${money(t.price ?? 0)}`,
@@ -1027,8 +1041,8 @@ export class MonopolyScene extends Phaser.Scene {
         },
       });
     }
-    if (t.owner === 0) {
-      if (canBuild(s, 0, i)) {
+    if (t.owner === seat) {
+      if (canBuild(s, seat, i)) {
         actions.push({
           label: `Build ${t.level === 4 ? "hotel" : "house"} (${this.freeBuilding ? "FREE" : money(t.hc ?? 0)})`,
           onClick: () => {
@@ -1037,7 +1051,7 @@ export class MonopolyScene extends Phaser.Scene {
           },
         });
       }
-      if (canSellHouse(s, 0, i)) {
+      if (canSellHouse(s, seat, i)) {
         actions.push({
           label: `Sell building (+${money((t.hc ?? 0) / 2)})`,
           onClick: () => {
@@ -1046,7 +1060,7 @@ export class MonopolyScene extends Phaser.Scene {
           },
         });
       }
-      if (canSellProp(s, 0, i)) {
+      if (canSellProp(s, seat, i)) {
         actions.push({
           label: `Sell deed (+${money(Math.floor((t.price ?? 0) / 2))})`,
           onClick: () => {
@@ -1083,7 +1097,7 @@ export class MonopolyScene extends Phaser.Scene {
         .filter(Boolean)
         .join(" \u00b7 ");
       body.append(
-        h("p", {}, h("b", { text: `${s.names[seat] ?? "Player"}${seat === 0 ? " (you)" : ""}` }), ` \u2014 ${money(p.cash)} cash \u00b7 ${deeds} deeds \u00b7 net ${money(netWorth(s, seat))}${tags ? ` \u00b7 ${tags}` : ""}`),
+        h("p", {}, h("b", { text: `${s.names[seat] ?? "Player"}${seat === this.session.humanSeat ? " (you)" : ""}` }), ` \u2014 ${money(p.cash)} cash \u00b7 ${deeds} deeds \u00b7 net ${money(netWorth(s, seat))}${tags ? ` \u00b7 ${tags}` : ""}`),
       );
     }
     const counts = DENOMS.map((value, k) => `${money(value)} \u00d7 ${this.session.walletCounts()[k] ?? 0}`);
@@ -1096,6 +1110,17 @@ export class MonopolyScene extends Phaser.Scene {
   }
 
   private handleResult(result: MonopolyResult): void {
+    if (this.session.onlineMode) {
+      this.shell.showDialog("result", {
+        title: result.won ? "You win!" : "You lose",
+        body: `Room ${this.session.online?.code ?? ""}. ${result.reason} Net worth ${money(result.netWorth)}.`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const actions: DialogAction[] = [
       { label: "Retry", onClick: () => this.restartLevel() },
     ];

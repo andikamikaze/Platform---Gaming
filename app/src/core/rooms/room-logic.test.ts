@@ -8,6 +8,7 @@ import {
   makeRoomCode,
   nextFreeSeat,
   normalizeRoomCode,
+  rotateSeats,
 } from "./room-logic";
 import type { RoomData, RoomPlayer, SeatIndex } from "./types";
 
@@ -105,5 +106,37 @@ describe("seats and presence", () => {
     expect(canSendAction(active, "a", now)).toBe(true);
     expect(canSendAction(active, "ghost", now)).toBe(false);
     expect(canSendAction(room({ a: player("a", 0, now - PRESENCE_TIMEOUT_MS - 1) }), "a", now)).toBe(false);
+  });
+});
+
+describe("rotateSeats", () => {
+  it("swaps the two seats of a 2P room", () => {
+    const now = 100_000;
+    expect(rotateSeats([player("a", 0, now), player("b", 1, now)], now)).toEqual([
+      { uid: "a", seat: 1 },
+      { uid: "b", seat: 0 },
+    ]);
+  });
+
+  it("rotates and wraps for 4P", () => {
+    const now = 100_000;
+    const seats = rotateSeats(
+      [player("a", 0, now), player("b", 1, now), player("c", 2, now), player("d", 3, now)],
+      now,
+    );
+    expect(seats).toEqual([
+      { uid: "a", seat: 1 },
+      { uid: "b", seat: 2 },
+      { uid: "c", seat: 3 },
+      { uid: "d", seat: 0 },
+    ]);
+  });
+
+  it("needs at least two active players and ignores stale seats", () => {
+    const now = 100_000;
+    expect(rotateSeats([player("solo", 0, now)], now)).toEqual([]);
+    expect(
+      rotateSeats([player("a", 0, now), player("ghost", 1, now - PRESENCE_TIMEOUT_MS - 1)], now),
+    ).toEqual([]);
   });
 });

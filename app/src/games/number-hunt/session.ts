@@ -4,6 +4,7 @@
  * (no Phaser, no DOM).
  */
 import {
+  CAMPAIGN_LEVELS,
   type GuessEvent,
   type HuntState,
   applyQuickNarrow,
@@ -31,6 +32,11 @@ export interface NumberHuntEvents {
   onResult?: (result: HuntResult) => void;
 }
 
+/** "12/100" inside the campaign, "101+" after it. */
+export function levelLabel(index: number): string {
+  return index > CAMPAIGN_LEVELS ? `${index}+` : `${index}/${CAMPAIGN_LEVELS}`;
+}
+
 interface Progress {
   schema: number;
   unlocked: number;
@@ -56,7 +62,10 @@ export class NumberHuntSession {
   constructor(events: NumberHuntEvents = {}) {
     this.events = events;
     this.progress = loadProgress();
-    this.level = levelConfig(this.progress.unlocked);
+    // The saved unlock is the current level: levelIndex drives the HUD, the
+    // level payload and the best-tries lookup, so sync it before deriving them.
+    this.levelIndex = Math.max(1, Math.floor(this.progress.unlocked));
+    this.level = levelConfig(this.levelIndex);
     this.state = newGame(this.level);
   }
 

@@ -13,6 +13,7 @@ import {
   MAX_ELIXIR,
   TICK,
   W,
+  canDeploy,
   clamp,
   damageTower,
   deployCard,
@@ -22,8 +23,10 @@ import {
   type ClashLevel,
   type MatchState,
   type RandomFn,
+  type Side,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { ClashOnline, ClashOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.clash-royale";
 const SCHEMA = 1;
@@ -56,6 +59,16 @@ export interface ClashMatchResult {
 export interface ClashSessionEvents {
   onHud?: () => void;
   onMatchEnd?: (result: ClashMatchResult) => void;
+  onOnlineEnd?: (result: ClashOnlineEnd) => void;
+}
+
+/** Final online duel result, already from the local seat's point of view. */
+export interface ClashOnlineEnd {
+  won: boolean;
+  draw: boolean;
+  crowns: [number, number];
+  /** Winning seat, or null for a draw. */
+  winner: number | null;
 }
 
 export interface ClashSessionDeps {
@@ -103,12 +116,14 @@ export class ClashSession {
   level: ClashLevel;
   state: MatchState;
   hintOn = false;
+  online: ClashOnline | null = null;
 
   private progress: ClashProgress;
   private readonly events: ClashSessionEvents;
   private readonly random: RandomFn;
   private accumulator = 0;
   private tallied = false;
+  private onlineEnded = false;
 
   constructor(events: ClashSessionEvents = {}, deps: ClashSessionDeps = {}) {
     this.events = events;
@@ -142,10 +157,75 @@ export class ClashSession {
     return this.levelIndex < MAX_LEVEL;
   }
 
+  /* -------------------------------- online -------------------------------- */
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineCode(): string {
+    return this.online?.code ?? "";
+  }
+
+  /** Cards the local seat can play right now (seat 1 owns the enemy side). */
+  get localHand(): readonly string[] {
+    return this.onlineSeat === 1 ? this.state.botHand : this.state.hand;
+  }
+
+  get localNext(): string {
+    return this.onlineSeat === 1 ? this.state.botNext : this.state.next;
+  }
+
+  get localElixir(): number {
+    return this.onlineSeat === 1 ? this.state.botElixir : this.state.elixir;
+  }
+
+  setOnline(online: ClashOnline): void {
+    this.online = online;
+    this.onlineEnded = false;
+    this.events.onHud?.();
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  /** Both seats: adopts the authoritative match (host live, guest snapshot). */
+  applyOnlineState(state: ClashOnlineState): void {
+    const selected = this.state.selected;
+    this.state = state.match;
+    this.state.selected = selected;
+    this.events.onHud?.();
+  }
+
+  private reportOnlineEnd(): void {
+    const online = this.online;
+    if (!online || this.onlineEnded || !online.state.over) return;
+    this.onlineEnded = true;
+    const winner =
+      online.state.winner === "player" ? 0 : online.state.winner === "enemy" ? 1 : null;
+    this.events.onOnlineEnd?.({
+      won: winner !== null && winner === online.seat,
+      draw: winner === null,
+      crowns: [online.state.match.crowns.player, online.state.match.crowns.enemy],
+      winner,
+    });
+  }
+
   /* ------------------------------ campaign ------------------------------- */
 
   /** Loads a level and starts a fresh match. Emits nothing. */
   load(index: number): void {
+    if (this.online) return;
     this.levelIndex = clampLevel(index);
     this.level = levelConfig(this.levelIndex);
     this.state = this.createState();
@@ -210,6 +290,13 @@ export class ClashSession {
 
   /** Advances the fixed-step simulation. Emits onMatchEnd once when done. */
   advance(dtReal: number): void {
+    if (this.online) {
+      const dt = clamp(dtReal, 0, 0.1);
+      if (dt <= 0) return;
+      this.online.update();
+      this.reportOnlineEnd();
+      return;
+    }
     if (this.tallied) return;
     const dt = clamp(dtReal, 0, 0.1);
     if (dt <= 0) return;
@@ -233,15 +320,22 @@ export class ClashSession {
       return;
     }
     const next = Math.floor(index);
-    this.state.selected = next >= 0 && next < this.state.hand.length ? next : null;
+    this.state.selected = next >= 0 && next < this.localHand.length ? next : null;
   }
 
   /** Plays the selected hand card at a world position. */
   deployAt(x: number, y: number): boolean {
     const index = this.state.selected;
     if (index === null) return false;
-    const cardId = this.state.hand[index];
+    const cardId = this.localHand[index];
     if (!cardId) return false;
+    if (this.online) {
+      const side: Side = this.online.seat === 1 ? "enemy" : "player";
+      if (!canDeploy(this.state, side, cardId, x, y)) return false;
+      this.online.sendDeploy(cardId, x, y);
+      this.state.selected = null;
+      return true;
+    }
     const ok = deployCard(this.state, "player", cardId, x, y);
     if (ok) this.state.selected = null;
     return ok;

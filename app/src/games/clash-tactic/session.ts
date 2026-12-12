@@ -7,13 +7,18 @@
  * Progress uses the gamespace.v2 namespace; legacy clashTacticCampaignV1 /
  * clashTacticBest keys are intentionally ignored (progress is reset).
  */
+import type { RoomContext } from "../../core/rooms/types";
+import { OnlineTurnRoom } from "../../core/rooms/turn-room";
 import {
   BENCH_MAX,
   BATTLE_SECONDS,
+  COLS,
   DEPLOY_SECONDS,
+  ENEMY_ROWS,
   LEVEL_TOTAL,
   MAX_UNIT_LEVEL,
   PLAYER_ROW_START,
+  START_HP,
   type ClashTacticLevelData,
   type PlayerState,
   type Unit,
@@ -33,13 +38,24 @@ import {
   makeShop,
   makeUnit,
   removeOwnedUnit,
+  seededRand,
   sellValue,
   simulateBattle,
   stars,
   traitBonuses,
+  unitCapForRound,
   unitDef,
 } from "./logic";
 import { levelConfig } from "./levels";
+import {
+  ONLINE_MAX_ROUNDS,
+  type OnlineClashAction,
+  type OnlineClashState,
+  applyOnlineClash,
+  createOnlineClashState,
+  onlineOpponent,
+  onlineStandings,
+} from "./online";
 
 const STORAGE_KEY = "gamespace.v2.clash-tactic";
 const SCHEMA = 1;
@@ -121,6 +137,50 @@ function loadProgress(): Progress {
   }
 }
 
+/** Stable room seed so every host starts from the same deterministic RNG. */
+function seedFromCode(code: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < code.length; index += 1) {
+    hash ^= code.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0 || 1;
+}
+
+/** Detached view of a seat so the scene can never mutate the authoritative state. */
+function copyPlayer(player: PlayerState, id: string, name: string): PlayerState {
+  return {
+    ...player,
+    id,
+    name,
+    board: player.board.map((entry) => ({ x: entry.x, y: entry.y, unit: { ...entry.unit } })),
+    bench: player.bench.map((entry) => ({ slot: entry.slot, unit: { ...entry.unit } })),
+    shop: player.shop.slice(),
+  };
+}
+
+/**
+ * Maps a rival's four deploy rows into the two enemy rows the arena draws,
+ * nudging units to the next free cell so the scouting view never overlaps.
+ */
+function rivalView(player: PlayerState, id: string, name: string): PlayerState {
+  const view = copyPlayer(player, id, name);
+  const used = new Set<string>();
+  view.board = view.board.map((entry) => {
+    let x = entry.x;
+    let y = Math.max(0, Math.min(ENEMY_ROWS - 1, entry.y - PLAYER_ROW_START));
+    let guard = 0;
+    while (used.has(`${x},${y}`) && guard < COLS * ENEMY_ROWS) {
+      guard += 1;
+      x = (x + 1) % COLS;
+      if (x === 0) y = (y + 1) % ENEMY_ROWS;
+    }
+    used.add(`${x},${y}`);
+    return { ...entry, x, y };
+  });
+  return view;
+}
+
 export class ClashTacticSession {
   phase: Phase = "deploy";
   round = 1;
@@ -132,12 +192,18 @@ export class ClashTacticSession {
   selected: Selected | null = null;
   log: string[] = [];
   lastResult: ClashResult | null = null;
+  /** Set in a private room; null keeps the whole offline campaign untouched. */
+  online: OnlineTurnRoom<OnlineClashState, OnlineClashAction> | null = null;
 
   private readonly events: ClashTacticEvents;
   private readonly random: () => number;
   private progress: Progress;
   private uidCounter = 0;
   private botsDeployedRound = 0;
+  private onlineRoom: RoomContext<OnlineClashState, OnlineClashAction> | null = null;
+  private onlineRandom: () => number = seededRand(1);
+  private onlineClockMs = 0;
+  private onlineStarted = false;
 
   constructor(events: ClashTacticEvents = {}, options: SessionOptions = {}) {
     this.events = events;
@@ -150,7 +216,38 @@ export class ClashTacticSession {
   /* ------------------------------ read state ------------------------------ */
 
   get cap(): number {
+    if (this.online) return unitCapForRound(this.round);
     return this.level.cap;
+  }
+
+  get maxRounds(): number {
+    return this.online ? ONLINE_MAX_ROUNDS : this.level.maxRounds;
+  }
+
+  get playerHpMax(): number {
+    return this.online ? START_HP : this.level.playerHp;
+  }
+
+  get enemyHpMax(): number {
+    return this.online ? START_HP : this.level.enemyHp;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineReady(): boolean {
+    const online = this.online;
+    if (!online) return false;
+    return online.state.seats[online.seat]?.ready ?? false;
+  }
+
+  get onlineStandings(): string {
+    return this.online ? onlineStandings(this.online.state) : "";
   }
 
   get elixir(): number {
@@ -182,6 +279,7 @@ export class ClashTacticSession {
   }
 
   get label(): string {
+    if (this.online) return `Room ${this.online.code}`;
     return this.levelLabel(this.levelIndex);
   }
 
@@ -208,19 +306,114 @@ export class ClashTacticSession {
   /* ------------------------------- lifecycle ------------------------------ */
 
   startLevel(index: number): void {
+    if (this.online) return;
     this.loadLevel(index, true);
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.online.state.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.loadLevel(this.levelIndex, true);
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.loadLevel(this.levelIndex + 1, true);
   }
 
   prevLevel(): void {
+    if (this.online) return;
     this.loadLevel(Math.max(1, this.levelIndex - 1), true);
+  }
+
+  /* -------------------------------- online -------------------------------- */
+
+  enableOnline(room: RoomContext<OnlineClashState, OnlineClashAction>): void {
+    this.onlineRoom = room;
+    this.onlineRandom = seededRand(seedFromCode(room.code));
+    this.rebuildOnline();
+  }
+
+  startOnline(): void {
+    const room = this.onlineRoom;
+    if (!room) return;
+    if (!this.onlineStarted && room.isHost) {
+      // The lobby roster may have grown since enableOnline: rebuild once with
+      // the final seats before the host publishes the opening state.
+      const roster = room.players().map((player) => player.seat);
+      const current = this.online?.state.roster ?? [];
+      const same =
+        current.length === roster.length && roster.every((seat) => current.includes(seat));
+      if (!same) this.rebuildOnline();
+    }
+    this.onlineStarted = true;
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+    this.onlineRoom = null;
+    this.onlineStarted = false;
+  }
+
+  private rebuildOnline(): void {
+    const room = this.onlineRoom;
+    if (!room) return;
+    const hostSeat = room.players().find((player) => player.role === "host")?.seat ?? 0;
+    const roster = room.players().map((player) => player.seat);
+    this.online?.destroy();
+    this.online = new OnlineTurnRoom<OnlineClashState, OnlineClashAction>(room, {
+      createState: (round, scores) =>
+        createOnlineClashState(round, scores, this.onlineRandom, hostSeat, roster),
+      apply: (state, seat, action) => applyOnlineClash(state, seat, action, this.onlineRandom),
+      onChange: (state) => this.applyOnlineView(state),
+      autoStart: false,
+    });
+    this.applyOnlineView(this.online.state);
+  }
+
+  /** Mirrors the host-authoritative snapshot into the fields the scene draws. */
+  private applyOnlineView(state: OnlineClashState): void {
+    const online = this.online;
+    if (!online) return;
+    const seat = online.seat;
+    const mine = state.seats[seat];
+    const opponentSeat = onlineOpponent(state, seat);
+    const rival = opponentSeat === null ? null : state.seats[opponentSeat];
+    if (mine) this.player = copyPlayer(mine.player, "you", online.playerName(seat));
+    if (rival && opponentSeat !== null) {
+      this.enemy = rivalView(rival.player, `p${opponentSeat}`, online.playerName(opponentSeat));
+    } else {
+      this.enemy = createPlayer("enemy", "Bye", false);
+    }
+    this.round = state.round;
+    this.timer = state.timer;
+    this.phase =
+      state.phase === "deploy"
+        ? "deploy"
+        : state.phase === "battle"
+          ? "battle"
+          : state.winner === seat
+            ? "won"
+            : "lost";
+    const selected = this.selected;
+    if (selected && !allOwnedUnits(this.player).some((unit) => unit.uid === selected.uid)) {
+      this.selected = null;
+    }
+    this.log = [state.message];
+    for (const battle of state.lastBattles) {
+      const loser = battle.winner === null ? null : battle.winner === battle.a ? battle.b : battle.a;
+      this.log.push(
+        battle.winner === null || loser === null
+          ? `R${battle.round}: P${battle.a + 1} vs P${battle.b + 1} draw.`
+          : `R${battle.round}: P${battle.winner + 1} beat P${loser + 1} (-${battle.damage}).`,
+      );
+    }
+    this.log = this.log.slice(0, 30);
+    this.events.onHud?.();
   }
 
   private loadLevel(index: number, emit: boolean): void {
@@ -277,6 +470,10 @@ export class ClashTacticSession {
 
   /** Advances the phase clock. Returns true when the phase changed. */
   tick(dtSeconds: number): boolean {
+    if (this.online) {
+      this.tickOnline(dtSeconds * 1000);
+      return false;
+    }
     if (this.phase !== "deploy" && this.phase !== "battle") return false;
     this.timer = Math.max(0, this.timer - Math.max(0, dtSeconds));
     if (this.phase === "deploy" && this.timer <= 0) {
@@ -290,9 +487,24 @@ export class ClashTacticSession {
     return false;
   }
 
+  /** Host-only clock: publish at most one coarse tick per second. */
+  private tickOnline(ms: number): void {
+    const online = this.online;
+    if (!online || !online.isHost || online.state.over) return;
+    // The lobby clock must not run before the host presses Start.
+    if (!this.onlineStarted) return;
+    this.onlineClockMs += Math.max(0, ms);
+    while (this.onlineClockMs >= 1000 && !online.state.over) {
+      this.onlineClockMs -= 1000;
+      online.send({ type: "tick", ms: 1000 });
+    }
+    if (online.state.over) this.onlineClockMs = 0;
+  }
+
   /* -------------------------------- deploy -------------------------------- */
 
   tapCell(x: number, y: number): TapOutcome {
+    if (this.online) return this.onlineTapCell(x, y);
     if (this.phase !== "deploy") return { kind: "none" };
     const entry = this.player.board.find((cell) => cell.x === x && cell.y === y) ?? null;
     if (entry) {
@@ -310,6 +522,7 @@ export class ClashTacticSession {
   }
 
   tapBench(slot: number): TapOutcome {
+    if (this.online) return this.onlineTapBench(slot);
     if (this.phase !== "deploy") return { kind: "none" };
     const entry = this.player.bench.find((cell) => cell.slot === slot) ?? null;
     if (entry) {
@@ -399,7 +612,62 @@ export class ClashTacticSession {
     return { kind: "move", message: "Unit moved to bench." };
   }
 
+  /* ---------------------------- online intents ---------------------------- */
+
+  private onlineTapCell(x: number, y: number): TapOutcome {
+    if (this.phase !== "deploy" || this.onlineReady) return { kind: "none" };
+    const entry = this.player.board.find((cell) => cell.x === x && cell.y === y) ?? null;
+    const selected = this.selected;
+    if (entry) {
+      if (selected?.uid === entry.unit.uid) {
+        this.selected = null;
+        return { kind: "deselect" };
+      }
+      if (selected) return this.onlinePlace(selected.uid, x, y);
+      this.selected = { type: "board", uid: entry.unit.uid };
+      return { kind: "select", message: `${unitDef(entry.unit.defId).name} selected.` };
+    }
+    if (selected && y >= PLAYER_ROW_START) return this.onlinePlace(selected.uid, x, y);
+    this.selected = null;
+    return { kind: "deselect" };
+  }
+
+  private onlineTapBench(slot: number): TapOutcome {
+    if (this.phase !== "deploy" || this.onlineReady) return { kind: "none" };
+    const entry = this.player.bench.find((cell) => cell.slot === slot) ?? null;
+    const selected = this.selected;
+    if (entry) {
+      if (selected?.uid === entry.unit.uid) {
+        this.selected = null;
+        return { kind: "deselect" };
+      }
+      if (selected) return this.onlineBench(selected.uid, slot);
+      this.selected = { type: "bench", uid: entry.unit.uid };
+      return { kind: "select", message: `${unitDef(entry.unit.defId).name} selected.` };
+    }
+    if (selected) return this.onlineBench(selected.uid, slot);
+    this.selected = null;
+    return { kind: "deselect" };
+  }
+
+  private onlinePlace(uid: string, x: number, y: number): TapOutcome {
+    this.online?.send({ type: "place", uid, x, y });
+    this.selected = { type: "board", uid };
+    return { kind: "move", message: "Unit placed." };
+  }
+
+  private onlineBench(uid: string, slot: number): TapOutcome {
+    this.online?.send({ type: "bench", uid, slot });
+    this.selected = { type: "bench", uid };
+    return { kind: "move", message: "Unit moved to bench." };
+  }
+
   buyCard(index: number): TapOutcome {
+    if (this.online) {
+      if (this.phase !== "deploy" || this.onlineReady) return { kind: "none" };
+      this.online.send({ type: "buy", index });
+      return { kind: "buy", message: "Buying..." };
+    }
     if (this.phase !== "deploy") return { kind: "none", message: "Buy in deploy phase." };
     const defId = this.player.shop[index] ?? null;
     if (!defId) return { kind: "none", message: "That card is sold." };
@@ -434,6 +702,15 @@ export class ClashTacticSession {
   }
 
   sellSelected(): TapOutcome {
+    if (this.online) {
+      const mine = this.selectedUnit();
+      if (!mine || this.phase !== "deploy" || this.onlineReady) {
+        return { kind: "none", message: "Select a unit to sell." };
+      }
+      this.online.send({ type: "sell", uid: mine.uid });
+      this.selected = null;
+      return { kind: "sell", message: "Selling..." };
+    }
     if (this.phase !== "deploy") return { kind: "none" };
     const unit = this.selectedUnit();
     if (!unit) return { kind: "none", message: "Select a unit to sell." };
@@ -447,6 +724,11 @@ export class ClashTacticSession {
   }
 
   rerollShop(free = false): TapOutcome {
+    if (this.online) {
+      if (this.phase !== "deploy" || this.onlineReady) return { kind: "none" };
+      this.online.send({ type: "reroll" });
+      return { kind: "move", message: "Rerolling..." };
+    }
     if (this.phase !== "deploy") return { kind: "none" };
     if (!free && this.player.elixir < 1) return { kind: "none", message: "Not enough elixir." };
     if (!free) this.player.elixir -= 1;
@@ -455,6 +737,10 @@ export class ClashTacticSession {
   }
 
   endDeploy(): void {
+    if (this.online) {
+      if (this.phase === "deploy" && !this.onlineReady) this.online.send({ type: "ready" });
+      return;
+    }
     if (this.phase !== "deploy") return;
     if (this.botsDeployedRound !== this.round) {
       this.botDeploy(this.enemy);
@@ -637,6 +923,7 @@ export class ClashTacticSession {
   /* -------------------------------- cheats -------------------------------- */
 
   applyCheat(action: CheatAction): string {
+    if (this.online) return "Cheats are disabled in online rooms.";
     let message = "";
     if (action === "elixir") {
       this.player.elixir += 5;
@@ -704,6 +991,10 @@ export class ClashTacticSession {
   /* -------------------------------- helpers ------------------------------- */
 
   hint(): string {
+    if (this.online) {
+      if (this.onlineReady) return "You are ready. Waiting for the other seats.";
+      return "Buy units, place them on your board and press Ready.";
+    }
     if (!this.player.board.length) {
       return this.level.tip ?? "Buy a unit and place it on your board.";
     }

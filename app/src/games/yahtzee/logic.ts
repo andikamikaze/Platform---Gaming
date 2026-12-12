@@ -412,6 +412,14 @@ export interface YahtzeeEngineDeps {
   onLevelEnd?: (outcome: YahtzeeOutcome) => void;
   /** Dialog/pause guard: scheduled bot steps wait instead of running. */
   isFrozen?: () => boolean;
+  /** Private room: both seats are humans, so never schedule the bot. */
+  isOnline?: () => boolean;
+}
+
+/** Legal categories for any seat, used by the online view and the engine. */
+export function legalCategories(state: YahtzeeState, seat: Seat): CategoryId[] {
+  if (state.status !== "playing" || state.turn !== seat || state.rolls < 1) return [];
+  return legalCats(state.scores[seat], state.dice);
 }
 
 function seatName(seat: Seat, level: YahtzeeLevel): string {
@@ -566,8 +574,12 @@ export class YahtzeeEngine {
 
   legalForPlayer(): CategoryId[] {
     const state = this.current;
-    if (!state || state.status !== "playing" || state.turn !== 0 || state.rolls < 1) return [];
-    return legalCats(state.scores[0], state.dice);
+    return state ? legalCategories(state, 0) : [];
+  }
+
+  legalForSeat(seat: Seat): CategoryId[] {
+    const state = this.current;
+    return state ? legalCategories(state, seat) : [];
   }
 
   setCheat(kind: "loaded" | "infinite" | "dumb" | "off", value = 0): void {
@@ -676,6 +688,7 @@ export class YahtzeeEngine {
 
   private scheduleBot(): void {
     this.cancelBot();
+    if (this.deps.isOnline?.()) return;
     const state = this.current;
     if (!state || state.status !== "playing" || state.turn !== 1) return;
     if (this.deps.isFrozen?.()) {

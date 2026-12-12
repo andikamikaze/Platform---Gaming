@@ -26,7 +26,7 @@ describe("true-or-false game wiring", () => {
 
     expect(trueOrFalseGame.meta.id).toBe("true-or-false");
     expect(trueOrFalseGame.meta.category).toBe("trivia");
-    expect(trueOrFalseGame.meta.maxPlayers).toBe(1);
+    expect(trueOrFalseGame.meta.maxPlayers).toBe(4);
     expect(trueOrFalseGame.meta.hiddenInfo).toBe(false);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(6);

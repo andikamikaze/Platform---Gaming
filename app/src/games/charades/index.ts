@@ -1,12 +1,18 @@
 /*
  * Charades game definition: wires the legacy campaign, party round and cheats
  * into the shared GameShell (HUD chips, dialogs, pause, touch pad) and the
- * Phaser scene.
+ * Phaser scene. In a private room the shared RaceQuizGame/RaceRoom runs an
+ * online riddle race over the same clues and answer judging.
  */
 import { h } from "../../app/dom";
+import type { RaceAction, RaceState } from "../../core/rooms/race-room";
+import { RaceQuizGame } from "../../core/rooms/race-quiz";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
+import { RaceQuizScene } from "../../shell/RaceQuizScene";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { DEFAULT_PARTY_TIME, PARTY_TIMES } from "./logic";
+import { DEFAULT_PARTY_TIME, PARTY_TIMES, type CharadesRound } from "./logic";
+import { CHARADES_ADAPTER, CHARADES_RACE } from "./online";
 import { CharadesScene } from "./scene";
 
 const meta: GameMeta = {
@@ -16,9 +22,9 @@ const meta: GameMeta = {
   catLabel: "Casual",
   description:
     "Guess the word from riddle clues across 100 campaign levels, then endless rounds from 101+. Party mode with acting, a timer and swipe is included.",
-  modes: ["solo"],
+  modes: ["solo", "room"],
   layouts: ["single"],
-  maxPlayers: 1,
+  maxPlayers: 4,
   hiddenInfo: false,
   hud: [
     { key: "level", label: "LEVEL", initial: "1/100" },
@@ -58,6 +64,11 @@ function helpBody(): HTMLElement {
       "Tap Correct or Pass, or swipe right / left. Rounds last 30, 60 or 90 seconds.",
       "Party rounds never change campaign progress.",
     ]),
+    section("Online room", [
+      "Every seat sees the same riddle clues and races to type the answer first.",
+      "The host owns the clock and scores each answer when the round is revealed.",
+      "Correct answers score 100 points. Duplicate answers and answers after the reveal are ignored.",
+    ]),
     section("Controls", [
       "Desktop: type + Enter, or 1-4 to pick an option.",
       "Shift+H help, Shift+C cheats, Shift+R restart while typing. P pauses, Esc closes dialogs.",
@@ -69,10 +80,25 @@ function helpBody(): HTMLElement {
 class CharadesGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: CharadesScene;
+  private readonly scene: CharadesScene | null;
+  private readonly race: RaceQuizGame<CharadesRound, string> | null;
+  private readonly raceScene: RaceQuizScene<CharadesRound, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
+    if (room) {
+      this.scene = null;
+      this.race = new RaceQuizGame(
+        room as RoomContext<RaceState<CharadesRound, string>, RaceAction<string>>,
+        CHARADES_RACE,
+        CHARADES_ADAPTER,
+      );
+      this.raceScene = new RaceQuizScene(shell, this.race);
+      this.scenes = [this.raceScene];
+      return;
+    }
+    this.race = null;
+    this.raceScene = null;
     this.scene = new CharadesScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
@@ -81,12 +107,18 @@ class CharadesGame implements GameInstance {
     this.scenes = [this.scene];
   }
 
+  startRoom(): void {
+    this.race?.start();
+  }
+
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -99,6 +131,17 @@ class CharadesGame implements GameInstance {
   }
 
   cheats(): void {
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
+
     const action = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
       label,
       variant,
@@ -112,18 +155,20 @@ class CharadesGame implements GameInstance {
         text: "Cheat runs are marked assisted and do not unlock campaign progress.",
       }),
       actions: [
-        action("Reveal another clue", () => this.scene.applyCheat("clue")),
-        action("Add 15 seconds", () => this.scene.applyCheat("time")),
-        action("Skip this word", () => this.scene.applyCheat("skip")),
-        action("Solve this word", () => this.scene.applyCheat("solve"), "primary"),
+        action("Reveal another clue", () => scene.applyCheat("clue")),
+        action("Add 15 seconds", () => scene.applyCheat("time")),
+        action("Skip this word", () => scene.applyCheat("skip")),
+        action("Solve this word", () => scene.applyCheat("solve"), "primary"),
       ],
     });
   }
 
   party(): void {
+    const scene = this.scene;
+    if (!scene) return;
     const start = (seconds: number): void => {
       this.shell.hideDialog("party");
-      this.scene.startParty(seconds);
+      scene.startParty(seconds);
     };
     this.shell.showDialog("party", {
       title: "Party round",
@@ -143,15 +188,17 @@ class CharadesGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 export const charadesGame: GameDefinition = {
   meta,
-  create({ shell }: GameServices) {
-    const game = new CharadesGame(shell);
-    // The legacy game opens its guide on boot; keep that behaviour.
-    game.help();
+  create({ shell, room }: GameServices) {
+    const game = new CharadesGame(shell, room);
+    // The legacy game opens its guide on boot; keep that for offline play only.
+    if (!room) game.help();
     return game;
   },
 };

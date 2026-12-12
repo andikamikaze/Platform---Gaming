@@ -22,7 +22,7 @@ import {
   type Unit,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
-import { ClashSession, type ClashMatchResult } from "./session";
+import { ClashSession, type ClashMatchResult, type ClashOnlineEnd } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 const CARD_SLOTS = 5;
@@ -112,6 +112,7 @@ export class ClashRoyaleScene extends Phaser.Scene {
     this.hooks = hooks;
     this.session = new ClashSession({
       onMatchEnd: (result) => this.showResult(result),
+      onOnlineEnd: (result) => this.showOnlineResult(result),
       onHud: () => this.updateHud(),
     });
   }
@@ -183,6 +184,7 @@ export class ClashRoyaleScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    if (this.session.onlineMode) return;
     this.closeDialogs();
     this.session.restart();
     this.cursor = { x: W / 2, y: H * 0.72 };
@@ -191,6 +193,7 @@ export class ClashRoyaleScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    if (this.session.onlineMode) return;
     this.closeDialogs();
     this.session.next();
     this.cursor = { x: W / 2, y: H * 0.72 };
@@ -607,14 +610,17 @@ export class ClashRoyaleScene extends Phaser.Scene {
     const cardH = p.handH - 8;
     const top = p.handTop + 4;
     const st = this.session.state;
+    const hand = this.session.localHand;
+    const next = this.session.localNext;
+    const elixir = this.session.localElixir;
 
     for (let i = 0; i < CARD_SLOTS; i += 1) {
       const isNext = i === 4;
-      const id = isNext ? st.next : st.hand[i];
+      const id = isNext ? next : hand[i];
       const card = id ? cardById(id) : undefined;
       const x = HAND_MARGIN + i * (cardW + HAND_GAP);
       const selected = !isNext && st.selected === i;
-      const affordable = card ? st.elixir >= card.cost : false;
+      const affordable = card ? elixir >= card.cost : false;
 
       g.fillStyle(isNext ? COL.cardNext : selected ? COL.cardSelected : COL.cardBg, 1);
       g.fillRect(x, top, cardW, cardH);
@@ -675,10 +681,12 @@ export class ClashRoyaleScene extends Phaser.Scene {
       for (const text of this.cardTexts) text.setFontSize(fontSize);
     }
     const st = this.session.state;
+    const hand = this.session.localHand;
+    const next = this.session.localNext;
     for (let i = 0; i < CARD_SLOTS; i += 1) {
       const node = this.cardTexts[i];
       if (!node) continue;
-      const id = i === 4 ? st.next : st.hand[i];
+      const id = i === 4 ? next : hand[i];
       const card = id ? cardById(id) : undefined;
       const label = card
         ? `${card.name}\n${card.cost} \u00b7 ${i === 4 ? "next" : card.type}`
@@ -748,14 +756,19 @@ export class ClashRoyaleScene extends Phaser.Scene {
 
   private hintLine(): string {
     const st = this.session.state;
-    if (st.phase === "over") return "Hint: battle over \u2014 retry or go to the next level.";
+    if (st.phase === "over") {
+      return this.session.onlineMode
+        ? "Hint: battle over."
+        : "Hint: battle over \u2014 retry or go to the next level.";
+    }
     if (st.selected === null) {
       return "Hint: tap a card (or 1-4), then tap your half of the arena to deploy.";
     }
-    const card = cardById(st.hand[st.selected] ?? "");
+    const card = cardById(this.session.localHand[st.selected] ?? "");
     if (card?.type === "spell") return `Hint: ${card.name} can be cast anywhere \u2014 aim at the enemy push.`;
-    if (st.elixir < (card?.cost ?? 0)) return "Hint: not enough elixir \u2014 defend first, then push.";
-    return `Hint: ${card?.name ?? "card"} deploys on your half (below the river).`;
+    if (this.session.localElixir < (card?.cost ?? 0)) return "Hint: not enough elixir \u2014 defend first, then push.";
+    const half = this.session.onlineSeat === 1 ? "above" : "below";
+    return `Hint: ${card?.name ?? "card"} deploys on your half (${half} the river).`;
   }
 
   private showBanner(text: string, durationMs: number, color: number = COL.white): void {
@@ -767,14 +780,21 @@ export class ClashRoyaleScene extends Phaser.Scene {
   private updateHud(): void {
     const session = this.session;
     const st = session.state;
+    const online = session.onlineMode;
     this.shell.setChip("phase", st.phase === "over" ? "Over" : st.overtime ? "OT" : formatTime(st.timeLeft));
-    this.shell.setChip("elixir", `${Math.floor(st.elixir)}/${MAX_ELIXIR}`);
+    this.shell.setChip("elixir", `${Math.floor(session.localElixir)}/${MAX_ELIXIR}`);
     this.shell.setChip("crowns", `${st.crowns.player} - ${st.crowns.enemy}`);
-    this.shell.setChip("level", String(session.levelIndex));
-    this.shell.setChip("best", `${session.bestLevel} \u00b7 ${session.trophies}`);
-    this.shell.setChip("next", cardById(st.next)?.name ?? "\u2014");
-    this.shell.setChip("mode", st.timeLeft <= DOUBLE_TIME || st.overtime ? "x2" : "1v1");
-    this.shell.setChip("objective", session.level.objective.text);
+    this.shell.setChip("level", online ? `Room ${session.onlineCode}` : String(session.levelIndex));
+    this.shell.setChip(
+      "best",
+      online ? `Seat ${session.onlineSeat + 1}` : `${session.bestLevel} \u00b7 ${session.trophies}`,
+    );
+    this.shell.setChip("next", cardById(session.localNext)?.name ?? "\u2014");
+    this.shell.setChip("mode", online ? "room" : st.timeLeft <= DOUBLE_TIME || st.overtime ? "x2" : "1v1");
+    this.shell.setChip(
+      "objective",
+      online ? "Destroy more towers than your rival" : session.level.objective.text,
+    );
   }
 
   private showResult(result: ClashMatchResult): void {
@@ -809,6 +829,26 @@ export class ClashRoyaleScene extends Phaser.Scene {
       title: result.won ? "Victory" : result.draw ? "Draw" : "Defeat",
       body: h("div", {}, ...lines.map((line) => h("p", { text: line }))),
       actions,
+    });
+  }
+
+  private showOnlineResult(result: ClashOnlineEnd): void {
+    this.updateHud();
+    this.shell.showDialog("result", {
+      title: result.won ? "Victory" : result.draw ? "Draw" : "Defeat",
+      body: h(
+        "div",
+        {},
+        h("p", { text: `Crowns ${result.crowns[0]} - ${result.crowns[1]}` }),
+        h("p", {
+          text: result.won
+            ? "You destroyed more towers than your rival."
+            : result.draw
+              ? "Both arenas stood even."
+              : "Your rival won this duel.",
+        }),
+      ),
+      actions: [{ label: "Close", variant: "primary" }],
     });
   }
 }

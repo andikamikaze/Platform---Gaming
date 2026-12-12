@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type HuntResult, NumberHuntSession } from "./session";
+import { CAMPAIGN_LEVELS } from "./logic";
+import { levelConfig } from "./levels";
+import { type HuntResult, NumberHuntSession, levelLabel } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.number-hunt";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -17,6 +21,41 @@ function memoryStorage(): Storage {
       return map.size;
     },
   } as Storage;
+}
+
+function saveProgress(unlocked: number, bestTries: Record<string, number>): void {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ schema: 1, unlocked, bestLevel: unlocked - 1, bestTries }),
+  );
+}
+
+function expectResumedAt(unlocked: number, bestTries: Record<string, number>): void {
+  saveProgress(unlocked, bestTries);
+  const session = new NumberHuntSession({});
+  const expected = levelConfig(unlocked);
+
+  expect(session.levelIndex).toBe(unlocked);
+  expect(session.level).toEqual(expected);
+  expect(session.state).toMatchObject({
+    min: expected.min,
+    max: expected.max,
+    attempts: expected.attempts,
+    secret: expected.secret,
+    tries: 0,
+  });
+  expect(levelLabel(session.levelIndex)).toBe(
+    unlocked > CAMPAIGN_LEVELS ? `${unlocked}+` : `${unlocked}/${CAMPAIGN_LEVELS}`,
+  );
+  expect(session.bestTries).toBe(bestTries[String(unlocked)] ?? null);
+
+  session.restart();
+  expect(session.levelIndex).toBe(unlocked);
+
+  session.next();
+  expect(session.levelIndex).toBe(unlocked + 1);
+  expect(session.levelIndex).not.toBe(2);
+  expect(session.level).toEqual(levelConfig(unlocked + 1));
 }
 
 describe("number-hunt session", () => {
@@ -82,5 +121,13 @@ describe("number-hunt session", () => {
     expect(session.toggleReveal()).toBe(true);
     expect(session.toggleReveal()).toBe(false);
     expect(session.toggleQuickNarrow()).toBe(true);
+  });
+
+  it("resumes a save at level 100 with the HUD at 100/100", () => {
+    expectResumedAt(100, { "100": 3 });
+  });
+
+  it("resumes a save at level 101 with the endless HUD label", () => {
+    expectResumedAt(101, { "101": 5 });
   });
 });

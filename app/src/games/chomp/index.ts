@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineChompAction, OnlineChompState } from "./online";
 import { ChompScene } from "./scene";
 
 class ChompGame implements GameInstance {
@@ -8,13 +10,20 @@ class ChompGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ChompScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ChompScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineChompState, OnlineChompAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +47,14 @@ class ChompGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -70,7 +87,9 @@ class ChompGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -116,7 +135,7 @@ export const chompGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Bite the chocolate grid but never eat the poison square. 100 handcrafted levels, then endless 101+.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["hotseat", "single"],
     maxPlayers: 2,
     hiddenInfo: false,
@@ -136,7 +155,7 @@ export const chompGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ChompGame(shell);
+  create({ shell, room }) {
+    return new ChompGame(shell, room);
   },
 };

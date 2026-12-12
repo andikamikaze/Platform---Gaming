@@ -1,6 +1,66 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { accessibleScrews, solveState } from "./logic";
 import { ScrewOutSession } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.screw-out";
+
+/** Installs a localStorage stub holding one saved campaign. */
+function withSavedProgress(unlocked: number, bestScores: Record<string, number> = {}): void {
+  const store = new Map<string, string>();
+  store.set(
+    STORAGE_KEY,
+    JSON.stringify({ schema: 1, unlocked, bestLevel: unlocked - 1, bestScores }),
+  );
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => store.clear(),
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("screw-out session resume", () => {
+  it("keeps a fresh save on level 1", () => {
+    vi.stubGlobal("localStorage", undefined);
+    const session = new ScrewOutSession();
+    expect(session.levelIndex).toBe(1);
+    expect(session.levelLabel).toBe("1/100");
+  });
+
+  it("restores the saved level index and HUD label at level 100", () => {
+    withSavedProgress(100, { "100": 4321 });
+    const session = new ScrewOutSession();
+    expect(session.levelIndex).toBe(100);
+    expect(session.levelLabel).toBe("100/100");
+    expect(session.bestScore).toBe(4321);
+    expect(session.panels.length).toBeGreaterThan(0);
+    session.next();
+    expect(session.levelIndex).toBe(101);
+    expect(session.levelLabel).toBe("101+");
+    expect(session.phase).toBe("playing");
+  });
+
+  it("restores an endless save at level 101 and advances to 102", () => {
+    withSavedProgress(101);
+    const session = new ScrewOutSession();
+    expect(session.levelIndex).toBe(101);
+    expect(session.levelLabel).toBe("101+");
+    expect(session.level.panels.length).toBeGreaterThan(0);
+    session.restart();
+    expect(session.levelIndex).toBe(101);
+    session.next();
+    expect(session.levelIndex).toBe(102);
+    expect(session.levelLabel).toBe("102+");
+  });
+});
 
 describe("screw-out session", () => {
   it("starts a solo run on the requested level", () => {

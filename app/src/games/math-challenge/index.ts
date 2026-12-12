@@ -1,30 +1,56 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceAction, RaceState } from "../../core/rooms/race-room";
+import { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
-import { LIVES, TARGET, TIME_LIMIT } from "./logic";
+import { LIVES, TARGET, TIME_LIMIT, type MathQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import { MATH_ADAPTER, MATH_RACE } from "./online";
 import { MathChallengeScene } from "./scene";
 
 class MathChallengeGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: MathChallengeScene;
+  private readonly scene: MathChallengeScene | null;
+  private readonly race: RaceQuizGame<MathQuestion, number> | null;
+  private readonly raceScene: RaceQuizScene<MathQuestion, number> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new MathChallengeScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      this.race = new RaceQuizGame(
+        room as RoomContext<RaceState<MathQuestion, number>, RaceAction<number>>,
+        MATH_RACE,
+        MATH_ADAPTER,
+      );
+      this.raceScene = new RaceQuizScene(shell, this.race);
+      this.scenes = [this.raceScene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new MathChallengeScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -39,6 +65,16 @@ class MathChallengeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
     const cheat = (label: string, action: () => void): HTMLElement =>
       h(
         "button",
@@ -65,15 +101,17 @@ class MathChallengeGame implements GameInstance {
         h(
           "div",
           { class: "shell-overlay-actions" },
-          cheat("Hint / reveal answer", () => this.scene.hint()),
-          cheat("+10 seconds on this question", () => this.scene.addTimeCheat()),
-          cheat("Auto-answer this question", () => this.scene.solveCheat()),
+          cheat("Hint / reveal answer", () => scene.hint()),
+          cheat("+10 seconds on this question", () => scene.addTimeCheat()),
+          cheat("Auto-answer this question", () => scene.solveCheat()),
         ),
       ),
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -107,6 +145,10 @@ function helpBody(): HTMLElement {
       "Hint, tambah waktu, dan auto-jawab tersedia untuk latihan.",
       "Waktu berhenti saat panel bantuan/cheat/pause terbuka - aman membaca di tengah soal.",
     ]),
+    section("Online", [
+      "Di room, semua pemain mendapat soal yang sama dan menjawab sekali per ronde.",
+      "Host menilai jawaban; skor tampil setelah reveal. Pemain dengan poin terbanyak menang.",
+    ]),
   );
 }
 
@@ -117,9 +159,9 @@ export const mathChallengeGame: GameDefinition = {
     category: "educational",
     catLabel: "Educational",
     description: "Beat the clock: solve 10 arithmetic questions with 3 lives. 100 handcrafted levels, endless 101+.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
@@ -138,7 +180,7 @@ export const mathChallengeGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new MathChallengeGame(shell);
+  create({ shell, room }) {
+    return new MathChallengeGame(shell, room);
   },
 };

@@ -105,7 +105,7 @@ interface ChainDrag {
 export class DominoScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: DominoSceneHooks;
-  private readonly session: DominoSession;
+  readonly session: DominoSession;
 
   private oppLayer: Phaser.GameObjects.Container | null = null;
   private chainLayer: Phaser.GameObjects.Container | null = null;
@@ -179,7 +179,19 @@ export class DominoScene extends Phaser.Scene {
     this.pollPad();
     this.updateAi();
     this.syncHandoff();
+    this.syncOnline();
   }
+
+  private syncOnline(): void {
+    const state = this.session.state;
+    const key = this.session.onlineMode ? `${state.round}|${state.turn}|${state.chain.length}|${state.hands[0].length}|${state.hands[1].length}|${this.session.hand.length}` : "";
+    if (key === "" || key === this.onlineKey) return;
+    this.onlineKey = key;
+    this.renderAll();
+    this.updateHud();
+  }
+
+  private onlineKey = "";
 
   /* ------------------------------- public API ------------------------------- */
 
@@ -956,6 +968,9 @@ export class DominoScene extends Phaser.Scene {
   /* ---------------------------------- HUD ----------------------------------- */
 
   private seatName(seat: number): string {
+    if (this.session.onlineMode) {
+      return this.session.online?.names[seat] ?? `P${seat + 1}`;
+    }
     if (this.session.twoPlayer) return `Player ${seat + 1}`;
     return seat === 0 ? "You" : "Bot";
   }
@@ -964,14 +979,21 @@ export class DominoScene extends Phaser.Scene {
     const state = this.session.state;
     if (this.session.handoffPending) return "Pass";
     if (state.over) return "Over";
+    if (this.session.onlineMode) {
+      return state.turn === this.session.onlineSeat ? "You" : `P${state.turn + 1}`;
+    }
     if (state.turn === 0) return this.session.twoPlayer ? "P1" : "You";
     return this.session.twoPlayer ? "P2" : "Bot";
   }
 
   private scoreText(): string {
     const state = this.session.state;
-    if (state.mode === "fives") {
-      const names: [string, string] = this.session.twoPlayer ? ["P1", "P2"] : ["You", "Bot"];
+    if (state.mode === "fives" || this.session.onlineMode) {
+      const names: [string, string] = this.session.onlineMode
+        ? [this.seatName(0), this.seatName(1)]
+        : this.session.twoPlayer
+          ? ["P1", "P2"]
+          : ["You", "Bot"];
       return `${names[0]} ${state.score[0]} \u00b7 ${names[1]} ${state.score[1]}`;
     }
     const record = this.session.record;
@@ -987,7 +1009,9 @@ export class DominoScene extends Phaser.Scene {
     this.shell.setChip("yard", String(this.session.state.boneyard.length));
     this.shell.setChip("chain", String(this.session.state.chain.length));
     this.shell.setChip("hand", String(this.session.hand.length));
-    this.shell.setActiveSeat(this.session.twoPlayer ? this.session.viewer : 0);
+    this.shell.setActiveSeat(
+      (this.session.onlineMode ? this.session.onlineSeat : this.session.twoPlayer ? this.session.viewer : 0) as 0 | 1,
+    );
   }
 
   /* --------------------------------- result --------------------------------- */
@@ -1009,6 +1033,18 @@ export class DominoScene extends Phaser.Scene {
   }
 
   private showResult(result: DominoResult): void {
+    if (this.session.onlineMode) {
+      const title = result.tie ? "Tie" : result.winner === this.session.onlineSeat ? "You win!" : "You lose";
+      this.shell.showDialog("result", {
+        title,
+        body: `Room ${this.session.online?.code ?? ""}. ${this.endReason()}`,
+        actions: [
+          { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+          { label: "Close" },
+        ],
+      });
+      return;
+    }
     const title = this.resultTitle(result);
     const actions: Array<{ label: string; variant?: "primary"; onClick?: () => void }> = [];
     if (result.campaign) {

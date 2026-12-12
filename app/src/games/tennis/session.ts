@@ -33,6 +33,7 @@ import {
   surfaceById,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { TennisOnline, TennisOnlinePlayer, TennisOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.tennis";
 const SCHEMA = 1;
@@ -200,6 +201,19 @@ function makePlayer(y: number): PlayerState {
   };
 }
 
+function toMatchPlayer(player: TennisOnlinePlayer): PlayerState {
+  return {
+    x: player.x,
+    y: player.y,
+    charge: 0,
+    charging: false,
+    swingT: player.swingT,
+    swingDir: player.swingDir,
+    shot: player.shot,
+    input: { x: player.dx, y: player.dy },
+  };
+}
+
 export class TennisSession {
   levelIndex: number;
   level: TennisLevel;
@@ -213,6 +227,7 @@ export class TennisSession {
     weak: false,
   };
   hintOn = false;
+  online: TennisOnline | null = null;
 
   private progress: TennisProgress;
   private variation = 0;
@@ -249,11 +264,21 @@ export class TennisSession {
   }
 
   get serverName(): string {
+    if (this.onlineMode) return this.state.server === this.onlineSeat ? "You" : "Rival";
     return this.state.server === 0 ? "You" : "CPU";
   }
 
   get charge(): number {
-    return this.state.players[0].charge;
+    return this.state.players[this.onlineSeat].charge;
+  }
+
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  /** Seat this client controls: the room seat online, seat 0 offline. */
+  get onlineSeat(): Seat {
+    return this.online?.seat ?? 0;
   }
 
   get canNavigate(): boolean {
@@ -268,7 +293,8 @@ export class TennisSession {
     const b = st.pts[1];
     if (a >= 3 && b >= 3) {
       if (a === b) return "Deuce";
-      return a > b ? "Adv you" : "Adv CPU";
+      if (a > b) return "Adv you";
+      return this.onlineMode ? "Adv rival" : "Adv CPU";
     }
     return "";
   }
@@ -277,6 +303,7 @@ export class TennisSession {
     const st = this.state;
     switch (st.phase) {
       case "serve":
+        if (this.onlineMode) return st.server === this.onlineSeat ? "Your serve" : "Rival serves";
         return st.server === 0 ? "Your serve" : "CPU serves";
       case "toss":
         return "Serve!";
@@ -289,6 +316,54 @@ export class TennisSession {
       default:
         return "Ready";
     }
+  }
+
+  /* ------------------------------- online -------------------------------- */
+
+  setOnline(online: TennisOnline): void {
+    this.online = online;
+    this.events.onHud?.();
+  }
+
+  /** Adopts the authoritative realtime snapshot for rendering and HUD. */
+  applyOnlineState(state: TennisOnlineState): void {
+    const level: TennisLevel = { ...this.level, surf: "hard", target: state.target };
+    this.level = level;
+    const players: [PlayerState, PlayerState] = [
+      toMatchPlayer(state.players[0]),
+      toMatchPlayer(state.players[1]),
+    ];
+    if (state.plan) players[state.server].charge = state.plan.p;
+    this.state = {
+      phase: state.phase,
+      levelNum: 0,
+      level,
+      pts: [state.pts[0], state.pts[1]],
+      games: [state.games[0], state.games[1]],
+      server: state.server,
+      serveNum: state.serveNum,
+      boxLeft: state.boxLeft,
+      ball: state.ball ? { ...state.ball } : null,
+      ballKind: state.ballKind,
+      lastHitter: state.lastHitter,
+      bounces: state.bounces,
+      serveFlight: state.serveFlight,
+      players,
+      plan: state.plan ? { ...state.plan } : null,
+      tossT: state.tossT,
+      waitT: state.waitT,
+      cpuT: 0,
+      cpuWait: 0,
+      hits: state.hits,
+      bestRally: 0,
+      aces: [0, 0],
+      winner: state.winner,
+      msg: null,
+      toast: null,
+      fx: null,
+      t: state.t,
+    };
+    this.events.onHud?.();
   }
 
   /* ------------------------------ campaign ------------------------------- */

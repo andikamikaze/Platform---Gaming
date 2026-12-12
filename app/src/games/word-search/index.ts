@@ -3,30 +3,53 @@
  * shared GameShell (HUD chips, dialogs, pause, touch pad) and the Phaser scene.
  */
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
+import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
+import type { WordSearchLevel } from "./levels";
+import { SEARCH_ADAPTER, SEARCH_RACE } from "./online";
 import { WordSearchScene } from "./scene";
 
 class WordSearchGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
-  private readonly scene: WordSearchScene;
+  private readonly scene: WordSearchScene | null;
+  private readonly race: RaceQuizGame<WordSearchLevel, string> | null;
+  private readonly raceScene: RaceQuizScene<WordSearchLevel, string> | null;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
-    this.scene = new WordSearchScene(shell, {
-      onHelp: () => this.help(),
-      onCheats: () => this.cheats(),
-    });
-    this.scenes = [this.scene];
+    if (room) {
+      this.scene = null;
+      const mounted = mountRace(shell, room, SEARCH_RACE, SEARCH_ADAPTER);
+      this.race = mounted.race;
+      this.raceScene = mounted.scene;
+      this.scenes = [mounted.scene];
+    } else {
+      this.race = null;
+      this.raceScene = null;
+      this.scene = new WordSearchScene(shell, {
+        onHelp: () => this.help(),
+        onCheats: () => this.cheats(),
+      });
+      this.scenes = [this.scene];
+    }
+  }
+
+  startRoom(): void {
+    this.race?.start();
   }
 
   pause(paused: boolean): void {
-    this.scene.setPaused(paused);
+    if (this.raceScene) this.raceScene.setPaused(paused);
+    else this.scene?.setPaused(paused);
   }
 
   restart(): void {
-    this.scene.restartLevel();
+    if (this.race) this.race.rematch();
+    else this.scene?.restartLevel();
   }
 
   help(): void {
@@ -41,7 +64,17 @@ class WordSearchGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const revealed = this.scene.isRevealed();
+    if (this.race) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
+    const scene = this.scene;
+    if (!scene) return;
+    const revealed = scene.isRevealed();
     this.shell.showDialog("cheats", {
       title: "Cheats",
       body: h("p", {
@@ -52,18 +85,20 @@ class WordSearchGame implements GameInstance {
         {
           label: revealed ? "Reveal hidden words: ON" : "Reveal hidden words: OFF",
           onClick: () => {
-            this.scene.toggleRevealCheat();
+            scene.toggleRevealCheat();
             this.cheats();
           },
         },
-        { label: "Hint now", onClick: () => this.scene.hintNow() },
-        { label: "Auto-find one word", onClick: () => this.scene.autoFindCheat() },
-        { label: "Solve everything", variant: "primary", onClick: () => this.scene.solveCheat() },
+        { label: "Hint now", onClick: () => scene.hintNow() },
+        { label: "Auto-find one word", onClick: () => scene.autoFindCheat() },
+        { label: "Solve everything", variant: "primary", onClick: () => scene.solveCheat() },
       ],
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.race?.destroy();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -111,9 +146,9 @@ export const wordSearchGame: GameDefinition = {
     catLabel: "Word",
     description:
       "Find hidden words in a 10x10 grid across 100 handcrafted levels, then endless generated levels from 101+. Drag, tap or use the keyboard.",
-    modes: ["solo"],
+    modes: ["solo", "room"],
     layouts: ["single"],
-    maxPlayers: 1,
+    maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
@@ -131,7 +166,7 @@ export const wordSearchGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new WordSearchGame(shell);
+  create({ shell, room }) {
+    return new WordSearchGame(shell, room);
   },
 };

@@ -6,6 +6,7 @@
  */
 import Phaser from "phaser";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameShell } from "../../shell/GameShell";
 import {
   ACTS,
@@ -26,6 +27,7 @@ import {
   type ZoneId,
 } from "./logic";
 import { levelLabel } from "./levels";
+import type { OnlineWarAction, OnlineWarState } from "./online";
 import { WarSession, type CheatOp, type WarResult } from "./session";
 
 const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -221,6 +223,27 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /* -------------------------------- online --------------------------------- */
+
+  get onlineMode(): boolean {
+    return this.session.onlineMode;
+  }
+
+  enableOnline(room: RoomContext<OnlineWarState, OnlineWarAction>): void {
+    this.session.enableOnline(room);
+    this.renderAll();
+    this.updateHud();
+  }
+
+  startRoom(): void {
+    this.session.startOnline();
+    this.updateHud();
+  }
+
+  destroyOnline(): void {
+    this.session.destroyOnline();
+  }
+
   /* --------------------------------- input ---------------------------------- */
 
   private bindInput(): void {
@@ -393,6 +416,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
 
   private updateHud(): void {
     const st = this.session.state;
+    const online = this.session.onlineMode;
     const status =
       st.phase === "won"
         ? "Ceasefire"
@@ -400,17 +424,27 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
           ? "Fallen"
           : this.shell.isPaused()
             ? "Paused"
-            : `Day ${st.day}/${st.level.days}`;
+            : online && this.session.onlineReady
+              ? "Ready - waiting"
+              : `Day ${st.day}/${st.level.days}`;
     this.shell.setChip("status", status);
     this.shell.setChip("level", levelLabel(this.session.levelIndex));
     this.shell.setChip("supplies", `F ${st.inv.food} - W ${st.inv.wood} - M ${st.inv.meds}`);
     this.shell.setChip("def", `${estimateDefense(st)} (${st.security}/${MAX_BOARDS})`);
     this.shell.setChip("alive", `${living(st).length}/${SURVIVORS.length}`);
-    this.shell.setChip("score", String(scoreOf(st)));
-    this.shell.setChip("target", `Survive - ${st.level.target.minAlive}+ alive - ${st.level.target.score} pts`);
+    const score = online
+      ? Object.values(st.scores).reduce((sum, value) => sum + value, 0)
+      : scoreOf(st);
+    this.shell.setChip("score", String(score));
+    this.shell.setChip(
+      "target",
+      online
+        ? `Co-op - both seats end the day - ${st.level.target.score} pts`
+        : `Survive - ${st.level.target.minAlive}+ alive - ${st.level.target.score} pts`,
+    );
     this.shell.setChip("best", String(this.session.bestScore));
-    this.shell.setChip("area", st.level.name);
-    this.shell.setChip("cheat", st.cheats.used ? "used" : "off");
+    this.shell.setChip("area", online ? `${st.level.name} - ${this.session.onlineCode}` : st.level.name);
+    this.shell.setChip("cheat", online ? "offline only" : st.cheats.used ? "used" : "off");
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -894,7 +928,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
       g,
       { x: rect.x + half + 4, y: rect.y, w: half, h: rect.h },
       {
-        label: `End Day ${this.session.state.day} \u23CE`,
+        label: this.session.onlineReady ? "Waiting for teammate" : `End Day ${this.session.state.day} \u23CE`,
         enabled: this.canAct(),
         primary: true,
         onClick: () => this.endDay(),

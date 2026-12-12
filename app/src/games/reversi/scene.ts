@@ -49,7 +49,7 @@ export interface ReversiSceneHooks {
 export class ReversiScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ReversiSceneHooks;
-  private readonly session: ReversiSession;
+  readonly session: ReversiSession;
   private readonly cells: CellNode[][] = [];
 
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
@@ -64,6 +64,7 @@ export class ReversiScene extends Phaser.Scene {
   private cursor = { row: 3, col: 3 };
   private cursorVisible = false;
   private lastMove: { row: number; col: number } | null = null;
+  private onlineVersion = -1;
 
   constructor(shell: GameShell, hooks: ReversiSceneHooks) {
     super("reversi");
@@ -114,6 +115,7 @@ export class ReversiScene extends Phaser.Scene {
   }
 
   update(): void {
+    this.syncOnline();
     if (this.isFrozen()) return;
 
     for (const direction of ["up", "down", "left", "right"] as const) {
@@ -123,10 +125,20 @@ export class ReversiScene extends Phaser.Scene {
     if (this.shell.consumePress(0, "hint")) this.toggleHint();
     if (this.shell.consumePress(0, "ai")) this.toggleDifficulty();
 
+    if (this.session.onlineMode) return;
     if (this.session.awaiting === "ai" && !this.aiTimer) this.scheduleAi();
     if (this.session.awaiting === "player" && this.session.cheats.auto && !this.autoTimer) {
       this.scheduleAuto();
     }
+  }
+
+  private syncOnline(): void {
+    const version = this.session.online?.version ?? -1;
+    if (version === this.onlineVersion) return;
+    this.onlineVersion = version;
+    this.refreshBoard();
+    this.updateHud();
+    this.flushNotice();
   }
 
   /* ------------------------------ public actions ----------------------------- */
@@ -269,7 +281,7 @@ export class ReversiScene extends Phaser.Scene {
       this.refreshBoard();
       return;
     }
-    this.afterMove(move, BLACK);
+    this.afterMove(move, this.session.myDisc);
   }
 
   private toggleHint(): void {
@@ -490,6 +502,24 @@ export class ReversiScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
+    if (session.onlineMode) {
+      this.shell.setChip("level", "Online");
+      this.shell.setChip("you", String(session.black));
+      this.shell.setChip("ai", String(session.white));
+      this.shell.setChip(
+        "turn",
+        session.over
+          ? "Game over"
+          : session.turnIsHuman
+            ? "Your turn"
+            : `P${session.onlineSeat === 0 ? 2 : 1} thinking`,
+      );
+      this.shell.setChip("objective", `Kamu: ${session.myDisc === BLACK ? "Black" : "White"}`);
+      this.shell.setChip("best", `Room ${session.online?.code ?? ""}`);
+      this.shell.setChip("skill", "Online");
+      this.shell.setActiveSeat(session.onlineSeat as 0 | 1 | 2 | 3);
+      return;
+    }
     this.shell.setChip(
       "level",
       session.levelIndex > CAMPAIGN_LEVELS
@@ -510,6 +540,22 @@ export class ReversiScene extends Phaser.Scene {
   private handleWin(result: ReversiResult): void {
     this.updateHud();
     this.refreshBoard();
+    if (this.session.onlineMode) {
+      this.resultTimer?.remove(false);
+      this.resultTimer = this.time.delayedCall(500, () => {
+        this.resultTimer = null;
+        const title = result.draw ? "Draw" : result.met ? "You win!" : "You lose";
+        this.shell.showDialog("result", {
+          title,
+          body: `Room ${this.session.online?.code ?? ""}. Skor akhir: black ${result.black} - ${result.white} white.`,
+          actions: [
+            { label: "Rematch", variant: "primary", onClick: () => this.restartLevel() },
+            { label: "Close" },
+          ],
+        });
+      });
+      return;
+    }
     const level = result.level;
     this.resultTimer?.remove(false);
     this.resultTimer = this.time.delayedCall(750, () => {

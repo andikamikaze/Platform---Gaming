@@ -26,7 +26,8 @@ describe("war-of-survivors game wiring", () => {
 
     expect(warOfSurvivorsGame.meta.id).toBe("war-of-survivors");
     expect(warOfSurvivorsGame.meta.layouts).toEqual(["single"]);
-    expect(warOfSurvivorsGame.meta.maxPlayers).toBe(1);
+    expect(warOfSurvivorsGame.meta.modes).toEqual(["solo", "room"]);
+    expect(warOfSurvivorsGame.meta.maxPlayers).toBe(2);
     expect(warOfSurvivorsGame.meta.pad?.actions?.map((action) => action.id)).toEqual([
       "rest",
       "scavenge",

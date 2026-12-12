@@ -2,6 +2,13 @@
  * Campaign state for clash-quest: the merge grid, deploy/battle phases, the
  * battle clock and saved progress. No Phaser, no DOM.
  */
+import type { RoomContext } from "../../core/rooms/types";
+import {
+  ClashOnline,
+  type OnlineClashAction,
+  type OnlineClashState,
+  battleView,
+} from "./online";
 import {
   BATTLE_LIMIT,
   Battle,
@@ -107,6 +114,7 @@ export class ClashQuestSession {
   maxCombo = 0;
   battle: Battle | null = null;
   lastResult: ClashResult | null = null;
+  online: ClashOnline | null = null;
 
   private progress: Progress;
   private readonly events: ClashQuestEvents;
@@ -168,6 +176,18 @@ export class ClashQuestSession {
     return this.progress.stars[String(index)] ?? 0;
   }
 
+  get onlineMode(): boolean {
+    return this.online !== null;
+  }
+
+  get onlineSeat(): number {
+    return this.online?.seat ?? 0;
+  }
+
+  get onlineVersion(): number {
+    return this.online?.version ?? 0;
+  }
+
   /* ------------------------------- lifecycle ------------------------------ */
 
   markTutorialSeen(): void {
@@ -177,6 +197,7 @@ export class ClashQuestSession {
   }
 
   openMap(): void {
+    if (this.online) return;
     this.screen = "map";
     this.phase = "deploy";
     this.battle = null;
@@ -186,6 +207,7 @@ export class ClashQuestSession {
   }
 
   startLevel(index: number): void {
+    if (this.online) return;
     const target = Math.max(1, Math.floor(Number(index) || 1));
     this.levelIndex = Math.min(target, Math.max(1, this.progress.unlocked));
     this.screen = "play";
@@ -203,11 +225,75 @@ export class ClashQuestSession {
   }
 
   restart(): void {
+    if (this.online) {
+      if (this.online.state.over) this.online.send({ type: "rematch" });
+      return;
+    }
     this.startLevel(this.levelIndex);
   }
 
   nextLevel(): void {
+    if (this.online) return;
     this.startLevel(this.levelIndex + 1);
+  }
+
+  /* -------------------------------- online -------------------------------- */
+
+  enableOnline(room: RoomContext<OnlineClashState, OnlineClashAction>): void {
+    this.online = new ClashOnline(room, { onChange: (state) => this.applyOnlineState(state) });
+    this.screen = "play";
+    this.levelIndex = this.online.state.level;
+    this.applyOnlineState(this.online.state);
+  }
+
+  startOnline(): void {
+    this.online?.start();
+  }
+
+  destroyOnline(): void {
+    this.online?.destroy();
+    this.online = null;
+  }
+
+  /** Host clock: advances the shared auto-battle and publishes snapshots. */
+  tickOnline(dtMs: number): void {
+    this.online?.tick(dtMs);
+  }
+
+  private applyOnlineState(state: OnlineClashState): void {
+    const online = this.online;
+    if (!online) return;
+    const seatIndex = online.seat === 1 ? 1 : 0;
+    const seat = state.seats[seatIndex];
+    if (!seat) return;
+    this.screen = "play";
+    this.levelIndex = state.level;
+    this.grid = seat.grid.map((card) => (card ? { type: card.type, tier: card.tier } : null));
+    this.selected = seat.selected;
+    this.combo = seat.combo;
+    this.maxCombo = seat.maxCombo;
+    this.phase = seat.phase;
+    this.battle = battleView(state, seatIndex);
+    this.lastResult = state.over ? this.onlineResult(state, seatIndex) : null;
+    this.events.onHud?.();
+  }
+
+  private onlineResult(state: OnlineClashState, seatIndex: number): ClashResult {
+    const win = state.winner === seatIndex;
+    const draw = state.winner === null;
+    return {
+      win,
+      level: state.level,
+      stars: win ? 3 : 0,
+      coins: 0,
+      score: state.scores[seatIndex] ?? 0,
+      combo: this.maxCombo,
+      message: draw
+        ? "Draw - both armies fell."
+        : win
+          ? "You cleared the level first!"
+          : "Your rival cleared the level first.",
+    };
   }
 
   private seedGrid(): void {
@@ -222,6 +308,10 @@ export class ClashQuestSession {
 
   recruit(): number {
     if (this.screen !== "play" || this.phase !== "deploy") return 0;
+    if (this.online) {
+      this.online.send({ type: "recruit" });
+      return 0;
+    }
     let added = 0;
     for (let i = 0; i < 3; i += 1) if (this.spawnRandomTroop(1)) added += 1;
     if (added > 0) this.events.onHud?.();
@@ -243,6 +333,10 @@ export class ClashQuestSession {
   tapCell(index: number): TapOutcome {
     if (this.screen !== "play" || this.phase !== "deploy") return { action: "none" };
     if (index < 0 || index >= GRID_SIZE) return { action: "none" };
+    if (this.online) {
+      this.online.send({ type: "tap", index });
+      return { action: "none" };
+    }
     const target = this.grid[index] ?? null;
 
     if (this.selected === null) {
@@ -300,6 +394,11 @@ export class ClashQuestSession {
 
   beginBattle(): boolean {
     if (this.screen !== "play" || this.phase !== "deploy") return false;
+    if (this.online) {
+      if (!this.hasArmy) return false;
+      this.online.send({ type: "battle" });
+      return true;
+    }
     const cards = this.grid.filter((card): card is TroopCard => card !== null);
     if (cards.length === 0) return false;
     this.battle = new Battle(cards, this.level.waves, comboMultiplier(this.combo), this.level.timeLimit);
@@ -312,6 +411,7 @@ export class ClashQuestSession {
 
   /** Advances the battle clock; returns true when something changed on screen. */
   tick(dtSeconds: number): boolean {
+    if (this.online) return false;
     if (this.phase !== "battle" || !this.battle) return false;
     this.accumulator += Math.max(0, dtSeconds);
     let changed = false;
@@ -389,6 +489,7 @@ export class ClashQuestSession {
   /* -------------------------------- cheats -------------------------------- */
 
   cheat(action: CheatAction): string {
+    if (this.online) return "Cheats are disabled online.";
     if (action === "coins") {
       this.progress.coins += 500;
       saveProgress(this.progress);

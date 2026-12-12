@@ -1,6 +1,8 @@
 import { h } from "../../app/dom";
+import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
+import type { OnlineChessAction, OnlineChessState } from "./online";
 import { ChessScene } from "./scene";
 
 class ChessGame implements GameInstance {
@@ -8,13 +10,20 @@ class ChessGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: ChessScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
     this.scene = new ChessScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
     });
+    if (room) {
+      this.scene.session.enableOnline(room as RoomContext<OnlineChessState, OnlineChessAction>);
+    }
     this.scenes = [this.scene];
+  }
+
+  startRoom(): void {
+    this.scene.session.startOnline();
   }
 
   pause(paused: boolean): void {
@@ -38,6 +47,14 @@ class ChessGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
+    if (scene.session.onlineMode) {
+      this.shell.showDialog("cheats", {
+        title: "Cheats",
+        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
+        actions: [{ label: "Close" }],
+      });
+      return;
+    }
     const toggle = (label: string, on: boolean, onClick: () => void) => ({
       label: `${label}: ${on ? "ON" : "OFF"}`,
       close: false,
@@ -96,7 +113,9 @@ class ChessGame implements GameInstance {
     });
   }
 
-  destroy(): void {}
+  destroy(): void {
+    this.scene.session.destroyOnline();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -144,7 +163,7 @@ export const chessGame: GameDefinition = {
     catLabel: "Board",
     description:
       "Classic chess with cat-bot opponents, 100 handcrafted campaign levels, endless 101+, hints and 2-player hotseat.",
-    modes: ["soloBot", "local"],
+    modes: ["soloBot", "local", "room"],
     layouts: ["single", "hotseat"],
     maxPlayers: 2,
     hiddenInfo: false,
@@ -168,7 +187,7 @@ export const chessGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ChessGame(shell);
+  create({ shell, room }) {
+    return new ChessGame(shell, room);
   },
 };

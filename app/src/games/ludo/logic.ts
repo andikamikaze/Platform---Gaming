@@ -16,7 +16,11 @@ export const BOARD_PX = 600;
 export const BOARD_CELLS = 15;
 export const CELL = 40;
 
-export type Seat = 0 | 1;
+export type Seat = 0 | 1 | 2 | 3;
+/** Four counters per seat, indexed by seat. */
+export type SeatScores = [number, number, number, number];
+/** One four-pawn row per seat: Red, Blue, Green, Yellow. */
+export type PawnRows = [number[], number[], number[], number[]];
 export type Phase = "roll" | "choose" | "over";
 export type RandomFn = () => number;
 export type CellCoord = readonly [number, number];
@@ -26,7 +30,11 @@ export interface Point {
   y: number;
 }
 
-export const SEAT_LABELS: readonly [string, string] = ["Red", "Blue"];
+export const SEAT_LABELS: readonly string[] = ["Red", "Blue", "Green", "Yellow"];
+
+export function isSeat(value: number): value is Seat {
+  return Number.isInteger(value) && value >= 0 && value <= 3;
+}
 
 /* ------------------------------- geometry --------------------------------- */
 
@@ -54,12 +62,14 @@ export function isSafeTrack(index: number): boolean {
 }
 
 /** Track index where each seat's start cell sits. */
-export const SEAT_START: readonly [number, number] = [0, 26];
+export const SEAT_START: readonly number[] = [0, 26, 13, 39];
 
 /** Five home-stretch cells per seat, walked from the entry toward the center. */
 export const SEAT_STRETCH: readonly (readonly CellCoord[])[] = [
   [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
   [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
 ];
 
 /** Decorative (non-playing) yards keep the classic four-colour board look. */
@@ -70,20 +80,24 @@ export const DECOR_STRETCH: readonly (readonly CellCoord[])[] = [
 
 export const DECOR_START: readonly [number, number] = [13, 39];
 
-/** Yard parking spots in board pixels. */
+/** Yard parking spots in board pixels, one row per seat (Red, Blue, Green, Yellow). */
 export const YARD_SLOTS: readonly (readonly Point[])[] = [
   [{ x: 70, y: 70 }, { x: 170, y: 70 }, { x: 70, y: 170 }, { x: 170, y: 170 }],
   [{ x: 430, y: 430 }, { x: 530, y: 430 }, { x: 430, y: 530 }, { x: 530, y: 530 }],
+  [{ x: 430, y: 70 }, { x: 530, y: 70 }, { x: 430, y: 170 }, { x: 530, y: 170 }],
+  [{ x: 70, y: 430 }, { x: 170, y: 430 }, { x: 70, y: 530 }, { x: 170, y: 530 }],
 ];
 
 /** Final home spots in board pixels. */
 export const HOME_SPOTS: readonly (readonly Point[])[] = [
   [{ x: 259, y: 300 }, { x: 276, y: 287 }, { x: 276, y: 313 }, { x: 292, y: 300 }],
   [{ x: 341, y: 300 }, { x: 324, y: 287 }, { x: 324, y: 313 }, { x: 308, y: 300 }],
+  [{ x: 300, y: 259 }, { x: 287, y: 276 }, { x: 313, y: 276 }, { x: 300, y: 292 }],
+  [{ x: 300, y: 341 }, { x: 287, y: 324 }, { x: 313, y: 324 }, { x: 300, y: 308 }],
 ];
 
 export function trackCellIndex(seat: Seat, position: number): number {
-  return (SEAT_START[seat] + position) % TRACK_LENGTH;
+  return ((SEAT_START[seat] ?? 0) + position) % TRACK_LENGTH;
 }
 
 /** Board-pixel point for one pawn, before stacking offsets. */
@@ -132,6 +146,8 @@ export type LudoObjective =
 export interface LudoSetup {
   red: number[];
   blue: number[];
+  green?: number[];
+  yellow?: number[];
 }
 
 export interface LudoLevelData {
@@ -146,16 +162,19 @@ export interface LudoLevelData {
 /* ------------------------------- match state ------------------------------ */
 
 export interface LudoMatchState {
-  pawns: [number[], number[]];
+  /** One four-pawn row per seat: Red, Blue, Green, Yellow. */
+  pawns: PawnRows;
   turn: Seat;
   phase: Phase;
   dice: number;
   /** Consecutive sixes in the current turn. */
   sixes: number;
-  rolls: [number, number];
-  caps: [number, number];
+  rolls: SeatScores;
+  caps: SeatScores;
   movable: number[];
   winner: Seat | null;
+  /** Seats taking part in this match: 2 for the campaign, 4 online. */
+  activeSeats: number;
   /** Offline cheat: protects Red pawns from capture. */
   shield: boolean;
   /** Set only by a legal win that met the campaign objective. */
@@ -164,7 +183,7 @@ export interface LudoMatchState {
 }
 
 export function opponentOf(seat: Seat): Seat {
-  return (1 - seat) as Seat;
+  return (seat === 0 ? 1 : 0) as Seat;
 }
 
 export function allHome(pawns: readonly number[]): boolean {
@@ -195,17 +214,31 @@ export function objectiveText(objective: LudoObjective): string {
   return "Win the match";
 }
 
-export function createMatch(setup: LudoSetup, first: Seat, message = ""): LudoMatchState {
+const EMPTY_PAWNS = [-1, -1, -1, -1];
+
+export function createMatch(
+  setup: LudoSetup,
+  first: Seat,
+  message = "",
+  activeSeats = 2,
+): LudoMatchState {
+  const seats = Math.max(2, Math.min(4, Math.trunc(activeSeats)));
   return {
-    pawns: [setup.red.slice(), setup.blue.slice()],
-    turn: first,
+    pawns: [
+      setup.red.slice(),
+      setup.blue.slice(),
+      (setup.green ?? EMPTY_PAWNS).slice(),
+      (setup.yellow ?? EMPTY_PAWNS).slice(),
+    ],
+    turn: first < seats ? first : 0,
     phase: "roll",
     dice: 6,
     sixes: 0,
-    rolls: [0, 0],
-    caps: [0, 0],
+    rolls: [0, 0, 0, 0],
+    caps: [0, 0, 0, 0],
     movable: [],
     winner: null,
+    activeSeats: seats,
     shield: false,
     levelCleared: false,
     msg: message,
@@ -215,9 +248,14 @@ export function createMatch(setup: LudoSetup, first: Seat, message = ""): LudoMa
 function cloneMatch(state: LudoMatchState): LudoMatchState {
   return {
     ...state,
-    pawns: [state.pawns[0].slice(), state.pawns[1].slice()],
-    rolls: [state.rolls[0], state.rolls[1]],
-    caps: [state.caps[0], state.caps[1]],
+    pawns: [
+      state.pawns[0].slice(),
+      state.pawns[1].slice(),
+      state.pawns[2].slice(),
+      state.pawns[3].slice(),
+    ],
+    rolls: [state.rolls[0], state.rolls[1], state.rolls[2], state.rolls[3]],
+    caps: [state.caps[0], state.caps[1], state.caps[2], state.caps[3]],
     movable: state.movable.slice(),
   };
 }
@@ -234,7 +272,7 @@ export function movablePawns(pawns: readonly number[], dice: number): number[] {
 
 function passTurn(state: LudoMatchState): void {
   state.sixes = 0;
-  state.turn = opponentOf(state.turn);
+  state.turn = ((state.turn + 1) % Math.max(2, state.activeSeats)) as Seat;
   state.phase = "roll";
   state.movable = [];
 }
@@ -323,19 +361,22 @@ function movePawn(
   let extra = "";
   if (nextPosition <= 50) {
     const cell = trackCellIndex(seat, nextPosition);
-    const rival = opponentOf(seat);
-    const shielded = state.shield && rival === 0;
-    if (!isSafeTrack(cell) && !shielded) {
-      for (let index = 0; index < 4; index += 1) {
-        const rivalPosition = state.pawns[rival][index] ?? -1;
-        if (
-          rivalPosition >= 0 &&
-          rivalPosition <= 50 &&
-          trackCellIndex(rival, rivalPosition) === cell
-        ) {
-          state.pawns[rival][index] = -1;
-          captured = true;
-          state.caps[seat] += 1;
+    if (!isSafeTrack(cell)) {
+      for (const rival of [0, 1, 2, 3] as const) {
+        if (rival === seat || rival >= state.activeSeats) continue;
+        // Campaign shield only protects Red from the AI.
+        if (state.shield && rival === 0) continue;
+        for (let index = 0; index < 4; index += 1) {
+          const rivalPosition = state.pawns[rival][index] ?? -1;
+          if (
+            rivalPosition >= 0 &&
+            rivalPosition <= 50 &&
+            trackCellIndex(rival, rivalPosition) === cell
+          ) {
+            state.pawns[rival][index] = -1;
+            captured = true;
+            state.caps[seat] += 1;
+          }
         }
       }
     }
@@ -388,7 +429,6 @@ export function pickBestPawn(
   ai: LudoAiConfig,
   random: RandomFn = Math.random,
 ): number {
-  const rival = opponentOf(seat);
   const active = state.pawns[seat].filter((position) => position >= 0 && position < HOME_POS).length;
   let best = movable[0] ?? 0;
   let bestScore = Number.NEGATIVE_INFINITY;
@@ -407,15 +447,19 @@ export function pickBestPawn(
         const cell = trackCellIndex(seat, target);
         const safe = isSafeTrack(cell);
         if (safe) score += ai.safeW;
-        for (let index = 0; index < 4; index += 1) {
-          const rivalPosition = state.pawns[rival][index] ?? -1;
-          if (rivalPosition < 0 || rivalPosition > 50) continue;
-          const rivalCell = trackCellIndex(rival, rivalPosition);
+        for (const rival of [0, 1, 2, 3] as const) {
+          if (rival === seat || rival >= state.activeSeats) continue;
+          // Campaign shield only protects Red from the AI.
           const shielded = state.shield && rival === 0;
-          if (rivalCell === cell && !safe && !shielded) score += ai.captureW;
-          if (!safe) {
-            const distance = (cell - rivalCell + TRACK_LENGTH) % TRACK_LENGTH;
-            if (distance >= 1 && distance <= 6) score -= ai.threatW;
+          for (let index = 0; index < 4; index += 1) {
+            const rivalPosition = state.pawns[rival][index] ?? -1;
+            if (rivalPosition < 0 || rivalPosition > 50) continue;
+            const rivalCell = trackCellIndex(rival, rivalPosition);
+            if (rivalCell === cell && !safe && !shielded) score += ai.captureW;
+            if (!safe) {
+              const distance = (cell - rivalCell + TRACK_LENGTH) % TRACK_LENGTH;
+              if (distance >= 1 && distance <= 6) score -= ai.threatW;
+            }
           }
         }
       }
