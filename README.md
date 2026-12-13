@@ -120,7 +120,7 @@ Not linked from the sidebar:
 
 ## Firebase
 
-Hosting, Firestore (rooms) and Realtime Database (community and WebRTC signaling) are deployed from `app/`:
+Hosting, Firestore (rooms) and Realtime Database (community and WebRTC signaling) are deployed from the repository root:
 
 ```bash
 cp .env.example .env.local   # fill VITE_FIREBASE_* from the Firebase console
