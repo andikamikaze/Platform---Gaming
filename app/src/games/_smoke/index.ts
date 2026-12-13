@@ -1,7 +1,7 @@
 import type { GameDefinition } from "../../engine/types";
 import { SmokeScene } from "./scene";
 
-/** Dev-only game used by the audit page to verify the engine end to end. */
+/** Dev-only game used by the smoke page to verify the engine end to end. */
 export const smokeGame: GameDefinition = {
   meta: {
     id: "_smoke",

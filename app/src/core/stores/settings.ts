@@ -7,9 +7,11 @@ interface SettingsState {
   theme: ThemeMode;
   sound: boolean;
   reduceMotion: boolean;
+  compact: boolean;
   setTheme(theme: ThemeMode): void;
   toggleSound(): void;
   setReduceMotion(value: boolean): void;
+  setCompact(value: boolean): void;
 }
 
 /**
@@ -22,9 +24,11 @@ export const settingsStore = createStore<SettingsState>()(
       theme: "system",
       sound: true,
       reduceMotion: false,
+      compact: false,
       setTheme: (theme) => set({ theme }),
       toggleSound: () => set((state) => ({ sound: !state.sound })),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
+      setCompact: (compact) => set({ compact }),
     }),
     { name: "gamespace.v2.settings" },
   ),

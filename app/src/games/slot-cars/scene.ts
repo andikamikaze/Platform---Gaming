@@ -6,6 +6,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAR_COLORS,
@@ -785,11 +786,8 @@ export class SlotCarsScene extends Phaser.Scene {
   private beep(freq: number, duration = 0.08, type: OscillatorType = "square", gain = 0.035): void {
     if (!this.session.soundOn) return;
     try {
-      const Ctor: typeof AudioContext | undefined =
-        window.AudioContext ??
-        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return;
-      this.audioCtx = this.audioCtx ?? new Ctor();
+      this.audioCtx ??= createAudioContext();
+      if (!this.audioCtx) return;
       if (this.audioCtx.state === "suspended") void this.audioCtx.resume();
       const oscillator = this.audioCtx.createOscillator();
       const volume = this.audioCtx.createGain();

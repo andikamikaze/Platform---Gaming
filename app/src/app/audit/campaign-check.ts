@@ -1,6 +1,20 @@
 import { getLevel } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";
 
+const CAMPAIGN_MODULES = import.meta.glob("../../games/*/levels.ts");
+
+/** Loads a game's campaign module on demand (Vite splits each game). */
+export async function loadCampaign(gameId: string): Promise<LevelCampaign<unknown> | null> {
+  const loader = CAMPAIGN_MODULES[`../../games/${gameId}/levels.ts`];
+  if (!loader) return null;
+  try {
+    const module = (await loader()) as Record<string, unknown>;
+    return findCampaign(module);
+  } catch {
+    return null;
+  }
+}
+
 export interface LevelCheck {
   level: number;
   ok: boolean;

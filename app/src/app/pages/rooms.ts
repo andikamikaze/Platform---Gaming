@@ -12,7 +12,9 @@ import {
 } from "../../core/stores/room";
 import { GAMES } from "../../data/games.generated";
 import { ROOM_GAMES } from "../../games/registry";
+import { statsStore } from "../../core/stores/stats";
 import { h } from "../dom";
+import { icon } from "../components/icon";
 import { navigate } from "../router";
 import type { Page } from "./types";
 
@@ -199,6 +201,7 @@ export function createRoomsPage(): Page {
         maxPlayers: ROOM_GAMES[gameId]?.maxPlayers ?? 2,
       });
       openRoom(new RoomSession(adapter));
+      statsStore.getState().recordRoom();
     } catch (error) {
       say(error instanceof Error ? error.message : String(error));
       setBusy(false);
@@ -253,21 +256,20 @@ export function createRoomsPage(): Page {
 
   const el = h(
     "section",
-    { class: "page" },
+    { class: "page-view" },
     h(
-      "header",
-      { class: "page-header" },
+      "div",
+      { class: "subpage-heading" },
       h(
         "div",
         {},
-        h("p", { class: "eyebrow", text: "Multiplayer" }),
-        h("h1", { text: "Private rooms" }),
+        h("p", { class: "eyebrow", text: "WORKSPACE / MULTIPLAYER" }),
+        h("h1", { text: "Rooms" }),
         h("p", {
-          class: "lede",
-          text: "Buat room, bagikan kode 6 karakter, lalu main bersama di Firestore.",
+          class: "welcome-copy",
+          text: "Create a private room or join a friend with an invite code.",
         }),
       ),
-      h("button", { class: "button", type: "button", onclick: () => navigate("/") }, "Dashboard"),
     ),
     hasFirebaseConfig()
       ? null
@@ -276,30 +278,57 @@ export function createRoomsPage(): Page {
           text: "Firebase belum dikonfigurasi. Isi .env.local dari .env.example untuk memakai room online.",
         }),
     h(
-      "div",
-      { class: "panel" },
-      h("h2", { text: "Identity" }),
-      h("p", { text: "Nama ini dipakai di room dan halaman komunitas." }),
-      nameInput,
-    ),
-    h(
-      "div",
-      { class: "room-grid" },
+      "section",
+      { class: "room-create-section" },
       h(
         "div",
-        { class: "panel" },
-        h("h2", { text: "Create" }),
-        h("p", { text: "Pilih game lalu buat room baru." }),
-        gameSelect,
+        { class: "section-heading" },
+        h(
+          "div",
+          {},
+          h("p", { class: "eyebrow", text: "GET STARTED" }),
+          h("h2", { text: "Create a Room" }),
+          h("p", { class: "section-description", text: "Host a private match in three short steps." }),
+        ),
         createButton,
       ),
       h(
         "div",
-        { class: "panel" },
-        h("h2", { text: "Join" }),
-        h("p", { text: "Masukkan kode dari host." }),
-        codeInput,
-        joinButton,
+        { class: "room-steps" },
+        h("div", { class: "room-step" }, h("span", { text: "01" }), h("strong", { text: "Choose a game" }), h("small", { text: "Select the game you want to host." })),
+        h("div", { class: "room-step" }, h("span", { text: "02" }), h("strong", { text: "Create a room" }), h("small", { text: "The platform creates a private invite code." })),
+        h("div", { class: "room-step" }, h("span", { text: "03" }), h("strong", { text: "Invite a friend" }), h("small", { text: "Share the code so another player can join." })),
+      ),
+      h(
+        "div",
+        { class: "room-form-row" },
+        h("label", { class: "field-label" }, "Your name", nameInput),
+        h("label", { class: "field-label" }, "Game", gameSelect),
+      ),
+    ),
+    h(
+      "div",
+      { class: "rooms-layout" },
+      h(
+        "div",
+        { class: "page-card join-page-card" },
+        h("span", { class: "large-feature-icon" }, icon("arrowUpRight")),
+        h("h2", { text: "Have an invite code?" }),
+        h("p", {
+          text: "Room codes connect you to a private match. Make sure you and your friend are using the same game version.",
+        }),
+        h("label", { class: "field-label" }, "Room code", codeInput),
+        h("div", { class: "join-code-row" }, joinButton),
+        h("p", { class: "form-hint", text: "Codes are not case-sensitive. Spaces and dashes are ignored." }),
+      ),
+      h(
+        "aside",
+        { class: "page-card page-card-soft" },
+        h("p", { class: "eyebrow", text: "PRIVATE BY DESIGN" }),
+        h("h3", { text: "No public room list" }),
+        h("p", {
+          text: "This platform only uses private rooms. A room can be joined only through the invite code shared by its host - there is nothing to browse.",
+        }),
       ),
     ),
     message,

@@ -44,7 +44,7 @@ export class PhaserHost {
     });
   }
 
-  /** Snapshot for the audit runner: proves the scene loop is alive. */
+  /** Snapshot for diagnostics: proves the scene loop is alive. */
   getDiagnostics(): PhaserDiagnostics | null {
     const game = this.game;
     if (!game) return null;
@@ -60,7 +60,7 @@ export class PhaserHost {
 
   /**
    * Advances the Phaser loop by hand. Browsers throttle requestAnimationFrame
-   * for occluded/minimised windows, which freezes embedded audit previews;
+   * for occluded/minimised windows, which freezes embedded previews;
    * pumping keeps update+render honest without waiting on RAF.
    */
   pump(frames = 1): number {
@@ -75,7 +75,7 @@ export class PhaserHost {
     if (!game) return;
     this.game = null;
     game.destroy(true, false);
-    // Phaser defers destroy() to the next frame. The audit mounts games
+    // Phaser defers destroy() to the next frame. Previews mount games
     // back-to-back, so finish now or the next game races the old teardown.
     if (game.isBooted) {
       (game as unknown as { runDestroy(): void }).runDestroy();

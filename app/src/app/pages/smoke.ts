@@ -25,7 +25,7 @@ export function createSmokePage(): Page {
       { key: "level", label: "LEVEL", value: "1" },
       { key: "score", label: "SCORE", value: "0" },
     ],
-    onExit: () => navigate("/audit"),
+    onExit: () => navigate("/"),
     onPause: (paused) => instance?.pause?.(paused),
     onRestart: () => instance?.restart?.(),
   });

@@ -9,3 +9,10 @@ src/data/games.generated.ts
 src/assets/generated/
 public/assets/icons.png
 public/assets/icons.json
+public/pwa-192.png
+public/pwa-512.png
+public/apple-touch-icon.png
+src/app/migration-status.generated.json
+
+# Generated in CI by `npx cap add android`
+android/

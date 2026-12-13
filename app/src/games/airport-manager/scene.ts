@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { GameShell } from "../../shell/GameShell";
 import {
   canAssignGate,
@@ -59,9 +60,8 @@ class TonePlayer {
   private tone(freq: number, duration: number, type: OscillatorType = "sine", gain = 0.05, slide = 0): void {
     if (!this.enabled) return;
     try {
-      const Ctor = window.AudioContext;
-      if (!Ctor) return;
-      this.context ??= new Ctor();
+      this.context ??= createAudioContext();
+      if (!this.context) return;
       if (this.context.state === "suspended") void this.context.resume();
       const osc = this.context.createOscillator();
       const vol = this.context.createGain();

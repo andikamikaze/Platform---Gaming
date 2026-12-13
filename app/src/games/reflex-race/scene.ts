@@ -5,6 +5,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   clamp,
@@ -666,10 +667,8 @@ export class ReflexRaceScene extends Phaser.Scene {
     delay = 0,
   ): void {
     try {
-      const Ctor = window.AudioContext;
-      if (!Ctor) return;
-      const context = this.audio ?? new Ctor();
-      this.audio = context;
+      const context = (this.audio ??= createAudioContext());
+      if (!context) return;
       if (context.state === "suspended") void context.resume();
       const start = context.currentTime + delay;
       const oscillator = context.createOscillator();

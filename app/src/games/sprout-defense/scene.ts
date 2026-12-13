@@ -8,6 +8,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COLS,
@@ -1054,7 +1055,8 @@ export class SproutDefenseScene extends Phaser.Scene {
   private beep(frequency: number, duration = 0.08, type: OscillatorType = "sine"): void {
     if (!this.session.soundOn) return;
     try {
-      this.audio ??= new AudioContext();
+      this.audio ??= createAudioContext();
+      if (!this.audio) return;
       if (this.audio.state === "suspended") void this.audio.resume();
       const osc = this.audio.createOscillator();
       const gain = this.audio.createGain();

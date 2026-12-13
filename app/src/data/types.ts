@@ -7,4 +7,6 @@ export interface GameEntry {
   kind: string;
   bestKey: string | null;
   legacyModule: string;
+  /** Icon name from JS/icons.js, mapped by JS/game-icons.js. */
+  icon: string;
 }

@@ -91,12 +91,24 @@ function tick(scene: ClashRoyaleScene, frames: number): void {
   for (let step = 0; step < frames; step += 1) scene.update(0, 16);
 }
 
+/**
+ * The bot's first deploy is random-timed, so a fixed tick count occasionally
+ * left the arena empty. Run until something spawned, with a bounded budget.
+ */
+function tickUntilArena(scene: ClashRoyaleScene, maxFrames = 1200): void {
+  for (let step = 0; step < maxFrames; step += 1) {
+    if (scene.session.state.units.length + scene.session.state.buildings.length > 0) return;
+    scene.update(0, 16);
+  }
+}
+
 describe("clash-royale scene", () => {
   beforeEach(() => localStorage.clear());
 
   it("mounts, ticks and renders without a canvas", () => {
     const { shell, scene, game } = mount();
     tick(scene, 240);
+    tickUntilArena(scene);
     expect(shell.root.querySelectorAll(".shell-chip b").length).toBeGreaterThan(0);
     expect(scene.session.state.phase).toBe("play");
     expect(scene.session.state.units.length + scene.session.state.buildings.length).toBeGreaterThan(0);

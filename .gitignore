@@ -1,27 +1,19 @@
-# =============================================================
-# Folder/source YANG DIPAKAI (jangan diabaikan):
-#   CSS/     - style dashboard + game
-#   Gaming/  - 154 modul game
-#   JS/      - app.js, room-client, games-manifest, template
-#   tools/   - build manifest + validasi token
-# =============================================================
-
-# Folder TIDAK DIPAKAI / hasil generate / dependency:
-node_modules/        # dependency npm, bukan bagian dari static site
-playwright-report/   # hasil laporan Playwright
+# Dependency / build output / local state
+node_modules/
+playwright-report/
+test-results/
+dist/
+build/
+out/
+coverage/
+.cache/
+tmp/
+temp/
+.vscode/
+.idea/
 .opencode/
-test-results/        # hasil sementara Playwright
-dist/                # output build (project ini tidak punya build step)
-build/               # output build
-out/                 # output export statis
-coverage/            # hasil laporan coverage
-.cache/              # cache tooling
-tmp/                 # file sementara
-temp/                # file sementara
-.vscode/             # pengaturan editor
-.idea/               # pengaturan IDE
 
-# File sampah sistem / log
+# OS files / logs
 .DS_Store
 Thumbs.db
 *.log

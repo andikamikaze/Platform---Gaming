@@ -7,7 +7,7 @@ import { GameShell, type RoomLobbyPlayer } from "../shell/GameShell";
 
 /**
  * A game mounted in a reusable shell + Phaser host. Shared by the play route
- * and the audit workspace so both behave exactly the same.
+ * and the preview workspace so both behave exactly the same.
  */
 export interface GamePreview {
   id: string;

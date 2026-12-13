@@ -206,6 +206,7 @@ export const GAME_LOADERS: Record<string, GameLoader> = {
   "slot-cars": () => import("./slot-cars").then((module) => module.slotCarsGame),
   "charades": () => import("./charades").then((module) => module.charadesGame),
   "imposter": () => import("./imposter").then((module) => module.imposterGame),
+  "word-finder": () => import("./word-finder").then((module) => module.wordFinderGame),
 };
 
 export function hasGameLoader(id: string): boolean {

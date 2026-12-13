@@ -102,4 +102,49 @@ describe("GameShell multiplayer pads", () => {
     shell.setPaused(true);
     expect(shell.isControlDown(0, "up")).toBe(false);
   });
+
+  it("tracks separate touch pointers independently", () => {
+    const shell = mount({ pad: { dpad: true, actions: [{ id: "a", label: "A" }] } });
+    const left = shell.root.querySelector<HTMLButtonElement>('.shell-pad [data-control="left"]');
+    const action = shell.root.querySelector<HTMLButtonElement>('.shell-pad [data-control="a"]');
+
+    left?.dispatchEvent(pointerEvent("pointerdown", 1));
+    action?.dispatchEvent(pointerEvent("pointerdown", 2));
+    expect(shell.isControlDown(0, "left")).toBe(true);
+    expect(shell.isControlDown(0, "a")).toBe(true);
+
+    window.dispatchEvent(pointerEvent("pointerup", 1));
+    expect(shell.isControlDown(0, "left")).toBe(false);
+    expect(shell.isControlDown(0, "a")).toBe(true);
+
+    window.dispatchEvent(pointerEvent("pointerup", 2));
+    expect(shell.isControlDown(0, "a")).toBe(false);
+  });
+
+  it("releases a held control when pointer capture is lost", () => {
+    const shell = mount({ pad: { dpad: true } });
+    const right = shell.root.querySelector<HTMLButtonElement>('.shell-pad [data-control="right"]');
+
+    right?.dispatchEvent(pointerEvent("pointerdown", 3));
+    expect(shell.isControlDown(0, "right")).toBe(true);
+
+    right?.dispatchEvent(pointerEvent("lostpointercapture", 3));
+    expect(shell.isControlDown(0, "right")).toBe(false);
+  });
+
+  it("drops pending press edges when the game pauses", () => {
+    const shell = mount({ pad: { dpad: true, actions: [{ id: "a", label: "A" }] } });
+    const action = shell.root.querySelector<HTMLButtonElement>('.shell-pad [data-control="a"]');
+
+    action?.dispatchEvent(pointerEvent("pointerdown", 4));
+    shell.setPaused(true);
+    expect(shell.consumePress(0, "a")).toBe(false);
+  });
 });
+
+/** happy-dom has no constructor-side pointer ids for plain Events. */
+function pointerEvent(type: string, pointerId: number): Event {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, "pointerId", { value: pointerId });
+  return event;
+}

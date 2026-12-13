@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAMH,
@@ -592,7 +593,8 @@ export class MiniGtaScene extends Phaser.Scene {
     if (this.muted) return;
     const spec = SOUNDS[name];
     try {
-      this.audio ??= new AudioContext();
+      this.audio ??= createAudioContext();
+      if (!this.audio) return;
       if (this.audio.state === "suspended") void this.audio.resume();
       const now = this.audio.currentTime;
       const osc = this.audio.createOscillator();

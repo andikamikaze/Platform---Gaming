@@ -1,513 +1,692 @@
-import gsap from "gsap";
-import { auditFilterStore, type AuditStatusFilter } from "../../core/stores/audit";
-import { prefersReducedMotion } from "../../core/stores/settings";
 import { GAMES } from "../../data/games.generated";
 import type { GameEntry } from "../../data/types";
-import type { GamePreview } from "../game-preview";
 import { h } from "../dom";
-import { migrationStatus } from "../migration-status";
-import { navigate } from "../router";
-import { auditResultsStore } from "../audit/results";
-import type { CheckOutcome, GameAuditResult, LevelAuditResult } from "../audit/types";
+import { pageHeading } from "../components/ui";
 import { AUDIT_LEVELS } from "../audit/levels";
-import { applyLevelOverride, restoreGameStorage } from "../audit/level-storage";
+import { checkCampaign, loadCampaign, type CampaignCheck } from "../audit/campaign-check";
+import { checkMountedPreview, logicOutcome } from "../audit/check-runner";
+import { applyLevelOverride, restoreGameStorage, type StorageSnapshot } from "../audit/level-storage";
+import { createAuditLog, formatLogLine, type AuditLogger } from "../audit/logger";
+import { probeOutcome } from "../audit/outcome";
+import { PreviewPool } from "../audit/preview-pool";
+import { auditResultsStore } from "../audit/results";
+import { sessionHintsFor } from "../audit/schemas";
+import {
+  summarizeLevels,
+  type AuditLogFn,
+  type AuditLogLine,
+  type CheckOutcome,
+  type LevelAuditResult,
+} from "../audit/types";
+import type { GamePreview } from "../game-preview";
+import { navigate } from "../router";
 import type { Page } from "./types";
+import "../audit/audit.css";
 
-const STATUS_OPTIONS: Array<{ value: AuditStatusFilter; label: string }> = [
-  { value: "all", label: "Semua status" },
-  { value: "legacy", label: "Legacy" },
-  { value: "migrated", label: "Migrated" },
-  { value: "broken", label: "Broken" },
-];
+/** Concurrent live previews; each one is a Phaser instance. */
+const MAX_PREVIEWS = 6;
+/** Win/lose probes are bounded; most games resolve a round well inside this. */
+const OUTCOME_BUDGET_MS = 10_000;
+/** Losses often need a bit longer than wins (idle play, timers, incoming enemies). */
+const LOSE_BUDGET_MS = 25_000;
 
-const CHECK_COLUMNS = ["logic", "ui", "gameplay"] as const;
-type CheckColumn = (typeof CHECK_COLUMNS)[number];
-const CHECK_LABELS: Record<CheckColumn, string> = { logic: "Logic", ui: "UI", gameplay: "Gameplay" };
+interface CardRefs {
+  game: GameEntry;
+  card: HTMLElement;
+  previewBox: HTMLElement;
+  levelSelect: HTMLSelectElement;
+  previewButton: HTMLButtonElement;
+  runButton: HTMLButtonElement;
+  win: HTMLElement;
+  lose: HTMLElement;
+  logEl: HTMLElement;
+  logHead: HTMLElement;
+  copyLog: HTMLButtonElement;
+  badge: HTMLElement;
+  logic: HTMLElement;
+  ui: HTMLElement;
+  gameplay: HTMLElement;
+  detail: HTMLElement;
+}
 
+function statusClass(status: string | undefined): string {
+  return status && status !== "none" ? status : "none";
+}
+
+function chipText(outcome: CheckOutcome | undefined): string {
+  if (!outcome) return "belum";
+  return outcome.status === "pass" ? "pass" : outcome.status === "fail" ? "fail" : "skip";
+}
+
+function skipOutcome(detail: string): CheckOutcome {
+  return { status: "skip", detail };
+}
+
+function mergeLevels(previous: readonly LevelAuditResult[], fresh: readonly LevelAuditResult[]): LevelAuditResult[] {
+  const byLevel = new Map(previous.map((entry) => [entry.level, entry]));
+  for (const entry of fresh) byLevel.set(entry.level, entry);
+  return [...byLevel.values()].sort((a, b) => a.level - b.level);
+}
+
+function levelLabel(level: number): string {
+  return level === 101 ? "101 (endless)" : String(level);
+}
+
+/**
+ * Dev-only audit workspace: one library card per game with an inline preview,
+ * a live log and logic/UI/gameplay/win/lose checks. Not linked from the sidebar.
+ */
 export function createAuditPage(): Page {
-  const categories = [...new Set(GAMES.map((game) => game.category))].sort();
-  const filter = auditFilterStore.getState();
-
-  let selectedId: string | null = null;
-  let selectedLevel = 1;
-  let preview: GamePreview | null = null;
-  let previewSnapshot: { key: string; raw: string | null } | null = null;
-  let manualToken = 0;
-  let running = false;
+  const pool = new PreviewPool({ max: MAX_PREVIEWS });
+  const cards = new Map<string, CardRefs>();
+  const visible = new Set<string>();
+  const snapshots = new Map<string, StorageSnapshot>();
+  const mountedLevels = new Map<string, number>();
+  const levels = new Map<string, number>();
+  const busy = new Set<string>();
+  const campaignChecks = new Map<string, CampaignCheck | null>();
+  let autoPreview = true;
+  let runningAll = false;
+  let sweeping = false;
   let stopRequested = false;
-  let runToken = 0;
-  let live: { id: string; levels: LevelAuditResult[] } | null = null;
   let destroyed = false;
-  let pumpTimer: number | null = null;
 
-  /* ---------------- toolbar ---------------- */
+  const levelFor = (id: string): number => levels.get(id) ?? 1;
+
+  /* ----------------------------- toolbar ------------------------------ */
+
   const search = h("input", {
     class: "input",
     type: "search",
     placeholder: `Cari dari ${GAMES.length} game...`,
-    value: filter.query,
     "aria-label": "Cari game",
   });
-  search.addEventListener("input", () => auditFilterStore.getState().setQuery(search.value));
-
-  const categorySelect = h(
+  const categorySelect = h("select", { class: "input", "aria-label": "Filter kategori" });
+  const statusSelect = h("select", { class: "input", "aria-label": "Filter status" });
+  const viewSelect = h(
     "select",
-    { class: "input", "aria-label": "Filter kategori" },
-    h("option", { value: "all", text: "Semua kategori" }),
-    categories.map((category) => h("option", { value: category, text: category })),
+    { class: "input", "aria-label": "Tampilan audit" },
+    h("option", { value: "list", text: "Tampilan: List" }),
+    h("option", { value: "grid", text: "Tampilan: Grid" }),
   );
-  categorySelect.value = filter.category;
-  categorySelect.addEventListener("change", () => auditFilterStore.getState().setCategory(categorySelect.value));
+  const autoToggle = h("input", { type: "checkbox", checked: true, id: "auditAutoPreview" });
+  const runAllButton = h("button", { class: "button button-primary", type: "button" }, "Run logic checks (all)");
+  const runMountedButton = h("button", { class: "button", type: "button" }, "Run mounted checks (filtered)");
+  const stopButton = h("button", { class: "button button-danger", type: "button", disabled: true }, "Stop");
+  const exportButton = h("button", { class: "button", type: "button" }, "Export report");
+  const clearButton = h("button", { class: "button", type: "button" }, "Clear results");
+  const progress = h("p", { class: "audit-progress" });
+  const counts = h("span", { class: "audit-count" });
 
-  const statusSelect = h(
-    "select",
-    { class: "input", "aria-label": "Filter status migrasi" },
-    STATUS_OPTIONS.map((option) => h("option", { value: option.value, text: option.label })),
-  );
-  statusSelect.value = filter.status;
-  statusSelect.addEventListener("change", () =>
-    auditFilterStore.getState().setStatus(statusSelect.value as AuditStatusFilter),
-  );
+  const categories = [...new Set(GAMES.map((game) => game.category))].sort();
+  categorySelect.append(h("option", { value: "all", text: "Semua kategori" }));
+  for (const category of categories) categorySelect.append(h("option", { value: category, text: category }));
 
-  const resetButton = h(
-    "button",
-    { class: "button", type: "button", onclick: () => auditFilterStore.getState().reset() },
-    "Reset filter",
-  );
-
-  const count = h("span", { class: "audit-count" });
-
-  /* ---------------- workspace ---------------- */
-  const listEl = h("div", { class: "audit-list" });
-  const titleEl = h("h2", { class: "audit-game-title", text: "Pilih game" });
-  const subEl = h("p", { class: "audit-game-sub", text: "Klik game di kiri untuk langsung memainkannya di sini." });
-  const levelsEl = h("div", { class: "audit-levels" });
-  const matrixEl = h("div", { class: "audit-matrix", text: "Belum ada hasil test." });
-  const progressEl = h("p", { class: "audit-progress" });
-  const stageEl = h("div", { class: "audit-stage" });
-
-  const runButton = h("button", { class: "button", type: "button", onclick: () => void runSelected() }, "Run tests");
-  const runAllButton = h(
-    "button",
-    { class: "button", type: "button", onclick: () => void runAll() },
-    "Run all filtered",
-  );
-  const stopButton = h(
-    "button",
-    { class: "button danger", type: "button", onclick: () => requestStop() },
-    "Stop",
-  );
-  const openButton = h(
-    "button",
-    { class: "button", type: "button", onclick: () => selectedId && navigate(`/play/${selectedId}`) },
-    "Buka halaman penuh",
-  );
-
-  const workspace = h(
-    "section",
-    { class: "audit-workspace" },
-    h(
-      "header",
-      { class: "audit-panel-head" },
-      h("div", { class: "audit-panel-title" }, titleEl, subEl),
-      h("div", { class: "audit-panel-actions" }, runButton, runAllButton, stopButton, openButton),
-    ),
-    levelsEl,
-    matrixEl,
-    progressEl,
-    h("div", { class: "audit-game-frame" }, stageEl),
-  );
-
-  const layout = h(
-    "div",
-    { class: "audit-layout" },
-    h("aside", { class: "audit-sidebar" }, listEl),
-    workspace,
-  );
-
-  /* ---------------- list ---------------- */
-  function filteredGames(): GameEntry[] {
-    const state = auditFilterStore.getState();
-    const query = state.query.trim().toLowerCase();
-    return GAMES.filter((game) => {
-      if (state.category !== "all" && game.category !== state.category) return false;
-      if (state.status !== "all" && migrationStatus(game.id) !== state.status) return false;
-      if (!query) return true;
-      return (
-        game.name.toLowerCase().includes(query) ||
-        game.id.includes(query) ||
-        game.description.toLowerCase().includes(query)
-      );
-    });
+  for (const [value, label] of [
+    ["all", "Semua status"],
+    ["pass", "Pass"],
+    ["partial", "Partial"],
+    ["fail", "Fail"],
+    ["none", "Belum dicek"],
+  ] as const) {
+    statusSelect.append(h("option", { value, text: label }));
   }
 
-  function renderList(): void {
-    const state = auditFilterStore.getState();
-    search.value = state.query;
-    categorySelect.value = state.category;
-    statusSelect.value = state.status;
-
-    const games = filteredGames();
-    count.textContent = `${games.length} / ${GAMES.length} game`;
-    const results = auditResultsStore.getState().results;
-    listEl.replaceChildren(
-      ...games.map((game) => {
-        const status = migrationStatus(game.id);
-        const result = results[game.id];
-        return h(
-          "button",
-          {
-            class: `audit-row${selectedId === game.id ? " active" : ""}`,
-            type: "button",
-            disabled: running,
-            "data-status": status,
-            "data-game-id": game.id,
-            onclick: () => void selectGame(game.id),
-          },
-          h("span", { class: `audit-row-dot audit-dot-${result?.status ?? "none"}` }),
-          h(
-            "span",
-            { class: "audit-row-text" },
-            h("strong", { text: game.name }),
-            h("span", { text: `${game.catLabel} · ${status}` }),
-          ),
-          result ? h("span", { class: `audit-badge audit-badge-${result.status}`, text: result.status }) : null,
-        );
-      }),
-    );
-  }
-
-  /* ---------------- selection + manual preview ---------------- */
-  async function selectGame(id: string): Promise<void> {
-    if (running) return;
-    selectedId = id;
-    selectedLevel = 1;
-    renderList();
-    renderWorkspace();
-    await mountManual();
-  }
-
-  function selectedGame(): GameEntry | undefined {
-    return GAMES.find((game) => game.id === selectedId);
-  }
-
-  async function mountManual(): Promise<void> {
-    const game = selectedGame();
-    if (!game) return;
-    await unmountManual();
-    const token = ++manualToken;
-
-    if (migrationStatus(game.id) === "legacy") {
-      stageEl.replaceChildren(
-        h("p", {
-          class: "audit-stage-note",
-          text: `Belum dimigrasi ke app rewrite. Game masih legacy di Gaming/${game.id}.js, jadi belum bisa di-embed di sini.`,
-        }),
-      );
-      return;
+  search.addEventListener("input", () => applyFilter());
+  categorySelect.addEventListener("change", () => applyFilter());
+  statusSelect.addEventListener("change", () => applyFilter());
+  viewSelect.addEventListener("change", () => setView(viewSelect.value));
+  autoToggle.addEventListener("change", () => {
+    autoPreview = autoToggle.checked;
+    if (!autoPreview) {
+      for (const id of [...visible]) releasePreview(id);
+    } else {
+      void syncPreviews();
     }
-
-    try {
-      const { sessionHintsFor } = await import("../audit/schemas");
-      const hints = await sessionHintsFor(game.id);
-      previewSnapshot = applyLevelOverride(window.localStorage, game.id, selectedLevel, {
-        schema: hints.schema,
-        fields: hints.progressFields,
-      });
-      const { createGamePreview } = await import("../game-preview");
-      const created = await createGamePreview(game.id, { onExit: () => {} });
-      if (token !== manualToken || destroyed || !created) {
-        created?.destroy();
-        if (previewSnapshot) {
-          restoreGameStorage(window.localStorage, previewSnapshot);
-          previewSnapshot = null;
-        }
-        return;
-      }
-      preview = created;
-      stageEl.replaceChildren(created.el);
-      created.mount();
-      startPumpWatchdog();
-    } catch (error) {
-      if (previewSnapshot) {
-        restoreGameStorage(window.localStorage, previewSnapshot);
-        previewSnapshot = null;
-      }
-      stageEl.replaceChildren(
-        h("p", { class: "audit-stage-note", text: `Gagal mount: ${error instanceof Error ? error.message : String(error)}` }),
-      );
-    }
-  }
-
-  async function unmountManual(): Promise<void> {
-    manualToken += 1;
-    stopPumpWatchdog();
-    if (preview) {
-      try {
-        preview.destroy();
-      } catch {
-        /* ignore teardown noise */
-      }
-      preview = null;
-    }
-    stageEl.replaceChildren();
-    if (previewSnapshot) {
-      restoreGameStorage(window.localStorage, previewSnapshot);
-      previewSnapshot = null;
-    }
-  }
-
-  /* ---------------- workspace rendering ---------------- */
-  function renderWorkspace(): void {
-    const game = selectedGame();
-    if (!game) {
-      titleEl.textContent = "Pilih game";
-      subEl.textContent = "Klik game di kiri untuk langsung memainkannya di sini.";
-      levelsEl.replaceChildren();
-      matrixEl.textContent = "Belum ada hasil test.";
-      updateControls();
-      return;
-    }
-    titleEl.textContent = game.name;
-    subEl.textContent = `${game.catLabel} · ${migrationStatus(game.id)} · ${game.description}`;
-    renderLevelTabs();
-    renderMatrix();
-    updateControls();
-  }
-
-  function resultFor(id: string): GameAuditResult | undefined {
-    return auditResultsStore.getState().results[id];
-  }
-
-  function levelsFor(id: string): LevelAuditResult[] {
-    if (live?.id === id && live.levels.length > 0) return mergeLevels(resultFor(id)?.levels ?? [], live.levels);
-    return resultFor(id)?.levels ?? [];
-  }
-
-  function mergeLevels(stored: LevelAuditResult[], fresh: LevelAuditResult[]): LevelAuditResult[] {
-    const byLevel = new Map(stored.map((entry) => [entry.level, entry]));
-    for (const entry of fresh) byLevel.set(entry.level, entry);
-    return [...byLevel.values()].sort((a, b) => a.level - b.level);
-  }
-
-  function renderLevelTabs(): void {
-    if (!selectedId) {
-      levelsEl.replaceChildren();
-      return;
-    }
-    const levels = levelsFor(selectedId);
-    levelsEl.replaceChildren(
-      ...AUDIT_LEVELS.map((level) => {
-        const entry = levels.find((item) => item.level === level);
-        const status = entry ? worstStatus([entry.logic, entry.ui, entry.gameplay]) : "none";
-        return h(
-          "button",
-          {
-            class: `audit-level-tab${selectedLevel === level ? " active" : ""}`,
-            type: "button",
-            disabled: running,
-            onclick: () => void selectLevel(level),
-          },
-          h("span", { text: `Level ${level}` }),
-          h("span", { class: `audit-dot audit-dot-${status}` }),
-        );
-      }),
-    );
-  }
-
-  async function selectLevel(level: number): Promise<void> {
-    if (running) return;
-    selectedLevel = level;
-    renderLevelTabs();
-    await mountManual();
-  }
-
-  function renderMatrix(): void {
-    if (!selectedId) {
-      matrixEl.replaceChildren();
-      return;
-    }
-    const levels = levelsFor(selectedId);
-    if (levels.length === 0) {
-      matrixEl.replaceChildren(
-        h("p", { class: "audit-matrix-empty", text: "Belum ada hasil. Tekan Run tests untuk level 1, 100, dan 101." }),
-      );
-      return;
-    }
-    const header = h(
-      "div",
-      { class: "audit-check-row audit-check-head" },
-      h("span", { text: "Level" }),
-      ...CHECK_COLUMNS.map((column) => h("span", { text: CHECK_LABELS[column] })),
-    );
-    const rows = AUDIT_LEVELS.map((level) => {
-      const entry = levels.find((item) => item.level === level);
-      return h(
-        "div",
-        { class: "audit-check-row" },
-        h("span", { class: "audit-check-level", text: String(level) }),
-        ...CHECK_COLUMNS.map((column) => checkCell(entry ? entry[column] : null)),
-      );
-    });
-    matrixEl.replaceChildren(header, ...rows);
-  }
-
-  function checkCell(outcome: CheckOutcome | null): HTMLElement {
-    if (!outcome) return h("span", { class: "audit-check audit-check-none", text: "—" });
-    return h(
-      "span",
-      {
-        class: `audit-check audit-check-${outcome.status}`,
-        title: outcome.detail,
-      },
-      h("b", { text: outcome.status.toUpperCase() }),
-      h("span", { text: outcome.detail }),
-    );
-  }
-
-  function worstStatus(outcomes: readonly CheckOutcome[]): "pass" | "fail" | "skip" | "none" {
-    if (outcomes.some((outcome) => outcome.status === "fail")) return "fail";
-    if (outcomes.every((outcome) => outcome.status === "skip")) return "skip";
-    if (outcomes.some((outcome) => outcome.status === "pass")) return "pass";
-    return "none";
-  }
-
-  /* Keeps the embedded preview moving when the browser throttles RAF. */
-  function stopPumpWatchdog(): void {
-    if (pumpTimer !== null) {
-      window.clearInterval(pumpTimer);
-      pumpTimer = null;
-    }
-  }
-
-  function startPumpWatchdog(): void {
-    stopPumpWatchdog();
-    let lastFrame = -1;
-    pumpTimer = window.setInterval(() => {
-      if (!preview) return;
-      const diagnostics = preview.host.getDiagnostics();
-      if (!diagnostics) return;
-      if (diagnostics.frame === lastFrame) preview.host.pump(1);
-      lastFrame = preview.host.getDiagnostics()?.frame ?? lastFrame;
-    }, 250);
-  }
-
-  function updateControls(): void {
-    const game = selectedGame();
-    const playable = Boolean(game) && migrationStatus(game?.id ?? "") !== "legacy";
-    runButton.disabled = running || !playable;
-    runAllButton.disabled = running;
-    stopButton.hidden = !running;
-    openButton.disabled = running || !playable;
-    for (const button of listEl.querySelectorAll("button")) button.disabled = running;
-  }
-
-  /* ---------------- automated runs ---------------- */
-  async function runSelected(): Promise<void> {
-    const game = selectedGame();
-    if (!game || running) return;
-    await runGames([game]);
-  }
-
-  async function runAll(): Promise<void> {
-    if (running) return;
-    await runGames(filteredGames());
-  }
-
-  async function runGames(games: GameEntry[]): Promise<void> {
-    if (running || games.length === 0) return;
-    running = true;
-    stopRequested = false;
-    stopButton.disabled = false;
-    const token = ++runToken;
-    updateControls();
-    await unmountManual();
-
-    const { auditGame } = await import("../audit/runner");
-    try {
-      for (const [position, game] of games.entries()) {
-        if (stopRequested || token !== runToken || destroyed) break;
-        selectedId = game.id;
-        selectedLevel = 1;
-        live = { id: game.id, levels: [] };
-        renderList();
-        renderWorkspace();
-        progressEl.textContent = `Menguji ${game.name} (${position + 1}/${games.length})...`;
-
-        const result = await auditGame(game.id, game.name, {
-          container: stageEl,
-          shouldStop: () => stopRequested || token !== runToken || destroyed,
-          onLevel: (level) => {
-            if (!live || live.id !== game.id) return;
-            live.levels = mergeLevels(live.levels, [level]);
-            if (selectedId === game.id) {
-              renderLevelTabs();
-              renderMatrix();
-            }
-          },
-        });
-        auditResultsStore.getState().setResult(result);
-        renderList();
-      }
-    } finally {
-      running = false;
-      live = null;
-      updateControls();
-      progressEl.textContent = stopRequested ? "Dihentikan." : "Selesai.";
-      if (!destroyed && selectedId) {
-        renderWorkspace();
-        await mountManual();
-      } else {
-        stageEl.replaceChildren();
-      }
-    }
-  }
-
-  function requestStop(): void {
+  });
+  runAllButton.addEventListener("click", () => void runLogicAll());
+  runMountedButton.addEventListener("click", () => void runMountedAll());
+  stopButton.addEventListener("click", () => {
     stopRequested = true;
     stopButton.disabled = true;
+    progress.textContent = "Menghentikan setelah check yang sedang berjalan...";
+  });
+  exportButton.addEventListener("click", exportReport);
+  clearButton.addEventListener("click", () => {
+    auditResultsStore.getState().clear();
+    for (const refs of cards.values()) renderCardResult(refs);
+    renderSummary();
+  });
+
+  /* ------------------------------ cards ------------------------------- */
+
+  function createCard(game: GameEntry): HTMLElement {
+    const levelSelect = h(
+      "select",
+      { class: "audit-level-select", "aria-label": `Level untuk ${game.name}` },
+      ...AUDIT_LEVELS.map((level) => h("option", { value: String(level), text: levelLabel(level) })),
+    );
+    const previewButton = h("button", { class: "button audit-small", type: "button" }, "Preview");
+    const runButton = h("button", { class: "button audit-small", type: "button" }, "Run checks");
+    const openButton = h("button", { class: "button audit-small", type: "button" }, "Open full");
+    const previewBox = h("div", { class: "audit-preview" });
+    const badge = h("span", { class: "audit-badge audit-badge-none", text: "none" });
+    const logic = h("span", { class: "audit-check audit-check-none", text: "logic: belum" });
+    const ui = h("span", { class: "audit-check audit-check-none", text: "ui: belum" });
+    const gameplay = h("span", { class: "audit-check audit-check-none", text: "gameplay: belum" });
+    const win = h("span", { class: "audit-check audit-check-none", text: "win: belum" });
+    const lose = h("span", { class: "audit-check audit-check-none", text: "lose: belum" });
+    const logEl = h("pre", { class: "audit-card-log", hidden: true });
+    const copyLog = h("button", { class: "audit-log-copy", type: "button" }, "Copy");
+    const logHead = h("div", { class: "audit-log-head", hidden: true }, h("span", { text: "Output log" }), copyLog);
+    const detail = h("p", { class: "audit-card-detail" });
+
+    copyLog.addEventListener("click", () => {
+      void navigator.clipboard?.writeText(logEl.textContent ?? "");
+    });
+
+    const card = h(
+      "article",
+      { class: "audit-card", "data-game-id": game.id },
+      h(
+        "header",
+        { class: "audit-card-head" },
+        h(
+          "div",
+          { class: "audit-card-title" },
+          h("strong", { text: game.name }),
+          h("span", { text: `${game.catLabel} · ${game.id}` }),
+        ),
+        badge,
+      ),
+      h("div", { class: "audit-card-controls" }, levelSelect, previewButton, runButton, openButton),
+      previewBox,
+      h("div", { class: "audit-card-checks" }, logic, ui, gameplay, win, lose),
+      logHead,
+      logEl,
+      detail,
+    );
+
+    const refs: CardRefs = {
+      game,
+      card,
+      previewBox,
+      levelSelect,
+      previewButton,
+      runButton,
+      win,
+      lose,
+      logEl,
+      logHead,
+      copyLog,
+      badge,
+      logic,
+      ui,
+      gameplay,
+      detail,
+    };
+    cards.set(game.id, refs);
+
+    levelSelect.addEventListener("change", () => {
+      levels.set(game.id, Number(levelSelect.value));
+      if (pool.has(game.id) && mountedLevels.get(game.id) !== levelFor(game.id)) {
+        releasePreview(game.id);
+        void syncPreviews();
+      }
+      renderCardResult(refs);
+    });
+    previewButton.addEventListener("click", () => {
+      if (pool.has(game.id) || pool.isPending(game.id)) {
+        releasePreview(game.id);
+        void syncPreviews();
+        return;
+      }
+      if (!pool.hasCapacity()) {
+        detail.textContent = `Slot preview penuh (${MAX_PREVIEWS}). Hentikan salah satu preview dulu.`;
+        return;
+      }
+      void mountPreview(game.id, { evict: true });
+    });
+    runButton.addEventListener("click", () => void runChecks(game.id));
+    openButton.addEventListener("click", () => navigate(`/play/${game.id}`));
+
+    renderCardResult(refs);
+    updateControls(refs);
+    return card;
   }
 
-  /* ---------------- wiring ---------------- */
-  const unsubscribeFilter = auditFilterStore.subscribe(() => renderList());
-  renderList();
-  renderWorkspace();
+  /* ----------------------------- results ------------------------------ */
+
+  function paint(node: HTMLElement, label: string, outcome: CheckOutcome | undefined): void {
+    node.className = `audit-check audit-check-${outcome?.status ?? "none"}`;
+    node.textContent = `${label}: ${chipText(outcome)}`;
+    node.title = outcome?.detail ?? "Belum dijalankan";
+  }
+
+  function renderLog(refs: CardRefs, lines: readonly AuditLogLine[]): void {
+    refs.logEl.hidden = lines.length === 0;
+    refs.logHead.hidden = lines.length === 0;
+    refs.logEl.textContent = lines.map(formatLogLine).join("\n");
+    refs.logEl.scrollTop = refs.logEl.scrollHeight;
+  }
+
+  function renderCardResult(refs: CardRefs): void {
+    const result = auditResultsStore.getState().results[refs.game.id];
+    const level = levelFor(refs.game.id);
+    const entry = result?.levels.find((item) => item.level === level);
+    const status = result?.status ?? "none";
+
+    refs.badge.className = `audit-badge audit-badge-${statusClass(status)}`;
+    refs.badge.textContent = status;
+
+    paint(refs.logic, "logic", entry?.logic);
+    paint(refs.ui, "ui", entry?.ui);
+    paint(refs.gameplay, "gameplay", entry?.gameplay);
+    paint(refs.win, "win", entry?.win);
+    paint(refs.lose, "lose", entry?.lose);
+
+    const details = [entry?.logic, entry?.ui, entry?.gameplay, entry?.win, entry?.lose]
+      .filter((outcome): outcome is CheckOutcome => Boolean(outcome) && outcome?.status !== "skip")
+      .map((outcome) => outcome.detail)
+      .filter(Boolean);
+    refs.detail.textContent = details.length ? `Level ${level}: ${details.join(" · ")}` : "";
+    renderLog(refs, entry?.log ?? []);
+  }
+
+  function storeLevelResult(game: GameEntry, entry: LevelAuditResult): void {
+    const previous = auditResultsStore.getState().results[game.id];
+    const merged = mergeLevels(previous?.levels ?? [], [entry]);
+    auditResultsStore.getState().setResult({
+      id: game.id,
+      name: game.name,
+      at: Date.now(),
+      levels: merged,
+      status: summarizeLevels(merged),
+    });
+  }
+
+  function renderSummary(): void {
+    const results = auditResultsStore.getState().results;
+    const tally = { pass: 0, partial: 0, fail: 0, none: 0 };
+    for (const game of GAMES) {
+      const status = results[game.id]?.status ?? "none";
+      tally[status === "pass" || status === "partial" || status === "fail" ? status : "none"] += 1;
+    }
+    counts.textContent = `${tally.pass} pass · ${tally.partial} partial · ${tally.fail} fail · ${tally.none} belum`;
+  }
+
+  /* --------------------------- preview lifecycle ----------------------- */
+
+  function restorePreviewStorage(id: string): void {
+    const snapshot = snapshots.get(id);
+    if (!snapshot) return;
+    restoreGameStorage(window.localStorage, snapshot);
+    snapshots.delete(id);
+  }
+
+  async function mountPreview(id: string, options: { evict?: boolean } = {}): Promise<GamePreview | null> {
+    const refs = cards.get(id);
+    if (!refs || destroyed) return null;
+
+    if (pool.has(id)) {
+      if (mountedLevels.get(id) === levelFor(id)) return pool.acquire(id, refs.previewBox);
+      releasePreview(id);
+    }
+    if (!pool.hasCapacity()) {
+      if (!options.evict) return null;
+      freePreviewSlot(id);
+      if (!pool.hasCapacity()) return null;
+    }
+
+    restorePreviewStorage(id);
+    const level = levelFor(id);
+    const hints = await sessionHintsFor(id);
+    snapshots.set(id, applyLevelOverride(window.localStorage, id, level, { schema: hints.schema, fields: hints.progressFields }));
+    mountedLevels.set(id, level);
+
+    const preview = await pool.acquire(id, refs.previewBox);
+    if (!preview || destroyed) {
+      restorePreviewStorage(id);
+      return null;
+    }
+    updateControls(refs);
+    return preview;
+  }
+
+  function releasePreview(id: string): void {
+    pool.release(id);
+    restorePreviewStorage(id);
+    mountedLevels.delete(id);
+    const refs = cards.get(id);
+    if (refs) updateControls(refs);
+  }
+
+  /** Frees one slot for a user-requested preview, preferring off-screen cards. */
+  function freePreviewSlot(exceptId: string): void {
+    if (pool.hasCapacity()) return;
+    const candidates = pool
+      .previews()
+      .map((preview) => preview.id)
+      .filter((id) => id !== exceptId);
+    const victim = candidates.find((id) => !visible.has(id)) ?? candidates[0];
+    if (victim) releasePreview(victim);
+  }
+
+  async function syncPreviews(): Promise<void> {
+    if (!autoPreview || destroyed) return;
+    for (const id of [...visible]) {
+      if (!visible.has(id) || destroyed) continue;
+      if (!pool.hasCapacity()) break;
+      if (pool.has(id) || pool.isPending(id)) continue;
+      await mountPreview(id);
+      if (!visible.has(id)) releasePreview(id);
+    }
+  }
+
+  function updateControls(refs: CardRefs): void {
+    const locked = busy.has(refs.game.id) || runningAll || sweeping;
+    const mounted = pool.has(refs.game.id);
+    refs.previewButton.textContent = mounted ? "Stop" : "Preview";
+    refs.previewButton.disabled = locked;
+    refs.runButton.disabled = locked;
+    refs.levelSelect.disabled = locked;
+  }
+
+  function updateAllControls(): void {
+    for (const refs of cards.values()) updateControls(refs);
+    stopButton.disabled = !(runningAll || sweeping);
+  }
+
+  /* ------------------------------ checks ------------------------------ */
+
+  async function campaignCheckFor(id: string): Promise<CampaignCheck | null> {
+    if (campaignChecks.has(id)) return campaignChecks.get(id) ?? null;
+    const campaign = await loadCampaign(id);
+    const check = campaign ? checkCampaign(campaign, AUDIT_LEVELS) : null;
+    campaignChecks.set(id, check);
+    return check;
+  }
+
+  async function runChecks(id: string): Promise<void> {
+    const refs = cards.get(id);
+    if (!refs || busy.has(id) || destroyed) return;
+    busy.add(id);
+    updateControls(refs);
+
+    // Isolate the run: other mounted previews would receive the global
+    // keyboard events the probes dispatch and could advance their own state.
+    for (const preview of pool.previews()) releasePreview(preview.id);
+    // Remount at the selected level so a drifted auto-preview cannot skew it.
+    releasePreview(id);
+
+    const logger: AuditLogger = createAuditLog();
+    const log: AuditLogFn = (scope, text, status) => {
+      logger.add(scope, text, status);
+      renderLog(refs, logger.lines);
+    };
+
+    try {
+      const preview = await mountPreview(id, { evict: true });
+      if (!preview) {
+        log("mount", "tidak bisa mount preview (slot penuh atau game gagal dimuat)", "fail");
+        return;
+      }
+      const level = levelFor(id);
+      log("mount", `preview siap · level ${level}`);
+
+      const check = await campaignCheckFor(id);
+      const logic = logicOutcome(check, level);
+      log("logic", logic.detail, logic.status);
+
+      const { ui, gameplay } = await checkMountedPreview(preview, level, log);
+
+      let win: CheckOutcome;
+      let lose: CheckOutcome;
+      if (level === 1) {
+        const winProbe = await probeOutcome(preview, { kind: "win", budgetMs: OUTCOME_BUDGET_MS, log });
+        const loseProbe = await probeOutcome(preview, { kind: "lose", budgetMs: LOSE_BUDGET_MS, log });
+        win = winProbe.outcome;
+        lose = loseProbe.outcome;
+        // A terminal state reached by the other probe still proves that path.
+        if (winProbe.detected === "lose" && lose.status === "skip") {
+          lose = { status: "pass", detail: "terdeteksi saat probe win", ms: lose.ms };
+          log("lose", "dikreditkan dari probe win", "pass");
+        }
+        if (loseProbe.detected === "win" && win.status === "skip") {
+          win = { status: "pass", detail: "terdeteksi saat probe lose", ms: win.ms };
+          log("win", "dikreditkan dari probe lose", "pass");
+        }
+      } else {
+        win = skipOutcome("probe menang/kalah hanya di level 1");
+        lose = skipOutcome("probe menang/kalah hanya di level 1");
+        log("win", "probe menang/kalah hanya di level 1", "skip");
+      }
+
+      storeLevelResult(refs.game, { level, logic, ui, gameplay, win, lose, log: [...logger.lines] });
+      renderCardResult(refs);
+      renderSummary();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log("error", message, "fail");
+      storeLevelResult(refs.game, {
+        level: levelFor(id),
+        logic: { status: "skip", detail: "tidak dijalankan" },
+        ui: { status: "fail", detail: message },
+        gameplay: { status: "fail", detail: "mount gagal" },
+        win: skipOutcome("dibatalkan"),
+        lose: skipOutcome("dibatalkan"),
+        log: [...logger.lines],
+      });
+      renderCardResult(refs);
+      renderSummary();
+    } finally {
+      busy.delete(id);
+      updateControls(refs);
+      void syncPreviews();
+    }
+  }
+
+  async function runLogicAll(): Promise<void> {
+    if (runningAll) return;
+    runningAll = true;
+    stopRequested = false;
+    updateAllControls();
+    try {
+      for (const [index, game] of GAMES.entries()) {
+        if (stopRequested || destroyed) break;
+        progress.textContent = `Logic ${index + 1}/${GAMES.length}: ${game.name}`;
+        const check = await campaignCheckFor(game.id);
+        const campaignLine = {
+          at: Date.now(),
+          scope: "logic" as const,
+          text: check ? `campaign · ${check.staticLevels} level statis` : "levels.ts tidak mengekspor campaign",
+          ...(check ? {} : { status: "skip" as const }),
+        };
+        for (const level of AUDIT_LEVELS) {
+          const previous = auditResultsStore
+            .getState()
+            .results[game.id]?.levels.find((entry) => entry.level === level);
+          const outcome = logicOutcome(check, level);
+          storeLevelResult(game, {
+            level,
+            logic: outcome,
+            ui: previous?.ui ?? { status: "skip", detail: "belum dijalankan" },
+            gameplay: previous?.gameplay ?? { status: "skip", detail: "belum dijalankan" },
+            win: previous?.win,
+            lose: previous?.lose,
+            log: [
+              campaignLine,
+              { at: Date.now(), scope: "logic", status: outcome.status, text: `level ${level}: ${outcome.detail}` },
+            ],
+          });
+        }
+        const refs = cards.get(game.id);
+        if (refs) renderCardResult(refs);
+        renderSummary();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      progress.textContent = stopRequested ? "Logic checks dihentikan." : "Logic checks selesai.";
+    } finally {
+      runningAll = false;
+      updateAllControls();
+    }
+  }
+
+  async function runMountedAll(): Promise<void> {
+    if (sweeping || runningAll) return;
+    sweeping = true;
+    stopRequested = false;
+    const previousAuto = autoPreview;
+    autoPreview = false;
+    for (const id of [...visible]) releasePreview(id);
+    updateAllControls();
+    try {
+      const targets = [...cards.values()].filter((refs) => !refs.card.hidden);
+      for (const [index, refs] of targets.entries()) {
+        if (stopRequested || destroyed) break;
+        progress.textContent = `Mounted ${index + 1}/${targets.length}: ${refs.game.name}`;
+        await runChecks(refs.game.id);
+        // Free the slot so later cards can mount; the observer remounts visible ones later.
+        releasePreview(refs.game.id);
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      progress.textContent = stopRequested ? "Mounted checks dihentikan." : "Mounted checks selesai.";
+    } finally {
+      sweeping = false;
+      autoPreview = previousAuto;
+      updateAllControls();
+      void syncPreviews();
+    }
+  }
+
+  function exportReport(): void {
+    const results = auditResultsStore.getState().results;
+    const games = GAMES.map((game) => {
+      const result = results[game.id];
+      return result
+        ? { id: game.id, name: game.name, status: result.status, at: result.at, levels: result.levels }
+        : { id: game.id, name: game.name, status: "none" };
+    }).filter((entry) => entry.status !== "none");
+    const payload = { exportedAt: new Date().toISOString(), games };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = h("a", { href: url, download: `audit-${Date.now()}.json` });
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    progress.textContent = `Report ${games.length} game diunduh.`;
+  }
+
+  /* ------------------------------ filters ----------------------------- */
+
+  function matches(game: GameEntry): boolean {
+    const query = search.value.trim().toLowerCase();
+    if (query) {
+      const haystack = `${game.name} ${game.id} ${game.category} ${game.catLabel} ${game.description}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    if (categorySelect.value !== "all" && game.category !== categorySelect.value) return false;
+    const status = auditResultsStore.getState().results[game.id]?.status ?? "none";
+    if (statusSelect.value !== "all" && status !== statusSelect.value) return false;
+    return true;
+  }
+
+  function applyFilter(): void {
+    for (const refs of cards.values()) {
+      const show = matches(refs.game);
+      refs.card.hidden = !show;
+      if (!show) {
+        visible.delete(refs.game.id);
+        releasePreview(refs.game.id);
+      }
+    }
+    void syncPreviews();
+  }
+
+  /* ------------------------------- build ------------------------------ */
+
+  const grid = h("div", { class: "audit-card-grid is-list" });
+  for (const game of GAMES) grid.append(createCard(game));
+
+  function setView(view: string): void {
+    grid.classList.toggle("is-list", view === "list");
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      let changed = false;
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.gameId;
+        if (!id) continue;
+        if (entry.isIntersecting && !visible.has(id)) {
+          visible.add(id);
+          changed = true;
+        } else if (!entry.isIntersecting && visible.delete(id)) {
+          releasePreview(id);
+          changed = true;
+        }
+      }
+      if (changed) void syncPreviews();
+    },
+    { rootMargin: "150px 0px" },
+  );
+  for (const refs of cards.values()) observer.observe(refs.card);
+
+  // Occluded tabs throttle RAF; keep idle previews moving.
+  const lastFrames = new Map<string, number>();
+  const pumpTimer = window.setInterval(() => {
+    for (const preview of pool.previews()) {
+      const diagnostics = preview.host.getDiagnostics();
+      if (!diagnostics) continue;
+      if (lastFrames.get(preview.id) === diagnostics.frame) preview.host.pump(1);
+      lastFrames.set(preview.id, preview.host.getDiagnostics()?.frame ?? diagnostics.frame);
+    }
+  }, 300);
+
+  const unsubscribe = auditResultsStore.subscribe(() => renderSummary());
+  renderSummary();
+
+  const toolbar = h(
+    "div",
+    { class: "audit-card-toolbar" },
+    search,
+    categorySelect,
+    statusSelect,
+    viewSelect,
+    h("label", { class: "audit-auto-toggle", for: "auditAutoPreview" }, autoToggle, "Auto preview"),
+    runAllButton,
+    runMountedButton,
+    stopButton,
+    exportButton,
+    clearButton,
+    counts,
+  );
 
   const el = h(
     "section",
-    { class: "page audit-page" },
-    h(
-      "header",
-      { class: "page-header" },
-      h(
-        "div",
-        {},
-        h("p", { class: "eyebrow", text: "Testing" }),
-        h("h1", { text: "Game Audit" }),
-        h("p", {
-          class: "lede",
-          text: "Mainkan game langsung di halaman ini dan jalankan test logic, UI, dan gameplay otomatis untuk level 1, 100, dan 101.",
-        }),
-      ),
-      h("button", { class: "button", type: "button", onclick: () => navigate("/") }, "Dashboard"),
+    { class: "page-view audit-page" },
+    pageHeading(
+      "DEV TOOLS",
+      "Game Audit",
+      "Preview setiap game langsung dari card library, jalankan cek logic/UI/gameplay, dan uji jalur menang/kalah. Log output tampil di tiap card.",
     ),
-    h("div", { class: "audit-toolbar" }, search, categorySelect, statusSelect, resetButton, count),
-    layout,
+    toolbar,
+    progress,
+    grid,
   );
-
-  if (!prefersReducedMotion()) {
-    gsap.from(el, { opacity: 0, y: 6, duration: 0.25, ease: "power1.out", clearProps: "opacity,transform" });
-  }
 
   return {
     el,
     destroy() {
       destroyed = true;
-      runToken += 1;
       stopRequested = true;
-      unsubscribeFilter();
-      gsap.killTweensOf(el);
-      void unmountManual();
+      observer.disconnect();
+      window.clearInterval(pumpTimer);
+      unsubscribe();
+      pool.releaseAll();
+      for (const id of [...snapshots.keys()]) restorePreviewStorage(id);
+      cards.clear();
     },
   };
 }

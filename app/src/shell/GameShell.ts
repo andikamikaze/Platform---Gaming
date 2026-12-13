@@ -1,4 +1,5 @@
 import { h } from "../app/dom";
+import { platform } from "../core/platform";
 import type { GamePadActionMeta, GamePadMeta, LayoutMode, SeatIndex } from "../shared/player";
 
 export interface HudChipConfig {
@@ -173,6 +174,8 @@ export class GameShell {
       entry.button.dataset.pressed = "false";
       this.setControl(entry.seat, entry.control, false);
     }
+    // Drop pending press edges too, so a paused game cannot consume a stale tap.
+    for (const pressed of this.padPressed.values()) pressed.clear();
   };
 
   constructor(options: GameShellOptions) {
@@ -395,6 +398,10 @@ export class GameShell {
     window.addEventListener("pointerup", this.releasePointer);
     window.addEventListener("pointercancel", this.releasePointer);
     window.addEventListener("blur", this.releaseAllControls);
+
+    // Split-screen layouts only make sense in landscape; single-player games
+    // stay free so portrait-first games still work.
+    void platform.lockOrientation(this.layout === "single" ? "any" : "landscape");
   }
 
   private actionButton(label: string, handler: () => void): HTMLElement {
@@ -460,10 +467,18 @@ export class GameShell {
       event.preventDefault();
       const seat = this.seatForPad(pad);
       const pointerId = event.pointerId ?? 0;
+      try {
+        // Capture keeps the button held while the finger slides off it. It
+        // throws for synthetic events with no active pointer (tests).
+        button.setPointerCapture?.(pointerId);
+      } catch {
+        /* capture is a hardening detail, not a requirement */
+      }
       this.activePointers.set(pointerId, { seat, control, button });
       button.dataset.pressed = "true";
       this.setControl(seat, control, true);
     });
+    button.addEventListener("lostpointercapture", (event) => this.releasePointer(event));
     button.addEventListener("contextmenu", (event) => event.preventDefault());
 
     return button;

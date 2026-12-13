@@ -7,6 +7,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COMBO_NEED,
@@ -162,8 +163,9 @@ class Synth {
   private tone(f0: number, f1: number, dur: number, type: OscillatorType, vol: number, when = 0): void {
     if (!this.enabled) return;
     try {
-      this.ctx ??= new AudioContext();
+      this.ctx ??= createAudioContext();
       const ctx = this.ctx;
+      if (!ctx) return;
       if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
       const t0 = ctx.currentTime + when;
       const osc = ctx.createOscillator();

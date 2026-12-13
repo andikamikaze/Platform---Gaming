@@ -1,8 +1,10 @@
 /*
  * Tiny WebAudio synth for Stickman Ninja, ported from the legacy game's
  * `beep`/`snd` helpers. Lives inside the game folder; the shared platform
- * audio service can replace it later.
+ * audio service handles autoplay unlocking.
  */
+
+import { createAudioContext } from "../../core/audio/unlock";
 
 type Wave = OscillatorType;
 
@@ -13,14 +15,8 @@ export class NinjaAudio {
 
   private context(): AudioContext | null {
     if (this.muted) return null;
-    if (typeof AudioContext === "undefined") return null;
-    if (!this.ctx) {
-      try {
-        this.ctx = new AudioContext();
-      } catch {
-        return null;
-      }
-    }
+    this.ctx ??= createAudioContext();
+    if (!this.ctx) return null;
     if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => undefined);
     return this.ctx;
   }

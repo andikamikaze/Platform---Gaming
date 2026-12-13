@@ -1,0 +1,294 @@
+/* Dev-only audit workspace: library cards with an inline game preview. */
+
+.audit-page {
+  gap: 18px;
+}
+
+.audit-card-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.audit-card-toolbar .input {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.audit-card-toolbar .input[type="search"] {
+  flex: 1 1 220px;
+}
+
+.audit-auto-toggle {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.audit-count {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.audit-progress {
+  min-height: 18px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.audit-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+/* List view: one game per row so the preview gets real estate. */
+.audit-card-grid.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.audit-card-grid.is-list .audit-card-head {
+  padding: 14px 16px 8px;
+}
+
+.audit-card-grid.is-list .audit-card-controls {
+  padding: 0 16px 12px;
+}
+
+.audit-card-grid.is-list .audit-preview {
+  height: clamp(320px, 44vh, 480px);
+}
+
+.audit-card-grid.is-list .audit-card-checks {
+  padding: 10px 16px 0;
+}
+
+.audit-card-grid.is-list .audit-card-detail {
+  padding: 6px 16px 14px;
+}
+
+.audit-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.audit-card[hidden] {
+  display: none;
+}
+
+.audit-card-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 8px;
+}
+
+.audit-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.audit-card-title strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audit-card-title span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.audit-page .audit-badge {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.audit-page .audit-badge-pass {
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.audit-page .audit-badge-fail {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.audit-page .audit-badge-partial {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.audit-card-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 0 12px 10px;
+}
+
+.audit-level-select {
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.audit-small {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.audit-preview {
+  position: relative;
+  height: 240px;
+  overflow: hidden;
+  border-block: 1px solid var(--color-border);
+  background: #0b1120;
+}
+
+.audit-preview:empty::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  font-size: 12px;
+  content: "Preview muncul otomatis saat card terlihat";
+}
+
+/* The shared shell is fixed to the viewport on the play route; contain it. */
+.audit-preview .game-shell {
+  position: absolute;
+  inset: 0;
+}
+
+.audit-card-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 9px 12px 0;
+}
+
+.audit-card .audit-check {
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.audit-card .audit-check-pass {
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.audit-card .audit-check-fail {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.audit-card .audit-check-skip {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.audit-card-detail {
+  min-height: 16px;
+  margin: 0;
+  padding: 6px 12px 12px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+@media (max-width: 768px) {
+  .audit-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-preview {
+    height: 200px;
+  }
+}
+
+.audit-log-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 0;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.audit-log-head[hidden],
+.audit-card-log[hidden] {
+  display: none;
+}
+
+.audit-log-copy {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.audit-card-log {
+  max-height: 170px;
+  margin: 6px 12px 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #0b1120;
+  color: #cbd5e1;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

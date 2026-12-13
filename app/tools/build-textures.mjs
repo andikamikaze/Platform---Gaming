@@ -11,7 +11,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
-import { paths } from "../../JS/icons.js";
+import { paths } from "./sources/icons.js";
 
 const CELL = 48; // 2x the 24px icon grid
 const SCALE = CELL / 24;

@@ -1,34 +1,25 @@
 :root {
-  color-scheme: light;
-  --bg: #f6f7fb;
-  --bg-elevated: #ffffff;
-  --bg-subtle: #eef1f7;
-  --text: #0f172a;
-  --text-muted: #5b6478;
-  --border: #dbe1ea;
-  --accent: #4f46e5;
-  --success: #059669;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --radius: 14px;
-  --shadow: 0 10px 30px rgb(15 23 42 / 8%);
+  --radius: var(--radius-panel);
   --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-}
 
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b1120;
-  --bg-elevated: #111a2e;
-  --bg-subtle: #16213a;
-  --text: #e2e8f0;
-  --text-muted: #94a3b8;
-  --border: #243149;
-  --accent: #818cf8;
-  --success: #34d399;
-  --warning: #fbbf24;
-  --danger: #f87171;
-  --shadow: 0 10px 30px rgb(0 0 0 / 35%);
+  /* Notches, rounded corners and gesture bars (viewport-fit=cover). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* App-facing aliases over the shared design tokens (CSS/tokens.css). */
+  --bg: var(--color-bg);
+  --bg-elevated: var(--color-surface);
+  --bg-subtle: var(--color-surface-muted);
+  --text: var(--color-text);
+  --text-muted: var(--color-text-muted);
+  --border: var(--color-border);
+  --accent: var(--color-primary);
+  --success: var(--color-success);
+  --warning: var(--color-warning);
+  --danger: var(--color-danger);
 }
 
 * {
@@ -692,6 +683,7 @@ h1 {
   flex-direction: column;
   background: #0b1120;
   color: #e2e8f0;
+  overscroll-behavior: none;
 }
 
 .shell-header {
@@ -699,7 +691,7 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  padding: max(10px, var(--safe-top)) max(14px, var(--safe-right)) 10px max(14px, var(--safe-left));
   border-bottom: 1px solid #1e293b;
   background: #0f172a;
 }
@@ -805,9 +797,11 @@ h1 {
   z-index: 20;
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: max(20px, var(--safe-top)) max(20px, var(--safe-right)) max(20px, var(--safe-bottom))
+    max(20px, var(--safe-left));
   background: rgb(2 6 23 / 70%);
   backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
 }
 
 .shell-overlay[hidden] {
@@ -895,9 +889,21 @@ h1 {
   z-index: 5;
   display: grid;
   gap: 12px;
-  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
-    max(12px, env(safe-area-inset-left));
+  padding: 12px max(12px, var(--safe-right)) max(12px, var(--safe-bottom))
+    max(12px, var(--safe-left));
   pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Pad keys scale with the short edge so landscape phones stay uncluttered. */
+html[data-orientation="portrait"] .shell-pads {
+  --pad-key: clamp(38px, 12vw, 52px);
+}
+
+html[data-orientation="landscape"] .shell-pads {
+  --pad-key: clamp(34px, 9vh, 48px);
 }
 
 .shell-pads[hidden] {
@@ -917,7 +923,7 @@ h1 {
 }
 
 .game-shell[data-layout="split4"] .shell-pads {
-  --pad-key: clamp(28px, 4vw, 40px);
+  --pad-key: clamp(30px, 5vh, 42px);
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
 }

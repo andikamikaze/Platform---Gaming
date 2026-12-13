@@ -4,6 +4,7 @@
  * camera and turns pointer, keyboard and touch-pad input into player actions.
  */
 import Phaser from "phaser";
+import { createAudioContext } from "../../core/audio/unlock";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BUILD_IDS,
@@ -213,7 +214,8 @@ export class AlienSiegeScene extends Phaser.Scene {
     if (now - (this.lastSound[kind] ?? 0) < (limits[kind] ?? 80)) return;
     this.lastSound[kind] = now;
     try {
-      if (!this.audio) this.audio = new AudioContext();
+      if (!this.audio) this.audio = createAudioContext();
+      if (!this.audio) return;
       if (this.audio.state === "suspended") void this.audio.resume();
       const osc = this.audio.createOscillator();
       const gain = this.audio.createGain();

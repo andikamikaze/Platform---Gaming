@@ -3,6 +3,9 @@
  * No assets: short oscillator blips and filtered noise bursts. Audio is
  * decorative - every call is a no-op when the browser blocks it.
  */
+
+import { createAudioContext } from "../../core/audio/unlock";
+
 export class BowlingAudio {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -20,9 +23,8 @@ export class BowlingAudio {
   ensure(): void {
     if (this.context || this.disposed) return;
     try {
-      const Ctor = globalThis.AudioContext;
-      if (!Ctor) return;
-      const context = new Ctor();
+      const context = createAudioContext();
+      if (!context) return;
       this.context = context;
       const master = context.createGain();
       master.gain.value = this.muted ? 0 : 0.5;
