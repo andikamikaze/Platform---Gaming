@@ -93,6 +93,7 @@ vi.mock("phaser", () => {
     add = {
       rectangle: (..._args: unknown[]): NodeStub => new NodeStub(),
       image: (..._args: unknown[]): NodeStub => new NodeStub(),
+      tileSprite: (..._args: unknown[]): NodeStub => new NodeStub(),
       graphics: (..._args: unknown[]): NodeStub => new NodeStub(),
       text: (..._args: unknown[]): NodeStub => new NodeStub(),
     };
@@ -235,9 +236,18 @@ describe("paper-io scene", () => {
     shell.hideDialog("help");
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
-    const slow = shell.root.querySelector<HTMLButtonElement>('[data-cheat="slow"]');
+    const slow = Array.from(
+      shell.root.querySelectorAll<HTMLButtonElement>(
+        '[data-cheat-key="toggles/slow"] .cheat-toggle-option',
+      ),
+    ).find((button) => button.textContent === "On");
     slow?.click();
     expect(shell.isDialogOpen("cheats")).toBe(true);
+    expect(
+      shell.root
+        .querySelector('[data-cheat-key="toggles/slow"] .cheat-toggle-option[aria-pressed="true"]')
+        ?.textContent,
+    ).toBe("On");
     shell.destroy();
   });
 });

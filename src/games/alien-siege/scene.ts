@@ -52,16 +52,6 @@ export interface AlienSiegeSceneHooks {
   onLevels: () => void;
 }
 
-interface UiButton {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  label: string;
-  action: string;
-  enabled: boolean;
-}
-
 interface DragState {
   mode: "box" | "pan";
   sx: number;
@@ -111,7 +101,6 @@ export class AlienSiegeScene extends Phaser.Scene {
   private toastText!: Phaser.GameObjects.Text;
   private selectText!: Phaser.GameObjects.Text;
   private speedText!: Phaser.GameObjects.Text;
-  private buttonTexts: Phaser.GameObjects.Text[] = [];
 
   private selection = new Set<number>();
   private groups: Record<string, number[]> = {};
@@ -123,7 +112,6 @@ export class AlienSiegeScene extends Phaser.Scene {
   private lastTap = { at: 0, x: 0, y: 0 };
   private toastUntil = 0;
   private hintUntil = 0;
-  private uiButtons: UiButton[] = [];
   private uiSignature = "";
   private spaceHeld = false;
   private resultShown = false;
@@ -399,7 +387,6 @@ export class AlienSiegeScene extends Phaser.Scene {
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     const S = this.state;
     if (!S) return;
-    if (pointer.button === 0 && this.hitUi(pointer.x, pointer.y)) return;
     if (pointer.button === 0 && this.hitMini(pointer.x, pointer.y)) {
       this.centerFromMini(pointer.x, pointer.y);
       return;
@@ -811,83 +798,42 @@ export class AlienSiegeScene extends Phaser.Scene {
     this.refreshUi();
   }
 
-  /* ------------------------------- UI buttons ------------------------------ */
+  /* ------------------------------ drawer commands --------------------------- */
 
-  private pushBaseButtons(): void {
+  /** Contextual commands surfaced by the shared actions drawer. */
+  commandItems(): Array<{ label: string; action: string; enabled: boolean }> {
     const S = this.state;
+    const items: Array<{ label: string; action: string; enabled: boolean }> = [];
+    const push = (label: string, action: string, enabled = true): void => {
+      items.push({ label, action, enabled });
+    };
+
     const hasUnits = this.selectedUnits().length > 0;
-    this.pushButton("Build", "menu:build", true);
-    this.pushButton("Defense", "menu:defense", true);
-    this.pushButton("Units", "menu:units", true);
-    this.pushButton("Research", "menu:research", true);
-    this.pushButton("Powers", "menu:powers", true);
-    this.pushButton("Army", "army", true);
-    this.pushButton("Hint", "hint", true);
+    push("Army", "army");
+    push("Hint", "hint");
     if (hasUnits) {
-      this.pushButton("Stop", "ord:stop", true);
-      this.pushButton("Hold", "ord:hold", true);
-      this.pushButton("A-Move", "mode:amove", true);
-      this.pushButton("Patrol", "mode:patrol", true);
-      if (this.selectedUnits().some((e) => DEFS[e.t]!.ab)) this.pushButton("Ability", "abil", true);
-      if (this.selectedEntities().some((e) => (e.cargo?.length ?? 0) > 0)) this.pushButton("Unload", "unload", true);
+      push("Stop", "ord:stop");
+      push("Hold", "ord:hold");
+      push("A-Move", "mode:amove");
+      push("Patrol", "mode:patrol");
+      if (this.selectedUnits().some((e) => DEFS[e.t]!.ab)) push("Ability", "abil");
+      if (this.selectedEntities().some((e) => (e.cargo?.length ?? 0) > 0)) push("Unload", "unload");
     }
     const single = this.selectedEntities().length === 1 ? this.selectedEntities()[0] : null;
     if (single && single.k === "b") {
       const d = DEFS[single.t]!;
-      if (d.pr) this.pushButton("Rally", "mode:rally", true);
-      if ((d.dmg || d.inc || d.pr) && single.lv < 2) this.pushButton("Upgrade", "upgrade", true);
-      if (d.dmg && !d.cap) this.pushButton(`Target: ${PRIORITIES[single.pri ?? 0]}`, "priority", true);
-      if (single.t !== "hq" && single.t !== S?.ms.prot) this.pushButton("Sell", "sell", true);
-      if ((single.cargo?.length ?? 0) > 0) this.pushButton("Unload", "unload", true);
+      if (d.pr) push("Rally", "mode:rally");
+      if ((d.dmg || d.inc || d.pr) && single.lv < 2) push("Upgrade", "upgrade");
+      if (d.dmg && !d.cap) push(`Target: ${PRIORITIES[single.pri ?? 0]}`, "priority");
+      if (single.t !== "hq" && single.t !== S?.ms.prot) push("Sell", "sell");
+      if ((single.cargo?.length ?? 0) > 0) push("Unload", "unload");
     }
+    return items;
   }
 
-  private pushButton(label: string, action: string, enabled: boolean): void {
-    this.uiButtons.push({ x: 0, y: 0, w: 0, h: 22, label, action, enabled });
-  }
-
-  private buttonMetrics(): { width: number; perRow: number; rows: number } {
-    const width = Math.min(96, Math.max(58, this.scale.width / 8));
-    const perRow = Math.max(1, Math.floor((this.scale.width - 16) / (width + 4)));
-    const rows = Math.max(1, Math.ceil(this.uiButtons.length / perRow));
-    return { width, perRow, rows };
-  }
-
-  private layoutButtons(): void {
-    const { width, perRow } = this.buttonMetrics();
-    this.uiButtons.forEach((button, index) => {
-      button.w = width;
-      button.h = 22;
-      button.x = 8 + (index % perRow) * (width + 4);
-      button.y = this.barTop() + 8 + Math.floor(index / perRow) * 26;
-    });
-  }
-
-  private barHeight(): number {
-    const { rows } = this.buttonMetrics();
-    return 12 + rows * 26 + 26;
-  }
-
-  private barTop(): number {
-    return this.scale.height - this.barHeight();
-  }
-
-  private hitUi(x: number, y: number): boolean {
-    for (const button of this.uiButtons) {
-      if (x >= button.x && x <= button.x + button.w && y >= button.y && y <= button.y + button.h) {
-        if (button.enabled) this.runButton(button.action);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private runButton(action: string): void {
+  /** Runs a command emitted by the shared actions drawer. */
+  runCommand(action: string): void {
     this.sfx("ui");
-    if (action.startsWith("menu:")) {
-      this.hooks.onMenu(action.slice(5) as MenuKind);
-      return;
-    }
     if (action.startsWith("ord:")) {
       this.applySelectionOrder(action.slice(4));
       return;
@@ -932,6 +878,14 @@ export class AlienSiegeScene extends Phaser.Scene {
       default:
         break;
     }
+  }
+
+  private barHeight(): number {
+    return 24;
+  }
+
+  private barTop(): number {
+    return this.scale.height - this.barHeight();
   }
 
   /* ------------------------------ dialogs/menu ----------------------------- */
@@ -1268,7 +1222,7 @@ export class AlienSiegeScene extends Phaser.Scene {
       this.resTexts.get(key)?.setPosition(offset, 8);
       offset += spacing;
     }
-    this.selectText?.setPosition(10, Math.max(44, this.barTop() - 16));
+    this.selectText?.setPosition(10, this.barTop() + 5);
     this.uiSignature = "";
     this.refreshUi();
   }
@@ -1292,24 +1246,7 @@ export class AlienSiegeScene extends Phaser.Scene {
     if (signature === this.uiSignature) return;
     this.uiSignature = signature;
 
-    this.uiButtons = [];
-    this.pushBaseButtons();
-    this.layoutButtons();
-    for (const text of this.buttonTexts) text.destroy();
-    this.buttonTexts = [];
-    for (const button of this.uiButtons) {
-      const text = this.add
-        .text(button.x + button.w / 2, button.y + button.h / 2, button.label, {
-          fontFamily: "ui-sans-serif, system-ui, sans-serif",
-          fontSize: "10px",
-          color: button.enabled ? "#e2e8f0" : "#64748b",
-        })
-        .setOrigin(0.5)
-        .setDepth(104)
-        .setScrollFactor(0);
-      this.buttonTexts.push(text);
-    }
-    this.selectText.setPosition(10, this.barTop() - 16);
+    this.selectText.setPosition(10, this.barTop() + 5);
     this.drawUi();
     this.selectText.setText(this.selectionSummary());
   }
@@ -1328,12 +1265,6 @@ export class AlienSiegeScene extends Phaser.Scene {
     g.fillRect(0, barTop, width, height - barTop);
     g.lineStyle(1, 0x1e293b, 0.9);
     g.lineBetween(0, barTop, width, barTop);
-    for (const button of this.uiButtons) {
-      g.fillStyle(button.enabled ? 0x1e293b : 0x111827, 0.95);
-      g.fillRoundedRect(button.x, button.y, button.w, button.h, 5);
-      g.lineStyle(1, button.enabled ? 0x38bdf8 : 0x334155, 0.5);
-      g.strokeRoundedRect(button.x, button.y, button.w, button.h, 5);
-    }
     g.lineStyle(1, 0x334155, 1);
     g.strokeRect(this.miniRect.x - 1, this.miniRect.y - 1, this.miniRect.w + 2, this.miniRect.h + 2);
     if (this.drag && this.drag.mode === "box" && this.drag.moved) {

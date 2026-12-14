@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PairsMemoryScene } from "./scene";
 
@@ -35,40 +36,30 @@ class PairsMemoryGame implements GameInstance {
   }
 
   cheats(): void {
-    const toggle = (label: string, on: boolean, onClick: () => void): HTMLElement =>
-      h(
-        "button",
-        { class: "shell-button", type: "button", onclick: onClick },
-        `${label}: ${on ? "ON" : "OFF"}`,
-      );
-    const action = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        toggle("Reveal every card", this.scene.isPeek(), () => {
-          this.scene.togglePeek();
-          this.cheats();
-        }),
-        toggle("Freeze the clock", this.scene.isClockFrozen(), () => {
-          this.scene.toggleFreeze();
-          this.cheats();
-        }),
-        action("Add 30 seconds", () => this.scene.addTimeCheat()),
-        action("Reset move counter", () => this.scene.resetMovesCheat()),
-        action("Match one pair", () => {
-          this.shell.hideDialog("cheats");
-          this.scene.matchPairCheat();
-        }),
-        action("Show a hint", () => {
-          this.shell.hideDialog("cheats");
-          this.scene.hint();
-        }),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("peek", "Reveal every card", this.scene.isPeek(), () =>
+            this.scene.togglePeek(),
+          ),
+          cheatToggle("freeze", "Freeze the clock", this.scene.isClockFrozen(), () =>
+            this.scene.toggleFreeze(),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "Add 30 seconds", () => this.scene.addTimeCheat()),
+          cheatAction("moves", "Reset move counter", () => this.scene.resetMovesCheat()),
+          cheatAction("match", "Match one pair", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.matchPairCheat();
+          }),
+          cheatAction("hint", "Show a hint", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.hint();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

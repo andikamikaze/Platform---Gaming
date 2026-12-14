@@ -40,7 +40,7 @@ describe("target-24 game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     expect(
-      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .shell-dialog-body .shell-button'),
+      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-action'),
     ).toHaveLength(6);
     shell.hideDialog("cheats");
 

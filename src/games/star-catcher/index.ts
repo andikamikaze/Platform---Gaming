@@ -1,4 +1,4 @@
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { StarCatcherScene } from "./scene";
 
@@ -6,9 +6,13 @@ class StarCatcherGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly scene: StarCatcherScene;
 
-  constructor(shell: GameShell) {
-    this.scene = new StarCatcherScene(shell);
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
+    this.scene = new StarCatcherScene(shell, () => mainMenu?.show());
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -42,6 +46,7 @@ export const starCatcherGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "score", label: "SCORE", initial: "0" },
@@ -53,7 +58,7 @@ export const starCatcherGame: GameDefinition = {
     ],
     pad: { dpad: true },
   },
-  create({ shell }) {
-    return new StarCatcherGame(shell);
+  create({ shell, mainMenu }) {
+    return new StarCatcherGame(shell, mainMenu);
   },
 };

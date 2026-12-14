@@ -2,6 +2,7 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import type { OddOneOutLevel } from "./levels";
@@ -59,64 +60,35 @@ class OddOneOutGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const toggle = (label: string, on: boolean, onClick: () => void): HTMLElement =>
-      h(
-        "button",
-        { class: "shell-button", type: "button", onclick: onClick },
-        `${label}: ${on ? "ON" : "OFF"}`,
-      );
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Using cheats marks the round as assisted. The timer pauses while this menu is open.",
-        }),
-        toggle("X-ray vision", scene.isXray(), () => {
-          scene.toggleXray();
-          this.cheats();
-        }),
-        toggle("Freeze timer", scene.isFrozen(), () => {
-          scene.freezeCheat();
-          this.cheats();
-        }),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              scene.addTimeCheat();
-              this.cheats();
-            },
-          },
-          "+10 seconds",
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.shell.hideDialog("cheats");
-              scene.autoAnswer();
-            },
-          },
-          "Auto-answer",
-        ),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Using cheats marks the round as assisted. The timer pauses while this menu is open.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("xray", "X-ray vision", scene.isXray(), () => scene.toggleXray()),
+          cheatToggle("freeze", "Freeze timer", scene.isFrozen(), () => scene.freezeCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+10 seconds", () => scene.addTimeCheat()),
+          cheatAction("auto", "Auto-answer", () => {
+            this.shell.hideDialog("cheats");
+            scene.autoAnswer();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

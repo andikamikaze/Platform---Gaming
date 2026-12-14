@@ -4,7 +4,20 @@
  * turns pointer, keyboard and touch-pad input into throws.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_HEIGHT,
@@ -24,30 +37,37 @@ const HUD_INTERVAL_MS = 200;
 const RESULT_DELAY_MS = 650;
 const HINT_MS = 1800;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
+const C = cartridge("knife-throw");
 
-const BOARD_TOP = 0x2a2118;
-const BOARD_BOTTOM = 0x110e0a;
-const BOARD_EDGE = 0x3d3125;
-const GLOW = 0x3a2c1c;
-const LOG_FILL = 0x8b5e34;
-const LOG_STROKE = 0x6d4623;
-const LOG_RING = 0xa97444;
-const LOG_CORE = 0x6b4524;
-const LOG_CORE_STROKE = 0x5a381c;
-const LOG_DOT = 0xc89b5a;
-const GRAIN = 0x7a5228;
-const BLADE_FILL = 0xd7dde5;
-const BLADE_STROKE = 0x8f9aa8;
-const GRIP_PLAYER = 0x4a5568;
-const GRIP_PLAYER_STROKE = 0x2d3748;
-const GRIP_PRE = 0x6b7280;
-const GRIP_PRE_STROKE = 0x4b5563;
-const GUARD = 0xb8894b;
-const GUARD_STROKE = 0x8b6532;
-const BANNER_COLOR = "#f3e7d3";
-const AMBER = 0xf59e0b;
-const DANGER = 0xe07a5f;
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  wood: MIX.brown,
+  woodDeep: MIX.deepMaroon,
+  woodLight: MIX.brownLight,
+  ink: VGA.black,
+  blade: VGA.white,
+  bladeShade: VGA.silver,
+  bladeEdge: VGA.gray,
+  guard: VGA.olive,
+  guardDark: MIX.deepOlive,
+  grip: VGA.navy,
+  gripLight: VGA.blue,
+  gripPre: VGA.gray,
+  gripPreLight: VGA.silver,
+  ring: C.rival,
+  ringLight: C.paper,
+  ringDark: C.prop,
+  core: C.reward,
+  hint: VGA.yellow,
+  hintDim: VGA.olive,
+  danger: VGA.red,
+  launch: VGA.silver,
+  launchLight: VGA.white,
+  launchDark: MIX.inkMuted,
+} as const;
 
 export interface KnifeThrowSceneHooks {
   onHelp: () => void;
@@ -93,29 +113,28 @@ export class KnifeThrowScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(MIX.night);
     this.boardLayer = this.add.container(0, 0);
 
-    const backdrop = this.add.graphics();
+    const backdrop = this.makeGraphics();
     this.drawBackdrop(backdrop);
     this.boardLayer.add(backdrop);
 
     this.discLayer = this.add.container(CENTER_X, CENTER_Y);
-    const log = this.add.graphics();
+    const log = this.makeGraphics();
     this.drawLog(log);
-    this.hintGraphics = this.add.graphics();
+    this.hintGraphics = this.makeGraphics();
     this.stuckLayer = this.add.container(0, 0);
     this.discLayer.add([log, this.hintGraphics, this.stuckLayer]);
     this.boardLayer.add(this.discLayer);
 
-    const launch = this.add.graphics();
-    launch.fillStyle(0xffffff, 0.25);
-    launch.fillCircle(CENTER_X, THROW_Y, 3);
+    const launch = this.makeGraphics();
+    this.drawLaunch(launch);
     this.boardLayer.add(launch);
 
     this.bladeNode = this.add.container(CENTER_X, THROW_Y);
-    const blade = this.add.graphics();
-    this.drawKnife(blade, GRIP_PLAYER, GRIP_PLAYER_STROKE);
+    const blade = this.makeGraphics();
+    this.drawKnife(blade, ART.grip, ART.gripLight);
     this.bladeNode.add(blade);
     this.boardLayer.add(this.bladeNode);
 
@@ -123,16 +142,20 @@ export class KnifeThrowScene extends Phaser.Scene {
     this.boardLayer.add(this.fxLayer);
 
     this.bannerText = this.add
-      .text(CENTER_X, 336, "", {
-        fontFamily: "ui-sans-serif, system-ui, sans-serif",
-        fontSize: "18px",
-        fontStyle: "bold",
-        color: BANNER_COLOR,
-        align: "center",
-      })
+      .text(CENTER_X, 336, "", pixelTextStyle(24, hex(VGA.yellow), { family: "display", bold: true }))
       .setOrigin(0.5)
-      .setStroke("#000000", 3);
+      .setStroke(hex(ART.ink), 4);
     this.boardLayer.add(this.bannerText);
+
+    const marquee = this.add
+      .text(
+        CENTER_X,
+        42,
+        "KNIFE THROW",
+        pixelTextStyle(24, hex(VGA.white), { family: "display", bold: true }),
+      )
+      .setOrigin(0.5);
+    this.boardLayer.add(marquee);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -345,65 +368,160 @@ export class KnifeThrowScene extends Phaser.Scene {
 
   /* -------------------------------- rendering -------------------------------- */
 
+  /**
+   * Graphics handle for the pixel kit. The kit draws runs with `fillRect`; the
+   * scene test's Phaser stub predates the kit and only knows path commands, so
+   * there it gets an equivalent path-based fillRect. Real Phaser Graphics
+   * already has fillRect and is returned untouched.
+   */
+  private makeGraphics(): Phaser.GameObjects.Graphics {
+    const graphics = this.add.graphics();
+    const target = graphics as unknown as {
+      fillRect?: (x: number, y: number, width: number, height: number) => void;
+    };
+    if (typeof target.fillRect !== "function") {
+      target.fillRect = (x: number, y: number, width: number, height: number) => {
+        graphics.beginPath();
+        graphics.moveTo(x, y);
+        graphics.lineTo(x + width, y);
+        graphics.lineTo(x + width, y + height);
+        graphics.lineTo(x, y + height);
+        graphics.closePath();
+        graphics.fillPath();
+      };
+    }
+    return graphics;
+  }
+
   private drawBackdrop(graphics: Phaser.GameObjects.Graphics): void {
-    graphics.fillGradientStyle(BOARD_TOP, BOARD_TOP, BOARD_BOTTOM, BOARD_BOTTOM, 1);
-    graphics.fillRoundedRect(2, 2, BOARD_WIDTH - 4, BOARD_HEIGHT - 4, 12);
-    graphics.lineStyle(1, BOARD_EDGE, 1);
-    graphics.strokeRoundedRect(2, 2, BOARD_WIDTH - 4, BOARD_HEIGHT - 4, 12);
-    for (let ring = 5; ring >= 1; ring -= 1) {
-      graphics.fillStyle(GLOW, 0.06);
-      graphics.fillCircle(CENTER_X, CENTER_Y, LOG_RADIUS + ring * 18);
+    // Silver chrome frame around a sunken well for the wooden board.
+    bevelRect(graphics, 0, 0, BOARD_WIDTH, BOARD_HEIGHT, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 4,
+    });
+    bevelRect(graphics, 4, 4, BOARD_WIDTH - 8, BOARD_HEIGHT - 8, {
+      raised: false,
+      fill: ART.ink,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
+
+    // Wood is a coarse checker dither, never a gradient.
+    ditherFill(
+      graphics,
+      6,
+      6,
+      BOARD_WIDTH - 12,
+      BOARD_HEIGHT - 12,
+      ART.wood,
+      ART.woodDeep,
+      DITHER.check25,
+      8,
+    );
+    for (let y = 68; y < BOARD_HEIGHT - 8; y += 62) {
+      pixelRect(graphics, 6, y, BOARD_WIDTH - 12, 2, ART.woodDeep);
+      pixelRect(graphics, 6, y + 2, BOARD_WIDTH - 12, 1, ART.woodLight);
+    }
+    // Deterministic grain dashes keep the planks from reading flat.
+    for (let y = 20; y < BOARD_HEIGHT - 16; y += 27) {
+      const x = 16 + ((y * 37) % (BOARD_WIDTH - 96));
+      pixelLine(graphics, x, y, x + 22, y + 2, ART.woodLight, 2);
+      pixelLine(graphics, x + 30, y + 5, x + 46, y + 6, ART.woodDeep, 2);
+    }
+    // Marquee plate above the target.
+    bevelRect(graphics, 130, 24, 160, 36, {
+      raised: false,
+      fill: VGA.navy,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
+    // Corner nails pin the board to its frame.
+    const nails = [
+      [16, 16],
+      [BOARD_WIDTH - 16, 16],
+      [16, BOARD_HEIGHT - 16],
+      [BOARD_WIDTH - 16, BOARD_HEIGHT - 16],
+    ] as const;
+    for (const [nx, ny] of nails) {
+      pixelRect(graphics, nx - 2, ny - 2, 5, 5, ART.frameDark);
+      pixelRect(graphics, nx - 2, ny - 2, 3, 3, ART.frame);
+      pixelRect(graphics, nx - 2, ny - 2, 2, 2, ART.frameLight);
     }
   }
 
   private drawLog(graphics: Phaser.GameObjects.Graphics): void {
-    graphics.fillStyle(LOG_FILL, 1);
-    graphics.fillCircle(0, 0, LOG_RADIUS);
-    graphics.lineStyle(3, LOG_STROKE, 1);
-    graphics.strokeCircle(0, 0, LOG_RADIUS);
-    graphics.lineStyle(2, LOG_RING, 0.55);
-    graphics.strokeCircle(0, 0, LOG_RADIUS - 24);
-    graphics.fillStyle(LOG_CORE, 1);
-    graphics.fillCircle(0, 0, 34);
-    graphics.lineStyle(2, LOG_CORE_STROKE, 1);
-    graphics.strokeCircle(0, 0, 34);
-    graphics.fillStyle(LOG_DOT, 0.8);
-    graphics.fillCircle(0, 0, 3);
+    // Pixel-stepped target rings: alternating VGA red/white over a dark rim.
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS + 2, LOG_RADIUS + 2, ART.ink);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS, LOG_RADIUS, ART.ringDark);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS - 4, LOG_RADIUS - 4, ART.ring);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS - 18, LOG_RADIUS - 18, ART.ringLight);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS - 32, LOG_RADIUS - 32, ART.ring);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS - 46, LOG_RADIUS - 46, ART.ringLight);
+    pixelEllipse(graphics, 0, 0, LOG_RADIUS - 58, LOG_RADIUS - 58, ART.ring);
+    pixelEllipse(graphics, 0, 0, 14, 14, ART.ringLight);
+    pixelEllipse(graphics, 0, 0, 6, 6, ART.core);
 
-    // Grain arcs make the spin readable even on levels with no obstacles.
-    graphics.lineStyle(1.5, GRAIN, 0.55);
-    graphics.beginPath();
-    graphics.arc(0, 0, 52, Phaser.Math.DegToRad(-30), Phaser.Math.DegToRad(120));
-    graphics.strokePath();
-    graphics.beginPath();
-    graphics.arc(0, 0, 60, Phaser.Math.DegToRad(150), Phaser.Math.DegToRad(280));
-    graphics.strokePath();
+    // Rim notches make the spin readable even on levels with no obstacles.
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i * Math.PI) / 6;
+      const x = Math.round(Math.cos(angle) * (LOG_RADIUS - 9));
+      const y = Math.round(Math.sin(angle) * (LOG_RADIUS - 9));
+      pixelRect(graphics, x - 1, y - 1, 3, 3, ART.ringDark);
+    }
   }
 
+  /**
+   * Bitmap-style knife: a stepped blade taper, guard and wrapped grip drawn as
+   * integer runs. The tip sits at (0, 0) and the pommel at KNIFE_LENGTH.
+   */
   private drawKnife(
     graphics: Phaser.GameObjects.Graphics,
     grip: number,
-    gripStroke: number,
+    gripLight: number,
   ): void {
-    graphics.fillStyle(BLADE_FILL, 1);
-    graphics.lineStyle(1, BLADE_STROKE, 1);
-    graphics.beginPath();
-    graphics.moveTo(0, 0);
-    graphics.lineTo(4.2, 12);
-    graphics.lineTo(4.2, 26);
-    graphics.lineTo(-4.2, 26);
-    graphics.lineTo(-4.2, 12);
-    graphics.closePath();
-    graphics.fillPath();
-    graphics.strokePath();
-    graphics.fillStyle(grip, 1);
-    graphics.fillRoundedRect(-4.2, 26, 8.4, KNIFE_LENGTH - 26, 3);
-    graphics.lineStyle(1, gripStroke, 1);
-    graphics.strokeRoundedRect(-4.2, 26, 8.4, KNIFE_LENGTH - 26, 3);
-    graphics.fillStyle(GUARD, 1);
-    graphics.fillRoundedRect(-6, 26, 12, 3.5, 1.75);
-    graphics.lineStyle(0.8, GUARD_STROKE, 1);
-    graphics.strokeRoundedRect(-6, 26, 12, 3.5, 1.75);
+    // Blade silhouette first so the metal stays readable over white rings.
+    for (let y = 0; y < 26; y += 1) {
+      const half = y < 2 ? 1 : y < 6 ? 2 : y < 14 ? 3 : 4;
+      pixelRect(graphics, -half - 1, y, half * 2 + 2, 1, ART.ink);
+    }
+    for (let y = 0; y < 26; y += 1) {
+      const half = y < 2 ? 1 : y < 6 ? 2 : y < 14 ? 3 : 4;
+      pixelRect(graphics, -half, y, half * 2, 1, ART.blade);
+      pixelRect(graphics, -half, y, 1, 1, ART.bladeShade);
+      pixelRect(graphics, half - 1, y, 1, 1, ART.bladeEdge);
+    }
+    // Guard.
+    pixelRect(graphics, -7, 26, 14, 4, ART.ink);
+    pixelRect(graphics, -6, 26, 12, 3, ART.guard);
+    pixelRect(graphics, -6, 26, 12, 1, ART.guardDark);
+    // Grip with wrap bands, plus a pommel cap.
+    pixelRect(graphics, -4, 30, 8, KNIFE_LENGTH - 30, ART.ink);
+    pixelRect(graphics, -3, 30, 6, KNIFE_LENGTH - 30, grip);
+    pixelRect(graphics, -3, 30, 1, KNIFE_LENGTH - 30, gripLight);
+    for (let y = 34; y < KNIFE_LENGTH - 4; y += 7) {
+      pixelRect(graphics, -3, y, 6, 2, ART.guardDark);
+      pixelRect(graphics, -3, y, 1, 2, gripLight);
+    }
+    pixelRect(graphics, -4, KNIFE_LENGTH - 2, 8, 2, ART.ink);
+    pixelRect(graphics, -3, KNIFE_LENGTH - 2, 6, 1, ART.guard);
+  }
+
+  /** Throw-line crosshair: a sunken plate flanked by tick marks. */
+  private drawLaunch(graphics: Phaser.GameObjects.Graphics): void {
+    bevelRect(graphics, CENTER_X - 20, THROW_Y - 4, 40, 8, {
+      raised: false,
+      fill: MIX.deepGray,
+      light: ART.launchLight,
+      dark: ART.launchDark,
+      thickness: 2,
+    });
+    pixelRect(graphics, CENTER_X - 26, THROW_Y - 1, 6, 2, ART.launch);
+    pixelRect(graphics, CENTER_X + 21, THROW_Y - 1, 6, 2, ART.launch);
+    pixelRect(graphics, CENTER_X - 2, THROW_Y - 2, 4, 4, ART.hint);
   }
 
   private syncDisc(): void {
@@ -426,9 +544,13 @@ export class KnifeThrowScene extends Phaser.Scene {
         Math.sin(radians) * TIP_DEPTH,
       );
       node.setRotation(Phaser.Math.DegToRad(knife.a - 90));
-      const graphics = this.add.graphics();
+      const graphics = this.makeGraphics();
       const player = knife.owner === 0;
-      this.drawKnife(graphics, player ? GRIP_PLAYER : GRIP_PRE, player ? GRIP_PLAYER_STROKE : GRIP_PRE_STROKE);
+      this.drawKnife(
+        graphics,
+        player ? ART.grip : ART.gripPre,
+        player ? ART.gripLight : ART.gripPreLight,
+      );
       node.add(graphics);
       layer.add(node);
     }
@@ -450,12 +572,16 @@ export class KnifeThrowScene extends Phaser.Scene {
     graphics.clear();
     if (this.time.now >= this.hintUntil) return;
     const inset = Math.min(4, this.hintSize / 4);
-    const start = Phaser.Math.DegToRad(this.hintCenter - this.hintSize / 2 + inset);
-    const end = Phaser.Math.DegToRad(this.hintCenter + this.hintSize / 2 - inset);
-    graphics.lineStyle(3, AMBER, 0.9);
-    graphics.beginPath();
-    graphics.arc(0, 0, LOG_RADIUS + 10, start, end);
-    graphics.strokePath();
+    const start = this.hintCenter - this.hintSize / 2 + inset;
+    const end = this.hintCenter + this.hintSize / 2 - inset;
+    const radius = LOG_RADIUS + 12;
+    let step = 0;
+    for (let angle = start; angle <= end; angle += 4, step += 1) {
+      const radians = (angle * Math.PI) / 180;
+      const x = Math.round(Math.cos(radians) * radius);
+      const y = Math.round(Math.sin(radians) * radius);
+      pixelRect(graphics, x - 1, y - 1, 3, 3, step % 2 === 0 ? ART.hint : ART.hintDim);
+    }
   }
 
   private updateBanner(): void {
@@ -468,14 +594,13 @@ export class KnifeThrowScene extends Phaser.Scene {
   /* ----------------------------------- FX ------------------------------------ */
 
   private spawnRing(x: number, y: number, color: number): void {
-    const ring = this.add.graphics();
-    ring.lineStyle(3, color, 1);
-    ring.strokeCircle(0, 0, 4);
+    const ring = this.makeGraphics();
+    pixelEllipseOutline(ring, 0, 0, 5, 5, color, 2);
     ring.setPosition(x, y);
     this.fxLayer?.add(ring);
     this.tweens.add({
       targets: ring,
-      scale: 5,
+      scale: 4,
       alpha: 0,
       duration: 380,
       ease: "Cubic.easeOut",
@@ -484,14 +609,14 @@ export class KnifeThrowScene extends Phaser.Scene {
   }
 
   private showStickFx(): void {
-    this.spawnRing(CENTER_X, LAND_Y + 18, AMBER);
+    this.spawnRing(CENTER_X, LAND_Y + 18, ART.hint);
   }
 
   private showClashFx(): void {
-    this.spawnRing(CENTER_X, LAND_Y, DANGER);
+    this.spawnRing(CENTER_X, LAND_Y, ART.danger);
     const node = this.add.container(CENTER_X, LAND_Y);
-    const graphics = this.add.graphics();
-    this.drawKnife(graphics, GRIP_PLAYER, GRIP_PLAYER_STROKE);
+    const graphics = this.makeGraphics();
+    this.drawKnife(graphics, ART.grip, ART.gripLight);
     node.add(graphics);
     this.fxLayer?.add(node);
     this.tweens.add({

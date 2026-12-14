@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CountCubeScene } from "./scene";
 
@@ -37,32 +38,22 @@ class CountTheCubeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats never block progress in this solo counting game.",
-      }),
-      actions: [
-        {
-          label: `Show total: ${this.scene.revealOn ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `X-ray wireframe: ${this.scene.xrayOn ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleXrayCheat();
-            this.cheats();
-          },
-        },
-        { label: "Auto-fill answer", onClick: () => this.scene.autofillAnswer() },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats never block progress in this solo counting game.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("total", "Show total", scene.revealOn, () => scene.toggleRevealCheat()),
+          cheatToggle("xray", "X-ray wireframe", scene.xrayOn, () => scene.toggleXrayCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("autofill", "Auto-fill answer", () => {
+            this.shell.hideDialog("cheats");
+            scene.autofillAnswer();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

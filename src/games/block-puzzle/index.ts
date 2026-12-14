@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockPuzzleScene } from "./scene";
 
@@ -35,16 +36,28 @@ class BlockPuzzleGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests. Hints are limited to three per level.",
-      }),
-      actions: [
-        { label: "Color-blind patterns (toggle)", onClick: () => this.scene.toggleColorBlind() },
-        { label: "Reveal one piece", onClick: () => this.scene.revealCheat() },
-        { label: "Solve level", variant: "primary", onClick: () => this.scene.solveCheat() },
+    this.shell.showCheats({
+      note: "Cheat runs are not saved as personal bests. Hints are limited to three per level.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("colorblind", "Color-blind patterns (toggle)", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.toggleColorBlind();
+          }),
+          cheatAction("reveal", "Reveal one piece", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.revealCheat();
+          }),
+          cheatAction(
+            "solve",
+            "Solve level",
+            () => {
+              this.shell.hideDialog("cheats");
+              this.scene.solveCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
     });
   }

@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COL,
@@ -198,20 +199,37 @@ export class CityTakeOverScene extends Phaser.Scene {
   openCheats(): void {
     if (this.online) {
       this.shell.hideDialog("help");
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: "Cheats are disabled in online rooms.",
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     if (this.state.over) return;
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: this.cheatsBody(),
-      actions: [{ label: "Close" }],
-    });
+    const run = (kind: string): void => {
+      const cursor = this.selected >= 0 ? this.selected : this.hover;
+      applyCheat(this.state, kind, cursor);
+      this.updateHud();
+    };
+    this.shell.showCheats(() => ({
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("troops", "+100 troops (all your cities)", () => run("troops")),
+          cheatAction("upgrade", "Max upgrade (all your cities)", () => run("upgrade")),
+          cheatAction("weaken", "Rival garrison down to 1", () => run("weaken")),
+          cheatAction("capture", "Capture city under cursor", () => run("capture")),
+        ]),
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("freeze", "Freeze bot", !this.state.aiOn, () => run("freeze")),
+          cheatToggle("turbo", "Turbo growth x5", this.state.boost !== 1, () => run("turbo")),
+        ]),
+      ],
+    }));
   }
 
   dispose(): void {
@@ -893,32 +911,6 @@ export class CityTakeOverScene extends Phaser.Scene {
         list.append(li);
       }
       wrap.append(heading, list);
-    }
-    return wrap;
-  }
-
-  private cheatsBody(): HTMLElement {
-    const wrap = document.createElement("div");
-    const entries: [string, string][] = [
-      ["troops", "+100 troops (all your cities)"],
-      ["upgrade", "Max upgrade (all your cities)"],
-      ["weaken", "Rival garrison down to 1"],
-      ["capture", "Capture city under cursor"],
-      ["freeze", `Freeze bot: ${this.state.aiOn ? "off" : "on"}`],
-      ["turbo", `Turbo growth x5: ${this.state.boost === 1 ? "off" : "on"}`],
-    ];
-    for (const [kind, label] of entries) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "shell-button";
-      button.textContent = label;
-      button.addEventListener("click", () => {
-        const cursor = this.selected >= 0 ? this.selected : this.hover;
-        applyCheat(this.state, kind, cursor);
-        this.updateHud();
-        if (kind === "freeze" || kind === "turbo") this.openCheats();
-      });
-      wrap.append(button);
     }
     return wrap;
   }

@@ -16,6 +16,23 @@ export function logicOutcome(check: CampaignCheck | null, level: number): CheckO
   return { status: entry.ok ? "pass" : "fail", detail: entry.detail };
 }
 
+/**
+ * Verifies the shared main menu is rendered with at least one action and that
+ * the game reports where the menu came from. Starting the game is left to the
+ * caller so it can keep using the same preview for the other checks.
+ */
+export function checkMainMenu(preview: GamePreview): CheckOutcome {
+  if (!preview.hasMenu()) return { status: "fail", detail: "game tidak punya main menu" };
+  const overlay = preview.el.querySelector<HTMLElement>('[data-overlay="main-menu"]');
+  if (!overlay) return { status: "fail", detail: "overlay menu tidak dirender" };
+  if (overlay.hidden) return { status: "fail", detail: "menu tersembunyi" };
+  const actions = overlay.querySelectorAll<HTMLButtonElement>(".main-menu-action");
+  if (actions.length === 0) return { status: "fail", detail: "menu tanpa aksi" };
+  const primary = overlay.querySelector<HTMLButtonElement>(".main-menu-action.primary") ?? actions[0];
+  const label = primary?.querySelector("strong")?.textContent?.trim() ?? primary?.textContent?.trim() ?? "";
+  return { status: "pass", detail: `${preview.menuSource} · ${actions.length} aksi · ${label}` };
+}
+
 export interface MountedCheckResult {
   ui: CheckOutcome;
   gameplay: CheckOutcome;

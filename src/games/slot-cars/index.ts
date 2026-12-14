@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SlotCarsScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -38,32 +39,21 @@ class SlotCarsGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label, description] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button", title: description },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Assists still race, but they do not save best times or unlock levels.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Assists still race, but they do not save best times or unlock levels.",
+      sections: [
+        cheatSection(
+          "assists",
+          "Assists",
+          CHEAT_LIST.map(([key, label, description]) =>
+            cheatToggle(key, label, scene.cheatEnabled(key), () => scene.toggleCheat(key), {
+              hint: description,
+            }),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}

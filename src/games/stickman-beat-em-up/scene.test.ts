@@ -26,9 +26,12 @@ vi.mock("phaser", () => {
     "save",
     "setAlpha",
     "setColor",
+    "setDepth",
     "setFontSize",
     "setOrigin",
     "setPosition",
+    "setSize",
+    "setStyle",
     "setText",
     "setVisible",
     "strokeCircle",
@@ -44,10 +47,25 @@ vi.mock("phaser", () => {
     }
   }
 
+  class CanvasTextureStub {
+    context = {
+      fillStyle: "#000000",
+      fillRect: (..._args: unknown[]): void => undefined,
+    };
+    refresh(): this {
+      return this;
+    }
+  }
+
   class Scene {
     add = {
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: (): boolean => false,
+      createCanvas: (..._args: unknown[]): CanvasTextureStub => new CanvasTextureStub(),
     };
     scale = { width: 960, height: 540, on: () => undefined, off: () => undefined };
     input = {

@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MIN_LEN, TARGET, hintPattern, wordScore } from "./logic";
 import { CAMPAIGN_LEVELS, RACK_SIZE, levelLabel } from "./levels";
@@ -283,94 +284,82 @@ export class WordBuilderScene extends Phaser.Scene {
   }
 
   openCheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheat console",
-      wide: true,
-      body: this.cheatsBody(),
-      actions: [
-        {
-          label: this.revealAnswers ? "Hide answers" : "Reveal answers",
-          close: false,
-          onClick: () => {
-            this.revealAnswers = !this.revealAnswers;
+    this.shell.showCheats(() => {
+      const sections = [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal answers", this.revealAnswers, (value) => {
+            this.revealAnswers = value;
             this.session.markAssisted();
-            this.openCheats();
-          },
-        },
-        {
-          label: this.session.frozen ? "Freeze clock: ON" : "Freeze clock: OFF",
-          close: false,
-          onClick: () => {
-            this.session.setFreeze(!this.session.frozen);
-            this.openCheats();
-          },
-        },
-        {
-          label: "+30s clock",
-          onClick: () => {
+          }),
+          cheatToggle("freeze", "Freeze clock", this.session.frozen, (value) =>
+            this.session.setFreeze(value),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+30s clock", () => {
+            this.shell.hideDialog("cheats");
             this.session.cheatTime();
             this.render();
-          },
-        },
-        {
-          label: "Auto-play best word",
-          onClick: () => {
+          }),
+          cheatAction("auto", "Auto-play best word", () => {
+            this.shell.hideDialog("cheats");
             this.session.cheatAuto();
             this.render();
-          },
-        },
-        {
-          label: "Win instantly",
-          onClick: () => {
+          }),
+          cheatAction("win", "Win instantly", () => {
+            this.shell.hideDialog("cheats");
             this.session.cheatWin();
             this.render();
-          },
-        },
-      ],
+          }),
+        ]),
+      ];
+      if (this.revealAnswers) {
+        sections.push(
+          cheatSection("words", "Words", [
+            cheatCustom("remaining", "Words left", this.cheatsWordList()),
+          ]),
+        );
+      }
+      return {
+        note:
+          "Solo mode only. The clock is frozen while this panel is open. " +
+          "Cheat runs are marked assisted and are not saved as progress.",
+        sections,
+      };
     });
   }
 
-  private cheatsBody(): HTMLElement {
-    const children: HTMLElement[] = [
+  private cheatsWordList(): HTMLElement {
+    const remaining = this.session.remainingWords();
+    const wrap = h("div");
+    wrap.append(
       h("p", {
-        text:
-          "Solo mode only. The clock is frozen while this panel is open. " +
-          "Cheat runs are marked assisted and are not saved as progress.",
+        text: `Rack: ${this.session.level.letters}. ${remaining.length} words left - tap one to fill your tray:`,
       }),
-    ];
-
-    if (this.revealAnswers) {
-      const remaining = this.session.remainingWords();
-      children.push(
-        h("p", {
-          text: `Rack: ${this.session.level.letters}. ${remaining.length} words left - tap one to fill your tray:`,
-        }),
-      );
-      const list = h("div", {
-        style: "display:flex;flex-wrap:wrap;gap:6px;max-height:40vh;overflow:auto",
-      });
-      for (const word of remaining) {
-        list.append(
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              onclick: () => {
-                this.fillTray(word);
-                this.shell.hideDialog("cheats");
-                this.render();
-              },
+    );
+    const list = h("div", {
+      style: "display:flex;flex-wrap:wrap;gap:6px;max-height:40vh;overflow:auto",
+    });
+    for (const word of remaining) {
+      list.append(
+        h(
+          "button",
+          {
+            class: "shell-button",
+            type: "button",
+            onclick: () => {
+              this.fillTray(word);
+              this.shell.hideDialog("cheats");
+              this.render();
             },
-            word,
-          ),
-        );
-      }
-      if (remaining.length === 0) list.append(h("p", { text: "Nothing left!" }));
-      children.push(list);
+          },
+          word,
+        ),
+      );
     }
-
-    return h("div", {}, ...children);
+    if (remaining.length === 0) list.append(h("p", { text: "Nothing left!" }));
+    wrap.append(list);
+    return wrap;
   }
 
   private fillTray(word: string): void {

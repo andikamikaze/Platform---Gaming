@@ -23,24 +23,19 @@ function createShell(): GameShell {
   });
 }
 
-function buttonByText(root: HTMLElement, text: string): HTMLButtonElement | undefined {
-  return [...root.querySelectorAll("button")].find((button) => button.textContent === text) as
-    | HTMLButtonElement
-    | undefined;
-}
-
 describe("screw-out game wiring", () => {
-  it("opens the menu and starts a run before the Phaser scene is created", () => {
+  it("exposes shared menu data and starts a run before the Phaser scene is created", () => {
     const shell = createShell();
     const game = screwOutGame.create({ shell });
 
     expect(game.scenes).toHaveLength(1);
-    expect(shell.isDialogOpen("start")).toBe(true);
-
-    const play = buttonByText(shell.root, "Play solo");
-    expect(play).toBeDefined();
-    play?.click();
     expect(shell.isDialogOpen("start")).toBe(false);
+
+    const menu = game.menu?.();
+    expect(menu).not.toBeNull();
+    const play = menu?.actions.find((action) => action.primary);
+    expect(play).toBeDefined();
+    play?.onSelect?.();
 
     game.restart?.();
     game.destroy();

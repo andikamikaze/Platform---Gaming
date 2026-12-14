@@ -2,6 +2,7 @@ import { roomStore } from "../../core/stores/room";
 import { libraryStore } from "../../core/stores/library";
 import { statsStore } from "../../core/stores/stats";
 import { createGamePreview } from "../game-preview";
+import { navigate } from "../router";
 import { createNotFoundPage } from "./not-found";
 import type { Page } from "./types";
 
@@ -9,7 +10,10 @@ export async function createPlayPage(id: string): Promise<Page> {
   const active = roomStore.getState().active;
   const room = active && active.gameId === id ? active : undefined;
   const preview = await createGamePreview(id, {
-    onExit: () => (room ? undefined : window.history.back()),
+    onExit: () => {
+      navigate(room ? "/rooms" : "/library");
+    },
+    onNavigate: (path) => navigate(path),
     ...(room ? { room } : {}),
   });
   if (!preview) return createNotFoundPage(`/play/${id}`);

@@ -40,7 +40,7 @@ describe("one-page-quest game wiring", () => {
 
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
-    expect(shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .shell-dialog-body .shell-button')).toHaveLength(4);
+    expect(shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-action')).toHaveLength(4);
     shell.hideDialog("cheats");
 
     game.destroy();

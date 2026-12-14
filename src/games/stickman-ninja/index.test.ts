@@ -50,8 +50,12 @@ describe("stickman-ninja game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
 
-    buttonByText(shell.root, "Free takedowns: OFF")?.click();
-    expect(buttonByText(shell.root, "Free takedowns: ON")).toBeDefined();
+    const godOn = (): HTMLButtonElement | undefined =>
+      [...shell.root.querySelectorAll<HTMLButtonElement>('[data-cheat-key="toggles/god"] button')].find(
+        (button) => button.textContent === "On",
+      );
+    godOn()?.click();
+    expect(godOn()?.getAttribute("aria-pressed")).toBe("true");
 
     buttonByText(shell.root, "Mode: Solo")?.click();
     expect(buttonByText(shell.root, "Mode: Race vs Bot")).toBeDefined();

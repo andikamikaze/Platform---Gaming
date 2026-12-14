@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { UnoState } from "./logic";
 import type { UnoOnlineAction } from "./online";
 import { UnoOnline } from "./online-controller";
@@ -51,43 +52,59 @@ class UnoGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const disabled = scene.twoPlayer;
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
-
-    const actions: DialogAction[] = disabled
-      ? []
-      : [
-          toggle("Reveal bot hands", scene.revealEnabled, () => scene.toggleRevealCheat()),
-          toggle("Free play", scene.freePlayEnabled, () => scene.toggleFreePlayCheat()),
-          { label: "Add a Wild", onClick: () => scene.addWildCheat() },
-          { label: "Burn 3 cards", onClick: () => scene.burnCheat() },
-          { label: "Tax the bots", onClick: () => scene.taxCheat() },
-          { label: "Instant win", variant: "primary", onClick: () => scene.winCheat() },
-        ];
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: disabled
+    this.shell.showCheats(() => {
+      const disabled = scene.twoPlayer;
+      return {
+        note: disabled
           ? "Cheats are disabled in 2-player pass & play."
           : "Sandbox mode - using any cheat marks this round, and your best level will not increase.",
-      }),
-      actions,
+        sections: disabled
+          ? [
+              cheatSection("disabled", "Cheats", [
+                cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+              ]),
+            ]
+          : [
+              cheatSection("toggles", "Toggles", [
+                cheatToggle("reveal", "Reveal bot hands", scene.revealEnabled, () =>
+                  scene.toggleRevealCheat(),
+                ),
+                cheatToggle("freeplay", "Free play", scene.freePlayEnabled, () =>
+                  scene.toggleFreePlayCheat(),
+                ),
+              ]),
+              cheatSection("actions", "Actions", [
+                cheatAction("wild", "Add a Wild", () => {
+                  scene.addWildCheat();
+                  this.shell.hideDialog("cheats");
+                }),
+                cheatAction("burn", "Burn 3 cards", () => {
+                  scene.burnCheat();
+                  this.shell.hideDialog("cheats");
+                }),
+                cheatAction("tax", "Tax the bots", () => {
+                  scene.taxCheat();
+                  this.shell.hideDialog("cheats");
+                }),
+                cheatAction("win", "Instant win", () => {
+                  scene.winCheat();
+                  this.shell.hideDialog("cheats");
+                }, {
+                  variant: "primary",
+                }),
+              ]),
+            ],
+      };
     });
   }
 

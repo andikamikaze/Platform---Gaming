@@ -1,11 +1,11 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlinePianoAction, OnlinePianoState } from "./online";
 import { VirtualPianoOnline } from "./online-controller";
 import { VirtualPianoScene } from "./scene";
-import type { CheatName } from "./session";
 
 class VirtualPianoGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -49,43 +49,31 @@ class VirtualPianoGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const toggle = (name: CheatName, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(name);
-            this.cheats();
-          },
-        },
-        `${label}: ${this.scene.cheatEnabled(name) ? "ON" : "OFF"}`,
-      );
-    const action = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats only change your screen; the campaign still saves the level you clear.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("noWrong", "Ignore wrong notes"),
-          toggle("slow", "Half tempo"),
-          toggle("labels", "Always show labels"),
-          action("Cycle key labels (notes / keys / off)", () => this.scene.cycleLabels()),
-          action("Skip / clear level", () => this.scene.skipLevelCheat()),
-          action("Reset campaign progress", () => this.scene.resetProgressCheat()),
-        ),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats only change your screen; the campaign still saves the level you clear.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("noWrong", "Ignore wrong notes", this.scene.cheatEnabled("noWrong"), () =>
+            this.scene.toggleCheat("noWrong"),
+          ),
+          cheatToggle("slow", "Half tempo", this.scene.cheatEnabled("slow"), () =>
+            this.scene.toggleCheat("slow"),
+          ),
+          cheatToggle("labels", "Always show labels", this.scene.cheatEnabled("labels"), () =>
+            this.scene.toggleCheat("labels"),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("cycle-labels", "Cycle key labels (notes / keys / off)", () =>
+            this.scene.cycleLabels(),
+          ),
+          cheatAction("skip", "Skip / clear level", () => this.scene.skipLevelCheat()),
+          cheatAction("reset", "Reset campaign progress", () =>
+            this.scene.resetProgressCheat(),
+          ),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

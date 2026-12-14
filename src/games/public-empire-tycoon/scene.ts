@@ -5,8 +5,8 @@
  * HUD, pause and dialogs come from the shared GameShell.
  */
 import Phaser from "phaser";
-import { h } from "../../app/dom";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   dispatchCostOf,
@@ -177,18 +177,16 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
   }
 
   openCheatDialog(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats mark this level: campaign progress and best money are not saved.",
-      }),
-      actions: [
-        { label: "+$500", close: false, onClick: () => this.runCheat("money") },
-        { label: "+30 seconds", close: false, onClick: () => this.runCheat("time") },
-        { label: "Instant win", close: false, onClick: () => this.runCheat("win") },
+    this.shell.showCheats(() => ({
+      note: "Cheats mark this level: campaign progress and best money are not saved.",
+      sections: [
+        cheatSection("progress", "Progress", [
+          cheatAction("money", "+$500", () => this.runCheat("money")),
+          cheatAction("time", "+30 seconds", () => this.runCheat("time")),
+          cheatAction("win", "Instant win", () => this.runCheat("win"), { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   /* --------------------------------- input ---------------------------------- */
@@ -266,7 +264,6 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     this.session.cheat(kind);
     this.sync(true);
     if (this.session.over) this.shell.hideDialog("cheats");
-    else this.openCheatDialog();
   }
 
   /* ------------------------------- lifecycle -------------------------------- */

@@ -32,8 +32,8 @@ describe("number-learning game wiring", () => {
     expect(numberLearningGame.meta.maxPlayers).toBe(1);
     expect(numberLearningGame.meta.hiddenInfo).toBe(false);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(6);
-    // Four d-pad keys plus Pick, Hint and Skip.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(7);
+    // Stick plus Pick, Hint and Skip.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(3);
 
     // First run opens the guide automatically.
     expect(shell.isDialogOpen("help")).toBe(true);
@@ -45,9 +45,7 @@ describe("number-learning game wiring", () => {
 
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
-    expect(
-      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .shell-overlay-actions .shell-button'),
-    ).toHaveLength(6);
+    expect(shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-row')).toHaveLength(6);
     shell.hideDialog("cheats");
 
     game.destroy();

@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TangramScene } from "./scene";
 
@@ -39,36 +40,21 @@ class TangramGame implements GameInstance {
       this.shell.hideDialog("cheats");
       action();
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Testing helpers. Solving with a cheat does not save progress or a best score.",
-        }),
-        h(
-          "div",
-          { class: "shell-overlay-actions" },
-          cheatButton("Solve level", () => run(() => this.scene.solveCheat())),
-          cheatButton("Show a hint", () => run(() => this.scene.showHint())),
-          cheatButton("Skip level", () => run(() => this.scene.skipLevel())),
-          cheatButton("Unlock all levels", () => run(() => this.scene.unlockAllCheat())),
-          cheatButton("Reset progress", () => run(() => this.scene.resetProgressCheat())),
-        ),
-      ),
+    this.shell.showCheats({
+      note: "Testing helpers. Solving with a cheat does not save progress or a best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("solve", "Solve level", () => run(() => this.scene.solveCheat())),
+          cheatAction("hint", "Show a hint", () => run(() => this.scene.showHint())),
+          cheatAction("skip", "Skip level", () => run(() => this.scene.skipLevel())),
+          cheatAction("unlock", "Unlock all levels", () => run(() => this.scene.unlockAllCheat())),
+          cheatAction("reset", "Reset progress", () => run(() => this.scene.resetProgressCheat())),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h(
-    "button",
-    { class: "shell-button", type: "button", onclick: onClick },
-    label,
-  );
 }
 
 function helpBody(): HTMLElement {

@@ -1,4 +1,4 @@
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { TankCombatScene } from "./scene";
 
@@ -6,9 +6,13 @@ class TankCombatGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly scene: TankCombatScene;
 
-  constructor(shell: GameShell) {
-    this.scene = new TankCombatScene(shell);
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
+    this.scene = new TankCombatScene(shell, () => mainMenu?.show());
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -42,6 +46,7 @@ export const tankCombatGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "tank", label: "TANK", initial: "\u2014" },
@@ -60,7 +65,7 @@ export const tankCombatGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new TankCombatGame(shell);
+  create({ shell, mainMenu }) {
+    return new TankCombatGame(shell, mainMenu);
   },
 };

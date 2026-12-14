@@ -5,13 +5,23 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hex,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BRICK1,
   BRICK2,
   CELL,
   COLS,
-  DIRV,
   EMPTY,
   MAX_HP,
   ROWS,
@@ -31,23 +41,34 @@ import { TankSession, type TankResult } from "./session";
 const HUD_INTERVAL_MS = 120;
 const PAD_REPEAT_MS = 170;
 
-const COL = {
-  bg: 0x0b1226,
-  grid: 0xffffff,
-  border: 0x334155,
-  brick: 0xb45309,
-  brickDamaged: 0x7c2d12,
-  steel: 0x475569,
-  steelEdge: 0x94a3b8,
-  water: 0x14304d,
-  waterWave: 0x60a5fa,
-  p1: 0x4f46e5,
-  p1Accent: 0xa5b4fc,
-  p2: 0xdc2626,
-  p2Accent: 0xfca5a5,
-  shadow: 0x0b1020,
-  aim: 0xfbbf24,
-  danger: 0xf87171,
+const C = cartridge("tank-battle");
+
+/** Arena prop colours; the cartridge covers the game's identity. */
+const ART = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  field: C.fieldDeep,
+  grid: C.field,
+  brick: MIX.brown,
+  brickLight: MIX.brownLight,
+  brickDark: VGA.maroon,
+  steel: VGA.gray,
+  steelLight: VGA.silver,
+  water: VGA.blue,
+  waterDeep: MIX.deepNavy,
+  waterWave: VGA.cyan,
+  p1: C.accent,
+  p1Accent: VGA.cyan,
+  p1Tread: MIX.deepNavy,
+  p2: C.rival,
+  p2Accent: VGA.yellow,
+  p2Tread: MIX.deepMaroon,
+  ink: VGA.black,
+  aim: VGA.yellow,
+  marker: VGA.white,
+  danger: VGA.red,
+  shadow: MIX.night,
 } as const;
 
 export interface TankSceneHooks {
@@ -68,6 +89,9 @@ export class TankBattleScene extends Phaser.Scene {
   private fxG: Phaser.GameObjects.Graphics | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
   private logText: Phaser.GameObjects.Text | null = null;
+  private apText: Phaser.GameObjects.Text | null = null;
+  private turnText: Phaser.GameObjects.Text | null = null;
+  private hpText: Phaser.GameObjects.Text | null = null;
 
   private boardScale = 1;
   private originX = 0;
@@ -97,16 +121,33 @@ export class TankBattleScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.bg);
+    this.cameras.main.setBackgroundColor(MIX.night);
     this.terrainG = this.add.graphics();
     this.reachG = this.add.graphics();
     this.entityG = this.add.graphics();
     this.aimG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = { fontFamily: "system-ui, sans-serif", color: "#cbd5e1" } as const;
-    this.logText = this.add.text(0, 0, "", { ...textStyle, fontSize: "12px" }).setOrigin(0, 0).setAlpha(0.75);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "11px" }).setOrigin(0, 1).setAlpha(0.9);
+    // Hard 1px text shadow: the pixel-font stand-in for a drop shadow, no blur.
+    const shadow = { offsetX: 1, offsetY: 1, color: hex(ART.ink), blur: 0, stroke: true };
+    this.logText = this.add
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(ART.frameLight)), shadow })
+      .setOrigin(0, 0);
+    this.hintText = this.add
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(ART.aim)), shadow })
+      .setOrigin(0, 1);
+    this.apText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(16, hex(ART.aim), { family: "display", bold: true }),
+        shadow,
+      })
+      .setOrigin(1, 0);
+    this.turnText = this.add
+      .text(0, 0, "", { ...pixelTextStyle(16, hex(ART.frameLight), { family: "display" }), shadow })
+      .setOrigin(0, 1);
+    this.hpText = this.add
+      .text(0, 0, "", { ...pixelTextStyle(16, hex(ART.p1Accent), { family: "display" }), shadow })
+      .setOrigin(1, 1);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -436,55 +477,107 @@ export class TankBattleScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const s = this.boardScale;
-    const size = CELL * s;
     const state = this.session.state;
+    const x0 = Math.round(this.originX);
+    const y0 = Math.round(this.originY);
+    const w = Math.round(COLS * CELL * s);
+    const h = Math.round(ROWS * CELL * s);
 
-    g.fillStyle(COL.bg, 1);
-    g.fillRect(this.originX, this.originY, COLS * CELL * s, ROWS * CELL * s);
+    // Raised silver frame around a sunken arena well.
+    bevelRect(g, x0 - 8, y0 - 8, w + 16, h + 16, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 4,
+    });
+    bevelRect(g, x0 - 4, y0 - 4, w + 8, h + 8, {
+      raised: false,
+      fill: ART.ink,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
 
-    g.lineStyle(1, COL.grid, 0.05);
+    // Navy floor with a 2px grid, no gradients.
+    pixelRect(g, x0, y0, w, h, ART.field);
     for (let c = 1; c < COLS; c += 1) {
-      g.lineBetween(this.px(c), this.originY, this.px(c), this.py(ROWS));
+      pixelRect(g, Math.round(this.px(c)), y0, 2, h, ART.grid);
     }
     for (let r = 1; r < ROWS; r += 1) {
-      g.lineBetween(this.originX, this.py(r), this.px(COLS), this.py(r));
+      pixelRect(g, x0, Math.round(this.py(r)), w, 2, ART.grid);
     }
 
+    const size = Math.round(CELL * s);
+    const inset = Math.max(1, Math.round(3 * s));
+    const inner = Math.max(2, size - inset * 2);
     for (let r = 0; r < ROWS; r += 1) {
       for (let c = 0; c < COLS; c += 1) {
         const value = state.cells[idx(c, r)] ?? EMPTY;
         if (value === EMPTY) continue;
-        const x = this.px(c);
-        const y = this.py(r);
-        const inset = 3 * s;
+        const x = Math.round(this.px(c));
+        const y = Math.round(this.py(r));
         if (value === BRICK2 || value === BRICK1) {
-          g.fillStyle(value === BRICK2 ? COL.brick : COL.brickDamaged, 1);
-          g.fillRect(x + inset, y + inset, size - inset * 2, size - inset * 2);
-          g.lineStyle(Math.max(1, 2 * s), 0x000000, 0.28);
-          g.lineBetween(x + inset, y + size * 0.5, x + size - inset, y + size * 0.5);
-          g.lineBetween(x + inset, y + size * 0.72, x + size - inset, y + size * 0.72);
-          if (value === BRICK1) {
-            g.lineStyle(Math.max(1, 2 * s), 0x000000, 0.45);
-            g.lineBetween(x + size * 0.3, y + inset, x + size * 0.48, y + size * 0.4);
-            g.lineBetween(x + size * 0.48, y + size * 0.4, x + size * 0.36, y + size * 0.75);
+          const damaged = value === BRICK1;
+          pixelRect(g, x + inset, y + inset, inner, inner, damaged ? ART.brickDark : ART.brick);
+          pixelRect(g, x + inset, y + inset, inner, 2, damaged ? ART.brick : ART.brickLight);
+          pixelRect(g, x + inset, y + inset, 2, inner, damaged ? ART.brick : ART.brickLight);
+          // Brick courses and mortar.
+          pixelRect(g, x + inset, y + inset + Math.round(inner / 2), inner, 2, ART.ink);
+          pixelRect(g, x + inset + Math.round(inner / 3), y + inset, 2, Math.round(inner / 2), ART.ink);
+          pixelRect(
+            g,
+            x + inset + Math.round((inner * 2) / 3),
+            y + inset + Math.round(inner / 2),
+            2,
+            Math.round(inner / 2),
+            ART.ink,
+          );
+          if (damaged) {
+            pixelRect(g, x + inset + Math.round(inner / 2), y + inset + 2, 2, Math.round(inner / 3), ART.ink);
+            pixelRect(g, x + inset + 4, y + inset + Math.round(inner / 2), Math.round(inner / 3), 2, ART.ink);
           }
         } else if (value === STEEL) {
-          g.fillStyle(COL.steel, 1);
-          g.fillRect(x + inset, y + inset, size - inset * 2, size - inset * 2);
-          g.lineStyle(Math.max(1, 1.5 * s), COL.steelEdge, 0.55);
-          g.strokeRect(x + inset * 2, y + inset * 2, size - inset * 4, size - inset * 4);
+          bevelRect(g, x + inset, y + inset, inner, inner, {
+            fill: ART.steel,
+            light: ART.steelLight,
+            dark: ART.ink,
+            thickness: Math.max(2, Math.round(2 * s)),
+          });
+          const rivet = Math.max(2, Math.round(2 * s));
+          pixelRect(g, x + inset + 2, y + inset + 2, rivet, rivet, ART.steelLight);
+          pixelRect(
+            g,
+            x + inset + inner - rivet - 2,
+            y + inset + inner - rivet - 2,
+            rivet,
+            rivet,
+            ART.ink,
+          );
         } else if (value === WATER) {
-          g.fillStyle(COL.water, 1);
-          g.fillRect(x + inset * 0.5, y + inset * 0.5, size - inset, size - inset);
-          g.lineStyle(Math.max(1, 2 * s), COL.waterWave, 0.35);
-          g.lineBetween(x + size * 0.15, y + size * 0.36, x + size * 0.85, y + size * 0.36);
-          g.lineBetween(x + size * 0.15, y + size * 0.66, x + size * 0.85, y + size * 0.66);
+          ditherFill(
+            g,
+            x + inset,
+            y + inset,
+            inner,
+            inner,
+            ART.water,
+            ART.waterDeep,
+            DITHER.check50,
+            Math.max(2, Math.round(4 * s)),
+          );
+          const wave = Math.max(2, Math.round(2 * s));
+          pixelRect(g, x + inset + wave, y + inset + Math.round(inner * 0.3), Math.round(inner * 0.4), wave, ART.waterWave);
+          pixelRect(
+            g,
+            x + inset + Math.round(inner * 0.45),
+            y + inset + Math.round(inner * 0.65),
+            Math.round(inner * 0.4),
+            wave,
+            ART.waterWave,
+          );
         }
       }
     }
-
-    g.lineStyle(Math.max(1, 2 * s), COL.border, 0.9);
-    g.strokeRect(this.originX, this.originY, COLS * CELL * s, ROWS * CELL * s);
   }
 
   private drawReach(): void {
@@ -497,12 +590,14 @@ export class TankBattleScene extends Phaser.Scene {
     if (limit < 1) return;
     const dist = tankReach(state, 0);
     const s = this.boardScale;
+    const half = Math.max(2, Math.round(CELL * s * 0.12));
     for (let r = 0; r < ROWS; r += 1) {
       for (let c = 0; c < COLS; c += 1) {
         const d = dist[idx(c, r)] ?? -1;
         if (d < 1 || d > limit) continue;
-        g.fillStyle(COL.grid, 0.14);
-        g.fillCircle(this.px(c + 0.5), this.py(r + 0.5), Math.max(1.5, 2.5 * s));
+        const cx = Math.round(this.px(c + 0.5));
+        const cy = Math.round(this.py(r + 0.5));
+        ditherFill(g, cx - half, cy - half, half * 2, half * 2, ART.field, VGA.cyan, DITHER.check25, 2);
       }
     }
   }
@@ -517,38 +612,119 @@ export class TankBattleScene extends Phaser.Scene {
     });
   }
 
+  /** One tank from integer runs: treads, hull, turret and barrel. */
   private drawTank(g: Phaser.GameObjects.Graphics, tank: Tank, index: number, active: boolean): void {
     const s = this.boardScale;
-    const size = CELL * s;
-    const cx = this.px(tank.c + 0.5);
-    const cy = this.py(tank.r + 0.5);
-    const body = index === 0 ? COL.p1 : COL.p2;
-    const accent = index === 0 ? COL.p1Accent : COL.p2Accent;
-    const delta = DIRV[tank.dir] ?? DIRV[0]!;
+    const size = Math.round(CELL * s);
+    const cx = Math.round(this.px(tank.c + 0.5));
+    const cy = Math.round(this.py(tank.r + 0.5));
+    // One art pixel, so every tank block stays the same square.
+    const u = Math.max(1, Math.round(size / 12));
+    const body = index === 0 ? ART.p1 : ART.p2;
+    const accent = index === 0 ? ART.p1Accent : ART.p2Accent;
+    const tread = index === 0 ? ART.p1Tread : ART.p2Tread;
+    const dir = tank.dir;
 
-    g.fillStyle(COL.shadow, 0.45);
-    g.fillRect(cx - size * 0.4, cy - size * 0.4, size * 0.8, size * 0.8);
+    const rect = (lx: number, ly: number, lw: number, lh: number, color: number): void =>
+      this.tankRect(g, cx, cy, dir, lx * u, ly * u, lw * u, lh * u, color);
+
+    // Hard offset ground shadow.
+    pixelRect(g, cx - 4 * u + u, cy - 4 * u + u, 8 * u, 8 * u, ART.shadow);
 
     if (active) {
-      const pulse = 0.5 + 0.5 * Math.sin(this.clockMs * 0.008);
-      g.lineStyle(Math.max(1, 2 * s), accent, 0.45 + 0.45 * pulse);
-      g.strokeRect(cx - size * 0.46, cy - size * 0.46, size * 0.92, size * 0.92);
+      this.drawBrackets(g, cx, cy, Math.min(6 * u, Math.round(size / 2) - 1), ART.aim);
     }
 
-    g.fillStyle(body, 1);
-    g.fillRect(cx - size * 0.3, cy - size * 0.3, size * 0.6, size * 0.6);
-    g.lineStyle(Math.max(1, 1.5 * s), COL.shadow, 0.9);
-    g.strokeRect(cx - size * 0.3, cy - size * 0.3, size * 0.6, size * 0.6);
+    // Treads on both flanks, with light notches.
+    rect(-5, -4, 2, 8, ART.ink);
+    rect(-5, -3, 2, 6, tread);
+    rect(3, -4, 2, 8, ART.ink);
+    rect(3, -3, 2, 6, tread);
+    for (let k = -3; k < 3; k += 2) {
+      rect(-5, k, 2, 1, accent);
+      rect(3, k, 2, 1, accent);
+    }
 
-    g.lineStyle(Math.max(2, 5 * s), accent, 1);
-    g.lineBetween(cx, cy, cx + delta[0] * size * 0.44, cy + delta[1] * size * 0.44);
-    g.fillStyle(accent, 1);
-    g.fillCircle(cx, cy, Math.max(2, size * 0.16));
+    // Hull with a lit leading edge and a dark tail.
+    rect(-3, -4, 6, 8, ART.ink);
+    rect(-3, -3, 6, 6, body);
+    rect(-3, -3, 6, 1, MIX.deepGray);
+    rect(-3, 2, 6, 1, accent);
 
+    // Turret and barrel.
+    rect(-2, -2, 4, 4, ART.ink);
+    rect(-1, -1, 2, 2, accent);
+    rect(0, 0, 1, 1, VGA.white);
+    rect(-1, 2, 2, 4, accent);
+    rect(-1, 5, 2, 1, ART.ink);
+
+    // Hull pips above the tank.
+    const pip = Math.max(2, u);
+    const gap = Math.max(1, Math.round(u / 2));
+    const total = MAX_HP * pip + (MAX_HP - 1) * gap;
+    const px0 = cx - Math.round(total / 2);
+    const py0 = cy - Math.round(size / 2) + 1;
     for (let k = 0; k < MAX_HP; k += 1) {
-      g.fillStyle(k < tank.hp ? accent : COL.grid, k < tank.hp ? 1 : 0.16);
-      g.fillRect(cx - size * 0.32 + k * size * 0.17, cy - size * 0.5, size * 0.13, Math.max(2, size * 0.07));
+      pixelRect(
+        g,
+        px0 + k * (pip + gap),
+        py0,
+        pip,
+        Math.max(2, Math.round(u * 0.6)),
+        k < tank.hp ? accent : MIX.deepGray,
+      );
     }
+  }
+
+  /**
+   * Places a facing-local rect (x right, y forward) on the board so the tank
+   * stays axis-aligned in all four directions.
+   */
+  private tankRect(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    dir: number,
+    lx: number,
+    ly: number,
+    lw: number,
+    lh: number,
+    color: number,
+  ): void {
+    switch (dir) {
+      case 1: // right
+        pixelRect(g, cx + ly, cy + lx, lh, lw, color);
+        break;
+      case 2: // down
+        pixelRect(g, cx - lx - lw, cy + ly, lw, lh, color);
+        break;
+      case 3: // left
+        pixelRect(g, cx - ly - lh, cy - lx - lw, lh, lw, color);
+        break;
+      default: // up
+        pixelRect(g, cx + lx, cy - ly - lh, lw, lh, color);
+        break;
+    }
+  }
+
+  /** Four L-shaped corner brackets around a point. */
+  private drawBrackets(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    half: number,
+    color: number,
+  ): void {
+    const arm = Math.max(3, Math.round(half / 2));
+    const b = Math.max(2, Math.round(half / 5));
+    pixelRect(g, cx - half, cy - half, arm, b, color);
+    pixelRect(g, cx - half, cy - half, b, arm, color);
+    pixelRect(g, cx + half - arm, cy - half, arm, b, color);
+    pixelRect(g, cx + half - b, cy - half, b, arm, color);
+    pixelRect(g, cx - half, cy + half - b, arm, b, color);
+    pixelRect(g, cx - half, cy + half - arm, b, arm, color);
+    pixelRect(g, cx + half - arm, cy + half - b, arm, b, color);
+    pixelRect(g, cx + half - b, cy + half - arm, b, arm, color);
   }
 
   private drawAim(): void {
@@ -562,34 +738,31 @@ export class TankBattleScene extends Phaser.Scene {
     const dir = this.previewDir ?? me.dir;
     const shot = raycast(state.cells, state.tanks, me.c, me.r, dir);
     const s = this.boardScale;
-    const x1 = this.px(me.c + 0.5);
-    const y1 = this.py(me.r + 0.5);
-    const x2 = this.px(shot.impact[0] + 0.5);
-    const y2 = this.py(shot.impact[1] + 0.5);
+    const x1 = Math.round(this.px(me.c + 0.5));
+    const y1 = Math.round(this.py(me.r + 0.5));
+    const x2 = Math.round(this.px(shot.impact[0] + 0.5));
+    const y2 = Math.round(this.py(shot.impact[1] + 0.5));
     const length = Math.hypot(x2 - x1, y2 - y1);
     if (length > 0) {
-      const step = Math.max(6, 10 * s);
-      g.lineStyle(Math.max(1, 2 * s), COL.aim, 0.65);
-      for (let t = 0; t < length; t += step) {
-        const t2 = Math.min(length, t + step * 0.6);
-        g.lineBetween(
-          x1 + ((x2 - x1) * t) / length,
-          y1 + ((y2 - y1) * t) / length,
-          x1 + ((x2 - x1) * t2) / length,
-          y1 + ((y2 - y1) * t2) / length,
-        );
+      // Dotted sight line made of 2px squares.
+      const step = Math.max(6, Math.round(10 * s));
+      for (let t = 0; t < length; t += step * 2) {
+        const ax = Math.round(x1 + ((x2 - x1) * t) / length);
+        const ay = Math.round(y1 + ((y2 - y1) * t) / length);
+        pixelRect(g, ax - 1, ay - 1, 2, 2, ART.aim);
       }
     }
-    const marker = Math.max(1, 2.5 * s);
     if (shot.hit === "tank") {
-      g.lineStyle(marker, COL.danger, 1);
-      g.strokeCircle(x2, y2, 16 * s);
+      this.drawBrackets(g, x2, y2, Math.max(8, Math.round(12 * s)), ART.danger);
     } else if (shot.hit === "brick" || shot.hit === "steel") {
-      g.lineStyle(marker, shot.hit === "brick" ? 0xf59e0b : COL.steelEdge, 1);
-      g.strokeRect(x2 - 14 * s, y2 - 14 * s, 28 * s, 28 * s);
+      const color = shot.hit === "brick" ? ART.aim : ART.steelLight;
+      const half = Math.max(8, Math.round(12 * s));
+      pixelRect(g, x2 - half, y2 - half, half * 2, 2, color);
+      pixelRect(g, x2 - half, y2 + half - 2, half * 2, 2, color);
+      pixelRect(g, x2 - half, y2 - half, 2, half * 2, color);
+      pixelRect(g, x2 + half - 2, y2 - half, 2, half * 2, color);
     } else {
-      g.fillStyle(COL.grid, 0.2);
-      g.fillCircle(x2, y2, Math.max(2, 3.5 * s));
+      pixelRect(g, x2 - 2, y2 - 2, 4, 4, ART.marker);
     }
   }
 
@@ -606,39 +779,65 @@ export class TankBattleScene extends Phaser.Scene {
     g.clear();
     const fx = this.shotFx;
     if (!fx) return;
-    const alpha = Math.max(0, Math.min(1, fx.life / fx.max));
+    const life = Math.max(0, Math.min(1, fx.life / fx.max));
     const s = this.boardScale;
     const { shot } = fx;
-    const x1 = this.sx(shot.x1);
-    const y1 = this.sy(shot.y1);
-    const x2 = this.sx(shot.x2);
-    const y2 = this.sy(shot.y2);
+    const x1 = Math.round(this.sx(shot.x1));
+    const y1 = Math.round(this.sy(shot.y1));
+    const x2 = Math.round(this.sx(shot.x2));
+    const y2 = Math.round(this.sy(shot.y2));
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const length = Math.hypot(dx, dy);
 
-    g.lineStyle(Math.max(1, 4 * s), shot.from === 0 ? COL.p1Accent : COL.p2Accent, alpha);
-    g.lineBetween(x1, y1, x2, y2);
+    // Tracer: dashed squares that step through the palette as they fade.
+    const tracer = life > 0.6 ? VGA.white : life > 0.3 ? VGA.yellow : VGA.red;
+    const step = Math.max(4, Math.round(6 * s));
+    if (length > 0) {
+      for (let t = 0; t < length; t += step) {
+        if (Math.floor(t / step) % 2 === 1) continue;
+        const ax = Math.round(x1 + (dx * t) / length);
+        const ay = Math.round(y1 + (dy * t) / length);
+        pixelRect(g, ax - 1, ay - 1, 2, 2, tracer);
+      }
+    }
 
-    const boomColor =
+    // Explosion: a stepped cross that grows as it cools, never a blur.
+    const stage = life > 0.6 ? 0 : life > 0.3 ? 1 : 2;
+    const r = Math.max(3, Math.round((5 + (1 - life) * 9) * Math.max(0.6, s)));
+    const boom =
       shot.hit === "tank"
-        ? COL.danger
+        ? ([VGA.white, VGA.yellow, VGA.red][stage] ?? VGA.red)
         : shot.hit === "brick"
-          ? 0xf59e0b
+          ? ([VGA.white, VGA.yellow, VGA.maroon][stage] ?? VGA.maroon)
           : shot.hit === "steel"
-            ? COL.steelEdge
-            : 0x64748b;
-    const boom = (shot.kill ? 22 : 13) * s * (0.25 + (1 - alpha) * 1.1);
-    g.fillStyle(boomColor, alpha * 0.8);
-    g.fillCircle(x2, y2, Math.max(2, boom));
+            ? ([VGA.white, VGA.silver, VGA.gray][stage] ?? VGA.gray)
+            : ([VGA.white, VGA.silver, MIX.inkMuted][stage] ?? MIX.inkMuted);
+    pixelRect(g, x2 - r, y2 - 2, r * 2, 4, boom);
+    pixelRect(g, x2 - 2, y2 - r, 4, r * 2, boom);
+    pixelRect(g, x2 - 3, y2 - 3, 6, 6, VGA.white);
+    if (stage === 0) {
+      const spark = Math.max(2, Math.round(3 * s));
+      pixelRect(g, x2 - r - spark, y2 - 1, spark, 2, boom);
+      pixelRect(g, x2 + r, y2 - 1, spark, 2, boom);
+      pixelRect(g, x2 - 1, y2 - r - spark, 2, spark, boom);
+      pixelRect(g, x2 - 1, y2 + r, 2, spark, boom);
+    }
   }
 
   private drawTexts(): void {
     const state = this.session.state;
+    const x = Math.round(this.originX);
+    const y = Math.round(this.originY);
+    const w = Math.round(COLS * CELL * this.boardScale);
+    const h = Math.round(ROWS * CELL * this.boardScale);
     const hint = this.hintText;
     if (hint) {
       if (this.session.hintOn) {
         hint
           .setVisible(true)
           .setText(this.session.hintText())
-          .setPosition(10, Math.min(this.scale.height - 12, this.py(ROWS) + 16));
+          .setPosition(x + 4, Math.min(this.scale.height - 4, y + h + 14));
       } else {
         hint.setVisible(false);
       }
@@ -646,8 +845,15 @@ export class TankBattleScene extends Phaser.Scene {
     const log = this.logText;
     if (log) {
       const line = state.log[state.log.length - 1] ?? "";
-      log.setVisible(Boolean(line)).setText(line).setPosition(10, 8);
+      log.setVisible(Boolean(line)).setText(line).setPosition(x + 6, y + 5);
     }
+    const me = state.tanks[0];
+    const foe = state.tanks[1];
+    this.apText
+      ?.setText(`AP ${state.turn === 0 && state.phase === "playing" ? state.ap : 0}`)
+      .setPosition(x + w - 6, y + 4);
+    this.turnText?.setText(`TURN ${state.turnCount}`).setPosition(x + 6, y + h - 4);
+    this.hpText?.setText(`HP ${me?.hp ?? 0}/${foe?.hp ?? 0}`).setPosition(x + w - 6, y + h - 4);
   }
 
   /* --------------------------------- timing -------------------------------- */

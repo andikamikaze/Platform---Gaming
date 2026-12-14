@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { colorOf, generateRound } from "./logic";
 import { levelConfig } from "./levels";
@@ -41,53 +42,26 @@ class ReflexRaceGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const key of CHEAT_KEYS) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${CHEAT_LABELS[key]}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    const sound = h(
-      "button",
-      { class: "shell-button", type: "button" },
-      `Sound: ${this.scene.soundEnabled ? "ON" : "OFF"}`,
-    );
-    sound.addEventListener("click", () => {
-      const on = this.scene.toggleSound();
-      sound.textContent = `Sound: ${on ? "ON" : "OFF"}`;
-    });
-    const vibration = h(
-      "button",
-      { class: "shell-button", type: "button" },
-      `Vibrate: ${this.scene.vibrationEnabled ? "ON" : "OFF"}`,
-    );
-    vibration.addEventListener("click", () => {
-      const on = this.scene.toggleVibration();
-      vibration.textContent = `Vibrate: ${on ? "ON" : "OFF"}`;
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats & settings",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheated matches do not unlock levels or save progress.",
-        }),
-        grid,
-        h("h3", { text: "Settings" }),
-        h("div", { class: "shell-cheats" }, sound, vibration),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheated matches do not unlock levels or save progress.",
+      sections: [
+        cheatSection(
+          "cheats",
+          "Cheats",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("settings", "Settings", [
+          cheatToggle("sound", "Sound", this.scene.soundEnabled, () => this.scene.toggleSound()),
+          cheatToggle("vibration", "Vibrate", this.scene.vibrationEnabled, () =>
+            this.scene.toggleVibration(),
+          ),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -96,8 +70,8 @@ class ReflexRaceGame implements GameInstance {
 function shapeBox(shape: number, color: number, size: number, answer = false): HTMLElement {
   const box = h("span", {
     style:
-      `display:inline-flex;width:${size}px;height:${size}px;padding:2px;box-sizing:border-box;` +
-      `border:${answer ? "2px solid #22c55e" : "1px solid #d4d4d8"};border-radius:8px;background:#fff`,
+      `display:inline-flex;width:${size}px;height:${size}px;padding:3px;box-sizing:border-box;` +
+      `border:2px solid;border-color:${answer ? "#006400" : "#404040 #fff #fff #404040"};background:#fff`,
   });
   box.innerHTML = shapeSvg(shape, colorOf(color).hex);
   return box;
@@ -113,27 +87,35 @@ function tutorialCard(
   const round = generateRound(levelConfig(1), seed, forceMatch);
   return h(
     "div",
-    { style: "border:1px solid #e4e4e7;border-radius:10px;padding:8px;margin:0 0 8px" },
+    {
+      style:
+        "border:2px solid;border-color:#fff #404040 #404040 #fff;background:#c0c0c0;" +
+        "padding:8px;margin:0 0 8px",
+    },
     h(
       "div",
-      { style: "display:flex;align-items:center;gap:6px" },
+      {
+        style:
+          "display:flex;align-items:center;gap:6px;background:#000080;color:#fff;" +
+          "margin:-8px -8px 6px;padding:3px 6px",
+      },
       h(
         "span",
         {
           style:
-            "display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;" +
-            "border-radius:6px;background:#18181b;color:#fff;font-size:11px;font-weight:700",
+            "display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;" +
+            "background:#fff;color:#000080;font-size:12px;font-weight:700",
         },
         String(no),
       ),
       h("b", { text: title }),
     ),
-    h("p", { style: "margin:2px 0 6px;font-size:12px;opacity:.75", text: sub }),
+    h("p", { style: "margin:2px 0 6px;font-size:12px;color:#404040", text: sub }),
     h(
       "div",
       { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" },
       shapeBox(round.card.shape, round.card.color, 38, true),
-      h("span", { text: "\u2192" }),
+      h("span", { style: "font-weight:700;color:#404040", text: ">>" }),
       h(
         "span",
         { style: "display:flex;gap:4px;flex-wrap:wrap;align-items:center" },
@@ -175,6 +157,10 @@ function helpBody(): HTMLElement {
         "First correct tap scores 1. Wrong tap: -1 point and a 1.5s lockout.",
       ),
     ]),
+    section("Signals", [
+      "Green lamp = MATCH round: one object shares BOTH the card shape and colour.",
+      "Red lamp = NO-MATCH round: no object matches both; tap the only one matching neither.",
+    ]),
     section("Rules", [
       "Each round shows a card (one shape + one color) and a board of objects.",
       "MATCH round: exactly one object matches the card in both shape and color. Every other object shares exactly one attribute.",
@@ -207,6 +193,7 @@ export const reflexRaceGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "you", label: "YOU", initial: "0" },

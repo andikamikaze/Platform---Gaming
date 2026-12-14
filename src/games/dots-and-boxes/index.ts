@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineDotsAction, OnlineDotsState } from "./online";
 import { DotsAndBoxesScene } from "./scene";
@@ -47,42 +48,44 @@ class DotsAndBoxesGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are for practice. They are AI-mode only and are noted on the result screen.",
-      }),
-      actions: [
-        { label: "Best move", onClick: () => this.scene.hintCheat() },
-        { label: "Auto-claim boxes", onClick: () => this.scene.autoClaimCheat() },
-        { label: "Undo move", onClick: () => this.scene.undoCheat() },
-        { label: "Skip bot turn", onClick: () => this.scene.skipBotCheat() },
-        {
-          label: `Random bot: ${this.scene.dumbEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleDumbCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Side counts: ${this.scene.countsEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleCountsCheat();
-            this.cheats();
-          },
-        },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats are for practice. They are AI-mode only and are noted on the result screen.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("best", "Best move", () => {
+            this.shell.hideDialog("cheats");
+            scene.hintCheat();
+          }),
+          cheatAction("claim", "Auto-claim boxes", () => {
+            this.shell.hideDialog("cheats");
+            scene.autoClaimCheat();
+          }),
+          cheatAction("undo", "Undo move", () => {
+            this.shell.hideDialog("cheats");
+            scene.undoCheat();
+          }),
+          cheatAction("skip", "Skip bot turn", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipBotCheat();
+          }),
+        ]),
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("dumb", "Random bot", scene.dumbEnabled, () => scene.toggleDumbCheat()),
+          cheatToggle("counts", "Side counts", scene.countsEnabled, () => scene.toggleCountsCheat()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

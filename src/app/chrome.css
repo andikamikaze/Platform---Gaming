@@ -1,0 +1,575 @@
+/* ============================================================
+ * OS 9x chrome primitives: typography, bevels, controls, CRT.
+ * Loaded after style.css and before desktop.css / ui.css.
+ * ============================================================ */
+
+@font-face {
+  font-family: "Departure Mono";
+  src: url("../assets/fonts/DepartureMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "VT323";
+  src: url("../assets/fonts/VT323-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-ui: "Departure Mono", "IBM Plex Mono", Consolas, "Courier New", monospace;
+  --font-display: "VT323", "Departure Mono", monospace;
+  --font: var(--font-ui);
+  --mono: var(--font-ui);
+  --titlebar-h: 22px;
+  --taskbar-h: 44px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-desktop);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--color-selection);
+  color: #ffffff;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+}
+
+h1 {
+  margin-bottom: 8px;
+  font-size: clamp(32px, 4vw, 40px);
+}
+
+h2 {
+  margin-bottom: 6px;
+  font-size: 24px;
+}
+
+h3 {
+  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+a {
+  color: var(--color-primary);
+}
+
+.icon {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
+.icon-24 {
+  width: 24px;
+  height: 24px;
+}
+
+.icon-32 {
+  width: 32px;
+  height: 32px;
+}
+
+/* ---------- bevels ---------- */
+
+.bevel-out,
+.window,
+.taskbar,
+.start-menu,
+.button,
+.start-button,
+.task-button,
+.tray-button,
+.filter-chip,
+.theme-option span,
+.mode-option,
+.play-button,
+.info-button {
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  border-radius: 0;
+}
+
+.bevel-in,
+.status-cell,
+.input,
+.search-input,
+.mode-select,
+.mode-filter,
+.tray,
+.game-art,
+.progress-track,
+.usage-track {
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  border-radius: 0;
+}
+
+/* ---------- window ---------- */
+
+.window {
+  background: var(--color-window);
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--titlebar-h);
+  padding: 2px 3px 2px 4px;
+  background: var(--color-title);
+  color: var(--color-title-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.title-bar-icon {
+  display: flex;
+  align-items: center;
+}
+
+.title-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title-bar-spacer {
+  flex: 1;
+}
+
+.title-bar-grip {
+  width: 18px;
+  height: 14px;
+  background-image: linear-gradient(var(--color-surface) 0 2px, transparent 2px 4px);
+  background-size: 100% 5px;
+  opacity: 0.8;
+}
+
+.title-bar-button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  border-radius: 0;
+  background: var(--color-surface);
+  color: #000000;
+  cursor: pointer;
+}
+
+.title-bar-button:active {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+}
+
+.window-body {
+  margin: 2px;
+  background: var(--color-surface);
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+}
+
+.window-statusbar {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--color-surface);
+}
+
+.status-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 22px;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.status-tagline {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+.status-links {
+  gap: 10px;
+  flex: none;
+}
+
+.status-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.status-link:hover {
+  color: var(--color-primary);
+}
+
+/* ---------- buttons ---------- */
+
+.button,
+.play-button,
+.info-button,
+.filter-chip,
+.theme-option span,
+.mode-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 700 14px/1.2 var(--font-ui);
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover,
+.play-button:hover,
+.info-button:hover,
+.filter-chip:hover,
+.theme-option span:hover,
+.mode-option:hover {
+  background: var(--color-surface-muted);
+}
+
+.button:active,
+.play-button:active,
+.info-button:active,
+.filter-chip.active,
+.theme-option input:checked + span,
+.mode-option:active {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-surface-muted);
+}
+
+.button-primary {
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.button-primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.button-primary:active {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-primary);
+}
+
+.button-danger {
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+.button-danger:hover {
+  background: #a00000;
+}
+
+.button:disabled,
+.play-button:disabled,
+.info-button:disabled {
+  color: var(--color-border);
+  text-shadow: 1px 1px 0 var(--color-bevel-light);
+  cursor: default;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.icon-button:active {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+}
+
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: 700 14px var(--font-ui);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- fields ---------- */
+
+:where(.app-window, .dialog) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  border-radius: 0;
+  background: #ffffff;
+  color: #000000;
+  font: 400 14px/1.4 var(--font-ui);
+}
+
+:where(.app-window, .dialog) input::placeholder {
+  color: var(--color-text-muted);
+}
+
+:where(.app-window, .dialog) input[type="checkbox"] {
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  border-radius: 0;
+  background: #ffffff;
+  appearance: none;
+  cursor: pointer;
+}
+
+:where(.app-window, .dialog) input[type="checkbox"]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: transparent;
+}
+
+:where(.app-window, .dialog) input[type="checkbox"]:checked::after {
+  background: #000000;
+}
+
+:where(.app-window, .dialog) input[type="radio"] {
+  accent-color: var(--color-primary);
+}
+
+:where(.app-window, .dialog) label {
+  font-size: 14px;
+}
+
+/* ---------- focus ---------- */
+
+:focus-visible {
+  outline: 1px dotted var(--color-focus);
+  outline-offset: 2px;
+}
+
+.button:focus-visible,
+.play-button:focus-visible,
+.info-button:focus-visible,
+.filter-chip:focus-visible,
+.theme-option span:focus-visible {
+  outline-offset: -5px;
+}
+
+.title-bar :focus-visible,
+.desktop-icon:focus-visible,
+.start-menu :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* ---------- scrollbars ---------- */
+
+* {
+  scrollbar-color: var(--color-surface) var(--color-surface-muted);
+  scrollbar-width: auto;
+}
+
+::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+  background: var(--color-surface-muted);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+}
+
+::-webkit-scrollbar-button {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+}
+
+/* ---------- utilities ---------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- motion ---------- */
+
+@keyframes window-open {
+  from {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes crt-flicker {
+  0%,
+  100% {
+    opacity: 0.035;
+  }
+  50% {
+    opacity: 0.065;
+  }
+}
+
+/* ---------- CRT overlay ---------- */
+
+.crt-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  pointer-events: none;
+}
+
+:root[data-crt="scanlines"] .crt-overlay,
+:root[data-crt="full"] .crt-overlay {
+  display: block;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.16) 0,
+    rgba(0, 0, 0, 0.16) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+:root[data-crt="full"] .crt-overlay {
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.16) 0,
+      rgba(0, 0, 0, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 0, 0, 0.04) 0,
+      rgba(0, 255, 0, 0.04) 1px,
+      rgba(0, 0, 255, 0.04) 2px,
+      transparent 3px
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+:root[data-crt="full"] .crt-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.05);
+  animation: crt-flicker 2.4s steps(2, end) infinite;
+}
+
+@media (max-width: 899px) {
+  :root[data-crt="full"] .crt-overlay {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.16) 0,
+      rgba(0, 0, 0, 0.16) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  :root[data-crt="full"] .crt-overlay::after {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-crt="full"] .crt-overlay::after,
+  .reduce-motion .crt-overlay::after {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduce-motion .app-window,
+.reduce-motion .dialog {
+  animation: none !important;
+}

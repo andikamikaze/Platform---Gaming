@@ -2,7 +2,7 @@ export type CheckStatus = "pass" | "fail" | "skip";
 
 export type AuditStatus = "pass" | "fail" | "partial";
 
-export type AuditLogScope = "mount" | "logic" | "ui" | "gameplay" | "win" | "lose" | "error";
+export type AuditLogScope = "mount" | "menu" | "logic" | "ui" | "gameplay" | "win" | "lose" | "error";
 
 export interface AuditLogLine {
   at: number;
@@ -22,6 +22,8 @@ export interface CheckOutcome {
 
 export interface LevelAuditResult {
   level: number;
+  /** Shared main menu is present and its primary action starts the game. */
+  menu?: CheckOutcome;
   logic: CheckOutcome;
   ui: CheckOutcome;
   gameplay: CheckOutcome;
@@ -42,6 +44,7 @@ export interface GameAuditResult {
 
 export function summarizeLevels(levels: readonly LevelAuditResult[]): AuditStatus {
   const checks = levels.flatMap((level) => [
+    ...(level.menu ? [level.menu] : []),
     level.logic,
     level.ui,
     level.gameplay,

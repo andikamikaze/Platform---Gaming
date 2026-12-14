@@ -2,8 +2,9 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { BALLOON_ADAPTER, BALLOON_RACE, type BalloonQuestion } from "./online";
 import { BalloonPopScene } from "./scene";
 
@@ -60,37 +61,33 @@ class BalloonPopGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const toggle = (label: string, on: boolean, apply: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      onClick: () => {
-        apply();
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as campaign progress or best score.",
-      }),
-      actions: [
-        toggle("Auto-pop", scene.auto, () => scene.toggleAuto()),
-        toggle("Highlight target", scene.reveal, () => scene.toggleReveal()),
-        toggle("Rocket shield", scene.shield, () => scene.toggleShield()),
-        { label: "+5 points", onClick: () => scene.cheatScore() },
-        { label: "+1 life", onClick: () => scene.cheatLife() },
-        { label: "+10s time", onClick: () => scene.cheatTime() },
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are not saved as campaign progress or best score.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("auto", "Auto-pop", scene.auto, () => scene.toggleAuto()),
+          cheatToggle("reveal", "Highlight target", scene.reveal, () => scene.toggleReveal()),
+          cheatToggle("shield", "Rocket shield", scene.shield, () => scene.toggleShield()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("score", "+5 points", () => scene.cheatScore()),
+          cheatAction("life", "+1 life", () => scene.cheatLife()),
+          cheatAction("time", "+10s time", () => scene.cheatTime()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

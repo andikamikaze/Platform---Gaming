@@ -37,7 +37,7 @@ export function createSmokePage(): Page {
     el: shell.root,
     mounted() {
       // Phaser measures its parent, so it must run after the shell is in the DOM.
-      host.mount({ parent: shell.stage, scenes: created.scenes });
+      host.mount({ parent: shell.viewport, scenes: created.scenes });
     },
     destroy() {
       host.destroy();

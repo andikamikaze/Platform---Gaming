@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PipeConnectScene } from "./scene";
 
@@ -35,43 +36,42 @@ class PipeConnectGame implements GameInstance {
   }
 
   cheats(): void {
-    const refresh = (): void => this.cheats();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats flag the run: a cheated win still unlocks the next level but never records a best.",
-      }),
-      actions: [
-        {
-          label: `Solution hint: ${this.scene.hintActive ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleHint();
-            refresh();
-          },
-        },
-        {
-          label: `Freeze bot: ${this.scene.botFrozen ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.runCheat("freeze");
-            refresh();
-          },
-        },
-        {
-          label: `Unlimited moves: ${this.scene.unlimitedMoves ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.runCheat("unlimited");
-            refresh();
-          },
-        },
-        { label: "+15 moves", onClick: () => this.scene.runCheat("turns") },
-        { label: "Fix one pipe", onClick: () => this.scene.runCheat("fix") },
-        { label: "Instant win", variant: "primary", onClick: () => this.scene.runCheat("win") },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats flag the run: a cheated win still unlocks the next level but never records a best.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("hint", "Solution hint", scene.hintActive, () => {
+            scene.toggleHint();
+          }),
+          cheatToggle("freeze", "Freeze bot", scene.botFrozen, () => {
+            scene.runCheat("freeze");
+          }),
+          cheatToggle("unlimited", "Unlimited moves", scene.unlimitedMoves, () => {
+            scene.runCheat("unlimited");
+          }),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("turns", "+15 moves", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("turns");
+          }),
+          cheatAction("fix", "Fix one pipe", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("fix");
+          }),
+          cheatAction(
+            "win",
+            "Instant win",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.runCheat("win");
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

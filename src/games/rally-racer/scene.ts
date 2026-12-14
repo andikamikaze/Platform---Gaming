@@ -1,12 +1,30 @@
 /*
  * Phaser view for Rally Racer. Track generation, physics, AI and race state
- * live in logic.ts/session.ts; this file draws the world (track, surfaces,
- * skid marks, cars, ghost) and the in-arena overlays (countdown, pace notes,
- * wrong-way and flash messages), and turns keyboard, pointer and pad input
- * into rally controls.
+ * live in logic.ts/session.ts; this file draws the world (dithered track,
+ * surfaces, skid marks, pixel cars, ghost) and the in-arena overlays
+ * (countdown, pace notes, wrong-way and flash messages), and turns keyboard,
+ * pointer and pad input into rally controls.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   SAMPLE_SPACING,
@@ -16,6 +34,7 @@ import {
   type RallyCheatKey,
   type RallyInput,
   type RallyTrack,
+  type SurfaceId,
   clamp,
   formatTime,
   ghostAt,
@@ -25,12 +44,78 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { MODE_LIST, RallySession, type RallyResult } from "./session";
 
-const BACKGROUND = 0x0f1218;
-const TRACK_EDGE = 0x9aa5ae;
-const TRACK_WHITE = 0xffffff;
-const START_DARK = 0x111827;
-const GHOST_FILL = "#475569";
-const TEXT_INK = "#f5f7fa";
+const C = cartridge("rally-racer");
+
+/* ------------------------------- VGA roles ------------------------------- */
+
+/** Field around the circuit, dithered in the background tile. */
+const FIELD = VGA.green;
+const FIELD_DEEP = MIX.deepGreen;
+const FIELD_SNOW = VGA.white;
+const FIELD_SNOW_DEEP = MIX.silverLight;
+/** Dirt verge between the track edge and the field. */
+const VERGE = MIX.brown;
+const VERGE_DEEP = MIX.deepOlive;
+
+/** Base + texture step per surface, all snapped onto the VGA set. */
+const SURFACE_PAIRS: Record<SurfaceId, readonly [number, number]> = {
+  asphalt: [MIX.inkMuted, VGA.gray],
+  gravel: [VGA.gray, VGA.silver],
+  dirt: [MIX.brown, MIX.brownLight],
+  snow: [VGA.white, MIX.silverLight],
+  grass: [VGA.green, MIX.deepGreen],
+};
+
+/** Darker VGA partner for a car body colour, used as the sprite shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.lime]: VGA.green,
+  [VGA.purple]: MIX.deepPurple,
+  [VGA.magenta]: VGA.purple,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.gray]: MIX.inkMuted,
+  [VGA.silver]: VGA.gray,
+  [VGA.white]: VGA.silver,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/* -------------------------------- sprites -------------------------------- */
+
+/** 20x11 top-down rally car pointing right; stamped at 2x in world units. */
+const CAR_ROWS = [
+  ".....KWWWWWWWWK.....",
+  "....KRRRRRRRRRRK....",
+  "...KRRRRRRRRRRRRK...",
+  "..KKRRSSSSSSSSRRKK..",
+  ".KTTKRSSSSSSSSRKTTK.",
+  ".KTTKRSSSSSSSSRKTTK.",
+  "..KKRRSSSSSSSSRRKK..",
+  "...KRRRRRRRRRRRRK...",
+  "....KRRRRRRRRRRK....",
+  ".....KrrrrrrrrK.....",
+  "......KKKKKKKK......",
+] as const;
+
+/** Nitro flame trailing off the rear of the car. */
+const FLAME_ROWS = [
+  "..O..",
+  ".OOY.",
+  "OOYYY",
+  ".OOY.",
+  "..O..",
+] as const;
+
+const GHOST_FILL = hex(VGA.gray);
 
 const HUD_INTERVAL_MS = 100;
 const RESULT_DELAY_MS = 650;
@@ -42,8 +127,9 @@ export interface RallyRacerSceneHooks {
 
 interface CarNode {
   container: Phaser.GameObjects.Container;
-  damage: Phaser.GameObjects.Rectangle;
-  flame: Phaser.GameObjects.Rectangle;
+  damage: Phaser.GameObjects.Graphics;
+  flame: Phaser.GameObjects.Graphics;
+  dmgBucket: number;
 }
 
 interface PointerState {
@@ -51,6 +137,13 @@ interface PointerState {
   right: boolean;
   x: number;
   y: number;
+}
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 const DRIVING_KEYS = new Set([
@@ -72,6 +165,7 @@ export class RallyRacerScene extends Phaser.Scene {
   private readonly hooks: RallyRacerSceneHooks;
   private readonly session: RallySession;
 
+  private fieldSprite: Phaser.GameObjects.TileSprite | null = null;
   private trackGraphics: Phaser.GameObjects.Graphics | null = null;
   private marksGraphics: Phaser.GameObjects.Graphics | null = null;
   private carLayer: Phaser.GameObjects.Container | null = null;
@@ -83,6 +177,16 @@ export class RallyRacerScene extends Phaser.Scene {
   private flashText: Phaser.GameObjects.Text | null = null;
   private countText: Phaser.GameObjects.Text | null = null;
 
+  private hudG: Phaser.GameObjects.Graphics | null = null;
+  private hudSpeedText: Phaser.GameObjects.Text | null = null;
+  private hudTimeText: Phaser.GameObjects.Text | null = null;
+  private hudLapText: Phaser.GameObjects.Text | null = null;
+  private hudNitroText: Phaser.GameObjects.Text | null = null;
+  private hudBox: WellBox = { x: 0, y: 0, w: 0, h: 0 };
+  private hudWells: WellBox[] = [];
+  private hudNitro = 100;
+  private hudDamage = 0;
+
   private readonly carNodes = new Map<RallyCar, CarNode>();
   private trackKey = "";
   private marksVersion = -1;
@@ -93,6 +197,8 @@ export class RallyRacerScene extends Phaser.Scene {
   private resultPending: RallyResult | null = null;
   private resultScheduled = false;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+  private countTween: Phaser.Tweens.Tween | null = null;
+  private lastCount = "";
 
   constructor(shell: GameShell, hooks: RallyRacerSceneHooks) {
     super("rally-racer");
@@ -105,55 +211,66 @@ export class RallyRacerScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(FIELD);
+    this.fieldSprite = this.add
+      .tileSprite(0, 0, 8, 8, patternKey(this, false))
+      .setOrigin(0, 0);
     this.trackGraphics = this.add.graphics();
     this.marksGraphics = this.add.graphics();
-    this.ghostContainer = this.add.container(0, 0).setAlpha(0.38).setVisible(false);
+    this.ghostContainer = this.add.container(0, 0).setAlpha(0.45).setVisible(false);
     const ghostBody = this.add.graphics();
     this.drawCarBody(ghostBody, GHOST_FILL, false);
     this.ghostContainer.add(ghostBody);
     this.carLayer = this.add.container(0, 0);
     this.followTarget = this.add.zone(0, 0, 1, 1);
 
-    this.notesText = this.makeText(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "15px",
-      fontStyle: "bold",
-      color: TEXT_INK,
-      align: "center",
-      backgroundColor: "rgba(2,6,23,0.78)",
-      padding: { x: 10, y: 6 },
-    }).setOrigin(0.5, 0);
-    this.wrongText = this.makeText(0, 0, "Wrong way", {
-      fontFamily: "system-ui, sans-serif",
-      fontSize: "20px",
-      fontStyle: "bold",
-      color: "#ffffff",
-      backgroundColor: "#ef4444",
-      padding: { x: 12, y: 6 },
-    })
+    this.notesText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(14, hex(VGA.white), { bold: true }),
+        align: "center",
+        backgroundColor: hex(VGA.navy),
+        padding: { x: 10, y: 6 },
+      })
+      .setOrigin(0.5, 0);
+    this.wrongText = this.add
+      .text(0, 0, "\u25c0 WRONG WAY", {
+        ...pixelTextStyle(16, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.maroon),
+        padding: { x: 12, y: 6 },
+      })
       .setOrigin(0.5)
       .setVisible(false);
-    this.flashText = this.makeText(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "14px",
-      fontStyle: "bold",
-      color: "#ffffff",
-      backgroundColor: "rgba(17,24,39,0.85)",
-      padding: { x: 10, y: 5 },
-    })
+    this.flashText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(14, hex(VGA.black), { bold: true }),
+        backgroundColor: hex(VGA.yellow),
+        padding: { x: 10, y: 5 },
+      })
       .setOrigin(0.5)
       .setVisible(false);
-    this.countText = this.makeText(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "86px",
-      fontStyle: "bold",
-      color: TEXT_INK,
-      stroke: "#0b0d10",
-      strokeThickness: 8,
-    })
+    this.countText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }),
+        align: "center",
+        backgroundColor: hex(VGA.navy),
+        padding: { x: 14, y: 2 },
+      })
       .setOrigin(0.5)
       .setVisible(false);
+
+    this.hudG = this.add.graphics();
+    this.hudSpeedText = this.add
+      .text(0, 0, "SPD\n0", { ...pixelTextStyle(14, hex(VGA.lime), { bold: true }), align: "center", lineSpacing: -4 })
+      .setOrigin(0.5);
+    this.hudTimeText = this.add
+      .text(0, 0, "TIME\n0:00.00", { ...pixelTextStyle(14, hex(VGA.white), { bold: true }), align: "center", lineSpacing: -4 })
+      .setOrigin(0.5);
+    this.hudLapText = this.add
+      .text(0, 0, "LAP\n1/1", { ...pixelTextStyle(14, hex(VGA.yellow), { bold: true }), align: "center", lineSpacing: -4 })
+      .setOrigin(0.5);
+    this.hudNitroText = this.add
+      .text(0, 0, "N2O", pixelTextStyle(12, hex(VGA.silver), { bold: true }))
+      .setOrigin(0.5, 0);
 
     this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height);
     this.uiCamera.setZoom(1);
@@ -163,8 +280,13 @@ export class RallyRacerScene extends Phaser.Scene {
       this.wrongText,
       this.flashText,
       this.countText,
+      this.hudG,
+      this.hudSpeedText,
+      this.hudTimeText,
+      this.hudLapText,
+      this.hudNitroText,
     ]);
-    this.uiCamera.ignore([this.trackGraphics, this.marksGraphics, this.ghostContainer]);
+    this.uiCamera.ignore([this.fieldSprite, this.trackGraphics, this.marksGraphics, this.ghostContainer]);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -350,16 +472,8 @@ export class RallyRacerScene extends Phaser.Scene {
   private resetView(): void {
     this.trackKey = "";
     this.marksVersion = -1;
+    this.lastCount = "";
     this.updateHud();
-  }
-
-  private makeText(
-    x: number,
-    y: number,
-    text: string,
-    style: Phaser.Types.GameObjects.Text.TextStyle,
-  ): Phaser.GameObjects.Text {
-    return this.add.text(x, y, text, style);
   }
 
   /* --------------------------------- input --------------------------------- */
@@ -541,8 +655,40 @@ export class RallyRacerScene extends Phaser.Scene {
     this.uiCamera?.setSize(width, height);
     this.notesText?.setPosition(width / 2, 14);
     this.wrongText?.setPosition(width / 2, usableHeight * 0.4);
-    this.flashText?.setPosition(width / 2, usableHeight - 42);
+    this.flashText?.setPosition(width / 2, usableHeight - 96);
     this.countText?.setPosition(width / 2, usableHeight / 2);
+    this.layoutHud(width, usableHeight);
+  }
+
+  /** Silver instrument bar with sunken wells for speed, time, lap and nitro. */
+  private layoutHud(width: number, usableHeight: number): void {
+    const barW = Math.round(Math.min(380, Math.max(180, width - 16)));
+    const barH = 44;
+    const x = Math.round((width - barW) / 2);
+    const y = Math.round(usableHeight - barH - 8);
+    this.hudBox = { x, y, w: barW, h: barH };
+
+    const innerX = x + 4;
+    const innerY = y + 4;
+    const innerW = barW - 8;
+    const innerH = barH - 8;
+    const gap = 4;
+    const wSpeed = Math.round(innerW * 0.22);
+    const wTime = Math.round(innerW * 0.34);
+    const wLap = Math.round(innerW * 0.16);
+    const wNitro = innerW - wSpeed - wTime - wLap - gap * 3;
+    this.hudWells = [
+      { x: innerX, y: innerY, w: wSpeed, h: innerH },
+      { x: innerX + wSpeed + gap, y: innerY, w: wTime, h: innerH },
+      { x: innerX + wSpeed + wTime + gap * 2, y: innerY, w: wLap, h: innerH },
+      { x: innerX + wSpeed + wTime + wLap + gap * 3, y: innerY, w: wNitro, h: innerH },
+    ];
+    const [speedWell, timeWell, lapWell, nitroWell] = this.hudWells;
+    if (speedWell) this.hudSpeedText?.setPosition(speedWell.x + speedWell.w / 2, speedWell.y + speedWell.h / 2);
+    if (timeWell) this.hudTimeText?.setPosition(timeWell.x + timeWell.w / 2, timeWell.y + timeWell.h / 2);
+    if (lapWell) this.hudLapText?.setPosition(lapWell.x + lapWell.w / 2, lapWell.y + lapWell.h / 2);
+    if (nitroWell) this.hudNitroText?.setPosition(nitroWell.x + nitroWell.w / 2, nitroWell.y + 5);
+    this.drawHudFrame();
   }
 
   private followPlayer(): void {
@@ -550,8 +696,17 @@ export class RallyRacerScene extends Phaser.Scene {
     const track = this.session.track;
     const [minX, minY, maxX, maxY] = track.bounds;
     camera.setBounds(minX - 800, minY - 800, maxX - minX + 1600, maxY - minY + 1600);
-    camera.setBackgroundColor(Phaser.Display.Color.HexStringToColor(track.bg).color);
+    const snowy = this.isSnowy(track);
+    camera.setBackgroundColor(snowy ? FIELD_SNOW : FIELD);
+    this.fieldSprite
+      ?.setTexture(patternKey(this, snowy))
+      .setPosition(minX - 800, minY - 800)
+      .setSize(maxX - minX + 1600, maxY - minY + 1600);
     if (this.followTarget) camera.startFollow(this.followTarget, true, 0.12, 0.12);
+  }
+
+  private isSnowy(track: RallyTrack): boolean {
+    return track.surf[Math.floor(track.N / 2)] === "snow";
   }
 
   /* -------------------------------- rendering ------------------------------- */
@@ -577,74 +732,131 @@ export class RallyRacerScene extends Phaser.Scene {
     const g = this.trackGraphics;
     if (!g) return;
     g.clear();
-    const runColor = Phaser.Display.Color.HexStringToColor(track.run).color;
-    const trace = (): void => {
-      const first = track.pts[0];
-      if (!first) return;
-      g.beginPath();
-      g.moveTo(first[0], first[1]);
-      for (let i = 1; i < track.N; i += 1) {
-        const point = track.pts[i];
-        if (point) g.lineTo(point[0], point[1]);
-      }
-      g.closePath();
+    const N = track.N;
+    const half = TRACK_WIDTH / 2;
+
+    const point = (i: number): readonly [number, number] =>
+      track.pts[((i % N) + N) % N] ?? [0, 0];
+    const normal = (i: number): readonly [number, number] => {
+      const a = point(i);
+      const b = point(i + 1);
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      return [-dy / len, dx / len];
     };
+    const tangent = (i: number): readonly [number, number] => {
+      const a = point(i);
+      const b = point(i + 1);
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      return [dx / len, dy / len];
+    };
+    const ring = (from: number, to: number, offset: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      for (let i = from; i <= to; i += 1) {
+        const p = point(i);
+        const n = normal(i);
+        out.push([p[0] + n[0] * offset, p[1] + n[1] * offset]);
+      }
+      return out;
+    };
+    const strip = (from: number, to: number, offset: number): Array<[number, number]> => [
+      ...ring(from, to, offset),
+      ...ring(from, to, -offset).reverse(),
+    ];
+    const band = (from: number, to: number, outer: number, inner: number): Array<[number, number]> => [
+      ...ring(from, to, outer),
+      ...ring(from, to, inner).reverse(),
+    ];
 
-    trace();
-    g.lineStyle(TRACK_WIDTH + 104, TRACK_EDGE, 1);
-    g.strokePath();
-    trace();
-    g.lineStyle(TRACK_WIDTH + 100, runColor, 1);
-    g.strokePath();
-    trace();
-    g.lineStyle(TRACK_WIDTH + 6, TRACK_WHITE, 0.8);
-    g.strokePath();
+    /* Dirt verge around the circuit. */
+    fillPolygon(g, strip(0, N, half + 64), VERGE);
+    ditherPolygon(g, band(0, N, half + 64, half + 32), VERGE_DEEP, {
+      rowStep: 6,
+      period: 8,
+      duty: 3,
+    });
 
+    /* Stepped barrier posts along the verge. */
+    for (let i = 0; i < N; i += 18) {
+      const p = point(i);
+      const n = normal(i);
+      const x = Math.round(p[0] + n[0] * (half + 54));
+      const y = Math.round(p[1] + n[1] * (half + 54));
+      const light = Math.floor(i / 18) % 2 === 0;
+      pixelRect(g, x - 3, y - 3, 6, 6, VGA.black);
+      pixelRect(g, x - 2, y - 2, 4, 4, light ? VGA.white : VGA.red);
+    }
+
+    /* Dark outer rim then the white track edge. */
+    fillPolygon(g, strip(0, N, half + 8), VGA.black);
+    fillPolygon(g, strip(0, N, half + 2), VGA.white);
+
+    /* Surface runs: flat VGA base with a dithered band on both edges. */
     let i = 0;
-    while (i < track.N) {
+    while (i < N) {
       const surface = track.surf[i] ?? "asphalt";
       let j = i;
-      while (j < track.N && (track.surf[j] ?? "asphalt") === surface) j += 1;
-      const first = track.pts[i];
-      if (first) {
-        g.beginPath();
-        g.moveTo(first[0], first[1]);
-        for (let k = i + 1; k <= j; k += 1) {
-          const point = track.pts[k % track.N];
-          if (point) g.lineTo(point[0], point[1]);
-        }
-        g.lineStyle(
-          TRACK_WIDTH,
-          Phaser.Display.Color.HexStringToColor(SURFACES[surface].color).color,
-          1,
-        );
-        g.strokePath();
-      }
+      while (j < N && (track.surf[j] ?? "asphalt") === surface) j += 1;
+      const pair = SURFACE_PAIRS[surface] ?? SURFACE_PAIRS.asphalt;
+      const [base, alt] = pair;
+      fillPolygon(g, strip(i, j, half - 3), base);
+      ditherPolygon(g, band(i, j, half - 3, half - 23), alt, { rowStep: 6, period: 8, duty: 4 });
+      ditherPolygon(g, band(i, j, -half + 3, -half + 23), alt, { rowStep: 6, period: 8, duty: 4 });
       i = j;
     }
 
-    g.lineStyle(3, TRACK_WHITE, 0.45);
+    /* Centre dashes: black under-stroke keeps them readable on every surface. */
     const dashCycle = 34 / SAMPLE_SPACING;
     const dashLength = 14 / SAMPLE_SPACING;
-    for (let s = 0; s < track.N; s += dashCycle) {
+    for (let s = 0; s < N; s += dashCycle) {
       const a = pointAt(track, s);
       const b = pointAt(track, s + dashLength);
-      g.lineBetween(a[0], a[1], b[0], b[1]);
+      pixelLine(g, a[0], a[1], b[0], b[1], VGA.black, 5);
+      pixelLine(g, a[0], a[1], b[0], b[1], VGA.white, 3);
     }
 
-    const start = pointAt(track, 0);
-    const angle = track.ang[0] ?? 0;
+    /* Start/finish checker, rasterised as rotated quads. */
     const cell = TRACK_WIDTH / 8;
-    g.save();
-    g.translateCanvas(start[0], start[1]);
-    g.rotateCanvas(angle);
+    const at = (across: number, along: number): [number, number] => {
+      const p = point(0);
+      const n = normal(0);
+      const t = tangent(0);
+      return [p[0] + n[0] * across + t[0] * along, p[1] + n[1] * across + t[1] * along];
+    };
     for (let row = 0; row < 8; row += 1) {
       for (let col = 0; col < 2; col += 1) {
-        g.fillStyle((row + col) % 2 ? START_DARK : TRACK_WHITE, 1);
-        g.fillRect(-10 + col * 10, -TRACK_WIDTH / 2 + row * cell, 10, cell);
+        const across0 = -half + row * cell;
+        const across1 = across0 + cell;
+        const along0 = -8 + col * 8;
+        const along1 = along0 + 8;
+        fillPolygon(
+          g,
+          [at(across0, along0), at(across1, along0), at(across1, along1), at(across0, along1)],
+          (row + col) % 2 === 0 ? VGA.white : VGA.black,
+        );
       }
     }
-    g.restore();
+
+    /* Checkpoint gates: stepped posts plus a dashed marker line. */
+    for (const cp of track.cp) {
+      const p = point(cp);
+      const n = normal(cp);
+      for (const side of [1, -1] as const) {
+        const x = Math.round(p[0] + n[0] * side * (half + 10));
+        const y = Math.round(p[1] + n[1] * side * (half + 10));
+        pixelRect(g, x - 6, y - 6, 12, 12, VGA.black);
+        pixelRect(g, x - 4, y - 4, 8, 8, C.reward);
+        pixelRect(g, x - 4, y - 4, 4, 4, VGA.white);
+      }
+      for (let k = -2; k <= 2; k += 1) {
+        const x = Math.round(p[0] + n[0] * k * (half / 2.5));
+        const y = Math.round(p[1] + n[1] * k * (half / 2.5));
+        pixelRect(g, x - 2, y - 2, 4, 4, C.reward);
+      }
+    }
   }
 
   private buildCarNodes(): void {
@@ -652,40 +864,62 @@ export class RallyRacerScene extends Phaser.Scene {
     this.carNodes.clear();
     for (const car of this.session.cars) {
       const container = this.add.container(car.x, car.y);
+      const flame = this.add.graphics();
+      stampSprite(flame, FLAME_ROWS, { Y: VGA.yellow, O: VGA.red }, -26, 0, 2);
+      flame.setVisible(false);
       const body = this.add.graphics();
       this.drawCarBody(body, car.color, car.human !== null);
-      const damage = this.add.rectangle(0, 0, 38, 18, 0x000000, 0);
-      const flame = this.add.rectangle(-25, 0, 12, 8, 0xf97316).setVisible(false);
-      container.add([body, damage, flame]);
+      const damage = this.add.graphics();
+      container.add([flame, body, damage]);
       this.carLayer?.add(container);
       // Camera.ignore only walks existing children, so filter each new node.
       this.uiCamera?.ignore(container);
-      this.carNodes.set(car, { container, damage, flame });
+      this.carNodes.set(car, { container, damage, flame, dmgBucket: 0 });
     }
   }
 
   private drawCarBody(g: Phaser.GameObjects.Graphics, color: string, mine: boolean): void {
-    const parsed = color.startsWith("#") ? Number.parseInt(color.slice(1), 16) : 0x94a3b8;
-    const fill = Number.isFinite(parsed) ? parsed : 0x94a3b8;
-    g.fillStyle(0x000000, 0.2);
-    g.fillRect(-17, -6, 38, 20);
-    g.fillStyle(fill, 1);
-    g.fillRect(-19, -9, 38, 18);
-    g.fillStyle(0xffffff, 0.88);
-    g.fillRect(1, -6, 9, 12);
-    g.fillStyle(0x111827, 0.35);
-    g.fillRect(-19, -9, 5, 18);
+    const base = snapToPalette(color);
+    const palette: Record<string, number> = {
+      K: VGA.black,
+      R: base,
+      r: shadeOf(base),
+      W: VGA.white,
+      S: VGA.navy,
+      T: VGA.black,
+    };
+    // Hard drop shadow, then the beveled body: light roof row, shaded skirt.
+    stampSprite(
+      g,
+      CAR_ROWS,
+      { K: VGA.black, R: VGA.black, r: VGA.black, W: VGA.black, S: VGA.black, T: VGA.black },
+      2,
+      3,
+      2,
+    );
+    stampSprite(g, CAR_ROWS, palette, 0, 0, 2);
     if (mine) {
-      g.lineStyle(2, 0xe8f1ff, 1);
-      g.strokeRect(-19, -9, 38, 18);
+      pixelRect(g, 19, -6, 2, 12, VGA.white);
+      pixelRect(g, -21, -6, 2, 12, VGA.cyan);
     }
   }
 
   private updateCars(): void {
+    const flicker = Math.floor(this.session.t * 10) % 2 === 0;
     for (const [car, node] of this.carNodes) {
       node.container.setPosition(car.x, car.y).setRotation(car.a);
-      node.damage.setFillStyle(0x000000, (car.dmg / 100) * 0.5);
-      node.flame.setVisible(car.nitroOn);
+      const bucket = Math.min(4, Math.floor(car.dmg / 25));
+      if (bucket !== node.dmgBucket) {
+        node.dmgBucket = bucket;
+        node.damage.clear();
+        for (let i = 0; i < bucket; i += 1) {
+          const px = -14 + (i % 2) * 10;
+          const py = -8 + Math.floor(i / 2) * 9;
+          pixelRect(node.damage, px, py, 7, 7, VGA.maroon);
+          pixelRect(node.damage, px + 1, py + 1, 3, 3, VGA.red);
+        }
+      }
+      node.flame.setVisible(car.nitroOn && flicker);
     }
   }
 
@@ -707,9 +941,10 @@ export class RallyRacerScene extends Phaser.Scene {
     const g = this.marksGraphics;
     if (!g) return;
     g.clear();
-    g.fillStyle(0x000000, 0.22);
     for (const mark of this.session.marks) {
-      if (mark) g.fillRect(mark[0] - 2, mark[1] - 2, 4, 4);
+      if (!mark) continue;
+      pixelRect(g, mark[0] - 2, mark[1] - 2, 3, 3, VGA.black);
+      pixelRect(g, mark[0] + 1, mark[1] + 1, 2, 2, MIX.deepGray);
     }
   }
 
@@ -718,15 +953,23 @@ export class RallyRacerScene extends Phaser.Scene {
     const count = this.countText;
     if (count) {
       if (session.phase === "countdown") {
-        count
-          .setVisible(true)
-          .setAlpha(1)
-          .setText(session.countdown > 3 ? "Ready" : String(Math.ceil(session.countdown)))
-          .setColor(TEXT_INK);
+        const label = session.countdown > 3 ? "Ready" : String(Math.ceil(session.countdown));
+        if (label !== this.lastCount) {
+          this.lastCount = label;
+          count.setText(label).setColor(hex(VGA.white)).setBackgroundColor(hex(VGA.navy));
+          this.pulseCount();
+        }
+        count.setVisible(true).setAlpha(1);
       } else if (session.phase === "race" && session.t < 0.8) {
-        count.setVisible(true).setText("GO").setColor("#4ade80").setAlpha(1 - session.t / 0.8);
+        if (this.lastCount !== "GO") {
+          this.lastCount = "GO";
+          count.setText("GO").setColor(hex(VGA.lime)).setBackgroundColor(hex(VGA.navy));
+          this.pulseCount();
+        }
+        count.setVisible(true).setAlpha(1 - Math.floor((session.t / 0.8) * 4) / 4);
       } else {
         count.setVisible(false);
+        this.lastCount = "";
       }
     }
 
@@ -756,10 +999,27 @@ export class RallyRacerScene extends Phaser.Scene {
       }
     }
 
-    this.wrongText?.setVisible(session.phase === "race" && session.player.wrong);
+    const wrong = session.phase === "race" && session.player.wrong;
+    this.wrongText
+      ?.setVisible(wrong)
+      .setBackgroundColor(Math.floor(session.t * 4) % 2 === 0 ? hex(VGA.maroon) : hex(VGA.black));
     const flash = session.player.flash;
     const visible = flash && session.t < flash.u ? flash : null;
     this.flashText?.setVisible(Boolean(visible)).setText(visible?.t ?? "");
+  }
+
+  private pulseCount(): void {
+    const text = this.countText;
+    if (!text) return;
+    this.countTween?.stop();
+    text.setScale(1.4);
+    this.countTween = this.tweens.add({
+      targets: text,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 180,
+      ease: (t: number) => Math.floor(t * 3) / 3,
+    });
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -785,6 +1045,51 @@ export class RallyRacerScene extends Phaser.Scene {
     this.shell.setChip("target", session.targetLabel);
     this.shell.setChip("dmg", `${Math.round(car.dmg)}%`);
     this.shell.setChip("status", this.statusText());
+
+    this.hudSpeedText?.setText(`SPD\n${Math.round(Math.hypot(car.vx, car.vy) * 0.5)}`);
+    this.hudTimeText?.setText(
+      `TIME\n${formatTime(session.phase === "countdown" ? 0 : car.finished ? car.finishTime : session.t)}`,
+    );
+    this.hudLapText?.setText(`LAP\n${Math.min(session.laps, car.lap + 1)}/${session.laps}`);
+    this.hudNitro = Math.round(car.nitro);
+    this.hudDamage = Math.round(car.dmg);
+    this.drawHudFrame();
+  }
+
+  private drawHudFrame(): void {
+    const g = this.hudG;
+    if (!g) return;
+    const { x, y, w, h } = this.hudBox;
+    if (w <= 0 || h <= 0) return;
+    g.clear();
+    hardShadow(g, x, y, w, h, 3, VGA.black);
+    bevelRect(g, x, y, w, h, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
+    });
+    for (const well of this.hudWells) {
+      wellRect(g, well.x, well.y, well.w, well.h, VGA.black, {
+        light: VGA.silver,
+        dark: MIX.inkMuted,
+        thickness: 2,
+      });
+    }
+    const nitroWell = this.hudWells[3];
+    if (!nitroWell) return;
+    const count = 8;
+    const inner = nitroWell.w - 10;
+    const segW = Math.max(2, Math.floor((inner - (count - 1) * 2) / count));
+    const filled = Math.round((this.hudNitro / 100) * count);
+    const dmgFilled = Math.round((this.hudDamage / 100) * count);
+    const barY = nitroWell.y + nitroWell.h - 15;
+    const color = this.hudNitro < 25 ? VGA.red : C.accent;
+    for (let i = 0; i < count; i += 1) {
+      const sx = nitroWell.x + 5 + i * (segW + 2);
+      pixelRect(g, sx, barY, segW, 6, i < filled ? color : MIX.deepGray);
+      pixelRect(g, sx, barY + 8, segW, 3, i < dmgFilled ? VGA.maroon : MIX.deepGray);
+    }
   }
 
   private statusText(): string {
@@ -873,4 +1178,11 @@ export class RallyRacerScene extends Phaser.Scene {
     this.resultScheduled = false;
     this.resultPending = null;
   }
+}
+
+/** Field dither tile: grass checker normally, a light snow weave on snow stages. */
+function patternKey(scene: Phaser.Scene, snowy: boolean): string {
+  return snowy
+    ? patternTexture(scene, "rally-field-snow", FIELD_SNOW, FIELD_SNOW_DEEP, DITHER.check25, 4)
+    : patternTexture(scene, "rally-field-grass", FIELD, FIELD_DEEP, DITHER.check50, 4);
 }

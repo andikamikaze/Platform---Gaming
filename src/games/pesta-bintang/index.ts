@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHARACTERS } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
@@ -55,25 +56,38 @@ class PestaBintangGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.isOnline) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Assisted runs still clear levels but do not save best scores.",
-      }),
-      actions: [
-        { label: "+20 coins", onClick: () => scene.cheatCoins() },
-        { label: "+1 Star", onClick: () => scene.cheatStar() },
-        { label: "Force a minigame", onClick: () => scene.cheatForceMinigame() },
-        { label: "Skip this turn", onClick: () => scene.cheatSkipTurn() },
+    this.shell.showCheats({
+      note: "Offline only. Assisted runs still clear levels but do not save best scores.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("coins", "+20 coins", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatCoins();
+          }),
+          cheatAction("star", "+1 Star", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatStar();
+          }),
+          cheatAction("minigame", "Force a minigame", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatForceMinigame();
+          }),
+          cheatAction("skip", "Skip this turn", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatSkipTurn();
+          }),
+        ]),
       ],
     });
   }

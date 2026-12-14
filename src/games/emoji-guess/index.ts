@@ -3,7 +3,8 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { EmojiGuessCard } from "./logic";
 import { EMOJI_ADAPTER, EMOJI_RACE } from "./online";
 import { EmojiGuessScene } from "./scene";
@@ -56,32 +57,45 @@ class EmojiGuessGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const action = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
-      label,
-      variant,
-      onClick: run,
-    });
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and are not saved as progress.",
-      }),
-      actions: [
-        action("Reveal answer", () => scene.revealCheat()),
-        action("Solve this card", () => scene.solveCheat(), "primary"),
-        action("Free letter", () => scene.freeLetterCheat()),
-        action("Refill tries", () => scene.refillTriesCheat()),
+    this.shell.showCheats({
+      note: "Cheat runs are marked assisted and are not saved as progress.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("reveal", "Reveal answer", () => {
+            this.shell.hideDialog("cheats");
+            scene.revealCheat();
+          }),
+          cheatAction(
+            "solve",
+            "Solve this card",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.solveCheat();
+            },
+            { variant: "primary" },
+          ),
+          cheatAction("letter", "Free letter", () => {
+            this.shell.hideDialog("cheats");
+            scene.freeLetterCheat();
+          }),
+          cheatAction("tries", "Refill tries", () => {
+            this.shell.hideDialog("cheats");
+            scene.refillTriesCheat();
+          }),
+        ]),
       ],
     });
   }

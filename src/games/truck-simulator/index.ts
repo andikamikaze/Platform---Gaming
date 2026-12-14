@@ -46,6 +46,7 @@ export const truckSimulatorGame: GameDefinition = {
       { key: "time", label: "TIME", initial: "0:00" },
     ],
     pad: { dpad: true },
+    pixelArt: true,
   },
   create({ shell }) {
     return new TruckSimulatorGame(shell);

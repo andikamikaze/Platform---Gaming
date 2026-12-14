@@ -2,9 +2,10 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { PAYTABLE, RTP, type SlotCheatOp, type SymbolId } from "./logic";
+import { PAYTABLE, RTP, type SymbolId } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { SLOT_ADAPTER, SLOT_RACE, type SlotQuestion } from "./online";
 import { SlotMachineScene } from "./scene";
@@ -62,73 +63,49 @@ class SlotMachineGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const cheats = scene.cheats;
-    const toggle = (label: string, on: boolean, op: SlotCheatOp): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        scene.applyCheat(op);
-        this.cheats();
-      },
-    });
-    const force = (symbol: SymbolId): DialogAction => ({
-      label: `${cheats.force === symbol ? "\u2022 " : ""}Force 3\u00d7 ${symbol}`,
-      close: false,
-      onClick: () => {
-        scene.applyCheat("force", symbol);
-        this.cheats();
-      },
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Cheat runs still unlock levels, but do not count toward best scores.",
-      }),
-      actions: [
-        toggle("Free spins", cheats.free, "free"),
-        toggle("Lucky reels", cheats.lucky, "lucky"),
-        {
-          label: "+100 credits",
-          close: false,
-          onClick: () => {
-            scene.applyCheat("credits");
-            this.cheats();
-          },
-        },
-        {
-          label: "Finish level",
-          onClick: () => {
-            this.shell.hideDialog("cheats");
-            scene.applyCheat("win");
-          },
-        },
-        {
-          label: "Reroll level",
-          close: false,
-          onClick: () => {
-            scene.applyCheat("reroll");
-            this.cheats();
-          },
-        },
-        force("cherry"),
-        force("lemon"),
-        force("bell"),
-        force("star"),
-        force("diamond"),
-        force("seven"),
-      ],
+    const symbols: readonly SymbolId[] = ["cherry", "lemon", "bell", "star", "diamond", "seven"];
+    this.shell.showCheats(() => {
+      const cheats = scene.cheats;
+      return {
+        note: "Offline only. Cheat runs still unlock levels, but do not count toward best scores.",
+        sections: [
+          cheatSection("reels", "Reels", [
+            cheatToggle("free", "Free spins", cheats.free, () => scene.applyCheat("free")),
+            cheatToggle("lucky", "Lucky reels", cheats.lucky, () => scene.applyCheat("lucky")),
+          ]),
+          cheatSection("credits", "Credits", [
+            cheatAction("credits", "+100 credits", () => scene.applyCheat("credits")),
+            cheatAction("win", "Finish level", () => {
+              this.shell.hideDialog("cheats");
+              scene.applyCheat("win");
+            }),
+            cheatAction("reroll", "Reroll level", () => scene.applyCheat("reroll")),
+          ]),
+          cheatSection(
+            "force",
+            "Force next triple",
+            symbols.map((symbol) =>
+              cheatAction(
+                `force-${symbol}`,
+                `${cheats.force === symbol ? "\u2022 " : ""}Force 3\u00d7 ${symbol}`,
+                () => scene.applyCheat("force", symbol),
+              ),
+            ),
+          ),
+        ],
+      };
     });
   }
 

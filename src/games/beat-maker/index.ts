@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { BeatOnlineAction, BeatOnlineState } from "./online";
 import { BeatOnline } from "./online-controller";
@@ -66,34 +67,42 @@ class BeatMakerGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats only change the pads on screen - press Check to score the pattern.",
-      }),
-      actions: [
-        { label: "Hint: missing pad", onClick: () => this.scene.hint() },
-        { label: "Fill next pad", onClick: () => this.scene.cheatFillNext() },
-        { label: "Complete pattern", onClick: () => this.scene.cheatFillAll() },
-        {
-          label: this.scene.isSlow() ? "Slow playback: ON" : "Slow playback: OFF",
-          onClick: () => this.scene.cheatToggleSlow(),
-        },
-        { label: "Tempo -10", onClick: () => this.scene.cheatTempo(-10) },
-        { label: "Tempo +10", onClick: () => this.scene.cheatTempo(10) },
-        { label: "Previous level", onClick: () => this.scene.prevLevel() },
-        { label: "Next level", variant: "primary", onClick: () => this.scene.nextLevel() },
-        { label: "Toggle free play", onClick: () => this.scene.toggleMode() },
+    this.shell.showCheats(() => ({
+      note: "Cheats only change the pads on screen - press Check to score the pattern.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("slow", "Slow playback", this.scene.isSlow(), () => this.scene.cheatToggleSlow()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint: missing pad", () => this.scene.hint()),
+          cheatAction("fill", "Fill next pad", () => this.scene.cheatFillNext()),
+          cheatAction("complete", "Complete pattern", () => this.scene.cheatFillAll()),
+          cheatAction("tempo-down", "Tempo -10", () => this.scene.cheatTempo(-10)),
+          cheatAction("tempo-up", "Tempo +10", () => this.scene.cheatTempo(10)),
+          cheatAction("mode", "Toggle free play", () => this.scene.toggleMode()),
+        ]),
+        cheatSection("campaign", "Campaign", [
+          cheatAction("prev", "Previous level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.prevLevel();
+          }),
+          cheatAction("next", "Next level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.nextLevel();
+          }, { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

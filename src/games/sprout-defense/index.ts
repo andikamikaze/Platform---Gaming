@@ -47,6 +47,7 @@ export const sproutDefenseGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "sun", label: "SUN", initial: "150" },

@@ -1,7 +1,7 @@
 import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { InvaderOnline } from "./online";
 import { SpaceInvadersScene } from "./scene";
@@ -12,9 +12,9 @@ class SpaceInvadersGame implements GameInstance {
   private readonly scene: SpaceInvadersScene;
   private readonly online: InvaderOnline | null;
 
-  constructor(shell: GameShell, room?: RoomContext) {
+  constructor(shell: GameShell, room?: RoomContext, mainMenu?: MainMenuHost) {
     this.shell = shell;
-    this.scene = new SpaceInvadersScene(shell);
+    this.scene = new SpaceInvadersScene(shell, () => mainMenu?.show());
     this.online = room
       ? new InvaderOnline(
           this.scene.session,
@@ -32,6 +32,10 @@ class SpaceInvadersGame implements GameInstance {
     this.online?.start();
     this.scene.startRoom();
     this.shell.hideRoomLobby();
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -67,6 +71,7 @@ export const spaceInvadersGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },
@@ -82,7 +87,7 @@ export const spaceInvadersGame: GameDefinition = {
       ],
     },
   },
-  create({ shell, room }) {
-    return new SpaceInvadersGame(shell, room);
+  create({ shell, room, mainMenu }) {
+    return new SpaceInvadersGame(shell, room, mainMenu);
   },
 };

@@ -191,18 +191,22 @@ describe("alien-siege scene", () => {
     shell.destroy();
   });
 
-  it("opens the shared command dialogs from the keyboard", () => {
+  it("opens the shared actions drawer from the keyboard", () => {
     const { shell, scene } = mount();
-    for (const [code, dialog] of [
-      ["KeyB", "menu"],
-      ["KeyT", "menu"],
-      ["KeyU", "menu"],
-      ["KeyR", "menu"],
-      ["KeyG", "menu"],
+    for (const [code, section] of [
+      ["KeyB", "build"],
+      ["KeyT", "defense"],
+      ["KeyU", "units"],
+      ["KeyR", "research"],
+      ["KeyG", "powers"],
     ] as const) {
       state.keyHandlers.get("keydown")?.({ code, target: null, ctrlKey: false, metaKey: false });
-      expect(shell.isDialogOpen(dialog), code).toBe(true);
-      shell.hideDialog(dialog);
+      expect(shell.isActionsOpen(), code).toBe(true);
+      const head = shell.root.querySelector(
+        `[data-section="${section}"] .shell-action-section-head`,
+      );
+      expect(head?.getAttribute("aria-expanded"), code).toBe("true");
+      shell.closeActions();
     }
     scene.update(0, 16);
     shell.destroy();

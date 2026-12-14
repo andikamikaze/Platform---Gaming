@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import type { CheatAction, CheatKey } from "./logic";
+import type { CheatKey } from "./logic";
 import { TrafficScene } from "./scene";
 
 const CHEAT_LIST: ReadonlyArray<readonly [CheatKey, string]> = [
@@ -44,46 +45,32 @@ class TrafficControlGame implements GameInstance {
   }
 
   cheats(): void {
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    for (const [action, label] of [
-      ["pass5", "+5 passed"],
-      ["clear", "Clear traffic"],
-      ["skip", "Skip yellow"],
-    ] as ReadonlyArray<readonly [CheatAction, string]>) {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => this.scene.cheatAction(action));
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using any cheat marks the run and disables best-score saving.",
-        }),
-        grid,
-      ),
-      actions: [
-        { label: "Hint", onClick: () => this.scene.showHint() },
-        { label: "Previous level", onClick: () => this.scene.prevLevel() },
-        { label: "Next level", onClick: () => this.scene.nextLevel() },
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    this.shell.showCheats(() => ({
+      note: "Using any cheat marks the run and disables best-score saving.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("pass5", "+5 passed", () => this.scene.cheatAction("pass5")),
+          cheatAction("clear", "Clear traffic", () => this.scene.cheatAction("clear")),
+          cheatAction("skip", "Skip yellow", () => this.scene.cheatAction("skip")),
+          cheatAction("hint", "Hint", () => close(() => this.scene.showHint())),
+          cheatAction("prev", "Previous level", () => close(() => this.scene.prevLevel())),
+          cheatAction("next", "Next level", () => close(() => this.scene.nextLevel())),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

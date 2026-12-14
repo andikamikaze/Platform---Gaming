@@ -9,6 +9,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAP, UNITS, UNIT_KEYS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -67,53 +68,57 @@ class StickmanWarGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const session = this.scene.session;
-    const sim = session.sim;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-
-    action(`Emas tak terbatas: ${onOff(sim.cheats.gold)}`, () => this.scene.applyCheat("gold"));
-    action(`Mode kebal: ${onOff(sim.cheats.god)}`, () => this.scene.applyCheat("god"));
-    action(`Sekali pukul mati: ${onOff(sim.cheats.onehit)}`, () => this.scene.applyCheat("onehit"));
-    action(`Bekukan musuh: ${onOff(sim.cheats.freeze)}`, () => this.scene.applyCheat("freeze"));
-    action("+250 emas", () => this.scene.applyCheat("gold250"));
-    action("Pulihkan markas & pasukan", () => this.scene.applyCheat("heal"));
-    action("Pasukan gratis", () => this.scene.applyCheat("squad"));
-    action("Ratakan markas musuh", () => this.scene.applyCheat("nuke"), false);
-    action(`Kecepatan: ${session.speed}x`, () => this.scene.toggleSpeed());
-    action(`Hint: ${onOff(session.hintOn)}`, () => this.scene.toggleHint());
-    action(`Kamera auto: ${onOff(session.follow)}`, () => this.scene.toggleFollow());
-    action("Level sebelumnya", () => this.scene.previousLevel(), false);
-    action("Level berikutnya", () => this.scene.nextLevel(), false);
-    action("Pilih level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Biar santai. Rekor tidak dicatat selama cheat dipakai.",
-        }),
-        grid,
-      ),
+    this.shell.showCheats(() => {
+      const sim = session.sim;
+      return {
+        note: "Biar santai. Rekor tidak dicatat selama cheat dipakai.",
+        sections: [
+          cheatSection("toggles", "Cheats", [
+            cheatToggle("gold", "Emas tak terbatas", sim.cheats.gold, () =>
+              this.scene.applyCheat("gold"),
+            ),
+            cheatToggle("god", "Mode kebal", sim.cheats.god, () => this.scene.applyCheat("god")),
+            cheatToggle("onehit", "Sekali pukul mati", sim.cheats.onehit, () =>
+              this.scene.applyCheat("onehit"),
+            ),
+            cheatToggle("freeze", "Bekukan musuh", sim.cheats.freeze, () =>
+              this.scene.applyCheat("freeze"),
+            ),
+            cheatToggle("hint", "Hint", session.hintOn, () => this.scene.toggleHint()),
+            cheatToggle("follow", "Kamera auto", session.follow, () => this.scene.toggleFollow()),
+          ]),
+          cheatSection("actions", "Aksi", [
+            cheatAction("gold250", "+250 emas", () => this.scene.applyCheat("gold250")),
+            cheatAction("heal", "Pulihkan markas & pasukan", () => this.scene.applyCheat("heal")),
+            cheatAction("squad", "Pasukan gratis", () => this.scene.applyCheat("squad")),
+            cheatAction("nuke", "Ratakan markas musuh", () => this.scene.applyCheat("nuke")),
+            cheatAction("speed", `Kecepatan: ${session.speed}x`, () => this.scene.toggleSpeed()),
+            cheatAction("previous", "Level sebelumnya", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.previousLevel();
+            }),
+            cheatAction("next", "Level berikutnya", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.nextLevel();
+            }),
+            cheatAction("levels", "Pilih level...", () => {
+              this.shell.hideDialog("cheats");
+              this.openLevels();
+            }),
+          ]),
+        ],
+      };
     });
   }
 

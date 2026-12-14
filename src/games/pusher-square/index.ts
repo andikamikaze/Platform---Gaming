@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PusherScene } from "./scene";
 
@@ -37,16 +38,28 @@ class PusherSquareGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        text: "Cheats are for testing and practice. Cheat runs are not saved as personal bests.",
-      }),
-      actions: [
-        { label: "Unlock all levels", onClick: () => this.scene.unlockCheat() },
-        { label: "Skip level", onClick: () => this.scene.skipCheat() },
-        { label: "Complete level", onClick: () => this.scene.solveCheat() },
-        { label: "Show hint", onClick: () => this.scene.showHint() },
+    const scene = this.scene;
+    this.shell.showCheats({
+      note: "Cheats are for testing and practice. Cheat runs are not saved as personal bests.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("unlock", "Unlock all levels", () => {
+            this.shell.hideDialog("cheats");
+            scene.unlockCheat();
+          }),
+          cheatAction("skip", "Skip level", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipCheat();
+          }),
+          cheatAction("solve", "Complete level", () => {
+            this.shell.hideDialog("cheats");
+            scene.solveCheat();
+          }),
+          cheatAction("hint", "Show hint", () => {
+            this.shell.hideDialog("cheats");
+            scene.showHint();
+          }),
+        ]),
       ],
     });
   }

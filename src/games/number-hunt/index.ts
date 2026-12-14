@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { NumberHuntScene } from "./scene";
 
 class NumberHuntGame implements GameInstance {
@@ -37,28 +38,28 @@ class NumberHuntGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      // Keep the dialog open and re-render it so the label reflects the new state.
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Toggles apply immediately. A suggested guess is only the midpoint of the remaining range.",
-      }),
-      actions: [
-        toggle("Reveal secret", this.scene.revealOn, () => this.scene.toggleRevealCheat()),
-        toggle("Auto-narrow", this.scene.quickNarrowOn, () => this.scene.toggleQuickNarrowCheat()),
-        { label: "Suggest a guess", onClick: () => this.scene.hintCheat() },
-        { label: "Refill tries", onClick: () => this.scene.refillTriesCheat() },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Toggles apply immediately. A suggested guess is only the midpoint of the remaining range.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal secret", scene.revealOn, () => scene.toggleRevealCheat()),
+          cheatToggle("narrow", "Auto-narrow", scene.quickNarrowOn, () =>
+            scene.toggleQuickNarrowCheat(),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("suggest", "Suggest a guess", () => {
+            this.shell.hideDialog("cheats");
+            scene.hintCheat();
+          }),
+          cheatAction("refill", "Refill tries", () => {
+            this.shell.hideDialog("cheats");
+            scene.refillTriesCheat();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

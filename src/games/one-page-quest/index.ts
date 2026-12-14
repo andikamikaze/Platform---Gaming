@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import { CHEATS, type CheatKey } from "./logic";
+import { CHEATS } from "./logic";
 import { OnePageQuestScene } from "./scene";
 
 class OnePageQuestGame implements GameInstance {
@@ -38,25 +39,16 @@ class OnePageQuestGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const buttons = CHEATS.map(([key, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => this.scene.applyCheat(key as CheatKey),
-        },
-        label,
-      ),
-    );
-    const body = h(
-      "div",
-      {},
-      h("p", { text: "Cheats help a run along; the best score still tracks your highest fight." }),
-      h("div", { class: "shell-cheats" }, buttons),
-    );
-    this.shell.showDialog("cheats", { title: "Cheats", wide: true, body });
+    this.shell.showCheats({
+      note: "Cheats help a run along; the best score still tracks your highest fight.",
+      sections: [
+        cheatSection(
+          "actions",
+          "Actions",
+          CHEATS.map(([key, label]) => cheatAction(key, label, () => this.scene.applyCheat(key))),
+        ),
+      ],
+    });
   }
 
   destroy(): void {}

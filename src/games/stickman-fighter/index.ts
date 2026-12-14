@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { HEROES, heroAt } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -47,43 +48,43 @@ class StickmanFighterGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-    const cheats = session.cheats;
-
-    action(`Mode kebal: ${onOff(cheats.god)}`, () => session.toggleCheat("god"));
-    action(`Sekali pukul K.O.: ${onOff(cheats.onehit)}`, () => session.toggleCheat("onehit"));
-    action(`Jurus tanpa cooldown: ${onOff(cheats.nocd)}`, () => session.toggleCheat("nocd"));
-    action(`Lari super cepat: ${onOff(cheats.speed)}`, () => session.toggleCheat("speed"));
-    action(`Bot diam: ${onOff(cheats.botoff)}`, () => session.toggleCheat("botoff"));
-    action("Pulihkan HP penuh", () => session.cheatHeal());
-    action("Langsung menang ronde", () => session.cheatWinRound());
-    action(`Hint: ${onOff(session.hintOn)}`, () => this.scene.toggleHint());
-    action(`Ganti jagoan (${heroAt(session.hero).name})`, () => this.scene.openHeroMenu(), false);
-    action("Level sebelumnya", () => this.scene.previousLevel(), false);
-    action("Level berikutnya", () => this.scene.nextLevel(), false);
-    action("Pilih level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat hanya memengaruhi kamu, bukan bot. Rekor tidak dicatat selama cheat dipakai.",
-        }),
-        grid,
-      ),
+    this.shell.showCheats(() => {
+      const cheats = session.cheats;
+      return {
+        note: "Cheat hanya memengaruhi kamu, bukan bot. Rekor tidak dicatat selama cheat dipakai.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "Mode kebal", cheats.god, () => session.toggleCheat("god")),
+            cheatToggle("onehit", "Sekali pukul K.O.", cheats.onehit, () => session.toggleCheat("onehit")),
+            cheatToggle("nocd", "Jurus tanpa cooldown", cheats.nocd, () => session.toggleCheat("nocd")),
+            cheatToggle("speed", "Lari super cepat", cheats.speed, () => session.toggleCheat("speed")),
+            cheatToggle("botoff", "Bot diam", cheats.botoff, () => session.toggleCheat("botoff")),
+            cheatToggle("hint", "Hint", session.hintOn, () => this.scene.toggleHint()),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("heal", "Pulihkan HP penuh", () => session.cheatHeal()),
+            cheatAction("win", "Langsung menang ronde", () => session.cheatWinRound()),
+            cheatAction("hero", `Ganti jagoan (${heroAt(session.hero).name})`, () => {
+              this.scene.openHeroMenu();
+              this.shell.hideDialog("cheats");
+            }),
+          ]),
+          cheatSection("levels", "Levels", [
+            cheatAction("prev", "Level sebelumnya", () => {
+              this.scene.previousLevel();
+              this.shell.hideDialog("cheats");
+            }),
+            cheatAction("next", "Level berikutnya", () => {
+              this.scene.nextLevel();
+              this.shell.hideDialog("cheats");
+            }),
+            cheatAction("pick", "Pilih level...", () => {
+              this.openLevels();
+              this.shell.hideDialog("cheats");
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -185,6 +186,7 @@ export const stickmanFighterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "timer", label: "TIMER", initial: "60" },

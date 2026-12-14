@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LIVES } from "./logic";
 import { GuessWhoScene } from "./scene";
@@ -40,17 +41,27 @@ class GuessWhoGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.shell.isPaused()) this.shell.setPaused(false);
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats help you learn a case; progress still counts like the legacy game.",
-      }),
-      actions: [
-        { label: "Reveal all clues", onClick: () => this.scene.revealAllClues() },
-        { label: "Mark the right answer", onClick: () => this.scene.markAnswer() },
-        { label: "Solve this level", onClick: () => this.scene.solveLevel() },
-        { label: "Restore one life", onClick: () => this.scene.restoreLife() },
+    this.shell.showCheats({
+      note: "Cheats help you learn a case; progress still counts like the legacy game.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("clues", "Reveal all clues", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.revealAllClues();
+          }),
+          cheatAction("answer", "Mark the right answer", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.markAnswer();
+          }),
+          cheatAction("solve", "Solve this level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.solveLevel();
+          }),
+          cheatAction("life", "Restore one life", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.restoreLife();
+          }),
+        ]),
       ],
     });
   }

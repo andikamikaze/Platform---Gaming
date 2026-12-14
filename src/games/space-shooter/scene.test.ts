@@ -71,12 +71,8 @@ function mount(): { shell: GameShell; scene: SpaceShooterScene } {
   return { shell, scene };
 }
 
-function clickDialog(shell: GameShell, label: string): void {
-  const button = [...shell.root.querySelectorAll("button")].find(
-    (node) => node.textContent?.trim() === label,
-  );
-  if (!button) throw new Error(`Dialog button "${label}" not found.`);
-  button.click();
+function startMode(scene: SpaceShooterScene, id: "solo" | "duel"): void {
+  scene.menuData().actions.find((action) => action.id === id)?.onSelect?.();
 }
 
 function tick(scene: SpaceShooterScene, frames: number): void {
@@ -88,9 +84,8 @@ describe("space-shooter scene", () => {
 
   it("mounts the play route pieces and starts a solo sector", () => {
     const { shell, scene } = mount();
-    expect(shell.isDialogOpen("start")).toBe(true);
-    clickDialog(shell, "Solo campaign");
-    expect(shell.isDialogOpen("start")).toBe(false);
+    expect(scene.menuData().actions.some((action) => action.id === "solo")).toBe(true);
+    startMode(scene, "solo");
     tick(scene, 180);
     expect(scene.session.state.players).toHaveLength(1);
     expect(shell.root.querySelector("[data-shell-stage]")).not.toBeNull();
@@ -99,7 +94,7 @@ describe("space-shooter scene", () => {
 
   it("runs the cheat and result dialogs", () => {
     const { shell, scene } = mount();
-    clickDialog(shell, "Solo campaign");
+    startMode(scene, "solo");
     scene.cheatSkip();
     expect(shell.isDialogOpen("result")).toBe(true);
     scene.restartLevel();
@@ -114,7 +109,7 @@ describe("space-shooter scene", () => {
 
   it("switches to VS Bot and mounts an endless flagship sector", () => {
     const { shell, scene } = mount();
-    clickDialog(shell, "VS Bot");
+    startMode(scene, "duel");
     expect(scene.session.mode).toBe("duel");
     expect(scene.session.state.players).toHaveLength(2);
     tick(scene, 30);

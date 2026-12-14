@@ -5,6 +5,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEAT_KEYS, type CheatKey } from "./logic";
 import { CatCrashScene } from "./scene";
@@ -52,52 +53,31 @@ class CatCrashGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-
-    for (const key of CHEAT_KEYS) {
-      action(`${CHEAT_LABELS[key]}: ${onOff(session.cheats[key])}`, () => session.toggleCheat(key));
-    }
-    action("+ Ammo", () => session.addAmmo());
-    action(
-      "Clear dogs",
-      () => {
-        this.shell.hideDialog("cheats");
-        session.cheatClear();
-      },
-      false,
-    );
-    action(
-      "Skip level",
-      () => {
-        this.shell.hideDialog("cheats");
-        session.cheatSkip();
-      },
-      false,
-    );
-    action("Previous level", () => this.scene.goToLevel(session.levelIndex - 1), false);
-    action("Next level", () => this.scene.goToLevel(session.levelIndex + 1), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats still score, but the best score only ever goes up.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats still score, but the best score only ever goes up.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], session.cheats[key], () => session.toggleCheat(key)),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("ammo", "+ Ammo", () => session.addAmmo()),
+          cheatAction("clear", "Clear dogs", () => {
+            this.shell.hideDialog("cheats");
+            session.cheatClear();
+          }),
+          cheatAction("skip", "Skip level", () => {
+            this.shell.hideDialog("cheats");
+            session.cheatSkip();
+          }),
+          cheatAction("prev", "Previous level", () => this.scene.goToLevel(session.levelIndex - 1)),
+          cheatAction("next", "Next level", () => this.scene.goToLevel(session.levelIndex + 1)),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -153,6 +133,7 @@ export const catCrashGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

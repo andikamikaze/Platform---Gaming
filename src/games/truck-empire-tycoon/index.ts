@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TruckEmpireScene } from "./scene";
 
@@ -38,15 +39,13 @@ class TruckEmpireTycoonGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Using any cheat marks this level: progress and best money are not saved.",
-      }),
-      actions: [
-        { label: "+$1.000", close: false, onClick: () => scene.cheat("money") },
-        { label: "+1 truck", close: false, onClick: () => scene.cheat("truck") },
+    this.shell.showCheats({
+      note: "Using any cheat marks this level: progress and best money are not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$1.000", () => scene.cheat("money")),
+          cheatAction("truck", "+1 truck", () => scene.cheat("truck")),
+        ]),
       ],
     });
   }

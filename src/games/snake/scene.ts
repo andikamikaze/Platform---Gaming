@@ -1,38 +1,124 @@
 /*
  * Phaser view for Snake. All rules live in logic.ts/session.ts; this file
- * draws the arena, food and snakes, and turns keyboard, pointer and touch-pad
- * input into session actions.
+ * draws the arena, food and snakes inside a retro OS 9x window, and turns
+ * keyboard, pointer and touch-pad input into session actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { DIR_VECTORS, PAD_CONTROLS, type Dir } from "./logic";
 import { type CheatKey, type SnakeEnd, type SnakeResult, SnakeSession } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const GRID = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
+const C = cartridge("snake");
 
-const WALL = 0x94a3b8;
-const FOOD = 0xef4444;
-const FOOD_HI = 0xfecaca;
-const HINT = 0xfacc15;
-const EYE = 0x0f172a;
-const DEAD = 0x94a3b8;
+/* ------------------------------- VGA roles ------------------------------- */
+
+/** Teal desktop behind the application window, dithered at 50%. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+/** Silver application chrome. */
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+/** Black playfield well. */
+const WELL = VGA.black;
+const GRID = MIX.deepGray;
+const GRID_MAJOR = MIX.inkMuted;
+const ACCENT = C.accent;
+const HINT = C.reward;
+const WALL_FILL = VGA.gray;
+const WALL_LIGHT = MIX.silverLight;
+const WALL_DARK = MIX.inkMuted;
+
+/* Window metrics: everything on the 2px grid. */
+const FRAME = 6;
+const TITLE_H = 16;
+const GAP = 4;
+const HUD_H = 32;
+const STATUS_H = 20;
+const HUD_KEYS = ["SCORE", "LENGTH", "BEST"] as const;
 
 interface SnakePalette {
   head: number;
   body: readonly number[];
+  light: number;
+  dark: number;
 }
 
+/** Green player, amber rival - the colours the help text promises. */
 const SNAKE_COLORS: readonly SnakePalette[] = [
-  { head: 0x34d399, body: [0x10b981, 0x0d9668, 0x047857, 0x065f46] },
-  { head: 0xfbbf24, body: [0xf59e0b, 0xd97706, 0xb45309, 0x92400e] },
+  { head: VGA.lime, body: [VGA.lime, VGA.green, MIX.deepGreen, MIX.deepGreen], light: VGA.white, dark: MIX.deepGreen },
+  { head: VGA.yellow, body: [VGA.yellow, VGA.olive, MIX.brown, MIX.deepOlive], light: VGA.white, dark: MIX.brown },
 ];
+
+const DEAD_PALETTE: SnakePalette = {
+  head: VGA.silver,
+  body: [VGA.silver, VGA.gray, MIX.inkMuted, MIX.deepGray],
+  light: VGA.white,
+  dark: MIX.deepGray,
+};
+
+/* -------------------------------- sprites -------------------------------- */
+
+/** Title-bar icon: a three-row snake glyph stamped at 2x. */
+const SNAKE_ICON = ["XX.", "XXX", ".XX"] as const;
+
+/** 8x8 apple: red body, maroon shade, white shine, green leaf. */
+const APPLE_ROWS = [
+  "...GG...",
+  "..GG....",
+  ".RRRRR..",
+  "RRWWRRR.",
+  "RRWWRRR.",
+  "RRRRRRr.",
+  ".RRRRr..",
+  "..rrr...",
+] as const;
+const APPLE_PALETTE: Record<string, number> = {
+  R: VGA.red,
+  r: VGA.maroon,
+  W: VGA.white,
+  G: VGA.green,
+};
+
+/** 8x8 berry: magenta body, purple shade, white shine, green stem. */
+const BERRY_ROWS = [
+  "..GG....",
+  "..G.....",
+  ".MMMMM..",
+  "MMWMMMM.",
+  "MMWMMMM.",
+  "MMMMMMm.",
+  ".MMMMm..",
+  "..mmm...",
+] as const;
+const BERRY_PALETTE: Record<string, number> = {
+  M: VGA.magenta,
+  m: VGA.purple,
+  W: VGA.white,
+  G: VGA.green,
+};
 
 interface BoardOrigin {
   left: number;
@@ -50,20 +136,44 @@ export class SnakeScene extends Phaser.Scene {
   private readonly hooks: SnakeSceneHooks;
   readonly session: SnakeSession;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
   private panelG: Phaser.GameObjects.Graphics | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private dynamicG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
-  private countText: Phaser.GameObjects.Text | null = null;
+  private countG: Phaser.GameObjects.Graphics | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
+
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleSubText: Phaser.GameObjects.Text | null = null;
   private captionText: Phaser.GameObjects.Text | null = null;
+  private countText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
 
   private origin: BoardOrigin = { left: 0, top: 0, cell: 24 };
+  private winX = 0;
+  private winY = 0;
+  private winW = 0;
+  private winH = 0;
+  private hudX = 0;
+  private hudY = 0;
+  private hudW = 0;
+  private hudCellW = 0;
+  private statusX = 0;
+  private statusY = 0;
+  private statusW = 0;
+  private statusMaxChars = 24;
+  private toastY = 8;
+
   private lastStaticKey = "";
   private lastDynamicKey = "";
+  private lastCount = 0;
   private pointerStart: { x: number; y: number; id: number } | null = null;
   private hintTween: Phaser.Tweens.Tween | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
+  private countTween: Phaser.Tweens.Tween | null = null;
 
   constructor(shell: GameShell, hooks: SnakeSceneHooks) {
     super("snake");
@@ -77,28 +187,44 @@ export class SnakeScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "snake-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
     this.panelG = this.add.graphics();
     this.staticG = this.add.graphics();
     this.dynamicG = this.add.graphics();
     this.hintG = this.add.graphics();
+    this.countG = this.add.graphics();
+    this.toastBox = this.add.graphics();
 
+    this.titleText = this.add
+      .text(0, 0, "SNAKE", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleSubText = this.add
+      .text(0, 0, "SOLO", pixelTextStyle(12, hex(VGA.cyan), { bold: true }))
+      .setOrigin(1, 0.5);
     this.captionText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: "#94a3b8" })
-      .setOrigin(0.5, 1);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK)))
+      .setOrigin(0, 0.5);
+    for (const label of HUD_KEYS) {
+      this.hudLabels.push(this.add.text(0, 0, label, pixelTextStyle(12, hex(MIX.inkMuted), { bold: true })));
+      this.hudValues.push(this.add.text(0, 0, "", pixelTextStyle(16, hex(INK), { family: "display" })));
+    }
     this.countText = this.add
-      .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "72px",
-        color: "#f8fafc",
-        stroke: "#0b1120",
-        strokeThickness: 8,
-      })
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.white), { family: "display" }))
       .setOrigin(0.5)
       .setVisible(false);
     this.toastText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "13px", fontStyle: "bold", color: "#f8fafc" })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
 
@@ -109,6 +235,7 @@ export class SnakeScene extends Phaser.Scene {
       this.scale.off("resize", this.layout, this);
       this.hintTween?.stop();
       this.toastTween?.stop();
+      this.countTween?.stop();
       this.input.keyboard?.removeAllListeners();
       this.input.off("pointerdown", this.handlePointerDown, this);
       this.input.off("pointerup", this.handlePointerUp, this);
@@ -196,19 +323,31 @@ export class SnakeScene extends Phaser.Scene {
     const graphics = this.hintG;
     if (!graphics) return;
     graphics.clear();
-    graphics.fillStyle(HINT, 0.85);
+    const radius = Math.max(2, Math.floor(this.origin.cell / 6));
     for (const cell of path) {
       const center = this.cellCenter(cell);
-      graphics.fillCircle(center.x, center.y, Math.max(2, this.origin.cell * 0.14));
+      const cx = Math.round(center.x);
+      const cy = Math.round(center.y);
+      fillPolygon(
+        graphics,
+        [
+          [cx, cy - radius],
+          [cx + radius, cy],
+          [cx, cy + radius],
+          [cx - radius, cy],
+        ],
+        HINT,
+      );
     }
     this.hintTween?.stop();
     graphics.setAlpha(1);
     this.hintTween = this.tweens.add({
       targets: graphics,
-      alpha: 0.15,
-      duration: 260,
+      alpha: 0.2,
+      duration: 240,
       yoyo: true,
       repeat: 3,
+      ease: (t: number) => Math.floor(t * 3) / 3,
       onComplete: () => {
         graphics.clear();
         graphics.setAlpha(1);
@@ -219,8 +358,10 @@ export class SnakeScene extends Phaser.Scene {
   private resetView(): void {
     this.lastStaticKey = "";
     this.lastDynamicKey = "";
+    this.lastCount = 0;
     this.hintG?.clear();
-    this.sync(true);
+    // A new level can change the arena size, so the window is re-measured.
+    this.layout();
     this.updateHud();
   }
 
@@ -375,24 +516,61 @@ export class SnakeScene extends Phaser.Scene {
   /* --------------------------------- layout ---------------------------------- */
 
   private layout(): void {
+    // Scene tests stub Phaser without a scale manager; restart must stay safe.
+    if (!this.scale) return;
     const { width, height } = this.scale;
     const size = this.session.arena.size;
-    const margin = 18;
-    const captionSpace = 30;
-    const available = Math.max(
-      80,
-      Math.min(width - margin * 2, height - margin * 2 - captionSpace),
-    );
-    const cell = Math.max(6, Math.min(available / size, 44));
+    const margin = 10;
+    // Title bar + board well borders + HUD row + status row inside the frame.
+    const overhead = 4 + TITLE_H + GAP + 2 + 2 + GAP + HUD_H + GAP + STATUS_H + 4;
+
+    const availableW = Math.max(60, width - margin * 2 - FRAME * 2);
+    const availableH = Math.max(60, height - margin * 2 - overhead);
+    const cell = Math.max(5, Math.min(44, Math.floor(Math.min(availableW / size, availableH / size))));
     const boardSize = cell * size;
+
+    this.winW = boardSize + FRAME * 2;
+    this.winH = boardSize + overhead;
+    this.winX = Math.round((width - this.winW) / 2);
+    this.winY = Math.round((height - this.winH) / 2);
     this.origin = {
-      left: Math.floor((width - boardSize) / 2),
-      top: Math.floor((height - boardSize) / 2 + captionSpace / 2),
+      left: this.winX + FRAME,
+      top: this.winY + 4 + TITLE_H + GAP + 2,
       cell,
     };
-    this.captionText?.setPosition(width / 2, this.origin.top - 8);
-    this.countText?.setPosition(width / 2, this.origin.top + boardSize / 2);
-    this.toastText?.setPosition(width / 2, this.origin.top + boardSize + 18);
+
+    this.hudX = this.winX + 4;
+    this.hudY = this.origin.top + boardSize + 2 + GAP;
+    this.hudW = this.winW - 8;
+    this.hudCellW = Math.floor((this.hudW - GAP * (HUD_KEYS.length - 1)) / HUD_KEYS.length);
+    this.statusX = this.hudX;
+    this.statusY = this.hudY + HUD_H + GAP;
+    this.statusW = this.hudW;
+    this.statusMaxChars = Math.max(8, Math.floor((this.statusW - 8) / 7.2));
+
+    // Transient messages float over the top of the board, like the other pilots.
+    this.toastY = this.origin.top + 8;
+
+    const titleCy = this.winY + 4 + Math.floor(TITLE_H / 2);
+    this.titleText?.setPosition(this.winX + 18, titleCy);
+    this.titleSubText?.setPosition(this.winX + this.winW - 8, titleCy);
+    this.captionText?.setPosition(this.statusX + 4, this.statusY + Math.floor(STATUS_H / 2));
+    this.countText?.setPosition(
+      Math.round(this.origin.left + boardSize / 2),
+      Math.round(this.origin.top + boardSize / 2),
+    );
+    this.toastText?.setPosition(Math.round(width / 2), this.toastY + 11);
+
+    for (let index = 0; index < HUD_KEYS.length; index += 1) {
+      const x = this.hudX + index * (this.hudCellW + GAP);
+      const wide = this.hudCellW >= 52;
+      const label = this.hudLabels[index];
+      const value = this.hudValues[index];
+      label?.setVisible(wide).setPosition(x + 4, this.hudY + 2);
+      value?.setPosition(x + 4, this.hudY + (wide ? 13 : 7));
+    }
+
+    this.desk?.setPosition(0, 0).setSize(width, height);
     this.sync(true);
   }
 
@@ -435,7 +613,20 @@ export class SnakeScene extends Phaser.Scene {
 
     const counting = this.session.phase === "count";
     this.countText?.setVisible(counting);
-    if (counting) this.countText?.setText(String(this.session.countdown));
+    this.countG?.setVisible(counting);
+    if (counting) {
+      const count = this.session.countdown;
+      this.countText?.setText(String(count));
+      if (force || count !== this.lastCount) {
+        this.lastCount = count;
+        this.drawCountPlaque();
+        this.pulseCount();
+      }
+    } else if (this.lastCount !== 0) {
+      this.lastCount = 0;
+      this.countG?.clear();
+      this.countText?.setScale(1);
+    }
   }
 
   private drawStatic(): void {
@@ -447,28 +638,83 @@ export class SnakeScene extends Phaser.Scene {
     const board = grid * cell;
 
     panel.clear();
-    panel.fillStyle(PANEL, 1);
-    panel.fillRoundedRect(left - 8, top - 8, board + 16, board + 16, 14);
-    panel.lineStyle(1, EDGE, 1);
-    panel.strokeRoundedRect(left - 8, top - 8, board + 16, board + 16, 14);
+    hardShadow(panel, this.winX, this.winY, this.winW, this.winH, 3);
+    bevelRect(panel, this.winX, this.winY, this.winW, this.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    graphics.clear();
-    graphics.lineStyle(1, GRID, 0.35);
-    for (let i = 0; i <= grid; i += 1) {
-      graphics.lineBetween(left + i * cell, top, left + i * cell, top + board);
-      graphics.lineBetween(left, top + i * cell, left + board, top + i * cell);
+    /* Navy title bar with a stamped snake icon. */
+    const titleX = this.winX + 4;
+    const titleY = this.winY + 4;
+    const titleW = this.winW - 8;
+    pixelRect(panel, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(panel, titleX, titleY + TITLE_H - 1, titleW, 1, TITLE_DEEP);
+    stampSprite(panel, SNAKE_ICON, { X: VGA.lime }, titleX + 7, titleY + TITLE_H / 2, 2);
+
+    /* Black playfield in a sunken well. */
+    wellRect(panel, this.winX + 4, this.winY + 4 + TITLE_H + GAP, this.winW - 8, board + 4, WELL, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* Sunken HUD wells for score, length and best. */
+    for (let index = 0; index < HUD_KEYS.length; index += 1) {
+      const x = this.hudX + index * (this.hudCellW + GAP);
+      wellRect(panel, x, this.hudY, this.hudCellW, HUD_H, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
     }
 
-    graphics.fillStyle(WALL, 1);
+    /* Status well carrying the level caption. */
+    wellRect(panel, this.statusX, this.statusY, this.statusW, STATUS_H, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    /* Faint 1px grid, chunky walls and the wrap dashes. */
+    graphics.clear();
+    if (cell >= 6) {
+      for (let index = 1; index < grid; index += 1) {
+        graphics.fillStyle(index % 4 === 0 ? GRID_MAJOR : GRID, 1);
+        graphics.fillRect(left + index * cell, top, 1, board);
+        graphics.fillRect(left, top + index * cell, board, 1);
+      }
+    }
+
     for (const wall of this.session.arena.walls) {
-      const x = wall % grid;
-      const y = (wall / grid) | 0;
-      graphics.fillRoundedRect(left + x * cell + 1, top + y * cell + 1, cell - 2, cell - 2, Math.max(2, cell * 0.22));
+      const x = left + (wall % grid) * cell;
+      const y = top + Math.floor(wall / grid) * cell;
+      const inset = cell >= 10 ? 1 : 0;
+      const size = cell - inset * 2;
+      if (size <= 0) continue;
+      bevelRect(graphics, x + inset, y + inset, size, size, {
+        fill: WALL_FILL,
+        light: WALL_LIGHT,
+        dark: WALL_DARK,
+        thickness: cell >= 12 ? 2 : 1,
+      });
+      if (cell >= 14) {
+        pixelRect(graphics, x + inset + 2, y + inset + Math.floor(size / 2), size - 4, 1, WALL_DARK);
+      }
     }
 
     if (this.session.arena.wrap || this.session.level.mods.includes("wrap")) {
-      graphics.lineStyle(2, ACCENT, 0.55);
-      graphics.strokeRoundedRect(left + 1, top + 1, board - 2, board - 2, 8);
+      const dash = Math.max(3, Math.floor(cell / 2));
+      const step = dash * 2;
+      for (let d = 4; d < board - 4; d += step) {
+        const run = Math.min(dash, board - 4 - d);
+        pixelRect(graphics, left + d, top + 1, run, 1, ACCENT);
+        pixelRect(graphics, left + d, top + board - 2, run, 1, ACCENT);
+        pixelRect(graphics, left + 1, top + d, 1, run, ACCENT);
+        pixelRect(graphics, left + board - 2, top + d, 1, run, ACCENT);
+      }
     }
   }
 
@@ -480,12 +726,40 @@ export class SnakeScene extends Phaser.Scene {
     const grid = this.session.arena.size;
 
     if (this.session.food >= 0) {
-      const x = left + ((this.session.food % grid) + 0.5) * cell;
-      const y = top + (((this.session.food / grid) | 0) + 0.5) * cell;
-      graphics.fillStyle(FOOD, 1);
-      graphics.fillCircle(x, y, Math.max(2, cell * 0.36));
-      graphics.fillStyle(FOOD_HI, 1);
-      graphics.fillCircle(x - cell * 0.1, y - cell * 0.1, Math.max(1, cell * 0.1));
+      const fx = left + (this.session.food % grid) * cell;
+      const fy = top + Math.floor(this.session.food / grid) * cell;
+      const berry = this.session.food % 2 === 1;
+      const bob = Math.floor(this.session.tick / 2) % 2 === 0 ? 0 : -1;
+
+      // Faint dither halo keeps the food readable without a glow blur.
+      ditherFill(
+        graphics,
+        fx + 2,
+        fy + 2,
+        cell - 4,
+        cell - 4,
+        WELL,
+        berry ? MIX.deepPurple : MIX.deepMaroon,
+        DITHER.check25,
+        2,
+      );
+
+      if (cell >= 10) {
+        const scale = Math.max(1, Math.min(4, Math.floor((cell - 1) / 8)));
+        stampSprite(
+          graphics,
+          berry ? BERRY_ROWS : APPLE_ROWS,
+          berry ? BERRY_PALETTE : APPLE_PALETTE,
+          fx + cell / 2,
+          fy + cell / 2 + bob,
+          scale,
+        );
+      } else {
+        const size = Math.max(1, cell - 4);
+        const x = fx + Math.floor((cell - size) / 2);
+        const y = fy + Math.floor((cell - size) / 2);
+        pixelRect(graphics, x, y, size, size, berry ? VGA.magenta : VGA.red);
+      }
     }
 
     // Rival first, player on top (legacy render order).
@@ -493,60 +767,190 @@ export class SnakeScene extends Phaser.Scene {
       const snake = this.session.snakes[seat];
       if (snake.length === 0) continue;
       const dead = !this.session.alive[seat];
-      const palette = SNAKE_COLORS[seat] ?? SNAKE_COLORS[0];
-      const bodyColors = palette?.body ?? [];
-      const headColor = palette?.head ?? DEAD;
+      const palette = dead ? DEAD_PALETTE : (SNAKE_COLORS[seat] ?? DEAD_PALETTE);
+      const body = palette.body;
       const total = snake.length;
       for (let i = total - 1; i >= 0; i -= 1) {
         const index = snake[i];
         if (index === undefined) continue;
         const x = left + (index % grid) * cell;
-        const y = top + ((index / grid) | 0) * cell;
+        const y = top + Math.floor(index / grid) * cell;
         const t = total > 1 ? i / (total - 1) : 0;
         const shade =
-          bodyColors.length > 0
-            ? (bodyColors[Math.min(bodyColors.length - 1, Math.floor(t * bodyColors.length))] ?? headColor)
-            : headColor;
-        const fill = dead ? DEAD : i === 0 ? headColor : shade;
-        graphics.fillStyle(fill, dead ? 0.75 : 1);
-        graphics.fillRoundedRect(x + 1.5, y + 1.5, cell - 3, cell - 3, Math.max(2, cell * 0.26));
-
-        if (i === 0) {
-          const dv = DIR_VECTORS[this.session.dirs[seat]];
-          const cx = x + cell / 2;
-          const cy = y + cell / 2;
-          const forward = cell * 0.14;
-          const side = cell * 0.16;
-          graphics.fillStyle(dead ? 0x64748b : EYE, 1);
-          graphics.fillCircle(cx + dv[0] * forward - dv[1] * side, cy + dv[1] * forward + dv[0] * side, Math.max(1, cell * 0.08));
-          graphics.fillCircle(cx + dv[0] * forward + dv[1] * side, cy + dv[1] * forward - dv[0] * side, Math.max(1, cell * 0.08));
-        }
+          body.length > 0
+            ? (body[Math.min(body.length - 1, Math.floor(t * body.length))] ?? palette.head)
+            : palette.head;
+        const head = i === 0;
+        this.drawSegment(
+          graphics,
+          x,
+          y,
+          cell,
+          head ? palette.head : shade,
+          palette.light,
+          palette.dark,
+          head,
+          this.session.dirs[seat],
+          dead,
+        );
       }
     }
   }
 
+  /** One chunky beveled snake block; the head is full-cell with pixel eyes. */
+  private drawSegment(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    base: number,
+    light: number,
+    dark: number,
+    head: boolean,
+    dir: Dir,
+    dead: boolean,
+  ): void {
+    const inset = head || cell < 10 ? 0 : 1;
+    const size = cell - inset * 2;
+    if (size <= 0) return;
+    const px = Math.round(x) + inset;
+    const py = Math.round(y) + inset;
+    const bevel = Math.max(1, Math.min(3, Math.floor(size / 8)));
+
+    graphics.fillStyle(base, 1);
+    graphics.fillRect(px, py, size, size);
+
+    graphics.fillStyle(light, 1);
+    graphics.fillRect(px, py, size, bevel);
+    graphics.fillRect(px, py, bevel, size);
+    graphics.fillStyle(dark, 1);
+    graphics.fillRect(px, py + size - bevel, size, bevel);
+    graphics.fillRect(px + size - bevel, py, bevel, size);
+
+    if (size >= 12) {
+      graphics.fillStyle(light, 1);
+      graphics.fillRect(px + bevel, py + bevel, bevel, bevel);
+    }
+
+    if (head) this.drawEyes(graphics, px, py, size, dir, dead);
+  }
+
+  private drawEyes(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    size: number,
+    dir: Dir,
+    dead: boolean,
+  ): void {
+    const dv = DIR_VECTORS[dir];
+    const cx = x + size / 2;
+    const cy = y + size / 2;
+    const forward = Math.max(2, Math.round(size * 0.2));
+    const side = Math.max(2, Math.round(size * 0.18));
+    const ox = -dv[1] * side;
+    const oy = dv[0] * side;
+    const eye = Math.max(2, Math.min(3, Math.floor(size / 5)));
+    const pupil = Math.max(1, eye - 1);
+
+    for (const s of [-1, 1] as const) {
+      const ex = Math.round(cx + dv[0] * forward + ox * s);
+      const ey = Math.round(cy + dv[1] * forward + oy * s);
+      if (!dead) {
+        pixelRect(graphics, ex - Math.floor(eye / 2), ey - Math.floor(eye / 2), eye, eye, VGA.white);
+      }
+      pixelRect(
+        graphics,
+        ex - Math.floor(pupil / 2) + (dv[0] > 0 ? 1 : 0),
+        ey - Math.floor(pupil / 2) + (dv[1] > 0 ? 1 : 0),
+        pupil,
+        pupil,
+        dead ? MIX.deepGray : VGA.black,
+      );
+    }
+  }
+
+  private drawCountPlaque(): void {
+    const graphics = this.countG;
+    if (!graphics) return;
+    graphics.clear();
+    const { left, top, cell } = this.origin;
+    const grid = this.session.arena.size;
+    const board = grid * cell;
+    const width = Math.min(Math.max(56, board - 16), 120);
+    const height = 44;
+    const x = Math.round(left + (board - width) / 2);
+    const y = Math.round(top + (board - height) / 2);
+    hardShadow(graphics, x, y, width, height, 2);
+    bevelRect(graphics, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(graphics, x + 4, y + 4, width - 8, height - 8, TITLE);
+  }
+
+  private pulseCount(): void {
+    const text = this.countText;
+    if (!text) return;
+    this.countTween?.stop();
+    text.setScale(1.25);
+    this.countTween = this.tweens.add({
+      targets: text,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 160,
+      ease: (t: number) => Math.floor(t * 3) / 3,
+    });
+  }
+
   private updateCaption(): void {
+    let text: string;
     if (this.session.onlineMode) {
       const color = this.session.localSeat === 0 ? "green" : "amber";
-      this.captionText?.setText(`Online duel · you are the ${color} snake`);
-      return;
+      text = `Online duel \u00b7 you are the ${color} snake`;
+    } else {
+      const level = this.session.level;
+      const mods = level.mods.length > 0 ? ` \u00b7 ${level.mods.join(" + ")}` : "";
+      text = `${levelLabel(this.session.levelIndex)} \u00b7 ${level.name}${mods}`;
     }
-    const level = this.session.level;
-    const mods = level.mods.length > 0 ? ` · ${level.mods.join(" + ")}` : "";
-    this.captionText?.setText(`${levelLabel(this.session.levelIndex)} · ${level.name}${mods}`);
+    const max = this.statusMaxChars;
+    const shown = text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
+    this.captionText?.setText(shown);
+    this.titleSubText?.setText(
+      this.session.onlineMode ? "ONLINE" : this.session.twoPlayers ? "VS BOT" : "SOLO",
+    );
   }
 
   private showToast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
-    text.setText(message).setAlpha(1);
+    const box = this.toastBox;
+    if (!text || !box) return;
+    const width = this.scale.width;
+    const maxChars = Math.max(8, Math.floor((Math.min(width - 24, 420) - 24) / 7.2));
+    const shown = message.length > maxChars ? `${message.slice(0, maxChars - 2)}..` : message;
+    const boxW = Math.max(88, Math.ceil(shown.length * 7.2) + 24);
+    const boxH = 22;
+    const x = Math.round((width - boxW) / 2);
+    const y = this.toastY;
+    box.clear();
+    hardShadow(box, x, y, boxW, boxH, 2);
+    bevelRect(box, x, y, boxW, boxH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    text.setText(shown).setPosition(Math.round(width / 2), y + boxH / 2).setAlpha(1);
     this.toastTween?.stop();
     this.toastTween = this.tweens.add({
       targets: text,
       alpha: 0,
       delay: 1200,
       duration: 400,
-      ease: "Power2",
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onComplete: () => box.clear(),
     });
   }
 
@@ -564,6 +968,22 @@ export class SnakeScene extends Phaser.Scene {
     );
     this.shell.setChip("mode", session.onlineMode ? "Online" : session.twoPlayers ? "VS Bot" : "Solo");
     this.shell.setChip("best", String(session.bestScore));
+
+    const budget = Math.max(3, Math.floor((this.hudCellW - 6) / 8));
+    const compact = (value: number): string => {
+      const text = String(value);
+      if (text.length <= budget) return text;
+      if (value >= 1000) return `${Math.floor(value / 1000)}K`;
+      return text.slice(0, budget);
+    };
+    const values = [
+      compact(session.scores[seat] ?? 0),
+      compact(session.snakes[seat]?.length ?? 0),
+      compact(session.bestScore),
+    ];
+    for (let index = 0; index < this.hudValues.length; index += 1) {
+      this.hudValues[index]?.setText(values[index] ?? "");
+    }
   }
 
   private handleResult(result: SnakeResult): void {
@@ -583,8 +1003,8 @@ export class SnakeScene extends Phaser.Scene {
     const summary = this.endText(result.end);
     if (summary) lines.push(summary);
     lines.push(
-      `Level ${result.level} · score ${result.scores[0]} · length ${result.lengths[0]}/${result.target}` +
-        (result.cheated ? "" : ` · best ${this.session.bestScore}`),
+      `Level ${result.level} \u00b7 score ${result.scores[0]} \u00b7 length ${result.lengths[0]}/${result.target}` +
+        (result.cheated ? "" : ` \u00b7 best ${this.session.bestScore}`),
     );
     if (result.cheated) lines.push("Cheat run: best score and level unlocks were not saved.");
     else if (result.best) lines.push("New best score!");

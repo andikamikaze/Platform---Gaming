@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { NumberLinkScene } from "./scene";
 
@@ -37,17 +38,20 @@ class NumberLinkGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Any cheat makes this run worth one star. Best times only count without cheats.",
-      }),
-      actions: [
-        { label: "Hint", onClick: () => this.scene.hint() },
-        { label: "Reveal one path", onClick: () => this.scene.revealPath() },
-        { label: "Show solution", onClick: () => this.scene.showSolution() },
-        { label: "Reset progress", onClick: () => this.confirmResetProgress() },
+    const scene = this.scene;
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    this.shell.showCheats({
+      note: "Any cheat makes this run worth one star. Best times only count without cheats.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint", () => close(() => scene.hint())),
+          cheatAction("reveal", "Reveal one path", () => close(() => scene.revealPath())),
+          cheatAction("solution", "Show solution", () => close(() => scene.showSolution())),
+          cheatAction("reset", "Reset progress", () => close(() => this.confirmResetProgress())),
+        ]),
       ],
     });
   }

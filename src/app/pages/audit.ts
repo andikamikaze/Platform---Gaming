@@ -4,7 +4,7 @@ import { h } from "../dom";
 import { pageHeading } from "../components/ui";
 import { AUDIT_LEVELS } from "../audit/levels";
 import { checkCampaign, loadCampaign, type CampaignCheck } from "../audit/campaign-check";
-import { checkMountedPreview, logicOutcome } from "../audit/check-runner";
+import { checkMainMenu, checkMountedPreview, logicOutcome } from "../audit/check-runner";
 import { applyLevelOverride, restoreGameStorage, type StorageSnapshot } from "../audit/level-storage";
 import { createAuditLog, formatLogLine, type AuditLogger } from "../audit/logger";
 import { probeOutcome } from "../audit/outcome";
@@ -37,6 +37,7 @@ interface CardRefs {
   levelSelect: HTMLSelectElement;
   previewButton: HTMLButtonElement;
   runButton: HTMLButtonElement;
+  menu: HTMLElement;
   win: HTMLElement;
   lose: HTMLElement;
   logEl: HTMLElement;
@@ -103,6 +104,7 @@ export function createAuditPage(): Page {
   });
   const categorySelect = h("select", { class: "input", "aria-label": "Filter kategori" });
   const statusSelect = h("select", { class: "input", "aria-label": "Filter status" });
+  const menuSelect = h("select", { class: "input", "aria-label": "Filter main menu" });
   const viewSelect = h(
     "select",
     { class: "input", "aria-label": "Tampilan audit" },
@@ -132,9 +134,19 @@ export function createAuditPage(): Page {
     statusSelect.append(h("option", { value, text: label }));
   }
 
+  for (const [value, label] of [
+    ["all", "Semua menu"],
+    ["pass", "Menu: ada"],
+    ["fail", "Menu: tidak ada"],
+    ["none", "Menu: belum"],
+  ] as const) {
+    menuSelect.append(h("option", { value, text: label }));
+  }
+
   search.addEventListener("input", () => applyFilter());
   categorySelect.addEventListener("change", () => applyFilter());
   statusSelect.addEventListener("change", () => applyFilter());
+  menuSelect.addEventListener("change", () => applyFilter());
   viewSelect.addEventListener("change", () => setView(viewSelect.value));
   autoToggle.addEventListener("change", () => {
     autoPreview = autoToggle.checked;
@@ -171,6 +183,7 @@ export function createAuditPage(): Page {
     const openButton = h("button", { class: "button audit-small", type: "button" }, "Open full");
     const previewBox = h("div", { class: "audit-preview" });
     const badge = h("span", { class: "audit-badge audit-badge-none", text: "none" });
+    const menu = h("span", { class: "audit-check audit-check-none", text: "menu: belum" });
     const logic = h("span", { class: "audit-check audit-check-none", text: "logic: belum" });
     const ui = h("span", { class: "audit-check audit-check-none", text: "ui: belum" });
     const gameplay = h("span", { class: "audit-check audit-check-none", text: "gameplay: belum" });
@@ -201,7 +214,7 @@ export function createAuditPage(): Page {
       ),
       h("div", { class: "audit-card-controls" }, levelSelect, previewButton, runButton, openButton),
       previewBox,
-      h("div", { class: "audit-card-checks" }, logic, ui, gameplay, win, lose),
+      h("div", { class: "audit-card-checks" }, menu, logic, ui, gameplay, win, lose),
       logHead,
       logEl,
       detail,
@@ -214,6 +227,7 @@ export function createAuditPage(): Page {
       levelSelect,
       previewButton,
       runButton,
+      menu,
       win,
       lose,
       logEl,
@@ -279,13 +293,14 @@ export function createAuditPage(): Page {
     refs.badge.className = `audit-badge audit-badge-${statusClass(status)}`;
     refs.badge.textContent = status;
 
+    paint(refs.menu, "menu", entry?.menu);
     paint(refs.logic, "logic", entry?.logic);
     paint(refs.ui, "ui", entry?.ui);
     paint(refs.gameplay, "gameplay", entry?.gameplay);
     paint(refs.win, "win", entry?.win);
     paint(refs.lose, "lose", entry?.lose);
 
-    const details = [entry?.logic, entry?.ui, entry?.gameplay, entry?.win, entry?.lose]
+    const details = [entry?.menu, entry?.logic, entry?.ui, entry?.gameplay, entry?.win, entry?.lose]
       .filter((outcome): outcome is CheckOutcome => Boolean(outcome) && outcome?.status !== "skip")
       .map((outcome) => outcome.detail)
       .filter(Boolean);
@@ -308,11 +323,19 @@ export function createAuditPage(): Page {
   function renderSummary(): void {
     const results = auditResultsStore.getState().results;
     const tally = { pass: 0, partial: 0, fail: 0, none: 0 };
+    const menuTally = { pass: 0, fail: 0, none: 0 };
     for (const game of GAMES) {
-      const status = results[game.id]?.status ?? "none";
+      const result = results[game.id];
+      const status = result?.status ?? "none";
       tally[status === "pass" || status === "partial" || status === "fail" ? status : "none"] += 1;
+      const menu = result?.levels.find((item) => item.menu)?.menu?.status;
+      if (menu === "pass") menuTally.pass += 1;
+      else if (menu === "fail") menuTally.fail += 1;
+      else menuTally.none += 1;
     }
-    counts.textContent = `${tally.pass} pass · ${tally.partial} partial · ${tally.fail} fail · ${tally.none} belum`;
+    counts.textContent =
+      `${tally.pass} pass · ${tally.partial} partial · ${tally.fail} fail · ${tally.none} belum` +
+      ` · menu ${menuTally.pass} ada · ${menuTally.fail} tidak · ${menuTally.none} belum`;
   }
 
   /* --------------------------- preview lifecycle ----------------------- */
@@ -434,6 +457,10 @@ export function createAuditPage(): Page {
       const level = levelFor(id);
       log("mount", `preview siap · level ${level}`);
 
+      const menu = checkMainMenu(preview);
+      log("menu", menu.detail, menu.status);
+      preview.start();
+
       const check = await campaignCheckFor(id);
       const logic = logicOutcome(check, level);
       log("logic", logic.detail, logic.status);
@@ -462,7 +489,7 @@ export function createAuditPage(): Page {
         log("win", "probe menang/kalah hanya di level 1", "skip");
       }
 
-      storeLevelResult(refs.game, { level, logic, ui, gameplay, win, lose, log: [...logger.lines] });
+      storeLevelResult(refs.game, { level, menu, logic, ui, gameplay, win, lose, log: [...logger.lines] });
       renderCardResult(refs);
       renderSummary();
     } catch (error) {
@@ -470,6 +497,7 @@ export function createAuditPage(): Page {
       log("error", message, "fail");
       storeLevelResult(refs.game, {
         level: levelFor(id),
+        menu: skipOutcome("dibatalkan"),
         logic: { status: "skip", detail: "tidak dijalankan" },
         ui: { status: "fail", detail: message },
         gameplay: { status: "fail", detail: "mount gagal" },
@@ -509,6 +537,7 @@ export function createAuditPage(): Page {
           const outcome = logicOutcome(check, level);
           storeLevelResult(game, {
             level,
+            menu: previous?.menu ?? { status: "skip", detail: "belum dijalankan" },
             logic: outcome,
             ui: previous?.ui ?? { status: "skip", detail: "belum dijalankan" },
             gameplay: previous?.gameplay ?? { status: "skip", detail: "belum dijalankan" },
@@ -589,6 +618,14 @@ export function createAuditPage(): Page {
     if (categorySelect.value !== "all" && game.category !== categorySelect.value) return false;
     const status = auditResultsStore.getState().results[game.id]?.status ?? "none";
     if (statusSelect.value !== "all" && status !== statusSelect.value) return false;
+    if (menuSelect.value !== "all") {
+      const entry = auditResultsStore
+        .getState()
+        .results[game.id]?.levels.find((item) => item.level === levelFor(game.id));
+      const raw = entry?.menu?.status;
+      const menuStatus = raw === "pass" || raw === "fail" ? raw : "none";
+      if (menuStatus !== menuSelect.value) return false;
+    }
     return true;
   }
 
@@ -653,6 +690,7 @@ export function createAuditPage(): Page {
     search,
     categorySelect,
     statusSelect,
+    menuSelect,
     viewSelect,
     h("label", { class: "audit-auto-toggle", for: "auditAutoPreview" }, autoToggle, "Auto preview"),
     runAllButton,

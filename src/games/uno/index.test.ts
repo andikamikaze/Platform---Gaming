@@ -26,8 +26,8 @@ describe("uno game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(6);
-    // Four d-pad keys plus Play, Draw, Hint and Mode.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(8);
+    // Stick plus Play, Draw, Hint and Mode.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(4);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEAT_KEYS, type RallyCheatKey } from "./logic";
 import { RallyRacerScene } from "./scene";
@@ -47,55 +48,35 @@ class RallyRacerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const key of CHEAT_KEYS) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${CHEAT_LABELS[key]}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    const actions = h("div", { class: "shell-cheats" });
-    for (const [label, action] of [
-      ["Repair car", "repair"],
-      ["Fill nitro", "nitro"],
-      ["Skip to checkpoint", "checkpoint"],
-    ] as const) {
-      actions.append(
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.cheatAction(action);
-              this.shell.hideDialog("cheats");
-            },
-          },
-          label,
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are not saved: no best time, no ghost, no campaign progress.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], scene.cheatEnabled(key), () => {
+              scene.toggleCheat(key);
+            }),
+          ),
         ),
-      );
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat runs are not saved: no best time, no ghost, no campaign progress.",
-        }),
-        grid,
-        actions,
-      ),
-    });
+        cheatSection("actions", "Actions", [
+          cheatAction("repair", "Repair car", () => {
+            scene.cheatAction("repair");
+            this.shell.hideDialog("cheats");
+          }),
+          cheatAction("nitro", "Fill nitro", () => {
+            scene.cheatAction("nitro");
+            this.shell.hideDialog("cheats");
+          }),
+          cheatAction("checkpoint", "Skip to checkpoint", () => {
+            scene.cheatAction("checkpoint");
+            this.shell.hideDialog("cheats");
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -152,6 +133,7 @@ export const rallyRacerGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "mode", label: "MODE", initial: "Stage" },

@@ -28,8 +28,8 @@ describe("chomp game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(6);
-    // Four d-pad keys plus Bite and Hint.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(6);
+    // Stick plus Bite and Hint.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(2);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

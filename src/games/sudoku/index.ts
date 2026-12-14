@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SudokuScene } from "./scene";
 
@@ -35,20 +36,18 @@ class SudokuGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Assists flag the run: cheats still let you finish, but no best time is saved.",
-      }),
-      actions: [
-        { label: "Reveal solution", onClick: () => this.scene.toggleRevealCheat() },
-        { label: "Fill selected cell", onClick: () => this.scene.fillSelectedCheat() },
-        { label: "Fill 5 random cells", onClick: () => this.scene.fillFiveCheat() },
-        { label: "Auto notes", onClick: () => this.scene.autoNotesCheat() },
-        { label: "Reset mistakes", onClick: () => this.scene.resetMistakesCheat() },
-        { label: "+3 hints", onClick: () => this.scene.addHintsCheat() },
-        { label: "Solve everything", variant: "primary", onClick: () => this.scene.solveCheat() },
+    this.shell.showCheats({
+      note: "Assists flag the run: cheats still let you finish, but no best time is saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("reveal", "Reveal solution", () => this.scene.toggleRevealCheat()),
+          cheatAction("fill", "Fill selected cell", () => this.scene.fillSelectedCheat()),
+          cheatAction("random", "Fill 5 random cells", () => this.scene.fillFiveCheat()),
+          cheatAction("notes", "Auto notes", () => this.scene.autoNotesCheat()),
+          cheatAction("mistakes", "Reset mistakes", () => this.scene.resetMistakesCheat()),
+          cheatAction("hints", "+3 hints", () => this.scene.addHintsCheat()),
+          cheatAction("solve", "Solve everything", () => this.scene.solveCheat(), { variant: "primary" }),
+        ]),
       ],
     });
   }

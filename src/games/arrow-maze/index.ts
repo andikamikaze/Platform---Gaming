@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ArrowMazeScene } from "./scene";
 
@@ -36,43 +37,21 @@ class ArrowMazeGame implements GameInstance {
 
   cheats(): void {
     const scene = this.scene;
-    const refresh = (): void => this.cheats();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats change the board only; they never unlock progress on their own.",
-      }),
-      actions: [
-        {
-          label: `Freeze timer: ${scene.cheats.freeze ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleFreeze();
-            refresh();
-          },
-        },
-        {
-          label: `Reveal arrows: ${scene.cheats.reveal ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleReveal();
-            refresh();
-          },
-        },
-        {
-          label: `Safe mode: ${scene.cheats.safe ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleSafe();
-            refresh();
-          },
-        },
-        { label: "+30 seconds", onClick: () => scene.addTime() },
-        { label: "Pull best arrow", onClick: () => scene.fireBest() },
-        { label: "Skip board", onClick: () => scene.skipBoard() },
+    this.shell.showCheats(() => ({
+      note: "Cheats change the board only; they never unlock progress on their own.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("freeze", "Freeze timer", scene.cheats.freeze, () => scene.toggleFreeze()),
+          cheatToggle("reveal", "Reveal arrows", scene.cheats.reveal, () => scene.toggleReveal()),
+          cheatToggle("safe", "Safe mode", scene.cheats.safe, () => scene.toggleSafe()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+30 seconds", () => scene.addTime()),
+          cheatAction("best", "Pull best arrow", () => scene.fireBest()),
+          cheatAction("skip", "Skip board", () => scene.skipBoard()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

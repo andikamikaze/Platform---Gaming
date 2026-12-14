@@ -12,10 +12,14 @@ import {
   ACTS,
   ACT_META,
   EXH,
+  FACILITY_META,
+  FACILITY_ORDER,
   MAX_BOARDS,
   SURVIVORS,
   ZONES,
   ZONE_ORDER,
+  bunkerChecks,
+  bunkerReadiness,
   checklist,
   estimateDefense,
   living,
@@ -23,6 +27,7 @@ import {
   sanitizeAction,
   scoreOf,
   type ActionType,
+  type FacilityId,
   type Survivor,
   type ZoneId,
 } from "./logic";
@@ -64,6 +69,9 @@ const PAD_CONTROLS = [
   "guard",
   "board",
   "heal",
+  "dig",
+  "build",
+  "scout",
   "end",
   "hint",
 ] as const;
@@ -74,6 +82,9 @@ const ACTION_SHORT: Record<ActionType, string> = {
   guard: "Guard",
   board: "Board",
   heal: "Heal",
+  dig: "Dig",
+  build: "Build",
+  scout: "Scout",
 };
 
 export interface WarSceneHooks {
@@ -132,6 +143,8 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private hint: { pid: string; zone: ZoneId | null } | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
+  private selectedRoom = 0;
+  private selectedFacility: FacilityId = "storage";
   private ready = false;
 
   constructor(shell: GameShell, hooks: WarSceneHooks) {
@@ -179,6 +192,15 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     if (pressed.guard) this.assign({ type: "guard", zone: null });
     if (pressed.board) this.assign({ type: "board", zone: null });
     if (pressed.heal) this.assign({ type: "heal", zone: null });
+    if (pressed.dig) this.assign({ type: "dig", zone: null, room: this.selectedRoom });
+    if (pressed.build)
+      this.assign({
+        type: "build",
+        zone: null,
+        facility: this.selectedFacility,
+        room: this.selectedRoom,
+      });
+    if (pressed.scout) this.assign({ type: "scout", zone: null });
     if (pressed.hint) this.showHint();
     if (pressed.end) this.endDay();
   }
@@ -280,6 +302,20 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
       this.lastZone = "clinic";
       this.assign({ type: "scavenge", zone: "clinic" });
     });
+    keyboard.on("keydown-G", () => {
+      this.assign({ type: "dig", zone: null, room: this.selectedRoom });
+    });
+    keyboard.on("keydown-B", () => {
+      this.assign({
+        type: "build",
+        zone: null,
+        facility: this.selectedFacility,
+        room: this.selectedRoom,
+      });
+    });
+    keyboard.on("keydown-T", () => {
+      this.assign({ type: "scout", zone: null });
+    });
     const digits = ["ONE", "TWO", "THREE", "FOUR", "FIVE"] as const;
     digits.forEach((code, index) => {
       keyboard.on(`keydown-${code}`, () => {
@@ -326,12 +362,20 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  private assign(action: { type: ActionType; zone: ZoneId | null }): void {
+  private assign(action: {
+    type: ActionType;
+    zone: ZoneId | null;
+    facility?: FacilityId | null;
+    room?: number | null;
+  }): void {
     if (!this.canAct()) return;
     const survivor = this.selectedSurvivor();
     if (!survivor) return;
     const clean = sanitizeAction(action);
     if (clean.type === "scavenge" && clean.zone) this.lastZone = clean.zone;
+    if (clean.type === "build" && clean.room !== null && clean.room !== undefined) {
+      this.selectedRoom = clean.room;
+    }
     this.session.assign(survivor.id, clean);
     this.hint = null;
     const alive = this.session.state.party.filter((p) => p.alive);
@@ -358,6 +402,16 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const hint = this.session.hint(this.selectedSurvivor()?.id);
     if (!hint) return;
     this.selected = hint.pid;
+    if (
+      (hint.action.type === "dig" || hint.action.type === "build") &&
+      hint.action.room !== null &&
+      hint.action.room !== undefined
+    ) {
+      this.selectedRoom = hint.action.room;
+    }
+    if (hint.action.type === "build" && hint.action.facility) {
+      this.selectedFacility = hint.action.facility;
+    }
     this.hint = {
       pid: hint.pid,
       zone: hint.action.type === "scavenge" ? (hint.action.zone ?? "market") : null,
@@ -389,7 +443,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
   private showResult(result: WarResult): void {
     const title = result.won ? "Ceasefire" : "The house fell silent";
     const verdict = result.won
-      ? `Score ${result.score} (target ${result.targetScore}) - Alive ${result.alive}/${result.minAlive}+ - ${
+      ? `Score ${result.score} (target ${result.targetScore}) - Alive ${result.alive}/${result.minAlive}+ - Bunker ${result.bunkerReady}% - ${
           result.targetsMet ? "Targets met" : "Survived"
         }.`
       : "The war outlasted you. Adjust the plan and retry.";
@@ -432,6 +486,8 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.shell.setChip("supplies", `F ${st.inv.food} - W ${st.inv.wood} - M ${st.inv.meds}`);
     this.shell.setChip("def", `${estimateDefense(st)} (${st.security}/${MAX_BOARDS})`);
     this.shell.setChip("alive", `${living(st).length}/${SURVIVORS.length}`);
+    this.shell.setChip("ready", `${bunkerReadiness(st)}%`);
+    this.shell.setChip("siege", `D${st.level.days} 06:00`);
     const score = online
       ? Object.values(st.scores).reduce((sum, value) => sum + value, 0)
       : scoreOf(st);
@@ -507,6 +563,8 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     y += 78 + 6;
     this.drawZones({ x: rect.x, y, w: rect.w, h: 40 });
     y += 40 + 6;
+    this.drawBunker({ x: rect.x, y, w: rect.w, h: 104 });
+    y += 104 + 6;
     this.drawEnd({ x: rect.x, y, w: rect.w, h: 40 });
     y += 40 + 6;
     this.drawChecklist({ x: rect.x, y, w: rect.w, h: Math.max(0, rect.y + rect.h - y) });
@@ -526,6 +584,8 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     y += 52 + 5;
     this.drawZones({ x: rect.x, y, w: rect.w, h: 30 });
     y += 30 + 5;
+    this.drawBunker({ x: rect.x, y, w: rect.w, h: 96 });
+    y += 96 + 5;
     this.drawEnd({ x: rect.x, y, w: rect.w, h: 32 });
     y += 32 + 5;
     const remaining = Math.max(0, rect.y + rect.h - y);
@@ -911,6 +971,139 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
             this.assign({ type: "scavenge", zone: zoneId });
           },
         },
+      );
+    });
+  }
+
+  private drawBunker(rect: Rect): void {
+    if (rect.h < 34) return;
+    const g = this.add.graphics();
+    this.root?.add(g);
+    this.panel(g, rect);
+    const st = this.session.state;
+    const checks = bunkerChecks(st);
+    const ready = bunkerReadiness(st);
+    const left = Math.max(0, st.level.days - st.day + 1);
+    this.label(
+      rect.x + 6,
+      rect.y + 4,
+      this.fit(`BUNKER - READY ${ready}% - INVASION IN ${left}d`, rect.w - 12, 7),
+      7,
+      MUTED,
+    );
+
+    const gap = 4;
+    const slots = st.bunker.rooms;
+    const top = rect.y + 15;
+    const slotH = Math.max(14, Math.min(22, rect.h * 0.2));
+    const slotW = Math.min(38, (rect.w - 12 - gap * (slots.length - 1)) / slots.length);
+    slots.forEach((room, index) => {
+      const x = rect.x + 6 + index * (slotW + gap);
+      const selected = index === this.selectedRoom;
+      g.fillStyle(room.damaged ? 0x3a1d1d : room.dug ? 0x16233c : 0x241c14, 1);
+      g.fillRoundedRect(x, top, slotW, slotH, 3);
+      g.lineStyle(1, selected ? BLUE : room.damaged ? RED : EDGE, 1);
+      g.strokeRoundedRect(x, top, slotW, slotH, 3);
+      const center = { x: x + slotW / 2, y: top + slotH / 2 };
+      if (room.damaged) {
+        this.label(center.x, center.y, "!", Math.min(10, slotH * 0.6), RED_CSS, 0.5, 0.5);
+      } else if (room.facility) {
+        this.label(
+          center.x,
+          center.y,
+          FACILITY_META[room.facility].icon,
+          Math.min(10, slotH * 0.6),
+          TEXT,
+          0.5,
+          0.5,
+        );
+      } else if (!room.dug) {
+        this.label(center.x, center.y, "\u00b7", 8, "#6b7280", 0.5, 0.5);
+      }
+      if (st.bunker.scouted && room.cache) {
+        this.label(x + slotW - 4, top + 3, "\u25cf", 5, AMBER_CSS, 0.5, 0.5);
+      }
+      const zone = this.add
+        .zone(center.x, center.y, slotW, slotH)
+        .setInteractive({ useHandCursor: true });
+      zone.on("pointerdown", () => {
+        this.selectedRoom = index;
+        this.renderAll();
+      });
+      this.root?.add(zone);
+    });
+
+    const targetY = top + slotH + 4;
+    const stock = checks.stock.map((entry) => `${entry.res[0]?.toUpperCase()}${entry.have}/${entry.need}`).join(" ");
+    this.label(
+      rect.x + 6,
+      targetY,
+      this.fit(
+        `DIG ${checks.dug}/${checks.dugTarget} - FAC ${checks.facilities}/${checks.facilityTarget} - ${stock}`,
+        rect.w - 12,
+        6.5,
+      ),
+      6.5,
+      TEXT,
+    );
+
+    const rowH = Math.max(16, Math.min(22, rect.h * 0.18));
+    const rowY = rect.y + rect.h - rowH - 4;
+    const palY = targetY + 11;
+    const palH = rowY - palY - 3;
+    if (palH >= 10) {
+      const palW = (rect.w - 12 - gap * (FACILITY_ORDER.length - 1)) / FACILITY_ORDER.length;
+      FACILITY_ORDER.forEach((id, index) => {
+        const x = rect.x + 6 + index * (palW + gap);
+        const active = this.selectedFacility === id;
+        g.fillStyle(active ? 0x1e3a5f : 0x16233c, 1);
+        g.fillRoundedRect(x, palY, palW, palH, 3);
+        g.lineStyle(1, active ? BLUE : EDGE, 1);
+        g.strokeRoundedRect(x, palY, palW, palH, 3);
+        const meta = FACILITY_META[id];
+        this.label(
+          x + palW / 2,
+          palY + palH / 2,
+          this.fit(`${meta.icon}${meta.label.slice(0, 4)}`, palW - 2, Math.max(5.5, Math.min(7.5, palH * 0.5))),
+          Math.max(5.5, Math.min(7.5, palH * 0.5)),
+          active ? TEXT : MUTED,
+          0.5,
+          0.5,
+        );
+        const zone = this.add
+          .zone(x + palW / 2, palY + palH / 2, palW, palH)
+          .setInteractive({ useHandCursor: true });
+        zone.on("pointerdown", () => {
+          this.selectedFacility = id;
+          this.renderAll();
+        });
+        this.root?.add(zone);
+      });
+    }
+
+    const btnW = (rect.w - 12 - gap * 2) / 3;
+    const buttons: Array<{ label: string; run: () => void }> = [
+      {
+        label: "Dig (G)",
+        run: () => this.assign({ type: "dig", zone: null, room: this.selectedRoom }),
+      },
+      {
+        label: `Build ${FACILITY_META[this.selectedFacility].icon}`,
+        run: () =>
+          this.assign({
+            type: "build",
+            zone: null,
+            facility: this.selectedFacility,
+            room: this.selectedRoom,
+          }),
+      },
+      { label: "Scout (T)", run: () => this.assign({ type: "scout", zone: null }) },
+    ];
+    buttons.forEach((entry, index) => {
+      this.drawButton(
+        g,
+        { x: rect.x + 6 + index * (btnW + gap), y: rowY, w: btnW, h: rowH },
+        { label: entry.label, enabled: this.canAct(), onClick: entry.run },
       );
     });
   }

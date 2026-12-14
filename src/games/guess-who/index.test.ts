@@ -31,8 +31,8 @@ describe("guess-who game wiring", () => {
     expect(guessWhoGame.meta.maxPlayers).toBe(1);
     expect(guessWhoGame.meta.hiddenInfo).toBe(false);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(5);
-    // Four d-pad keys plus More clues and Guess.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(6);
+    // Stick plus More clues and Guess.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(2);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);
@@ -41,9 +41,7 @@ describe("guess-who game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     expect(
-      shell.root.querySelectorAll(
-        '[data-overlay="dialog-cheats"] .shell-overlay-actions .shell-button',
-      ),
+      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-action'),
     ).toHaveLength(4);
     shell.hideDialog("cheats");
 

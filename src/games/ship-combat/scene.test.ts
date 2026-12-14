@@ -74,12 +74,8 @@ function mount(): { shell: GameShell; scene: ShipCombatScene } {
   return { shell, scene };
 }
 
-function clickDialog(shell: GameShell, label: string): void {
-  const button = [...shell.root.querySelectorAll("button")].find(
-    (node) => node.textContent?.trim() === label,
-  );
-  if (!button) throw new Error(`Dialog button "${label}" not found.`);
-  button.click();
+function startSail(scene: ShipCombatScene): void {
+  scene.menuData().actions.find((action) => action.id === "sail")?.onSelect?.();
 }
 
 function tick(scene: ShipCombatScene, frames: number): void {
@@ -91,9 +87,8 @@ describe("ship-combat scene", () => {
 
   it("mounts the play route pieces and sets sail", () => {
     const { shell, scene } = mount();
-    expect(shell.isDialogOpen("start")).toBe(true);
-    clickDialog(shell, "Set sail");
-    expect(shell.isDialogOpen("start")).toBe(false);
+    expect(scene.menuData().actions.some((action) => action.id === "sail")).toBe(true);
+    startSail(scene);
     tick(scene, 200);
     expect(scene.session.state.phase).toBe("battle");
     expect(shell.root.querySelector("[data-shell-stage]")).not.toBeNull();
@@ -102,7 +97,7 @@ describe("ship-combat scene", () => {
 
   it("runs the cheat and result dialogs", () => {
     const { shell, scene } = mount();
-    clickDialog(shell, "Set sail");
+    startSail(scene);
     tick(scene, 200);
     scene.cheatSkip();
     expect(shell.isDialogOpen("result")).toBe(true);
@@ -118,9 +113,9 @@ describe("ship-combat scene", () => {
 
   it("opens the ship picker with all five hulls", () => {
     const { shell, scene } = mount();
-    const buttons = [...shell.root.querySelectorAll("button")].map((node) => node.textContent ?? "");
-    expect(buttons.some((text) => text.includes("Frigate"))).toBe(true);
-    expect(buttons.some((text) => text.includes("Aircraft Carrier"))).toBe(true);
+    const labels = scene.menuData().actions.map((action) => action.label);
+    expect(labels.some((text) => text.includes("Frigate"))).toBe(true);
+    expect(labels.some((text) => text.includes("Aircraft Carrier"))).toBe(true);
     scene.toggleCheats();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     shell.destroy();

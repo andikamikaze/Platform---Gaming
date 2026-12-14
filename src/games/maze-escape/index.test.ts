@@ -29,6 +29,17 @@ function buttonByText(root: HTMLElement, text: string): HTMLButtonElement | unde
     | undefined;
 }
 
+function toggleButton(
+  root: HTMLElement,
+  key: string,
+  label: "On" | "Off",
+): HTMLButtonElement | undefined {
+  const row = root.querySelector(`[data-cheat-key="${key}"]`);
+  return [...(row?.querySelectorAll("button") ?? [])].find((button) => button.textContent === label) as
+    | HTMLButtonElement
+    | undefined;
+}
+
 describe("maze-escape game wiring", () => {
   it("creates one scene and opens the help dialog", () => {
     const shell = createShell();
@@ -49,11 +60,12 @@ describe("maze-escape game wiring", () => {
 
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
-    buttonByText(shell.root, "X-Ray path: OFF")?.click();
-    expect(buttonByText(shell.root, "X-Ray path: ON")).toBeDefined();
+    expect(toggleButton(shell.root, "toggles/path", "Off")).toBeDefined();
+    toggleButton(shell.root, "toggles/path", "On")?.click();
+    expect(toggleButton(shell.root, "toggles/path", "On")?.getAttribute("aria-pressed")).toBe("true");
 
     buttonByText(shell.root, "Disable all")?.click();
-    expect(buttonByText(shell.root, "X-Ray path: OFF")).toBeDefined();
+    expect(toggleButton(shell.root, "toggles/path", "Off")?.getAttribute("aria-pressed")).toBe("true");
 
     game.destroy();
     shell.destroy();

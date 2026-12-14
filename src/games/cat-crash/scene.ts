@@ -1,10 +1,28 @@
 /*
  * Phaser view for Cat Crash. Rules, physics, scoring and campaign state live in
- * logic.ts/session.ts; this file draws the side-scrolling arena and turns
- * pointer, keyboard and touch-pad input into slingshot shots.
+ * logic.ts/session.ts; this file draws the side-scrolling arena in the shared
+ * VGA pixel style and turns pointer, keyboard and touch-pad input into
+ * slingshot shots.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ANCHOR,
@@ -28,20 +46,132 @@ import { CAMPAIGN_LEVELS } from "./levels";
 import { CatCrashSession, type CatCrashResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("cat-crash");
 
-const SKY = 0xf8fafc;
-const SUN = 0xfde68a;
-const CLOUD_FILL = 0xffffff;
-const CLOUD_LINE = 0xeef2f7;
-const FAR_HILL = 0xf1f5f9;
-const NEAR_HILL = 0xe9edf2;
-const GROUND_FILL = 0xeceae7;
-const GROUND_LINE = 0xd6d3d1;
-const SLING = 0x78716c;
-const BAND = 0xef4444;
-const AIM_DOT = 0xa8a29e;
-const SELECT = 0x4f46e5;
+/* ------------------------------- VGA roles ------------------------------- */
+
+const SKY_BANDS = [VGA.navy, VGA.blue, VGA.cyan] as const;
+const SUN = VGA.yellow;
+const CLOUD = VGA.white;
+const CLOUD_SHADE = MIX.silverLight;
+const FAR_HILL = VGA.green;
+const FAR_HILL_DEEP = MIX.deepGreen;
+const NEAR_HILL = MIX.deepGreen;
+const NEAR_HILL_LIGHT = VGA.green;
+const GROUND_BASE = MIX.brown;
+const GROUND_LIGHT = MIX.brownLight;
+const GROUND_DEEP = MIX.deepOlive;
+const GRASS = VGA.green;
+const GRASS_DEEP = MIX.deepGreen;
+const SEAM = VGA.black;
+
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+
+const SLING = MIX.brown;
+const SLING_LIGHT = MIX.brownLight;
+const SLING_DARK = MIX.deepOlive;
+const BAND = C.danger;
+const AIM = C.accent;
+const REWARD = C.reward;
+const RIVAL = C.rival;
+
+const CLOUD_BANKS: ReadonlyArray<readonly [number, number, number]> = [
+  [240, 118, 44],
+  [620, 92, 58],
+  [1120, 128, 46],
+  [1520, 96, 62],
+];
+
+/* ------------------------------- creature art ------------------------------ */
+
+interface CreatureSkin {
+  fill: number;
+  light: number;
+  dark: number;
+  eye: number;
+  accent: number;
+}
+
+/** VGA skin per cat type; the data colours are snapped onto the palette. */
+const CAT_SKINS: Record<CatType, CreatureSkin> = {
+  tabby: {
+    fill: snapToPalette(CATS.tabby.fill),
+    light: VGA.white,
+    dark: snapToPalette(CATS.tabby.line),
+    eye: VGA.black,
+    accent: VGA.olive,
+  },
+  zip: {
+    fill: snapToPalette(CATS.zip.fill),
+    light: VGA.gray,
+    dark: snapToPalette(CATS.zip.line),
+    eye: VGA.cyan,
+    accent: VGA.cyan,
+  },
+  chunk: {
+    fill: snapToPalette(CATS.chunk.fill),
+    light: VGA.white,
+    dark: snapToPalette(CATS.chunk.line),
+    eye: VGA.black,
+    accent: VGA.gray,
+  },
+  boom: {
+    fill: snapToPalette(CATS.boom.fill),
+    light: MIX.silverLight,
+    dark: snapToPalette(CATS.boom.line),
+    eye: VGA.black,
+    accent: C.danger,
+  },
+};
+
+/** VGA skin per dog kind; boss dogs keep the gold cartridge reward. */
+const DOG_SKINS: Record<DogState["kind"], CreatureSkin> = {
+  small: {
+    fill: snapToPalette(DOG_KINDS.small.fill),
+    light: VGA.white,
+    dark: snapToPalette(DOG_KINDS.small.line),
+    eye: VGA.black,
+    accent: VGA.blue,
+  },
+  bulldog: {
+    fill: snapToPalette(DOG_KINDS.bulldog.fill),
+    light: VGA.white,
+    dark: snapToPalette(DOG_KINDS.bulldog.line),
+    eye: VGA.black,
+    accent: RIVAL,
+  },
+  boss: {
+    fill: snapToPalette(DOG_KINDS.boss.fill),
+    light: VGA.white,
+    dark: snapToPalette(DOG_KINDS.boss.line),
+    eye: VGA.black,
+    accent: REWARD,
+  },
+};
+
+interface BlockSkin {
+  base: number;
+  alt: number;
+  light: number;
+  dark: number;
+}
+
+/** Kennel materials as chunky beveled blocks, not flat data colours. */
+const BLOCK_SKINS: Record<BlockState["mat"], BlockSkin> = {
+  wood: { base: MIX.brown, alt: MIX.brownLight, light: MIX.brownLight, dark: MIX.deepOlive },
+  glass: { base: MIX.silverLight, alt: VGA.cyan, light: VGA.white, dark: VGA.teal },
+  stone: { base: VGA.gray, alt: VGA.silver, light: VGA.silver, dark: MIX.inkMuted },
+};
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
+}
 
 interface AmmoRect {
   type: CatType;
@@ -82,10 +212,6 @@ export interface CatCrashSceneHooks {
   onCheats: () => void;
 }
 
-function hexColor(color: string): number {
-  return parseInt(color.slice(1), 16);
-}
-
 export class CatCrashScene extends Phaser.Scene {
   readonly session: CatCrashSession;
 
@@ -104,10 +230,16 @@ export class CatCrashScene extends Phaser.Scene {
   private viewScale = 1;
   private offsetX = 0;
   private offsetY = 0;
+  private uiBottom = 0;
 
   private camX = 0;
   private camTarget = 0;
   private lastPhase = "aim";
+  private clockMs = 0;
+  private bgKey = "";
+
+  private levelLine = "";
+  private statLine = "";
 
   private drag: DragState | null = null;
   private tap: TapState | null = null;
@@ -133,7 +265,7 @@ export class CatCrashScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(SKY);
+    this.cameras.main.setBackgroundColor(SKY_BANDS[0]);
     this.bgG = this.add.graphics();
     this.worldG = this.add.graphics();
     this.aimG = this.add.graphics();
@@ -141,14 +273,14 @@ export class CatCrashScene extends Phaser.Scene {
     this.uiG = this.add.graphics();
 
     this.levelText = this.add
-      .text(0, 0, "", { fontFamily: MONO, fontSize: "11px", color: "#475569", fontStyle: "bold" })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(1, 1);
     this.statText = this.add
-      .text(0, 0, "", { fontFamily: MONO, fontSize: "11px", color: "#475569", fontStyle: "bold" })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0, 1);
     this.ammoTexts = CAT_KEYS.map(() =>
       this.add
-        .text(0, 0, "", { fontFamily: MONO, fontSize: "11px", color: "#1f2937", fontStyle: "bold" })
+        .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
         .setOrigin(0.5, 0.5),
     );
 
@@ -173,6 +305,7 @@ export class CatCrashScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.clockMs += delta;
     const dt = Math.min(0.05, delta / 1000);
     this.pollPad(delta);
     if (!this.frozen()) this.session.advance(dt);
@@ -504,9 +637,9 @@ export class CatCrashScene extends Phaser.Scene {
     this.offsetX = (width - VIEW_W * this.viewScale) / 2;
     this.offsetY = (usableHeight - VIEW_H * this.viewScale) / 2;
 
-    const uiBottom = usableHeight - 8;
-    this.levelText?.setPosition(width - 10, uiBottom);
-    this.statText?.setPosition(10, uiBottom);
+    this.uiBottom = Math.round(usableHeight - 8);
+    this.levelText?.setPosition(width - 14, this.uiBottom);
+    this.statText?.setPosition(14, this.uiBottom);
     this.ammoRects = CAT_KEYS.map((type, index) => ({
       type,
       x: 10 + index * 64,
@@ -518,6 +651,7 @@ export class CatCrashScene extends Phaser.Scene {
       const rect = this.ammoRects[index];
       if (rect) text.setPosition(rect.x + 38, rect.y + rect.h / 2);
     });
+    this.bgKey = "";
   }
 
   private screenToWorld(x: number, y: number): { x: number; y: number } {
@@ -551,87 +685,117 @@ export class CatCrashScene extends Phaser.Scene {
   private drawBackground(): void {
     const g = this.bgG;
     if (!g) return;
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width = Math.round(this.scale.width);
+    const height = Math.round(this.scale.height);
     const s = this.viewScale;
+    const key = `${Math.round(this.camX)}|${width}|${height}|${Math.round(s * 100)}`;
+    if (key === this.bgKey) return;
+    this.bgKey = key;
     g.clear();
-    g.fillStyle(SKY, 1);
-    g.fillRect(0, 0, width, height);
 
-    g.save();
-    g.translateCanvas(this.offsetX - this.camX * 0.25 * s, this.offsetY);
-    g.scaleCanvas(s, s);
-    g.fillStyle(SUN, 1);
-    g.fillCircle(820, 86, 30);
-    g.fillStyle(CLOUD_FILL, 1);
-    g.lineStyle(2, CLOUD_LINE, 1);
-    for (const [cx, cy, w] of [
-      [240, 120, 90],
-      [620, 90, 120],
-      [1120, 130, 100],
-      [1520, 95, 130],
-    ] as const) {
-      g.fillEllipse(cx, cy, w * 2, 36);
-      g.strokeEllipse(cx, cy, w * 2, 36);
+    const groundY = Math.round(this.offsetY) + Math.round(GROUND * s);
+
+    /* Sky: flat VGA bands stitched with 2px dither seams. */
+    const skyH = Math.max(1, groundY);
+    for (let index = 0; index < SKY_BANDS.length; index += 1) {
+      const top = Math.round((skyH * index) / SKY_BANDS.length);
+      const bottom = Math.round((skyH * (index + 1)) / SKY_BANDS.length);
+      const color = SKY_BANDS[index] ?? VGA.cyan;
+      pixelRect(g, 0, top, width, bottom - top, color);
+      if (index > 0) {
+        const above = SKY_BANDS[index - 1] ?? VGA.blue;
+        ditherFill(g, 0, top - 1, width, 2, above, color, DITHER.check50, 2);
+      }
     }
-    this.fillHill(
-      g,
-      FAR_HILL,
-      { x: 0, y: GROUND },
-      [
-        [{ x: 300, y: 300 }, { x: 620, y: GROUND }],
-        [{ x: 940, y: 640 }, { x: 1300, y: GROUND }],
-        [{ x: 1660, y: 300 }, { x: 1760, y: GROUND }],
-      ],
-    );
-    g.restore();
 
+    /* Far parallax layer: sun, clouds and the first hill row. */
     g.save();
-    g.translateCanvas(this.offsetX - this.camX * 0.55 * s, this.offsetY);
+    g.translateCanvas(Math.round(this.offsetX - this.camX * 0.25 * s), Math.round(this.offsetY));
     g.scaleCanvas(s, s);
-    this.fillHill(
-      g,
-      NEAR_HILL,
-      { x: 0, y: GROUND },
-      [
-        [{ x: 420, y: 350 }, { x: 860, y: GROUND }],
-        [{ x: 1300, y: 590 }, { x: 1760, y: GROUND }],
-      ],
-    );
+    const sunX = 820;
+    const sunY = 86;
+    for (let ray = 0; ray < 8; ray += 1) {
+      const angle = (ray * Math.PI) / 4;
+      pixelRect(
+        g,
+        Math.round(sunX + Math.cos(angle) * 38) - 2,
+        Math.round(sunY + Math.sin(angle) * 38) - 2,
+        4,
+        4,
+        SUN,
+      );
+    }
+    pixelEllipse(g, sunX, sunY, 30, 30, SUN);
+    pixelEllipse(g, sunX, sunY, 22, 22, VGA.white);
+    for (const [cx, cy, radius] of CLOUD_BANKS) {
+      pixelEllipse(g, cx, cy, radius, 13, CLOUD);
+      pixelEllipse(g, cx - Math.round(radius * 0.55), cy + 4, Math.round(radius * 0.6), 10, CLOUD);
+      pixelEllipse(g, cx + Math.round(radius * 0.55), cy + 4, Math.round(radius * 0.65), 11, CLOUD);
+      ditherFill(g, cx - radius, cy + 11, radius * 2, 2, CLOUD, CLOUD_SHADE, DITHER.check50, 2);
+    }
+    this.fillHill(g, FAR_HILL, FAR_HILL_DEEP, { x: 0, y: GROUND }, [
+      [{ x: 300, y: 300 }, { x: 620, y: GROUND }],
+      [{ x: 940, y: 640 }, { x: 1300, y: GROUND }],
+      [{ x: 1660, y: 300 }, { x: 1760, y: GROUND }],
+    ]);
     g.restore();
 
-    const groundY = this.offsetY + GROUND * s;
-    g.fillStyle(GROUND_FILL, 1);
-    g.fillRect(0, groundY, width, Math.max(0, height - groundY));
-    g.lineStyle(2, GROUND_LINE, 1);
-    g.lineBetween(0, groundY, width, groundY);
+    /* Near parallax layer: the darker hill row. */
+    g.save();
+    g.translateCanvas(Math.round(this.offsetX - this.camX * 0.55 * s), Math.round(this.offsetY));
+    g.scaleCanvas(s, s);
+    this.fillHill(g, NEAR_HILL, NEAR_HILL_LIGHT, { x: 0, y: GROUND }, [
+      [{ x: 420, y: 350 }, { x: 860, y: GROUND }],
+      [{ x: 1300, y: 590 }, { x: 1760, y: GROUND }],
+    ]);
+    g.restore();
+
+    /* Ground: grass lip, stitched seams, then dirt with pebble specks. */
+    const groundH = Math.max(0, height - groundY);
+    if (groundH > 0) {
+      pixelRect(g, 0, groundY, width, groundH, GROUND_BASE);
+      pixelRect(g, 0, groundY, width, 2, SEAM);
+      pixelRect(g, 0, groundY + 2, width, 5, GRASS);
+      ditherFill(g, 0, groundY + 7, width, 3, GRASS, GRASS_DEEP, DITHER.check50, 2);
+      ditherFill(g, 0, groundY + 10, width, 4, GRASS_DEEP, GROUND_BASE, DITHER.check50, 2);
+      ditherFill(g, 0, groundY + 14, width, 6, GROUND_BASE, GROUND_LIGHT, DITHER.check25, 4);
+      const speck = rng32(0x9a11);
+      for (let index = 0; index < 48; index += 1) {
+        const px = Math.floor(speck() * width);
+        const py = groundY + 18 + Math.floor(speck() * Math.max(1, groundH - 20));
+        const size = 2 + Math.floor(speck() * 3);
+        pixelRect(g, px, py, size, 2, index % 3 === 0 ? GROUND_DEEP : GROUND_LIGHT);
+      }
+    }
   }
 
   private fillHill(
     g: Phaser.GameObjects.Graphics,
-    color: number,
+    base: number,
+    shade: number,
     start: { x: number; y: number },
     segments: ReadonlyArray<readonly [{ x: number; y: number }, { x: number; y: number }]>,
   ): void {
-    const points: Phaser.Math.Vector2[] = [new Phaser.Math.Vector2(start.x, start.y)];
+    const points: Array<[number, number]> = [[start.x, start.y]];
     let from = start;
     for (const [control, to] of segments) {
       for (let step = 1; step <= 16; step += 1) {
         const t = step / 16;
         const inv = 1 - t;
-        points.push(
-          new Phaser.Math.Vector2(
-            inv * inv * from.x + 2 * inv * t * control.x + t * t * to.x,
-            inv * inv * from.y + 2 * inv * t * control.y + t * t * to.y,
-          ),
-        );
+        points.push([
+          Math.round(inv * inv * from.x + 2 * inv * t * control.x + t * t * to.x),
+          Math.round(inv * inv * from.y + 2 * inv * t * control.y + t * t * to.y),
+        ]);
       }
       from = to;
     }
-    points.push(new Phaser.Math.Vector2(from.x, GROUND + 40));
-    points.push(new Phaser.Math.Vector2(start.x, GROUND + 40));
-    g.fillStyle(color, 1);
-    g.fillPoints(points, true);
+    points.push([Math.round(from.x), GROUND + 40], [start.x, GROUND + 40]);
+    fillPolygon(
+      g,
+      points.map(([x, y]) => [x, y + 6] as [number, number]),
+      shade,
+    );
+    fillPolygon(g, points, base);
   }
 
   private drawWorld(): void {
@@ -640,17 +804,10 @@ export class CatCrashScene extends Phaser.Scene {
     g.clear();
     const s = this.viewScale;
     g.save();
-    g.translateCanvas(this.offsetX - this.camX * s, this.offsetY);
+    g.translateCanvas(Math.round(this.offsetX - this.camX * s), Math.round(this.offsetY));
     g.scaleCanvas(s, s);
 
-    g.lineStyle(7, SLING, 1);
-    g.beginPath();
-    g.moveTo(ANCHOR.x, GROUND);
-    g.lineTo(ANCHOR.x, ANCHOR.y + 12);
-    g.moveTo(ANCHOR.x - 12, ANCHOR.y);
-    g.lineTo(ANCHOR.x, ANCHOR.y + 12);
-    g.lineTo(ANCHOR.x + 12, ANCHOR.y);
-    g.strokePath();
+    this.drawSling(g);
 
     for (const block of this.session.blocks) {
       if (!block.dead) this.drawBlock(g, block);
@@ -665,65 +822,163 @@ export class CatCrashScene extends Phaser.Scene {
       this.drawCat(g, cat.x, cat.y, heading, cat.type);
     } else if (this.session.phase === "aim") {
       const pull = pullPosition(this.session.aim);
+      this.drawBand(g, pull.x, pull.y);
       this.drawCat(g, pull.x, pull.y, 0, this.session.selected);
     }
 
     if (cat && cat.y < 6 && this.session.phase === "flight") {
       const x = clamp(cat.x, this.camX + 16, this.camX + VIEW_W - 16);
-      g.fillStyle(SLING, 1);
-      g.fillTriangle(x, 8, x - 7, 20, x + 7, 20);
+      this.drawArrow(g, Math.round(x), 8);
     }
     g.restore();
   }
 
+  private drawSling(g: Phaser.GameObjects.Graphics): void {
+    const x = ANCHOR.x;
+    const y = ANCHOR.y;
+    const footY = GROUND;
+    pixelEllipse(g, x, footY - 2, 24, 6, MIX.deepOlive);
+    pixelRect(g, x - 6, y + 14, 12, footY - y - 14, SLING);
+    pixelRect(g, x - 6, y + 14, 2, footY - y - 14, SLING_LIGHT);
+    pixelRect(g, x + 4, y + 14, 2, footY - y - 14, SLING_DARK);
+    pixelRect(g, x - 9, footY - 10, 18, 10, SLING_DARK);
+    pixelLine(g, x, y + 24, x - 15, y, SLING, 4);
+    pixelLine(g, x, y + 24, x + 15, y, SLING, 4);
+    pixelLine(g, x - 2, y + 22, x - 16, y + 1, SLING_LIGHT, 2);
+    pixelLine(g, x + 2, y + 22, x + 16, y + 1, SLING_DARK, 2);
+    pixelRect(g, x - 18, y - 2, 4, 4, BAND);
+    pixelRect(g, x + 14, y - 2, 4, 4, BAND);
+  }
+
+  private drawBand(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    pixelLine(g, ANCHOR.x - 15, ANCHOR.y, px, py, BAND, 2);
+    pixelLine(g, ANCHOR.x + 15, ANCHOR.y, px, py, BAND, 2);
+    pixelRect(g, px - 2, py - 3, 4, 6, MIX.deepMaroon);
+    pixelRect(g, px - 1, py - 2, 2, 2, VGA.red);
+  }
+
   private drawBlock(g: Phaser.GameObjects.Graphics, block: BlockState): void {
-    const spec = MATS[block.mat];
-    const fill = hexColor(spec.fill);
-    const line = hexColor(spec.line);
-    g.fillStyle(fill, block.mat === "glass" ? 0.8 : 1);
-    g.fillRect(block.x, block.y, block.w, block.h);
-    g.lineStyle(1.6, line, 1);
-    g.strokeRect(block.x, block.y, block.w, block.h);
+    const skin = BLOCK_SKINS[block.mat];
+    const x = Math.round(block.x);
+    const y = Math.round(block.y);
+    const w = Math.round(block.w);
+    const h = Math.round(block.h);
+    if (w <= 0 || h <= 0) return;
+    const t = w >= 20 && h >= 20 ? 2 : 1;
+
+    pixelRect(g, x, y, w, h, skin.base);
+    if (w > t * 2 + 2 && h > t * 2 + 2) {
+      ditherFill(g, x + t, y + t, w - t * 2, h - t * 2, skin.base, skin.alt, DITHER.check25, 4);
+    }
+
+    /* Raised bevel: light top/left, shaded bottom/right. */
+    pixelRect(g, x, y, w, t, skin.light);
+    pixelRect(g, x, y, t, h, skin.light);
+    pixelRect(g, x, y + h - t, w, t, skin.dark);
+    pixelRect(g, x + w - t, y, t, h, skin.dark);
+
+    /* 1px black seam keeps every material readable on the sky. */
+    pixelRect(g, x, y, w, 1, SEAM);
+    pixelRect(g, x, y, 1, h, SEAM);
+    pixelRect(g, x, y + h - 1, w, 1, SEAM);
+    pixelRect(g, x + w - 1, y, 1, h, SEAM);
+
+    if (block.mat === "wood") {
+      for (let grain = y + 6; grain < y + h - 3; grain += 7) {
+        pixelRect(g, x + 2, grain, w - 4, 1, skin.dark);
+      }
+    } else if (block.mat === "glass") {
+      pixelLine(g, x + 3, y + h - 4, x + Math.min(w - 3, 10), y + 3, VGA.white, 1);
+    } else {
+      for (let chip = 0; chip < 3; chip += 1) {
+        const cx = x + 3 + ((chip * 7 + x) % Math.max(1, w - 6));
+        const cy = y + 4 + ((chip * 5 + y) % Math.max(1, h - 6));
+        pixelRect(g, cx, cy, 2, 2, skin.dark);
+      }
+    }
+
     if (block.hp < block.max) {
-      g.lineStyle(1.2, line, 0.7);
-      g.lineBetween(block.x + 3, block.y + block.h - 3, block.x + block.w - 3, block.y + 3);
+      const crack = w > 10 ? x + Math.floor(w / 2) : x + 2;
+      pixelLine(g, crack, y + 2, crack - 3, y + Math.floor(h * 0.45), SEAM, 1);
+      pixelLine(g, crack - 3, y + Math.floor(h * 0.45), crack + 2, y + Math.floor(h * 0.7), SEAM, 1);
+      if (h > 20) {
+        pixelLine(g, crack + 2, y + Math.floor(h * 0.7), crack - 2, y + h - 3, SEAM, 1);
+      }
+    }
+    if (block.cool > 0 && Math.floor(this.clockMs / 50) % 2 === 0) {
+      pixelRect(g, x, y, w, 2, VGA.white);
     }
   }
 
   private drawDog(g: Phaser.GameObjects.Graphics, dog: DogState): void {
-    const spec = DOG_KINDS[dog.kind];
-    const fill = hexColor(spec.fill);
-    const line = hexColor(spec.line);
+    const skin = DOG_SKINS[dog.kind];
+    const r = dog.r;
+    const x = Math.round(dog.x);
+    const y = Math.round(dog.y);
+    const flash = dog.cool > 0 && Math.floor(this.clockMs / 60) % 2 === 0;
+    const fill = flash ? VGA.white : skin.fill;
+
     g.save();
-    g.translateCanvas(dog.x, dog.y);
-    g.lineStyle(3, line, 1);
-    g.beginPath();
-    g.moveTo(-dog.r * 0.7, -dog.r * 0.55);
-    g.lineTo(-dog.r * 0.95, -dog.r * 0.9);
-    g.moveTo(dog.r * 0.7, -dog.r * 0.55);
-    g.lineTo(dog.r * 0.95, -dog.r * 0.9);
-    g.strokePath();
-    g.fillStyle(fill, 1);
-    g.fillCircle(0, 0, dog.r);
-    g.lineStyle(2, line, 1);
-    g.strokeCircle(0, 0, dog.r);
-    if (spec.gold) {
-      g.fillStyle(0xf59e0b, 1);
-      g.fillTriangle(-8, -dog.r - 1, -5, -dog.r - 7, 0, -dog.r - 3);
-      g.fillTriangle(0, -dog.r - 3, 5, -dog.r - 7, 8, -dog.r - 1);
+    g.translateCanvas(x, y);
+
+    /* Floppy ears behind the head. */
+    pixelEllipse(g, -r + 3, 0, 5, 7, skin.dark);
+    pixelEllipse(g, r - 3, 0, 5, 7, skin.dark);
+    pixelEllipse(g, -r + 3, 1, 3, 5, skin.fill);
+    pixelEllipse(g, r - 3, 1, 3, 5, skin.fill);
+
+    /* Head: dark outline, fill and a two-step bevel highlight. */
+    pixelEllipse(g, 0, 0, r, r - 1, skin.dark);
+    pixelEllipse(g, 0, -1, r - 2, r - 3, fill);
+    pixelEllipse(g, -2, -3, Math.max(2, r - 6), Math.max(1, r - 8), skin.light);
+
+    /* Muzzle, nose and mouth. */
+    const muzzle = Math.max(3, Math.round(r * 0.55));
+    pixelEllipse(g, 0, Math.round(r * 0.35), muzzle, Math.max(2, Math.round(r * 0.3)), VGA.white);
+    pixelRect(g, -2, Math.round(r * 0.25), 4, 3, SEAM);
+    pixelRect(g, -1, Math.round(r * 0.25) + 3, 2, 2, SEAM);
+
+    /* Eyes with a 1px glint; bulldogs get a heavy brow. */
+    const eyeX = Math.max(3, Math.round(r * 0.42));
+    pixelRect(g, -eyeX - 1, -3, 2, 3, skin.eye);
+    pixelRect(g, eyeX - 1, -3, 2, 3, skin.eye);
+    pixelRect(g, -eyeX - 1, -3, 1, 1, VGA.white);
+    pixelRect(g, eyeX - 1, -3, 1, 1, VGA.white);
+    if (dog.kind === "bulldog") {
+      pixelRect(g, -eyeX - 2, -5, 5, 1, skin.dark);
+      pixelRect(g, eyeX - 2, -5, 5, 1, skin.dark);
     }
-    g.fillStyle(0x292524, 1);
-    g.fillCircle(-dog.r * 0.32, -2, 1.8);
-    g.fillCircle(dog.r * 0.32, -2, 1.8);
-    g.fillStyle(line, 1);
-    g.fillEllipse(0, dog.r * 0.35, 9, 6.4);
-    if (dog.hp < dog.max) {
-      g.fillStyle(0xe7e5e4, 1);
-      g.fillRect(-dog.r, -dog.r - 8, dog.r * 2, 3);
-      g.fillStyle(0xef4444, 1);
-      g.fillRect(-dog.r, -dog.r - 8, dog.r * 2 * Math.max(0, dog.hp / dog.max), 3);
+
+    /* Collar in the cartridge accent, with a small gold tag. */
+    pixelRect(g, -r + 3, r - 4, r * 2 - 6, 3, skin.accent);
+    pixelRect(g, -r + 3, r - 4, r * 2 - 6, 1, VGA.white);
+    pixelRect(g, -1, r - 1, 3, 3, REWARD);
+
+    /* Boss crown. */
+    if (dog.kind === "boss") {
+      const crownY = -r - 4;
+      pixelRect(g, -8, crownY, 16, 4, REWARD);
+      pixelRect(g, -8, crownY - 3, 3, 3, REWARD);
+      pixelRect(g, -1, crownY - 5, 3, 5, REWARD);
+      pixelRect(g, 6, crownY - 3, 3, 3, REWARD);
+      pixelRect(g, -7, crownY, 14, 1, VGA.white);
     }
     g.restore();
+
+    /* HP pips above the head. */
+    if (dog.hp < dog.max || dog.kind === "boss") {
+      const pipW = 4;
+      const total = dog.max * (pipW + 2) - 2;
+      const startX = x - Math.round(total / 2);
+      const pipY = y - r - (dog.kind === "boss" ? 16 : 10);
+      for (let index = 0; index < dog.max; index += 1) {
+        const filled = index < dog.hp;
+        pixelRect(g, startX + index * (pipW + 2), pipY, pipW, 3, filled ? REWARD : MIX.deepGray);
+        if (filled) pixelRect(g, startX + index * (pipW + 2), pipY, pipW, 1, VGA.white);
+      }
+    }
   }
 
   private drawCat(
@@ -734,27 +989,70 @@ export class CatCrashScene extends Phaser.Scene {
     type: CatType,
   ): void {
     const spec = CATS[type];
+    const skin = CAT_SKINS[type];
     const r = spec.r;
-    const fill = hexColor(spec.fill);
-    const line = hexColor(spec.line);
+    const angle = Math.round(angleDeg / 15) * 15;
+
     g.save();
-    g.translateCanvas(x, y);
-    g.rotateCanvas((angleDeg * Math.PI) / 180);
-    g.lineStyle(3, line, 1);
-    g.beginPath();
-    g.moveTo(-r * 0.7, 2);
-    g.lineTo(-r * 0.7 - 8, 11);
-    g.strokePath();
-    g.fillStyle(fill, 1);
-    g.fillCircle(0, 0, r);
-    g.lineStyle(2, line, 1);
-    g.strokeCircle(0, 0, r);
-    g.fillTriangle(-r * 0.7, -r * 0.4, -r * 0.7 - 2, -r * 0.4 - 7, -r * 0.7 + 6, -r * 0.4 - 3);
-    g.fillTriangle(r * 0.7, -r * 0.4, r * 0.7 + 2, -r * 0.4 - 7, r * 0.7 - 6, -r * 0.4 - 3);
-    g.fillStyle(0x0b1020, 1);
-    g.fillCircle(-4, -1, 1.8);
-    g.fillCircle(4, -1, 1.8);
+    g.translateCanvas(Math.round(x), Math.round(y));
+    g.rotateCanvas((angle * Math.PI) / 180);
+
+    /* Stepped tail behind the body. */
+    pixelLine(g, -r + 1, 3, -r - 5, 1, skin.dark, 2);
+    pixelLine(g, -r - 5, 1, -r - 9, -4, skin.dark, 2);
+    pixelRect(g, -r - 10, -5, 2, 2, skin.fill);
+
+    /* Stepped ears above the head. */
+    for (const side of [-1, 1] as const) {
+      const ex = side < 0 ? -r + 2 : r - 4;
+      pixelRect(g, ex, -r, 3, 4, skin.dark);
+      pixelRect(g, ex + (side < 0 ? 1 : 0), -r - 2, 2, 3, skin.dark);
+      pixelRect(g, ex + 1, -r + 1, 1, 2, skin.fill);
+    }
+
+    /* Body: outline, fill and a top-left bevel highlight. */
+    pixelEllipse(g, 0, 0, r, r - 1, skin.dark);
+    pixelEllipse(g, 0, -1, r - 2, r - 3, skin.fill);
+    pixelEllipse(g, -2, -3, Math.max(2, r - 6), Math.max(1, r - 8), skin.light);
+
+    /* Face. */
+    const eyeX = Math.max(3, Math.round(r * 0.3));
+    pixelRect(g, -eyeX - 1, -2, 2, 3, skin.eye);
+    pixelRect(g, eyeX - 1, -2, 2, 3, skin.eye);
+    pixelRect(g, -eyeX - 1, -2, 1, 1, VGA.white);
+    pixelRect(g, eyeX - 1, -2, 1, 1, VGA.white);
+    pixelRect(g, -1, 2, 3, 1, skin.dark);
+    const whisker = type === "boom" ? skin.dark : VGA.white;
+    pixelRect(g, -r + 1, 1, 3, 1, whisker);
+    pixelRect(g, r - 3, 1, 3, 1, whisker);
+
+    /* Type marks keep the four cats readable at flight speed. */
+    if (type === "tabby") {
+      for (let stripe = 0; stripe < 3; stripe += 1) {
+        pixelRect(g, -r + 3 + stripe * 3, -r + 5 + stripe * 2, 2, 3, skin.dark);
+      }
+    } else if (type === "zip") {
+      pixelRect(g, -2, -r + 4, 2, 2, skin.accent);
+      pixelRect(g, 0, -r + 6, 2, 2, skin.accent);
+      pixelRect(g, -2, -r + 8, 2, 2, skin.accent);
+    } else if (type === "chunk") {
+      pixelRect(g, -r + 2, -r + 3, r * 2 - 4, 2, skin.dark);
+    } else {
+      pixelLine(g, 0, -r + 1, 3, -r - 4, skin.dark, 2);
+      pixelRect(g, 2, -r - 7, 3, 3, REWARD);
+      pixelRect(g, 4, -r - 8, 1, 1, VGA.white);
+    }
     g.restore();
+  }
+
+  private drawArrow(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const rows = [9, 7, 5, 3, 1];
+    rows.forEach((w, index) => {
+      const px = x - Math.floor(w / 2);
+      const py = y + index * 3;
+      pixelRect(g, px + 1, py + 1, w, 3, SEAM);
+      pixelRect(g, px, py, w, 3, REWARD);
+    });
   }
 
   private drawAim(): void {
@@ -763,23 +1061,20 @@ export class CatCrashScene extends Phaser.Scene {
     g.clear();
     if (this.session.phase !== "aim") return;
     const s = this.viewScale;
-    const pull = pullPosition(this.session.aim);
     g.save();
-    g.translateCanvas(this.offsetX - this.camX * s, this.offsetY);
+    g.translateCanvas(Math.round(this.offsetX - this.camX * s), Math.round(this.offsetY));
     g.scaleCanvas(s, s);
-    g.lineStyle(3, BAND, 1);
-    g.beginPath();
-    g.moveTo(ANCHOR.x - 12, ANCHOR.y);
-    g.lineTo(pull.x, pull.y);
-    g.lineTo(ANCHOR.x + 12, ANCHOR.y);
-    g.strokePath();
     const points = trajectoryPoints(this.session.aim, {
       power: this.session.cheats.power,
       longArc: this.session.cheats.arc,
     });
     points.forEach((point, index) => {
-      g.fillStyle(AIM_DOT, 0.65);
-      g.fillCircle(point.x, point.y, Math.max(1.4, 3 - index * 0.06));
+      if (index < 2) return;
+      const size = index < 8 ? 3 : 2;
+      const px = Math.round(point.x - size / 2);
+      const py = Math.round(point.y - size / 2);
+      pixelRect(g, px - 1, py - 1, size + 2, size + 2, SEAM);
+      pixelRect(g, px, py, size, size, index % 3 === 0 ? VGA.white : AIM);
     });
     g.restore();
   }
@@ -790,26 +1085,53 @@ export class CatCrashScene extends Phaser.Scene {
     g.clear();
     const s = this.viewScale;
     g.save();
-    g.translateCanvas(this.offsetX - this.camX * s, this.offsetY);
+    g.translateCanvas(Math.round(this.offsetX - this.camX * s), Math.round(this.offsetY));
     g.scaleCanvas(s, s);
     for (const fx of this.fx) {
-      const alpha = Math.max(0, Math.min(1, fx.life / fx.max));
+      const k = Math.max(0, Math.min(1, fx.life / fx.max));
       if (fx.kind === "debris") {
-        g.fillStyle(fx.color, 0.85 * alpha);
         for (const piece of fx.pieces) {
-          g.fillRect(fx.x + piece.dx, fx.y + piece.dy, piece.size, piece.size);
+          const px = Math.round(fx.x + piece.dx);
+          const py = Math.round(fx.y + piece.dy);
+          const size = Math.max(2, Math.round(piece.size));
+          pixelRect(g, px, py, size, size, SEAM);
+          pixelRect(g, px, py, size - 1, size - 1, fx.color);
+          if (k > 0.5) pixelRect(g, px, py, size - 1, 1, VGA.white);
         }
       } else if (fx.kind === "ring") {
-        g.lineStyle(5, fx.color, alpha);
-        g.strokeCircle(fx.x, fx.y, 46 * (1.2 - alpha * 0.5));
-      } else {
-        g.lineStyle(4, fx.color, alpha);
-        g.lineBetween(
-          fx.x,
-          fx.y,
-          fx.x - Math.cos(fx.angle) * 42,
-          fx.y + Math.sin(fx.angle) * 42,
+        const radius = Math.round(18 + (1 - k) * 46);
+        pixelEllipseOutline(
+          g,
+          Math.round(fx.x),
+          Math.round(fx.y),
+          radius,
+          Math.max(4, Math.round(radius * 0.7)),
+          k > 0.45 ? VGA.yellow : VGA.white,
+          2,
         );
+        if (k > 0.6) {
+          pixelEllipseOutline(
+            g,
+            Math.round(fx.x),
+            Math.round(fx.y),
+            radius - 8,
+            Math.max(3, Math.round((radius - 8) * 0.7)),
+            VGA.red,
+            2,
+          );
+        }
+      } else {
+        for (let step = 0; step < 3; step += 1) {
+          const distance = 14 + step * 12;
+          pixelRect(
+            g,
+            Math.round(fx.x - Math.cos(fx.angle) * distance),
+            Math.round(fx.y + Math.sin(fx.angle) * distance),
+            3,
+            3,
+            step === 0 ? VGA.white : fx.color,
+          );
+        }
       }
     }
     g.restore();
@@ -819,6 +1141,8 @@ export class CatCrashScene extends Phaser.Scene {
     const g = this.uiG;
     if (!g) return;
     g.clear();
+
+    /* Ammo belt: one beveled slot per cat type, pressed while selected. */
     CAT_KEYS.forEach((type, index) => {
       const rect = this.ammoRects[index];
       if (!rect) return;
@@ -826,16 +1150,73 @@ export class CatCrashScene extends Phaser.Scene {
       const count = this.session.ammo[type];
       const disabled =
         this.session.phase !== "aim" || (count <= 0 && !this.session.cheats.ammo);
-      g.fillStyle(0xffffff, 0.94);
-      g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 9);
-      g.lineStyle(selected ? 2 : 1, selected ? SELECT : 0x94a3b8, selected ? 1 : 0.5);
-      g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 9);
-      const spec = CATS[type];
-      g.fillStyle(hexColor(spec.fill), disabled ? 0.4 : 1);
-      g.fillCircle(rect.x + 14, rect.y + rect.h / 2, 6);
-      g.lineStyle(1.4, hexColor(spec.line), disabled ? 0.4 : 1);
-      g.strokeCircle(rect.x + 14, rect.y + rect.h / 2, 6);
+      bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+        fill: selected ? TITLE : CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+        raised: !selected,
+      });
+      const wellX = rect.x + 3;
+      const wellY = rect.y + 3;
+      const wellW = 20;
+      const wellH = rect.h - 6;
+      wellRect(
+        g,
+        wellX,
+        wellY,
+        wellW,
+        wellH,
+        selected ? TITLE_DEEP : disabled ? MIX.silverLight : PAPER,
+        {
+          light: selected ? VGA.blue : CHROME_LIGHT,
+          dark: selected ? SEAM : CHROME_DARK,
+          thickness: 1,
+        },
+      );
+      this.drawCatToken(
+        g,
+        wellX + Math.floor(wellW / 2),
+        wellY + Math.floor(wellH / 2),
+        type,
+        disabled,
+        selected,
+      );
     });
+
+    /* Status strip: two sunken readout wells over the arena floor. */
+    const screenW = Math.round(this.scale.width);
+    const levelW = this.readoutWidth(this.levelLine, screenW);
+    const statW = this.readoutWidth(this.statLine, screenW);
+    wellRect(g, screenW - 12 - levelW, this.uiBottom - 14, levelW, 16, PAPER, { thickness: 1 });
+    wellRect(g, 10, this.uiBottom - 14, statW, 16, PAPER, { thickness: 1 });
+  }
+
+  private readoutWidth(text: string, screenW: number): number {
+    return Math.min(Math.round(screenW * 0.44), Math.max(48, text.length * 7 + 10));
+  }
+
+  private drawCatToken(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    type: CatType,
+    muted: boolean,
+    onDark: boolean,
+  ): void {
+    const skin = CAT_SKINS[type];
+    const fill = muted ? MIX.inkMuted : skin.fill;
+    const dark = muted ? MIX.deepGray : skin.dark;
+    const eye = muted ? MIX.deepGray : onDark ? VGA.white : SEAM;
+    pixelRect(g, cx - 6, cy - 6, 3, 4, dark);
+    pixelRect(g, cx + 3, cy - 6, 3, 4, dark);
+    pixelRect(g, cx - 5, cy - 5, 1, 2, fill);
+    pixelRect(g, cx + 4, cy - 5, 1, 2, fill);
+    pixelEllipse(g, cx, cy, 6, 5, dark);
+    pixelEllipse(g, cx, cy - 1, 5, 4, fill);
+    pixelRect(g, cx - 3, cy - 1, 2, 2, eye);
+    pixelRect(g, cx + 2, cy - 1, 2, 2, eye);
+    pixelRect(g, cx - 1, cy + 2, 2, 1, dark);
   }
 
   /* ---------------------------------- FX ---------------------------------- */
@@ -854,7 +1235,7 @@ export class CatCrashScene extends Phaser.Scene {
       y: block.y,
       life: 0.65,
       max: 0.65,
-      color: hexColor(MATS[block.mat].fill),
+      color: BLOCK_SKINS[block.mat].base,
       angle: 0,
       pieces,
     });
@@ -875,7 +1256,7 @@ export class CatCrashScene extends Phaser.Scene {
       y: dog.y - dog.r,
       life: 0.65,
       max: 0.65,
-      color: hexColor(DOG_KINDS[dog.kind].fill),
+      color: DOG_SKINS[dog.kind].fill,
       angle: 0,
       pieces,
     });
@@ -883,7 +1264,7 @@ export class CatCrashScene extends Phaser.Scene {
   }
 
   private spawnRing(x: number, y: number): void {
-    this.fx.push({ kind: "ring", x, y, life: 0.5, max: 0.5, color: 0xf59e0b, angle: 0, pieces: [] });
+    this.fx.push({ kind: "ring", x, y, life: 0.5, max: 0.5, color: REWARD, angle: 0, pieces: [] });
   }
 
   private spawnStreak(x: number, y: number, angle: number): void {
@@ -893,7 +1274,7 @@ export class CatCrashScene extends Phaser.Scene {
       y,
       life: 0.45,
       max: 0.45,
-      color: 0x94a3b8,
+      color: AIM,
       angle,
       pieces: [],
     });
@@ -907,25 +1288,22 @@ export class CatCrashScene extends Phaser.Scene {
 
   private popText(x: number, y: number, text: string): void {
     const screen = {
-      x: this.offsetX + (x - this.camX) * this.viewScale,
-      y: this.offsetY + y * this.viewScale,
+      x: Math.round(this.offsetX + (x - this.camX) * this.viewScale),
+      y: Math.round(this.offsetY + y * this.viewScale),
     };
     const label = this.add
       .text(screen.x, screen.y, text, {
-        fontFamily: MONO,
-        fontSize: "13px",
-        color: "#b45309",
-        fontStyle: "bold",
-        stroke: "#ffffff",
-        strokeThickness: 3,
+        ...pixelTextStyle(14, hex(REWARD), { bold: true }),
+        stroke: hex(SEAM),
+        strokeThickness: 2,
       })
       .setOrigin(0.5);
     this.tweens.add({
       targets: label,
       y: screen.y - 28,
       alpha: 0,
-      duration: 850,
-      ease: "Cubic.easeOut",
+      duration: 700,
+      ease: (t: number) => Math.floor(t * 4) / 4,
       onComplete: () => label.destroy(),
     });
   }
@@ -952,22 +1330,31 @@ export class CatCrashScene extends Phaser.Scene {
     this.shell.setChip("best", String(session.best));
     this.shell.setChip(
       "ammo",
-      `${session.ammo.tabby}·${session.ammo.zip}·${session.ammo.chunk}·${session.ammo.boom}`,
+      `${session.ammo.tabby}\u00b7${session.ammo.zip}\u00b7${session.ammo.chunk}\u00b7${session.ammo.boom}`,
     );
     this.shell.setChip("status", this.statusText());
-    this.levelText?.setText(
-      `L${session.levelIndex}${session.endless ? "+" : `/${CAMPAIGN_LEVELS}`} · ${session.level.name}`,
+
+    const screenW = Math.round(this.scale.width);
+    const budget = Math.max(8, Math.floor((screenW * 0.44 - 10) / 7));
+    this.levelLine = truncate(
+      `L${session.levelIndex}${session.endless ? "+" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${session.level.name}`,
+      budget,
     );
-    this.statText?.setText(
-      `${Math.round(session.aim.angle)}° · ${Math.round(session.aim.power * 100)}% · ${session.selected}`,
+    this.levelText?.setText(this.levelLine);
+    this.statLine = truncate(
+      `${Math.round(session.aim.angle)}\u00b0 \u00b7 ${Math.round(session.aim.power * 100)}% \u00b7 ${session.selected}`,
+      budget,
     );
+    this.statText?.setText(this.statLine);
+
     CAT_KEYS.forEach((type, index) => {
       const text = this.ammoTexts[index];
       if (!text) return;
       const count = session.ammo[type];
       const disabled = session.phase !== "aim" || (count <= 0 && !session.cheats.ammo);
-      text.setText(session.cheats.ammo ? "∞" : String(count));
-      text.setColor(disabled ? "#94a3b8" : "#1f2937");
+      const selected = session.selected === type;
+      text.setText(session.cheats.ammo ? "\u221e" : String(count));
+      text.setColor(hex(selected ? VGA.white : disabled ? MIX.inkMuted : INK));
     });
   }
 
@@ -981,13 +1368,13 @@ export class CatCrashScene extends Phaser.Scene {
         : "Level cleared"
       : "Out of ammo";
     const lines: string[] = [
-      `Level ${result.level}${result.endless ? " (Endless)" : `/${CAMPAIGN_LEVELS}`} · ${result.name}`,
-      `Score ${result.score} · Best ${result.best}${result.newBest ? " (new best!)" : ""}`,
+      `Level ${result.level}${result.endless ? " (Endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}`,
+      `Score ${result.score} \u00b7 Best ${result.best}${result.newBest ? " (new best!)" : ""}`,
     ];
     if (result.cleared) {
       lines.push("Clear bonus +1000, plus +250 per spare cat.");
       if (result.campaignComplete) lines.push("Endless 101+ unlocked.");
-      else if (result.endless) lines.push("The yard keeps going…");
+      else if (result.endless) lines.push("The yard keeps going\u2026");
     } else {
       lines.push(`${result.dogsLeft} dog(s) survived.`);
     }

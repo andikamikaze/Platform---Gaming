@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CaveExplorerScene } from "./scene";
 import { CHEAT_ACTIONS, CHEAT_LIST } from "./session";
@@ -38,66 +39,31 @@ class CaveExplorerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const state = this.scene.cheatState;
-
-    const toggles = CHEAT_LIST.map(([key, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${label}: ${state[key] ? "ON" : "OFF"}`,
-      ),
-    );
-
-    const actions = CHEAT_ACTIONS.map(([action, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.applyCheatAction(action);
-            if (action !== "heal") this.shell.hideDialog("cheats");
-          },
-        },
-        label,
-      ),
-    );
-
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text: "Cheats make the run easier but disable best-time and campaign progress for it.",
-      }),
-      h("div", { class: "shell-cheats" }, toggles),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        actions,
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.disableCheats();
-              this.cheats();
-            },
-          },
-          "Disable all",
-        ),
-      ),
-    );
-
-    this.shell.showDialog("cheats", { title: "Cheats", wide: true, body });
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const state = scene.cheatState;
+      return {
+        note: "Cheats make the run easier but disable best-time and campaign progress for it.",
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEAT_LIST.map(([key, label]) =>
+              cheatToggle(key, label, state[key], () => scene.toggleCheat(key)),
+            ),
+          ),
+          cheatSection("actions", "Actions", [
+            ...CHEAT_ACTIONS.map(([action, label]) =>
+              cheatAction(action, label, () => {
+                scene.applyCheatAction(action);
+                if (action !== "heal") this.shell.hideDialog("cheats");
+              }),
+            ),
+            cheatAction("disable", "Disable all", () => scene.disableCheats()),
+          ]),
+        ],
+      };
+    });
   }
 
   destroy(): void {}
@@ -150,6 +116,7 @@ export const caveExplorerGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "status", label: "STATUS", initial: "Ready" },

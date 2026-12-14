@@ -7,6 +7,7 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BRANCH_CAPACITY,
@@ -147,16 +148,14 @@ export class BankingEmpireScene extends Phaser.Scene {
   }
 
   openCheatDialog(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats mark this level: progress and best wealth are not saved.",
-      }),
-      actions: [
-        { label: "+25% target money", close: false, onClick: () => this.runCheat("money") },
-        { label: "Reputation 100", close: false, onClick: () => this.runCheat("reputation") },
-        { label: "Instant win", close: false, onClick: () => this.runCheat("win") },
+    this.shell.showCheats({
+      note: "Cheats mark this level: progress and best wealth are not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+25% target money", () => this.runCheat("money")),
+          cheatAction("reputation", "Reputation 100", () => this.runCheat("reputation")),
+          cheatAction("win", "Instant win", () => this.runCheat("win"), { variant: "primary" }),
+        ]),
       ],
     });
   }

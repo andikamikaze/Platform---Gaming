@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SlingPuckScene } from "./scene";
 
@@ -38,41 +39,26 @@ class SlingPuckGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline games only. Cheat wins still unlock levels, but do not count toward the best time.",
-      }),
-      actions: [
-        {
-          label: `Slow motion: ${scene.slowEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleSlow();
-            this.cheats();
-          },
-        },
-        {
-          label: `Freeze AI: ${scene.freezeEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleFreeze();
-            this.cheats();
-          },
-        },
-        {
-          label: `Perfect aim: ${scene.perfectAimEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.togglePerfectAim();
-            this.cheats();
-          },
-        },
-        { label: "Sling one puck", onClick: () => scene.cheatSling() },
-        { label: "Clear your side", onClick: () => scene.cheatClear() },
+    this.shell.showCheats(() => ({
+      note: "Offline games only. Cheat wins still unlock levels, but do not count toward the best time.",
+      sections: [
+        cheatSection("assists", "Assists", [
+          cheatToggle("slow", "Slow motion", scene.slowEnabled, () => scene.toggleSlow()),
+          cheatToggle("freeze", "Freeze AI", scene.freezeEnabled, () => scene.toggleFreeze()),
+          cheatToggle("aim", "Perfect aim", scene.perfectAimEnabled, () => scene.togglePerfectAim()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("sling", "Sling one puck", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatSling();
+          }),
+          cheatAction("clear", "Clear your side", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatClear();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

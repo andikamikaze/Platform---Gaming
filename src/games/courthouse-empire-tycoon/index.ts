@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CourthouseEmpireScene } from "./scene";
 
@@ -37,17 +38,14 @@ class CourthouseEmpireGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Using any cheat marks this level: campaign progress and best scores are not saved.",
-      }),
-      actions: [
-        { label: "+$1000", close: false, onClick: () => this.scene.cheat("money") },
-        { label: "+30 hari", close: false, onClick: () => this.scene.cheat("time") },
-        { label: "Menang instan", close: false, onClick: () => this.scene.cheat("win") },
-        { label: "Tutup" },
+    this.shell.showCheats({
+      note: "Using any cheat marks this level: campaign progress and best scores are not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$1000", () => this.scene.cheat("money")),
+          cheatAction("time", "+30 hari", () => this.scene.cheat("time")),
+          cheatAction("win", "Menang instan", () => this.scene.cheat("win"), { variant: "primary" }),
+        ]),
       ],
     });
   }

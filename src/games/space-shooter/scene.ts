@@ -1,11 +1,23 @@
 /*
  * Phaser view for Space Shooter. Rules and the simulation live in
  * logic.ts/session.ts; this file draws the arena, ships, drones, bullets,
- * bombs, the flagship and effects, and turns keyboard, pointer and touch-pad
- * input into seat inputs.
+ * bombs, the flagship and effects in the shared pixel-art style, and turns
+ * keyboard, pointer and touch-pad input into seat inputs.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import type { GameMenuData } from "../../engine/types";
+import {
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hex,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
@@ -21,39 +33,75 @@ import { CAMPAIGN_LEVELS } from "./levels";
 import { SpaceSession, type SpaceResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
+const C = cartridge("space-shooter");
 
-const COL = {
-  bgTop: 0x070b18,
-  bgBottom: 0x03050c,
-  border: 0x1e293b,
-  player: [0x818cf8, 0x34d399] as const,
-  playerStroke: [0xe0e7ff, 0xd1fae5] as const,
-  enemy: 0xfb7185,
-  enemyStroke: 0xffffff,
-  bullet: 0xfde68a,
-  bomb: 0xf87171,
-  bombStroke: 0xfecaca,
-  boss: 0xa78bfa,
-  bossStroke: 0xede9fe,
-  hp: 0xf87171,
-  hpBack: 0xffffff,
-  white: 0xffffff,
-  danger: 0xef4444,
-  green: 0x10b981,
-  amber: 0xf59e0b,
+const ART = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  starFar: MIX.inkMuted,
+  starMid: VGA.gray,
+  starNear: VGA.white,
+  ship: C.accent,
+  shipDark: MIX.deepTeal,
+  shipAlt: C.reward,
+  shipAltDark: VGA.olive,
+  enemy: C.rival,
+  boss: VGA.purple,
+  bossEye: VGA.red,
+  bossGlass: VGA.magenta,
+  bullet: C.reward,
+  bomb: VGA.red,
+  bombCore: VGA.magenta,
+  hull: VGA.magenta,
+  hullLow: VGA.red,
 } as const;
 
-const SHIP_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [0, -16], [9, -4], [18, -4], [18, 8], [10, 8], [7, 14], [-7, 14], [-10, 8], [-18, 8], [-18, -4], [-9, -4],
-];
+/** Player ship bitmap: 15x12, nose up. */
+const SHIP_ROWS = [
+  ".......C.......",
+  "......CCC......",
+  "......CCC......",
+  ".....CCCCC.....",
+  ".....CWWWC.....",
+  "....CCWWWCC....",
+  "....CCCCCCC....",
+  "...CCCCCCCCC...",
+  "..CCCCCCCCCCC..",
+  "..CD.CCCCC.DC..",
+  ".CD...CCC...DC.",
+  "......D.D......",
+] as const;
 
-const ENEMY_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-14, 0], [-8, -7], [8, -7], [14, 0], [8, 7], [-8, 7],
-];
+/** Drone bitmap: 13x9, magenta saucer. */
+const ENEMY_ROWS = [
+  "......E......",
+  ".....EEE.....",
+  ".....EEE.....",
+  "....EEEEE....",
+  "...EEWWWEE...",
+  "..EEEEEEEEE..",
+  ".EEEEEEEEEEE.",
+  "E.EEEEEEEEE.E",
+  "...E.....E...",
+] as const;
 
-const BOSS_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [0, -26], [16, -22], [40, -8], [40, 10], [20, 10], [12, 22], [-12, 22], [-20, 10], [-40, 10], [-40, -8], [-16, -22],
-];
+/** Flagship bitmap: 29x13, purple hull with a magenta canopy. */
+const BOSS_ROWS = [
+  ".............BBB.............",
+  "...........BBBBBBB...........",
+  ".........BBBBBBBBBBB.........",
+  "........BBBBBDDBBBBBB........",
+  "..BBBBBBBBBBBBBBBBBBBBBBBBB..",
+  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  "BBBBBBBBBBBBBWWWBBBBBBBBBBBBB",
+  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+  ".BBBBBBBBBBBBBBBBBBBBBBBBBBB.",
+  "..BBBBBBBBBBB...BBBBBBBBBBB..",
+  "....BBBBBBB.......BBBBBBB....",
+  "......BBB...........BBB......",
+  ".............BBB.............",
+] as const;
 
 interface Projection {
   s: number;
@@ -64,8 +112,8 @@ interface Projection {
 interface Star {
   x: number;
   y: number;
-  r: number;
-  a: number;
+  /** 0 = far, 1 = mid, 2 = near; each layer is one flat colour. */
+  layer: number;
 }
 
 interface Poof {
@@ -116,7 +164,7 @@ export class SpaceShooterScene extends Phaser.Scene {
   private lastBoss: { x: number; y: number } | null = null;
   private prevAlive: boolean[] = [];
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, private readonly openMenu?: () => void) {
     super("space-shooter");
     this.shell = shell;
     this.session = new SpaceSession({
@@ -126,27 +174,30 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.bgTop);
+    this.cameras.main.setBackgroundColor(VGA.black);
     this.bgG = this.add.graphics();
     this.entityG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e0e7ff",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "32px" }).setOrigin(0.5).setAlpha(0);
-    this.bannerSub = this.add.text(0, 0, "", { ...textStyle, fontSize: "13px", color: "#a5b4fc" }).setOrigin(0.5).setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#94a3b8" }).setOrigin(0, 1);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.white), { family: "display" }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.bannerSub = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(C.accent)))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.hintText = this.add.text(0, 0, "", pixelTextStyle(12, hex(VGA.gray))).setOrigin(0, 1);
 
     const rng = mulberrySeeded(0x5eed);
-    this.stars = Array.from({ length: 110 }, () => ({
-      x: rng() * ARENA_W,
-      y: rng() * ARENA_H,
-      r: 0.5 + rng() * 1.4,
-      a: 0.06 + rng() * 0.28,
-    }));
+    this.stars = Array.from({ length: 110 }, () => {
+      const roll = rng();
+      return {
+        x: rng() * ARENA_W,
+        y: rng() * ARENA_H,
+        layer: roll < 0.5 ? 0 : roll < 0.85 ? 1 : 2,
+      };
+    });
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -154,7 +205,6 @@ export class SpaceShooterScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -168,6 +218,7 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     this.clockMs += delta;
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
@@ -269,6 +320,7 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (!this.started) {
       this.startMode("solo");
       return;
@@ -287,6 +339,7 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
+    if (this.shell.isMainMenuOpen()) return;
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -324,6 +377,7 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   private pollPad(): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (this.shell.consumePress(0, "hint")) this.hint();
     if (!this.started && this.shell.isControlDown(0, "fire")) this.startMode("solo");
   }
@@ -343,32 +397,26 @@ export class SpaceShooterScene extends Phaser.Scene {
 
   /* -------------------------------- panels -------------------------------- */
 
-  private openStartDialog(): void {
-    this.started = false;
-    this.shell.showDialog("start", {
+  menuData(): GameMenuData {
+    return {
+      eyebrow: "Action",
       title: "Space Shooter",
-      body: h(
-        "div",
-        {},
-        h("p", { text: "Clear enemy sectors or destroy the flagship. One sector per level, endless after 100." }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "Move: A/D or arrows, drag on the arena, or the touch pad." }),
-          h("li", { text: "Fire: Space, hold click, or the FIRE pad." }),
-          h("li", { text: "H help - C cheats - I hint - R restart - P pause." }),
-        ),
-      ),
-      actions: [
-        { label: "Solo campaign", variant: "primary", onClick: () => this.startMode("solo") },
-        { label: "VS Bot", onClick: () => this.startMode("duel") },
+      tagline: "Clear enemy sectors or destroy the flagship. One sector per level, endless after 100.",
+      badges: ["Solo", "VS Bot"],
+      stats: [
+        { label: "LEVEL", value: String(this.session.unlocked) },
+        { label: "BEST", value: String(this.session.bestScore) },
       ],
-    });
+      actions: [
+        { id: "solo", label: "Solo campaign", primary: true, onSelect: () => this.startMode("solo") },
+        { id: "duel", label: "VS Bot", onSelect: () => this.startMode("duel") },
+      ],
+      note: "H help · C cheats · I hint · R restart · P pause.",
+    };
   }
 
   private startMode(mode: MatchMode): void {
     this.started = true;
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.session.start(mode);
     this.resetView();
@@ -399,58 +447,42 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   private showCheatsDialog(): void {
-    const cheats = this.session.state.cheats;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (key: keyof CheatFlags, label: string): HTMLElement =>
-      button(`${label}: ${cheats[key] ? "ON" : "OFF"}`, () => {
-        this.session.toggleCheat(key);
-        this.showCheatsDialog();
-      });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Local only. Using cheats marks the run: no campaign unlock or best score for this sector.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("god", "God mode"),
-          toggle("rapid", "Rapid fire"),
-          toggle("triple", "Triple shot"),
-          toggle("slow", "Slow motion"),
-          button("Full heal", () => this.session.cheatHeal()),
-          button("Skip sector", () => this.cheatSkip()),
-          button("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.hint();
-          }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("Previous level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex - 1);
-          }),
-          button("Next level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex + 1);
-          }),
-          button("Pick level...", () => {
-            this.shell.hideDialog("cheats");
-            this.showLevelsDialog();
-          }),
-        ),
-      ),
+    const session = this.session;
+    this.shell.showCheats(() => {
+      const cheats = session.state.cheats;
+      return {
+        note: "Local only. Using cheats marks the run: no campaign unlock or best score for this sector.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "God mode", cheats.god, () => session.toggleCheat("god")),
+            cheatToggle("rapid", "Rapid fire", cheats.rapid, () => session.toggleCheat("rapid")),
+            cheatToggle("triple", "Triple shot", cheats.triple, () => session.toggleCheat("triple")),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => session.toggleCheat("slow")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("heal", "Full heal", () => session.cheatHeal()),
+            cheatAction("skip", "Skip sector", () => this.cheatSkip()),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.hint();
+            }),
+          ]),
+          cheatSection("levels", "Levels", [
+            cheatAction("prev", "Previous level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(session.levelIndex - 1);
+            }),
+            cheatAction("next", "Next level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(session.levelIndex + 1);
+            }),
+            cheatAction("pick", "Pick level...", () => {
+              this.shell.hideDialog("cheats");
+              this.showLevelsDialog();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -550,7 +582,13 @@ export class SpaceShooterScene extends Phaser.Scene {
     } else {
       actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
     }
-    actions.push({ label: "Change mode", onClick: () => this.openStartDialog() });
+    actions.push({
+      label: "Change mode",
+      onClick: () => {
+        this.shell.hideDialog("result");
+        this.openMenu?.();
+      },
+    });
 
     this.shell.showDialog("result", {
       title,
@@ -577,11 +615,11 @@ export class SpaceShooterScene extends Phaser.Scene {
   }
 
   private px(x: number): number {
-    return this.projection.ox + x * this.projection.s;
+    return Math.round(this.projection.ox + x * this.projection.s);
   }
 
   private py(y: number): number {
-    return this.projection.oy + y * this.projection.s;
+    return Math.round(this.projection.oy + y * this.projection.s);
   }
 
   /* ------------------------------- rendering ------------------------------- */
@@ -598,20 +636,42 @@ export class SpaceShooterScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const { width, height } = this.scale;
-    g.fillGradientStyle(COL.bgTop, COL.bgTop, COL.bgBottom, COL.bgBottom, 1);
-    g.fillRect(0, 0, width, height);
+    pixelRect(g, 0, 0, width, height, VGA.black);
 
     const s = this.projection.s;
+    const x0 = this.px(0);
+    const y0 = this.py(0);
+    const w = Math.round(ARENA_W * s);
+    const hh = Math.round(ARENA_H * s);
+
+    // Raised silver frame around a sunken starfield well.
+    bevelRect(g, x0 - 8, y0 - 8, w + 16, hh + 16, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 4,
+    });
+    bevelRect(g, x0, y0, w, hh, {
+      raised: false,
+      fill: VGA.black,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
+
+    // Starfield: three flat layers of single-pixel stars.
     for (const star of this.stars) {
-      const twinkle = 0.75 + 0.25 * Math.sin(this.clockMs * 0.0015 + star.x);
-      g.fillStyle(COL.white, star.a * twinkle);
-      g.fillCircle(this.px(star.x), this.py(star.y), star.r * Math.max(0.6, s));
+      const sx = this.px(star.x);
+      const sy = this.py(star.y);
+      if (sx < x0 + 2 || sx >= x0 + w - 2 || sy < y0 + 2 || sy >= y0 + hh - 2) continue;
+      const color = star.layer === 0 ? ART.starFar : star.layer === 1 ? ART.starMid : ART.starNear;
+      pixelRect(g, sx, sy, 1, 1, color);
     }
 
-    g.lineStyle(1, COL.border, 1);
-    g.strokeRect(this.projection.ox, this.projection.oy, ARENA_W * s, ARENA_H * s);
-    g.lineStyle(1, 0x312e81, 0.6);
-    g.lineBetween(this.px(0), this.py(SHIP_Y + 22), this.px(ARENA_W), this.py(SHIP_Y + 22));
+    // Defence line above the ship lane, dotted like the old hairline.
+    for (let x = 0; x < ARENA_W; x += 10) {
+      pixelRect(g, this.px(x), this.py(SHIP_Y + 22), 4, 1, MIX.deepNavy);
+    }
   }
 
   private drawEntities(): void {
@@ -624,21 +684,16 @@ export class SpaceShooterScene extends Phaser.Scene {
 
     /* drones */
     const seen = new Map<number, { x: number; y: number }>();
+    const droneScale = Math.max(1, Math.round((28 * s) / 13));
     for (const enemy of st.enemies) {
       seen.set(enemy.id, { x: enemy.x, y: enemy.y });
       const ex = this.px(enemy.x);
       const ey = this.py(enemy.y);
-      this.path(g, ENEMY_POINTS, ex, ey, s);
-      g.fillStyle(COL.enemy, 1);
-      g.fillPath();
-      g.lineStyle(1, COL.enemyStroke, 0.35);
-      g.strokePath();
-      g.fillStyle(0x0b1020, 1);
-      g.fillCircle(ex - 4 * s, ey, Math.max(1, 1.8 * s));
-      g.fillCircle(ex + 4 * s, ey, Math.max(1, 1.8 * s));
+      this.stamp(g, ENEMY_ROWS, { E: ART.enemy, W: VGA.white }, ex, ey, droneScale);
+      pixelRect(g, ex - 1, ey + Math.round(4.5 * droneScale), 3, 2, VGA.white);
     }
     for (const [id, pos] of this.lastEnemies) {
-      if (!seen.has(id)) this.poof(pos.x, pos.y, 0xfda4af, 4);
+      if (!seen.has(id)) this.poof(pos.x, pos.y, VGA.magenta, 4);
     }
     this.lastEnemies = seen;
 
@@ -647,64 +702,80 @@ export class SpaceShooterScene extends Phaser.Scene {
       const boss = st.boss;
       const bx = this.px(boss.x);
       const by = this.py(boss.y);
-      this.path(g, BOSS_POINTS, bx, by, s);
-      g.fillStyle(COL.boss, 1);
-      g.fillPath();
-      g.lineStyle(2 * s, COL.bossStroke, 0.9);
-      g.strokePath();
-      g.fillStyle(0x0b1020, 1);
-      g.fillCircle(bx - 12 * s, by - 4 * s, Math.max(1.2, 4 * s));
-      g.fillCircle(bx + 12 * s, by - 4 * s, Math.max(1.2, 4 * s));
+      const bossScale = Math.max(1, Math.round((60 * s) / 29));
+      this.stamp(
+        g,
+        BOSS_ROWS,
+        { B: ART.boss, D: ART.bossEye, W: ART.bossGlass },
+        bx,
+        by,
+        bossScale,
+      );
 
-      /* hull bar above the flagship */
-      const barW = 160 * s;
-      const barX = this.px(ARENA_W / 2) - barW / 2;
+      /* hull bar above the flagship: sunken track, segmented fill */
+      const barW = Math.max(40, Math.round(160 * s));
+      const barX = this.px(ARENA_W / 2) - Math.floor(barW / 2);
       const barY = this.py(44);
-      g.fillStyle(COL.hpBack, 0.12);
-      g.fillRoundedRect(barX, barY, barW, 10 * s, 5 * s);
+      bevelRect(g, barX, barY, barW, 9, {
+        raised: false,
+        fill: VGA.black,
+        light: ART.frameLight,
+        dark: ART.frameDark,
+        thickness: 1,
+      });
       const frac = clamp(boss.hp / Math.max(1, boss.hpMax), 0, 1);
-      g.fillStyle(COL.hp, 1);
-      g.fillRoundedRect(barX + 2 * s, barY + 2 * s, Math.max(0, (barW - 4 * s) * frac), 6 * s, 3 * s);
+      const segs = 20;
+      const segW = Math.max(1, Math.floor((barW - 4) / segs) - 1);
+      for (let i = 0; i < segs; i += 1) {
+        if ((i + 1) / segs > frac + 0.0001) break;
+        pixelRect(g, barX + 2 + i * (segW + 1), barY + 2, segW, 5, i < 7 ? ART.hullLow : ART.hull);
+      }
       this.lastBoss = { x: boss.x, y: boss.y };
     } else if (this.lastBoss) {
-      this.poof(this.lastBoss.x, this.lastBoss.y, 0xc4b5fd, 8);
-      this.poof(this.lastBoss.x, this.lastBoss.y, 0xfef08a, 5);
+      this.poof(this.lastBoss.x, this.lastBoss.y, VGA.purple, 8);
+      this.poof(this.lastBoss.x, this.lastBoss.y, VGA.yellow, 5);
       this.lastBoss = null;
     }
 
-    /* player bullets */
+    /* player bullets: a 2px tracer with a hot tip */
     for (const bullet of st.bullets) {
-      g.fillStyle(COL.bullet, 1);
-      g.fillRoundedRect(this.px(bullet.x) - 1.6 * s, this.py(bullet.y), Math.max(1.5, 3.2 * s), Math.max(4, 11 * s), 1.6 * s);
+      const bx = this.px(bullet.x);
+      const by = this.py(bullet.y);
+      pixelRect(g, bx - 1, by, 2, Math.max(3, Math.round(8 * s)), ART.bullet);
+      pixelRect(g, bx - 1, by, 2, 2, VGA.white);
     }
 
-    /* boss bombs */
+    /* boss bombs: a hard pixel diamond */
     for (const bomb of st.bombs) {
-      g.fillStyle(COL.bomb, 1);
-      g.fillCircle(this.px(bomb.x), this.py(bomb.y), Math.max(2, 5 * s));
-      g.lineStyle(1.5 * s, COL.bombStroke, 1);
-      g.strokeCircle(this.px(bomb.x), this.py(bomb.y), Math.max(2, 5 * s));
+      const bx = this.px(bomb.x);
+      const by = this.py(bomb.y);
+      pixelRect(g, bx - 2, by - 1, 5, 3, ART.bomb);
+      pixelRect(g, bx - 1, by - 2, 3, 5, ART.bomb);
+      pixelRect(g, bx - 1, by - 1, 3, 3, ART.bombCore);
+      pixelRect(g, bx, by, 1, 1, VGA.white);
     }
 
     /* ships */
     const alive = st.players.map((player) => player.alive);
+    const shipScale = Math.max(1, Math.round((32 * s) / 15));
     st.players.forEach((player, index) => {
-      if (this.prevAlive[index] && !player.alive) this.poof(player.x, SHIP_Y, COL.danger, 7);
+      if (this.prevAlive[index] && !player.alive) this.poof(player.x, SHIP_Y, VGA.red, 7);
       this.prevAlive[index] = player.alive;
       const x = this.px(player.x);
       const y = this.py(SHIP_Y);
-      const alpha = !player.alive ? 0.12 : player.invuln > 0 && blink ? 0.3 : 1;
-      this.path(g, SHIP_POINTS, x, y, s);
-      g.fillStyle(COL.player[index] ?? COL.player[0], alpha);
-      g.fillPath();
-      g.lineStyle(1.5 * s, COL.playerStroke[index] ?? COL.playerStroke[0], alpha);
-      g.strokePath();
-      g.fillStyle(0x0b1020, 0.55 * alpha);
-      g.fillCircle(x, y - 3 * s, Math.max(1, 3.2 * s));
-      if (player.invuln > 0 && blink) {
-        g.lineStyle(1.5 * s, COL.white, 0.35);
-        g.strokeCircle(x, y, 22 * s);
+      if (!player.alive) {
+        pixelRect(g, x - 4, y, 9, 2, MIX.inkMuted);
+        pixelRect(g, x, y - 4, 2, 9, MIX.inkMuted);
+        return;
       }
+      if (player.invuln > 0 && blink) {
+        pixelEllipseOutline(g, x, y, Math.max(6, Math.round(20 * s)), Math.max(4, Math.round(12 * s)), VGA.white, 1);
+      }
+      const main = index === 0 ? ART.ship : ART.shipAlt;
+      const dark = index === 0 ? ART.shipDark : ART.shipAltDark;
+      this.stamp(g, SHIP_ROWS, { C: main, D: dark, W: VGA.white }, x, y, shipScale);
+      const flame = Math.floor(this.clockMs / 90) % 2 === 0 ? 3 : 5;
+      pixelRect(g, x - 1, y + 6 * shipScale, 3, flame, ART.bullet);
     });
     this.prevAlive = alive;
   }
@@ -716,8 +787,17 @@ export class SpaceShooterScene extends Phaser.Scene {
     const s = this.projection.s;
     for (const poof of this.poofs) {
       const k = poof.t / poof.max;
-      g.lineStyle(2.5 * s, poof.col, Math.max(0, 1 - k));
-      g.strokeCircle(this.px(poof.x), this.py(poof.y), (poof.r0 + 15 * k) * s);
+      // Four hard steps: the blast never eases between frames.
+      const step = Math.min(3, Math.floor(k * 4));
+      const radius = (poof.r0 + 15 * (step + 1)) * Math.max(0.4, s);
+      const size = Math.max(1, 3 - step);
+      const color = step < 2 ? poof.col : VGA.silver;
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        const x = Math.round(this.px(poof.x) + Math.cos(angle) * radius);
+        const y = Math.round(this.py(poof.y) + Math.sin(angle) * radius);
+        pixelRect(g, x - Math.floor(size / 2), y - Math.floor(size / 2), size, size, color);
+      }
     }
   }
 
@@ -728,8 +808,7 @@ export class SpaceShooterScene extends Phaser.Scene {
     const hint = this.hintText;
     if (!banner || !sub || !hint) return;
 
-    const { width } = this.scale;
-    const s = this.projection.s;
+    const width = this.scale.width;
     let bannerText = "";
     let subText = "";
     if (!this.started) {
@@ -747,37 +826,45 @@ export class SpaceShooterScene extends Phaser.Scene {
       bannerText = st.winner === 0 ? "SECTOR CLEAR" : st.winner === -1 ? "DRAW" : "SHIP DOWN";
       subText = st.reason;
     }
-    banner.setText(bannerText).setAlpha(bannerText ? 1 : 0).setFontSize(32 * Math.max(0.7, Math.min(1.4, s)));
-    banner.setPosition(width / 2, this.py(ARENA_H * 0.42));
-    sub.setText(subText).setAlpha(subText ? 1 : 0).setFontSize(13 * Math.max(0.7, Math.min(1.4, s)));
-    sub.setPosition(width / 2, this.py(ARENA_H * 0.42) + 30 * Math.max(0.7, Math.min(1.4, s)));
+    const bannerY = this.py(ARENA_H * 0.42);
+    banner.setText(bannerText).setAlpha(bannerText ? 1 : 0);
+    banner.setPosition(Math.round(width / 2), bannerY);
+    sub.setText(subText).setAlpha(subText ? 1 : 0);
+    sub.setPosition(Math.round(width / 2), bannerY + 30);
 
     const hintLineText = this.started && this.session.hintOn ? this.session.hint : "";
     hint
       .setText(hintLineText)
-      .setAlpha(hintLineText ? 0.9 : 0)
-      .setFontSize(10 * Math.max(0.85, Math.min(1.4, s)))
+      .setAlpha(hintLineText ? 1 : 0)
       .setPosition(this.px(8), this.py(ARENA_H - 8));
     hint.setVisible(hintLineText.length > 0);
   }
 
   /* --------------------------------- helpers -------------------------------- */
 
-  private path(
+  /** Stamps a character-grid bitmap at an integer scale, centred on (cx, cy). */
+  private stamp(
     g: Phaser.GameObjects.Graphics,
-    points: ReadonlyArray<readonly [number, number]>,
+    rows: readonly string[],
+    palette: Record<string, number>,
     cx: number,
     cy: number,
     scale: number,
   ): void {
-    g.beginPath();
-    points.forEach(([x, y], index) => {
-      const px = cx + x * scale;
-      const py = cy + y * scale;
-      if (index === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
-    });
-    g.closePath();
+    const width = Math.max(0, ...rows.map((row) => row.length));
+    const height = rows.length;
+    const ox = Math.round(cx - (width * scale) / 2);
+    const oy = Math.round(cy - (height * scale) / 2);
+    const s = Math.max(1, Math.round(scale));
+    for (let ry = 0; ry < height; ry += 1) {
+      const row = rows[ry] ?? "";
+      for (let rx = 0; rx < row.length; rx += 1) {
+        const color = palette[row[rx] ?? ""];
+        if (color === undefined) continue;
+        g.fillStyle(color, 1);
+        g.fillRect(ox + rx * s, oy + ry * s, s, s);
+      }
+    }
   }
 
   private poof(x: number, y: number, col: number, r0: number): void {

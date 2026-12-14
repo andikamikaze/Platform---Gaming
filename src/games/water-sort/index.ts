@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { WaterSortScene } from "./scene";
 
@@ -35,19 +36,25 @@ class WaterSortGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests. Extra bottles and tidying cost the record too.",
-      }),
-      actions: [
-        { label: "Hint best move", onClick: () => this.scene.hintCheat() },
-        { label: "Play 1 correct move", onClick: () => this.scene.stepCheat() },
-        { label: "Auto-solve (toggle)", onClick: () => this.scene.toggleAutoCheat() },
-        { label: "Extra empty bottle", onClick: () => this.scene.extraBottleCheat() },
-        { label: "Tidy one color", onClick: () => this.scene.tidyColorCheat() },
-        { label: "Skip level", variant: "primary", onClick: () => this.scene.skipLevelCheat() },
+    const run = (action: () => void): void => {
+      action();
+      this.shell.hideDialog("cheats");
+    };
+    this.shell.showCheats({
+      note: "Cheat runs are not saved as personal bests. Extra bottles and tidying cost the record too.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint best move", () => run(() => this.scene.hintCheat())),
+          cheatAction("step", "Play 1 correct move", () => run(() => this.scene.stepCheat())),
+          cheatAction("auto", "Auto-solve (toggle)", () => run(() => this.scene.toggleAutoCheat())),
+          cheatAction("bottle", "Extra empty bottle", () =>
+            run(() => this.scene.extraBottleCheat()),
+          ),
+          cheatAction("tidy", "Tidy one color", () => run(() => this.scene.tidyColorCheat())),
+          cheatAction("skip", "Skip level", () => run(() => this.scene.skipLevelCheat()), {
+            variant: "primary",
+          }),
+        ]),
       ],
     });
   }

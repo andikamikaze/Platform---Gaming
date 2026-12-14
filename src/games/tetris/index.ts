@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TetrisScene } from "./scene";
 import {
@@ -43,63 +44,40 @@ class TetrisGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const key of CHEAT_KEYS) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${CHEAT_LABELS[key]}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
     const shortcuts: Array<{ label: string; action: CheatAction }> = [
       { label: "Clear bottom row", action: "clearRow" },
       { label: "Skip level", action: "skipLevel" },
       { label: "Send 2 garbage (duel)", action: "garbage" },
     ];
-    for (const shortcut of shortcuts) {
-      const button = h("button", { class: "shell-button", type: "button" }, shortcut.label);
-      button.addEventListener("click", () => {
-        this.shell.hideDialog("cheats");
-        this.scene.cheatAction(shortcut.action);
-      });
-      grid.append(button);
-    }
-    grid.append(
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.disableCheats();
-            this.cheats();
-          },
-        },
-        "Disable all",
-      ),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat runs are not saved as best scores or campaign progress.",
-        }),
-        grid,
-        h("p", {
-          class: "shell-cheat-note",
-          text: CHEAT_KEYS.map((key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`).join(" "),
-        }),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note:
+        "Cheat runs are not saved as best scores or campaign progress. " +
+        CHEAT_KEYS.map((key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`).join(" "),
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection(
+          "shortcuts",
+          "Shortcuts",
+          shortcuts.map((shortcut) =>
+            cheatAction(shortcut.action, shortcut.label, () => {
+              this.shell.hideDialog("cheats");
+              this.scene.cheatAction(shortcut.action);
+            }),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("disable", "Disable all", () => this.scene.disableCheats()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -149,6 +127,7 @@ export const tetrisGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

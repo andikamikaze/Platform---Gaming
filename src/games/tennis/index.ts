@@ -3,10 +3,11 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TennisOnline } from "./online";
 import { TennisScene } from "./scene";
-import { CHEAT_LIST, type CheatKey } from "./session";
+import { CHEAT_LIST } from "./session";
 
 class TennisGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -59,48 +60,34 @@ class TennisGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const cheatKey: CheatKey = key;
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(cheatKey) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(cheatKey);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    const point = h("button", { class: "shell-button", type: "button" }, "+1 point");
-    point.addEventListener("click", () => this.scene.cheatPoint());
-    const game = h("button", { class: "shell-button", type: "button" }, "+1 game");
-    game.addEventListener("click", () => this.scene.cheatGame());
-    const set = h("button", { class: "shell-button", type: "button" }, "Win set");
-    set.addEventListener("click", () => this.scene.cheatSet());
-    const reroll = h("button", { class: "shell-button", type: "button" }, "New opponent");
-    reroll.addEventListener("click", () => this.scene.reroll());
-    grid.append(point, game, set, reroll);
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats still clear the level, like the legacy game. Best level only counts real progress.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats still clear the level, like the legacy game. Best level only counts real progress.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, this.scene.cheatEnabled(key), () => this.scene.toggleCheat(key)),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("point", "+1 point", () => this.scene.cheatPoint()),
+          cheatAction("game", "+1 game", () => this.scene.cheatGame()),
+          cheatAction("set", "Win set", () => this.scene.cheatSet()),
+          cheatAction("reroll", "New opponent", () => this.scene.reroll()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

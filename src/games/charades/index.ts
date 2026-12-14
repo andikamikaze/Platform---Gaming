@@ -10,7 +10,8 @@ import { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
 import { RaceQuizScene } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { DEFAULT_PARTY_TIME, PARTY_TIMES, type CharadesRound } from "./logic";
 import { CHARADES_ADAPTER, CHARADES_RACE } from "./online";
 import { CharadesScene } from "./scene";
@@ -132,33 +133,45 @@ class CharadesGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
 
-    const action = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
-      label,
-      variant,
-      onClick: run,
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and do not unlock campaign progress.",
-      }),
-      actions: [
-        action("Reveal another clue", () => scene.applyCheat("clue")),
-        action("Add 15 seconds", () => scene.applyCheat("time")),
-        action("Skip this word", () => scene.applyCheat("skip")),
-        action("Solve this word", () => scene.applyCheat("solve"), "primary"),
+    this.shell.showCheats({
+      note: "Cheat runs are marked assisted and do not unlock campaign progress.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("clue", "Reveal another clue", () => {
+            this.shell.hideDialog("cheats");
+            scene.applyCheat("clue");
+          }),
+          cheatAction("time", "Add 15 seconds", () => {
+            this.shell.hideDialog("cheats");
+            scene.applyCheat("time");
+          }),
+          cheatAction("skip", "Skip this word", () => {
+            this.shell.hideDialog("cheats");
+            scene.applyCheat("skip");
+          }),
+          cheatAction(
+            "solve",
+            "Solve this word",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.applyCheat("solve");
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
     });
   }

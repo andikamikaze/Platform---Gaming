@@ -6,6 +6,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TRAITS, TRAIT_IDS, UNITS } from "./logic";
 import type { OnlineClashAction, OnlineClashState } from "./online";
@@ -57,63 +58,46 @@ class ClashTacticGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const session = this.scene.session;
-    const action = (label: string, cheat: CheatAction): HTMLElement => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
+    const action = (label: string, cheat: CheatAction) =>
+      cheatAction(cheat, label, () => {
         session.applyCheat(cheat);
         if (session.phase === "won" || session.phase === "lost") {
           this.shell.hideDialog("cheats");
-        } else {
-          this.cheats();
         }
       });
-      return button;
-    };
-    const nav = (label: string, run: () => void): HTMLElement => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
+    const nav = (id: string, label: string, run: () => void) =>
+      cheatAction(id, label, () => {
         this.shell.hideDialog("cheats");
         run();
       });
-      return button;
-    };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", { class: "shell-cheat-note", text: "Cheats are for testing only." }),
-        h(
-          "div",
-          { class: "shell-cheats" },
+    this.shell.showCheats(() => ({
+      note: `Cheats are for testing only. Stage ${session.levelIndex}: ${session.level.name} · Best stage ${session.unlocked} · Best score ${session.bestScore}.`,
+      sections: [
+        cheatSection("cheats", "Cheats", [
           action("+5 Elixir", "elixir"),
           action("Spawn Random Unit", "spawn"),
           action("Max Level Selected", "maxlevel"),
           action("Damage Enemy", "enemy"),
           action("Unlock Next Level", "unlock"),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          nav("Previous Stage", () => this.scene.prevLevel()),
-          nav("Next Stage", () => this.scene.nextLevel()),
-          nav("Restart Stage", () => this.scene.restartLevel()),
-        ),
-        h("p", {
-          class: "shell-cheat-note",
-          text: `Stage ${session.levelIndex}: ${session.level.name} · Best stage ${session.unlocked} · Best score ${session.bestScore}.`,
-        }),
-      ),
-      actions: [{ label: "Close" }],
-    });
+        ]),
+        cheatSection("stage", "Stage", [
+          nav("previous", "Previous Stage", () => this.scene.prevLevel()),
+          nav("next", "Next Stage", () => this.scene.nextLevel()),
+          nav("restart", "Restart Stage", () => this.scene.restartLevel()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

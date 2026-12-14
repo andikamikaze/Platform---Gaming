@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LaneRushScene } from "./scene";
-import { CHEAT_LIST, type CheatAction, type CheatKey } from "./session";
+import { CHEAT_LIST, type CheatAction } from "./session";
 
 class LaneRushGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,41 +39,30 @@ class LaneRushGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key as CheatKey);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    for (const [action, label] of [
-      ["repair", "Repair car"],
-      ["jump", "+250 m"],
-      ["win", "Finish now"],
-    ] as ReadonlyArray<readonly [CheatAction, string]>) {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => this.scene.cheatAction(action));
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats still let you finish the race, but the run is not saved as a best time and does not unlock levels.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats still let you finish the race, but the run is not saved as a best time and does not unlock levels.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, scene.cheatEnabled(key), () => scene.toggleCheat(key)),
+          ),
+        ),
+        cheatSection(
+          "actions",
+          "Actions",
+          (
+            [
+              ["repair", "Repair car"],
+              ["jump", "+250 m"],
+              ["win", "Finish now"],
+            ] as ReadonlyArray<readonly [CheatAction, string]>
+          ).map(([action, label]) => cheatAction(action, label, () => scene.cheatAction(action))),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}

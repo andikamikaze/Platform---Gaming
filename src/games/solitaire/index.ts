@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SolitaireScene } from "./scene";
 
@@ -37,24 +38,28 @@ class SolitaireGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Single-player vs bot only. Using any cheat disables best-score saving for this level.",
-      }),
-      actions: [
-        { label: "Reveal all cards", onClick: () => this.scene.revealCheat() },
-        { label: "Reset stock passes", onClick: () => this.scene.resetPassesCheat() },
-        { label: "Wild next move", onClick: () => this.scene.wildCheat() },
-        { label: "Auto-collect foundations", onClick: () => this.scene.collectCheat() },
-        {
-          label: this.scene.canUndo ? "Undo last move" : "Undo last move (none)",
-          onClick: () => this.scene.undoCheat(),
-        },
-        { label: "Hint a move", onClick: () => this.scene.hint() },
+    const scene = this.scene;
+    const run = (action: () => void): void => {
+      this.shell.hideDialog("cheats");
+      action();
+    };
+    this.shell.showCheats(() => ({
+      note: "Single-player vs bot only. Using any cheat disables best-score saving for this level.",
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          cheatAction("reveal", "Reveal all cards", () => run(() => scene.revealCheat())),
+          cheatAction("passes", "Reset stock passes", () => run(() => scene.resetPassesCheat())),
+          cheatAction("wild", "Wild next move", () => run(() => scene.wildCheat())),
+          cheatAction("collect", "Auto-collect foundations", () => run(() => scene.collectCheat())),
+          cheatAction(
+            "undo",
+            scene.canUndo ? "Undo last move" : "Undo last move (none)",
+            () => run(() => scene.undoCheat()),
+          ),
+          cheatAction("hint", "Hint a move", () => run(() => scene.hint())),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

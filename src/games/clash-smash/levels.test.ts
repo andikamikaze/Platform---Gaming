@@ -24,7 +24,7 @@ describe("clash-smash campaign", () => {
     expect(hasErrors(issues), formatIssues(issues)).toBe(false);
   }, 120_000);
 
-  it("keeps the legacy campaign table intact", () => {
+  it("keeps the campaign table shape and ramps difficulty", () => {
     expect(clashSmashCampaign.levels).toHaveLength(CAMPAIGN_LEVELS);
     const first = clashSmashCampaign.levels[0];
     expect(first?.id).toBe("clash-smash-001");
@@ -32,12 +32,15 @@ describe("clash-smash campaign", () => {
     expect(first?.data.timeTarget).toBe(45);
     expect(first?.data.gate).toBe(true);
     expect(first?.data.waves[0]?.enemies).toHaveLength(3);
+    expect(
+      first?.data.waves[0]?.enemies.every((enemy) => enemy.type === "bee" || enemy.type === "dummy"),
+    ).toBe(true);
 
     const last = clashSmashCampaign.levels[99];
     expect(last?.id).toBe("clash-smash-100");
     expect(last?.data.name).toBe("Finale 100");
     expect(last?.data.gate).toBe(false);
-    expect(last?.data.timeTarget).toBe(165);
+    expect(last?.data.timeTarget).toBe(197);
     expect(last?.data.waves).toHaveLength(3);
   });
 

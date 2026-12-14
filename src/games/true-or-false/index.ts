@@ -2,11 +2,11 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceAction, RaceState } from "../../core/rooms/race-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LIVES, TOTAL, type TfQuestion } from "./logic";
 import { CAMPAIGN_LEVELS, QUESTION_BANK } from "./levels";
 import { TrueOrFalseScene } from "./scene";
-import type { TfCheatKey } from "./session";
 
 class TrueOrFalseGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -50,74 +50,58 @@ class TrueOrFalseGame implements GameInstance {
 
   cheats(): void {
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const cheats = this.scene.cheats;
-    const playing = this.scene.phase !== "over";
-    const toggle = (key: TfCheatKey, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      );
-
-    this.shell.showDialog("cheats", {
-      title: "Panel cheat",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Rekor level tidak dicatat selama cheat dipakai.",
-        }),
-        toggle("reveal", "Bocorkan jawaban"),
-        toggle("freeze", "Bekukan waktu"),
-        toggle("lives", "Nyawa tak terbatas"),
-        toggle("auto", "Auto-jawab benar"),
-        h(
-          "div",
-          { class: "shell-overlay-actions" },
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              disabled: !playing,
-              onclick: () => {
+    this.shell.showCheats(() => {
+      const cheats = this.scene.cheats;
+      const playing = this.scene.phase !== "over";
+      return {
+        note: "Rekor level tidak dicatat selama cheat dipakai.",
+        sections: [
+          cheatSection("toggles", "Cheats", [
+            cheatToggle("reveal", "Bocorkan jawaban", cheats.reveal, () =>
+              this.scene.toggleCheat("reveal"),
+            ),
+            cheatToggle("freeze", "Bekukan waktu", cheats.freeze, () =>
+              this.scene.toggleCheat("freeze"),
+            ),
+            cheatToggle("lives", "Nyawa tak terbatas", cheats.lives, () =>
+              this.scene.toggleCheat("lives"),
+            ),
+            cheatToggle("auto", "Auto-jawab benar", cheats.auto, () =>
+              this.scene.toggleCheat("auto"),
+            ),
+          ]),
+          cheatSection("actions", "Aksi", [
+            cheatAction(
+              "skip",
+              "Lewati soal ini (tanpa poin)",
+              () => {
                 this.shell.hideDialog("cheats");
                 this.scene.skipQuestion();
               },
-            },
-            "Lewati soal ini (tanpa poin)",
-          ),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              disabled: !playing,
-              onclick: () => {
+              { disabled: !playing },
+            ),
+            cheatAction(
+              "hint",
+              "Hint jawaban",
+              () => {
                 this.shell.hideDialog("cheats");
                 this.scene.hint();
               },
-            },
-            "Hint jawaban",
-          ),
-        ),
-      ),
-      actions: [{ label: "Selesai", variant: "primary" }],
+              { disabled: !playing },
+            ),
+          ]),
+        ],
+      };
     });
   }
 

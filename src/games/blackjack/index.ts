@@ -2,8 +2,9 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
 import type { BlackjackAction } from "./logic";
 import { BJ_ADAPTER, BJ_RACE, type BjQuestion } from "./online";
 import { BlackjackScene } from "./scene";
@@ -61,39 +62,37 @@ class BlackjackGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const scene = this.scene;
-    if (!scene) return;
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Cheat runs still unlock levels, but do not count toward best scores.",
-      }),
-      actions: [
-        toggle("X-ray hole card", scene.xrayEnabled, () => scene.toggleXrayCheat()),
-        toggle("Peek next card", scene.peekEnabled, () => scene.togglePeekCheat()),
-        {
-          label: scene.rigArmed ? "Blackjack queued" : "Force next deal: Blackjack",
-          onClick: () => scene.armRigCheat(),
-        },
-        { label: "+$500 bankroll", onClick: () => scene.addMoneyCheat() },
-      ],
+    this.shell.showCheats(() => {
+      const scene = this.scene;
+      if (!scene) return { note: "Cheats are unavailable.", sections: [] };
+      return {
+        note: "Offline only. Cheat runs still unlock levels, but do not count toward best scores.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("xray", "X-ray hole card", scene.xrayEnabled, () => scene.toggleXrayCheat()),
+            cheatToggle("peek", "Peek next card", scene.peekEnabled, () => scene.togglePeekCheat()),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction(
+              "rig",
+              scene.rigArmed ? "Blackjack queued" : "Force next deal: Blackjack",
+              () => scene.armRigCheat(),
+            ),
+            cheatAction("money", "+$500 bankroll", () => scene.addMoneyCheat()),
+          ]),
+        ],
+      };
     });
   }
 

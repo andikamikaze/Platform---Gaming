@@ -2,53 +2,242 @@
  * Phaser view for Escape Room: the locked room with its furniture, the
  * inventory / clue bar and the keypad + notes dialogs. All rules live in
  * logic.ts and session.ts; the shell owns the HUD chips, pad and overlays.
+ * Every surface is drawn with the shared pixel kit: beveled blocks for
+ * furniture, sunken wells for panels, stepped dither for the lamp light.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  UI_FONT,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  ditherPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
-  CARRIER_ICON,
-  ITEM_ICON,
   ITEM_IDS,
   ITEM_LABEL,
   MAX_ROUNDS,
   OBJECT_LABEL,
   formatTime,
+  type CarrierId,
   type ItemId,
   type RoomObjectId,
 } from "./logic";
 import { EscapeRoomSession, type CheatKey, type EscapeFeedback } from "./session";
 
-const FONT = "Segoe UI, system-ui, -apple-system, sans-serif";
+const C = cartridge("escape-room");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111a2e;
-const PANEL_ALT = tokenColor("color-surface-muted", "dark") ?? 0x16213a;
-const BORDER = tokenColor("color-border", "dark") ?? 0x243149;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x818cf8;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xfbbf24;
+/* Interior palette on the VGA set: teal wallpaper, warm lamp, wood and brass. */
+const WALL = C.field;
+const WALL_DEEP = C.fieldDeep;
+const FLOOR = C.surface;
+const FLOOR_DEEP = C.surfaceDeep;
+const INK = C.ink;
+const PAPER = C.paper;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const SILVER_LIGHT = MIX.silverLight;
+const NAVY = VGA.navy;
+const ACCENT = C.accent;
+const ORDER = C.rival;
+const DANGER = C.danger;
+const SUCCESS = C.reward;
+const MUTED = MIX.inkMuted;
+const WOOD = MIX.brown;
+const WOOD_DARK = MIX.deepMaroon;
+const WOOD_LIGHT = MIX.brownLight;
+const METAL = C.prop;
+const METAL_DARK = MIX.deepGray;
+const METAL_LIGHT = VGA.silver;
+const GOLD = C.accent;
+const GOLD_DARK = MIX.deepOlive;
+const LAMP = VGA.yellow;
+const UV = C.rival;
 
-const TEXT_CSS = tokenValue("color-text", "dark") || "#e2e8f0";
-const MUTED_CSS = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT_CSS = tokenValue("color-primary", "dark") || "#818cf8";
+/* Data-driven colours are snapped so spines and petals stay on palette. */
+const BOOK_COLORS = [
+  VGA.blue,
+  VGA.green,
+  VGA.purple,
+  MIX.brown,
+  VGA.teal,
+  VGA.navy,
+  VGA.olive,
+  VGA.cyan,
+  VGA.magenta,
+  VGA.silver,
+  VGA.gray,
+].map((color) => snapToPalette(color));
 
-const WALL_TOP = 0x1e293b;
-const WALL_BOTTOM = 0x0c1220;
-const FLOOR_TOP = 0x1a2332;
-const FLOOR_BOTTOM = 0x0a0f16;
-const WOOD = 0x4a3a2a;
-const WOOD_LIGHT = 0x5c4a3a;
-const WOOD_DARK = 0x2d2218;
-const METAL = 0x2d3748;
-const METAL_LIGHT = 0x4a5568;
-const GOLD = 0xd97706;
-const GOLD_LIGHT = 0xfcd34d;
-const PAPER = 0xe5e7eb;
-const UV = 0xa855f7;
+const PETAL_COLORS = [VGA.magenta, VGA.red, VGA.maroon, VGA.white].map((color) =>
+  snapToPalette(color),
+);
 
 const ROOM_WIDTH = 720;
 const ROOM_HEIGHT = 440;
+
+/* ------------------------------- sprite data ------------------------------ */
+
+const KEY_ROWS = [
+  "............",
+  "....KKKK....",
+  "...KK..KK...",
+  "...KK..KK...",
+  "....KKKK....",
+  ".....KK.....",
+  ".....KK.....",
+  ".....KKK....",
+  ".....KK.....",
+  ".....KKK....",
+  ".....KK.....",
+  "............",
+] as const;
+
+const ITEM_ROWS: Record<ItemId, readonly string[]> = {
+  key: KEY_ROWS,
+  screwdriver: [
+    "..........D.",
+    ".........DD.",
+    "........DD..",
+    ".......DD...",
+    "......DD....",
+    ".....DD.....",
+    "....DD......",
+    "...DD.......",
+    "..RR........",
+    ".RRR........",
+    "..RR........",
+    "............",
+  ],
+  crowbar: [
+    ".........LL.",
+    "........LL..",
+    ".......LL...",
+    "......LL....",
+    ".....LL.....",
+    "....LL......",
+    "...LL.......",
+    "..LL........",
+    ".LL.........",
+    "LLL.........",
+    "RR..........",
+    "............",
+  ],
+  uv: [
+    "............",
+    "............",
+    "...MM.......",
+    "..MMMM......",
+    "..MMMYY.....",
+    "..MMMYYY....",
+    "..MMMYY.....",
+    "..MMMM......",
+    "...MM.......",
+    "............",
+    "............",
+    "............",
+  ],
+};
+
+const ITEM_PALETTE: Record<ItemId, Record<string, number>> = {
+  key: { K: GOLD },
+  screwdriver: { D: METAL_LIGHT, R: VGA.red },
+  crowbar: { L: METAL_LIGHT, R: VGA.red },
+  uv: { M: METAL_LIGHT, Y: GOLD, y: GOLD_DARK },
+};
+
+const CARRIER_GLYPHS: Record<CarrierId, readonly string[]> = {
+  clock: [
+    "..####..",
+    ".#....#.",
+    "#...#..#",
+    "#...#..#",
+    "#...##.#",
+    "#......#",
+    ".#....#.",
+    "..####..",
+  ],
+  books: [
+    "#.#.#...",
+    "#.#.#...",
+    "#.#.#...",
+    "#.#.#...",
+    "#.#.#...",
+    "#.#.#.#.",
+    "#.#.#.#.",
+    "#######.",
+  ],
+  blooms: [
+    "...##...",
+    "..#..#..",
+    ".#.##.#.",
+    ".#.##.#.",
+    "..#..#..",
+    "...##...",
+    "....#...",
+    "...###..",
+  ],
+  poster: [
+    "########",
+    "#......#",
+    "#.####.#",
+    "#.#..#.#",
+    "#.####.#",
+    "#......#",
+    "#.####.#",
+    "########",
+  ],
+  desk: [
+    "........",
+    "########",
+    "#......#",
+    "#.####.#",
+    "#......#",
+    "#.####.#",
+    "#......#",
+    "########",
+  ],
+  vent: [
+    "########",
+    "#......#",
+    "#.##.#.#",
+    "#......#",
+    "#.##.#.#",
+    "#......#",
+    "#.##.#.#",
+    "########",
+  ],
+  safe: [
+    "########",
+    "#......#",
+    "#..##..#",
+    "#.#..#.#",
+    "#.#..#.#",
+    "#..##..#",
+    "#......#",
+    "########",
+  ],
+};
+
+/* --------------------------------- types ---------------------------------- */
 
 interface Bounds {
   x: number;
@@ -60,6 +249,23 @@ interface Bounds {
 export interface EscapeRoomSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+}
+
+/* -------------------------------- helpers --------------------------------- */
+
+/** Solid stepped triangle, used for the painting's hills. */
+function pixelMountain(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  baseY: number,
+  half: number,
+  height: number,
+  color: number,
+): void {
+  for (let row = 0; row < height; row += 2) {
+    const halfWidth = Math.round((half * row) / height);
+    pixelRect(g, cx - halfWidth, baseY - row, halfWidth * 2 + 1, 2, color);
+  }
 }
 
 export class EscapeRoomScene extends Phaser.Scene {
@@ -75,6 +281,7 @@ export class EscapeRoomScene extends Phaser.Scene {
   private armedItem: ItemId | null = null;
 
   private toastText: Phaser.GameObjects.Text | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastMessage = "";
   private toastToken = 0;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
@@ -94,7 +301,7 @@ export class EscapeRoomScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
     this.input.mouse?.disableContextMenu();
     this.padsVisible = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     this.shell.setPadsVisible(this.padsVisible);
@@ -181,6 +388,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.highlight = null;
     this.caption = null;
     this.toastText = null;
+    this.toastBox = null;
     this.clampSelection();
     if (this.session.phase === "ready") this.buildReady();
     else {
@@ -197,7 +405,7 @@ export class EscapeRoomScene extends Phaser.Scene {
   }
 
   private barHeight(): number {
-    return Math.min(112, Math.max(84, this.scale.height * 0.2));
+    return Math.round(Math.min(112, Math.max(84, this.scale.height * 0.2)));
   }
 
   private roomScale(): number {
@@ -210,35 +418,46 @@ export class EscapeRoomScene extends Phaser.Scene {
   private buildReady(): void {
     const width = this.scale.width;
     const height = this.scale.height;
-    const cardW = Math.min(560, width - 24);
-    const cardH = Math.min(390, height - 24);
-    const x = (width - cardW) / 2;
-    const y = (height - cardH) / 2;
+    const cardW = Math.round(Math.min(560, width - 24));
+    const cardH = Math.round(Math.min(390, height - 24));
+    const x = Math.round((width - cardW) / 2);
+    const y = Math.round((height - cardH) / 2);
 
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(x, y, cardW, cardH, 16);
-    g.lineStyle(1, BORDER, 1);
-    g.strokeRoundedRect(x, y, cardW, cardH, 16);
-    g.fillStyle(ACCENT, 0.14);
-    g.fillRoundedRect(x, y, cardW, 70, { tl: 16, tr: 16, bl: 0, br: 0 });
+    hardShadow(g, x, y, cardW, cardH, 4);
+    bevelRect(g, x, y, cardW, cardH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+    pixelRect(g, x + 3, y + 3, cardW - 6, 28, NAVY);
+    pixelRect(g, x + 3, y + 3, cardW - 6, 2, VGA.blue);
+    wellRect(g, x + 10, y + 38, cardW - 20, cardH - 48, SILVER_LIGHT, { thickness: 2 });
     this.root?.add(g);
 
-    this.label(x + cardW / 2, y + 16, "ESCAPE ROOM", 26, TEXT_CSS, { fontStyle: "bold" }).setOrigin(0.5, 0);
-    this.label(x + cardW / 2, y + 46, "Kumpulkan petunjuk, buka pintu.", 11, MUTED_CSS).setOrigin(0.5, 0);
+    this.label(x + cardW / 2, y + 5, "ESCAPE ROOM", 24, VGA.white, {
+      family: "display",
+    }).setOrigin(0.5, 0);
+    this.label(x + cardW / 2, y + 44, "Kumpulkan petunjuk, buka pintu.", 12, MUTED).setOrigin(
+      0.5,
+      0,
+    );
 
     const midY = y + 96;
-    this.smallButton(x + 24, midY, 40, 40, "−", true, () => this.stepReady(-1));
+    this.smallButton(x + 24, midY, 40, 40, "-", true, () => this.stepReady(-1));
     this.smallButton(x + cardW - 64, midY, 40, 40, "+", true, () => this.stepReady(1));
-    this.label(x + cardW / 2, midY + 2, `Level ${this.session.levelIndex}`, 18, TEXT_CSS, {
-      fontStyle: "bold",
+    this.label(x + cardW / 2, midY + 2, `Level ${this.session.levelIndex}`, 16, INK, {
+      bold: true,
     }).setOrigin(0.5, 0);
-    this.label(x + cardW / 2, midY + 28, this.session.level.name, 11, MUTED_CSS).setOrigin(0.5, 0);
+    this.label(x + cardW / 2, midY + 26, this.session.level.name, 12, MUTED).setOrigin(0.5, 0);
 
     const jumpY = midY + 64;
     const jumps = [1, 10, 25, 50, 75, 100];
-    const jumpW = Math.min(48, (cardW - 48 - (jumps.length - 1) * 8) / jumps.length);
-    let jumpX = x + (cardW - (jumps.length * jumpW + (jumps.length - 1) * 8)) / 2;
+    const jumpW = Math.floor(
+      Math.min(48, (cardW - 48 - (jumps.length - 1) * 8) / jumps.length),
+    );
+    let jumpX = Math.round(x + (cardW - (jumps.length * jumpW + (jumps.length - 1) * 8)) / 2);
     for (const jump of jumps) {
       const unlocked = jump <= this.session.unlocked;
       this.smallButton(jumpX, jumpY, jumpW, 32, String(jump), unlocked, () => this.selectReady(jump));
@@ -248,12 +467,69 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.label(
       x + cardW / 2,
       jumpY + 46,
-      `Terbuka sampai ${this.session.unlocked} · Terbaik ${this.session.bestTurns > 0 ? `${this.session.bestTurns} giliran` : "—"}`,
-      10,
-      MUTED_CSS,
+      `Terbuka sampai ${this.session.unlocked} · Terbaik ${
+        this.session.bestTurns > 0 ? `${this.session.bestTurns} giliran` : "—"
+      }`,
+      12,
+      MUTED,
     ).setOrigin(0.5, 0);
 
+    const previewY = jumpY + 68;
+    const previewH = y + cardH - 62 - 8 - previewY;
+    if (previewH >= 56) this.drawReadyVignette(x + 24, previewY, cardW - 48, previewH);
+
     this.smallButton(x + 24, y + cardH - 62, cardW - 48, 46, "Mulai", true, () => this.startLevel(), true);
+  }
+
+  /** Small room vignette on the ready card: wall dither, door, lamp, key. */
+  private drawReadyVignette(x: number, y: number, w: number, h: number): void {
+    const g = this.add.graphics();
+    wellRect(g, x, y, w, h, WALL_DEEP);
+    ditherFill(g, x + 2, y + 2, w - 4, h - 4, WALL, WALL_DEEP, DITHER.check50, 4);
+
+    const floorY = y + h - 16;
+    pixelRect(g, x + 2, floorY, w - 4, 14, FLOOR);
+    pixelRect(g, x + 2, floorY, w - 4, 2, FLOOR_DEEP);
+    bevelRect(g, x + 2, floorY - 4, w - 4, 4, {
+      fill: WOOD,
+      light: WOOD_LIGHT,
+      dark: INK,
+      thickness: 1,
+    });
+
+    ditherPolygon(
+      g,
+      [
+        [x + 18, y + 8],
+        [x + 30, y + 8],
+        [x + 54, floorY],
+        [x + 2, floorY],
+      ],
+      LAMP,
+      { rowStep: 4, period: 8, duty: 2 },
+    );
+    bevelRect(g, x + 16, y + 2, 16, 6, {
+      fill: GOLD,
+      light: VGA.white,
+      dark: GOLD_DARK,
+      thickness: 1,
+    });
+
+    const doorX = Math.round(x + w / 2) - 20;
+    const doorTop = y + 14;
+    const doorH = h - 30;
+    bevelRect(g, doorX, doorTop, 40, doorH, {
+      fill: WOOD,
+      light: WOOD_LIGHT,
+      dark: WOOD_DARK,
+      thickness: 2,
+    });
+    wellRect(g, doorX + 6, doorTop + 8, 28, 14, METAL_DARK, { thickness: 1 });
+    for (let i = 0; i < 3; i += 1) pixelRect(g, doorX + 11 + i * 5, doorTop + 12, 3, 3, ACCENT);
+    pixelEllipse(g, doorX + 32, doorTop + Math.round(doorH / 2) + 4, 3, 3, GOLD);
+
+    stampSprite(g, KEY_ROWS, { K: GOLD }, doorX - 34, floorY + 4, 1);
+    this.root?.add(g);
   }
 
   private stepReady(direction: number): void {
@@ -274,19 +550,29 @@ export class EscapeRoomScene extends Phaser.Scene {
     const barH = this.barHeight();
     const availableHeight = Math.max(120, height - barH - 24);
     const scale = this.roomScale();
-    const x = (width - ROOM_WIDTH * scale) / 2;
-    const y = 8 + (availableHeight - ROOM_HEIGHT * scale) / 2;
+    const x = Math.round((width - ROOM_WIDTH * scale) / 2);
+    const y = Math.round(8 + (availableHeight - ROOM_HEIGHT * scale) / 2);
 
     const room = this.add.container(x, y).setScale(scale);
     this.root?.add(room);
     this.drawRoom(room);
 
-    this.caption = this.label(x + 8, y + 8, this.captionText(), 9, MUTED_CSS).setOrigin(0, 0);
+    const chipW = Math.round(Math.max(60, Math.min(340, width - x - 16)));
+    const chip = this.add.graphics();
+    wellRect(chip, x + 8, y + 8, chipW, 20, NAVY, {
+      thickness: 1,
+      light: VGA.blue,
+      dark: INK,
+    });
+    this.root?.add(chip);
+    this.caption = this.label(x + 14, y + 11, this.captionText(), 12, VGA.white, {
+      bold: true,
+    }).setOrigin(0, 0);
   }
 
   private captionText(): string {
     const armed = this.armedItem ? ` · item: ${ITEM_LABEL[this.armedItem]}` : "";
-    return `▸ ${OBJECT_LABEL[this.selected]}${armed}`;
+    return `> ${OBJECT_LABEL[this.selected]}${armed}`;
   }
 
   private updateCaption(): void {
@@ -295,20 +581,49 @@ export class EscapeRoomScene extends Phaser.Scene {
 
   private drawRoom(room: Phaser.GameObjects.Container): void {
     const g = this.add.graphics();
-    g.fillGradientStyle(WALL_TOP, WALL_TOP, WALL_BOTTOM, WALL_BOTTOM, 1);
-    g.fillRect(0, 0, ROOM_WIDTH, 340);
-    for (let i = 0; i < 8; i += 1) {
-      g.lineStyle(1, 0x1a2332, 0.35);
-      g.lineBetween(0, i * 55 + 30, ROOM_WIDTH, i * 55 + 30);
+
+    // Wallpaper: teal field over navy with a coarse checker and a 2px stripe.
+    ditherFill(g, 0, 0, ROOM_WIDTH, 340, WALL, WALL_DEEP, DITHER.check50, 4);
+    for (let stripe = 40; stripe < ROOM_WIDTH; stripe += 80) {
+      pixelRect(g, stripe, 0, 2, 326, WALL_DEEP);
+      pixelRect(g, stripe + 2, 0, 2, 326, MIX.deepTeal);
     }
-    g.fillGradientStyle(FLOOR_TOP, FLOOR_TOP, FLOOR_BOTTOM, FLOOR_BOTTOM, 1);
-    g.fillRect(0, 340, ROOM_WIDTH, 100);
-    for (let i = 0; i < 12; i += 1) {
-      g.lineStyle(1, 0x0f1520, 0.5);
-      g.lineBetween(i * 60, 340, i * 60 - 20, 440);
+
+    // Warm lamp light spilling down the wall behind the desk.
+    ditherPolygon(
+      g,
+      [
+        [292, 246],
+        [308, 246],
+        [366, 340],
+        [234, 340],
+      ],
+      LAMP,
+      { rowStep: 6, period: 10, duty: 3 },
+    );
+    ditherEllipse(g, 300, 222, 44, 24, LAMP, { cellX: 4, cellY: 2 });
+
+    // Baseboard, floor planks and the wall/floor lip.
+    bevelRect(g, 0, 322, ROOM_WIDTH, 16, {
+      fill: WOOD_DARK,
+      light: WOOD,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelRect(g, 0, 338, ROOM_WIDTH, 102, FLOOR);
+    for (let i = 0; i < 13; i += 1) {
+      pixelLine(g, i * 60, 340, i * 60 - 20, 440, FLOOR_DEEP, 2);
     }
-    g.lineStyle(2, 0x2a3140, 1);
-    g.lineBetween(0, 340, ROOM_WIDTH, 340);
+    for (let row = 0; row < 4; row += 1) {
+      pixelRect(g, 0, 352 + row * 22, ROOM_WIDTH, 2, FLOOR_DEEP);
+    }
+    bevelRect(g, 0, 338, ROOM_WIDTH, 6, {
+      fill: WOOD,
+      light: WOOD_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+
     room.add(g);
 
     this.drawDoor(room);
@@ -354,135 +669,148 @@ export class EscapeRoomScene extends Phaser.Scene {
     x: number,
     y: number,
     text: string,
-    color = MUTED_CSS,
+    color = VGA.white,
   ): void {
-    const label = this.add
-      .text(x, y, text, { fontFamily: FONT, fontSize: "10px", color })
-      .setOrigin(0.5, 0);
-    room.add(label);
+    this.roomLabel(room, x, y, text, 12, color, { bold: true });
   }
 
   private clueDot(room: Phaser.GameObjects.Container, x: number, y: number): void {
     const g = this.add.graphics();
-    g.fillStyle(ACCENT, 0.22);
-    g.fillCircle(x, y, 8);
-    g.fillStyle(ACCENT, 1);
-    g.fillCircle(x, y, 4);
+    bevelRect(g, x - 8, y - 8, 16, 16, {
+      fill: GOLD,
+      light: VGA.white,
+      dark: GOLD_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x - 3, y - 3, 6, 6, INK);
+    pixelRect(g, x - 1, y - 5, 2, 2, INK);
+    pixelRect(g, x - 1, y + 3, 2, 2, INK);
+    pixelRect(g, x - 5, y - 1, 2, 2, INK);
+    pixelRect(g, x + 3, y - 1, 2, 2, INK);
     room.add(g);
   }
 
   private lockIcon(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    g.lineStyle(1.5, 0x8b93a7, 1);
-    g.strokeRoundedRect(x, y, 12, 9, 2);
-    g.beginPath();
-    g.arc(x + 6, y, 3.5, Math.PI, 0, false);
-    g.strokePath();
+    pixelRect(g, x + 2, y, 8, 2, METAL_LIGHT);
+    pixelRect(g, x, y + 2, 2, 4, METAL_LIGHT);
+    pixelRect(g, x + 8, y + 2, 2, 4, METAL_LIGHT);
+    bevelRect(g, x, y + 5, 10, 9, {
+      fill: GOLD,
+      light: VGA.white,
+      dark: GOLD_DARK,
+      thickness: 1,
+    });
+    pixelRect(g, x + 4, y + 8, 2, 3, INK);
   }
 
   private drawDoor(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(0x251a12, 1);
-    g.fillRoundedRect(600, 80, 110, 280, 4);
-    g.fillStyle(WOOD, 1);
-    g.fillRoundedRect(604, 84, 102, 272, 3);
-    g.fillStyle(0x1f2937, 1);
-    g.fillRoundedRect(612, 92, 86, 100, 4);
-    g.lineStyle(1, 0x0a0f16, 1);
-    g.strokeRoundedRect(612, 92, 86, 100, 4);
-    g.fillStyle(0x111827, 1);
-    g.fillRoundedRect(612, 210, 86, 100, 4);
-    g.lineStyle(1, 0x0a0f16, 1);
-    g.strokeRoundedRect(612, 210, 86, 100, 4);
-    g.fillStyle(GOLD_LIGHT, 0.95);
-    g.fillCircle(685, 220, 7);
-    g.fillStyle(0x92400e, 1);
-    g.fillCircle(685, 220, 3);
-    g.fillStyle(0x0a0f16, 1);
-    g.fillRoundedRect(616, 110, 50, 28, 3);
-    g.lineStyle(1, ACCENT, 1);
-    g.strokeRoundedRect(616, 110, 50, 28, 3);
+    bevelRect(g, 596, 76, 118, 288, {
+      fill: WOOD_DARK,
+      light: WOOD_LIGHT,
+      dark: INK,
+      thickness: 3,
+    });
+    bevelRect(g, 602, 82, 106, 276, {
+      fill: WOOD,
+      light: WOOD_LIGHT,
+      dark: WOOD_DARK,
+      thickness: 2,
+    });
+
+    wellRect(g, 612, 92, 86, 100, METAL_DARK);
+    ditherFill(g, 614, 94, 82, 96, METAL_DARK, INK, DITHER.check25, 2);
+    wellRect(g, 612, 210, 86, 100, METAL_DARK);
+    ditherFill(g, 614, 212, 82, 96, METAL_DARK, INK, DITHER.check25, 2);
+
     if (this.session.isWin) {
-      g.fillStyle(ACCENT, 0.18);
-      g.fillRoundedRect(612, 92, 86, 246, 4);
-      g.lineStyle(2, ACCENT, 0.8);
-      g.strokeRoundedRect(612, 92, 86, 246, 4);
+      ditherFill(g, 612, 92, 86, 246, METAL_DARK, SUCCESS, DITHER.check25, 4);
+      bevelRect(g, 610, 90, 90, 250, {
+        raised: false,
+        light: SUCCESS,
+        dark: INK,
+        thickness: 2,
+      });
     }
-    const dots = this.add
-      .text(641, 124, "• • • •", { fontFamily: FONT, fontSize: "9px", color: ACCENT_CSS })
-      .setOrigin(0.5);
-    room.add(dots);
-    this.objectLabel(room, 655, 366, "pintu");
+
+    // Keypad plate with four lit keys.
+    wellRect(g, 616, 110, 50, 28, INK);
+    for (let i = 0; i < 4; i += 1) pixelRect(g, 624 + i * 10, 122, 4, 4, ACCENT);
+
+    // Brass knob.
+    pixelEllipse(g, 685, 220, 7, 7, GOLD);
+    pixelEllipse(g, 685, 220, 3, 3, GOLD_DARK);
+    pixelRect(g, 683, 217, 2, 2, PAPER);
+
+    this.objectLabel(room, 655, 368, "pintu");
     this.objectHit(room, "door", { x: 600, y: 80, w: 110, h: 280 });
   }
 
   private drawPainting(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(0xb45309, 1);
-    g.fillRoundedRect(58, 58, 140, 98, 4);
-    g.fillStyle(GOLD_LIGHT, 1);
-    g.fillRect(61, 61, 134, 92);
-    g.fillStyle(0x1a202c, 1);
-    g.fillRect(64, 64, 128, 86);
-    g.fillStyle(0x2d3748, 1);
-    g.fillRect(66, 66, 124, 82);
-    g.fillStyle(0x4a5568, 1);
-    g.fillRect(66, 66, 124, 40);
-    g.fillStyle(0x374151, 1);
-    g.fillTriangle(66, 106, 100, 75, 130, 95);
-    g.fillTriangle(110, 106, 150, 70, 190, 100);
-    g.fillStyle(GOLD_LIGHT, 0.9);
-    g.fillCircle(165, 82, 8);
-    g.fillStyle(0x1e3a5f, 1);
-    g.fillRect(66, 120, 124, 28);
-    g.lineStyle(1, 0x60a5fa, 0.4);
-    g.lineBetween(70, 126, 186, 126);
-    g.lineBetween(70, 134, 186, 134);
+    bevelRect(g, 58, 58, 140, 98, {
+      fill: GOLD_DARK,
+      light: GOLD,
+      dark: INK,
+      thickness: 3,
+    });
+    wellRect(g, 64, 64, 128, 86, WALL_DEEP);
+
+    ditherFill(g, 66, 66, 124, 34, VGA.blue, WALL_DEEP, DITHER.check50, 4);
+    pixelRect(g, 66, 100, 124, 20, NAVY);
+    pixelLine(g, 70, 106, 186, 106, VGA.blue, 2);
+    pixelLine(g, 70, 114, 186, 114, VGA.teal, 2);
+    pixelEllipse(g, 165, 82, 8, 8, GOLD);
+    pixelMountain(g, 100, 108, 40, 30, MIX.inkMuted);
+    pixelMountain(g, 150, 108, 34, 22, MIX.deepGray);
+    pixelRect(g, 66, 120, 124, 28, MIX.brown);
+    pixelLine(g, 70, 126, 186, 126, MIX.brownLight, 1);
+
     if (this.session.orderKnown && this.session.level.orderLoc === "painting") {
-      g.fillStyle(ACCENT, 0.22);
-      g.fillRoundedRect(75, 82, 106, 20, 4);
-      const icons = this.add
-        .text(128, 92, this.session.level.order.map((carrier) => CARRIER_ICON[carrier]).join(" "), {
-          fontFamily: FONT,
-          fontSize: "12px",
-          color: ACCENT_CSS,
-        })
-        .setOrigin(0.5);
-      room.add(icons);
+      ditherFill(g, 74, 82, 108, 22, INK, GOLD, DITHER.check25, 2);
+      bevelRect(g, 74, 82, 108, 22, {
+        raised: false,
+        light: GOLD,
+        dark: INK,
+        thickness: 1,
+      });
+      this.session.level.order.forEach((carrier, index) => {
+        stampSprite(g, CARRIER_GLYPHS[carrier], { "#": ACCENT }, 82 + index * 25, 93, 2);
+      });
     }
+
     this.objectLabel(room, 128, 160, "lukisan");
     this.objectHit(room, "painting", { x: 58, y: 58, w: 140, h: 98 });
   }
 
   private drawPoster(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(PAPER, 1);
-    g.fillRoundedRect(210, 60, 80, 110, 3);
-    g.fillStyle(0xf3f4f6, 0.5);
-    g.fillRoundedRect(210, 60, 80, 110, 3);
-    g.fillStyle(0xfbbf24, 0.6);
-    g.fillRect(220, 55, 20, 8);
-    g.fillRect(258, 55, 20, 8);
+    pixelRect(g, 212, 62, 80, 110, INK);
+    bevelRect(g, 210, 60, 80, 110, {
+      fill: PAPER,
+      light: VGA.white,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, 220, 55, 20, 8, GOLD);
+    pixelRect(g, 258, 55, 20, 8, GOLD);
+
     if (this.session.posterRevealed) {
-      g.lineStyle(2, UV, 0.9);
-      g.lineBetween(222, 85, 278, 85);
-      g.lineBetween(222, 100, 264, 100);
-      g.lineBetween(222, 115, 272, 115);
-      const digit = this.add
-        .text(250, 144, String(this.session.level.clues.poster?.digit ?? ""), {
-          fontFamily: FONT,
-          fontSize: "20px",
-          fontStyle: "bold",
-          color: "#c084fc",
-        })
-        .setOrigin(0.5);
-      room.add(digit);
+      ditherFill(g, 216, 70, 68, 88, PAPER, SILVER_LIGHT, DITHER.check50, 2);
+      pixelLine(g, 222, 85, 278, 85, UV, 2);
+      pixelLine(g, 222, 100, 264, 100, UV, 2);
+      pixelLine(g, 222, 115, 272, 115, UV, 2);
+      this.roomLabel(room, 250, 130, String(this.session.level.clues.poster?.digit ?? ""), 24, ORDER, {
+        family: "display",
+        bold: true,
+      });
     } else {
-      g.fillStyle(0xd1d5db, 1);
-      g.fillRect(218, 75, 64, 3);
-      g.fillRect(218, 90, 50, 3);
-      g.fillRect(218, 105, 58, 3);
+      pixelRect(g, 218, 75, 64, 3, CHROME_DARK);
+      pixelRect(g, 218, 90, 50, 3, CHROME_DARK);
+      pixelRect(g, 218, 105, 58, 3, CHROME_DARK);
       this.lockIcon(g, 242, 112);
     }
+
     if (this.session.known.poster) this.clueDot(room, 284, 68);
     this.objectLabel(room, 250, 174, "poster");
     this.objectHit(room, "poster", { x: 210, y: 60, w: 80, h: 110 });
@@ -490,85 +818,103 @@ export class EscapeRoomScene extends Phaser.Scene {
 
   private drawClock(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(WOOD, 1);
-    g.fillCircle(332, 112, 44);
-    g.fillStyle(0x1a202c, 1);
-    g.fillCircle(332, 112, 40);
-    g.lineStyle(3, GOLD, 1);
-    g.strokeCircle(332, 112, 40);
-    g.fillStyle(0xf5f5f4, 1);
-    g.fillCircle(332, 112, 36);
+    pixelEllipse(g, 332, 112, 44, 44, WOOD_DARK);
+    pixelEllipse(g, 332, 112, 40, 40, INK);
+    pixelEllipseOutline(g, 332, 112, 40, 40, GOLD, 3);
+    pixelEllipse(g, 332, 112, 36, 36, PAPER);
+
     for (let i = 0; i < 12; i += 1) {
       const angle = ((i * 30 - 90) * Math.PI) / 180;
-      g.lineStyle(i % 3 === 0 ? 2 : 1, 0x1a202c, 0.8);
-      g.lineBetween(
-        332 + Math.cos(angle) * 30,
-        112 + Math.sin(angle) * 30,
-        332 + Math.cos(angle) * 34,
-        112 + Math.sin(angle) * 34,
+      const inner = i % 3 === 0 ? 28 : 31;
+      pixelLine(
+        g,
+        332 + Math.round(Math.cos(angle) * inner),
+        112 + Math.round(Math.sin(angle) * inner),
+        332 + Math.round(Math.cos(angle) * 34),
+        112 + Math.round(Math.sin(angle) * 34),
+        i % 3 === 0 ? INK : CHROME_DARK,
+        i % 3 === 0 ? 2 : 1,
       );
     }
+
     const digit = this.session.known.clock ? (this.session.level.clues.clock?.digit ?? 0) : 0;
     const hourAngle = ((digit * 30 - 90) * Math.PI) / 180;
     const minuteAngle = (((digit ? digit * 30 + 180 : 90) - 90) * Math.PI) / 180;
-    g.lineStyle(3, 0x1a202c, 1);
-    g.lineBetween(332, 112, 332 + Math.cos(hourAngle) * 24, 112 + Math.sin(hourAngle) * 24);
-    g.lineStyle(2, 0xdc2626, 1);
-    g.lineBetween(332, 112, 332 + Math.cos(minuteAngle) * 28, 112 + Math.sin(minuteAngle) * 28);
-    g.fillStyle(0x1a202c, 1);
-    g.fillCircle(332, 112, 4);
-    g.fillStyle(GOLD_LIGHT, 1);
-    g.fillCircle(332, 112, 2);
+    pixelLine(
+      g,
+      332,
+      112,
+      332 + Math.round(Math.cos(hourAngle) * 22),
+      112 + Math.round(Math.sin(hourAngle) * 22),
+      INK,
+      3,
+    );
+    pixelLine(
+      g,
+      332,
+      112,
+      332 + Math.round(Math.cos(minuteAngle) * 28),
+      112 + Math.round(Math.sin(minuteAngle) * 28),
+      DANGER,
+      2,
+    );
+    pixelEllipse(g, 332, 112, 4, 4, INK);
+    pixelEllipse(g, 332, 112, 2, 2, GOLD);
+
     if (digit) {
-      g.fillStyle(0x0a0f16, 1);
-      g.fillRoundedRect(320, 132, 24, 14, 2);
-      const text = this.add
-        .text(332, 139, String(digit), { fontFamily: "monospace", fontSize: "10px", color: "#5eead4" })
-        .setOrigin(0.5);
-      room.add(text);
+      wellRect(g, 318, 132, 28, 16, INK, { thickness: 1 });
+      this.roomLabel(room, 332, 134, String(digit), 12, VGA.cyan, { bold: true });
       this.clueDot(room, 360, 84);
     }
+
     this.objectLabel(room, 332, 172, "jam");
     this.objectHit(room, "clock", { x: 288, y: 68, w: 88, h: 88 });
   }
 
   private drawBooks(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(WOOD_DARK, 1);
-    g.fillRoundedRect(424, 58, 188, 118, 4);
-    g.fillStyle(WOOD, 1);
-    g.fillRoundedRect(428, 62, 180, 110, 2);
-    g.fillStyle(0x2d2218, 1);
-    g.fillRect(428, 95, 180, 4);
-    g.fillRect(428, 130, 180, 4);
+    bevelRect(g, 424, 58, 188, 118, {
+      fill: WOOD_DARK,
+      light: WOOD_LIGHT,
+      dark: INK,
+      thickness: 3,
+    });
+    wellRect(g, 430, 64, 176, 106, INK);
+    pixelRect(g, 430, 95, 176, 4, WOOD);
+    pixelRect(g, 430, 130, 176, 4, WOOD);
+    pixelRect(g, 430, 168, 176, 2, WOOD_DARK);
+
     const digit = this.session.known.books ? (this.session.level.clues.books?.digit ?? 0) : 0;
-    const colors = [
-      0x2563eb, 0x16a34a, 0x9333ea, 0xea580c, 0x0891b2, 0x4f46e5,
-      0xdb2777, 0xca8a04, 0x059669, 0x7c3aed, 0xbe123c,
-    ];
     for (let i = 0; i < 11; i += 1) {
       const bw = 10 + (i % 3) * 2;
       const bh = 26 + (i % 4) * 2;
       const bx = 432 + i * (bw + 2);
       const by = 95 - bh;
-      g.fillStyle(i < digit ? 0xdc2626 : (colors[i % colors.length] ?? 0x2563eb), 1);
-      g.fillRect(bx, by, bw, bh);
-      g.lineStyle(0.5, 0x0a0f16, 0.8);
-      g.strokeRect(bx, by, bw, bh);
+      const color =
+        i < digit ? DANGER : (BOOK_COLORS[i % BOOK_COLORS.length] ?? VGA.blue);
+      pixelRect(g, bx, by, bw, bh, color);
+      pixelRect(g, bx, by, bw, 2, SILVER_LIGHT);
+      pixelRect(g, bx + bw - 2, by, 2, bh, INK);
     }
+
     let bx = 434;
     for (let i = 0; i < 7; i += 1) {
       const bw = 12 + (i % 2) * 3;
-      g.fillStyle(colors[(i + 5) % colors.length] ?? 0x2563eb, 1);
-      g.fillRect(bx, 102, bw, 28);
-      g.lineStyle(0.5, 0x0a0f16, 0.8);
-      g.strokeRect(bx, 102, bw, 28);
+      const color = BOOK_COLORS[(i + 5) % BOOK_COLORS.length] ?? VGA.blue;
+      pixelRect(g, bx, 102, bw, 28, color);
+      pixelRect(g, bx + bw - 2, 102, 2, 28, INK);
       bx += bw + 3;
     }
-    g.fillStyle(0x92400e, 1);
-    g.fillCircle(445, 158, 8);
-    g.fillStyle(0x1e40af, 1);
-    g.fillRect(470, 148, 20, 18);
+
+    pixelEllipse(g, 445, 158, 8, 8, GOLD);
+    pixelEllipse(g, 445, 158, 4, 4, GOLD_DARK);
+    bevelRect(g, 470, 148, 20, 18, {
+      fill: NAVY,
+      light: VGA.blue,
+      dark: INK,
+      thickness: 1,
+    });
+
     if (digit) this.clueDot(room, 606, 64);
     this.objectLabel(room, 518, 190, "rak buku");
     this.objectHit(room, "books", { x: 424, y: 58, w: 188, h: 118 });
@@ -577,28 +923,29 @@ export class EscapeRoomScene extends Phaser.Scene {
   private drawVent(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
     const open = this.session.open.vent;
-    g.fillStyle(METAL, 1);
-    g.fillRoundedRect(58, 190, 100, 66, 4);
-    g.lineStyle(1.5, 0x1a202c, 1);
-    g.strokeRoundedRect(58, 190, 100, 66, 4);
-    g.fillStyle(open ? 0x0a0f16 : 0x1a202c, 1);
-    g.fillRect(64, 196, 88, 54);
+    bevelRect(g, 58, 190, 100, 66, {
+      fill: METAL,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 3,
+    });
+    wellRect(g, 64, 196, 88, 54, open ? INK : METAL_DARK);
+
     for (let i = 0; i < 5; i += 1) {
       const sy = 200 + i * 10;
       const offset = open ? 4 : 0;
-      g.fillStyle(open ? 0x2d3748 : METAL_LIGHT, open ? 0.55 : 1);
-      g.fillRect(68 + offset, sy, 80, 3);
-      g.fillStyle(0x1a202c, 0.8);
-      g.fillRect(68 + offset, sy + 3, 80, 2);
+      pixelRect(g, 68 + offset, sy, 80, 3, open ? METAL_DARK : METAL_LIGHT);
+      pixelRect(g, 68 + offset, sy + 3, 80, 2, INK);
     }
-    g.fillStyle(0x718096, 1);
+
     for (const [sx, sy] of [
       [66, 198],
       [150, 198],
       [66, 248],
       [150, 248],
     ] as const) {
-      g.fillCircle(sx, sy, 2);
+      pixelRect(g, sx, sy, 2, 2, METAL_LIGHT);
+      pixelRect(g, sx, sy, 1, 1, INK);
     }
     if (!open) this.lockIcon(g, 146, 184);
     if (this.session.known.vent) this.clueDot(room, 152, 200);
@@ -609,47 +956,57 @@ export class EscapeRoomScene extends Phaser.Scene {
   private drawDesk(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
     const open = this.session.open.desk;
-    g.fillStyle(0x0a0f16, 0.5);
-    g.fillEllipse(245, 385, 200, 24);
-    g.fillStyle(WOOD_DARK, 1);
-    g.fillRect(160, 285, 10, 95);
-    g.fillRect(320, 285, 10, 95);
-    g.fillRect(168, 340, 154, 6);
-    g.fillStyle(WOOD, 1);
-    g.fillRoundedRect(150, 272, 190, 16, 3);
-    g.fillStyle(WOOD_LIGHT, 0.4);
-    g.fillRect(150, 272, 190, 3);
-    g.fillStyle(0x4a5568, 1);
-    g.fillRect(296, 250, 4, 22);
-    g.fillStyle(0x1a202c, 1);
-    g.fillTriangle(285, 240, 315, 240, 305, 250);
-    g.fillStyle(0xfbbf24, 0.12);
-    g.fillCircle(300, 264, 26);
-    g.fillStyle(PAPER, 1);
-    g.fillRect(175, 260, 30, 12);
-    g.lineStyle(1, 0x9ca3af, 1);
-    g.lineBetween(178, 263, 202, 263);
-    g.lineBetween(178, 266, 196, 266);
-    g.fillStyle(0xdc2626, 1);
-    g.fillCircle(230, 266, 5);
+    ditherEllipse(g, 245, 386, 100, 10, INK);
+
+    pixelRect(g, 160, 285, 10, 95, WOOD_DARK);
+    pixelRect(g, 320, 285, 10, 95, WOOD_DARK);
+    pixelRect(g, 168, 340, 154, 6, WOOD_DARK);
+    pixelRect(g, 160, 285, 2, 95, WOOD);
+    pixelRect(g, 320, 285, 2, 95, WOOD);
+
+    bevelRect(g, 150, 272, 190, 16, {
+      fill: WOOD,
+      light: WOOD_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelRect(g, 154, 274, 182, 3, WOOD_LIGHT);
+
+    // Desk lamp with a stepped shade.
+    pixelRect(g, 296, 250, 4, 22, METAL_LIGHT);
+    pixelRect(g, 290, 240, 20, 2, GOLD_DARK);
+    pixelRect(g, 287, 242, 26, 3, GOLD);
+    pixelRect(g, 285, 245, 30, 2, GOLD_DARK);
+
+    pixelRect(g, 175, 260, 30, 12, PAPER);
+    pixelLine(g, 178, 263, 202, 263, CHROME_DARK, 1);
+    pixelLine(g, 178, 266, 196, 266, CHROME_DARK, 1);
+    pixelEllipse(g, 230, 266, 5, 5, DANGER);
+    pixelEllipse(g, 229, 265, 2, 2, VGA.white);
+
     if (open) {
-      g.fillStyle(0x0a0f16, 1);
-      g.fillRoundedRect(190, 230, 110, 42, 4);
-      g.fillStyle(0x1a202c, 1);
-      g.fillRect(195, 235, 100, 32);
-      g.fillStyle(GOLD_LIGHT, 1);
-      g.fillCircle(245, 251, 6);
+      wellRect(g, 190, 230, 110, 42, INK);
+      pixelRect(g, 195, 235, 100, 4, METAL);
+      pixelEllipse(g, 245, 251, 6, 6, GOLD);
+      pixelEllipse(g, 245, 251, 3, 3, GOLD_DARK);
     } else {
-      g.fillStyle(METAL, 1);
-      g.fillRoundedRect(190, 230, 110, 42, 4);
-      g.lineStyle(2, 0x1a202c, 1);
-      g.strokeRoundedRect(190, 230, 110, 42, 4);
-      g.fillStyle(WOOD, 1);
-      g.fillRoundedRect(195, 235, 100, 32, 2);
-      g.fillStyle(GOLD_LIGHT, 1);
-      g.fillCircle(245, 251, 5);
+      bevelRect(g, 190, 230, 110, 42, {
+        fill: METAL,
+        light: METAL_LIGHT,
+        dark: INK,
+        thickness: 2,
+      });
+      bevelRect(g, 195, 235, 100, 32, {
+        fill: WOOD,
+        light: WOOD_LIGHT,
+        dark: WOOD_DARK,
+        thickness: 1,
+      });
+      pixelEllipse(g, 245, 251, 5, 5, GOLD);
+      pixelEllipse(g, 245, 251, 2, 2, GOLD_DARK);
       this.lockIcon(g, 280, 240);
     }
+
     if (this.session.known.desk) this.clueDot(room, 294, 236);
     this.objectLabel(room, 245, 398, "meja & laci");
     this.objectHit(room, "desk", { x: 150, y: 230, w: 190, h: 168 });
@@ -658,57 +1015,57 @@ export class EscapeRoomScene extends Phaser.Scene {
   private drawSafe(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
     const open = this.session.open.safe;
-    g.fillStyle(0x0a0f16, 0.5);
-    g.fillEllipse(510, 378, 96, 16);
-    g.fillStyle(METAL, 1);
-    g.fillRoundedRect(462, 286, 96, 86, 6);
-    g.lineStyle(2, 0x0a0f16, 1);
-    g.strokeRoundedRect(462, 286, 96, 86, 6);
-    g.fillStyle(METAL_LIGHT, 0.4);
-    g.fillRect(462, 286, 96, 4);
+    ditherEllipse(g, 510, 380, 48, 8, INK);
+
+    bevelRect(g, 462, 286, 96, 86, {
+      fill: METAL,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 3,
+    });
+    pixelRect(g, 466, 290, 88, 3, METAL_LIGHT);
+
     if (open) {
-      g.fillStyle(0x111827, 1);
-      g.fillRect(474, 298, 72, 62);
-      g.fillStyle(METAL_LIGHT, 1);
-      g.fillRect(480, 310, 60, 4);
-      g.fillStyle(GOLD_LIGHT, 1);
-      g.fillCircle(510, 330, 8);
+      wellRect(g, 474, 298, 72, 62, INK);
+      pixelRect(g, 480, 310, 60, 4, METAL_LIGHT);
+      pixelEllipse(g, 510, 330, 8, 8, GOLD);
+      pixelEllipse(g, 510, 330, 3, 3, GOLD_DARK);
     } else {
-      g.fillStyle(0x1f2937, 1);
-      g.fillRoundedRect(470, 294, 80, 70, 3);
-      g.lineStyle(1.5, 0x0a0f16, 1);
-      g.strokeRoundedRect(470, 294, 80, 70, 3);
-      g.fillStyle(0x1a202c, 1);
-      g.fillCircle(510, 325, 16);
-      g.lineStyle(2, METAL_LIGHT, 1);
-      g.strokeCircle(510, 325, 16);
-      g.fillStyle(0x2d3748, 1);
-      g.fillCircle(510, 325, 12);
+      wellRect(g, 470, 294, 80, 70, METAL_DARK);
+      pixelEllipseOutline(g, 510, 325, 16, 16, METAL_LIGHT, 2);
+      pixelEllipse(g, 510, 325, 12, 12, METAL_DARK);
       for (let i = 0; i < 12; i += 1) {
         const angle = ((i * 30 - 90) * Math.PI) / 180;
-        g.lineStyle(1, 0x718096, 1);
-        g.lineBetween(
-          510 + Math.cos(angle) * 10,
-          325 + Math.sin(angle) * 10,
-          510 + Math.cos(angle) * 14,
-          325 + Math.sin(angle) * 14,
+        pixelLine(
+          g,
+          510 + Math.round(Math.cos(angle) * 10),
+          325 + Math.round(Math.sin(angle) * 10),
+          510 + Math.round(Math.cos(angle) * 14),
+          325 + Math.round(Math.sin(angle) * 14),
+          CHROME,
+          1,
         );
       }
-      g.lineStyle(2, 0xdc2626, 1);
-      g.lineBetween(510, 325, 510, 315);
-      g.fillStyle(GOLD_LIGHT, 1);
-      g.fillRoundedRect(480, 352, 60, 8, 4);
+      pixelLine(g, 510, 325, 510, 315, DANGER, 2);
+      bevelRect(g, 480, 352, 60, 8, {
+        fill: GOLD,
+        light: VGA.white,
+        dark: GOLD_DARK,
+        thickness: 1,
+      });
       this.lockIcon(g, 540, 280);
     }
-    g.fillStyle(0x718096, 1);
+
     for (const [rx, ry] of [
       [468, 292],
       [552, 292],
       [468, 366],
       [552, 366],
     ] as const) {
-      g.fillCircle(rx, ry, 2);
+      pixelRect(g, rx, ry, 2, 2, METAL_LIGHT);
+      pixelRect(g, rx, ry, 1, 1, INK);
     }
+
     if (this.session.known.safe) this.clueDot(room, 554, 298);
     this.objectLabel(room, 510, 386, "brankas");
     this.objectHit(room, "safe", { x: 462, y: 286, w: 96, h: 100 });
@@ -717,41 +1074,28 @@ export class EscapeRoomScene extends Phaser.Scene {
   private drawBlooms(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
     const digit = this.session.known.blooms ? (this.session.level.clues.blooms?.digit ?? 0) : 0;
-    g.fillStyle(0x0a0f16, 0.4);
-    g.fillEllipse(560, 385, 70, 12);
-    g.fillStyle(0x92400e, 1);
-    g.beginPath();
-    g.moveTo(530, 330);
-    g.lineTo(535, 380);
-    g.lineTo(585, 380);
-    g.lineTo(590, 330);
-    g.closePath();
-    g.fillPath();
-    g.fillStyle(0x78350f, 1);
-    g.fillRect(525, 324, 70, 10);
-    g.fillStyle(0x2d1810, 1);
-    g.fillEllipse(560, 328, 56, 8);
-    g.lineStyle(4, 0x166534, 1);
-    g.beginPath();
-    g.moveTo(560, 326);
-    g.lineTo(538, 255);
-    g.strokePath();
-    g.lineStyle(4, 0x15803d, 1);
-    g.beginPath();
-    g.moveTo(560, 326);
-    g.lineTo(565, 240);
-    g.strokePath();
-    g.lineStyle(4, 0x166534, 1);
-    g.beginPath();
-    g.moveTo(560, 326);
-    g.lineTo(590, 252);
-    g.strokePath();
-    g.fillStyle(0x15803d, 1);
-    g.fillEllipse(540, 260, 20, 10);
-    g.fillStyle(0x166534, 1);
-    g.fillEllipse(566, 245, 18, 10);
-    g.fillStyle(0x15803d, 1);
-    g.fillEllipse(588, 258, 20, 10);
+
+    ditherEllipse(g, 560, 386, 35, 5, INK);
+
+    // Tapered pot drawn as stepped rows.
+    for (let row = 0; row < 50; row += 2) {
+      const half = 30 - Math.floor(row / 12);
+      pixelRect(g, 560 - half, 330 + row, half * 2, 2, row < 8 ? WOOD_LIGHT : WOOD);
+    }
+    bevelRect(g, 525, 322, 70, 10, {
+      fill: WOOD_DARK,
+      light: WOOD,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelEllipse(g, 560, 328, 28, 4, INK);
+
+    pixelLine(g, 560, 326, 538, 255, VGA.green, 3);
+    pixelLine(g, 560, 326, 565, 240, VGA.green, 3);
+    pixelLine(g, 560, 326, 590, 252, VGA.green, 3);
+    pixelEllipse(g, 540, 260, 10, 5, VGA.green);
+    pixelEllipse(g, 566, 245, 9, 5, VGA.lime);
+    pixelEllipse(g, 588, 258, 10, 5, VGA.green);
 
     const bloomPositions: readonly [number, number][] = [
       [524, 262],
@@ -764,22 +1108,27 @@ export class EscapeRoomScene extends Phaser.Scene {
       [548, 228],
       [578, 226],
     ];
-    const petalColors = [0xf472b6, 0xec4899, 0xdb2777, 0xf9a8d4];
     bloomPositions.forEach(([fx, fy], index) => {
       if (index < digit) {
-        const color = petalColors[index % petalColors.length] ?? 0xec4899;
+        const color = PETAL_COLORS[index % PETAL_COLORS.length] ?? VGA.magenta;
         for (let petal = 0; petal < 5; petal += 1) {
           const angle = (petal * 72 * Math.PI) / 180;
-          g.fillStyle(color, 0.9);
-          g.fillCircle(fx + Math.cos(angle) * 5, fy + Math.sin(angle) * 5, 4);
+          pixelEllipse(
+            g,
+            Math.round(fx + Math.cos(angle) * 5),
+            Math.round(fy + Math.sin(angle) * 5),
+            4,
+            4,
+            color,
+          );
         }
-        g.fillStyle(0xfbbf24, 1);
-        g.fillCircle(fx, fy, 3);
+        pixelEllipse(g, fx, fy, 3, 3, GOLD);
       } else {
-        g.fillStyle(0x2d3748, 1);
-        g.fillCircle(fx, fy, 3.5);
+        pixelRect(g, fx - 3, fy - 3, 6, 6, METAL_DARK);
+        pixelRect(g, fx - 1, fy - 1, 2, 2, METAL);
       }
     });
+
     if (digit) this.clueDot(room, 602, 232);
     this.objectLabel(room, 560, 398, "tanaman");
     this.objectHit(room, "blooms", { x: 520, y: 220, w: 80, h: 178 });
@@ -787,35 +1136,71 @@ export class EscapeRoomScene extends Phaser.Scene {
 
   private drawSofa(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(0x0a0f16, 0.5);
-    g.fillEllipse(115, 382, 160, 20);
-    g.fillStyle(0x1f2937, 1);
-    g.fillRoundedRect(34, 336, 160, 40, 10);
-    g.fillStyle(0x374151, 1);
-    g.fillRoundedRect(34, 308, 160, 32, 10);
-    g.fillStyle(0x4b5563, 0.4);
-    g.fillRect(36, 310, 156, 4);
-    g.fillStyle(0x374151, 1);
-    g.fillRoundedRect(28, 315, 20, 55, 8);
-    g.fillRoundedRect(180, 315, 20, 55, 8);
-    g.fillStyle(0x4a5568, 1);
-    g.fillRoundedRect(44, 340, 65, 22, 8);
-    g.fillRoundedRect(119, 340, 65, 22, 8);
-    g.fillStyle(0x7c3aed, 0.9);
-    g.fillRoundedRect(50, 318, 22, 16, 4);
-    g.fillStyle(0x0891b2, 0.9);
-    g.fillRoundedRect(156, 318, 22, 16, 4);
-    g.fillStyle(0x1a202c, 1);
-    g.fillRect(48, 372, 6, 10);
-    g.fillRect(174, 372, 6, 10);
+    ditherEllipse(g, 115, 384, 80, 7, INK);
+
+    bevelRect(g, 34, 336, 160, 40, {
+      fill: MIX.inkMuted,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    bevelRect(g, 34, 308, 160, 32, {
+      fill: C.surface,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelRect(g, 36, 310, 156, 4, SILVER_LIGHT);
+    bevelRect(g, 28, 315, 20, 55, {
+      fill: C.surface,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    bevelRect(g, 180, 315, 20, 55, {
+      fill: C.surface,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    bevelRect(g, 44, 340, 65, 22, {
+      fill: METAL,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    bevelRect(g, 119, 340, 65, 22, {
+      fill: METAL,
+      light: METAL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    bevelRect(g, 50, 318, 22, 16, {
+      fill: ORDER,
+      light: VGA.magenta,
+      dark: MIX.deepPurple,
+      thickness: 1,
+    });
+    bevelRect(g, 156, 318, 22, 16, {
+      fill: VGA.cyan,
+      light: VGA.white,
+      dark: VGA.teal,
+      thickness: 1,
+    });
+    pixelRect(g, 48, 372, 6, 10, INK);
+    pixelRect(g, 174, 372, 6, 10, INK);
+
     if (this.session.looted.sofa) {
-      g.fillStyle(0x6b7280, 1);
-      g.fillRoundedRect(44, 336, 65, 20, 8);
-      const check = this.add
-        .text(115, 352, "✓", { fontFamily: FONT, fontSize: "10px", color: MUTED_CSS })
-        .setOrigin(0.5);
-      room.add(check);
+      bevelRect(g, 44, 336, 65, 20, {
+        fill: METAL_DARK,
+        light: METAL,
+        dark: INK,
+        thickness: 1,
+      });
+      pixelLine(g, 68, 344, 78, 352, SUCCESS, 2);
+      pixelLine(g, 78, 352, 90, 336, SUCCESS, 2);
     }
+
     this.objectLabel(room, 115, 396, "sofa");
     this.objectHit(room, "sofa", { x: 28, y: 308, w: 172, h: 74 });
   }
@@ -823,84 +1208,68 @@ export class EscapeRoomScene extends Phaser.Scene {
   private drawRug(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
     if (this.session.looted.rug) {
-      g.fillStyle(0x1f2937, 1);
-      g.fillEllipse(380, 410, 140, 30);
-      g.lineStyle(1, 0x374151, 1);
-      g.strokeEllipse(380, 408, 130, 24);
-      g.fillStyle(WOOD, 1);
-      g.fillRoundedRect(315, 405, 130, 10, 5);
-      for (let i = 0; i < 5; i += 1) {
-        g.lineStyle(1, 0xdc2626, 0.5);
-        g.lineBetween(330 + i * 25, 408, 330 + i * 25, 412);
-      }
+      pixelEllipse(g, 380, 410, 70, 15, FLOOR_DEEP);
+      pixelEllipseOutline(g, 380, 408, 65, 12, METAL_DARK, 2);
+      bevelRect(g, 315, 404, 130, 10, {
+        fill: WOOD,
+        light: WOOD_LIGHT,
+        dark: INK,
+        thickness: 1,
+      });
+      for (let i = 0; i < 5; i += 1) pixelLine(g, 330 + i * 25, 407, 330 + i * 25, 411, DANGER, 1);
     } else {
-      g.fillStyle(0x1f2937, 1);
-      g.fillEllipse(320, 405, 240, 44);
-      g.lineStyle(2, 0x111827, 1);
-      g.strokeEllipse(320, 405, 240, 44);
-      g.lineStyle(1, 0x4b5563, 1);
-      g.strokeEllipse(320, 405, 210, 36);
-      g.lineStyle(1, 0x6b7280, 0.5);
-      g.strokeEllipse(320, 405, 170, 28);
+      pixelEllipse(g, 320, 405, 120, 22, FLOOR_DEEP);
+      pixelEllipseOutline(g, 320, 405, 120, 22, INK, 2);
+      pixelEllipseOutline(g, 320, 405, 105, 18, MIX.inkMuted, 2);
+      pixelEllipseOutline(g, 320, 405, 85, 14, METAL, 1);
       for (let i = 0; i < 8; i += 1) {
         const angle = (i * 45 * Math.PI) / 180;
-        g.lineStyle(1.5, 0xdc2626, 0.6);
-        g.lineBetween(
-          320 + Math.cos(angle) * 40,
-          405 + Math.sin(angle) * 8,
-          320 + Math.cos(angle) * 70,
-          405 + Math.sin(angle) * 14,
+        pixelLine(
+          g,
+          320 + Math.round(Math.cos(angle) * 40),
+          405 + Math.round(Math.sin(angle) * 8),
+          320 + Math.round(Math.cos(angle) * 70),
+          405 + Math.round(Math.sin(angle) * 14),
+          DANGER,
+          2,
         );
       }
-      g.fillStyle(0xdc2626, 0.7);
-      g.fillCircle(320, 405, 8);
-      g.fillStyle(0xfbbf24, 0.8);
-      g.fillCircle(320, 405, 4);
+      pixelEllipse(g, 320, 405, 8, 8, DANGER);
+      pixelEllipse(g, 320, 405, 4, 4, GOLD);
     }
-    this.objectLabel(room, 320, 428, "karpet");
+    this.objectLabel(room, 320, 426, "karpet");
     this.objectHit(room, "rug", { x: 200, y: 383, w: 240, h: 54 });
   }
 
   private drawBin(room: Phaser.GameObjects.Container): void {
     const g = this.objectGraphics(room);
-    g.fillStyle(0x0a0f16, 0.4);
-    g.fillEllipse(418, 395, 44, 10);
+    ditherEllipse(g, 418, 394, 22, 5, INK);
     if (this.session.looted.bin) {
-      g.fillStyle(METAL, 1);
-      g.beginPath();
-      g.moveTo(398, 350);
-      g.lineTo(412, 392);
-      g.lineTo(440, 384);
-      g.lineTo(426, 342);
-      g.closePath();
-      g.fillPath();
-      g.fillStyle(0x1a202c, 1);
-      g.fillEllipse(412, 346, 40, 10);
-      g.fillStyle(PAPER, 1);
-      g.fillRect(440, 378, 15, 10);
-      g.fillStyle(0xdc2626, 0.7);
-      g.fillCircle(452, 388, 4);
+      for (let row = 0; row < 40; row += 2) {
+        const half = 18 - Math.floor(row / 6);
+        pixelRect(g, 412 - half, 350 + row, half * 2, 2, METAL);
+      }
+      pixelEllipse(g, 412, 348, 18, 5, INK);
+      pixelRect(g, 438, 374, 16, 12, PAPER);
+      pixelRect(g, 444, 380, 4, 4, DANGER);
     } else {
-      g.fillStyle(METAL, 1);
-      g.beginPath();
-      g.moveTo(398, 340);
-      g.lineTo(404, 386);
-      g.lineTo(432, 386);
-      g.lineTo(438, 340);
-      g.closePath();
-      g.fillPath();
-      g.fillStyle(0x1a202c, 1);
-      g.fillEllipse(418, 340, 40, 10);
-      g.fillStyle(0x0a0f16, 1);
-      g.fillEllipse(418, 342, 32, 6);
-      g.fillStyle(METAL_LIGHT, 1);
-      g.fillRect(395, 336, 46, 4);
+      for (let row = 0; row < 46; row += 2) {
+        const half = 20 - Math.floor(row / 8);
+        pixelRect(g, 418 - half, 340 + row, half * 2, 2, METAL);
+      }
+      pixelEllipse(g, 418, 340, 20, 5, INK);
+      pixelEllipse(g, 418, 342, 16, 3, INK);
+      bevelRect(g, 395, 336, 46, 4, {
+        fill: METAL_LIGHT,
+        light: VGA.white,
+        dark: INK,
+        thickness: 1,
+      });
       for (let i = 0; i < 6; i += 1) {
-        g.lineStyle(1, 0x111827, 0.4);
-        g.lineBetween(402 + i * 6, 342, 404 + i * 6, 384);
+        pixelLine(g, 402 + i * 6, 344, 404 + i * 6, 382, METAL_DARK, 1);
       }
     }
-    this.objectLabel(room, 418, 404, "sampah");
+    this.objectLabel(room, 418, 402, "sampah");
     this.objectHit(room, "bin", { x: 395, y: 336, w: 46, h: 62 });
   }
 
@@ -910,10 +1279,34 @@ export class EscapeRoomScene extends Phaser.Scene {
     g.clear();
     const bounds = this.bounds.get(this.selected);
     if (!bounds) return;
-    g.lineStyle(8, ACCENT, 0.12);
-    g.strokeRoundedRect(bounds.x - 6, bounds.y - 6, bounds.w + 12, bounds.h + 12, 12);
-    g.lineStyle(2, ACCENT, 0.95);
-    g.strokeRoundedRect(bounds.x - 3, bounds.y - 3, bounds.w + 6, bounds.h + 6, 9);
+    const x = bounds.x - 4;
+    const y = bounds.y - 4;
+    const w = bounds.w + 8;
+    const h = bounds.h + 8;
+
+    // Dashed 2px selection frame with solid corner brackets.
+    for (let dx = 8; dx < w - 8; dx += 12) {
+      const span = Math.min(6, w - 8 - dx);
+      if (span <= 0) continue;
+      pixelRect(g, x + dx, y, span, 2, ACCENT);
+      pixelRect(g, x + dx, y + h - 2, span, 2, ACCENT);
+    }
+    for (let dy = 8; dy < h - 8; dy += 12) {
+      const span = Math.min(6, h - 8 - dy);
+      if (span <= 0) continue;
+      pixelRect(g, x, y + dy, 2, span, ACCENT);
+      pixelRect(g, x + w - 2, y + dy, 2, span, ACCENT);
+    }
+    const len = 14;
+    for (const [cx, cy, sx, sy] of [
+      [x, y, 1, 1],
+      [x + w - 2, y, -1, 1],
+      [x, y + h - 2, 1, -1],
+      [x + w - 2, y + h - 2, -1, -1],
+    ] as const) {
+      pixelRect(g, sx > 0 ? cx : cx - len + 2, cy, len, 2, ACCENT);
+      pixelRect(g, cx, sy > 0 ? cy : cy - len + 2, 2, len, ACCENT);
+    }
   }
 
   private selectObject(id: RoomObjectId): void {
@@ -930,55 +1323,80 @@ export class EscapeRoomScene extends Phaser.Scene {
     const height = this.scale.height;
     const barH = this.barHeight();
     const x = 8;
-    const y = height - barH - 8;
-    const w = width - 16;
+    const y = Math.round(height - barH - 8);
+    const w = Math.round(width - 16);
     const g = this.add.graphics();
-    g.fillStyle(0x0d1420, 0.97);
-    g.fillRoundedRect(x, y, w, barH, 12);
-    g.lineStyle(1, 0x2a3140, 1);
-    g.strokeRoundedRect(x, y, w, barH, 12);
+    hardShadow(g, x, y, w, barH, 4);
+    bevelRect(g, x, y, w, barH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, x + 4, y + 4, w - 8, barH - 8, SILVER_LIGHT, { thickness: 2 });
     this.root?.add(g);
 
     const pad = 12;
     const dotR = Math.max(4, Math.min(7, barH * 0.07));
     const dotStep = dotR * 2 + 6;
-    const clueY = y + barH * 0.6;
+    const clueY = Math.round(y + barH * 0.6);
     this.barLabel(x + pad, y + 8, "PETUNJUK");
     this.session.level.carriers.forEach((carrier, index) => {
-      const cx = x + pad + 8 + index * dotStep;
+      const cx = Math.round(x + pad + 8 + index * dotStep);
       const known = Boolean(this.session.known[carrier]);
-      g.fillStyle(known ? ACCENT : 0x161c28, 1);
-      g.fillCircle(cx, clueY, dotR);
-      g.lineStyle(1.5, known ? ACCENT : 0x2a3140, 1);
-      g.strokeCircle(cx, clueY, dotR);
+      const token = Math.max(10, Math.round(dotR * 2));
+      wellRect(g, cx - Math.round(token / 2), clueY - Math.round(token / 2), token, token, INK, {
+        thickness: 1,
+      });
+      if (known) pixelRect(g, cx - 3, clueY - 3, 6, 6, ACCENT);
+      else pixelRect(g, cx - 1, clueY - 1, 2, 2, CHROME_DARK);
     });
-    const orderX = x + pad + 8 + this.session.level.carriers.length * dotStep + 4;
-    g.fillStyle(this.session.orderKnown ? WARNING : 0x161c28, 1);
-    g.fillCircle(orderX, clueY, dotR);
-    g.lineStyle(1.5, this.session.orderKnown ? WARNING : 0x2a3140, 1);
-    g.strokeCircle(orderX, clueY, dotR);
+    const orderX = Math.round(x + pad + 8 + this.session.level.carriers.length * dotStep + 4);
+    const orderToken = Math.max(10, Math.round(dotR * 2));
+    wellRect(
+      g,
+      orderX - Math.round(orderToken / 2),
+      clueY - Math.round(orderToken / 2),
+      orderToken,
+      orderToken,
+      INK,
+      { thickness: 1 },
+    );
+    if (this.session.orderKnown) pixelRect(g, orderX - 3, clueY - 3, 6, 6, ORDER);
+    else pixelRect(g, orderX - 1, clueY - 1, 2, 2, CHROME_DARK);
 
-    const slot = Math.max(26, Math.min(38, barH * 0.42));
+    const slot = Math.max(26, Math.min(38, Math.round(barH * 0.42)));
     const gap = 6;
-    const invX = x + pad + Math.max(150, this.session.level.carriers.length * dotStep + 54);
+    const invX = Math.round(x + pad + Math.max(150, this.session.level.carriers.length * dotStep + 54));
     this.barLabel(invX, y + 8, "INVENTARIS");
     ITEM_IDS.forEach((item, index) => {
       const sx = invX + index * (slot + gap);
       const sy = y + barH - slot - 12;
       const owned = this.session.items[item];
       const armed = this.armedItem === item;
-      g.fillStyle(armed ? 0x1a2a35 : 0x161c28, 1);
-      g.fillRoundedRect(sx, sy, slot, slot, 8);
-      g.lineStyle(armed ? 2 : 1, armed ? ACCENT : 0x2a3140, 1);
-      g.strokeRoundedRect(sx, sy, slot, slot, 8);
-      const icon = this.add
-        .text(sx + slot / 2, sy + slot / 2, owned ? ITEM_ICON[item] : "+", {
-          fontFamily: FONT,
-          fontSize: `${Math.round(slot * 0.5)}px`,
-          color: owned ? TEXT_CSS : "#4a5568",
-        })
-        .setOrigin(0.5);
-      this.root?.add(icon);
+      wellRect(g, sx, sy, slot, slot, owned ? PAPER : SILVER_LIGHT, { thickness: 2 });
+      if (armed) {
+        bevelRect(g, sx - 2, sy - 2, slot + 4, slot + 4, {
+          raised: false,
+          light: GOLD,
+          dark: GOLD_DARK,
+          thickness: 2,
+        });
+        pixelRect(g, sx + slot - 6, sy + 2, 4, 4, GOLD);
+      }
+      if (owned) {
+        const scale = slot >= 32 ? 2 : 1;
+        stampSprite(
+          g,
+          ITEM_ROWS[item],
+          ITEM_PALETTE[item],
+          sx + slot / 2,
+          sy + slot / 2,
+          scale,
+        );
+      } else {
+        pixelRect(g, sx + slot / 2 - 3, sy + slot / 2 - 1, 6, 2, CHROME_DARK);
+      }
       if (!owned) return;
       const hit = this.add
         .rectangle(sx + slot / 2, sy + slot / 2, slot, slot, 0xffffff, 0.001)
@@ -991,11 +1409,11 @@ export class EscapeRoomScene extends Phaser.Scene {
     });
 
     if (this.padsVisible) return;
-    const actionSize = Math.max(30, Math.min(38, barH * 0.4));
+    const actionSize = Math.max(30, Math.min(38, Math.round(barH * 0.4)));
     const actions: { label: string; run: () => void }[] = [
       { label: "CAT", run: () => this.openNotes() },
       { label: "PAD", run: () => this.openKeypad() },
-      { label: "AKHIR", run: () => this.endTurn() },
+      { label: "TURN", run: () => this.endTurn() },
       { label: "HINT", run: () => this.hint() },
     ];
     const totalW = actions.length * (actionSize + 6) - 6;
@@ -1012,24 +1430,23 @@ export class EscapeRoomScene extends Phaser.Scene {
 
   private barLabel(x: number, y: number, text: string): void {
     const label = this.add
-      .text(x, y, text, { fontFamily: FONT, fontSize: "9px", color: MUTED_CSS })
+      .text(x, y, text, pixelTextStyle(12, hex(INK), { bold: true }))
       .setLetterSpacing(1);
     this.root?.add(label);
   }
 
   private barButton(x: number, y: number, size: number, text: string, onClick: () => void): void {
     const g = this.add.graphics();
-    g.fillStyle(0x161c28, 1);
-    g.fillRoundedRect(x, y, size, size, 6);
-    g.lineStyle(1, 0x2a3140, 1);
-    g.strokeRoundedRect(x, y, size, size, 6);
+    bevelRect(g, x, y, size, size, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
     this.root?.add(g);
+    const textSize: PixelTextSize = size >= 34 ? 14 : 12;
     const label = this.add
-      .text(x + size / 2, y + size / 2, text, {
-        fontFamily: FONT,
-        fontSize: `${Math.max(7, Math.round(size * 0.22))}px`,
-        color: TEXT_CSS,
-      })
+      .text(x + size / 2, y + size / 2, text, pixelTextStyle(textSize, hex(INK), { bold: true }))
       .setOrigin(0.5);
     this.root?.add(label);
     const hit = this.add
@@ -1049,17 +1466,39 @@ export class EscapeRoomScene extends Phaser.Scene {
     displayRow.style.cssText = "display:flex;gap:8px;justify-content:center;margin:8px 0 4px";
     for (let index = 0; index < 4; index += 1) {
       const span = h("span", {});
-      span.style.cssText =
-        "width:40px;height:48px;display:grid;place-items:center;border:1px solid #2a3140;border-radius:10px;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums";
+      span.style.cssText = [
+        "width:40px",
+        "height:48px",
+        "display:grid",
+        "place-items:center",
+        "background:#ffffff",
+        "border:2px solid #404040",
+        "border-top-color:#000000",
+        "border-left-color:#000000",
+        "border-radius:0",
+        `color:${hex(NAVY)}`,
+        `font-family:${UI_FONT}`,
+        "font-size:24px",
+        "font-weight:700",
+        "font-variant-numeric:tabular-nums",
+      ].join(";");
       displayRow.append(span);
       this.keypadDisplay.push(span);
     }
     const message = h("p", { text: "Masukkan 4 digit." });
+    message.style.cssText =
+      "margin:6px 0 0;min-height:18px;text-align:center;font-size:14px;color:#404040";
     this.keypadMessage = message;
     const grid = h("div", {});
-    grid.style.cssText = "display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin:8px 0";
+    grid.style.cssText =
+      "display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin:8px 0";
     for (const key of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clr", "0", "ok"]) {
-      const button = h("button", { class: "shell-button", type: "button" }, key === "clr" ? "C" : key === "ok" ? "OK" : key);
+      const button = h(
+        "button",
+        { class: "shell-button", type: "button" },
+        key === "clr" ? "C" : key === "ok" ? "OK" : key,
+      );
+      button.style.cssText = "min-height:40px;font-size:14px";
       button.addEventListener("click", () => this.padPress(key));
       grid.append(button);
     }
@@ -1076,12 +1515,27 @@ export class EscapeRoomScene extends Phaser.Scene {
     });
   }
 
+  /** Error/success styling for the keypad display and its one-line message. */
+  private padMessage(text: string, error = false): void {
+    const message = this.keypadMessage;
+    if (!message) return;
+    message.textContent = text;
+    message.style.color = error ? hex(VGA.maroon) : hex(MUTED);
+    message.style.fontWeight = error ? "700" : "400";
+    for (const span of this.keypadDisplay) {
+      span.style.borderColor = error ? hex(VGA.red) : hex(MUTED);
+      span.style.borderTopColor = error ? hex(VGA.maroon) : hex(VGA.black);
+      span.style.borderLeftColor = error ? hex(VGA.maroon) : hex(VGA.black);
+    }
+  }
+
   private padPress(key: string): void {
     if (key === "clr") {
       this.padValue = "";
+      this.padMessage("Masukkan 4 digit.");
     } else if (key === "ok") {
       if (this.padValue.length !== 4) {
-        if (this.keypadMessage) this.keypadMessage.textContent = "Butuh 4 digit.";
+        this.padMessage("Butuh 4 digit.", true);
         return;
       }
       const value = this.padValue;
@@ -1094,11 +1548,12 @@ export class EscapeRoomScene extends Phaser.Scene {
         this.showResult();
         return;
       }
-      if (this.keypadMessage) this.keypadMessage.textContent = feedback?.message ?? "Kode salah. Coba lagi.";
+      this.padMessage(feedback?.message ?? "Kode salah. Coba lagi.", feedback?.kind !== "win");
       this.build();
       return;
     } else if (this.padValue.length < 4) {
       this.padValue += key;
+      this.padMessage("Masukkan 4 digit.");
     }
     this.updatePadDisplay();
   }
@@ -1106,9 +1561,17 @@ export class EscapeRoomScene extends Phaser.Scene {
   openNotes(): void {
     if (this.session.phase !== "play") return;
     const list = h("ul", {});
-    list.style.cssText = "margin:0;padding-left:18px;line-height:1.8";
-    for (const row of this.session.notes()) list.append(h("li", { text: row }));
-    this.shell.showDialog("notes", { title: "Catatan", body: list });
+    list.style.cssText = "margin:0;padding-left:18px;line-height:1.8;list-style:square";
+    for (const row of this.session.notes()) {
+      const item = h("li", { text: row });
+      if (row.includes("belum")) item.style.color = hex(MUTED);
+      list.append(item);
+    }
+    const wrap = h("div", {}, list);
+    const hint = h("p", { text: "Keypad: PAD / K · akhiri giliran: GILIRAN / E." });
+    hint.style.cssText = `margin:10px 0 0;font-size:12px;color:${hex(MUTED)}`;
+    wrap.append(hint);
+    this.shell.showDialog("notes", { title: "Catatan", body: wrap });
   }
 
   private showResult(): void {
@@ -1327,26 +1790,49 @@ export class EscapeRoomScene extends Phaser.Scene {
       this.toastMessage = "";
       this.toastText?.destroy();
       this.toastText = null;
+      this.toastBox?.destroy();
+      this.toastBox = null;
     });
   }
 
   private buildToast(): void {
     this.toastText?.destroy();
     this.toastText = null;
+    this.toastBox?.destroy();
+    this.toastBox = null;
     if (!this.toastMessage || !this.root) return;
+
     const maxWidth = Math.min(560, this.scale.width - 40);
-    this.toastText = this.add
-      .text(this.scale.width / 2, 16, this.toastMessage, {
-        fontFamily: FONT,
-        fontSize: "11px",
-        color: TEXT_CSS,
+    const text = this.add
+      .text(0, 0, this.toastMessage, {
+        ...pixelTextStyle(12, hex(INK), { bold: true }),
         align: "center",
-        wordWrap: { width: maxWidth },
-        backgroundColor: "#0d1420ee",
-        padding: { x: 12, y: 6 },
+        wordWrap: { width: maxWidth - 24 },
       })
-      .setOrigin(0.5, 0);
-    this.root.add(this.toastText);
+      .setOrigin(0.5, 0.5);
+    const textW = Number.isFinite(text.width) ? text.width : 0;
+    const textH = Number.isFinite(text.height) ? text.height : 16;
+    const boxW = Math.min(maxWidth, Math.max(220, Math.round(textW) + 24));
+    const boxH = Math.max(26, Math.round(textH) + 12);
+    const boxX = Math.round((this.scale.width - boxW) / 2);
+
+    const box = this.add.graphics();
+    hardShadow(box, boxX, 12, boxW, boxH, 2);
+    bevelRect(box, boxX, 12, boxW, boxH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(box, boxX + 2, 14, 4, boxH - 4, ACCENT);
+
+    text.x = Math.round(this.scale.width / 2);
+    text.y = 12 + Math.round(boxH / 2);
+
+    this.toastBox = box;
+    this.toastText = text;
+    this.root.add(box);
+    this.root.add(text);
   }
 
   /* ---------------------------------- hud --------------------------------- */
@@ -1375,17 +1861,28 @@ export class EscapeRoomScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
-    style: Phaser.Types.GameObjects.Text.TextStyle = {},
+    size: PixelTextSize,
+    color: number,
+    options: { family?: "ui" | "display"; bold?: boolean } = {},
   ): Phaser.GameObjects.Text {
-    const text = this.add.text(x, y, value, {
-      fontFamily: FONT,
-      fontSize: `${size}px`,
-      color,
-      ...style,
-    });
+    const text = this.add.text(x, y, value, pixelTextStyle(size, hex(color), options));
     this.root?.add(text);
+    return text;
+  }
+
+  private roomLabel(
+    room: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    value: string,
+    size: PixelTextSize,
+    color: number,
+    options: { family?: "ui" | "display"; bold?: boolean } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add
+      .text(x, y, value, pixelTextStyle(size, hex(color), options))
+      .setOrigin(0.5, 0);
+    room.add(text);
     return text;
   }
 
@@ -1400,14 +1897,33 @@ export class EscapeRoomScene extends Phaser.Scene {
     primary = false,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(primary ? ACCENT : PANEL_ALT, enabled ? 1 : 0.35);
-    g.fillRoundedRect(x, y, w, h, 8);
-    g.lineStyle(1, primary ? ACCENT : BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 8);
+    if (primary) {
+      bevelRect(g, x, y, w, h, {
+        fill: NAVY,
+        light: VGA.blue,
+        dark: INK,
+        thickness: 2,
+      });
+    } else {
+      bevelRect(g, x, y, w, h, {
+        fill: enabled ? CHROME : METAL,
+        light: enabled ? CHROME_LIGHT : VGA.gray,
+        dark: enabled ? CHROME_DARK : INK,
+        thickness: 2,
+      });
+    }
     this.root?.add(g);
-    this.label(x + w / 2, y + h / 2, text, Math.min(14, Math.max(9, h * 0.34)), enabled ? (primary ? "#ffffff" : TEXT_CSS) : MUTED_CSS, {
-      fontStyle: "bold",
-    }).setOrigin(0.5);
+
+    const textSize: PixelTextSize = h >= 40 ? 16 : 12;
+    this.label(
+      x + w / 2,
+      y + h / 2,
+      text,
+      textSize,
+      primary ? VGA.white : enabled ? INK : SILVER_LIGHT,
+      { bold: true },
+    ).setOrigin(0.5);
+
     if (!enabled) return;
     const hit = this.add
       .rectangle(x + w / 2, y + h / 2, w, h, 0xffffff, 0.001)

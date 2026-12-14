@@ -14,6 +14,9 @@ vi.mock("phaser", () => {
     fillCircle(): this {
       return this;
     }
+    fillRect(): this {
+      return this;
+    }
     fillRoundedRect(): this {
       return this;
     }

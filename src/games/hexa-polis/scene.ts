@@ -7,6 +7,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BUILDINGS,
@@ -244,60 +245,30 @@ export class HexaPolisScene extends Phaser.Scene {
   openCheats(): void {
     if (this.state.phase !== "play") return;
     this.shell.hideDialog("help");
-    const me = this.mySlot();
-    const godOn = this.state.god[me] ?? false;
-    const button = (label: string, run: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: run }, label);
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Using cheats marks the run: a cheated victory does not unlock the next level or save a best score.",
-      }),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        button("+250 Gold", () => {
-          this.cheat("gold");
-          this.openCheats();
-        }),
-        button("Heal all units", () => {
-          this.cheat("heal");
-          this.openCheats();
-        }),
-        button("Reveal map", () => {
-          this.cheat("reveal");
-          this.openCheats();
-        }),
-        button("Halve enemy HP", () => {
-          this.cheat("weaken");
-          this.openCheats();
-        }),
-        button(`God mode: ${godOn ? "ON" : "OFF"}`, () => {
-          this.cheat("god");
-          this.openCheats();
-        }),
-        button("Hint", () => {
-          this.shell.hideDialog("cheats");
-          this.useHint();
-        }),
-      ),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        button("Previous level", () => this.startLevel(this.levelIndex - 1, null)),
-        button("Next level", () => this.startLevel(this.levelIndex + 1, null)),
-        button("Pick level...", () => this.openLevelPicker()),
-        button("Change faction...", () => this.openFactionDialog(false)),
-      ),
-    );
-    this.shell.showDialog("cheats", {
-      title: `Cheats - Level ${this.levelIndex}`,
-      wide: true,
-      body,
-      actions: [{ label: "Close" }],
-    });
+    this.shell.showCheats(() => ({
+      note: "Using cheats marks the run: a cheated victory does not unlock the next level or save a best score.",
+      sections: [
+        cheatSection("cheats", `Cheats - Level ${this.levelIndex}`, [
+          cheatAction("gold", "+250 Gold", () => this.cheat("gold")),
+          cheatAction("heal", "Heal all units", () => this.cheat("heal")),
+          cheatAction("reveal", "Reveal map", () => this.cheat("reveal")),
+          cheatAction("weaken", "Halve enemy HP", () => this.cheat("weaken")),
+          cheatToggle("god", "God mode", this.state.god[this.mySlot()] ?? false, () =>
+            this.cheat("god"),
+          ),
+          cheatAction("hint", "Hint", () => {
+            this.shell.hideDialog("cheats");
+            this.useHint();
+          }),
+        ]),
+        cheatSection("navigation", "Navigation", [
+          cheatAction("prev", "Previous level", () => this.startLevel(this.levelIndex - 1, null)),
+          cheatAction("next", "Next level", () => this.startLevel(this.levelIndex + 1, null)),
+          cheatAction("pick", "Pick level...", () => this.openLevelPicker()),
+          cheatAction("faction", "Change faction...", () => this.openFactionDialog(false)),
+        ]),
+      ],
+    }));
   }
 
   dispose(): void {

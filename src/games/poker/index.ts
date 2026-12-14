@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { PokerState } from "./logic";
 import type { OnlinePokerAction } from "./online";
 import { PokerOnline } from "./online-controller";
@@ -51,37 +52,47 @@ class PokerGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Using a cheat stops best-level recording for this run.",
-      }),
-      actions: [
-        toggle("X-ray vision", scene.peekEnabled, () => scene.togglePeekCheat()),
-        toggle("Timid bots", scene.timidEnabled, () => scene.toggleTimidCheat()),
-        toggle("Turbo", scene.turboEnabled, () => scene.toggleTurboCheat()),
-        { label: "Rig next deal (royal flush)", onClick: () => scene.armRigCheat() },
-        { label: "+1,000 chips", onClick: () => scene.addChipsCheat() },
-        { label: "Force bots to fold", onClick: () => scene.forceFoldCheat() },
+    this.shell.showCheats(() => ({
+      note: "Offline only. Using a cheat stops best-level recording for this run.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("peek", "X-ray vision", scene.peekEnabled, () => {
+            scene.togglePeekCheat();
+          }),
+          cheatToggle("timid", "Timid bots", scene.timidEnabled, () => {
+            scene.toggleTimidCheat();
+          }),
+          cheatToggle("turbo", "Turbo", scene.turboEnabled, () => {
+            scene.toggleTurboCheat();
+          }),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("rig", "Rig next deal (royal flush)", () => {
+            this.shell.hideDialog("cheats");
+            scene.armRigCheat();
+          }),
+          cheatAction("chips", "+1,000 chips", () => {
+            this.shell.hideDialog("cheats");
+            scene.addChipsCheat();
+          }),
+          cheatAction("fold", "Force bots to fold", () => {
+            this.shell.hideDialog("cheats");
+            scene.forceFoldCheat();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

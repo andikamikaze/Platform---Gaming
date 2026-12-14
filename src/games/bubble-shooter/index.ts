@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { BubbleShooterScene, type CheatState } from "./scene";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
+import { BubbleShooterScene } from "./scene";
 
 class BubbleShooterGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -36,29 +37,34 @@ class BubbleShooterGame implements GameInstance {
   }
 
   cheats(): void {
-    const state: CheatState = this.scene.cheatState();
     this.shell.hideDialog("help");
-    const toggle = (key: keyof CheatState, label: string, on: boolean): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests or campaign progress.",
-      }),
-      actions: [
-        toggle("wild", "Wild bubble", state.wild),
-        toggle("freeze", "Freeze ceiling", state.freeze),
-        toggle("trace", "Full trajectory", state.trace),
-        { label: "+250 score", onClick: () => this.scene.cheatScore() },
-        { label: "Clear bottom row", variant: "primary", onClick: () => this.scene.cheatClearRow() },
-      ],
+    this.shell.showCheats(() => {
+      const state = this.scene.cheatState();
+      return {
+        note: "Cheat runs are not saved as personal bests or campaign progress.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("wild", "Wild bubble", state.wild, () => this.scene.toggleCheat("wild")),
+            cheatToggle("freeze", "Freeze ceiling", state.freeze, () => this.scene.toggleCheat("freeze")),
+            cheatToggle("trace", "Full trajectory", state.trace, () => this.scene.toggleCheat("trace")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("score", "+250 score", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.cheatScore();
+            }),
+            cheatAction(
+              "row",
+              "Clear bottom row",
+              () => {
+                this.shell.hideDialog("cheats");
+                this.scene.cheatClearRow();
+              },
+              { variant: "primary" },
+            ),
+          ]),
+        ],
+      };
     });
   }
 

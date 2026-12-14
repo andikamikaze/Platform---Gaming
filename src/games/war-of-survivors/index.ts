@@ -1,6 +1,11 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import {
+  cheatAction,
+  cheatNumber,
+  cheatSection,
+} from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineWarAction, OnlineWarState } from "./online";
 import { WarOfSurvivorsScene } from "./scene";
@@ -46,66 +51,45 @@ class WarOfSurvivorsGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats are disabled in online rooms: the host runs the rules for both seats.",
-        }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms: the host runs the rules for both seats.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
-    const levelInput = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      placeholder: "Level #",
-      "aria-label": "Level number",
-    });
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const jump = (): void => {
-      const value = Math.floor(Number(levelInput.value));
-      if (!Number.isFinite(value) || value < 1) return;
-      scene.cheat("level", value);
-      this.shell.hideDialog("cheats");
-    };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using any cheat marks the run - best scores and campaign progress are not saved.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("God mode (toggle)", () => scene.cheat("god")),
-          button("Max supplies", () => scene.cheat("supply")),
-          button("Full heal team", () => scene.cheat("heal")),
-          button("Feed team", () => scene.cheat("feed")),
-          button("Rested team", () => scene.cheat("rest")),
-          button("Max boards", () => scene.cheat("boards")),
-          button("Skip to ceasefire", () => {
+    this.shell.showCheats({
+      note: "Using any cheat marks the run - best scores and campaign progress are not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("god", "God mode (toggle)", () => scene.cheat("god")),
+          cheatAction("supply", "Max supplies", () => scene.cheat("supply")),
+          cheatAction("heal", "Full heal team", () => scene.cheat("heal")),
+          cheatAction("feed", "Feed team", () => scene.cheat("feed")),
+          cheatAction("rest", "Rested team", () => scene.cheat("rest")),
+          cheatAction("boards", "Max boards", () => scene.cheat("boards")),
+          cheatAction("win", "Skip to ceasefire", () => {
             scene.cheat("win");
             this.shell.hideDialog("cheats");
           }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          levelInput,
-          button("Load level", jump),
-        ),
-      ),
-      actions: [{ label: "Close" }],
+        ]),
+        cheatSection("level", "Level", [
+          cheatNumber(
+            "level",
+            "Load level",
+            1,
+            (value) => {
+              scene.cheat("level", value);
+              this.shell.hideDialog("cheats");
+            },
+            { min: 1, max: 9999 },
+          ),
+        ]),
+      ],
     });
   }
 
@@ -133,6 +117,12 @@ function helpBody(): HTMLElement {
       "Board Up: spends 4 wood for +12 permanent defense (max 3 boards). Breaches tear one board off.",
       "Heal: spends 1 med, +35 hp to self.",
     ]),
+    section("Bunker", [
+      "Dig opens a room under the house, or repairs a room hit by a cave-in. Build raises a facility in an empty dug room.",
+      "Facilities: Storage (+10 capacity, softer raid losses), Bed (less dawn fatigue), Farm (+1 food each dawn), Generator (+8 defense, storm shield), Radio (weaker invasion, exact forecast).",
+      "Readiness counts dug rooms, working facilities and stock (food/wood/meds). Reaching 100% before the invasion pays a bonus.",
+      "Scout marks hidden caches; digging a cache room yields supplies. The invasion hits on the last day - readiness adds defense.",
+    ]),
     section("Traits & losing", [
       "Marko's meals restore more hunger - Katia hauls +50% loot with -10% risk - Boris takes -30% injury and guards best.",
       "Hunger 80+ or exhaustion drains hp every dawn. At 0 hp a survivor falls. If everyone falls, the run ends.",
@@ -143,12 +133,13 @@ function helpBody(): HTMLElement {
     ]),
     section("Keys", [
       "1-5 Rest / Scavenge / Guard / Board / Heal.",
+      "G Dig - B Build - T Scout.",
       "Z X V Ruins / Market / Clinic - arrows cycle survivor (left/right) and zone (up/down).",
       "Enter End Day - I hint - R restart - N next level.",
       "H help - C cheats - P pause - Esc close overlays.",
     ]),
     section("Touch pad", [
-      "D-pad cycles survivor and zone. Action buttons assign the same five actions, End Day and Hint.",
+      "D-pad cycles survivor and zone. Action buttons assign the same five house actions, plus Dig, Build, Scout, End Day and Hint.",
     ]),
     section("Campaign", [
       "Progress and the best score are stored in the gamespace.v2.war-of-survivors namespace.",
@@ -180,6 +171,8 @@ export const warOfSurvivorsGame: GameDefinition = {
       { key: "supplies", label: "SUPPLIES", initial: "F 10 - W 12 - M 3" },
       { key: "def", label: "DEF", initial: "0 (0/3)" },
       { key: "alive", label: "ALIVE", initial: "3/3" },
+      { key: "ready", label: "READY", initial: "0%" },
+      { key: "siege", label: "SIEGE", initial: "D6 06:00" },
       { key: "score", label: "SCORE", initial: "0" },
       { key: "target", label: "TARGET", initial: "Survive" },
       { key: "best", label: "BEST", initial: "0" },
@@ -194,6 +187,9 @@ export const warOfSurvivorsGame: GameDefinition = {
         { id: "guard", label: "Guard" },
         { id: "board", label: "Board" },
         { id: "heal", label: "Heal" },
+        { id: "dig", label: "Dig" },
+        { id: "build", label: "Build" },
+        { id: "scout", label: "Scout" },
         { id: "end", label: "End", variant: "primary" },
         { id: "hint", label: "Hint", variant: "ghost" },
       ],

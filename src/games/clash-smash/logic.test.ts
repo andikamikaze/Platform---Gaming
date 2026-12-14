@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   H,
   HERO_SPAWN,
+  SHOCK,
   W,
   type RunState,
   beginDash,
@@ -14,6 +15,7 @@ import {
   levelProblems,
   makeRng,
   stepRun,
+  useShockwave,
 } from "./logic";
 import { levelConfig } from "./levels";
 
@@ -31,7 +33,10 @@ describe("run setup", () => {
     expect(run.phase).toBe("play");
     expect(run.levelNum).toBe(1);
     expect(run.enemies).toHaveLength(3);
-    expect(run.enemies.every((enemy) => enemy.type === "bee")).toBe(true);
+    expect(
+      run.enemies.every((enemy) => enemy.type === "bee" || enemy.type === "dummy"),
+    ).toBe(true);
+    expect(run.enemies.some((enemy) => enemy.type === "bee")).toBe(true);
     expect(run.hero.x).toBe(HERO_SPAWN.x);
     expect(run.hero.y).toBe(HERO_SPAWN.y);
     expect(run.hero.hp).toBe(100);
@@ -75,11 +80,13 @@ describe("dash combat", () => {
       enemy.y = 360;
       enemy.hp = 10;
     }
+    const expectedScore = run.enemies.reduce((sum, enemy) => sum + enemy.score, 0);
+    const expectedCoins = run.enemies.reduce((sum, enemy) => sum + enemy.coins, 0);
     beginDash(run, 0, -1, 1);
     stepRun(run, 1 / 60);
     expect(run.enemies.every((enemy) => enemy.dead)).toBe(true);
-    expect(run.score).toBe(60);
-    expect(run.coinsRun).toBeGreaterThanOrEqual(12);
+    expect(run.score).toBe(expectedScore);
+    expect(run.coinsRun).toBeGreaterThanOrEqual(expectedCoins);
     expect(run.comboHits).toBe(3);
     expect(run.combo).toBeCloseTo(1.2);
   });
@@ -214,6 +221,90 @@ describe("simulation stability", () => {
       expect(enemy.x).toBeGreaterThanOrEqual(0);
       expect(enemy.x).toBeLessThanOrEqual(W);
     }
+  });
+});
+
+describe("enemy pursuit", () => {
+  it("chases a hero standing below the old bottom clamp", () => {
+    const run = runFor(1);
+    run.hero.x = W / 2;
+    run.hero.y = H - 40; // the old enemy clamp stopped at H - 140
+    const enemy = run.enemies.find((candidate) => candidate.type !== "dummy");
+    if (!enemy) throw new Error("level 1 needs a moving enemy");
+    enemy.x = W / 2;
+    enemy.y = H - 220;
+    enemy.speed = 420;
+    run.enemies = [enemy];
+
+    const hp = run.hero.hp;
+    tick(run, 240); // four simulated seconds
+    expect(run.hero.hp).toBeLessThan(hp);
+  });
+
+  it("slides around a wall instead of sticking to it", () => {
+    const run = runFor(1);
+    run.obstacles = [
+      { type: "wall", x: W / 2, y: 600, r: 0, w: 300, h: 36, hp: 0, maxHp: 0, dead: false },
+    ];
+    run.hero.x = W / 2;
+    run.hero.y = 700;
+    const enemy = run.enemies.find((candidate) => candidate.type !== "dummy");
+    if (!enemy) throw new Error("level 1 needs a moving enemy");
+    enemy.x = W / 2;
+    enemy.y = 480;
+    enemy.hp = 10_000;
+    enemy.maxHp = 10_000;
+    enemy.speed = 220;
+    run.enemies = [enemy];
+
+    const startX = enemy.x;
+    tick(run, 180); // three simulated seconds
+    expect(Math.abs(enemy.x - startX)).toBeGreaterThan(20);
+  });
+});
+
+describe("shockwave", () => {
+  it("damages nearby enemies, knocks them back and starts a cooldown", () => {
+    const run = runFor(1);
+    run.hero.x = 360;
+    run.hero.y = 500;
+    const enemy = run.enemies[0];
+    if (!enemy) throw new Error("level 1 needs an enemy");
+    enemy.x = 400;
+    enemy.y = 500;
+    enemy.hp = 100;
+    enemy.maxHp = 100;
+    const hp = enemy.hp;
+
+    expect(useShockwave(run)).toBe(true);
+    expect(enemy.hp).toBeLessThan(hp);
+    expect(run.hero.shockCd).toBe(SHOCK.cooldown);
+    expect(useShockwave(run)).toBe(false);
+  });
+
+  it("leaves enemies outside the radius alone", () => {
+    const run = runFor(1);
+    run.hero.x = 360;
+    run.hero.y = 500;
+    const enemy = run.enemies[0];
+    if (!enemy) throw new Error("level 1 needs an enemy");
+    enemy.x = 360 + SHOCK.radius + 200;
+    enemy.y = 500;
+    const hp = enemy.hp;
+
+    useShockwave(run);
+    expect(enemy.hp).toBe(hp);
+  });
+
+  it("recharges over time", () => {
+    const run = runFor(1);
+    for (const enemy of run.enemies) {
+      enemy.x = 60;
+      enemy.y = 60;
+    }
+    useShockwave(run);
+    tick(run, Math.ceil(SHOCK.cooldown * 60) + 2);
+    expect(run.hero.shockCd).toBe(0);
   });
 });
 

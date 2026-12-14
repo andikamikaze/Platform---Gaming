@@ -7,6 +7,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { WordSearchLevel } from "./levels";
 import { SEARCH_ADAPTER, SEARCH_RACE } from "./online";
@@ -65,35 +66,47 @@ class WordSearchGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const revealed = scene.isRevealed();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Casual helpers ported from the legacy game. Reveal is local-only; the other actions play the level for you.",
-      }),
-      actions: [
-        {
-          label: revealed ? "Reveal hidden words: ON" : "Reveal hidden words: OFF",
-          onClick: () => {
-            scene.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        { label: "Hint now", onClick: () => scene.hintNow() },
-        { label: "Auto-find one word", onClick: () => scene.autoFindCheat() },
-        { label: "Solve everything", variant: "primary", onClick: () => scene.solveCheat() },
+    this.shell.showCheats(() => ({
+      note: "Casual helpers ported from the legacy game. Reveal is local-only; the other actions play the level for you.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal hidden words", scene.isRevealed(), () =>
+            scene.toggleRevealCheat(),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint now", () => {
+            this.shell.hideDialog("cheats");
+            scene.hintNow();
+          }),
+          cheatAction("auto", "Auto-find one word", () => {
+            this.shell.hideDialog("cheats");
+            scene.autoFindCheat();
+          }),
+          cheatAction(
+            "solve",
+            "Solve everything",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.solveCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

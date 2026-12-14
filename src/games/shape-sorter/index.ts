@@ -2,8 +2,9 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { GameShell } from "../../shell/GameShell";
 import type { ShapeSorterLevel } from "./levels";
 import { SHAPE_ADAPTER, SHAPE_RACE } from "./online";
 import { ShapeSorterScene } from "./scene";
@@ -61,39 +62,46 @@ class ShapeSorterGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const toggle = (label: string, key: "reveal" | "auto" | "shield" | "dizzy"): DialogAction => ({
-      label: `${label}: ${scene.isCheatOn(key) ? "ON" : "OFF"}`,
-      onClick: () => {
-        scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
+    const toggle = (key: "reveal" | "auto" | "shield" | "dizzy", label: string) =>
+      cheatToggle(key, label, scene.isCheatOn(key), () => scene.toggleCheat(key));
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and do not count toward the best win streak.",
-      }),
-      actions: [
-        toggle("Reveal answer", "reveal"),
-        toggle("Auto-play my turn", "auto"),
-        toggle("Heart shield", "shield"),
-        toggle("Clumsy bot", "dizzy"),
-        { label: "+1 heart", onClick: () => scene.addHeartCheat() },
-        { label: "Skip puzzle", onClick: () => scene.skipCheat() },
-        { label: "Turn all off", onClick: () => scene.clearCheats() },
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are marked assisted and do not count toward the best win streak.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          toggle("reveal", "Reveal answer"),
+          toggle("auto", "Auto-play my turn"),
+          toggle("shield", "Heart shield"),
+          toggle("dizzy", "Clumsy bot"),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("heart", "+1 heart", () => {
+            this.shell.hideDialog("cheats");
+            scene.addHeartCheat();
+          }),
+          cheatAction("skip", "Skip puzzle", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipCheat();
+          }),
+          cheatAction("clear", "Turn all off", () => {
+            this.shell.hideDialog("cheats");
+            scene.clearCheats();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

@@ -8,6 +8,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_H,
@@ -284,66 +285,63 @@ export class TowerGuardScene extends Phaser.Scene {
     if (this.session.state.over) return;
     this.shell.hideDialog("help");
     if (this.session.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats are disabled in online rooms.",
-        }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const state = this.session.state;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (label: string, on: boolean, run: () => void): HTMLElement =>
-      button(`${label}: ${on ? "ON" : "OFF"}`, run);
-
-    this.shell.showDialog("cheats", {
-      title: `Cheats - ${this.session.levelIndex > CAMPAIGN_LEVELS ? `Endless ${this.session.levelIndex}` : `Level ${this.session.levelIndex}`}`,
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats marks the run: campaign progress and best scores are not saved.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("Free build", state.cheats.free, () => this.cheatAndRefresh("free")),
-          toggle("Rapid fire", state.cheats.rapid, () => this.cheatAndRefresh("rapid")),
-          toggle("Double damage", state.cheats.power, () => this.cheatAndRefresh("power")),
-          toggle("Slow enemies", state.cheats.slow, () => this.cheatAndRefresh("slow")),
-          button("+150 gold", () => this.cheatAndRefresh("gold")),
-          button("Refill lives", () => this.cheatAndRefresh("lives")),
-          button(`Skip wave${state.phase === "wave" ? ` ${state.wave}` : ""}`, () => this.cheatAndRefresh("clear")),
-          button("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.showHint();
-          }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("Previous level", () => this.previousLevel()),
-          button("Next level", () => this.nextLevel()),
-          button("Pick level...", () => this.openLevelPicker()),
-          button("Shuffle map", () => {
-            this.session.shuffle();
-            this.drawMap();
-            this.layout();
-            this.updateHud();
-            this.openCheats();
-          }),
-        ),
-      ),
-      actions: [{ label: "Close" }],
+    this.shell.showCheats(() => {
+      const state = this.session.state;
+      const levelLabel =
+        this.session.levelIndex > CAMPAIGN_LEVELS
+          ? `Endless ${this.session.levelIndex}`
+          : `Level ${this.session.levelIndex}`;
+      return {
+        note: "Using cheats marks the run: campaign progress and best scores are not saved.",
+        sections: [
+          cheatSection("cheats", `Cheats - ${levelLabel}`, [
+            cheatToggle("free", "Free build", state.cheats.free, () =>
+              this.cheatAndRefresh("free"),
+            ),
+            cheatToggle("rapid", "Rapid fire", state.cheats.rapid, () =>
+              this.cheatAndRefresh("rapid"),
+            ),
+            cheatToggle("power", "Double damage", state.cheats.power, () =>
+              this.cheatAndRefresh("power"),
+            ),
+            cheatToggle("slow", "Slow enemies", state.cheats.slow, () =>
+              this.cheatAndRefresh("slow"),
+            ),
+            cheatAction("gold", "+150 gold", () => this.cheatAndRefresh("gold")),
+            cheatAction("lives", "Refill lives", () => this.cheatAndRefresh("lives")),
+            cheatAction(
+              "clear",
+              `Skip wave${state.phase === "wave" ? ` ${state.wave}` : ""}`,
+              () => this.cheatAndRefresh("clear"),
+            ),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.showHint();
+            }),
+          ]),
+          cheatSection("campaign", "Campaign", [
+            cheatAction("prev", "Previous level", () => this.previousLevel()),
+            cheatAction("next", "Next level", () => this.nextLevel()),
+            cheatAction("pick", "Pick level...", () => this.openLevelPicker()),
+            cheatAction("shuffle", "Shuffle map", () => {
+              this.session.shuffle();
+              this.drawMap();
+              this.layout();
+              this.updateHud();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -351,7 +349,6 @@ export class TowerGuardScene extends Phaser.Scene {
     this.session.cheat(kind);
     this.updateHud();
     this.renderDynamic();
-    this.openCheats();
   }
 
   private openLevelPicker(): void {

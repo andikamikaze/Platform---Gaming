@@ -1,10 +1,29 @@
 /*
  * Phaser view for Fruit Slice. All rules live in logic.ts/session.ts; this file
- * draws the 560x520 board (same coordinates as the legacy SVG), animates the
- * tossed fruit and turns pointer strokes, keyboard and pad input into slices.
+ * draws the 560x520 dojo board, animates the tossed fruit and turns pointer
+ * strokes, keyboard and pad input into slices.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import { h } from "../../app/dom";
+import { prefersReducedMotion, settingsStore } from "../../core/stores/settings";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  bitmapTexture,
+  cartridge,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_HEIGHT,
@@ -19,36 +38,72 @@ import {
   TRAIL_MAX,
   TRAIL_SECONDS,
   clamp,
+  findHint,
   type FruitKind,
   type SliceHit,
   type SliceItem,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { FruitSliceSession, levelLabel, type CheatKey, type LevelResult } from "./session";
+import { createSfx, type Sfx } from "./sfx";
+import {
+  BLADE_COLORS,
+  LIFE_COUNTS,
+  TARGET_SCORES,
+  createTargetRun,
+  settleTargetSwipe,
+  sliceTarget,
+  stepTargetRun,
+  type BladeColor,
+  type TargetRun,
+} from "./target";
 
-const FONT = "monospace";
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1220;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const AMBER = 0xfbbf24;
-const DANGER = 0xef4444;
+type GameMode = "home" | "campaign" | "target";
+
+const C = cartridge("fruit-slice");
+
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  floor: C.field,
+  floorDeep: C.fieldDeep,
+  grid: MIX.deepTeal,
+  gridBright: VGA.teal,
+  sun: MIX.deepMaroon,
+  sunRim: VGA.maroon,
+  blade: C.accent,
+  bladeCore: VGA.white,
+  hint: C.rival,
+  danger: C.danger,
+  reward: C.reward,
+  text: C.text,
+} as const;
 
 interface FruitStyle {
   skin: number;
+  skinDark: number;
   flesh: number;
   leaf: number;
-  stripe: number;
+  stem: number;
 }
 
 const FRUIT_STYLE: Record<FruitKind, FruitStyle> = {
-  apple: { skin: 0xef4444, flesh: 0xfecaca, leaf: 0x22c55e, stripe: 0xb91c1c },
-  orange: { skin: 0xf59e0b, flesh: 0xfde68a, leaf: 0x16a34a, stripe: 0xb45309 },
-  melon: { skin: 0x22c55e, flesh: 0xbbf7d0, leaf: 0x15803d, stripe: 0x15803d },
+  apple: { skin: VGA.red, skinDark: VGA.maroon, flesh: VGA.white, leaf: VGA.green, stem: MIX.brown },
+  orange: { skin: VGA.yellow, skinDark: MIX.brown, flesh: MIX.silverLight, leaf: VGA.green, stem: MIX.brown },
+  melon: { skin: VGA.green, skinDark: MIX.deepGreen, flesh: VGA.lime, leaf: MIX.deepGreen, stem: MIX.deepGreen },
+  watermelon: { skin: VGA.green, skinDark: MIX.deepGreen, flesh: VGA.red, leaf: MIX.deepGreen, stem: MIX.deepGreen },
+  pineapple: { skin: VGA.yellow, skinDark: MIX.brown, flesh: VGA.yellow, leaf: VGA.green, stem: VGA.green },
+  banana: { skin: VGA.yellow, skinDark: MIX.brown, flesh: VGA.white, leaf: VGA.green, stem: MIX.brown },
+  strawberry: { skin: VGA.red, skinDark: VGA.maroon, flesh: VGA.white, leaf: VGA.green, stem: VGA.green },
 };
 
 interface ItemNode {
   container: Phaser.GameObjects.Container;
-  body: Phaser.GameObjects.Graphics;
+  body: Phaser.GameObjects.Image;
   ring: Phaser.GameObjects.Graphics;
+  glow: Phaser.GameObjects.Graphics;
 }
 
 interface HalfEffect {
@@ -61,7 +116,7 @@ interface HalfEffect {
 }
 
 interface JuiceEffect {
-  node: Phaser.GameObjects.Arc;
+  node: Phaser.GameObjects.Rectangle;
   vx: number;
   vy: number;
   age: number;
@@ -74,7 +129,8 @@ interface PopEffect {
 }
 
 interface RingEffect {
-  node: Phaser.GameObjects.Arc;
+  node: Phaser.GameObjects.Graphics;
+  color: number;
   age: number;
 }
 
@@ -82,6 +138,173 @@ interface TrailPoint {
   x: number;
   y: number;
   age: number;
+}
+
+/** Snap the blade to a coarse grid so the trail reads as stepped segments. */
+const TRAIL_GRID = 4;
+/** Integer step for the dojo floor grid. */
+const FLOOR_GRID = 32;
+
+/** Builds a char grid with a dot (transparent) background. */
+function emptyGrid(width: number, height: number): string[][] {
+  return Array.from({ length: height }, () => Array.from({ length: width }, () => "."));
+}
+
+function put(grid: string[][], x: number, y: number, ch: string): void {
+  const row = grid[y];
+  if (!row || x < 0 || x >= row.length) return;
+  row[x] = ch;
+}
+
+function rowsOf(grid: string[][]): string[] {
+  return grid.map((row) => row.join(""));
+}
+
+/**
+ * Fruit sprite authored as a shaded pixel sphere: dark on the lower right,
+ * a highlight on the upper left, stripes for melon and a stem with a leaf.
+ */
+function fruitRows(kind: FruitKind): string[] {
+  const radius = FRUITS[kind].radius;
+  // Extra padding on every side keeps the fruit body centred in the texture.
+  const width = radius * 2 + 7;
+  const top = 4;
+  const height = radius * 2 + 9;
+  const grid = emptyGrid(width, height);
+  const cx = radius + 3;
+  const cy = top + radius;
+
+  if (kind === "banana") {
+    // Crescent: a thick arc with a bright inner edge and a stem at the top.
+    for (let angle = -72; angle <= 72; angle += 1) {
+      const radians = (angle * Math.PI) / 180;
+      const x = cx + Math.sin(radians) * radius;
+      const y = cy - Math.cos(radians) * radius * 0.9 + radius * 0.4;
+      for (let thick = -3; thick <= 3; thick += 1) {
+        put(grid, Math.round(x + thick), Math.round(y + Math.abs(thick) * 0.5), thick === 0 ? "H" : "S");
+      }
+    }
+    put(grid, cx - 1, cy - radius + 2, "T");
+    put(grid, cx, cy - radius + 1, "T");
+    return rowsOf(grid);
+  }
+
+  if (kind === "strawberry") {
+    // Tapered body with seed specks and a leafy crown.
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      const taper = 1 - ((dy + radius) / (radius * 2)) * 0.55;
+      const span = Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)) * taper);
+      for (let dx = -span; dx <= span; dx += 1) {
+        let ch = "S";
+        if (dy > span * 0.25 && dx > span * 0.2) ch = "D";
+        else if (Math.abs(dx) >= span - 1 && dy > -2) ch = "D";
+        if ((dx + dy * 3) % 7 === 0) ch = "D";
+        put(grid, cx + dx, cy + dy, ch);
+      }
+    }
+    for (let leaf = -2; leaf <= 2; leaf += 1) {
+      put(grid, cx + leaf, cy - radius - 1, "L");
+      if (Math.abs(leaf) <= 1) put(grid, cx + leaf, cy - radius - 2, "L");
+    }
+    return rowsOf(grid);
+  }
+
+  if (kind === "pineapple") {
+    // Narrow diamond-hatched body with a spiky crown.
+    const rx = Math.max(4, Math.round(radius * 0.78));
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      const span = Math.floor(
+        Math.sqrt(Math.max(0, radius * radius - dy * dy)) * (rx / radius),
+      );
+      for (let dx = -span; dx <= span; dx += 1) {
+        let ch = "S";
+        if (((dx + dy) % 5 + 5) % 5 < 2 || ((dx - dy) % 5 + 5) % 5 < 2) ch = "D";
+        else if (dx < -span * 0.4 && dy < 0) ch = "H";
+        put(grid, cx + dx, cy + dy, ch);
+      }
+    }
+    for (let leaf = -2; leaf <= 2; leaf += 1) {
+      put(grid, cx + leaf, cy - radius - 1, "L");
+      put(grid, cx + leaf, cy - radius - 2, "L");
+      if (Math.abs(leaf) <= 1) put(grid, cx + leaf, cy - radius - 3, "L");
+    }
+    return rowsOf(grid);
+  }
+
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    const span = Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+    for (let dx = -span; dx <= span; dx += 1) {
+      let ch = "S";
+      if ((kind === "melon" || kind === "watermelon") && (dx + radius) % 6 < 2) ch = "D";
+      else if (kind === "orange" && (dx + radius) % 5 === 0) ch = "D";
+      else if (dy > span * 0.35 && dx > span * 0.1) ch = "D";
+      else if (Math.abs(dx) >= span - 1 && dy > -2) ch = "D";
+      else if (dy < -span * 0.15 && dx < -span * 0.35 && dx > -span * 0.8 && dy > -span * 0.7) {
+        ch = "H";
+      }
+      put(grid, cx + dx, cy + dy, ch);
+    }
+  }
+
+  put(grid, cx, cy - radius - 1, "T");
+  put(grid, cx + 1, cy - radius - 1, "T");
+  if (kind === "melon" || kind === "watermelon") {
+    put(grid, cx - 1, cy - radius - 2, "L");
+    put(grid, cx, cy - radius - 2, "L");
+    put(grid, cx + 1, cy - radius - 2, "L");
+    put(grid, cx + 2, cy - radius - 2, "L");
+  } else {
+    put(grid, cx + 1, cy - radius - 2, "L");
+    put(grid, cx + 2, cy - radius - 2, "L");
+    put(grid, cx + 2, cy - radius - 3, "L");
+    put(grid, cx + 3, cy - radius - 2, "L");
+  }
+  return rowsOf(grid);
+}
+
+/** Bomb sprite: black shell, gray rim light, fuse and a spark. */
+function bombRows(): string[] {
+  const radius = BOMB_RADIUS;
+  const width = radius * 2 + 13;
+  const height = radius * 2 + 19;
+  const grid = emptyGrid(width, height);
+  const cx = radius + 6;
+  const cy = radius + 9;
+
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    const span = Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+    for (let dx = -span; dx <= span; dx += 1) {
+      const rim = (Math.abs(dx) >= span - 1 && dy > 0) || dx + dy > radius * 0.7;
+      put(grid, cx + dx, cy + dy, rim ? "G" : "B");
+    }
+  }
+  put(grid, cx - 4, cy - 5, "G");
+  put(grid, cx - 5, cy - 4, "G");
+
+  // Skull mark: two sockets, a nose and a toothy jaw.
+  for (const [sx, sy] of [
+    [-3, -3], [-2, -3], [2, -3], [3, -3],
+    [-3, -2], [3, -2],
+    [-1, 0], [0, 0], [1, 0],
+    [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1],
+    [-2, 3], [0, 3], [2, 3],
+  ] as const) {
+    put(grid, cx + sx, cy + sy, "W");
+  }
+
+  const fuse: readonly (readonly [number, number])[] = [
+    [0, -1],
+    [1, -2],
+    [1, -3],
+    [2, -4],
+    [3, -5],
+    [3, -6],
+  ];
+  for (const [fx, fy] of fuse) put(grid, cx + fx, cy - radius + fy, "F");
+  put(grid, cx + 4, cy - radius - 7, "Y");
+  put(grid, cx + 5, cy - radius - 7, "Y");
+  put(grid, cx + 4, cy - radius - 8, "W");
+  return rowsOf(grid);
 }
 
 export interface FruitSliceSceneHooks {
@@ -100,6 +323,7 @@ export class FruitSliceScene extends Phaser.Scene {
   private fxLayer: Phaser.GameObjects.Container | null = null;
   private trailGfx: Phaser.GameObjects.Graphics | null = null;
   private cursorGfx: Phaser.GameObjects.Graphics | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -117,10 +341,28 @@ export class FruitSliceScene extends Phaser.Scene {
   private hintId = -1;
   private hintUntil = 0;
 
+  private mode: GameMode = "home";
+  private target: TargetRun | null = null;
+  private targetRng: () => number = Math.random;
+  private homeLayer: Phaser.GameObjects.Container | null = null;
+  private progressGfx: Phaser.GameObjects.Graphics | null = null;
+  private progressText: Phaser.GameObjects.Text | null = null;
+  private timerText: Phaser.GameObjects.Text | null = null;
+  private readyText: Phaser.GameObjects.Text | null = null;
+  private readonly sfx: Sfx;
+  private bladeColor = ART.blade;
+  private reduceMotion = false;
+  private trailLife = TRAIL_SECONDS;
+  private pointer = { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2, inside: false };
+  private lastPointerTime = 0;
+  private suppressPointerUntil = 0;
+  private lastCut = { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2 };
+
   constructor(shell: GameShell, hooks: FruitSliceSceneHooks) {
     super("fruit-slice");
     this.shell = shell;
     this.hooks = hooks;
+    this.sfx = createSfx(() => this.soundEnabled());
     this.session = new FruitSliceSession({
       onHud: () => this.updateHud(),
       onResult: (result) => this.handleResult(result),
@@ -128,39 +370,67 @@ export class FruitSliceScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(MIX.night);
 
     this.board = this.add.container(0, 0);
     const background = this.add.graphics();
     this.drawBackground(background);
+    const field = this.add
+      .tileSprite(
+        10,
+        10,
+        BOARD_WIDTH - 20,
+        BOARD_HEIGHT - 20,
+        patternTexture(this, "fs-field", ART.floor, ART.floorDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+    const grid = this.add.graphics();
+    this.drawFloorGrid(grid);
 
     this.itemLayer = this.add.container(0, 0);
     this.fxLayer = this.add.container(0, 0);
     this.trailGfx = this.add.graphics();
     this.cursorGfx = this.add.graphics();
-
+    this.toastBox = this.add.graphics();
     this.toastText = this.add
-      .text(BOARD_WIDTH / 2, BOARD_HEIGHT - 36, "", {
-        fontFamily: FONT,
-        fontSize: "13px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 10, right: 10, top: 4, bottom: 4 },
-        align: "center",
-      })
+      .text(BOARD_WIDTH / 2, BOARD_HEIGHT - 32, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
       .setOrigin(0.5)
       .setVisible(false);
+    this.progressGfx = this.add.graphics();
+    this.progressText = this.add
+      .text(BOARD_WIDTH / 2, 40, "", pixelTextStyle(12, hex(VGA.white), { family: "display", bold: true }))
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.timerText = this.add
+      .text(BOARD_WIDTH - 20, 40, "", pixelTextStyle(12, hex(VGA.silver), { family: "display" }))
+      .setOrigin(1, 0.5)
+      .setVisible(false);
+    this.readyText = this.add
+      .text(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, "READY", pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }))
+      .setOrigin(0.5)
+      .setVisible(false);
+    this.homeLayer = this.add.container(0, 0);
 
     this.board.add([
       background,
+      field,
+      grid,
       this.itemLayer,
       this.fxLayer,
       this.trailGfx,
+      this.progressGfx,
+      this.progressText,
+      this.timerText,
       this.cursorGfx,
+      this.toastBox,
       this.toastText,
+      this.readyText,
+      this.homeLayer,
     ]);
 
     this.layout();
+    this.populateHome();
+    this.applyTargetSettings();
     this.updateHud();
     this.bindInput();
     this.drawCursor();
@@ -180,22 +450,44 @@ export class FruitSliceScene extends Phaser.Scene {
 
     if (!this.isFrozen()) {
       this.updateCursor(dt);
-      const events = this.session.update(dt * this.session.timeScale);
-      for (const missed of events.missed) {
-        this.popText(
-          clamp(missed.x, 30, BOARD_WIDTH - 30),
-          BOARD_HEIGHT - 26,
-          this.session.cheats.lives ? "\u221e" : "-1",
-          "#f87171",
-          13,
-        );
-      }
-      for (const hit of events.autoHits) this.playHitFx(hit);
+      if (this.mode === "campaign") this.updateCampaign(dt);
+      else if (this.mode === "target") this.updateTarget(dt);
     }
 
     this.updateEffects(dt);
     this.drawTrail(dt);
     this.syncItems();
+    this.updateProgress();
+  }
+
+  private updateCampaign(dt: number): void {
+    const events = this.session.update(dt * this.session.timeScale);
+    for (const missed of events.missed) {
+      this.popText(
+        clamp(missed.x, 30, BOARD_WIDTH - 30),
+        BOARD_HEIGHT - 26,
+        this.session.cheats.lives ? "\u221e" : "-1",
+        hex(ART.danger),
+        14,
+      );
+    }
+    for (const hit of events.autoHits) this.playHitFx(hit);
+  }
+
+  private updateTarget(dt: number): void {
+    const target = this.target;
+    if (!target) return;
+    const events = stepTargetRun(target, dt * this.session.timeScale, this.targetRng, {
+      noBomb: this.session.cheats.noBomb,
+      shield: this.session.cheats.lives,
+      auto: this.session.cheats.auto,
+      wide: this.session.cheats.wide,
+      double: this.session.cheats.double,
+    });
+    if (events.settled) this.showSettlement(events.settled);
+    for (const hit of events.autoHits) this.playHitFx(hit);
+    if (events.autoHits.length > 0 || events.settled) this.updateHud();
+    if (target.run.status !== "playing") this.handleTargetResult();
   }
 
   /* ------------------------------ public actions ----------------------------- */
@@ -203,7 +495,62 @@ export class FruitSliceScene extends Phaser.Scene {
   restartLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
+    if (this.mode === "home") return;
+    if (this.mode === "target") {
+      this.startTargetRun();
+      return;
+    }
     this.session.restart();
+    this.resetField();
+  }
+
+  showHome(): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.mode = "home";
+    this.target = null;
+    this.swiping = false;
+    this.cursor.visible = false;
+    this.clearField();
+    this.homeLayer?.setVisible(true);
+    this.populateHome();
+    this.canvasCursor(false);
+    this.trailLife = TRAIL_SECONDS;
+    this.drawCursor();
+    this.updateHud();
+    this.updateProgress();
+  }
+
+  startTargetRun(): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.mode = "target";
+    this.homeLayer?.setVisible(false);
+    this.clearField();
+    this.target = createTargetRun(this.session.targetSettings, this.session.anyCheat());
+    this.targetRng = Math.random;
+    this.swiping = false;
+    this.hintId = -1;
+    this.hintUntil = 0;
+    this.suppressPointerUntil = performance.now() + 150;
+    this.trailLife = 0.25;
+    this.canvasCursor(true);
+    this.applyTargetSettings();
+    this.updateHud();
+    this.updateProgress();
+    this.sfx.unlock();
+  }
+
+  startCampaign(): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.mode = "campaign";
+    this.homeLayer?.setVisible(false);
+    this.target = null;
+    this.suppressPointerUntil = performance.now() + 150;
+    this.trailLife = TRAIL_SECONDS;
+    this.canvasCursor(false);
+    this.session.start(this.session.levelIndex);
     this.resetField();
   }
 
@@ -224,6 +571,18 @@ export class FruitSliceScene extends Phaser.Scene {
   }
 
   cheatScore(): void {
+    if (this.mode === "home") return;
+    if (this.mode === "target" && this.target && this.target.run.status === "playing") {
+      this.target.cheated = true;
+      this.target.run.score += 50;
+      if (this.target.run.score >= this.target.run.target) {
+        this.target.run.status = "cleared";
+        this.target.run.reason = "Target reached";
+      }
+      this.updateHud();
+      if (this.target.run.status !== "playing") this.handleTargetResult();
+      return;
+    }
     this.session.addScore();
   }
 
@@ -233,24 +592,23 @@ export class FruitSliceScene extends Phaser.Scene {
 
   hint(): void {
     if (this.isFrozen()) return;
-    const item = this.session.hint();
+    const item = this.mode === "target" && this.target ? findHint(this.target.run) : this.session.hint();
     if (!item) {
       this.toast("No fruit on screen");
       return;
     }
     this.hintId = item.id;
-    this.hintUntil = this.session.run.elapsed + 2.2;
+    this.hintUntil = this.activeElapsed() + 2.2;
     this.toast("Hint: slice the ringed fruit");
   }
 
   /* -------------------------------- lifecycle -------------------------------- */
 
   private isFrozen(): boolean {
-    return (
-      this.shell.isPaused() ||
-      this.shell.isDialogOpen() ||
-      this.session.run.status !== "playing"
-    );
+    if (this.shell.isPaused() || this.shell.isDialogOpen()) return true;
+    if (this.mode === "home") return true;
+    if (this.mode === "target") return !this.target || this.target.run.status !== "playing";
+    return this.session.run.status !== "playing";
   }
 
   private resetField(): void {
@@ -274,6 +632,7 @@ export class FruitSliceScene extends Phaser.Scene {
     this.input.off("pointermove", this.onPointerMove, this);
     this.input.off("pointerup", this.onPointerUp, this);
     this.input.off("pointerupoutside", this.onPointerUp, this);
+    this.input.off(Phaser.Input.Events.GAME_OUT, this.onGameOut, this);
     this.input.keyboard?.off("keydown", this.onKeyDown, this);
     this.input.keyboard?.off("keyup", this.onKeyUp, this);
     window.removeEventListener("blur", this.onBlur);
@@ -291,7 +650,9 @@ export class FruitSliceScene extends Phaser.Scene {
     const padding = 10;
     const factor = Math.max(
       0.05,
-      Math.min((width - padding * 2) / BOARD_WIDTH, (height - padding * 2) / BOARD_HEIGHT),
+      integerScale(
+        Math.min((width - padding * 2) / BOARD_WIDTH, (height - padding * 2) / BOARD_HEIGHT),
+      ),
     );
     this.board.setScale(factor);
     this.board.setPosition((width - BOARD_WIDTH * factor) / 2, (height - BOARD_HEIGHT * factor) / 2);
@@ -299,22 +660,50 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private drawBackground(graphics: Phaser.GameObjects.Graphics): void {
     graphics.clear();
-    graphics.fillGradientStyle(0x0b1220, 0x0b1220, 0x111c33, 0x111c33, 1);
-    graphics.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    // Raised silver frame around a sunken playfield well.
+    bevelRect(graphics, 0, 0, BOARD_WIDTH, BOARD_HEIGHT, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 4,
+    });
+    bevelRect(graphics, 4, 4, BOARD_WIDTH - 8, BOARD_HEIGHT - 8, {
+      raised: false,
+      fill: VGA.black,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
+  }
 
-    graphics.lineStyle(1, 0x1e293b, 0.7);
-    for (let x = 70; x < BOARD_WIDTH; x += 70) {
-      graphics.lineBetween(x, 0, x, BOARD_HEIGHT);
+  /** Dojo floor: pixel grid over the dithered navy field, with a sun emblem. */
+  private drawFloorGrid(graphics: Phaser.GameObjects.Graphics): void {
+    graphics.clear();
+    const left = 10;
+    const top = 10;
+    const right = BOARD_WIDTH - 10;
+    const bottom = BOARD_HEIGHT - 10;
+
+    pixelEllipse(graphics, 462, 96, 54, 54, ART.sun);
+    pixelEllipseOutline(graphics, 462, 96, 54, 54, ART.sunRim, 2);
+
+    graphics.fillStyle(ART.grid, 1);
+    for (let x = left + FLOOR_GRID; x < right; x += FLOOR_GRID) {
+      graphics.fillRect(x, top, 1, bottom - top);
     }
-    for (let y = 65; y < BOARD_HEIGHT; y += 65) {
-      graphics.lineBetween(0, y, BOARD_WIDTH, y);
+    for (let y = top + FLOOR_GRID; y < bottom; y += FLOOR_GRID) {
+      graphics.fillRect(left, y, right - left, 1);
+    }
+    graphics.fillStyle(ART.gridBright, 1);
+    for (let x = left + FLOOR_GRID * 4; x < right; x += FLOOR_GRID * 4) {
+      graphics.fillRect(x, top, 1, bottom - top);
+    }
+    for (let y = top + FLOOR_GRID * 4; y < bottom; y += FLOOR_GRID * 4) {
+      graphics.fillRect(left, y, right - left, 1);
     }
 
-    graphics.fillStyle(ACCENT, 0.05);
-    graphics.fillCircle(BOARD_WIDTH / 2, BOARD_HEIGHT + 40, 260);
-
-    graphics.lineStyle(2, ACCENT, 0.25);
-    graphics.lineBetween(16, BOARD_HEIGHT - 8, BOARD_WIDTH - 16, BOARD_HEIGHT - 8);
+    pixelRect(graphics, left, top, right - left, 2, MIX.deepTeal);
+    pixelRect(graphics, left, bottom - 2, right - left, 2, MIX.deepTeal);
   }
 
   private boardPoint(x: number, y: number): { x: number; y: number } {
@@ -341,6 +730,7 @@ export class FruitSliceScene extends Phaser.Scene {
     this.input.on("pointermove", this.onPointerMove, this);
     this.input.on("pointerup", this.onPointerUp, this);
     this.input.on("pointerupoutside", this.onPointerUp, this);
+    this.input.on(Phaser.Input.Events.GAME_OUT, this.onGameOut, this);
     this.input.mouse?.disableContextMenu();
     this.input.keyboard?.on("keydown", this.onKeyDown, this);
     this.input.keyboard?.on("keyup", this.onKeyUp, this);
@@ -349,33 +739,56 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     if (pointer.rightButtonDown()) return;
+    if (this.mode === "home") return;
+    if (performance.now() < this.suppressPointerUntil) return;
     if (!this.boardContains(pointer.x, pointer.y)) return;
     if (this.isFrozen()) return;
+    this.sfx.unlock();
     this.cursor.visible = false;
     this.swiping = true;
     this.trail.length = 0;
     const point = this.boardPoint(pointer.x, pointer.y);
+    this.pointer = { ...point, inside: true };
+    this.lastPointerTime = performance.now();
     this.pushTrail(point.x, point.y);
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (!this.swiping) return;
+    const point = this.boardPoint(pointer.x, pointer.y);
+    this.pointer = { ...point, inside: this.boardContains(pointer.x, pointer.y) };
+    if (this.mode === "target") this.cursor.visible = false;
+    if (!this.swiping) {
+      if (this.mode === "target") this.drawCursor();
+      return;
+    }
     if (!pointer.isDown) {
-      this.swiping = false;
+      this.endSwipe();
       return;
     }
     if (this.isFrozen()) return;
-    const point = this.boardPoint(pointer.x, pointer.y);
+    const now = performance.now();
+    const dt = Math.max(0, (now - this.lastPointerTime) / 1000);
+    this.lastPointerTime = now;
     const last = this.trail[this.trail.length - 1];
     if (!last) {
       this.pushTrail(point.x, point.y);
       return;
     }
-    this.performSlice(last.x, last.y, point.x, point.y);
+    this.performSlice(last.x, last.y, point.x, point.y, dt);
     this.pushTrail(point.x, point.y);
   }
 
   private onPointerUp(): void {
+    this.endSwipe();
+  }
+
+  private endSwipe(): void {
+    if (this.swiping && this.mode === "target" && this.target) {
+      const settlement = settleTargetSwipe(this.target);
+      if (settlement) this.showSettlement(settlement);
+      if (this.target.run.status !== "playing") this.handleTargetResult();
+      this.updateHud();
+    }
     this.swiping = false;
   }
 
@@ -384,6 +797,23 @@ export class FruitSliceScene extends Phaser.Scene {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
 
+    if (this.mode === "home" && !this.shell.isDialogOpen() && !this.shell.isPaused()) {
+      if (event.code === "Enter" || event.code === "Space") {
+        event.preventDefault();
+        this.startTargetRun();
+        return;
+      }
+      if (event.code === "KeyC") {
+        event.preventDefault();
+        this.startCampaign();
+        return;
+      }
+      if (event.code === "KeyS") {
+        event.preventDefault();
+        this.openSettings();
+        return;
+      }
+    }
     if (event.code === "KeyH") {
       event.preventDefault();
       this.toggleHelp();
@@ -473,8 +903,23 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private readonly onBlur = (): void => {
     this.keys = { up: false, down: false, left: false, right: false, slice: false };
-    this.swiping = false;
+    this.endSwipe();
+    this.pauseTargetOnFocusLoss();
   };
+
+  private readonly onGameOut = (): void => {
+    const wasSwiping = this.swiping;
+    this.pointer.inside = false;
+    this.endSwipe();
+    if (wasSwiping) this.pauseTargetOnFocusLoss();
+    this.drawCursor();
+  };
+
+  private pauseTargetOnFocusLoss(): void {
+    if (this.mode !== "target" || !this.target) return;
+    if (this.target.run.status !== "playing") return;
+    if (!this.shell.isPaused()) this.shell.setPaused(true);
+  }
 
   private pollPad(): void {
     const direction = ["up", "down", "left", "right"].some((control) =>
@@ -508,7 +953,7 @@ export class FruitSliceScene extends Phaser.Scene {
           this.keys.slice &&
           (this.cursor.x !== previousX || this.cursor.y !== previousY)
         ) {
-          this.performSlice(previousX, previousY, this.cursor.x, this.cursor.y);
+          this.performSlice(previousX, previousY, this.cursor.x, this.cursor.y, dt);
           this.pushTrail(this.cursor.x, this.cursor.y);
         }
       }
@@ -518,17 +963,28 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private sliceAtCursor(): void {
     if (this.isFrozen()) return;
-    this.performSlice(this.cursor.x - 44, this.cursor.y, this.cursor.x + 44, this.cursor.y);
+    this.performSlice(this.cursor.x - 44, this.cursor.y, this.cursor.x + 44, this.cursor.y, 0.016);
     this.pushTrail(this.cursor.x - 44, this.cursor.y);
     this.pushTrail(this.cursor.x + 44, this.cursor.y);
   }
 
-  private performSlice(x1: number, y1: number, x2: number, y2: number): void {
+  private performSlice(x1: number, y1: number, x2: number, y2: number, dt = 0): void {
     if (this.isFrozen()) return;
     const ax = clamp(x1, -60, BOARD_WIDTH + 60);
     const ay = clamp(y1, -60, BOARD_HEIGHT + 60);
     const bx = clamp(x2, -60, BOARD_WIDTH + 60);
     const by = clamp(y2, -60, BOARD_HEIGHT + 60);
+    if (this.mode === "target" && this.target) {
+      const hits = sliceTarget(this.target, ax, ay, bx, by, dt, {
+        shield: this.session.cheats.lives,
+        wide: this.session.cheats.wide,
+        double: this.session.cheats.double,
+      });
+      for (const hit of hits) this.playHitFx(hit);
+      if (hits.length > 0) this.updateHud();
+      if (this.target.run.status !== "playing") this.handleTargetResult();
+      return;
+    }
     const hits = this.session.slice(ax, ay, bx, by);
     for (const hit of hits) this.playHitFx(hit);
   }
@@ -557,24 +1013,51 @@ export class FruitSliceScene extends Phaser.Scene {
     const graphics = this.cursorGfx;
     if (!graphics) return;
     graphics.clear();
+
+    if (this.mode === "target" && this.pointer.inside && !this.cursor.visible) {
+      const px = Math.round(this.pointer.x);
+      const py = Math.round(this.pointer.y);
+      if (this.swiping) {
+        // Blade: a bright diagonal stroke with a white edge.
+        pixelLine(graphics, px - 14, py + 10, px + 10, py - 14, this.bladeColor, 3);
+        pixelLine(graphics, px - 14, py + 10, px + 10, py - 14, ART.bladeCore, 1);
+        pixelRect(graphics, px - 2, py - 2, 5, 5, ART.bladeCore);
+      } else {
+        pixelLine(graphics, px - 12, py, px - 5, py, this.bladeColor, 2);
+        pixelLine(graphics, px + 5, py, px + 12, py, this.bladeColor, 2);
+        pixelLine(graphics, px, py - 12, px, py - 5, this.bladeColor, 2);
+        pixelLine(graphics, px, py + 5, px, py + 12, this.bladeColor, 2);
+        pixelEllipseOutline(graphics, px, py, 9, 9, this.bladeColor, 1);
+        pixelRect(graphics, px - 1, py - 1, 3, 3, ART.bladeCore);
+      }
+      return;
+    }
+
     if (!this.cursor.visible) return;
-    graphics.lineStyle(1.5, 0xffffff, 0.85);
-    graphics.strokeCircle(this.cursor.x, this.cursor.y, 11);
-    graphics.fillStyle(0xffffff, 0.9);
-    graphics.fillCircle(this.cursor.x, this.cursor.y, 2);
+    const x = Math.round(this.cursor.x);
+    const y = Math.round(this.cursor.y);
+    // Cyan reticle: four ticks, a stepped ring and a white core.
+    pixelLine(graphics, x - 12, y, x - 5, y, ART.blade, 2);
+    pixelLine(graphics, x + 5, y, x + 12, y, ART.blade, 2);
+    pixelLine(graphics, x, y - 12, x, y - 5, ART.blade, 2);
+    pixelLine(graphics, x, y + 5, x, y + 12, ART.blade, 2);
+    pixelEllipseOutline(graphics, x, y, 9, 9, ART.blade, 1);
+    pixelRect(graphics, x - 1, y - 1, 3, 3, ART.bladeCore);
   }
 
   private pushTrail(x: number, y: number): void {
     this.trail.push({ x, y, age: 0 });
-    while (this.trail.length > TRAIL_MAX) this.trail.shift();
+    const max = this.mode === "target" ? 24 : TRAIL_MAX;
+    while (this.trail.length > max) this.trail.shift();
   }
 
+  /** Stepped pixel blade: squares along the stroke, cooling from white to the blade colour. */
   private drawTrail(dt: number): void {
     for (let index = this.trail.length - 1; index >= 0; index -= 1) {
       const point = this.trail[index];
       if (!point) continue;
       point.age += dt;
-      if (point.age > TRAIL_SECONDS) this.trail.splice(index, 1);
+      if (point.age > this.trailLife) this.trail.splice(index, 1);
     }
     const graphics = this.trailGfx;
     if (!graphics) return;
@@ -583,28 +1066,48 @@ export class FruitSliceScene extends Phaser.Scene {
       const from = this.trail[index - 1];
       const to = this.trail[index];
       if (!from || !to) continue;
-      const alpha = 0.8 * Math.max(0, 1 - to.age / TRAIL_SECONDS);
-      graphics.lineStyle(3, 0xffffff, alpha);
-      graphics.lineBetween(from.x, from.y, to.x, to.y);
+      const life = Math.max(0, 1 - to.age / this.trailLife);
+      const color = life > 0.66 ? ART.bladeCore : life > 0.33 ? this.bladeColor : MIX.deepTeal;
+      const size = life > 0.66 ? 4 : life > 0.33 ? 3 : 2;
+      pixelLine(
+        graphics,
+        Math.round(from.x / TRAIL_GRID) * TRAIL_GRID,
+        Math.round(from.y / TRAIL_GRID) * TRAIL_GRID,
+        Math.round(to.x / TRAIL_GRID) * TRAIL_GRID,
+        Math.round(to.y / TRAIL_GRID) * TRAIL_GRID,
+        color,
+        size,
+      );
     }
+  }
+
+  private activeItems(): readonly SliceItem[] {
+    if (this.mode === "home") return [];
+    return this.mode === "target" && this.target ? this.target.run.items : this.session.run.items;
+  }
+
+  private activeElapsed(): number {
+    return this.mode === "target" && this.target ? this.target.run.elapsed : this.session.run.elapsed;
   }
 
   private syncItems(): void {
     const seen = new Set<number>();
-    for (const item of this.session.run.items) {
+    for (const item of this.activeItems()) {
       seen.add(item.id);
       let node = this.itemNodes.get(item.id);
       if (!node) {
         node = this.createItemNode(item);
         this.itemNodes.set(item.id, node);
       }
-      node.container.setPosition(item.x, item.y);
+      node.container.setPosition(Math.round(item.x), Math.round(item.y));
       node.container.setRotation(Phaser.Math.DegToRad(item.angle));
-      const hinted = item.id === this.hintId && this.session.run.elapsed < this.hintUntil;
+      const elapsed = this.activeElapsed();
+      const hinted = item.id === this.hintId && elapsed < this.hintUntil;
       node.ring.setVisible(hinted);
-      if (hinted) {
-        node.ring.setAlpha(0.55 + 0.45 * Math.sin(this.session.run.elapsed * 9));
-      }
+      if (hinted) node.ring.setAlpha(0.55 + 0.45 * Math.sin(elapsed * 9));
+      const bomb = item.kind === "bomb";
+      node.glow.setVisible(bomb);
+      if (bomb) node.glow.setAlpha(0.45 + 0.35 * Math.sin(elapsed * 8));
     }
     for (const [id, node] of [...this.itemNodes]) {
       if (seen.has(id)) continue;
@@ -615,83 +1118,75 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private createItemNode(item: SliceItem): ItemNode {
     const container = this.add.container(0, 0);
-    const body = this.add.graphics();
+    const body = this.add.image(0, 0, this.itemTexture(item.kind)).setOrigin(0.5);
     const ring = this.add.graphics();
+    const glow = this.add.graphics();
     const radius = item.kind === "bomb" ? BOMB_RADIUS : FRUITS[item.kind].radius;
-    ring.lineStyle(3, ACCENT, 0.95);
-    ring.strokeCircle(0, 0, radius + 9);
+    pixelEllipseOutline(ring, 0, 0, radius + 9, radius + 9, ART.hint, 2);
     ring.setVisible(false);
-    container.add([body, ring]);
-    this.drawItemBody(body, item.kind);
+    if (item.kind === "bomb") {
+      pixelEllipseOutline(glow, 0, 0, radius + 5, radius + 5, ART.danger, 2);
+      pixelEllipseOutline(glow, 0, 0, radius + 10, radius + 10, VGA.maroon, 1);
+    }
+    glow.setVisible(false);
+    container.add([glow, body, ring]);
     this.itemLayer?.add(container);
-    return { container, body, ring };
+    return { container, body, ring, glow };
   }
 
-  private drawItemBody(graphics: Phaser.GameObjects.Graphics, kind: SliceItem["kind"]): void {
+  private itemTexture(kind: SliceItem["kind"]): string {
     if (kind === "bomb") {
-      graphics.fillStyle(0x1f2937, 1);
-      graphics.fillCircle(0, 0, BOMB_RADIUS);
-      graphics.lineStyle(2, 0x4b5563, 1);
-      graphics.strokeCircle(0, 0, BOMB_RADIUS);
-      graphics.fillStyle(0x4b5563, 1);
-      graphics.fillCircle(-5, -5, 4);
-      graphics.lineStyle(2, 0x9ca3af, 1);
-      graphics.beginPath();
-      graphics.moveTo(6, -14);
-      graphics.lineTo(13, -21);
-      graphics.strokePath();
-      graphics.fillStyle(AMBER, 1);
-      graphics.fillCircle(15, -23, 4);
-      return;
+      return bitmapTexture(this, "fs-bomb", {
+        palette: {
+          B: VGA.black,
+          G: MIX.inkMuted,
+          F: MIX.brown,
+          Y: VGA.yellow,
+          W: VGA.white,
+        },
+        rows: bombRows(),
+      });
     }
-
-    const info = FRUITS[kind];
     const style = FRUIT_STYLE[kind];
-    graphics.fillStyle(style.skin, 1);
-    graphics.fillCircle(0, 0, info.radius);
-    graphics.lineStyle(1.5, 0x000000, 0.25);
-    graphics.strokeCircle(0, 0, info.radius);
-
-    if (kind === "melon") {
-      graphics.lineStyle(3, style.stripe, 0.65);
-      for (let stripe = -1; stripe <= 1; stripe += 1) {
-        graphics.strokeEllipse(stripe * info.radius * 0.5, 0, 7, info.radius * 1.7);
-      }
-    } else {
-      graphics.lineStyle(2, 0x7c2d12, 1);
-      graphics.beginPath();
-      graphics.moveTo(0, -info.radius + 2);
-      graphics.lineTo(0, -info.radius - 4);
-      graphics.strokePath();
-    }
-
-    graphics.fillStyle(style.leaf, 1);
-    graphics.fillEllipse(info.radius * 0.3, -info.radius - 2, 11, 5);
-    graphics.fillStyle(0xffffff, 0.18);
-    graphics.fillEllipse(-info.radius * 0.32, -info.radius * 0.35, info.radius * 0.55, info.radius * 0.75);
+    return bitmapTexture(this, `fs-${kind}`, {
+      palette: {
+        S: style.skin,
+        D: style.skinDark,
+        H: VGA.white,
+        L: style.leaf,
+        T: style.stem,
+      },
+      rows: fruitRows(kind),
+    });
   }
 
   /* ----------------------------------- FX ------------------------------------ */
 
   private playHitFx(hit: SliceHit): void {
     const item = hit.item;
+    this.lastCut = { x: item.x, y: item.y };
     if (hit.kind === "bomb") {
-      this.spawnRing(item.x, item.y, AMBER);
+      this.sfx.bomb();
+      this.spawnRing(item.x, item.y, ART.hint);
       for (let index = 0; index < 10; index += 1) {
-        this.spawnJuice(item.x, item.y, index % 2 ? 0xf87171 : AMBER);
+        this.spawnJuice(item.x, item.y, index % 2 ? ART.danger : ART.hint);
       }
       this.popText(
         item.x,
         item.y - 8,
-        hit.shielded ? "safe" : "-1",
-        hit.shielded ? "#38bdf8" : "#f87171",
-        15,
+        hit.shielded ? "SAFE" : "-1",
+        hit.shielded ? hex(ART.blade) : hex(ART.danger),
+        14,
       );
-      this.flash();
-      this.cameras.main.shake(300, 0.012);
+      if (!this.reduceMotion) {
+        this.flash();
+        this.cameras.main.shake(300, 0.012);
+      }
       return;
     }
 
+    this.sfx.slice();
+    if (hit.combo >= 3) this.sfx.combo(hit.combo);
     const style = FRUIT_STYLE[hit.kind];
     const radius = FRUITS[hit.kind].radius;
     const length = Math.hypot(hit.dx, hit.dy) || 1;
@@ -703,9 +1198,21 @@ export class FruitSliceScene extends Phaser.Scene {
       item.x,
       item.y - 8,
       `+${hit.points}${hit.combo >= 2 ? ` \u00d7${hit.combo}` : ""}`,
-      "#ffffff",
-      hit.combo >= 3 ? 19 : 15,
+      hit.combo >= 3 ? hex(ART.reward) : hex(ART.text),
+      hit.combo >= 3 ? 16 : 14,
     );
+  }
+
+  private showSettlement(settlement: { cuts: number; bonus: number }): void {
+    if (settlement.bonus <= 0) return;
+    this.popText(
+      this.lastCut.x,
+      this.lastCut.y - 26,
+      `+${settlement.bonus} Multi-Cut`,
+      hex(ART.reward),
+      16,
+    );
+    this.sfx.combo(settlement.cuts);
   }
 
   private spawnHalf(
@@ -718,18 +1225,7 @@ export class FruitSliceScene extends Phaser.Scene {
   ): void {
     const container = this.add.container(item.x + side * uy * 6, item.y - side * ux * 6);
     const graphic = this.add.graphics();
-    const start = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-    const end = side > 0 ? Math.PI / 2 : Math.PI * 1.5;
-    graphic.fillStyle(style.skin, 1);
-    graphic.beginPath();
-    graphic.arc(0, 0, radius, start, end, false);
-    graphic.closePath();
-    graphic.fillPath();
-    graphic.lineStyle(3, style.flesh, 1);
-    graphic.beginPath();
-    graphic.moveTo(0, -radius);
-    graphic.lineTo(0, radius);
-    graphic.strokePath();
+    this.drawHalfFruit(graphic, radius, style, side);
     container.add(graphic);
     this.fxLayer?.add(container);
     this.halves.push({
@@ -742,8 +1238,32 @@ export class FruitSliceScene extends Phaser.Scene {
     });
   }
 
+  /** Stepped half disc with a flesh cut edge and a dark rind. */
+  private drawHalfFruit(
+    graphics: Phaser.GameObjects.Graphics,
+    radius: number,
+    style: FruitStyle,
+    side: number,
+  ): void {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      const span = Math.floor(Math.sqrt(Math.max(0, radius * radius - dy * dy)));
+      if (span <= 0) continue;
+      graphics.fillStyle(style.skin, 1);
+      graphics.fillRect(side > 0 ? 0 : -span, dy, span, 1);
+      graphics.fillStyle(style.skinDark, 1);
+      graphics.fillRect(side > 0 ? span - 2 : -span, dy, 2, 1);
+      graphics.fillStyle(style.flesh, 1);
+      graphics.fillRect(side > 0 ? 0 : -3, dy, 3, 1);
+    }
+    // Seeds in two stepped clusters.
+    graphics.fillStyle(style.skinDark, 1);
+    graphics.fillRect(side * 8, -6, 2, 2);
+    graphics.fillRect(side * 12, 0, 2, 2);
+    graphics.fillRect(side * 7, 6, 2, 2);
+  }
+
   private spawnJuice(x: number, y: number, color: number): void {
-    const node = this.add.circle(x, y, 3, color);
+    const node = this.add.rectangle(Math.round(x), Math.round(y), 4, 4, color);
     this.fxLayer?.add(node);
     this.juice.push({
       node,
@@ -754,39 +1274,33 @@ export class FruitSliceScene extends Phaser.Scene {
   }
 
   private spawnRing(x: number, y: number, color: number): void {
-    const node = this.add.circle(x, y, 8, color, 0);
-    node.setStrokeStyle(3, color, 1);
+    const node = this.add.graphics();
+    node.setPosition(Math.round(x), Math.round(y));
     this.fxLayer?.add(node);
-    this.rings.push({ node, age: 0 });
+    this.rings.push({ node, color, age: 0 });
   }
 
-  private popText(x: number, y: number, value: string, color: string, size: number): void {
+  private popText(x: number, y: number, value: string, color: string, size: PixelTextSize): void {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: FONT,
-        fontStyle: "bold",
-        fontSize: `${size}px`,
-        color,
-      })
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(size, color, { family: "display", bold: true }))
       .setOrigin(0.5);
-    node.setStroke("#0b1220", 3);
+    node.setShadow(2, 2, "#000000", 0, true, true);
     this.fxLayer?.add(node);
     this.pops.push({ node, originY: y, age: 0 });
   }
 
+  /** Stepped red frame flash instead of an alpha overlay. */
   private flash(): void {
     const layer = this.fxLayer;
     if (!layer) return;
-    const flash = this.add.rectangle(
-      BOARD_WIDTH / 2,
-      BOARD_HEIGHT / 2,
-      BOARD_WIDTH,
-      BOARD_HEIGHT,
-      DANGER,
-      0.28,
-    );
-    layer.add(flash);
-    this.tweens.add({ targets: flash, alpha: 0, duration: 260, onComplete: () => flash.destroy() });
+    const frame = this.add.graphics();
+    const t = 6;
+    pixelRect(frame, 0, 0, BOARD_WIDTH, t, ART.danger);
+    pixelRect(frame, 0, BOARD_HEIGHT - t, BOARD_WIDTH, t, ART.danger);
+    pixelRect(frame, 0, t, t, BOARD_HEIGHT - t * 2, ART.danger);
+    pixelRect(frame, BOARD_WIDTH - t, t, t, BOARD_HEIGHT - t * 2, ART.danger);
+    layer.add(frame);
+    this.time.delayedCall(140, () => frame.destroy());
   }
 
   private updateEffects(dt: number): void {
@@ -804,7 +1318,8 @@ export class FruitSliceScene extends Phaser.Scene {
         continue;
       }
       half.node.setRotation(Phaser.Math.DegToRad(half.rotation));
-      half.node.setScale(1 - 0.25 * (half.age / HALF_LIFE_SECONDS));
+      const shrink = Math.round((1 - 0.25 * (half.age / HALF_LIFE_SECONDS)) * 4) / 4;
+      half.node.setScale(shrink);
       half.node.setAlpha(1 - half.age / HALF_LIFE_SECONDS);
     }
 
@@ -847,7 +1362,9 @@ export class FruitSliceScene extends Phaser.Scene {
         this.rings.splice(index, 1);
         continue;
       }
-      ring.node.setRadius(8 + ring.age * 480);
+      const radius = Math.round(8 + ring.age * 460);
+      ring.node.clear();
+      pixelEllipseOutline(ring.node, 0, 0, radius, radius, ring.color, 2);
       ring.node.setAlpha(1 - ring.age / RING_LIFE_SECONDS);
     }
   }
@@ -872,18 +1389,54 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private toast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
+    const box = this.toastBox;
+    if (!text || !box) return;
     this.toastTimer?.remove(false);
     text.setText(message).setVisible(true).setAlpha(1);
+    const width = Math.max(140, Math.round(text.width) + 24);
+    const height = 24;
+    const x = Math.round((BOARD_WIDTH - width) / 2);
+    const y = BOARD_HEIGHT - 44;
+    box.clear();
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+    });
+    text.setPosition(BOARD_WIDTH / 2, y + height / 2);
     this.toastTimer = this.time.delayedCall(1600, () => {
       this.toastTimer = null;
       text.setVisible(false);
+      box.clear();
     });
   }
 
   /* ----------------------------------- HUD ----------------------------------- */
 
   private updateHud(): void {
+    if (this.mode === "home") {
+      this.shell.setChip("level", "HOME");
+      this.shell.setChip("score", "\u2013");
+      this.shell.setChip("target", "\u2013");
+      this.shell.setChip("lives", heartString(3, 3));
+      this.shell.setChip("combo", "\u2013");
+      this.shell.setChip(
+        "best",
+        String(Math.max(this.session.bestScore, this.session.targetBestScore)),
+      );
+      return;
+    }
+    if (this.mode === "target" && this.target) {
+      const run = this.target.run;
+      this.shell.setChip("level", "RUN");
+      this.shell.setChip("score", String(run.score));
+      this.shell.setChip("target", String(run.target));
+      this.shell.setChip("lives", heartString(run.lives, this.target.settings.lives));
+      this.shell.setChip("combo", run.combo >= 2 ? `\u00d7${run.combo}` : "\u2013");
+      this.shell.setChip("best", String(this.session.targetBestScore));
+      return;
+    }
     const run = this.session.run;
     this.shell.setChip(
       "level",
@@ -893,13 +1446,285 @@ export class FruitSliceScene extends Phaser.Scene {
     );
     this.shell.setChip("score", String(run.score));
     this.shell.setChip("target", String(run.target));
-    this.shell.setChip(
-      "lives",
-      "\u2665".repeat(Math.max(0, run.lives)) +
-        "\u2661".repeat(Math.max(0, this.session.maxLives - run.lives)),
-    );
+    this.shell.setChip("lives", heartString(run.lives, this.session.maxLives));
     this.shell.setChip("combo", run.combo >= 2 ? `\u00d7${run.combo}` : "\u2013");
     this.shell.setChip("best", String(this.session.bestScore));
+  }
+
+  private handleTargetResult(): void {
+    const target = this.target;
+    if (!target || target.run.status === "playing" || this.resultTimer) return;
+    if (this.shell.isDialogOpen("result")) return;
+    const won = target.run.status === "cleared";
+    const cheated = target.cheated || this.session.anyCheat();
+    this.session.recordTargetRun(target.run.score, won, target.run.elapsed, cheated);
+    if (won) {
+      this.sfx.win();
+      this.celebrate();
+    }
+    this.updateHud();
+    this.cancelResult();
+    this.resultTimer = this.time.delayedCall(won ? 700 : 350, () => {
+      this.resultTimer = null;
+      if (this.target !== target || target.run.status === "playing") return;
+      const bestTime = this.session.targetBestTime;
+      this.shell.showDialog("result", {
+        title: won ? "Target Reached!" : "Out of Lives",
+        outcome: won ? "win" : "lose",
+        body: `Score ${target.run.score}/${target.run.target} \u00b7 Time ${formatTime(target.run.elapsed)} \u00b7 Best ${this.session.targetBestScore}${
+          bestTime !== null ? ` \u00b7 Best time ${formatTime(bestTime)}` : ""
+        }${cheated ? " \u00b7 Cheat run, not saved." : ""}`,
+        actions: [
+          { label: "Play Again", variant: "primary", onClick: () => this.startTargetRun() },
+          { label: "Home", onClick: () => this.showHome() },
+        ],
+      });
+    });
+  }
+
+  private celebrate(): void {
+    if (this.reduceMotion) return;
+    const colors = [VGA.red, VGA.yellow, VGA.lime, VGA.cyan, VGA.magenta, VGA.white];
+    for (let index = 0; index < 32; index += 1) {
+      const node = this.add.rectangle(
+        Math.round(Math.random() * BOARD_WIDTH),
+        Math.round(Math.random() * BOARD_HEIGHT * 0.6),
+        4,
+        4,
+        colors[index % colors.length] ?? VGA.white,
+      );
+      this.fxLayer?.add(node);
+      this.juice.push({
+        node,
+        vx: Phaser.Math.FloatBetween(-160, 160),
+        vy: Phaser.Math.FloatBetween(-260, -40),
+        age: 0,
+      });
+    }
+    this.popText(
+      BOARD_WIDTH / 2,
+      BOARD_HEIGHT / 2 - 40,
+      "TARGET REACHED",
+      hex(ART.reward),
+      24,
+    );
+  }
+
+  /* ------------------------------- home & settings ---------------------------- */
+
+  private populateHome(): void {
+    const layer = this.homeLayer;
+    if (!layer) return;
+    layer.removeAll(true);
+
+    const panel = this.add.graphics();
+    hardShadow(panel, 56, 58, BOARD_WIDTH - 112, 400, 4);
+    bevelRect(panel, 54, 56, BOARD_WIDTH - 108, 400, {
+      fill: MIX.deepNavy,
+      light: VGA.teal,
+      dark: VGA.black,
+      thickness: 3,
+    });
+    bevelRect(panel, 62, 64, BOARD_WIDTH - 124, 384, {
+      raised: false,
+      fill: MIX.night,
+      light: MIX.deepTeal,
+      dark: VGA.black,
+      thickness: 2,
+    });
+
+    const title = this.add
+      .text(
+        BOARD_WIDTH / 2,
+        106,
+        "FRUIT SLICE",
+        pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }),
+      )
+      .setOrigin(0.5);
+    title.setShadow(3, 3, "#000000", 0, true, true);
+    const subtitle = this.add
+      .text(
+        BOARD_WIDTH / 2,
+        138,
+        "TARGET RUN",
+        pixelTextStyle(16, hex(VGA.cyan), { family: "display", bold: true }),
+      )
+      .setOrigin(0.5);
+    const best = this.add
+      .text(
+        BOARD_WIDTH / 2,
+        168,
+        `BEST ${this.session.targetBestScore}  \u00b7  TIME ${
+          this.session.targetBestTime !== null
+            ? formatTime(this.session.targetBestTime)
+            : "--:--"
+        }`,
+        pixelTextStyle(12, hex(VGA.silver)),
+      )
+      .setOrigin(0.5);
+
+    const config = this.add
+      .text(
+        BOARD_WIDTH / 2,
+        188,
+        `TARGET ${this.session.targetSettings.target}  \u00b7  LIVES ${this.session.targetSettings.lives}`,
+        pixelTextStyle(12, hex(VGA.yellow)),
+      )
+      .setOrigin(0.5);
+
+    const buttons = [
+      this.homeButton(BOARD_WIDTH / 2, 214, "PLAY TARGET RUN", () => this.startTargetRun()),
+      this.homeButton(
+        BOARD_WIDTH / 2,
+        256,
+        `CAMPAIGN \u00b7 LEVEL ${this.session.levelIndex}`,
+        () => this.startCampaign(),
+      ),
+      this.homeButton(BOARD_WIDTH / 2, 298, "SETTINGS", () => this.openSettings()),
+      this.homeButton(BOARD_WIDTH / 2, 340, "HOW TO PLAY", () => this.hooks.onHelp()),
+    ];
+    const footer = this.add
+      .text(
+        BOARD_WIDTH / 2,
+        392,
+        "HOLD LEFT BUTTON AND SLICE",
+        pixelTextStyle(12, hex(MIX.silverLight)),
+      )
+      .setOrigin(0.5);
+
+    layer.add([panel, title, subtitle, best, config, ...buttons, footer]);
+  }
+
+  private homeButton(
+    x: number,
+    y: number,
+    label: string,
+    onClick: () => void,
+  ): Phaser.GameObjects.Container {
+    const width = 260;
+    const height = 32;
+    const box = this.add.graphics();
+    hardShadow(box, -width / 2 + 2, -height / 2 + 2, width, height, 2);
+    bevelRect(box, -width / 2, -height / 2, width, height, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+    });
+    const text = this.add
+      .text(0, 0, label, pixelTextStyle(14, hex(VGA.black), { family: "display", bold: true }))
+      .setOrigin(0.5);
+    const hit = this.add
+      .zone(0, 0, width, height)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true });
+    hit.on("pointerdown", onClick);
+    return this.add.container(x, y, [box, text, hit]);
+  }
+
+  private openSettings(): void {
+    const settings = this.session.targetSettings;
+    const cycle = <T,>(values: readonly T[], current: T): T => {
+      const index = values.indexOf(current);
+      return values[(index + 1) % values.length] ?? current;
+    };
+    const button = (label: string, value: string, onClick: () => void): HTMLElement =>
+      h(
+        "button",
+        {
+          class: "shell-button",
+          type: "button",
+          onclick: () => {
+            onClick();
+            this.openSettings();
+          },
+        },
+        `${label}: ${value}`,
+      );
+
+    const body = h(
+      "div",
+      {},
+      h(
+        "div",
+        { class: "shell-overlay-actions" },
+        button("Target score", String(settings.target), () =>
+          this.session.setTargetSettings({ target: cycle(TARGET_SCORES, settings.target) }),
+        ),
+        button("Lives", String(settings.lives), () =>
+          this.session.setTargetSettings({ lives: cycle(LIFE_COUNTS, settings.lives) }),
+        ),
+        button("Sound", settings.sound ? "ON" : "OFF", () =>
+          this.session.setTargetSettings({ sound: !settings.sound }),
+        ),
+        button("Reduced motion", settings.reducedMotion ? "ON" : "OFF", () =>
+          this.session.setTargetSettings({ reducedMotion: !settings.reducedMotion }),
+        ),
+        button("Blade color", settings.bladeColor, () =>
+          this.session.setTargetSettings({
+            bladeColor: cycle(BLADE_COLORS, settings.bladeColor),
+          }),
+        ),
+      ),
+      h("p", {
+        class: "shell-cheat-note",
+        text: "Target score and lives apply to the next run. Settings are saved locally.",
+      }),
+    );
+
+    this.shell.showDialog("settings", {
+      title: "Target Run Settings",
+      body,
+      actions: [{ label: "Done", variant: "primary" }],
+    });
+    this.applyTargetSettings();
+    this.time.delayedCall(0, () => this.populateHome());
+  }
+
+  private applyTargetSettings(): void {
+    const settings = this.session.targetSettings;
+    this.reduceMotion = settings.reducedMotion || prefersReducedMotion();
+    this.bladeColor = bladeColorValue(settings.bladeColor);
+  }
+
+  private soundEnabled(): boolean {
+    return this.session.targetSettings.sound && settingsStore.getState().sound;
+  }
+
+  private canvasCursor(hide: boolean): void {
+    const canvas = this.game.canvas;
+    if (canvas) canvas.style.cursor = hide ? "none" : "default";
+  }
+
+  private updateProgress(): void {
+    const graphics = this.progressGfx;
+    const visible = this.mode === "target" && this.target !== null;
+    this.progressText?.setVisible(visible);
+    this.timerText?.setVisible(visible);
+    this.readyText?.setVisible(visible && (this.target?.readyT ?? 0) > 0);
+    if (!graphics) return;
+    graphics.clear();
+    if (!visible || !this.target) return;
+
+    const run = this.target.run;
+    const x = 18;
+    const y = 16;
+    const width = BOARD_WIDTH - 36;
+    const height = 12;
+    pixelRect(graphics, x, y, width, height, MIX.deepNavy);
+    pixelRect(graphics, x, y, width, 1, VGA.teal);
+    pixelRect(graphics, x, y + height - 1, width, 1, VGA.black);
+    const ratio = clamp(run.score / Math.max(1, run.target), 0, 1);
+    const fill = Math.round((width - 4) * ratio);
+    const color = ratio >= 0.8 ? ART.reward : ratio >= 0.45 ? VGA.yellow : this.bladeColor;
+    if (fill > 0) pixelRect(graphics, x + 2, y + 2, fill, height - 4, color);
+    for (let step = 1; step < 4; step += 1) {
+      pixelRect(graphics, x + Math.round((width * step) / 4), y + 1, 1, height - 2, VGA.black);
+    }
+    this.progressText?.setText(`${run.score} / ${run.target}`);
+    this.timerText?.setText(formatTime(run.elapsed));
+    if (this.readyText && this.target.readyT > 0) {
+      this.readyText.setText(this.target.readyT > 0.3 ? "READY" : "SLICE!");
+    }
   }
 
   private handleResult(result: LevelResult): void {
@@ -929,11 +1754,39 @@ export class FruitSliceScene extends Phaser.Scene {
       } else {
         actions.push({ label: "Retry Level", variant: "primary", onClick: () => this.restartLevel() });
       }
+      actions.push({ label: "Home", onClick: () => this.showHome() });
       this.shell.showDialog("result", {
         title,
         body: `${levelLabel(result.level)} \u00b7 ${this.session.run.reason} \u00b7 Score ${result.score}/${result.target}. Best ${this.session.bestScore}.${note}`,
         actions,
       });
     });
+  }
+}
+
+function heartString(lives: number, max: number): string {
+  const full = Math.max(0, Math.min(lives, max));
+  return "\u2665".repeat(full) + "\u2661".repeat(Math.max(0, max - full));
+}
+
+function formatTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
+
+function bladeColorValue(color: BladeColor): number {
+  switch (color) {
+    case "lime":
+      return VGA.lime;
+    case "magenta":
+      return VGA.magenta;
+    case "amber":
+      return VGA.yellow;
+    case "white":
+      return VGA.white;
+    default:
+      return VGA.cyan;
   }
 }

@@ -87,6 +87,7 @@ export const shipSimulatorGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "Lv 1/100" },
       { key: "score", label: "SCORE", initial: "0" },

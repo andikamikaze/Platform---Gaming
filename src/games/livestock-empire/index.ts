@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_MAX, LIVESTOCK_IDS, SPECIES, formatMoney } from "./logic";
 import { LivestockScene } from "./scene";
@@ -43,19 +44,19 @@ class LivestockEmpireGame implements GameInstance {
       this.scene.runCheat(id);
       this.cheats();
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Assisted runs never record a best or unlock the next level.",
-      }),
-      actions: [
-        { label: "+$1,000", close: false, onClick: () => run("money") },
-        { label: "+100 feed", close: false, onClick: () => run("feed") },
-        { label: "Mature the herd", close: false, onClick: () => run("mature") },
-        { label: "Instant win", close: false, onClick: () => run("win") },
-        { label: "Previous level", onClick: () => this.scene.changeLevel(-1) },
-        { label: "Next level", onClick: () => this.scene.changeLevel(1) },
+    this.shell.showCheats({
+      note: "Assisted runs never record a best or unlock the next level.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$1,000", () => run("money")),
+          cheatAction("feed", "+100 feed", () => run("feed")),
+          cheatAction("mature", "Mature the herd", () => run("mature")),
+          cheatAction("win", "Instant win", () => run("win"), { variant: "primary" }),
+        ]),
+        cheatSection("campaign", "Campaign", [
+          cheatAction("prev", "Previous level", () => this.scene.changeLevel(-1)),
+          cheatAction("next", "Next level", () => this.scene.changeLevel(1)),
+        ]),
       ],
     });
   }

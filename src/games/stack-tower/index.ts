@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { StackTowerScene } from "./scene";
 import type { CheatKey } from "./session";
@@ -38,6 +39,7 @@ class StackTowerGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    const scene = this.scene;
     const rows: Array<{ key: CheatKey; label: string }> = [
       { key: "slow", label: "Slow motion (x0.5)" },
       { key: "freeze", label: "Freeze the block" },
@@ -45,38 +47,20 @@ class StackTowerGame implements GameInstance {
       { key: "wide", label: "Minimum width 60px" },
       { key: "guide", label: "Perfect-zone guide" },
     ];
-    const grid = h("div", { class: "shell-cheats" });
-    for (const row of rows) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${row.label}: ${this.scene.cheatEnabled(row.key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(row.key);
-        button.textContent = `${row.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    const win = h("button", { class: "shell-button", type: "button" }, "Win instantly");
-    win.addEventListener("click", () => {
-      this.shell.hideDialog("cheats");
-      this.scene.cheatWin();
-    });
-    grid.append(win);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats only affect the offline duel; the run is not saved as a best score or campaign progress.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats only affect the offline duel; the run is not saved as a best score or campaign progress.",
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          ...rows.map((row) =>
+            cheatToggle(row.key, row.label, scene.cheatEnabled(row.key), () => scene.toggleCheat(row.key)),
+          ),
+          cheatAction("win", "Win instantly", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatWin();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

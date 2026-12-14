@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { RoadCrossingScene } from "./scene";
-import { CHEAT_LIST, type CheatAction, type CheatKey } from "./session";
+import { CHEAT_LIST } from "./session";
 
 class RoadCrossingGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,40 +39,24 @@ class RoadCrossingGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key as CheatKey);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    for (const [action, label] of [
-      ["lives", "+3 lives"],
-      ["warp", "Warp +5 rows"],
-    ] as ReadonlyArray<readonly [CheatAction, string]>) {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => this.scene.cheatAction(action));
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats let you finish the trek, but the run is not saved as a best row and does not unlock levels.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats let you finish the trek, but the run is not saved as a best row and does not unlock levels.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("lives", "+3 lives", () => this.scene.cheatAction("lives")),
+          cheatAction("warp", "Warp +5 rows", () => this.scene.cheatAction("warp")),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -124,6 +109,7 @@ export const roadCrossingGame: GameDefinition = {
     modes: ["soloBot"],
     layouts: ["single"],
     maxPlayers: 1,
+    pixelArt: true,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },

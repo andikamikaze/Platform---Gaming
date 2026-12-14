@@ -1,17 +1,39 @@
 /*
- * Phaser view for Count Master. The legacy SVG track is rebuilt with
- * Graphics: math gates, spinning traps, enemy squads, the boss and the crowd.
- * All rules live in logic.ts/session.ts; this file only renders, reads
- * keyboard/pointer/touch-pad input and hosts the result dialog.
+ * Phaser view for Count Master. All rules live in logic.ts/session.ts; this
+ * file draws the runner inside a retro OS 9x window - silver chrome, a sunken
+ * play well, chunky pixel sprites and VT323 readouts - and turns keyboard,
+ * pointer and touch-pad input into session actions.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COUNTDOWN,
   CROWD_Y,
   type BossType,
   type CheatId,
+  type EnemyType,
   OFFS,
   type RunEvent,
   TRACK_W,
@@ -26,29 +48,134 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { CountMasterSession, type CountMasterResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x18181b;
+const C = cartridge("count-master");
 
-const TRACK_BG = 0x232328;
-const TRACK_WALL = 0x18181b;
-const GRID = 0x3f3f46;
-const YOU = 0xa21caf;
-const GOOD = 0x047857;
-const BAD = 0xb91c1c;
-const ENEMY = 0xe11d48;
-const BOSS = 0x27272a;
-const HAMMER = 0xd97706;
-const GOLD = 0xffd700;
-const WHITE = 0xffffff;
+/* Desktop teal, silver application chrome, black wells: the OS 9x frame. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WELL = VGA.black;
+const INK = VGA.black;
+
+/* Runner world: cartridge roles plus the VGA steps they shade against. */
+const YOU = C.accent;
+const FOE = C.rival;
+const FOE_DARK = VGA.purple;
+const GOLD = C.reward;
+const WHITE = VGA.white;
+const GOOD = VGA.green;
+const GOOD_LIGHT = VGA.lime;
+const GOOD_DARK = MIX.deepGreen;
+const BAD = VGA.maroon;
+const BAD_LIGHT = VGA.red;
+const BAD_DARK = MIX.deepMaroon;
+const HAZARD = VGA.olive;
+const HAZARD_LIGHT = VGA.yellow;
+
+const TEXT_GOLD = hex(GOLD);
+const TEXT_GOOD = hex(VGA.lime);
+const TEXT_BAD = hex(VGA.red);
 
 const MAX_GATES = 12;
 const MAX_ENEMIES = 4;
 const MAX_FX_TEXTS = 12;
 
-const TEXT_WHITE = "#f4f4f5";
-const TEXT_GOLD = "#ffd700";
-const TEXT_GOOD = "#34d399";
-const TEXT_BAD = "#f87171";
-const TEXT_YOU = "#e879f9";
+/* Window chrome metrics; the play well takes whatever height is left. */
+const FRAME = 6;
+const TITLE_H = 18;
+const HUD_ROW_H = 44;
+const PROGRESS_H = 18;
+const STATUS_H = 20;
+const GAP = 6;
+const WELL_BORDER = 2;
+const OVERHEAD =
+  3 + TITLE_H + GAP + HUD_ROW_H + 4 + PROGRESS_H + GAP + WELL_BORDER * 2 + GAP + STATUS_H + 3;
+
+/* --------------------------------- sprites --------------------------------- */
+
+/** Crowd runner, 5x8: helmet and body. */
+const RUNNER_SPRITE = [
+  ".HHH.",
+  "HHHHH",
+  ".HHH.",
+  "BBBBB",
+  "BBBBB",
+  "B.B.B",
+  "B.B.B",
+  ".B.B.",
+] as const;
+
+/** Enemy imp, 8x7: horns, eyes, feet. */
+const IMP_SPRITE = [
+  "..X..X..",
+  ".XXXXXX.",
+  "XEEXXEEX",
+  "XEPXXEPX",
+  "XXXXXXXX",
+  "XxXXXXxX",
+  ".X.XX.X.",
+] as const;
+
+/** Boss, 16x14: horns, eyes, heavy feet. */
+const BOSS_SPRITE = [
+  "G..............G",
+  ".GG..........GG.",
+  "..GGXXXXXXXXGG..",
+  "...XXXXXXXXXX...",
+  "..XXEXXXXXXEXX..",
+  "..XXPXXXXXXPXX..",
+  "..XXXXXXXXXXXX..",
+  "..XXXxXXXXxXXX..",
+  "..XXXXXXXXXXXX..",
+  "...XX.XXXX.XX...",
+  "....XXXXXXXX....",
+  "...XXxXXXXxXX...",
+  "..XX..XXXX..XX..",
+  ".XX....XX....XX.",
+] as const;
+
+/** Title-bar icon, 8x8: a little crowd. */
+const CROWD_ICON = [
+  "..WW....",
+  "..WW....",
+  ".WWWW...",
+  "WWWWWW..",
+  "WWWWWW..",
+  "..WW....",
+  ".W..W...",
+  "W....W..",
+] as const;
+
+interface WeaponSprite {
+  rows: readonly string[];
+  palette: Record<string, number>;
+}
+
+const WEAPON_SPRITES: Record<WeaponType, WeaponSprite> = {
+  sword: { rows: [".W.", ".W.", ".W.", "GWG", ".G.", ".G."], palette: { W: WHITE, G: MIX.brown } },
+  spear: { rows: [".W.", ".W.", "GWG", ".G.", ".G.", ".G."], palette: { W: WHITE, G: MIX.brown } },
+  bow: { rows: ["GG.", "G.W", "G.W", "G.W", "GG."], palette: { W: WHITE, G: MIX.brown } },
+  magic: { rows: [".M.", "MMM", ".M.", ".S.", ".S.", ".S."], palette: { M: VGA.magenta, S: MIX.brown } },
+};
+
+const ENEMY_SKINS: Record<EnemyType, { base: number; dark: number }> = {
+  melee: { base: FOE, dark: FOE_DARK },
+  ranged: { base: VGA.cyan, dark: VGA.teal },
+  armored: { base: VGA.silver, dark: MIX.inkMuted },
+};
+
+/* ---------------------------------- types ---------------------------------- */
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface WorldMetrics {
   originX: number;
@@ -101,6 +228,13 @@ interface AttackFx {
   weapon: WeaponType | null;
 }
 
+interface HudBoxes {
+  crowd: Box;
+  boss: Box;
+  weapon: Box;
+  progress: Box;
+}
+
 export interface CountMasterSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
@@ -111,10 +245,37 @@ export class CountMasterScene extends Phaser.Scene {
   private readonly hooks: CountMasterSceneHooks;
   private readonly session: CountMasterSession;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private hudG: Phaser.GameObjects.Graphics | null = null;
+  private maskG: Phaser.GameObjects.Graphics | null = null;
   private world: Phaser.GameObjects.Container | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private dynG: Phaser.GameObjects.Graphics | null = null;
   private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
+
+  private winBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private hudBoxes: HudBoxes = {
+    crowd: { x: 0, y: 0, w: 0, h: 0 },
+    boss: { x: 0, y: 0, w: 0, h: 0 },
+    weapon: { x: 0, y: 0, w: 0, h: 0 },
+    progress: { x: 0, y: 0, w: 0, h: 0 },
+  };
+  private statusBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private padVisible = false;
+
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private levelText: Phaser.GameObjects.Text | null = null;
+  private crowdHudLabel: Phaser.GameObjects.Text | null = null;
+  private crowdHudValue: Phaser.GameObjects.Text | null = null;
+  private bossHudLabel: Phaser.GameObjects.Text | null = null;
+  private bossHudValue: Phaser.GameObjects.Text | null = null;
+  private weaponHudLabel: Phaser.GameObjects.Text | null = null;
+  private weaponHudValue: Phaser.GameObjects.Text | null = null;
+  private trackHudLabel: Phaser.GameObjects.Text | null = null;
+  private trackHudValue: Phaser.GameObjects.Text | null = null;
+  private statusLine: Phaser.GameObjects.Text | null = null;
+  private hintLine: Phaser.GameObjects.Text | null = null;
 
   private gateLabels: GateLabels[] = [];
   private enemyLabels: EnemyLabels[] = [];
@@ -149,10 +310,24 @@ export class CountMasterScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "count-master-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+    this.chromeG = this.add.graphics().setDepth(0);
     this.staticG = this.add.graphics();
     this.dynG = this.add.graphics();
-    this.world = this.add.container(0, 0, [this.staticG, this.dynG]);
+    this.world = this.add.container(0, 0, [this.staticG, this.dynG]).setDepth(1);
+    this.maskG = this.make.graphics({}, false);
+    this.world.setMask(this.maskG.createGeometryMask());
+    this.hudG = this.add.graphics().setDepth(2);
     this.createTexts();
     this.layout();
     this.bindInput();
@@ -168,6 +343,7 @@ export class CountMasterScene extends Phaser.Scene {
       this.input.off("pointermove", this.handlePointerMove, this);
       this.input.off("pointerup", this.handlePointerUp, this);
       this.input.off("pointerupoutside", this.handlePointerUp, this);
+      this.maskG?.destroy();
       window.removeEventListener("blur", this.clearKeys);
     });
   }
@@ -388,161 +564,348 @@ export class CountMasterScene extends Phaser.Scene {
 
   private readonly layout = (): void => {
     const { width, height } = this.scale;
-    const margin = 10;
+    const margin = 8;
+
+    this.padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(this.padVisible);
+    // Only landscape overlays the pad on the canvas; portrait keeps a footer.
+    const padReserve =
+      this.padVisible && height < width ? Math.min(90, Math.round(height * 0.18)) : 0;
+
     const availableW = Math.max(120, width - margin * 2);
-    const availableH = Math.max(160, height - margin * 2);
-    const scale = clamp(Math.min(availableW / TRACK_W, availableH / VIEW_H), 0.15, 2.4);
-    this.metrics = {
-      originX: (width - TRACK_W * scale) / 2,
-      originY: (height - VIEW_H * scale) / 2,
-      scale,
+    const availableH = Math.max(160, height - margin * 2 - padReserve);
+    const scale = clamp(
+      Math.min(
+        (availableW - FRAME * 2 - WELL_BORDER * 2) / TRACK_W,
+        (availableH - OVERHEAD) / VIEW_H,
+      ),
+      0.15,
+      2.4,
+    );
+
+    const wellW = Math.round(TRACK_W * scale);
+    const wellH = Math.round(VIEW_H * scale);
+    const winW = wellW + FRAME * 2 + WELL_BORDER * 2;
+    const winH = OVERHEAD + wellH;
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(
+      margin + Math.max(0, (height - margin * 2 - padReserve - winH) / 2),
+    );
+    this.winBox = { x: winX, y: winY, w: winW, h: winH };
+
+    const innerX = winX + FRAME;
+    const innerW = winW - FRAME * 2;
+    const hudY = winY + 3 + TITLE_H + GAP;
+    const crowdW = Math.round(innerW * 0.38);
+    const bossW = Math.round(innerW * 0.24);
+    const weaponW = innerW - crowdW - bossW - 4;
+    this.hudBoxes = {
+      crowd: { x: innerX, y: hudY, w: crowdW, h: HUD_ROW_H },
+      boss: { x: innerX + crowdW + 2, y: hudY, w: bossW, h: HUD_ROW_H },
+      weapon: { x: innerX + crowdW + bossW + 4, y: hudY, w: weaponW, h: HUD_ROW_H },
+      progress: { x: innerX, y: hudY + HUD_ROW_H + 4, w: innerW, h: PROGRESS_H },
     };
-    this.world?.setPosition(this.metrics.originX, this.metrics.originY);
+
+    const wellLeft = innerX + WELL_BORDER;
+    const wellTop = hudY + HUD_ROW_H + 4 + PROGRESS_H + GAP + WELL_BORDER;
+    this.metrics = { originX: wellLeft, originY: wellTop, scale };
+    this.statusBox = {
+      x: innerX,
+      y: wellTop + wellH + WELL_BORDER + GAP,
+      w: innerW,
+      h: STATUS_H,
+    };
+
+    this.desk?.setPosition(0, 0).setSize(width, height);
+    this.world?.setPosition(wellLeft, wellTop);
     this.world?.setScale(scale);
+
+    const titleMid = winY + 3 + Math.floor(TITLE_H / 2);
+    this.titleText?.setPosition(winX + FRAME + 14, titleMid);
+    this.levelText?.setPosition(winX + winW - FRAME - 4, titleMid);
+
+    const wells = this.hudBoxes;
+    this.crowdHudLabel?.setPosition(wells.crowd.x + 4, wells.crowd.y + 2);
+    this.crowdHudValue?.setPosition(wells.crowd.x + 4, wells.crowd.y + 10);
+    this.bossHudLabel?.setPosition(wells.boss.x + 4, wells.boss.y + 2);
+    this.bossHudValue?.setPosition(wells.boss.x + 4, wells.boss.y + 10);
+    this.weaponHudLabel?.setPosition(wells.weapon.x + 4, wells.weapon.y + 2);
+    this.weaponHudValue?.setPosition(wells.weapon.x + 4, wells.weapon.y + 18);
+    this.trackHudLabel?.setPosition(wells.progress.x + 4, wells.progress.y + 3);
+    this.trackHudValue?.setPosition(wells.progress.x + wells.progress.w - 4, wells.progress.y + 3);
+    this.statusLine?.setPosition(this.statusBox.x + 5, this.statusBox.y + 4);
+    this.hintLine?.setPosition(this.statusBox.x + this.statusBox.w - 5, this.statusBox.y + 4);
+    this.levelText?.setVisible(winW >= 250);
+    this.hintLine?.setVisible(this.statusBox.w >= 170);
+
+    this.drawChrome();
+    this.drawMask();
     this.drawStatic();
     this.draw();
+    this.updateHud();
   };
 
-  /* -------------------------------- rendering -------------------------------- */
+  /** Clips the scaled track to the play well so sprites never touch the chrome. */
+  private drawMask(): void {
+    const mask = this.maskG;
+    if (!mask) return;
+    const { originX, originY, scale } = this.metrics;
+    mask.clear();
+    mask.fillStyle(0xffffff, 1);
+    mask.fillRect(
+      originX,
+      originY,
+      Math.round(TRACK_W * scale),
+      Math.round(VIEW_H * scale),
+    );
+  }
+
+  /* -------------------------------- text setup ------------------------------- */
 
   private createTexts(): void {
     this.gateLabels = [];
     for (let index = 0; index < MAX_GATES; index += 1) {
       this.gateLabels.push({
-        left: this.makeText(22, TEXT_WHITE),
-        right: this.makeText(22, TEXT_WHITE),
-        weapon: this.makeText(10, TEXT_GOLD),
+        left: this.makeWorldText(24, WHITE, { family: "display", bold: true }),
+        right: this.makeWorldText(24, WHITE, { family: "display", bold: true }),
+        weapon: this.makeWorldText(12, GOLD, { bold: true }),
       });
     }
 
     this.enemyLabels = [];
     for (let index = 0; index < MAX_ENEMIES; index += 1) {
       this.enemyLabels.push({
-        count: this.makeText(13, TEXT_WHITE),
-        icon: this.makeText(13, TEXT_WHITE),
+        count: this.makeWorldText(14, WHITE, { bold: true }),
+        icon: this.makeWorldText(12, GOLD, { bold: true }),
       });
     }
 
-    this.bossCount = this.makeText(16, TEXT_WHITE);
-    this.bossLabel = this.makeText(11, TEXT_GOLD);
-    this.bossTypeText = this.makeText(9, TEXT_WHITE);
-    this.crowdCount = this.makeText(13, TEXT_WHITE);
-    this.finishText = this.makeText(13, TEXT_GOLD);
+    this.bossCount = this.makeWorldText(24, WHITE, { family: "display" });
+    this.bossLabel = this.makeWorldText(12, GOLD, { bold: true });
+    this.bossTypeText = this.makeWorldText(12, WHITE, { bold: true });
+    this.crowdCount = this.makeWorldText(24, WHITE, { family: "display" });
+    this.finishText = this.makeWorldText(12, GOLD, { bold: true });
     this.finishText.setText("FINISH");
-    this.countText = this.makeText(64, TEXT_YOU);
+
+    this.countText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(32, hex(WHITE), { family: "display" }),
+        backgroundColor: hex(TITLE),
+        padding: { left: 10, right: 10, top: 2, bottom: 2 },
+      })
+      .setOrigin(0.5);
+    this.world?.add(this.countText);
 
     this.fxTexts = [];
     for (let index = 0; index < MAX_FX_TEXTS; index += 1) {
-      const text = this.makeText(13, TEXT_WHITE);
+      const text = this.makeWorldText(14, WHITE, { bold: true });
       text.setVisible(false);
       this.fxTexts.push({ text, life: 0 });
     }
+
+    this.titleText = this.makeUiText(12, WHITE, 0, 0.5, { bold: true }).setText("COUNT MASTER");
+    this.levelText = this.makeUiText(12, GOLD, 1, 0.5, { bold: true });
+
+    this.crowdHudLabel = this.makeUiText(12, CHROME_DARK, 0, 0, { bold: true }).setText("CROWD");
+    this.crowdHudValue = this.makeUiText(32, INK, 0, 0, { family: "display" }).setText("0");
+    this.bossHudLabel = this.makeUiText(12, CHROME_DARK, 0, 0, { bold: true }).setText("BOSS");
+    this.bossHudValue = this.makeUiText(32, INK, 0, 0, { family: "display" }).setText("0");
+    this.weaponHudLabel = this.makeUiText(12, CHROME_DARK, 0, 0, { bold: true }).setText("WEAPON");
+    this.weaponHudValue = this.makeUiText(16, TITLE, 0, 0, { bold: true }).setText("NONE");
+    this.trackHudLabel = this.makeUiText(12, CHROME_DARK, 0, 0, { bold: true }).setText("TRACK");
+    this.trackHudValue = this.makeUiText(12, INK, 1, 0, { bold: true }).setText("0/0");
+    this.statusLine = this.makeUiText(12, INK, 0, 0).setText("Ready");
+    this.hintLine = this.makeUiText(12, CHROME_DARK, 1, 0).setText("DRAG TO STEER");
   }
 
-  private makeText(fontSize: number, color: string): Phaser.GameObjects.Text {
+  private makeWorldText(
+    size: PixelTextSize,
+    color: number,
+    options: { family?: "ui" | "display"; bold?: boolean } = {},
+  ): Phaser.GameObjects.Text {
     const text = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: `${fontSize}px`,
-        fontStyle: "bold",
-        color,
-      })
+      .text(0, 0, "", pixelTextStyle(size, hex(color), options))
       .setOrigin(0.5);
     this.world?.add(text);
     return text;
   }
 
+  private makeUiText(
+    size: PixelTextSize,
+    color: number,
+    originX = 0,
+    originY = 0,
+    options: { family?: "ui" | "display"; bold?: boolean } = {},
+  ): Phaser.GameObjects.Text {
+    return this.add
+      .text(0, 0, "", pixelTextStyle(size, hex(color), options))
+      .setOrigin(originX, originY)
+      .setDepth(5);
+  }
+
+  /* ------------------------------ window chrome ------------------------------ */
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    const win = this.winBox;
+    if (!g || win.w <= 0) return;
+    g.clear();
+
+    hardShadow(g, win.x, win.y, win.w, win.h, 3);
+    bevelRect(g, win.x, win.y, win.w, win.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Title bar: navy strip with a 1px deep edge, no decorative controls.
+    pixelRect(g, win.x + 3, win.y + 3, win.w - 6, TITLE_H, TITLE);
+    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H - 1, win.w - 6, 1, TITLE_DEEP);
+    stampSprite(
+      g,
+      CROWD_ICON,
+      { W: CHROME_LIGHT },
+      win.x + FRAME + 5,
+      win.y + 3 + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // HUD and status fields: sunken white wells with 2px borders.
+    const wells = this.hudBoxes;
+    for (const box of [wells.crowd, wells.boss, wells.weapon, wells.progress, this.statusBox]) {
+      if (box.w <= 0) continue;
+      wellRect(g, box.x, box.y, box.w, box.h, VGA.white, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+
+    // Play well: the black screen the runner lives on.
+    const { originX, originY, scale } = this.metrics;
+    const wellW = Math.round(TRACK_W * scale);
+    const wellH = Math.round(VIEW_H * scale);
+    wellRect(
+      g,
+      originX - WELL_BORDER,
+      originY - WELL_BORDER,
+      wellW + WELL_BORDER * 2,
+      wellH + WELL_BORDER * 2,
+      WELL,
+      { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 },
+    );
+
+    // A light lip under the title bar keeps the chrome reading as raised.
+    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H, win.w - 6, 1, CHROME_LIGHT);
+  }
+
+  private drawHudMeter(): void {
+    const g = this.hudG;
+    if (!g) return;
+    g.clear();
+    const box = this.hudBoxes.progress;
+    if (box.w <= 0) return;
+    const run = this.session.run;
+    const fraction = clamp(run.runner.dist / Math.max(1, run.course.len), 0, 1);
+    const barX = box.x + 42;
+    const barW = Math.max(8, box.w - 42 - 64);
+    const barY = box.y + 6;
+    pixelRect(g, barX, barY, barW, 6, MIX.deepGray);
+    const segment = 4;
+    const segments = Math.max(1, Math.floor(barW / segment));
+    const filled = Math.min(segments, Math.round(fraction * segments));
+    for (let index = 0; index < filled; index += 1) {
+      pixelRect(g, barX + index * segment, barY, segment - 1, 6, fraction >= 1 ? VGA.green : TITLE);
+    }
+    // Boss marker at the end of the track.
+    pixelRect(g, barX + barW - 2, barY - 2, 2, 10, VGA.red);
+  }
+
+  /* ------------------------------ track rendering ---------------------------- */
+
   private drawStatic(): void {
-    const graphics = this.staticG;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.staticG;
+    if (!g) return;
+    g.clear();
 
-    graphics.fillStyle(TRACK_BG, 1);
-    graphics.fillRoundedRect(-4, -4, TRACK_W + 8, VIEW_H + 8, 14);
-    graphics.lineStyle(1, GRID, 0.9);
-    graphics.strokeRoundedRect(-4, -4, TRACK_W + 8, VIEW_H + 8, 14);
+    pixelRect(g, 0, 0, TRACK_W, VIEW_H, WELL);
 
-    graphics.fillStyle(TRACK_WALL, 0.5);
-    graphics.fillTriangle(0, 0, 15, 30, 15, VIEW_H - 30);
-    graphics.fillTriangle(0, 0, 15, VIEW_H - 30, 0, VIEW_H);
-    graphics.fillTriangle(TRACK_W, 0, TRACK_W - 15, 30, TRACK_W - 15, VIEW_H - 30);
-    graphics.fillTriangle(TRACK_W, 0, TRACK_W - 15, VIEW_H - 30, TRACK_W, VIEW_H);
+    // Side rails: navy dither with silver posts, never a smooth wall.
+    const rail = 10;
+    ditherFill(g, 0, 0, rail, VIEW_H, TITLE, TITLE_DEEP, DITHER.check50, 2);
+    ditherFill(g, TRACK_W - rail, 0, rail, VIEW_H, TITLE, TITLE_DEEP, DITHER.check50, 2);
+    pixelRect(g, rail, 0, 2, VIEW_H, MIX.inkMuted);
+    pixelRect(g, TRACK_W - rail - 2, 0, 2, VIEW_H, MIX.inkMuted);
+    for (let y = 0; y < VIEW_H; y += 48) {
+      pixelRect(g, 0, y, rail, 2, CHROME);
+      pixelRect(g, TRACK_W - rail, y, rail, 2, CHROME);
+      pixelRect(g, 0, y + 2, rail, 2, MIX.inkMuted);
+      pixelRect(g, TRACK_W - rail, y + 2, rail, 2, MIX.inkMuted);
+    }
 
-    graphics.lineStyle(1, GRID, 0.25);
-    for (let y = 40; y < VIEW_H; y += 60) {
-      graphics.lineBetween(16, y, TRACK_W - 16, y);
+    // Centre lane dashes and a start grid at the bottom of the well.
+    for (let y = 12; y < VIEW_H; y += 32) {
+      pixelRect(g, Math.round(TRACK_W / 2) - 1, y, 2, 12, MIX.deepGray);
+    }
+    for (let x = rail + 6, k = 0; x < TRACK_W - rail - 6; x += 14, k += 1) {
+      pixelRect(g, x, VIEW_H - 10, 10, 4, k % 2 ? MIX.deepGray : MIX.inkMuted);
     }
   }
 
   private draw(): void {
-    const graphics = this.dynG;
-    if (!graphics) return;
+    const g = this.dynG;
+    if (!g) return;
     const run = this.session.run;
     const runner = run.runner;
     const course = run.course;
-    graphics.clear();
+    g.clear();
 
+    // Distance markers: dotted ruler lines receding up the lane.
     for (let dd = 250; dd < course.len; dd += 250) {
-      const y = entityY(dd, runner.dist);
+      const y = Math.round(entityY(dd, runner.dist));
       if (y < -20 || y > VIEW_H + 20) continue;
-      graphics.lineStyle(1, 0x4a6274, 0.45);
-      graphics.lineBetween(20, y, TRACK_W - 20, y);
-    }
-
-    const finishY = entityY(course.len, runner.dist);
-    if (finishY > -20 && finishY < VIEW_H + 20) {
-      for (let bx = 2, k = 0; bx < TRACK_W - 2; bx += 12, k += 1) {
-        graphics.fillStyle(k % 2 ? WHITE : 0x000000, 0.9);
-        graphics.fillRect(bx, finishY - 5, 12, 10);
+      for (let x = 16; x < TRACK_W - 16; x += 16) {
+        pixelRect(g, x, y, 8, 2, MIX.deepGray);
       }
-      this.finishText?.setVisible(true).setPosition(TRACK_W / 2, finishY - 15);
-    } else {
-      this.finishText?.setVisible(false);
     }
 
-    this.drawHeader(graphics);
-    this.drawGates(graphics);
-    this.drawObstacles(graphics);
-    this.drawEnemies(graphics);
-    this.drawBoss(graphics);
-    this.drawCrowd(graphics);
-    this.drawAttacks(graphics);
-    this.drawParticles(graphics);
+    this.drawFinish(g);
+    this.drawGates(g);
+    this.drawObstacles(g);
+    this.drawEnemies(g);
+    this.drawBoss(g);
+    this.drawCrowd(g);
+    this.drawAttacks(g);
+    this.drawParticles(g);
     this.drawCountdown();
+    this.drawHudMeter();
   }
 
-  private drawCountdown(): void {
+  private drawFinish(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
-    const show =
-      !this.shell.isPaused() &&
-      !this.shell.isDialogOpen() &&
-      (run.phase === "count" || (run.phase === "running" && run.t < COUNTDOWN + 0.6));
-    this.countText?.setVisible(show);
-    if (!show || !this.countText) return;
-    this.countText.setText(
-      run.phase === "count" ? String(Math.max(1, Math.ceil(COUNTDOWN - run.t))) : "GO!",
-    );
-    this.countText.setPosition(TRACK_W / 2, 300);
+    const y = Math.round(entityY(run.course.len, run.runner.dist));
+    if (y < -20 || y > VIEW_H + 20) {
+      this.finishText?.setVisible(false);
+      return;
+    }
+    const left = 12;
+    const right = TRACK_W - 12;
+    for (let bx = left, k = 0; bx < right; bx += 12, k += 1) {
+      const width = Math.min(12, right - bx);
+      pixelRect(g, bx, y - 5, width, 10, k % 2 ? WHITE : WELL);
+      pixelRect(g, bx, y - 5, width, 1, k % 2 ? CHROME_LIGHT : MIX.inkMuted);
+    }
+    pixelRect(g, left, y - 7, right - left, 2, CHROME);
+    pixelRect(g, left, y + 5, right - left, 2, CHROME_DARK);
+    this.finishText?.setVisible(true).setPosition(Math.round(TRACK_W / 2), y - 16);
   }
 
-  private drawHeader(graphics: Phaser.GameObjects.Graphics): void {
-    const run = this.session.run;
-    const progress = clamp(run.runner.dist / run.course.len, 0, 1);
-    graphics.fillStyle(0x1a252f, 0.9);
-    graphics.fillRoundedRect(1, 1, TRACK_W - 2, 36, 18);
-    graphics.fillStyle(YOU, 1);
-    graphics.fillCircle(22, 19, 10);
-    graphics.fillStyle(0x0d1117, 0.8);
-    graphics.fillRoundedRect(96, 14, TRACK_W - 180, 10, 5);
-    graphics.fillStyle(GOOD, 1);
-    graphics.fillRoundedRect(96, 14, Math.max(0, (TRACK_W - 180) * progress), 10, 5);
-  }
-
-  private depth(y: number): number {
-    return clamp((y + 140) / (CROWD_Y + 140), 0.42, 1.12);
-  }
-
-  private drawGates(graphics: Phaser.GameObjects.Graphics): void {
+  private drawGates(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
     const runner = run.runner;
     const cx = TRACK_W / 2;
@@ -558,37 +921,48 @@ export class CountMasterScene extends Phaser.Scene {
         return;
       }
       const done = index < runner.gateIdx;
-      const alpha = done ? 0.25 : 1;
       const sc = this.depth(y);
-      const sx = (x: number): number => cx + (x - cx) * sc;
-      const gateH = 70 * sc;
+      const sx = (x: number): number => Math.round(cx + (x - cx) * sc);
+      const gateH = Math.max(10, Math.round(70 * sc));
+      const panelW = Math.max(8, Math.round((cx - 12) * sc));
+      const top = Math.round(y - gateH / 2);
 
-      graphics.fillStyle(isGoodOp(gate.left) ? GOOD : BAD, alpha);
-      graphics.fillRoundedRect(sx(6), y - gateH / 2, (cx - 12) * sc, gateH, Math.max(1, 8 * sc));
-      graphics.fillStyle(isGoodOp(gate.right) ? GOOD : BAD, alpha);
-      graphics.fillRoundedRect(sx(cx + 6), y - gateH / 2, (cx - 12) * sc, gateH, Math.max(1, 8 * sc));
-      graphics.fillStyle(0x2c3e50, alpha);
-      graphics.fillRect(sx(cx - 3), y - 38 * sc, Math.max(1, 6 * sc), 76 * sc);
+      this.drawGatePanel(g, sx(6), top, panelW, gateH, gate.left, done, sc);
+      this.drawGatePanel(g, sx(cx + 6), top, panelW, gateH, gate.right, done, sc);
+
+      // Centre post: a sunken groove rather than a rounded pillar.
+      const postW = Math.max(2, Math.round(6 * sc));
+      const postH = Math.max(8, Math.round(76 * sc));
+      const postX = Math.round(cx - postW / 2);
+      const postY = Math.round(y - postH / 2);
+      pixelRect(g, postX, postY, postW, postH, TITLE_DEEP);
+      pixelRect(g, postX + 1, postY, Math.max(1, postW - 2), postH, MIX.inkMuted);
 
       labels.left
         .setVisible(true)
-        .setPosition(sx(cx / 2), y + 8 * sc)
-        .setScale(sc)
+        .setPosition(sx(cx / 2), Math.round(y))
         .setText(gate.left)
-        .setAlpha(alpha);
+        .setAlpha(done ? 0.45 : 1);
       labels.right
         .setVisible(true)
-        .setPosition(sx(cx * 1.5), y + 8 * sc)
-        .setScale(sc)
+        .setPosition(sx(cx * 1.5), Math.round(y))
         .setText(gate.right)
-        .setAlpha(alpha);
+        .setAlpha(done ? 0.45 : 1);
+
       if (gate.weapon && !done) {
+        const wx = isGoodOp(gate.left) ? sx(cx / 2) : sx(cx * 1.5);
+        const wy = Math.round(top - 9);
+        bevelRect(g, Math.round(wx - 22), wy - 7, 44, 14, {
+          fill: GOLD,
+          light: WHITE,
+          dark: MIX.deepOlive,
+          thickness: 1,
+        });
         labels.weapon
           .setVisible(true)
-          .setPosition(isGoodOp(gate.left) ? sx(cx / 2) : sx(cx * 1.5), y - 20 * sc)
-          .setScale(sc)
+          .setPosition(wx, wy)
           .setText(gate.weapon.toUpperCase())
-          .setAlpha(alpha);
+          .setAlpha(1);
       } else {
         labels.weapon.setVisible(false);
       }
@@ -602,7 +976,53 @@ export class CountMasterScene extends Phaser.Scene {
     }
   }
 
-  private drawObstacles(graphics: Phaser.GameObjects.Graphics): void {
+  /** One gate side as a chunky keycap; passed gates stay pressed (sunken). */
+  private drawGatePanel(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    op: string,
+    done: boolean,
+    sc: number,
+  ): void {
+    const good = isGoodOp(op);
+    const face = good ? GOOD : BAD;
+    const light = good ? GOOD_LIGHT : BAD_LIGHT;
+    const dark = good ? GOOD_DARK : BAD_DARK;
+    const t = Math.max(1, Math.round(3 * sc));
+
+    if (done) {
+      bevelRect(g, x, y, w, h, {
+        fill: MIX.inkMuted,
+        light,
+        dark,
+        thickness: t,
+        raised: false,
+      });
+      ditherFill(g, x + t, y + t, w - t * 2, h - t * 2, MIX.inkMuted, dark, DITHER.check25, 2);
+      return;
+    }
+
+    hardShadow(g, x, y, w, h, Math.max(1, Math.round(3 * sc)));
+    bevelRect(g, x, y, w, h, { fill: face, light, dark, thickness: t });
+    pixelRect(g, x + t, y + t, w - t * 2, Math.max(1, Math.round(3 * sc)), light);
+    pixelRect(
+      g,
+      x + t,
+      y + h - t - Math.max(1, Math.round(2 * sc)),
+      w - t * 2,
+      Math.max(1, Math.round(2 * sc)),
+      dark,
+    );
+  }
+
+  private depth(y: number): number {
+    return clamp((y + 140) / (CROWD_Y + 140), 0.42, 1.12);
+  }
+
+  private drawObstacles(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
     const runner = run.runner;
     for (const obstacle of run.course.obstacles) {
@@ -611,8 +1031,14 @@ export class CountMasterScene extends Phaser.Scene {
       const sc = this.depth(y);
       const angle = (((run.t * (obstacle.type === "spinner" ? 360 : 200)) % 360) * Math.PI) / 180;
 
-      graphics.fillStyle(0x34495e, 1);
-      graphics.fillRoundedRect(obstacle.x - 5 * sc, y - 35 * sc, Math.max(1, 10 * sc), 70 * sc, Math.max(1, 4 * sc));
+      // Chrome post.
+      const postW = Math.max(2, Math.round(10 * sc));
+      bevelRect(g, Math.round(obstacle.x - postW / 2), Math.round(y - 35 * sc), postW, Math.round(70 * sc), {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
 
       if (obstacle.type === "spinner") {
         for (let blade = 0; blade < 4; blade += 1) {
@@ -621,27 +1047,49 @@ export class CountMasterScene extends Phaser.Scene {
           const tipY = y + Math.sin(a) * 38 * sc;
           const px = Math.cos(a + Math.PI / 2) * 8 * sc;
           const py = Math.sin(a + Math.PI / 2) * 8 * sc;
-          graphics.fillStyle(HAMMER, 1);
-          graphics.fillTriangle(obstacle.x, y, tipX + px, tipY + py, tipX - px, tipY - py);
+          fillPolygon(
+            g,
+            [
+              [Math.round(obstacle.x), Math.round(y)],
+              [Math.round(tipX + px), Math.round(tipY + py)],
+              [Math.round(tipX - px), Math.round(tipY - py)],
+            ],
+            HAZARD,
+          );
+          pixelRect(g, Math.round(tipX) - 1, Math.round(tipY) - 1, Math.max(2, Math.round(3 * sc)), Math.max(2, Math.round(3 * sc)), HAZARD_LIGHT);
         }
       } else {
         const dx = Math.cos(angle) * 45 * sc;
         const dy = Math.sin(angle) * 45 * sc;
-        graphics.lineStyle(Math.max(1, 12 * sc), 0x5d6d7e, 1);
-        graphics.lineBetween(obstacle.x - dx, y - dy, obstacle.x + dx, y + dy);
-        graphics.fillStyle(HAMMER, 1);
-        graphics.fillCircle(obstacle.x + dx, y + dy, Math.max(2, 12 * sc));
-        graphics.fillCircle(obstacle.x - dx, y - dy, Math.max(2, 12 * sc));
+        pixelLine(
+          g,
+          obstacle.x - dx,
+          y - dy,
+          obstacle.x + dx,
+          y + dy,
+          MIX.brown,
+          Math.max(2, Math.round(8 * sc)),
+        );
+        const hx = obstacle.x + dx;
+        const hy = y + dy;
+        const hw = Math.max(4, Math.round(16 * sc));
+        const hh = Math.max(3, Math.round(10 * sc));
+        bevelRect(g, Math.round(hx - hw / 2), Math.round(hy - hh / 2), hw, hh, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 1,
+        });
       }
 
-      graphics.fillStyle(0x2c3e50, 1);
-      graphics.fillCircle(obstacle.x, y, Math.max(2, 8 * sc));
-      graphics.lineStyle(Math.max(1, 3 * sc), HAMMER, 1);
-      graphics.strokeCircle(obstacle.x, y, Math.max(2, 8 * sc));
+      // Hub.
+      const hub = Math.max(2, Math.round(8 * sc));
+      pixelEllipse(g, obstacle.x, y, hub, hub, MIX.deepGray);
+      pixelEllipseOutline(g, obstacle.x, y, hub, hub, HAZARD_LIGHT, Math.max(1, Math.round(2 * sc)));
     }
   }
 
-  private drawEnemies(graphics: Phaser.GameObjects.Graphics): void {
+  private drawEnemies(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
     const runner = run.runner;
     const cx = TRACK_W / 2;
@@ -657,22 +1105,35 @@ export class CountMasterScene extends Phaser.Scene {
       }
       const sc = this.depth(y);
       const show = Math.min(enemy.n, 20);
-      graphics.fillStyle(ENEMY, 1);
+      const skin = ENEMY_SKINS[enemy.type];
+      const cell = Math.max(1, Math.round(1.5 * sc));
       for (let k = 0; k < show; k += 1) {
         const row = Math.floor(k / 5);
         const col = k % 5;
         const ex = cx + ((col - 2) * 15 + (row % 2 ? 5 : -3)) * sc;
         const ey = y + (10 + row * 13) * sc;
-        graphics.fillCircle(ex, ey, Math.max(1, 7 * 0.85 * sc));
+        stampSprite(
+          g,
+          IMP_SPRITE,
+          { X: skin.base, x: skin.dark, E: WHITE, P: VGA.black },
+          ex,
+          ey,
+          cell,
+        );
       }
-      graphics.fillStyle(ENEMY, 1);
-      graphics.fillRoundedRect(cx - 22 * sc, y - 22 * sc, 44 * sc, 22 * sc, 11 * sc);
-      labels.count.setVisible(true).setPosition(cx, y - 10 * sc).setScale(sc).setText(String(enemy.n));
+
+      // Count plate: a small navy nameplate above the squad.
+      bevelRect(g, Math.round(cx - 23), Math.round(y - 34), 46, 16, {
+        fill: TITLE,
+        light: CHROME_LIGHT,
+        dark: TITLE_DEEP,
+        thickness: 1,
+      });
+      labels.count.setVisible(true).setPosition(cx - 10, y - 26).setText(String(enemy.n));
       labels.icon
         .setVisible(true)
-        .setPosition(cx + 30 * sc, y - 10 * sc)
-        .setScale(sc)
-        .setText(enemy.type === "armored" ? "\u{1f6e1}" : enemy.type === "ranged" ? "\u{1f3f9}" : "\u2694");
+        .setPosition(cx + 9, y - 26)
+        .setText(enemy.type === "armored" ? "ARM" : enemy.type === "ranged" ? "RNG" : "MEL");
     });
 
     for (let index = run.course.enemies.length; index < this.enemyLabels.length; index += 1) {
@@ -682,7 +1143,7 @@ export class CountMasterScene extends Phaser.Scene {
     }
   }
 
-  private drawBoss(graphics: Phaser.GameObjects.Graphics): void {
+  private drawBoss(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
     const runner = run.runner;
     const hide = (): void => {
@@ -704,41 +1165,54 @@ export class CountMasterScene extends Phaser.Scene {
     const bossSize = (30 + Math.sin(run.t * 2) * 3) * sc;
     const color = this.bossColor(run.course.bossType);
 
-    graphics.fillStyle(color, 0.15 + Math.sin(run.t * 3) * 0.05);
-    graphics.fillCircle(cx, y, bossSize + 15 * sc);
-    graphics.fillStyle(BOSS, 1);
-    graphics.fillCircle(cx, y, bossSize);
-    graphics.fillStyle(GOLD, 1);
-    graphics.fillTriangle(cx - 10 * sc, y - bossSize, cx - 6 * sc, y - bossSize - 10 * sc, cx - 2 * sc, y - bossSize);
-    graphics.fillTriangle(cx - 2 * sc, y - bossSize, cx, y - bossSize - 12 * sc, cx + 2 * sc, y - bossSize);
-    graphics.fillTriangle(cx + 2 * sc, y - bossSize, cx + 6 * sc, y - bossSize - 10 * sc, cx + 10 * sc, y - bossSize);
+    // Dithered aura instead of an alpha glow.
+    ditherEllipse(g, cx, y, Math.round(bossSize + 14 * sc), Math.round(bossSize + 14 * sc), color, {
+      cellX: 4,
+      cellY: 2,
+    });
+    const spriteScale = Math.max(1, Math.round(2 * sc));
+    stampSprite(g, BOSS_SPRITE, this.bossPalette(run.course.bossType), cx, y, spriteScale);
 
-    graphics.fillStyle(0x000000, 0.7);
-    graphics.fillRoundedRect(cx - 25 * sc, y - 12 * sc, 50 * sc, 24 * sc, 12 * sc);
-    this.bossCount?.setVisible(true).setPosition(cx, y).setScale(sc).setText(String(run.course.boss));
-    this.bossLabel?.setVisible(true).setPosition(cx, y - bossSize - 15 * sc).setScale(sc).setText("BOSS");
+    bevelRect(g, Math.round(cx - 26), Math.round(y - 13), 52, 26, {
+      fill: WELL,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    this.bossCount?.setVisible(true).setPosition(cx, y).setText(String(run.course.boss));
+    this.bossLabel
+      ?.setVisible(true)
+      .setPosition(cx, Math.round(y - bossSize - 18))
+      .setText("BOSS");
     this.bossTypeText
       ?.setVisible(true)
-      .setPosition(cx, y - bossSize - 5 * sc)
-      .setScale(sc)
+      .setPosition(cx, Math.round(y - bossSize - 6))
       .setText(run.course.bossType.toUpperCase());
   }
 
   private bossColor(type: BossType): number {
-    if (type === "fire") return 0xe74c3c;
-    if (type === "ice") return 0x3498db;
-    return 0x8e44ad;
+    const raw = type === "fire" ? VGA.red : type === "ice" ? VGA.cyan : VGA.purple;
+    return snapToPalette(raw);
   }
 
-  private drawCrowd(graphics: Phaser.GameObjects.Graphics): void {
+  private bossPalette(type: BossType): Record<string, number> {
+    if (type === "fire") {
+      return { X: VGA.red, x: MIX.deepMaroon, G: VGA.yellow, E: WHITE, P: VGA.black };
+    }
+    if (type === "ice") {
+      return { X: VGA.cyan, x: VGA.navy, G: WHITE, E: WHITE, P: VGA.navy };
+    }
+    return { X: VGA.purple, x: MIX.deepPurple, G: VGA.magenta, E: VGA.yellow, P: VGA.black };
+  }
+
+  private drawCrowd(g: Phaser.GameObjects.Graphics): void {
     const run = this.session.run;
     const runner = run.runner;
 
     if (!runner.alive) {
       this.crowdCount?.setVisible(false);
-      graphics.lineStyle(4, BAD, 0.9);
-      graphics.lineBetween(runner.x - 14, CROWD_Y - 14, runner.x + 14, CROWD_Y + 14);
-      graphics.lineBetween(runner.x + 14, CROWD_Y - 14, runner.x - 14, CROWD_Y + 14);
+      pixelLine(g, runner.x - 14, CROWD_Y - 14, runner.x + 14, CROWD_Y + 14, VGA.red, 4);
+      pixelLine(g, runner.x + 14, CROWD_Y - 14, runner.x - 14, CROWD_Y + 14, VGA.red, 4);
       return;
     }
 
@@ -761,67 +1235,29 @@ export class CountMasterScene extends Phaser.Scene {
       const offset = OFFS[k];
       const unit = this.springs[k];
       if (!offset || !unit) continue;
-      const ux = runner.x + offset[0] + unit.ox + hitShake + lungeX;
-      const uy = CROWD_Y + offset[1] + unit.oy + attackOffset;
-      graphics.fillStyle(YOU, 1);
-      graphics.fillCircle(ux, uy, 7);
-      graphics.fillStyle(WHITE, 0.35);
-      graphics.fillCircle(ux - 2, uy - 2, 2.2);
+      const ux = Math.round(runner.x + offset[0] + unit.ox + hitShake + lungeX);
+      const uy = Math.round(CROWD_Y + offset[1] + unit.oy + attackOffset);
+      stampSprite(g, RUNNER_SPRITE, { H: GOLD, B: YOU }, ux, uy, 1);
       if (weapon && (k < 6 || k % 3 === 0)) {
-        this.drawWeapon(graphics, ux, uy, weapon, clamp(unit.vx * 0.022, -20, 20));
+        const sprite = WEAPON_SPRITES[weapon];
+        stampSprite(g, sprite.rows, sprite.palette, ux + 6, uy - 6, 1);
       }
     }
 
-    graphics.fillStyle(YOU, 1);
-    graphics.fillRoundedRect(runner.x - 24, CROWD_Y - 40, 48, 22, 11);
-    this.crowdCount?.setVisible(true).setPosition(runner.x, CROWD_Y - 29).setText(String(runner.n));
+    // Count plate above the crowd, the big readout of the run.
+    bevelRect(g, Math.round(runner.x - 28), CROWD_Y - 42, 56, 24, {
+      fill: TITLE,
+      light: CHROME_LIGHT,
+      dark: TITLE_DEEP,
+      thickness: 2,
+    });
+    this.crowdCount
+      ?.setVisible(true)
+      .setPosition(Math.round(runner.x), CROWD_Y - 30)
+      .setText(String(runner.n));
   }
 
-  private drawWeapon(
-    graphics: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    weapon: WeaponType,
-    tilt: number,
-  ): void {
-    const rad = (tilt * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const point = (dx: number, dy: number): [number, number] => [
-      x + dx * cos - dy * sin,
-      y + dx * sin + dy * cos,
-    ];
-
-    if (weapon === "sword") {
-      const [x1, y1] = point(5, -6);
-      const [x2, y2] = point(11, -12);
-      graphics.lineStyle(2.4, 0x95a5a6, 1);
-      graphics.lineBetween(x1, y1, x2, y2);
-    } else if (weapon === "spear") {
-      const [x1, y1] = point(4, 5);
-      const [x2, y2] = point(4, -12);
-      graphics.lineStyle(1.8, 0x8b4513, 1);
-      graphics.lineBetween(x1, y1, x2, y2);
-      graphics.fillStyle(0x95a5a6, 1);
-      graphics.fillCircle(x2, y2, 2);
-    } else if (weapon === "bow") {
-      const [x1, y1] = point(6, -7);
-      const [x2, y2] = point(2, 0);
-      const [x3, y3] = point(6, 7);
-      graphics.lineStyle(1.6, 0x8b4513, 1);
-      graphics.lineBetween(x1, y1, x2, y2);
-      graphics.lineBetween(x2, y2, x3, y3);
-    } else {
-      const [x1, y1] = point(4, 5);
-      const [x2, y2] = point(4, -10);
-      graphics.lineStyle(1.8, 0x8b4513, 1);
-      graphics.lineBetween(x1, y1, x2, y2);
-      graphics.fillStyle(0x9b59b6, 1);
-      graphics.fillCircle(x2, y2 - 2, 3);
-    }
-  }
-
-  private drawAttacks(graphics: Phaser.GameObjects.Graphics): void {
+  private drawAttacks(g: Phaser.GameObjects.Graphics): void {
     const t = this.session.run.t;
     for (let index = this.attacks.length - 1; index >= 0; index -= 1) {
       const attack = this.attacks[index];
@@ -831,56 +1267,102 @@ export class CountMasterScene extends Phaser.Scene {
         this.attacks.splice(index, 1);
         continue;
       }
-      const alpha = 1 - age / 0.6;
+      const shrink = clamp(1 - age / 0.6, 0, 1);
       if (attack.weapon === "sword") {
         const len = 30 + age * 60;
-        graphics.lineStyle(Math.max(1, 4 - age * 3), WHITE, alpha);
-        graphics.lineBetween(attack.x - len / 2, attack.y, attack.x + len / 2, attack.y - len / 2);
+        pixelLine(
+          g,
+          attack.x - len / 2,
+          attack.y,
+          attack.x + len / 2,
+          attack.y - len / 2,
+          WHITE,
+          Math.max(1, Math.round(4 * shrink)),
+        );
       } else if (attack.weapon === "spear") {
-        graphics.lineStyle(Math.max(1, 3 - age * 2), 0x95a5a6, alpha);
-        graphics.lineBetween(attack.x, attack.y - 40, attack.x, attack.y + 20);
-        graphics.fillStyle(0x95a5a6, alpha);
-        graphics.fillCircle(attack.x, attack.y - 40, Math.max(1, 5 - age * 3));
+        pixelLine(g, attack.x, attack.y - 40, attack.x, attack.y + 20, CHROME, Math.max(1, Math.round(3 * shrink)));
+        pixelEllipse(
+          g,
+          attack.x,
+          attack.y - 40,
+          Math.max(1, Math.round(5 * shrink)),
+          Math.max(1, Math.round(5 * shrink)),
+          CHROME,
+        );
       } else if (attack.weapon === "bow") {
         const dir = attack.x < TRACK_W / 2 ? 1 : -1;
-        const arrowX = attack.x + dir * age * 130;
-        graphics.lineStyle(2, 0x8b4513, alpha);
-        graphics.lineBetween(arrowX - dir * 15, attack.y, arrowX, attack.y);
-        graphics.fillStyle(0x95a5a6, alpha);
-        graphics.fillTriangle(
-          arrowX + dir * 8,
-          attack.y,
-          arrowX - dir * 3,
-          attack.y - 3,
-          arrowX - dir * 3,
-          attack.y + 3,
+        const arrowX = Math.round(attack.x + dir * age * 130);
+        pixelLine(g, arrowX - dir * 15, attack.y, arrowX, attack.y, MIX.brown, 2);
+        fillPolygon(
+          g,
+          [
+            [arrowX + dir * 8, attack.y],
+            [arrowX - dir * 3, attack.y - 3],
+            [arrowX - dir * 3, attack.y + 3],
+          ],
+          CHROME,
         );
       } else if (attack.weapon === "magic") {
-        graphics.lineStyle(Math.max(1, 3 - age * 2), 0x9b59b6, alpha);
-        graphics.strokeCircle(attack.x, attack.y, 10 + age * 40);
+        pixelEllipseOutline(
+          g,
+          attack.x,
+          attack.y,
+          Math.round(10 + age * 40),
+          Math.round(10 + age * 40),
+          VGA.purple,
+          Math.max(1, Math.round(3 * shrink)),
+        );
       } else {
-        graphics.fillStyle(YOU, alpha * 0.7);
-        graphics.fillCircle(attack.x, attack.y, 5 + age * 15);
+        pixelEllipseOutline(
+          g,
+          attack.x,
+          attack.y,
+          Math.round(5 + age * 15),
+          Math.round(5 + age * 15),
+          YOU,
+          2,
+        );
       }
     }
   }
 
-  private drawParticles(graphics: Phaser.GameObjects.Graphics): void {
+  private drawParticles(g: Phaser.GameObjects.Graphics): void {
     for (const particle of this.particles) {
-      const alpha = clamp(particle.life / particle.maxLife, 0, 1);
+      const fade = clamp(particle.life / particle.maxLife, 0, 1);
+      const size = Math.max(1, Math.round(particle.size * (0.5 + fade * 0.5)));
       if (particle.kind === "spark") {
-        graphics.lineStyle(Math.max(1, particle.size * 0.6), particle.color, alpha);
-        graphics.lineBetween(
+        pixelLine(
+          g,
           particle.x - particle.vx * 0.02,
           particle.y - particle.vy * 0.02,
           particle.x,
           particle.y,
+          particle.color,
+          Math.max(1, Math.round(size * 0.6)),
         );
+      } else if (particle.kind === "star") {
+        pixelRect(g, Math.round(particle.x) - size, Math.round(particle.y), size * 3, size, particle.color);
+        pixelRect(g, Math.round(particle.x), Math.round(particle.y) - size, size, size * 3, particle.color);
       } else {
-        graphics.fillStyle(particle.color, alpha);
-        graphics.fillCircle(particle.x, particle.y, particle.size * (0.5 + alpha * 0.5));
+        pixelRect(g, Math.round(particle.x), Math.round(particle.y), size, size, particle.color);
       }
     }
+  }
+
+  private drawCountdown(): void {
+    const run = this.session.run;
+    const show =
+      !this.shell.isPaused() &&
+      !this.shell.isDialogOpen() &&
+      (run.phase === "count" || (run.phase === "running" && run.t < COUNTDOWN + 0.6));
+    this.countText?.setVisible(show);
+    if (!show || !this.countText) return;
+    const label =
+      run.phase === "count" ? String(Math.max(1, Math.ceil(COUNTDOWN - run.t))) : "GO!";
+    this.countText.setText(label).setPosition(Math.round(TRACK_W / 2), 300);
+    // Stepped pop: four discrete sizes per count, never a smooth tween.
+    const step = Math.floor(clamp((COUNTDOWN - run.t) % 1, 0, 1) * 4) / 4;
+    this.countText.setScale(1 + step * 0.25);
   }
 
   /* -------------------------------- effects ---------------------------------- */
@@ -895,7 +1377,7 @@ export class CountMasterScene extends Phaser.Scene {
           this.spawnFx(`${event.op} \u2192 ${event.n}`, event.x, CROWD_Y - 55, TEXT_GOOD);
         } else {
           this.impulse(event.x < TRACK_W / 2 ? -1 : 1, 110, 70);
-          this.burst(event.x, CROWD_Y - 20, BAD, 8, "spark");
+          this.burst(event.x, CROWD_Y - 20, BAD_LIGHT, 8, "spark");
           this.burst(event.x, CROWD_Y, GOLD, 8, "spark");
           this.spawnFx(`${event.op} \u2192 ${event.n}`, event.x, CROWD_Y - 55, TEXT_BAD);
         }
@@ -904,8 +1386,8 @@ export class CountMasterScene extends Phaser.Scene {
         this.burst(event.x, CROWD_Y - 40, GOLD, 8, "star");
       } else if (event.type === "obstacle") {
         this.impulse(event.x < runner.x ? -1 : 1, 240, 150);
-        this.burst(event.x, CROWD_Y, HAMMER, 16, "spark");
-        this.burst(runner.x, CROWD_Y - 20, BAD, 8, "blood");
+        this.burst(event.x, CROWD_Y, HAZARD, 16, "spark");
+        this.burst(runner.x, CROWD_Y - 20, BAD_LIGHT, 8, "blood");
         this.spawnFx(`-${event.lost}`, runner.x, CROWD_Y - 55, TEXT_BAD);
       } else if (event.type === "enemy") {
         this.attacks.push({
@@ -922,11 +1404,11 @@ export class CountMasterScene extends Phaser.Scene {
             CROWD_Y - 55,
             TEXT_GOOD,
           );
-          this.burst(TRACK_W / 2, CROWD_Y, BAD, 12, "blood");
+          this.burst(TRACK_W / 2, CROWD_Y, BAD_LIGHT, 12, "blood");
           this.impulse(Math.sign(event.x - TRACK_W / 2) * 0.6, 85, 50);
         } else {
           this.spawnFx("Overrun!", event.x, CROWD_Y - 55, TEXT_BAD);
-          this.burst(event.x, CROWD_Y, BAD, 18, "blood");
+          this.burst(event.x, CROWD_Y, BAD_LIGHT, 18, "blood");
           this.impulse(Math.sign(event.x - TRACK_W / 2), 260, 170);
         }
       } else if (event.type === "combo") {
@@ -936,7 +1418,7 @@ export class CountMasterScene extends Phaser.Scene {
         this.burst(TRACK_W / 2, CROWD_Y - 60, GOLD, 30, "star");
         this.burst(TRACK_W / 2, CROWD_Y, GOLD, 20, "star");
       } else if (event.type === "death") {
-        this.burst(runner.x, CROWD_Y, BAD, 20, "blood");
+        this.burst(runner.x, CROWD_Y, BAD_LIGHT, 20, "blood");
       } else if (event.type === "cheat") {
         this.spawnFx(event.label, runner.x, CROWD_Y - 70, TEXT_GOLD);
       }
@@ -961,7 +1443,14 @@ export class CountMasterScene extends Phaser.Scene {
     }
   }
 
-  private burst(x: number, y: number, color: number, count: number, kind: ParticleKind = "circle"): void {
+  private burst(
+    x: number,
+    y: number,
+    color: number,
+    count: number,
+    kind: ParticleKind = "circle",
+  ): void {
+    const snapped = snapToPalette(color);
     for (let index = 0; index < count; index += 1) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 40 + Math.random() * 120;
@@ -974,7 +1463,7 @@ export class CountMasterScene extends Phaser.Scene {
         life,
         maxLife: life,
         size: 1.5 + Math.random() * 3,
-        color,
+        color: snapped,
         gravity: kind === "blood" ? 350 : 200,
         kind,
       });
@@ -1025,13 +1514,22 @@ export class CountMasterScene extends Phaser.Scene {
 
   /* ----------------------------------- HUD ----------------------------------- */
 
-  private statusText(): string {
+  private statusLabel(): string {
     const run = this.session.run;
     if (this.shell.isPaused()) return "Paused";
     if (this.shell.isDialogOpen()) return "Menu";
     if (run.phase === "count") return "Starting";
     if (run.phase === "running") return run.t > run.mods.time ? "Time!" : "Racing";
     return run.winner ? "You won!" : "You lost";
+  }
+
+  private hintLabel(): string {
+    const run = this.session.run;
+    if (this.shell.isPaused()) return "P RESUME";
+    if (this.shell.isDialogOpen()) return "ESC CLOSE";
+    if (run.phase === "count") return "GET READY";
+    if (run.phase === "running") return "DRAG \u00b7 \u2190 \u2192";
+    return "R RESTART";
   }
 
   private updateHud(): void {
@@ -1044,7 +1542,18 @@ export class CountMasterScene extends Phaser.Scene {
     this.shell.setChip("target", String(run.course.boss + 1));
     this.shell.setChip("boss", String(run.course.boss));
     this.shell.setChip("weapon", bestWeapon(runner) ?? "\u2013");
-    this.shell.setChip("status", this.statusText());
+    this.shell.setChip("status", this.statusLabel());
+
+    this.levelText?.setText(run.level > CAMPAIGN_LEVELS ? `LV ${run.level} \u221e` : `LV ${run.level}`);
+    this.crowdHudValue?.setText(String(runner.n));
+    this.bossHudValue?.setText(String(run.course.boss));
+    this.weaponHudValue?.setText((bestWeapon(runner) ?? "none").toUpperCase());
+    this.trackHudValue?.setText(
+      `${Math.floor(Math.min(runner.dist, run.course.len))}/${run.course.len}`,
+    );
+    this.statusLine?.setText(this.statusLabel());
+    this.hintLine?.setText(this.hintLabel());
+    this.drawHudMeter();
   }
 
   /* --------------------------------- dialogs --------------------------------- */

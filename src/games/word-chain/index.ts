@@ -3,7 +3,8 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { WordChainLevel } from "./levels";
 import { CHAIN_ADAPTER, CHAIN_RACE } from "./online";
 import { WordChainScene } from "./scene";
@@ -61,33 +62,48 @@ class WordChainGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const cheat = (label: string, run: () => void, variant?: "primary"): DialogAction => ({
-      label,
-      variant,
-      onClick: run,
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are for practice: they flag the round and stop best-score saving.",
-      }),
-      actions: [
-        cheat("Reveal a word", () => scene.revealCheat()),
-        cheat("Auto-play", () => scene.autoplayCheat()),
-        cheat("+15 seconds", () => scene.timeCheat()),
-        cheat("Freeze timer", () => scene.freezeCheat()),
-        cheat("+2 skips", () => scene.skipsCheat(), "primary"),
+    this.shell.showCheats({
+      note: "Cheats are for practice: they flag the round and stop best-score saving.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("reveal", "Reveal a word", () => {
+            this.shell.hideDialog("cheats");
+            scene.revealCheat();
+          }),
+          cheatAction("auto", "Auto-play", () => {
+            this.shell.hideDialog("cheats");
+            scene.autoplayCheat();
+          }),
+          cheatAction("time", "+15 seconds", () => {
+            this.shell.hideDialog("cheats");
+            scene.timeCheat();
+          }),
+          cheatAction("freeze", "Freeze timer", () => {
+            this.shell.hideDialog("cheats");
+            scene.freezeCheat();
+          }),
+          cheatAction(
+            "skips",
+            "+2 skips",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.skipsCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
     });
   }

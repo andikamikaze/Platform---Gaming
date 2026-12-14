@@ -31,7 +31,7 @@ describe("military-empire-tycoon game wiring", () => {
     expect(militaryEmpireTycoonGame.meta.pad?.actions?.map((action) => action.id)).toEqual(["ok", "tax"]);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(9);
-    expect(shell.root.querySelectorAll(".shell-key.dpad")).toHaveLength(4);
+    expect(shell.root.querySelectorAll(".shell-stick")).toHaveLength(1);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

@@ -123,7 +123,7 @@ export class Target24Session {
     this.lastSecond = -1;
   }
 
-  /** Shell "Restart": legacy R key, back to the first unlocked level. */
+  /** Pause-menu "Replay" (legacy R key): back to the first unlocked level. */
   restartRun(): void {
     this.cleared = 0;
     this.begin(this.progress.unlocked);

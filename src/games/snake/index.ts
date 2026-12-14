@@ -3,6 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SnakeOnline } from "./online";
 import { SnakeScene } from "./scene";
@@ -59,57 +60,35 @@ class SnakeGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const grid = h("div", { class: "shell-cheats" });
-    for (const key of CHEAT_KEYS) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${CHEAT_LABELS[key]}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    grid.append(
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.disableCheats();
-            this.cheats();
-          },
-        },
-        "Disable all",
-      ),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats make the run easier but disable best-score saving and level unlocks.",
-        }),
-        grid,
-        h("p", {
-          class: "shell-cheat-note",
-          text: CHEAT_KEYS.map((key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`).join(" "),
-        }),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: `Cheats make the run easier but disable best-score saving and level unlocks. ${CHEAT_KEYS.map(
+        (key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`,
+      ).join(" ")}`,
+      sections: [
+        cheatSection(
+          "cheats",
+          "Cheats",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("disable", "Disable all", () => this.scene.disableCheats()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {
@@ -165,6 +144,7 @@ export const snakeGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

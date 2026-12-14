@@ -1,10 +1,26 @@
 /*
  * Phaser view for Pong. All rules and match state live in logic.ts/session.ts;
- * this file draws the court, paddles, ball and pickups, and turns keyboard,
- * pointer and touch-pad input into session input.
+ * this file draws the court, paddles, ball and pickups inside a retro OS
+ * window, and turns keyboard, pointer and touch-pad input into session input.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ABILITIES,
@@ -18,23 +34,52 @@ import {
   paddleHeight,
   piOfSide,
   predictTrajectory,
+  type AbilityType,
+  type Ball,
   type PongState,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { type CheatKey, PongSession, type PongResult } from "./session";
 
-const COURT_BG = 0x0b1120;
-const COURT_FILL = 0x151b26;
-const COURT_LINE = 0x334155;
-const MID_LINE = 0x475569;
-const BALL_COL = 0xf8fafc;
-const ME_COL = 0x818cf8;
-const FOE_COL = 0xe2e8f0;
-const OBS_COL = 0x2b3444;
-const OBS_EDGE = 0x64748b;
-const HINT_COL = 0xfacc15;
+const C = cartridge("pong");
+
+/* -------------------------------- VGA roles -------------------------------- */
+
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WELL = VGA.black;
+const NET = VGA.gray;
+const NET_LIGHT = MIX.silverLight;
+
+const PLAYER = C.accent;
+const RIVAL = C.rival;
+const BALL = C.text;
+const REWARD = C.reward;
+
+/* ----------------------------- virtual canvas ----------------------------- */
+
+/** The physics court is W x H, placed inside a taller OS window. */
+const COURT_X = 6;
+const COURT_Y = 70;
+const VW = 652;
+const VH = COURT_Y + H + 34;
+const STATUS_Y = VH - 28;
+const STRIP_Y = 22;
+const WELL_W = 72;
+const WELL_H = 38;
+const SCORE_Y = STRIP_Y + 4;
+const LEFT_WELL_X = 166;
+const RIGHT_WELL_X = VW - LEFT_WELL_X - WELL_W;
+const CENTER_X = VW / 2;
+const STATUS_CHARS = 86;
 const HUD_INTERVAL_MS = 100;
-const MAX_PICKUP_TEXTS = 4;
 
 interface WorldMetrics {
   originX: number;
@@ -47,8 +92,29 @@ export interface PongSceneHooks {
   onCheats: () => void;
 }
 
-function colorOf(hex: string): number {
-  return Number.parseInt(hex.slice(1), 16);
+/** 8x8 window icon: two paddles and a ball, stamped in the title bar. */
+const WINDOW_ICON = [
+  "X....Y..",
+  "X....Y..",
+  ".....Y..",
+  "..W.....",
+  "..W.....",
+  ".....Y..",
+  "X....Y..",
+  "X....Y..",
+] as const;
+
+/** Compact 7x7 pickup glyphs; the tile itself carries the ability colour. */
+const PICKUP_GLYPHS: Record<AbilityType, readonly string[]> = {
+  grow: ["...X...", "..XXX..", ".XXXXX.", "...X...", "...X...", "...X...", "...X..."],
+  fast: ["....XX.", "...XX..", "..XX...", ".XXXXX.", "...XX..", "..XX...", ".XX...."],
+  slow: ["X..X..X", ".X.X.X.", "..XXX..", "XXXXXXX", "..XXX..", ".X.X.X.", "X..X..X"],
+  ball: ["..XXX..", ".XXXXX.", "XXXXXXX", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX.."],
+  shield: ["XXXXXXX", "XXXXXXX", "XXXXXXX", ".XXXXX.", ".XXXXX.", "..XXX..", "...X..."],
+};
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
 }
 
 export class PongScene extends Phaser.Scene {
@@ -57,17 +123,23 @@ export class PongScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PongSceneHooks;
 
+  private deskG: Phaser.GameObjects.Graphics | null = null;
   private world: Phaser.GameObjects.Container | null = null;
   private courtG: Phaser.GameObjects.Graphics | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private dynamicG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private bigL: Phaser.GameObjects.Text | null = null;
   private bigR: Phaser.GameObjects.Text | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleHint: Phaser.GameObjects.Text | null = null;
+  private targetText: Phaser.GameObjects.Text | null = null;
+  private youText: Phaser.GameObjects.Text | null = null;
+  private foeText: Phaser.GameObjects.Text | null = null;
   private serveText: Phaser.GameObjects.Text | null = null;
   private captionText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
-  private pickupTexts: Phaser.GameObjects.Text[] = [];
 
   private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
   private readonly keys = { up: false, down: false };
@@ -77,6 +149,8 @@ export class PongScene extends Phaser.Scene {
   private clockMs = 0;
   private lastStaticKey = "";
   private toastTween: Phaser.Tweens.Tween | null = null;
+  private trail: Array<{ x: number; y: number }> = [];
+  private lastBall: { x: number; y: number } | null = null;
 
   constructor(shell: GameShell, hooks: PongSceneHooks) {
     super("pong");
@@ -90,7 +164,8 @@ export class PongScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COURT_BG);
+    this.cameras.main.setBackgroundColor(DESK);
+    this.deskG = this.add.graphics();
     this.world = this.add.container(0, 0);
     this.courtG = this.add.graphics();
     this.bigL = this.scoreText();
@@ -98,29 +173,36 @@ export class PongScene extends Phaser.Scene {
     this.staticG = this.add.graphics();
     this.hintG = this.add.graphics();
     this.dynamicG = this.add.graphics();
+    this.toastBox = this.add.graphics();
 
-    this.pickupTexts = Array.from({ length: MAX_PICKUP_TEXTS }, () =>
-      this.add
-        .text(0, 0, "", { fontFamily: "system-ui, sans-serif", fontSize: "14px", fontStyle: "bold" })
-        .setOrigin(0.5)
-        .setVisible(false),
-    );
+    this.titleText = this.add
+      .text(0, 0, "PONG.EXE", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleHint = this.add
+      .text(0, 0, "W/S OR ARROWS \u00b7 B: PAD", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(1, 0.5);
+    this.targetText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0.5);
+    this.youText = this.add
+      .text(0, 0, "YOU", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(1, 0.5);
+    this.foeText = this.add
+      .text(0, 0, "AI", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5);
     this.serveText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "13px", color: "#cbd5e1" })
+      .text(0, 0, "", {
+        ...pixelTextStyle(14, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(TITLE),
+        padding: { x: 8, y: 3 },
+      })
       .setOrigin(0.5);
     this.captionText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: "#94a3b8" })
-      .setOrigin(0.5, 1);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK)))
+      .setOrigin(0.5);
     this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: "#f8fafc",
-        backgroundColor: "rgba(2,6,23,0.8)",
-        padding: { x: 8, y: 4 },
-      })
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0.5)
       .setAlpha(0);
 
     this.world.add([
@@ -130,7 +212,12 @@ export class PongScene extends Phaser.Scene {
       this.staticG,
       this.hintG,
       this.dynamicG,
-      ...this.pickupTexts,
+      this.toastBox,
+      this.titleText,
+      this.titleHint,
+      this.targetText,
+      this.youText,
+      this.foeText,
       this.serveText,
       this.captionText,
       this.toastText,
@@ -232,6 +319,8 @@ export class PongScene extends Phaser.Scene {
   private resetView(): void {
     this.lastStaticKey = "";
     this.pointerY = null;
+    this.trail = [];
+    this.lastBall = null;
     this.render(true);
     this.updateHud();
   }
@@ -246,7 +335,7 @@ export class PongScene extends Phaser.Scene {
   }
 
   private localY(pointer: Phaser.Input.Pointer): number {
-    return (pointer.y - this.metrics.originY) / this.metrics.scale;
+    return (pointer.y - this.metrics.originY) / this.metrics.scale - COURT_Y;
   }
 
   private pointerIsMouse(pointer: Phaser.Input.Pointer): boolean {
@@ -387,21 +476,37 @@ export class PongScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 12;
-    const captionSpace = 24;
+    const margin = 10;
     const padReserve = this.padVisible ? Math.min(140, height * 0.22) : 0;
     const availableW = Math.max(160, width - margin * 2);
-    const availableH = Math.max(120, height - margin * 2 - padReserve - captionSpace);
-    const scale = clamp(Math.min(availableW / W, availableH / H), 0.15, 2.4);
+    const availableH = Math.max(120, height - margin * 2 - padReserve);
+    const scale = clamp(Math.min(availableW / VW, availableH / VH), 0.15, 2.4);
     this.metrics = {
-      originX: (width - W * scale) / 2,
-      originY: margin + captionSpace + Math.max(0, (availableH - H * scale) / 2),
+      originX: Math.round((width - VW * scale) / 2),
+      originY: Math.round(margin + Math.max(0, (availableH - VH * scale) / 2)),
       scale,
     };
     this.world?.setPosition(this.metrics.originX, this.metrics.originY);
     this.world?.setScale(scale);
-    this.captionText?.setPosition(W / 2, -6);
-    this.toastText?.setPosition(W / 2, 8);
+
+    const desk = this.deskG;
+    if (desk) {
+      desk.clear();
+      ditherFill(desk, 0, 0, width, height, DESK, DESK_DEEP, DITHER.check50, 4);
+    }
+
+    const scoreMid = SCORE_Y + WELL_H / 2;
+    this.titleText?.setPosition(22, 13);
+    this.titleHint?.setPosition(VW - 10, 13);
+    this.youText?.setPosition(LEFT_WELL_X - 6, scoreMid);
+    this.foeText?.setPosition(RIGHT_WELL_X + WELL_W + 6, scoreMid);
+    this.targetText?.setPosition(CENTER_X, scoreMid);
+    this.bigL?.setPosition(LEFT_WELL_X + WELL_W / 2, scoreMid);
+    this.bigR?.setPosition(RIGHT_WELL_X + WELL_W / 2, scoreMid);
+    this.serveText?.setPosition(COURT_X + W / 2, COURT_Y + H / 2 + 52);
+    this.captionText?.setPosition(COURT_X + W / 2, STATUS_Y + 11);
+    this.toastText?.setPosition(COURT_X + W / 2, COURT_Y + 11);
+
     this.render(true);
   }
 
@@ -409,12 +514,7 @@ export class PongScene extends Phaser.Scene {
 
   private scoreText(): Phaser.GameObjects.Text {
     return this.add
-      .text(0, 0, "0", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "76px",
-        color: "#334155",
-      })
+      .text(0, 0, "0", pixelTextStyle(32, hex(TITLE), { family: "display" }))
       .setOrigin(0.5);
   }
 
@@ -429,23 +529,26 @@ export class PongScene extends Phaser.Scene {
     this.drawDynamic(state);
     this.drawHint(state);
 
-    this.bigL?.setPosition(165, 150).setText(String(state.score[0]));
-    this.bigR?.setPosition(475, 150).setText(String(state.score[1]));
+    this.bigL?.setText(String(state.score[0]));
+    this.bigR?.setText(String(state.score[1]));
+    this.targetText?.setText(`FIRST TO ${this.session.target}`);
     this.captionText?.setText(
-      `${levelLabel(this.session.levelIndex)} \u00b7 ${this.session.level.name} \u00b7 first to ${this.session.target}`,
+      truncate(
+        `${levelLabel(this.session.levelIndex)} \u00b7 ${this.session.level.name} \u00b7 first to ${this.session.target}`,
+        STATUS_CHARS,
+      ),
     );
+
     if (state.phase === "serve") {
       this.serveText
         ?.setVisible(true)
         .setText(
           `${state.server === 0 ? "You" : "AI"} serve in ${Math.max(0.1, state.serveT).toFixed(1)}s`,
-        )
-        .setPosition(W / 2, H / 2 + 46);
+        );
     } else if (state.phase === "over") {
       this.serveText
         ?.setVisible(true)
-        .setText(state.winner === 0 ? "You win!" : "AI wins")
-        .setPosition(W / 2, H / 2 + 46);
+        .setText(state.winner === 0 ? "You win!" : "AI wins");
     } else {
       this.serveText?.setVisible(false);
     }
@@ -455,24 +558,99 @@ export class PongScene extends Phaser.Scene {
     const g = this.staticG;
     if (!g) return;
     g.clear();
-    const g2 = this.courtG;
-    if (g2) {
-      g2.clear();
-      g2.fillStyle(COURT_FILL, 1);
-      g2.fillRoundedRect(0, 0, W, H, 14);
-      g2.lineStyle(2, COURT_LINE, 1);
-      g2.strokeRoundedRect(1, 1, W - 2, H - 2, 14);
-      g2.lineStyle(3, MID_LINE, 0.7);
-      for (let y = 14; y < H - 14; y += 20) {
-        g2.lineBetween(W / 2, y, W / 2, Math.min(H - 14, y + 8));
+
+    const chrome = this.courtG;
+    if (chrome) {
+      chrome.clear();
+
+      /* Silver application window with a navy title bar. */
+      bevelRect(chrome, 0, 0, VW, VH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(chrome, 4, 4, VW - 8, 18, TITLE);
+      pixelRect(chrome, 4, 21, VW - 8, 1, TITLE_DEEP);
+      stampSprite(chrome, WINDOW_ICON, { X: VGA.white, Y: VGA.silver, W: VGA.yellow }, 12, 13, 1);
+
+      /* Sunken score wells in the toolbar strip. */
+      wellRect(chrome, LEFT_WELL_X, SCORE_Y, WELL_W, WELL_H, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      wellRect(chrome, RIGHT_WELL_X, SCORE_Y, WELL_W, WELL_H, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+
+      /* Black court as a deep sunken well. */
+      wellRect(chrome, COURT_X - 2, COURT_Y - 2, W + 4, H + 4, WELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+
+      /* Dashed center net with a light leading edge. */
+      const netX = COURT_X + W / 2 - 2;
+      for (let y = COURT_Y + 12; y < COURT_Y + H - 12; y += 28) {
+        pixelRect(chrome, netX, y, 4, 12, NET);
+        pixelRect(chrome, netX, y, 2, 12, NET_LIGHT);
+      }
+
+      /* Stepped corner brackets inside the court. */
+      const bracket = MIX.deepGray;
+      const inset = 10;
+      const arm = 14;
+      for (const [cx, cy, sx, sy] of [
+        [COURT_X + inset, COURT_Y + inset, 1, 1],
+        [COURT_X + W - inset, COURT_Y + inset, -1, 1],
+        [COURT_X + inset, COURT_Y + H - inset, 1, -1],
+        [COURT_X + W - inset, COURT_Y + H - inset, -1, -1],
+      ] as const) {
+        pixelRect(chrome, sx > 0 ? cx : cx - arm, sy > 0 ? cy : cy - 2, arm, 2, bracket);
+        pixelRect(chrome, sx > 0 ? cx : cx - 2, sy > 0 ? cy : cy - arm, 2, arm, bracket);
+      }
+
+      /* Status bar well at the bottom of the window. */
+      wellRect(chrome, COURT_X, STATUS_Y, W, 20, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
+
+    /* Obstacles: raised VGA blocks with a dithered skirt. */
+    for (const o of this.session.state.level.obstacles) {
+      const x = COURT_X + Math.round(o.x);
+      const y = COURT_Y + Math.round(o.y);
+      const w = Math.round(o.w);
+      const hgt = Math.round(o.h);
+      if (w <= 0 || hgt <= 0) continue;
+      bevelRect(g, x, y, w, hgt, {
+        fill: VGA.navy,
+        light: VGA.blue,
+        dark: VGA.black,
+        thickness: 2,
+      });
+      if (w > 8 && hgt > 8) {
+        ditherFill(g, x + 2, y + hgt - 6, w - 4, 4, VGA.navy, MIX.deepNavy, DITHER.check50, 2);
       }
     }
-    for (const o of this.session.state.level.obstacles) {
-      g.fillStyle(OBS_COL, 1);
-      g.fillRoundedRect(o.x, o.y, o.w, o.h, 5);
-      g.lineStyle(1, OBS_EDGE, 0.9);
-      g.strokeRoundedRect(o.x, o.y, o.w, o.h, 5);
+  }
+
+  /** Keeps a short trail of past ball positions, clearing it on teleports. */
+  private pushTrail(ball: Ball): void {
+    const last = this.lastBall;
+    if (!last || Math.hypot(ball.x - last.x, ball.y - last.y) > 30) {
+      this.trail = [];
+    } else if (Math.hypot(ball.x - last.x, ball.y - last.y) >= 3) {
+      this.trail.push({ x: last.x, y: last.y });
+      if (this.trail.length > 7) this.trail.shift();
     }
+    this.lastBall = { x: ball.x, y: ball.y };
   }
 
   private drawDynamic(state: PongState): void {
@@ -480,50 +658,93 @@ export class PongScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const cheats = this.session.cheats;
+    const ox = COURT_X;
+    const oy = COURT_Y;
 
+    /* Goal shields: dithered curtain along the defended edge. */
     for (const side of ["left", "right"] as const) {
       const pi = piOfSide(state, side);
       const shield = state.fx[pi].shield;
       if (shield <= 0) continue;
-      g.lineStyle(4, pi === 0 ? ME_COL : FOE_COL, 0.35 + 0.65 * Math.min(1, shield / 3));
-      const x = side === "left" ? 8 : W - 8;
-      for (let y = 18; y < H - 18; y += 11) g.lineBetween(x, y, x, Math.min(H - 18, y + 2));
+      const color = pi === 0 ? PLAYER : RIVAL;
+      const strength = Math.min(1, shield / 3);
+      const x = ox + (side === "left" ? 4 : W - 8);
+      for (let y = oy + 16; y < oy + H - 16; y += 8) {
+        pixelRect(g, x, y, 4, 4, color);
+        if (strength > 0.4) {
+          pixelRect(g, x + (side === "left" ? 4 : -2), y + 4, 2, 2, color);
+        }
+      }
     }
 
+    /* Paddles: chunky beveled blocks with a dithered grip. */
     for (const pi of [0, 1] as const) {
       const side = state.sides[pi];
-      const height = paddleHeight(state, pi, cheats);
-      const x = side === "left" ? PADX : W - PADX - PW;
-      g.fillStyle(pi === 0 ? ME_COL : FOE_COL, 1);
-      g.fillRoundedRect(x, state.pads[side] - height / 2, PW, height, PW / 2);
+      const height = Math.round(paddleHeight(state, pi, cheats));
+      const x = ox + (side === "left" ? PADX : W - PADX - PW);
+      const y = oy + Math.round(state.pads[side] - height / 2);
+      const base = pi === 0 ? PLAYER : RIVAL;
+      const dark = pi === 0 ? VGA.teal : VGA.purple;
+      bevelRect(g, x, y, PW, height, {
+        fill: base,
+        light: VGA.white,
+        dark,
+        thickness: 2,
+      });
+      if (height > 18) {
+        ditherFill(g, x + 3, y + 4, PW - 6, height - 8, base, dark, DITHER.check25, 2);
+      }
+    }
+
+    /* Ball: square pixel with a stepped trail behind it. */
+    this.pushTrail(state.ball);
+    for (let index = 0; index < this.trail.length; index += 1) {
+      const pos = this.trail[index];
+      if (!pos) continue;
+      const k = (index + 1) / this.trail.length;
+      const size = Math.max(2, Math.round(2 + k * 6));
+      const color = k > 0.66 ? VGA.silver : k > 0.33 ? VGA.gray : MIX.inkMuted;
+      pixelRect(
+        g,
+        ox + Math.round(pos.x) - Math.floor(size / 2),
+        oy + Math.round(pos.y) - Math.floor(size / 2),
+        size,
+        size,
+        color,
+      );
     }
 
     const blink =
       state.phase === "serve"
         ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.clockMs / 140))
         : 1;
-    g.fillStyle(BALL_COL, blink);
-    g.fillCircle(state.ball.x, state.ball.y, R);
+    const size = Math.max(6, Math.round(R * 2) - 2);
+    const half = Math.floor(size / 2);
+    const bx = ox + Math.round(state.ball.x);
+    const by = oy + Math.round(state.ball.y);
+    g.fillStyle(VGA.gray, blink);
+    g.fillRect(bx - half - 1, by - half - 1, size + 2, size + 2);
+    g.fillStyle(BALL, blink);
+    g.fillRect(bx - half, by - half, size, size);
+    g.fillStyle(VGA.silver, blink);
+    g.fillRect(bx - half, by + half - 2, size, 2);
+    g.fillRect(bx + half - 2, by - half, 2, size);
 
-    for (let index = 0; index < this.pickupTexts.length; index += 1) {
-      const label = this.pickupTexts[index];
-      if (!label) continue;
-      const pickup = state.pickups[index];
-      if (!pickup) {
-        label.setVisible(false);
-        continue;
-      }
-      const def = ABILITIES[pickup.type];
-      const color = colorOf(def.color);
-      g.fillStyle(COURT_FILL, 0.92);
-      g.fillCircle(pickup.x, pickup.y, 13);
-      g.lineStyle(2, color, Math.max(0.3, Math.min(1, pickup.t / 2)));
-      g.strokeCircle(pickup.x, pickup.y, 13);
-      label
-        .setVisible(true)
-        .setText(def.icon)
-        .setColor(def.color)
-        .setPosition(pickup.x, pickup.y + 1);
+    /* Pickups: beveled icon tiles; they blink out just before expiring. */
+    const blinkTile = Math.floor(this.clockMs / 120) % 2 === 0;
+    for (const pickup of state.pickups) {
+      if (pickup.t < 2 && !blinkTile) continue;
+      const color = snapToPalette(ABILITIES[pickup.type].color);
+      const px = ox + Math.round(pickup.x);
+      const py = oy + Math.round(pickup.y);
+      bevelRect(g, px - 12, py - 12, 24, 24, {
+        fill: VGA.black,
+        light: color,
+        dark: MIX.deepGray,
+        thickness: 2,
+      });
+      ditherFill(g, px - 8, py - 8, 16, 16, VGA.black, color, DITHER.check25, 2);
+      stampSprite(g, PICKUP_GLYPHS[pickup.type], { X: VGA.white }, px, py, 2);
     }
   }
 
@@ -534,17 +755,30 @@ export class PongScene extends Phaser.Scene {
     if (!this.session.hintOn) return;
     if (state.phase === "play") {
       const points = predictTrajectory(state, this.session.cheats, 1.5);
-      g.fillStyle(HINT_COL, 0.75);
-      for (const point of points) g.fillCircle(point.x, point.y, 2.5);
+      for (let index = 0; index < points.length; index += 1) {
+        const point = points[index];
+        if (!point) continue;
+        const size = index % 3 === 0 ? 3 : 2;
+        pixelRect(
+          g,
+          COURT_X + Math.round(point.x),
+          COURT_Y + Math.round(point.y),
+          size,
+          size,
+          REWARD,
+        );
+      }
     } else if (state.phase === "serve") {
-      g.lineStyle(1.5, HINT_COL, 0.45);
       const length = 150;
       for (const angle of [-0.22, 0, 0.22]) {
-        g.lineBetween(
-          W / 2,
-          H / 2,
-          W / 2 + Math.cos(angle) * length * state.serveDir,
-          H / 2 + Math.sin(angle) * length,
+        pixelLine(
+          g,
+          COURT_X + W / 2,
+          COURT_Y + H / 2,
+          COURT_X + W / 2 + Math.cos(angle) * length * state.serveDir,
+          COURT_Y + H / 2 + Math.sin(angle) * length,
+          REWARD,
+          1,
         );
       }
     }
@@ -552,15 +786,33 @@ export class PongScene extends Phaser.Scene {
 
   private showToast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
-    text.setText(message).setAlpha(1);
+    const box = this.toastBox;
+    if (!text || !box) return;
+    const label = truncate(message, 60);
+    const width = Math.max(120, label.length * 7 + 24);
+    const height = 24;
+    const x = Math.round(COURT_X + W / 2 - width / 2);
+    const y = COURT_Y + 10;
+    box.clear();
+    hardShadow(box, x, y, width, height, 2, VGA.black);
+    bevelRect(box, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    text
+      .setText(label)
+      .setPosition(COURT_X + W / 2, y + height / 2)
+      .setAlpha(1);
     this.toastTween?.stop();
     this.toastTween = this.tweens.add({
       targets: text,
       alpha: 0,
       delay: 1400,
-      duration: 350,
-      ease: "Power2",
+      duration: 360,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onComplete: () => box.clear(),
     });
   }
 

@@ -3,6 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { GqQuestion } from "./logic";
 import { GEO_ADAPTER, GEO_RACE } from "./online";
@@ -59,45 +60,45 @@ class GeographyQuizGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const action = (label: string, run: () => void): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.shell.hideDialog("cheats");
-            run();
-          },
-        },
-        label,
-      );
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Practice aids from the legacy game. Using them still follows the legacy progress rules.",
-        }),
-        action("Reveal answer", () => scene.runCheat("reveal")),
-        action("Reset timer", () => scene.runCheat("time")),
-        action("+1 correct", () => scene.runCheat("correct")),
-        action("Skip question", () => scene.runCheat("skip")),
-        action("Instant pass", () => scene.runCheat("pass")),
-      ),
-      actions: [{ label: "Close" }],
+    this.shell.showCheats({
+      note: "Practice aids from the legacy game. Using them still follows the legacy progress rules.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("reveal", "Reveal answer", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("reveal");
+          }),
+          cheatAction("time", "Reset timer", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("time");
+          }),
+          cheatAction("correct", "+1 correct", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("correct");
+          }),
+          cheatAction("skip", "Skip question", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("skip");
+          }),
+          cheatAction("pass", "Instant pass", () => {
+            this.shell.hideDialog("cheats");
+            scene.runCheat("pass");
+          }),
+        ]),
+      ],
     });
   }
 

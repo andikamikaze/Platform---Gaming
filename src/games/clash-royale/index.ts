@@ -8,6 +8,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ClashOnline } from "./online";
 import { ClashRoyaleScene } from "./scene";
@@ -63,38 +64,37 @@ class ClashRoyaleGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = false): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
+    const close = (run: () => void): void => {
+      run();
+      this.shell.hideDialog("cheats");
     };
-    action(`Freeze timer: ${session.state.frozen ? "ON" : "OFF"}`, () => session.toggleFreeze(), true);
-    action("Full elixir", () => session.cheatElixir());
-    action("Spawn Knight", () => session.cheatSpawn());
-    action("Damage enemy tower", () => session.cheatTowerDamage());
-    action("Win level", () => session.cheatWin());
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", { class: "shell-cheat-note", text: "Cheats are for local testing only." }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats are for local testing only.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("freeze", "Freeze timer", session.state.frozen, () => session.toggleFreeze()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("elixir", "Full elixir", () => close(() => session.cheatElixir())),
+          cheatAction("spawn", "Spawn Knight", () => close(() => session.cheatSpawn())),
+          cheatAction("tower", "Damage enemy tower", () =>
+            close(() => session.cheatTowerDamage()),
+          ),
+          cheatAction("win", "Win level", () => close(() => session.cheatWin())),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

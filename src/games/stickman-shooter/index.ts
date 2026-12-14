@@ -5,7 +5,8 @@
  * gamespace.v2.stickman-shooter.
  */
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { StickmanShooterScene } from "./scene";
@@ -16,13 +17,18 @@ class StickmanShooterGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: StickmanShooterScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
     this.shell = shell;
     this.scene = new StickmanShooterScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
+      onMenu: () => mainMenu?.show(),
     });
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -46,44 +52,38 @@ class StickmanShooterGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-    const cheats = session.cheats;
-
-    action(`Mode kebal: ${onOff(cheats.god)}`, () => session.toggleCheat("god"));
-    action(`Tembak cepat: ${onOff(cheats.rapid)}`, () => session.toggleCheat("rapid"));
-    action(`Sekali tembak K.O.: ${onOff(cheats.oneshot)}`, () => session.toggleCheat("oneshot"));
-    action(`Lari kencang: ${onOff(cheats.speed)}`, () => session.toggleCheat("speed"));
-    action(`Bot lamban: ${onOff(cheats.slowbot)}`, () => session.toggleCheat("slowbot"));
-    action(`Aimbot prediksi: ${onOff(cheats.aimbot)}`, () => session.toggleCheat("aimbot"));
-    action(`Auto-tembak: ${onOff(cheats.trigger)}`, () => session.toggleCheat("trigger"));
-    action("Pulihkan HP", () => session.cheatHeal());
-    action("Menangkan ronde", () => session.cheatWinRound());
-    action("Level sebelumnya", () => this.scene.previousLevel(), false);
-    action("Level berikutnya", () => this.scene.nextLevel(), false);
-    action("Pilih level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Khusus latihan vs Bot. Progres kampanye tidak disimpan saat cheat aktif.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Khusus latihan vs Bot. Progres kampanye tidak disimpan saat cheat aktif.",
+      sections: [
+        cheatSection("toggles", "Cheats", [
+          cheatToggle("god", "Mode kebal", session.cheats.god, () => session.toggleCheat("god")),
+          cheatToggle("rapid", "Tembak cepat", session.cheats.rapid, () => session.toggleCheat("rapid")),
+          cheatToggle("oneshot", "Sekali tembak K.O.", session.cheats.oneshot, () =>
+            session.toggleCheat("oneshot"),
+          ),
+          cheatToggle("speed", "Lari kencang", session.cheats.speed, () => session.toggleCheat("speed")),
+          cheatToggle("slowbot", "Bot lamban", session.cheats.slowbot, () => session.toggleCheat("slowbot")),
+          cheatToggle("aimbot", "Aimbot prediksi", session.cheats.aimbot, () => session.toggleCheat("aimbot")),
+          cheatToggle("trigger", "Auto-tembak", session.cheats.trigger, () => session.toggleCheat("trigger")),
+        ]),
+        cheatSection("actions", "Aksi", [
+          cheatAction("heal", "Pulihkan HP", () => session.cheatHeal()),
+          cheatAction("win-round", "Menangkan ronde", () => session.cheatWinRound()),
+          cheatAction("previous", "Level sebelumnya", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.previousLevel();
+          }),
+          cheatAction("next", "Level berikutnya", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.nextLevel();
+          }),
+          cheatAction("levels", "Pilih level...", () => {
+            this.shell.hideDialog("cheats");
+            this.openLevels();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -179,6 +179,7 @@ export const stickmanShooterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0 : 0" },
@@ -197,7 +198,7 @@ export const stickmanShooterGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new StickmanShooterGame(shell);
+  create({ shell, mainMenu }) {
+    return new StickmanShooterGame(shell, mainMenu);
   },
 };

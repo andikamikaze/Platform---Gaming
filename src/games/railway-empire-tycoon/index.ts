@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { RailwayEmpireTycoonScene } from "./scene";
 
@@ -37,28 +38,18 @@ class RailwayEmpireTycoonGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheat",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        h("p", {
-          text: "Cheat menandai level tidak sah - progres campaign tidak terbuka.",
-        }),
-        cheatButton("+$500", () => this.scene.cheatMoney()),
-        cheatButton("Selesaikan level", () => {
-          this.shell.hideDialog("cheats");
-          this.scene.cheatWin();
-        }),
-      ),
+    this.shell.showCheats({
+      note: "Cheat menandai level tidak sah - progres campaign tidak terbuka.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$500", () => this.scene.cheatMoney()),
+          cheatAction("win", "Selesaikan level", () => this.scene.cheatWin(), { variant: "primary" }),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

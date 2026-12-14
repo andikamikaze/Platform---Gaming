@@ -4,6 +4,7 @@ import type { RaceAction, RaceState } from "../../core/rooms/race-room";
 import { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LIVES, TARGET, TIME_LIMIT, type MathQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -66,46 +67,33 @@ class MathChallengeGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const cheat = (label: string, action: () => void): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.shell.hideDialog("cheats");
-            action();
-          },
-        },
-        label,
-      );
+    const cheat = (id: string, label: string, action: () => void) =>
+      cheatAction(id, label, () => {
+        this.shell.hideDialog("cheats");
+        action();
+      });
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Practice helpers. Assisted runs still unlock levels, but do not count for the best score.",
-        }),
-        h(
-          "div",
-          { class: "shell-overlay-actions" },
-          cheat("Hint / reveal answer", () => scene.hint()),
-          cheat("+10 seconds on this question", () => scene.addTimeCheat()),
-          cheat("Auto-answer this question", () => scene.solveCheat()),
-        ),
-      ),
+    this.shell.showCheats({
+      note: "Practice helpers. Assisted runs still unlock levels, but do not count for the best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheat("hint", "Hint / reveal answer", () => scene.hint()),
+          cheat("time", "+10 seconds on this question", () => scene.addTimeCheat()),
+          cheat("solve", "Auto-answer this question", () => scene.solveCheat()),
+        ]),
+      ],
     });
   }
 

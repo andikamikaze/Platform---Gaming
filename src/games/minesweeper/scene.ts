@@ -70,7 +70,7 @@ export interface MinesweeperSceneHooks {
 export class MinesweeperScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: MinesweeperSceneHooks;
-  private readonly session: MinesweeperSession;
+  readonly session: MinesweeperSession;
   private readonly cellNodes: CellNode[] = [];
   private boardPanel: Phaser.GameObjects.Graphics | null = null;
   private cursorRect: Phaser.GameObjects.Graphics | null = null;

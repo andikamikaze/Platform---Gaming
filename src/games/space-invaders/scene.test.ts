@@ -71,12 +71,8 @@ function mount(): { shell: GameShell; scene: SpaceInvadersScene } {
   return { shell, scene };
 }
 
-function clickDialog(shell: GameShell, label: string): void {
-  const button = [...shell.root.querySelectorAll("button")].find(
-    (node) => node.textContent?.trim() === label,
-  );
-  if (!button) throw new Error(`Dialog button "${label}" not found.`);
-  button.click();
+function startMode(scene: SpaceInvadersScene, id: "solo" | "bot" | "duel"): void {
+  scene.menuData().actions.find((action) => action.id === id)?.onSelect?.();
 }
 
 function tick(scene: SpaceInvadersScene, frames: number): void {
@@ -88,9 +84,8 @@ describe("space-invaders scene", () => {
 
   it("mounts the play route pieces and starts a solo campaign", () => {
     const { shell, scene } = mount();
-    expect(shell.isDialogOpen("start")).toBe(true);
-    clickDialog(shell, "Solo campaign");
-    expect(shell.isDialogOpen("start")).toBe(false);
+    expect(scene.menuData().actions.some((action) => action.id === "solo")).toBe(true);
+    startMode(scene, "solo");
     tick(scene, 180);
     expect(scene.session.mode).toBe("solo");
     expect(scene.session.state.phase).not.toBe("over");
@@ -101,7 +96,7 @@ describe("space-invaders scene", () => {
 
   it("runs the cheat, help and result dialogs", () => {
     const { shell, scene } = mount();
-    clickDialog(shell, "Solo campaign");
+    startMode(scene, "solo");
     scene.toggleCheat("god");
     expect(scene.cheats.god).toBe(true);
     scene.toggleHelp();
@@ -121,7 +116,7 @@ describe("space-invaders scene", () => {
 
   it("switches to VS Bot and loads an endless formation", () => {
     const { shell, scene } = mount();
-    clickDialog(shell, "VS Bot");
+    startMode(scene, "bot");
     expect(scene.session.mode).toBe("bot");
     tick(scene, 30);
     scene.loadLevel(110);

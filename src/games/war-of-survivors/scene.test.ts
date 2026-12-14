@@ -132,8 +132,19 @@ describe("war-of-survivors scene rendering", () => {
     shell.destroy();
   });
 
-  it("renders the compact layout and finishes a level through cheats", () => {
+  it("binds bunker keys to survivor actions", () => {
     const { shell, scene } = mount();
+    const session = sessionOf(scene);
+    state.keyHandlers.get("keydown-G")?.();
+    expect(session.state.party.some((p) => p.action.type === "dig")).toBe(true);
+    state.keyHandlers.get("keydown-B")?.();
+    expect(session.state.party.some((p) => p.action.type === "build")).toBe(true);
+    state.keyHandlers.get("keydown-T")?.();
+    expect(session.state.party.some((p) => p.action.type === "scout")).toBe(true);
+    shell.destroy();
+  });
+
+  it("renders the compact layout and finishes a level through cheats", () => {    const { shell, scene } = mount();
     const scale = (scene as unknown as { scale: { width: number; height: number } }).scale;
     scale.width = 420;
     scale.height = 700;

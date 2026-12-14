@@ -1,7 +1,7 @@
 # Game Platform — Design Document
 
 > **Dokumen:** `design.md`  
-> **Status:** Baseline desain awal  
+> **Status:** Baseline desain v2 — Retro Pixel OS  
 > **Jenis produk:** Static browser-game hub  
 > **Target perangkat:** Desktop, tablet, dan mobile  
 > **Hosting dashboard:** GitHub Pages  
@@ -15,24 +15,29 @@
 
 Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Setiap game dimuat sesuai kebutuhan (*on demand*) agar halaman awal tetap ringan. Pertandingan solo berjalan sepenuhnya di browser. Game yang mendukung dua pemain dapat memakai private room melalui Firebase Realtime Database untuk menemukan room berdasarkan kode undangan, mengelola presence pemain, meneruskan aksi, dan menyinkronkan state pertandingan.
 
+Seluruh pengalaman dibungkus dalam metafora **desktop OS 9x**: wallpaper teal, jendela chrome perak dengan title bar navy, taskbar, ikon pixel 16×16, dan tipografi monospace retro. Metafora ini adalah lapisan presentasi; arsitektur, kontrak modul, dan alur multiplayer tetap seperti dijelaskan di dokumen ini.
+
 ### 1.1 Prinsip utama
 
 1. **Game first:** akses ke daftar game dan tombol bermain harus menjadi fokus utama.
-2. **Minimalis:** antarmuka bersih, konten tidak padat, dekorasi seperlunya, dan hierarki visual yang jelas.
-3. **Responsive by default:** seluruh alur utama dapat digunakan dengan nyaman memakai mouse, keyboard, maupun sentuhan.
-4. **Load on demand:** kode game tidak dimuat sebelum pengguna memilih game tersebut.
-5. **Local-first:** mode solo tidak membutuhkan akun, database, atau koneksi backend.
-6. **Multiplayer terisolasi:** komunikasi multiplayer hanya aktif pada game dan room yang membutuhkannya.
-7. **Modular:** setiap game mengikuti kontrak integrasi yang sama agar dapat ditambahkan tanpa mengubah dashboard secara besar-besaran.
-8. **Ikon terpusat:** seluruh ikon UI dan cover art berasal dari `JS/icons.js` (satu sumber path SVG, `viewBox 0 0 24 24`, `stroke currentColor`, tanpa fill). Dilarang memakai glyph Unicode sebagai ikon atau menulis SVG inline baru di komponen.
-9. **UI game terpusat:** seluruh chrome game (HUD, panel info, tombol kontrol, overlay, touch pad) dibuat oleh satu UI kit (`JS/game-ui.js` + `CSS/game-ui.css`). Modul game hanya mengirim data dan logika gameplay.
+2. **Retro OS:** antarmuka terasa seperti membuka komputer jadul dengan desktop, jendela, taskbar, dan dialog yang konsisten. Chrome platform tidak boleh bersaing dengan area permainan.
+3. **Pixel-perfect:** border, ikon, bayangan, dan ukuran chrome selaras pada grid integer. Tidak ada sudut membulat, gradient halus, atau bayangan blur pada chrome.
+4. **Responsive by default:** seluruh alur utama dapat digunakan dengan nyaman memakai mouse, keyboard, maupun sentuhan.
+5. **Load on demand:** kode game tidak dimuat sebelum pengguna memilih game tersebut.
+6. **Local-first:** mode solo tidak membutuhkan akun, database, atau koneksi backend.
+7. **Multiplayer terisolasi:** komunikasi multiplayer hanya aktif pada game dan room yang membutuhkannya.
+8. **Modular:** setiap game mengikuti kontrak integrasi yang sama agar dapat ditambahkan tanpa mengubah dashboard secara besar-besaran.
+9. **Ikon terpusat:** seluruh ikon UI dan cover art berasal dari `JS/icons.js` (satu sumber path SVG pixel, `viewBox 0 0 16 16`, `fill currentColor`, `shape-rendering crispEdges`, tanpa stroke). Dilarang memakai glyph Unicode sebagai ikon atau menulis SVG inline baru di komponen.
+10. **UI game terpusat:** seluruh chrome game (HUD, panel info, tombol kontrol, overlay, touch pad) dibuat oleh satu UI kit (`JS/game-ui.js` + `CSS/game-ui.css`). Modul game hanya mengirim data dan logika gameplay.
 
 ### 1.2 Sistem ikon
 
 - `JS/icons.js` menyimpan `paths`, `iconPaths()`, `iconSVG()`, `hydrateIcons()`, dan `setIcon()`.
+- Semua ikon adalah **pixel icon** pada grid 16×16: path disusun dari bentuk yang menempel pada koordinat integer, dirender dengan `fill: currentColor`, tanpa stroke, dan `shape-rendering: crispEdges`.
 - `JS/game-icons.js` memetakan tiap id game ke nama ikon; generator manifest memakai pemetaan ini untuk seluruh cover art.
 - Placeholder HTML: `<span class="icon" data-icon="nama"></span>`; diisi saat boot oleh `hydrateIcons()`.
-- Ikon dinamis (tema, favorit) memakai `setIcon()` / `iconSVG()` langsung.
+- Ikon dinamis (tema, favorit, status koneksi) memakai `setIcon()` / `iconSVG()` langsung.
+- Setiap id ikon yang dipakai di HTML, manifest, atau UI kit wajib memiliki path pixel. Glyph Unicode tidak dipakai sebagai ikon, dekorasi chrome, maupun pengganti ikon.
 
 ---
 
@@ -46,6 +51,7 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 - Menyediakan pengalaman solo yang berjalan di browser.
 - Mendukung private room untuk game dua pemain yang kompatibel.
 - Memastikan layout dan kontrol dapat digunakan pada layar kecil maupun besar.
+- Menghadirkan chrome OS retro yang konsisten di dashboard, lobby, dan shell game.
 - Mempermudah penambahan game baru melalui metadata dan modul mandiri.
 
 ### 2.2 Di luar cakupan versi awal
@@ -56,6 +62,7 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 - Pembelian dalam aplikasi, iklan, atau sistem mata uang virtual.
 - Game 3D berat atau game yang membutuhkan server simulasi khusus.
 - Jaminan anti-cheat penuh untuk pertandingan yang hanya memakai client dan Firebase.
+- Emulator desktop penuh: jendela tidak dapat digeser, di-resize bebas, atau di-minimize seperti OS sungguhan.
 
 ### 2.3 Asumsi desain
 
@@ -64,6 +71,7 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 - Firebase hanya digunakan oleh modul multiplayer, bukan sebagai ketergantungan global untuk semua game.
 - Identitas tamu menggunakan Firebase Anonymous Authentication atau mekanisme autentikasi setara agar akses database dapat dibatasi per pengguna.
 - Game yang membutuhkan sinkronisasi real-time harus mendefinisikan aturan siapa yang berwenang menentukan state, misalnya host-authoritative atau turn-based.
+- Efek CRT adalah lapisan presentasi opsional yang tidak boleh mengubah state game atau menghalangi input.
 
 ---
 
@@ -80,10 +88,10 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 
 **A. Memulai game solo**
 
-1. Pengguna membuka dashboard.
+1. Pengguna membuka dashboard dan melihat jendela katalog.
 2. Pengguna memilih game dari katalog atau pencarian.
-3. Pengguna membuka detail game dan memilih **Play Solo**.
-4. Modul game dimuat ke area permainan.
+3. Pengguna membuka jendela detail game dan memilih **Play Solo**.
+4. Modul game dimuat ke dalam jendela `GAME.EXE`.
 5. Pengguna bermain; hasil dan pengaturan lokal ditangani oleh game.
 6. Pengguna memilih **Back to Games** untuk kembali ke katalog.
 
@@ -92,7 +100,7 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 1. Pengguna membuka game yang mendukung dua pemain.
 2. Pengguna memilih **Create Room**.
 3. Aplikasi membuat identitas tamu bila belum tersedia, lalu membuat room di Firebase.
-4. Aplikasi menampilkan kode atau tautan undangan.
+4. Aplikasi menampilkan kode atau tautan undangan di jendela **Network**.
 5. Pemain kedua membuka game yang sama dan memasukkan kode undangan.
 6. Kedua pemain melihat status koneksi dan kesiapan.
 7. Host memulai pertandingan setelah kedua pemain siap.
@@ -111,26 +119,29 @@ Dashboard dan aset inti disajikan sebagai situs statis melalui GitHub Pages. Set
 
 ### 4.1 Struktur navigasi
 
-Navigasi utama dibuat sesingkat mungkin:
+Navigasi utama dibuat sesingkat mungkin. Setiap tujuan dirender sebagai satu jendela atau dialog:
 
-- **Home / Games:** katalog seluruh game.
-- **Game Detail:** ringkasan game, informasi pemain, dan pilihan mode.
-- **Game Screen:** area permainan, kontrol, status, dan menu jeda.
-- **Room Lobby:** membuat atau bergabung ke private room, status pemain, dan tombol siap.
-- **Settings:** preferensi tampilan dan audio sederhana.
+- **Home / Games:** jendela katalog seluruh game.
+- **Game Detail:** jendela properti game, informasi pemain, dan pilihan mode.
+- **Game Screen:** jendela `GAME.EXE` berisi area permainan, kontrol, status, dan menu jeda.
+- **Room Lobby:** jendela **Network** untuk membuat atau bergabung ke private room, status pemain, dan tombol siap.
+- **Settings:** jendela **Control Panel** berisi preferensi tampilan, CRT, dan audio sederhana.
 
-Halaman informasi tambahan seperti About dan Privacy dapat diletakkan di footer.
+Taskbar menjadi navigasi global yang selalu terlihat. Start menu memuat Games, Settings, About, dan Privacy; halaman informasi tambahan tidak perlu memenuhi desktop.
 
 ### 4.2 Struktur dashboard
 
 Urutan konten dashboard:
 
-1. **Header:** logo/nama platform, tautan Games, dan Settings.
-2. **Hero ringkas:** satu kalimat penjelasan dan akses cepat ke katalog; hindari banner besar yang mendorong game ke bawah.
-3. **Search and filters:** pencarian berdasarkan nama serta filter kategori dan jumlah pemain.
-4. **Game catalog:** grid kartu game.
-5. **Recently played (opsional):** hanya ditampilkan jika browser memiliki riwayat lokal.
-6. **Footer:** versi aplikasi, About, dan Privacy.
+1. **Desktop:** wallpaper teal bermotif dither sebagai latar.
+2. **Taskbar:** Start menu, indikator jendela aktif, dan jam/tray.
+3. **Jendela katalog:** title bar berisi nama platform, toolbar berisi pencarian dan filter.
+4. **Search and filters:** pencarian berdasarkan nama serta filter kategori dan jumlah pemain.
+5. **Game catalog:** grid kartu game berbentuk mini-window.
+6. **Recently played (opsional):** hanya ditampilkan jika browser memiliki riwayat lokal.
+7. **Status bar:** versi aplikasi, jumlah game, dan tautan About/Privacy.
+
+Start menu berisi navigasi sekunder. Jendela katalog tetap menjadi fokus utama dan tidak boleh tertutup oleh taskbar atau dialog dekoratif.
 
 ### 4.3 Kategori awal
 
@@ -151,63 +162,119 @@ Setiap game dapat memiliki lebih dari satu tag.
 
 ### 5.1 Arah visual
 
-Gunakan **minimalist game utility**: tampilan modern, ringan, dan fungsional. UI berperan sebagai tempat memilih dan memainkan game, bukan sebagai elemen yang bersaing dengan isi game.
+Gunakan **retro desktop OS 9x**: pengalaman seperti membuka komputer jadul dengan OS grafis awal. UI adalah desktop tempat pengguna memilih dan memainkan game, bukan elemen yang bersaing dengan isi game.
 
 Karakter visual:
 
-- Latar netral dengan permukaan konten yang jelas.
-- Tipografi sederhana dan mudah dibaca.
-- Kartu game ringkas dengan gambar/ilustrasi yang konsisten.
-- Garis batas tipis lebih diutamakan daripada bayangan tebal.
-- Warna aksen dipakai untuk tindakan utama dan status penting saja.
-- Hindari gradien dekoratif, efek kaca, animasi berlebihan, dan ornamen yang tidak membantu navigasi.
+- Wallpaper teal dengan pola dither pixel.
+- Jendela chrome perak dengan title bar navy, border bevel, dan sudut siku.
+- Tombol dan input dengan bevel outset/inset yang jelas.
+- Tipografi monospace retro yang konsisten.
+- Ikon pixel 16×16 dengan bentuk tegas dan tanpa anti-aliasing.
+- Hard shadow tanpa blur untuk elemen mengambang.
+- Warna aksen hanya untuk title bar aktif, aksi utama, dan status penting.
+- Tidak ada sudut membulat, gradient halus, bayangan blur, efek kaca, atau animasi easing yang mengalir.
+
+Referensi arah: desktop teal dengan jendela perak 9x, title bar navy, tombol bevel, dan lembar ikon pixel 1-bit. Palet playful di luar chrome platform hanya boleh muncul sebagai aksen di dalam area game, bukan pada chrome dashboard.
 
 ### 5.2 Palet warna awal
 
+Palet chrome diturunkan dari **16-color VGA** (`#000000`, `#000080`, `#008080`, `#C0C0C0`, `#808080`, `#FFFFFF`, `#800000`, `#FF0000`, `#808000`, `#FFFF00`, `#008000`, `#00FF00`, `#800080`, `#FF00FF`, `#0000FF`, `#00FFFF`). Token semantik memetakan warna inti tersebut; turunan dibuat sebagai pencampuran diskrit, bukan opacity blur.
+
 | Token | Nilai | Penggunaan |
 |---|---|---|
-| `--color-bg` | `#F7F8FA` | Latar halaman |
-| `--color-surface` | `#FFFFFF` | Kartu, modal, panel |
-| `--color-surface-muted` | `#F1F3F5` | Area sekunder dan hover |
-| `--color-text` | `#17191C` | Teks utama |
-| `--color-text-muted` | `#667085` | Deskripsi dan metadata |
-| `--color-border` | `#E4E7EC` | Garis pembatas |
-| `--color-primary` | `#2563EB` | Tombol utama dan elemen aktif |
-| `--color-primary-hover` | `#1D4ED8` | Hover/focus tombol utama |
-| `--color-success` | `#16803C` | Siap, berhasil, online |
-| `--color-warning` | `#B7791F` | Menunggu atau perhatian |
-| `--color-danger` | `#DC2626` | Kesalahan dan tindakan destruktif |
+| `--color-desktop` | `#008080` | Wallpaper desktop |
+| `--color-window` | `#C0C0C0` | Chrome jendela, taskbar, tombol |
+| `--color-surface` | `#FFFFFF` | Isi jendela, field input |
+| `--color-surface-muted` | `#DFDFDF` | Area sekunder dan hover |
+| `--color-text` | `#000000` | Teks utama |
+| `--color-text-muted` | `#404040` | Deskripsi dan metadata |
+| `--color-border` | `#808080` | Garis pembatas |
+| `--color-bevel-light` | `#FFFFFF` | Sisi terang bevel |
+| `--color-bevel-dark` | `#404040` | Sisi gelap bevel |
+| `--color-title` | `#000080` | Title bar jendela |
+| `--color-title-active` | `#1084D0` | Title bar saat fokus/hover |
+| `--color-primary` | `#000080` | Tombol utama dan elemen aktif |
+| `--color-primary-hover` | `#0000A0` | Hover/focus tombol utama |
+| `--color-on-primary` | `#FFFFFF` | Teks di atas primary |
+| `--color-success` | `#006400` | Siap, berhasil, online |
+| `--color-warning` | `#806000` | Menunggu atau perhatian |
+| `--color-danger` | `#C00000` | Kesalahan dan tindakan destruktif |
+| `--color-selection` | `#000080` | Item terpilih |
+| `--color-tooltip` | `#FFFFE1` | Latar tooltip |
+| `--color-focus` | `#000000` | Focus outline dotted |
 
-Warna status tidak boleh menjadi satu-satunya pembeda informasi. Sertakan teks atau ikon yang sesuai. Kontras teks dan kontrol harus memenuhi WCAG 2.2 AA sebagai target aksesibilitas.
+Aturan warna:
 
-### 5.3 Dark mode
+- Hitam di atas silver dan putih di atas navy adalah pasangan default untuk chrome.
+- `--color-text-muted` hanya dipakai di atas silver atau putih dengan kontras yang sudah diverifikasi; abu-abu `#808080` tidak boleh dipakai untuk teks di atas silver.
+- Warna status tidak boleh menjadi satu-satunya pembeda informasi. Sertakan teks atau ikon yang sesuai.
+- Warna status tidak dipakai sebagai warna teks di atas silver kecuali lolos WCAG 2.2 AA. Default-nya ikon berisi + teks hitam, atau teks status di atas permukaan putih.
+- Kontras teks dan kontrol harus memenuhi WCAG 2.2 AA, termasuk saat overlay CRT aktif.
 
-Dark mode dapat disediakan sebagai opsi setelah versi dasar stabil. Gunakan token semantik yang sama dengan nilai berbeda, bukan menambahkan warna khusus pada setiap komponen. Default awal adalah mengikuti preferensi sistem operasi; pengaturan manual, bila tersedia, disimpan secara lokal.
+### 5.3 Tema
+
+Tema dasar adalah **Classic** (desktop teal, chrome perak). Tema **Midnight** (desktop gelap, chrome lebih gelap, title bar tetap navy) dapat disediakan setelah versi dasar stabil. Gunakan token semantik yang sama dengan nilai berbeda, bukan menambahkan warna khusus pada setiap komponen. Default awal mengikuti preferensi sistem operasi; pengaturan manual, bila tersedia, disimpan secara lokal.
+
+Efek CRT adalah preferensi terpisah dari tema dan dijelaskan di §5.7.
 
 ### 5.4 Tipografi
 
-- Gunakan font system UI atau font web ringan seperti Inter.
-- Body text: sekitar 14–16 px.
-- Label dan metadata: 12–13 px, tetap terbaca.
-- Heading halaman: 28–36 px pada desktop dan 24–30 px pada mobile.
-- Gunakan maksimal 2–3 tingkat ukuran heading yang terlihat dalam satu layar.
-- Batasi lebar paragraf agar deskripsi tidak menjadi baris yang terlalu panjang.
+- `--font-ui: "Departure Mono", "IBM Plex Mono", Consolas, "Courier New", monospace`
+- `--font-display: "VT323", "Departure Mono", monospace`
+- Body text: 16 px, line-height 1.5.
+- Metadata dan deskripsi pendek: 14 px.
+- Label, status bar, dan teks title bar: 12–14 px, uppercase untuk label pendek.
+- Heading halaman: 32 px pada mobile dan 40–48 px pada desktop memakai `--font-display`.
+- Heading seksi: 24 px.
+- Tidak ada teks di bawah 12 px. Font pixel hanya dipakai pada ukuran kelipatan grid desainnya (12, 16, 24, 32, 48).
+- Jangan memakai font display untuk paragraf panjang; batasi untuk judul, angka besar, dan label singkat.
+- Batasi lebar paragraf sekitar 70 karakter agar tidak menjadi baris terlalu panjang.
+- Font di-host sendiri sebagai WOFF2 yang di-subset, dengan fallback monospace yang aman.
 
 ### 5.5 Spacing, radius, dan elevation
 
-- Gunakan grid spacing berbasis 4 px: 4, 8, 12, 16, 24, 32, 48.
-- Radius panel/kartu: 10–14 px.
-- Radius tombol/input: 8–10 px.
-- Border default: 1 px.
-- Shadow hanya untuk elemen yang mengambang seperti dropdown atau modal.
-- Pastikan area sentuh utama minimal 44 × 44 px.
+- Gunakan grid spacing berbasis 4 px untuk layout: 4, 8, 12, 16, 24, 32, 48.
+- Chrome internal (bevel, border, ikon) memakai grid 2 px agar tetap pixel-perfect.
+- Radius panel, kartu, tombol, dan input: **0**.
+- Border default: 2 px.
+- Bevel standar:
+  - Outset: terang di kiri/atas, gelap di kanan/bawah.
+  - Inset: gelap di kiri/atas, terang di kanan/bawah.
+- Shadow hanya untuk elemen mengambang: `2px 2px 0` dengan warna gelap, tanpa blur.
+- Tidak ada gradient halus. Bila perlu kedalaman, gunakan langkah warna diskrit.
+- Pastikan area sentuh utama minimal 44 × 44 px, meskipun tinggi visual kontrol 32 px.
 
 ### 5.6 Ikon dan ilustrasi
 
-- Gunakan satu keluarga ikon dengan gaya garis yang konsisten.
-- Ikon harus memiliki label teks bila maknanya tidak universal.
-- Thumbnail game menggunakan rasio yang konsisten, disarankan 16:9 atau 4:3 sesuai kebutuhan artwork.
+- Gunakan satu keluarga ikon pixel 16×16 dari `JS/icons.js`.
+- Ikon harus memiliki label teks atau `aria-label` bila maknanya tidak universal.
+- Thumbnail game memakai rasio konsisten 4:3 dengan gaya pixel art dan palet terbatas.
+- Gunakan `image-rendering: pixelated` hanya untuk pixel art/thumbnail, bukan untuk teks.
 - Gunakan fallback visual sederhana ketika thumbnail tidak tersedia.
+- Cover art dan ikon game mengikuti pemetaan `JS/game-icons.js`.
+
+### 5.7 Efek CRT
+
+CRT adalah lapisan dekoratif di atas UI, bukan bagian dari layout.
+
+Mode yang tersedia di Control Panel:
+
+- **Off:** default.
+- **Scanlines:** scanline statis halus tanpa flicker.
+- **Full:** scanline, aperture mask, vignette, dan flicker amplitudo sangat kecil.
+
+Aturan:
+
+- Default Off dan disimpan secara lokal.
+- Full hanya tersedia pada viewport ≥ 900 px; mobile default ke Off.
+- Overlay wajib `aria-hidden="true"`, `pointer-events: none`, dan tidak pernah menangkap fokus.
+- Lapisan dibuat dengan CSS gradient, maksimal tiga lapisan. Jangan memakai filter atau blur pada area besar yang ikut scroll.
+- Flicker memakai animasi pendek dengan amplitudo ≤ 3% dan tidak boleh melebihi tiga perubahan per detik.
+- Animasi CRT berhenti saat tab tidak aktif.
+- `prefers-reduced-motion` mematikan flicker dan transisi; scanline statis tetap boleh tampil bila dipilih.
+- Chromatic aberration hanya boleh diterapkan pada judul/title bar melalui `text-shadow`, bukan pada body text.
+- Kontras teks tetap harus lolos AA saat scanlines aktif.
 
 ---
 
@@ -219,9 +286,9 @@ Desain dimulai dari mobile, kemudian diperluas untuk tablet dan desktop.
 
 | Rentang | Perilaku layout |
 |---|---|
-| `< 640 px` | Mobile: satu kolom, navigasi ringkas, filter dapat digeser atau dibuka dalam drawer |
-| `640–899 px` | Tablet kecil: dua kolom katalog bila ruang cukup |
-| `900–1199 px` | Tablet besar/laptop: dua atau tiga kolom katalog |
+| `< 640 px` | Mobile: satu jendela penuh, taskbar ringkas, filter dibuka dalam panel/drawer, dialog bermargin 8 px |
+| `640–899 px` | Tablet kecil: dua kolom katalog bila ruang cukup, taskbar tetap |
+| `900–1199 px` | Tablet besar/laptop: dua atau tiga kolom katalog, CRT Full mulai tersedia |
 | `≥ 1200 px` | Desktop: tiga atau empat kolom katalog, konten dibatasi lebar maksimal |
 
 Breakpoint dapat disesuaikan berdasarkan konten aktual, bukan dipakai sebagai aturan kaku.
@@ -230,26 +297,26 @@ Breakpoint dapat disesuaikan berdasarkan konten aktual, bukan dipakai sebagai at
 
 **Desktop**
 
-- Header horizontal.
-- Search bar dapat mengambil lebar utama.
-- Filter tampil inline.
-- Grid katalog tiga atau empat kolom.
-- Konten memiliki lebar maksimal sekitar 1200 px dan rata tengah.
+- Wallpaper teal memenuhi viewport; jendela utama rata tengah dengan lebar maksimal sekitar 1200 px.
+- Taskbar horizontal di bawah, tinggi 44 px.
+- Title bar jendela, toolbar pencarian/filter, lalu grid katalog tiga atau empat kolom.
+- Jendela ditumpuk vertikal dan tidak saling menutupi. Hanya dialog modal yang boleh berada di atas jendela lain.
 
 **Mobile**
 
-- Header ringkas dengan logo dan tombol menu/settings.
+- Jendela memenuhi area di atas taskbar; taskbar ringkas setinggi 48 px ditambah safe area.
+- Title bar jendela tetap terlihat dan boleh sticky.
 - Search bar penuh satu baris.
 - Filter memakai chips yang dapat digeser horizontal atau panel filter.
 - Grid satu atau dua kolom sesuai lebar layar dan ukuran kartu.
-- Hindari sidebar permanen.
+- Hindari sidebar permanen dan jendela yang harus digeser.
 
 ### 6.3 Game screen
 
-- Area game menjadi fokus utama dan berada di tengah.
+- Jendela `GAME.EXE` menjadi fokus utama dan berada di tengah.
 - Game canvas atau board mempertahankan rasio yang ditentukan game.
 - Panel status dan kontrol ditempatkan di sekitar game, bukan menutupi area interaksi.
-- Pada mobile, kontrol dapat dipindahkan ke bawah area game.
+- Pada mobile, kontrol dapat dipindahkan ke bawah area game di footer jendela.
 - Gunakan `100dvh` sebagai pertimbangan untuk viewport mobile, dengan fallback yang aman.
 - Hormati safe area perangkat, terutama pada iPhone dengan area notch/home indicator.
 - Jangan memaksa halaman melakukan horizontal scroll.
@@ -258,7 +325,7 @@ Breakpoint dapat disesuaikan berdasarkan konten aktual, bukan dipakai sebagai at
 
 ### 6.4 Orientasi layar
 
-Game harus menentukan apakah dapat dimainkan dalam portrait, landscape, atau keduanya. Jika orientasi tertentu lebih nyaman, tampilkan saran rotasi yang dapat ditutup. Jangan mengunci orientasi melalui UI situs sebagai perilaku default.
+Game harus menentukan apakah dapat dimainkan dalam portrait, landscape, atau keduanya. Jika orientasi tertentu lebih nyaman, tampilkan saran rotasi yang dapat ditutup. Jangan mengunci orientasi melalui UI situs sebagai perilaku default. Overlay CRT tidak boleh ikut terkunci atau menghalangi saran rotasi.
 
 ---
 
@@ -266,55 +333,51 @@ Game harus menentukan apakah dapat dimainkan dalam portrait, landscape, atau ked
 
 ### 7.1 Game Catalog Card
 
-Setiap kartu game menampilkan:
+Setiap kartu game adalah **mini-window** yang menampilkan:
 
-- Thumbnail atau ilustrasi.
-- Nama game.
+- Title bar berisi nama game dan ikon game.
+- Thumbnail atau ilustrasi pixel 4:3.
 - Deskripsi satu atau dua baris.
-- Kategori.
+- Kategori sebagai label datar.
 - Label jumlah pemain, misalnya `1 Player` atau `1–2 Players`.
 - Indikator `Solo` dan/atau `Online Room` bila relevan.
-- Tombol atau area klik **View Game**.
+- Tombol bevel **View Game** di bagian bawah.
 
-Seluruh kartu dapat diklik, tetapi tombol utama dan keadaan hover/focus tetap harus jelas. Pada layar sentuh, jangan mengandalkan hover.
+Seluruh kartu dapat diklik, tetapi tombol utama dan keadaan hover/focus tetap harus jelas. Hover memakai outline dotted atau inverse title bar, bukan bayangan blur. Pada layar sentuh, jangan mengandalkan hover. Item terpilih memakai `--color-selection` dengan teks putih.
 
 ### 7.2 Game Detail
 
-Konten minimal:
+Jendela **Properties** dengan title bar `{Game} Properties` dan tab:
 
-- Nama dan thumbnail game.
-- Deskripsi singkat.
-- Cara bermain ringkas.
-- Jumlah pemain dan mode yang didukung.
-- Informasi kontrol: keyboard, mouse, atau touch.
-- Tombol **Play Solo**.
-- Tombol **Create Room** dan **Join Room** hanya jika game memiliki dukungan multiplayer.
+- **General:** nama, thumbnail, deskripsi singkat, jumlah pemain, mode yang didukung, dan kontrol (keyboard, mouse, touch).
+- **How to Play:** cara bermain ringkas.
+- **Multiplayer:** tombol **Create Room** dan **Join Room**, hanya jika game memiliki dukungan multiplayer.
+
+Footer jendela berisi tombol **Play Solo** sebagai aksi utama. Tab harus dapat dioperasikan dengan keyboard dan memiliki state terpilih yang jelas.
 
 ### 7.3 Game Shell
 
-Game Shell adalah pembungkus umum untuk modul game. Tanggung jawabnya:
+Game Shell adalah jendela pembungkus umum untuk modul game. Tanggung jawabnya:
 
-- Menyediakan area mount untuk modul.
-- Menampilkan judul game dan tombol kembali.
-- Menampilkan status loading/error.
+- Menyediakan area mount untuk modul di dalam content area jendela.
+- Menampilkan judul game pada title bar (`GAME.EXE — {title}`) dan tombol kembali.
+- Menampilkan status loading/error di status bar.
 - Menyediakan kontrol mute atau pengaturan umum bila disepakati.
 - Menangani konfirmasi keluar saat pertandingan berlangsung.
 - Membersihkan modul ketika pengguna keluar atau berpindah game.
 
-Game Shell tidak boleh mengambil alih aturan permainan atau memodifikasi state internal game.
+Game Shell tidak boleh mengambil alih aturan permainan atau memodifikasi state internal game. Tombol close/minimize dekoratif yang tidak berfungsi dilarang tampil.
 
 ### 7.4 Room Lobby
 
-Room Lobby menampilkan:
+Jendela **Network** menampilkan:
 
-- Kode undangan dan tombol salin.
-- Slot pemain 1 dan pemain 2.
-- Status koneksi masing-masing pemain.
-- Status Ready/Not Ready.
+- Kode undangan dalam field sunken dan tombol salin.
+- Slot pemain 1 dan pemain 2, masing-masing dengan nama, status koneksi, dan status Ready/Not Ready.
 - Indikator menunggu pemain kedua.
 - Tombol Start untuk host setelah syarat terpenuhi.
 - Tombol Leave Room.
-- Error state yang dapat dipahami, seperti room tidak ditemukan, penuh, kedaluwarsa, atau versi game tidak cocok.
+- Error state yang dapat dipahami, seperti room tidak ditemukan, penuh, kedaluwarsa, atau versi game tidak cocok, ditampilkan sebagai dialog error.
 
 Jangan tampilkan daftar room publik. Private room hanya dapat ditemukan melalui kode/tautan undangan.
 
@@ -322,32 +385,34 @@ Jangan tampilkan daftar room publik. Private room hanya dapat ditemukan melalui 
 
 Semua halaman penting harus memiliki state yang dirancang:
 
-- **Loading:** skeleton atau spinner sederhana disertai label bila proses memakan waktu.
+- **Loading:** progress bar segmented atau indikator blok sederhana disertai label bila proses memakan waktu.
 - **Empty search:** teks bahwa tidak ada game yang cocok dan tombol hapus filter.
-- **Game load failed:** pesan singkat, tombol Retry, dan tombol kembali.
-- **Network disconnected:** indikator offline dan mekanisme reconnect.
+- **Game load failed:** dialog Error berisi pesan singkat, tombol Retry, dan tombol kembali.
+- **Network disconnected:** indikator offline di taskbar/status bar dan mekanisme reconnect.
 - **Room unavailable:** alasan yang spesifik tanpa mengungkap data room kepada pengguna yang tidak berhak.
 - **Opponent disconnected:** tampilkan status reconnect dan kebijakan timeout yang jelas.
+
+Error state memakai dialog OS retro dengan ikon warning pixel dan aksi yang jelas. Jangan memakai parodi BSOD sebagai satu-satunya pesan error.
 
 ### 7.6 Game UI Kit (shared game chrome)
 
 Seluruh elemen UI di dalam game dibuat oleh satu kit bersama:
 
-- `JS/game-ui.js` — `createGameShell(root, config)` membangun HUD, board-top overlay (info + aksi game), board, modal overlay, dan touch pad. Modul game hanya mengirim data; dilarang menulis `root.innerHTML` sendiri. CSS gameplay dipasang via `ensureGameStyle(id, css)` / `removeGameStyle(id)`.
-- `CSS/game-ui.css` — satu-satunya stylesheet untuk chrome UI. Warna memakai namespace `--gui-*` yang diturunkan dari token di §5, dengan override dark mode terpusat. Aturan mobile juga ada di sini, bukan per game.
+- `JS/game-ui.js` — `createGameShell(root, config)` membangun HUD (menu bar), board-top overlay (info + aksi game), board, modal overlay, dan touch pad. Modul game hanya mengirim data; dilarang menulis `root.innerHTML` sendiri. CSS gameplay dipasang via `ensureGameStyle(id, css)` / `removeGameStyle(id)`.
+- `CSS/game-ui.css` — satu-satunya stylesheet untuk chrome UI. Warna memakai namespace `--gui-*` yang diturunkan dari token di §5, dengan override tema terpusat. Aturan mobile juga ada di sini, bukan per game.
 - `Gaming/*.js` — tiap game menyimpan CSS gameplay ber-prefix di konstanta `GAME_CSS` (board, canvas, karakter, partikel). Tidak boleh berisi aturan HUD/overlay/pad.
 
-HUD terdiri dari chip sesuai preset kategori dan tepat lima tombol ikon: **Help · Cheats · Pause · Restart · Exit**. Tombol aksi khusus game (Undo, Roll, Shoot, Hint, dll) dirender di board-top overlay atau di dalam overlay; fungsinya tetap ada. Stat yang tidak masuk preset tidak ditampilkan sebagai placeholder kosong.
+HUD terdiri dari chip stat di status bar sesuai preset kategori dan tepat lima tombol ikon pixel: **Help · Cheats · Pause · Restart · Exit**. Tombol aksi khusus game (Undo, Roll, Shoot, Hint, dll) dirender di board-top overlay atau di dalam overlay; fungsinya tetap ada. Stat yang tidak masuk preset tidak ditampilkan sebagai placeholder kosong.
 
-Overlay mengikuti kontrak yang sama di semua game:
+Overlay mengikuti kontrak yang sama di semua game dan dirender sebagai jendela kecil di dalam board:
 
 | Overlay | Struktur wajib |
 | --- | --- |
-| Help | Kartu 600 px, judul, `sections` berisi konten game, satu tombol Close, satu tombol primary (`Got it`), tanpa emoji/duplikat tombol |
-| Cheats | Kartu 600 px, toggle `OFF/ON` dan aksi `RUN` dalam grid 3 kolom, satu tombol Close, tanpa emoji/duplikat tombol |
-| Pause | Kartu 600 px, judul `Paused`, isi kosong, satu tombol `Resume` — identik di semua game |
+| Help | Kartu 600 px, title bar `HELP.HLP`, judul, `sections` berisi konten game, satu tombol Close, satu tombol primary (`Got it`), tanpa emoji/duplikat tombol |
+| Cheats | Kartu 600 px, title bar `CHEATS.CFG`, toggle `OFF/ON` dan aksi `RUN` dalam grid 3 kolom, satu tombol Close, tanpa emoji/duplikat tombol |
+| Pause | Kartu 600 px, title bar `PAUSED`, judul `Paused`, isi kosong, satu tombol `Resume` — identik di semua game |
 
-Overlay adalah anak board dan diposisikan absolut di dalamnya; board wajib memiliki `position:relative` agar overlay tidak menutupi HUD. Ikon memakai `JS/icons.js`; glyph Unicode tidak dipakai sebagai ikon maupun dekorasi chrome.
+Overlay adalah anak board dan diposisikan absolut di dalamnya; board wajib memiliki `position:relative` agar overlay tidak menutupi HUD. Tombol memakai bevel standar. Ikon memakai `JS/icons.js`; glyph Unicode tidak dipakai sebagai ikon maupun dekorasi chrome.
 
 Dengan kontrak ini, perbedaan antar game hanya boleh berada pada area gameplay dan aturan mainnya.
 
@@ -413,6 +478,7 @@ Catatan:
 - Daftar mode bersifat **terkurasi per game** di `JS/game-modes.js`. Kode AI/bot atau room di dalam modul game tidak otomatis menambah opsi di modal.
 - Kategori filter (Solo, Solo VS Bot, Coop VS Bot, 2–4 Player Versus, 2vs2 Team, Party Games) diturunkan dari token mode terkurasi.
 - Registry hanya menyimpan metadata ringan dan loader.
+- Thumbnail mengikuti gaya pixel art 4:3 dengan palet terbatas.
 - Validasi ID game harus dilakukan sebelum memuat modul.
 - Jangan mengandalkan teks metadata sebagai sumber otorisasi multiplayer.
 - Penambahan game baru tidak boleh mengharuskan dashboard mengetahui detail aturan game.
@@ -638,7 +704,7 @@ Rancang penanganan untuk kondisi berikut:
 - Host keluar sebelum atau selama pertandingan.
 - Aksi duplikat, terlambat, atau tidak valid.
 
-Pesan kesalahan harus memberi tindakan berikutnya, misalnya Retry, Copy New Invite, atau Return to Games.
+Pesan kesalahan harus memberi tindakan berikutnya, misalnya Retry, Copy New Invite, atau Return to Games. Tampilkan sebagai dialog error yang ringkas, bukan menimpa seluruh jendela game.
 
 ---
 
@@ -677,6 +743,7 @@ Struktur berikut dapat dijadikan titik awal. Nama folder bisa menyesuaikan stack
 ├── public/
 │   ├── assets/
 │   │   ├── brand/
+│   │   ├── fonts/                 # WOFF2 pixel font yang di-subset
 │   │   └── games/
 │   └── 404.html                 # bila diperlukan oleh strategi routing
 ├── src/
@@ -686,6 +753,8 @@ Struktur berikut dapat dijadikan titik awal. Nama folder bisa menyesuaikan stack
 │   │   └── routes/
 │   ├── components/
 │   │   ├── Header/
+│   │   ├── Window/
+│   │   ├── Taskbar/
 │   │   ├── GameCard/
 │   │   ├── SearchBar/
 │   │   ├── FilterChips/
@@ -715,6 +784,7 @@ Struktur berikut dapat dijadikan titik awal. Nama folder bisa menyesuaikan stack
 │   │       └── roomManager.ts
 │   ├── styles/
 │   │   ├── tokens.css
+│   │   ├── chrome.css            # primitive jendela, bevel, taskbar
 │   │   ├── global.css
 │   │   └── utilities.css
 │   └── types/
@@ -735,24 +805,28 @@ Struktur berikut dapat dijadikan titik awal. Nama folder bisa menyesuaikan stack
 
 ## 13. Interaksi, Motion, dan Feedback
 
-Animasi harus singkat dan membantu pengguna memahami perubahan.
+Animasi harus singkat, diskrit, dan membantu pengguna memahami perubahan. Gunakan `steps()` atau perubahan state instan; hindari easing yang mengalir.
 
-- Hover kartu: perubahan border atau surface yang halus.
-- Button press: perubahan warna/posisi yang ringan.
-- Modal/drawer: transisi singkat sekitar 150–220 ms.
-- Loading: spinner atau skeleton sederhana.
+- Hover kartu: outline dotted atau perubahan title bar, bukan translate atau shadow blur.
+- Button press: bevel berubah dari outset ke inset secara instan.
+- Jendela/dialog: appear dengan stepped scale `0.96 → 1` sekitar 160 ms, `steps(3)`.
+- Loading: progress bar segmented atau blok yang bertambah.
 - Perubahan status room: label dan indikator yang diperbarui tanpa animasi berlebihan.
 - Hasil game: feedback visual singkat, tidak menghambat tombol bermain ulang.
+- Caret/teks status: kedipan 530 ms dengan `steps(1)` bila perlu.
 
-Hormati `prefers-reduced-motion`. Jangan mengandalkan animasi untuk menyampaikan informasi penting.
+Durasi transisi maksimal 200 ms. Tidak ada animasi parallax, blur, atau spring.
+
+Hormati `prefers-reduced-motion`: matikan stepped scale, kedipan, dan flicker CRT; informasi tetap harus tersampaikan.
 
 ### 13.1 Input
 
 - Tombol harus dapat dioperasikan dengan keyboard.
-- Elemen interaktif menampilkan focus ring yang terlihat.
+- Elemen interaktif menampilkan focus outline dotted 1 px yang terlihat, dengan offset yang tidak tertutup bevel.
 - Game dengan kontrol keyboard harus menyediakan petunjuk tombol.
 - Game touch harus memiliki target sentuh yang cukup besar dan jarak antar kontrol yang aman.
 - Jangan menjadikan gesture kompleks sebagai satu-satunya cara melakukan aksi penting.
+- Scrollbar dan area yang dapat di-scroll harus tetap dapat diakses keyboard.
 
 ---
 
@@ -762,13 +836,18 @@ Target minimal:
 
 - Struktur heading berurutan dan landmark semantik.
 - Label yang jelas untuk input pencarian, kode room, dan pengaturan.
-- Contrast ratio sesuai WCAG 2.2 AA.
+- Contrast ratio sesuai WCAG 2.2 AA, termasuk saat CRT aktif.
 - Focus order logis dan focus state terlihat.
 - Status room dan error penting dapat dibaca screen reader melalui live region.
-- Jangan menyampaikan status hanya dengan warna.
+- Jangan menyampaikan status hanya dengan warna atau hanya dengan bevel.
 - Tombol memiliki nama aksesibel, termasuk tombol ikon.
-- Perbesar teks tanpa merusak layout.
+- Title bar jendela modal memakai `role="dialog"` dan `aria-labelledby`; focus trap aktif selama dialog terbuka.
+- Taskbar adalah landmark navigasi dengan label yang jelas.
+- Perbesar teks hingga 200% tanpa merusak layout.
 - Sediakan cara keluar dari game yang dapat dijangkau keyboard dan touch.
+- Font pixel tidak dipakai untuk paragraf panjang; ukuran minimum 12 px untuk label dan 16 px untuk body.
+- Overlay CRT bersifat dekoratif: `aria-hidden`, tidak fokusable, dan tidak mengubah kontras teks di bawah batas AA.
+- Jendela statis tidak boleh mewajibkan drag untuk mengakses konten.
 
 Game individual bertanggung jawab atas aksesibilitas interaksi internalnya. Platform tetap menyediakan shell, label, dan navigasi yang aksesibel.
 
@@ -785,6 +864,10 @@ Game individual bertanggung jawab atas aksesibilitas interaksi internalnya. Plat
 - Tampilkan feedback saat proses load atau koneksi memerlukan waktu.
 - Pastikan game solo tetap berjalan ketika Firebase tidak tersedia.
 - Tangani kondisi Firebase offline dan reconnect tanpa membuat UI freeze.
+- Font pixel di-host sendiri, di-subset, dan dimuat dengan `font-display: swap`; hanya font UI utama yang di-preload.
+- `image-rendering: pixelated` hanya untuk aset pixel art, bukan teks.
+- Overlay CRT memakai CSS gradient sederhana, maksimal tiga lapisan, tanpa filter pada area scroll, dan dijeda saat tab tidak aktif.
+- CRT Full dimatikan secara default pada perangkat mobile.
 
 ### 15.1 Target kualitas awal
 
@@ -795,6 +878,7 @@ Target ini merupakan sasaran pengembangan, bukan klaim performa yang sudah diuku
 - Bundle tiap game dimuat secara terpisah.
 - Tidak ada error JavaScript yang tidak tertangani saat berpindah halaman atau game.
 - Tidak ada listener multiplayer aktif setelah room ditinggalkan.
+- Overlay CRT tidak menurunkan frame rate game secara signifikan pada perangkat target.
 
 ---
 
@@ -807,6 +891,7 @@ Target ini merupakan sasaran pengembangan, bukan klaim performa yang sudah diuku
 - Berikan penjelasan singkat bahwa multiplayer membutuhkan koneksi internet.
 - Tetapkan kebijakan retensi room dan data pertandingan.
 - Jangan menampilkan kode undangan private room di halaman publik atau log yang dapat diakses umum.
+- Preferensi CRT dan tema disimpan lokal, bukan di server.
 
 ---
 
@@ -842,11 +927,21 @@ Uji setidaknya pada:
 - Laptop sekitar 1366 px.
 - Desktop lebar sekitar 1440 px atau lebih.
 
-Periksa keyboard navigation, focus ring, zoom, reduced motion, dan screen reader untuk navigasi utama serta Room Lobby.
+Periksa keyboard navigation, focus ring, zoom, reduced motion, dan screen reader untuk navigasi utama serta Room Lobby. Uji teks pada zoom 200% dan pastikan taskbar serta title bar tidak memotong konten.
 
 ### 17.4 Browser test
 
 Minimal: Chrome/Edge, Firefox, Safari desktop, Chrome Android, dan Safari iOS versi yang masih didukung oleh target project.
+
+### 17.5 Visual regression dan pixel QA
+
+- Snapshot dashboard, detail game, game screen, dan room lobby pada breakpoint acuan.
+- Jalankan snapshot dengan CRT Off, Scanlines, dan Full.
+- Verifikasi tidak ada radius membulat, bayangan blur, atau border pecahan pada chrome.
+- Verifikasi setiap `data-icon` memiliki path pixel 16×16 dan tidak ada glyph Unicode pengganti.
+- Verifikasi pasangan warna teks/latar utama lolos kontras AA, termasuk saat scanlines aktif.
+- Verifikasi `prefers-reduced-motion` mematikan flicker dan stepped scale.
+- Verifikasi fallback font monospace saat font pixel gagal dimuat.
 
 ---
 
@@ -856,7 +951,7 @@ Minimal: Chrome/Edge, Firefox, Safari desktop, Chrome Android, dan Safari iOS ve
 
 - Build dashboard menjadi static assets.
 - Deploy hasil build melalui GitHub Actions atau mekanisme GitHub Pages yang dipilih.
-- Atur `base path` agar asset tetap ditemukan pada URL repository.
+- Atur `base path` agar asset tetap ditemukan pada URL repository, termasuk font pixel dan thumbnail.
 - Simpan konfigurasi Firebase sebagai environment/build configuration publik; jangan menaruh service account atau private key pada frontend.
 - Verifikasi route, refresh, asset path, dan dynamic import pada URL deployment sebenarnya.
 
@@ -876,7 +971,7 @@ Minimal: Chrome/Edge, Firefox, Safari desktop, Chrome Android, dan Safari iOS ve
 ### Phase 1 — Platform dasar
 
 - Setup static frontend dan deployment GitHub Pages.
-- Buat design tokens, header, katalog, pencarian, dan filter.
+- Buat design tokens pixel, chrome primitive (window, bevel, taskbar), header, katalog, pencarian, dan filter.
 - Buat registry game dan dynamic loader.
 - Buat Game Shell dengan loading, error, exit, dan cleanup.
 - Tambahkan satu game solo sebagai referensi integrasi.
@@ -886,6 +981,7 @@ Minimal: Chrome/Edge, Firefox, Safari desktop, Chrome Android, dan Safari iOS ve
 - Tambahkan beberapa game sederhana dengan kontrak `mount()` yang sama.
 - Pastikan tiap game mendukung layout mobile.
 - Tambahkan recently played dan preferensi lokal bila diperlukan.
+- Lengkapi dialog Help/Cheats/Pause dengan chrome OS yang sama.
 
 ### Phase 3 — Multiplayer foundation
 
@@ -898,7 +994,8 @@ Minimal: Chrome/Edge, Firefox, Safari desktop, Chrome Android, dan Safari iOS ve
 ### Phase 4 — Quality and polish
 
 - Lengkapi accessibility, responsive QA, error states, dan performance checks.
-- Tambahkan dark mode bila dibutuhkan.
+- Tambahkan toggle CRT (Scanlines/Full) di Control Panel.
+- Tambahkan tema Midnight bila dibutuhkan.
 - Dokumentasikan cara membuat game baru.
 
 ---
@@ -914,6 +1011,11 @@ Sebuah fitur atau game dianggap selesai bila:
 - Tidak merusak navigasi browser maupun route GitHub Pages.
 - Dapat digunakan dengan keyboard untuk kontrol platform.
 - Tidak memiliki error console yang diketahui pada alur normal.
+- Tidak memiliki radius membulat, shadow blur, atau border pecahan pada chrome platform.
+- Seluruh ikon berasal dari set pixel 16×16 dan tidak ada glyph Unicode sebagai ikon.
+- Kontras teks lolos AA, termasuk saat CRT aktif.
+- Motion memakai langkah diskrit dan menghormati `prefers-reduced-motion`.
+- Toggle CRT dapat diakses dengan keyboard dan tidak memblokir input game.
 - Untuk multiplayer: membatasi akses berdasarkan autentikasi dan membership, menangani disconnect/reconnect, serta lulus pengujian Security Rules.
 - Memiliki pengujian untuk aturan atau alur kritis.
 
@@ -921,21 +1023,33 @@ Sebuah fitur atau game dianggap selesai bila:
 
 ## 21. Keputusan yang Perlu Ditetapkan Saat Implementasi
 
+Keputusan yang sudah ditetapkan untuk arah desain ini:
+
+- Metafora visual: **retro desktop OS 9x** dengan palet Classic (teal/silver/navy).
+- Tipografi: seluruh teks memakai keluarga monospace retro.
+- Ikon: pixel icon 16×16 berbasis `fill`, dimigrasikan dari set stroke lama.
+- Jendela: panel statis bergaya jendela; tidak dapat digeser atau di-minimize.
+- CRT: mode Off/Scanlines/Full dengan toggle; default Off.
+
 Hal-hal berikut sengaja dibiarkan fleksibel sampai stack dan daftar game final dipilih:
 
 1. Framework UI dan build tool (misalnya Vanilla TypeScript, React, atau framework ringan lain).
 2. Strategi routing final: hash routing atau static fallback.
 3. Daftar game pada rilis pertama.
-4. Apakah dark mode masuk versi pertama atau iterasi berikutnya.
-5. Format kode undangan dan masa berlaku room.
-6. Kebijakan saat host disconnect: menunggu reconnect, mengakhiri room, atau menunjuk host baru.
-7. Untuk setiap game multiplayer: turn-based atau host-authoritative, format aksi, dan aturan validasi.
-8. Apakah perlu PWA/offline caching untuk dashboard dan game solo.
+4. Kapan tema Midnight/dark mode masuk dan apakah mengikuti preferensi sistem.
+5. Pasangan font pixel final beserta lisensi dan isi subset.
+6. Format kode undangan dan masa berlaku room.
+7. Kebijakan saat host disconnect: menunggu reconnect, mengakhiri room, atau menunjuk host baru.
+8. Untuk setiap game multiplayer: turn-based atau host-authoritative, format aksi, dan aturan validasi.
+9. Apakah perlu PWA/offline caching untuk dashboard dan game solo.
+10. Apakah mode Scanlines dinyalakan secara default di desktop.
 
 ---
 
 ## 22. Ringkasan Arah Desain
 
-Game Platform harus terasa seperti **katalog game yang ringan dan langsung digunakan**. Dashboard dibuat sederhana, game dimuat sesuai kebutuhan, dan setiap game berdiri sebagai modul independen dengan lifecycle yang jelas. Pengalaman solo tetap lokal dan tidak bergantung pada Firebase. Multiplayer dibatasi pada private room dua pemain dengan autentikasi tamu, presence, action relay, sinkronisasi revision, serta Security Rules yang ketat.
+Game Platform harus terasa seperti **membuka komputer jadul untuk bermain game**: desktop teal, jendela perak dengan title bar navy, taskbar yang selalu ada, ikon pixel, dan tipografi monospace. Di balik chrome retro itu, platform tetap ringan dan langsung digunakan: dashboard sederhana, game dimuat sesuai kebutuhan, dan setiap game berdiri sebagai modul independen dengan lifecycle yang jelas.
 
-Prioritas desain adalah kejelasan, kecepatan, kompatibilitas desktop/mobile, dan kemudahan menambah game baru—bukan kompleksitas visual atau fitur sosial yang belum diperlukan.
+Pengalaman solo tetap lokal dan tidak bergantung pada Firebase. Multiplayer dibatasi pada private room dua pemain dengan autentikasi tamu, presence, action relay, sinkronisasi revision, serta Security Rules yang ketat. Efek CRT bersifat opsional dan tidak boleh mengorbankan keterbacaan, aksesibilitas, atau performa.
+
+Prioritas desain adalah kejelasan, kecepatan, kompatibilitas desktop/mobile, dan kemudahan menambah game baru. Nostalgia visual datang dari konsistensi chrome dan detail pixel, bukan dari mengorbankan kegunaan.

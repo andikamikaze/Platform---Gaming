@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MAX_LEVEL } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -46,45 +47,36 @@ class StickmanBeatEmUpGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const session = this.scene.session;
-    const cheats = session.cheats;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-
-    action(`God mode: ${onOff(cheats.god)}`, () => this.scene.toggleCheat("god"));
-    action(`One-hit KO: ${onOff(cheats.onehit)}`, () => this.scene.toggleCheat("onehit"));
-    action(`Infinite special: ${onOff(cheats.infSp)}`, () => this.scene.toggleCheat("infSp"));
-    action(`Speed x1.5: ${onOff(cheats.fast)}`, () => this.scene.toggleCheat("fast"));
-    action(`Slow foes: ${onOff(cheats.slow)}`, () => this.scene.toggleCheat("slow"));
-    action("Full heal / revive", () => this.scene.cheatAction("heal"));
-    action("Give sword", () => this.scene.cheatAction("weapon"));
-    action("+1000 score", () => this.scene.cheatAction("score"));
-    action("Clear this block", () => this.scene.cheatAction("clear"));
-    action("Warp to boss", () => this.scene.cheatAction("boss"));
-    action("Restart stage (keep cheats)", () => this.scene.reseedStage(), false);
-    action("Choose level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats disables best-score saving for the run.",
-        }),
-        grid,
-      ),
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const cheats = scene.session.cheats;
+      return {
+        note: "Using cheats disables best-score saving for the run.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "God mode", cheats.god, () => scene.toggleCheat("god")),
+            cheatToggle("onehit", "One-hit KO", cheats.onehit, () => scene.toggleCheat("onehit")),
+            cheatToggle("infSp", "Infinite special", cheats.infSp, () => scene.toggleCheat("infSp")),
+            cheatToggle("fast", "Speed x1.5", cheats.fast, () => scene.toggleCheat("fast")),
+            cheatToggle("slow", "Slow foes", cheats.slow, () => scene.toggleCheat("slow")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("heal", "Full heal / revive", () => scene.cheatAction("heal")),
+            cheatAction("weapon", "Give sword", () => scene.cheatAction("weapon")),
+            cheatAction("score", "+1000 score", () => scene.cheatAction("score")),
+            cheatAction("clear", "Clear this block", () => scene.cheatAction("clear")),
+            cheatAction("boss", "Warp to boss", () => scene.cheatAction("boss")),
+            cheatAction("restart", "Restart stage (keep cheats)", () => {
+              scene.reseedStage();
+              this.shell.hideDialog("cheats");
+            }),
+            cheatAction("levels", "Choose level...", () => {
+              this.shell.hideDialog("cheats");
+              this.openLevels();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -171,6 +163,7 @@ export const stickmanBeatEmUpGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "L1 \u00b7 1/1" },
       { key: "score", label: "SCORE", initial: "0" },

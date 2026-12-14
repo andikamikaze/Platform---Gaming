@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { SorryCard } from "./logic";
 import type { OnlineSorryAction } from "./online";
 import { SorryOnline } from "./online-controller";
@@ -52,66 +53,63 @@ class SorryGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const forced = scene.forcedCard;
-    const armed = (card: SorryCard): boolean =>
-      forced !== null &&
-      forced.t === card.t &&
-      (card.t !== "n" || (forced.t === "n" && forced.v === card.v));
 
-    const cardAction = (label: string, card: SorryCard): DialogAction => ({
-      label: armed(card) ? `${label} (armed)` : label,
-      close: false,
-      onClick: () => {
-        scene.armCard(card);
-        this.cheats();
-      },
-    });
-    const boardAction = (label: string, run: () => void): DialogAction => ({
-      label,
-      close: false,
-      onClick: () => {
-        run();
-        if (!scene.over) this.cheats();
-        else this.shell.hideDialog("cheats");
-      },
-    });
+    this.shell.showCheats(() => {
+      const forced = scene.forcedCard;
+      const armed = (card: SorryCard): boolean =>
+        forced !== null &&
+        forced.t === card.t &&
+        (card.t !== "n" || (forced.t === "n" && forced.v === card.v));
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Assisted wins still unlock the next level but are not saved as best scores.",
-      }),
-      actions: [
-        cardAction("Next card: Move 1", { t: "n", v: 1 }),
-        cardAction("Next card: Move 2", { t: "n", v: 2 }),
-        cardAction("Next card: Move 3", { t: "n", v: 3 }),
-        cardAction("Next card: Move 4", { t: "n", v: 4 }),
-        cardAction("Next card: Swipe", { t: "swipe" }),
-        cardAction("Next card: Sorry", { t: "sorry" }),
-        cardAction("Next card: Split", { t: "split" }),
-        boardAction("Pawn 1 \u2192 Home", () => scene.warpHome(0)),
-        boardAction("Pawn 2 \u2192 Home", () => scene.warpHome(1)),
-        boardAction("Pawn 3 \u2192 Home", () => scene.warpHome(2)),
-        boardAction("Reset Blue", () => scene.resetFoe()),
-        boardAction("Skip Blue turn", () => scene.skipFoe()),
-        {
-          label: "Next level",
-          onClick: () => scene.nextLevel(),
-        },
-        {
-          label: "Instant win",
-          variant: "primary",
-          onClick: () => scene.winInstantly(),
-        },
-      ],
+      const cardAction = (id: string, label: string, card: SorryCard) =>
+        cheatAction(id, armed(card) ? `${label} (armed)` : label, () => scene.armCard(card));
+      const boardAction = (id: string, label: string, run: () => void) =>
+        cheatAction(id, label, () => {
+          run();
+          if (scene.over) this.shell.hideDialog("cheats");
+        });
+
+      return {
+        note: "Offline only. Assisted wins still unlock the next level but are not saved as best scores.",
+        sections: [
+          cheatSection("cards", "Next card", [
+            cardAction("move1", "Next card: Move 1", { t: "n", v: 1 }),
+            cardAction("move2", "Next card: Move 2", { t: "n", v: 2 }),
+            cardAction("move3", "Next card: Move 3", { t: "n", v: 3 }),
+            cardAction("move4", "Next card: Move 4", { t: "n", v: 4 }),
+            cardAction("swipe", "Next card: Swipe", { t: "swipe" }),
+            cardAction("sorry", "Next card: Sorry", { t: "sorry" }),
+            cardAction("split", "Next card: Split", { t: "split" }),
+          ]),
+          cheatSection("board", "Board", [
+            boardAction("pawn1", "Pawn 1 \u2192 Home", () => scene.warpHome(0)),
+            boardAction("pawn2", "Pawn 2 \u2192 Home", () => scene.warpHome(1)),
+            boardAction("pawn3", "Pawn 3 \u2192 Home", () => scene.warpHome(2)),
+            boardAction("reset", "Reset Blue", () => scene.resetFoe()),
+            boardAction("skip", "Skip Blue turn", () => scene.skipFoe()),
+          ]),
+          cheatSection("level", "Level", [
+            cheatAction("next-level", "Next level", () => {
+              this.shell.hideDialog("cheats");
+              scene.nextLevel();
+            }),
+            cheatAction("instant-win", "Instant win", () => {
+              this.shell.hideDialog("cheats");
+              scene.winInstantly();
+            }),
+          ]),
+        ],
+      };
     });
   }
 

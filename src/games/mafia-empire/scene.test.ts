@@ -132,7 +132,7 @@ describe("mafia-empire scene", () => {
       "hint",
     ]);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(9);
-    expect(shell.root.querySelectorAll(".shell-key.dpad")).toHaveLength(0);
+    expect(shell.root.querySelectorAll(".shell-stick")).toHaveLength(0);
 
     for (let frame = 0; frame < 70; frame += 1) scene.update(frame * 16, 16);
     expect(sessionOf(scene).remainingSec).toBeLessThan(sessionOf(scene).level.timeLimitSec);

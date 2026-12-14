@@ -5,6 +5,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { AlphabetMatchScene } from "./scene";
 
@@ -42,26 +43,19 @@ class AlphabetMatchGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Casual helpers from the legacy game. They never block progress.",
-      }),
-      actions: [
-        {
-          label: `Reveal picture names: ${this.scene.isRevealOn() ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleReveal();
-            this.cheats();
-          },
-        },
-        { label: "Match one pair (+1 score)", onClick: () => this.scene.cheatPair() },
-        { label: "Clear this level", onClick: () => this.scene.cheatClear() },
-        { label: "Hint", onClick: () => this.scene.hint() },
+    this.shell.showCheats(() => ({
+      note: "Casual helpers from the legacy game. They never block progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal picture names", this.scene.isRevealOn(), () => this.scene.toggleReveal()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("pair", "Match one pair (+1 score)", () => this.scene.cheatPair()),
+          cheatAction("clear", "Clear this level", () => this.scene.cheatClear()),
+          cheatAction("hint", "Hint", () => this.scene.hint()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

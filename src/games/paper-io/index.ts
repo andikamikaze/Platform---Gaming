@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PaperIoScene } from "./scene";
 import { CHEAT_DESCRIPTIONS, CHEAT_KEYS, CHEAT_LABELS } from "./session";
@@ -38,92 +39,33 @@ class PaperIoGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const toggles = CHEAT_KEYS.map((key) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      ),
-    );
+    const descriptions = CHEAT_KEYS.map(
+      (key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`,
+    ).join(" ");
 
-    const actions = h(
-      "div",
-      { class: "shell-cheats" },
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.cheatAction("time");
-            this.cheats();
-          },
-        },
-        "+30 seconds",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.cheatAction("land");
-            this.cheats();
-          },
-        },
-        "Claim 10% land",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
+    this.shell.showCheats(() => ({
+      note: `Practice tools. Cheat runs do not save best scores or unlock levels. ${descriptions}`,
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+30 seconds", () => this.scene.cheatAction("time")),
+          cheatAction("land", "Claim 10% land", () => this.scene.cheatAction("land")),
+          cheatAction("clear", "Eliminate rivals", () => {
             this.shell.hideDialog("cheats");
             this.scene.cheatAction("clear");
-          },
-        },
-        "Eliminate rivals",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.disableCheats();
-            this.cheats();
-          },
-        },
-        "Disable all",
-      ),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Practice tools. Cheat runs do not save best scores or unlock levels.",
-        }),
-        h("div", { class: "shell-cheats" }, ...toggles),
-        actions,
-        h("p", {
-          class: "shell-cheat-note",
-          text: CHEAT_KEYS.map((key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`).join(" "),
-        }),
-      ),
-    });
+          }),
+          cheatAction("disable", "Disable all", () => this.scene.disableCheats()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -166,6 +108,7 @@ export const paperIoGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "time", label: "TIME", initial: "2:00" },

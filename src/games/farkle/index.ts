@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SCORING_COMBOS, formatNumber, type FarkleState } from "./logic";
 import type { OnlineFarkleAction } from "./online";
@@ -50,27 +51,27 @@ class FarkleGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const cheat = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        h("p", { class: "shell-cheat-note", text: "Offline campaign only. Cheats apply to the current level." }),
-        cheat("+500 turn pot", () => this.scene.cheat("turn500")),
-        cheat("+1,000 score", () => this.scene.cheat("score1000")),
-        cheat("Lucky next roll (no farkle)", () => this.scene.cheat("lucky")),
-        cheat("Serve a straight (1-6)", () => this.scene.cheat("straight")),
-        cheat("Instant win", () => this.scene.cheat("win")),
-      ),
+    this.shell.showCheats({
+      note: "Offline campaign only. Cheats apply to the current level.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("turn", "+500 turn pot", () => this.scene.cheat("turn500")),
+          cheatAction("score", "+1,000 score", () => this.scene.cheat("score1000")),
+          cheatAction("lucky", "Lucky next roll (no farkle)", () => this.scene.cheat("lucky")),
+          cheatAction("straight", "Serve a straight (1-6)", () => this.scene.cheat("straight")),
+          cheatAction("win", "Instant win", () => this.scene.cheat("win")),
+        ]),
+      ],
     });
   }
 

@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import type { CheatKey } from "./logic";
 import { HillClimbScene } from "./scene";
 import { CHEAT_LIST } from "./session";
 
@@ -39,55 +39,25 @@ class HillClimbGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const rows: Array<{ key: CheatKey; label: string }> = CHEAT_LIST.map((entry) => ({
-      key: entry.key,
-      label: entry.label,
-    }));
-    const grid = h("div", { class: "shell-cheats" });
-    for (const row of rows) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${row.label}: ${this.scene.cheatEnabled(row.key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(row.key);
-        button.textContent = `${row.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats void the best time. They still let you finish the race.",
-        }),
-        grid,
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => this.scene.cheatOnce("refill") },
-            "Refill fuel",
-          ),
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => this.scene.cheatOnce("skip") },
-            "+250 m",
-          ),
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => this.scene.cheatOnce("win") },
-            "Win race",
+    this.shell.showCheats(() => ({
+      note: "Cheats void the best time. They still let you finish the race.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map((entry) =>
+            cheatToggle(entry.key, entry.label, this.scene.cheatEnabled(entry.key), () =>
+              this.scene.toggleCheat(entry.key),
+            ),
           ),
         ),
-      ),
-    });
+        cheatSection("actions", "Actions", [
+          cheatAction("refill", "Refill fuel", () => this.scene.cheatOnce("refill")),
+          cheatAction("skip", "+250 m", () => this.scene.cheatOnce("skip")),
+          cheatAction("win", "Win race", () => this.scene.cheatOnce("win")),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

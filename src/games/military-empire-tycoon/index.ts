@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MilitaryEmpireScene } from "./scene";
 
@@ -38,17 +39,15 @@ class MilitaryEmpireGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Using any cheat marks this level: progress and best scores are not saved.",
-      }),
-      actions: [
-        { label: "Freeze time", close: false, onClick: () => scene.cheat("freeze") },
-        { label: "+$500", close: false, onClick: () => scene.cheat("money") },
-        { label: "+30 seconds", close: false, onClick: () => scene.cheat("time") },
-        { label: "Win instantly", close: false, onClick: () => scene.cheat("win") },
+    this.shell.showCheats({
+      note: "Using any cheat marks this level: progress and best scores are not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("freeze", "Freeze time (toggle)", () => scene.cheat("freeze")),
+          cheatAction("money", "+$500", () => scene.cheat("money")),
+          cheatAction("time", "+30 seconds", () => scene.cheat("time")),
+          cheatAction("win", "Win instantly", () => scene.cheat("win"), { variant: "primary" }),
+        ]),
       ],
     });
   }

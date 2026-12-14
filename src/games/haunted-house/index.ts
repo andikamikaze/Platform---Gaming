@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { HauntedHouseScene } from "./scene";
-import { CHEAT_KEYS, CHEAT_LABELS, type CheatKey } from "./session";
+import { CHEAT_KEYS, CHEAT_LABELS } from "./session";
 
 class HauntedHouseGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -40,49 +41,23 @@ class HauntedHouseGame implements GameInstance {
   }
 
   cheats(): void {
-    const flags = this.scene.cheatState;
-    const toggle = (key: CheatKey, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${label}: ${flags[key] ? "ON" : "OFF"}`,
-      );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats disables your best-time record.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          ...CHEAT_KEYS.map((key) => toggle(key, CHEAT_LABELS[key])),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              onclick: () => {
-                this.scene.addTime();
-                this.cheats();
-              },
-            },
-            "+60 seconds",
+    this.shell.showCheats(() => {
+      const flags = this.scene.cheatState;
+      return {
+        note: "Using cheats disables your best-time record.",
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEAT_KEYS.map((key) =>
+              cheatToggle(key, CHEAT_LABELS[key], flags[key], () => this.scene.toggleCheat(key)),
+            ),
           ),
-        ),
-      ),
+          cheatSection("actions", "Actions", [
+            cheatAction("time", "+60 seconds", () => this.scene.addTime()),
+          ]),
+        ],
+      };
     });
   }
 
@@ -99,32 +74,32 @@ class HauntedHouseGame implements GameInstance {
 
   private keypad(): void {
     const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clr", "0", "ok"];
+    const entered = this.scene.padText;
+    const slots = [0, 1, 2, 3].map((index) => entered[index] ?? "\u00b7").join(" ");
+    const grid = h("div", {});
+    grid.style.cssText =
+      "display:grid;grid-template-columns:repeat(3,minmax(64px,1fr));gap:8px;margin-top:12px;";
+    for (const key of keys) {
+      const button = h(
+        "button",
+        {
+          class: "shell-button",
+          type: "button",
+          onclick: () => this.scene.pressPadKey(key),
+        },
+        key === "clr" ? "Clear" : key === "ok" ? "OK" : key,
+      );
+      button.style.cssText = "min-height:44px;font-size:16px;";
+      grid.append(button);
+    }
     this.shell.showDialog("keypad", {
       title: "Front door keypad",
       body: h(
         "div",
         {},
         h("p", { text: this.scene.padHint }),
-        h(
-          "p",
-          { class: "shell-cheat-note" },
-          `Entered: ${this.scene.padText || "-"}`,
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          ...keys.map((key) =>
-            h(
-              "button",
-              {
-                class: "shell-button",
-                type: "button",
-                onclick: () => this.scene.pressPadKey(key),
-              },
-              key === "clr" ? "Clear" : key === "ok" ? "OK" : key,
-            ),
-          ),
-        ),
+        h("p", { class: "shell-cheat-note" }, `Code: ${slots}`),
+        grid,
       ),
     });
   }
@@ -203,6 +178,7 @@ export const hauntedHouseGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "time", label: "TIME", initial: "4:00" },

@@ -3,6 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CountingFarmLevel } from "./logic";
 import { COUNT_ADAPTER, COUNT_RACE } from "./online";
@@ -61,36 +62,44 @@ class CountingFarmGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are free in this solo counting game - they never block progress.",
-      }),
-      actions: [
-        {
-          label: `Reveal answer: ${scene.isRevealOn() ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        { label: "50:50 (hide one wrong)", onClick: () => scene.fiftyCheat() },
-        { label: "+1 star", onClick: () => scene.addStarCheat() },
-        { label: "Skip round", onClick: () => scene.skipCheat() },
-        { label: "Hint", onClick: () => scene.hint() },
+    this.shell.showCheats(() => ({
+      note: "Cheats are free in this solo counting game - they never block progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal answer", scene.isRevealOn(), () => scene.toggleRevealCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("fifty", "50:50 (hide one wrong)", () => {
+            this.shell.hideDialog("cheats");
+            scene.fiftyCheat();
+          }),
+          cheatAction("star", "+1 star", () => {
+            this.shell.hideDialog("cheats");
+            scene.addStarCheat();
+          }),
+          cheatAction("skip", "Skip round", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipCheat();
+          }),
+          cheatAction("hint", "Hint", () => {
+            this.shell.hideDialog("cheats");
+            scene.hint();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

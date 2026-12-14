@@ -5,6 +5,21 @@
  * touch-pad input into P1 input.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -26,6 +41,31 @@ import { CAMPAIGN_LEVELS } from "./levels";
 import { FighterSession, type FighterResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
+
+const C = cartridge("stickman-fighter");
+
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  sky: VGA.navy,
+  skyDeep: MIX.deepNavy,
+  mountainFar: MIX.deepNavy,
+  mountainMid: MIX.deepPurple,
+  tower: MIX.deepGray,
+  towerLight: VGA.yellow,
+  moon: VGA.silver,
+  moonCrater: VGA.gray,
+  star: MIX.silverLight,
+  ground: VGA.black,
+  groundLip: MIX.deepPurple,
+  groundDeep: MIX.deepGray,
+  platform: C.surface,
+  platformLight: VGA.gray,
+  platformDark: VGA.black,
+  p1: C.accent,
+  p2: C.rival,
+  dust: VGA.gray,
+  spark: VGA.yellow,
+} as const;
 
 interface Projection {
   s: number;
@@ -62,10 +102,6 @@ interface Scenery {
 export interface StickmanSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
-}
-
-function hexColor(css: string): number {
-  return Number.parseInt(css.replace("#", ""), 16) || 0xffffff;
 }
 
 export class StickmanFighterScene extends Phaser.Scene {
@@ -121,26 +157,34 @@ export class StickmanFighterScene extends Phaser.Scene {
     this.worldG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e2e8f0",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "38px" }).setOrigin(0.5, 0.5).setAlpha(0);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.white), { family: "display" }))
+      .setOrigin(0.5, 0.5)
+      .setAlpha(0);
     this.subText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", color: "#9aa4b5" })
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
       .setOrigin(0.5, 0.5)
       .setAlpha(0);
     this.toastText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", backgroundColor: "rgba(11,16,38,0.92)", padding: { x: 10, y: 4 } })
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
       .setOrigin(0.5, 0)
       .setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#94a3b8" }).setOrigin(0, 1).setAlpha(0.9);
+    this.hintText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(0, 1)
+      .setAlpha(0.9);
     for (let i = 0; i < 2; i += 1) {
-      this.nameTexts.push(this.add.text(0, 0, "", { ...textStyle, fontSize: "10px" }).setOrigin(0.5, 1));
+      this.nameTexts.push(
+        this.add.text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true })).setOrigin(0.5, 1),
+      );
     }
     for (let i = 0; i < 12; i += 1) {
-      this.floatTexts.push(this.add.text(0, 0, "", { ...textStyle, fontSize: "13px" }).setOrigin(0.5, 1).setAlpha(0));
+      this.floatTexts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { family: "display" }))
+          .setOrigin(0.5, 1)
+          .setAlpha(0),
+      );
     }
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -547,27 +591,27 @@ export class StickmanFighterScene extends Phaser.Scene {
 
   private handleEvent(event: SimEvent): void {
     if (event.k === "hit") {
-      this.spark(event.x, event.y, hexColor(event.c ?? "#fde047"));
-      if (event.d) this.floatText(event.x, event.y - 8, `-${event.d}`, "#fca5a5");
+      this.spark(event.x, event.y, ART.spark);
+      if (event.d) this.floatText(event.x, event.y - 8, `-${event.d}`, hex(VGA.red));
       this.shake = Math.min(10, this.shake + 4);
     } else if (event.k === "block") {
-      this.spark(event.x, event.y, 0x60a5fa);
-      this.floatText(event.x, event.y - 8, "TANGKIS", "#93c5fd");
+      this.spark(event.x, event.y, VGA.cyan);
+      this.floatText(event.x, event.y - 8, "TANGKIS", hex(VGA.cyan));
       this.shake = Math.min(6, this.shake + 2);
     } else if (event.k === "land" || event.k === "dust") {
       this.dust(event.x, event.y);
     } else if (event.k === "trail") {
-      this.parts.push({ kind: "ring", x: event.x, y: event.y, vx: 0, vy: 0, t: 0, life: 0.3, color: hexColor(event.c ?? "#facc15") });
+      this.parts.push({ kind: "ring", x: event.x, y: event.y, vx: 0, vy: 0, t: 0, life: 0.3, color: ART.p1 });
     } else if (event.k === "freeze") {
       this.shards(event.x, event.y);
-      this.floatText(event.x, event.y - 16, "BEKU!", "#7dd3fc");
+      this.floatText(event.x, event.y - 16, "BEKU!", hex(VGA.cyan));
     } else if (event.k === "sp") {
-      this.parts.push({ kind: "ring", x: event.x, y: event.y, vx: 0, vy: 0, t: 0, life: 0.35, color: hexColor(event.c ?? "#fde047") });
+      this.parts.push({ kind: "ring", x: event.x, y: event.y, vx: 0, vy: 0, t: 0, life: 0.35, color: ART.spark });
     } else if (event.k === "ko") {
       this.shake = 16;
       this.flashT = 0.4;
-      this.spark(event.x, event.y, 0xffffff);
-      this.floatText(event.x, event.y - 20, "K.O.!", "#fde047");
+      this.spark(event.x, event.y, VGA.white);
+      this.floatText(event.x, event.y - 20, "K.O.!", hex(ART.spark));
     }
   }
 
@@ -585,7 +629,7 @@ export class StickmanFighterScene extends Phaser.Scene {
         vy: -20 - Math.random() * 25,
         t: 0,
         life: 0.4,
-        color: 0x8b95a7,
+        color: ART.dust,
       });
     }
   }
@@ -600,7 +644,7 @@ export class StickmanFighterScene extends Phaser.Scene {
         vy: -60 - Math.random() * 90,
         t: 0,
         life: 0.5,
-        color: 0x7dd3fc,
+        color: VGA.cyan,
       });
     }
   }
@@ -660,47 +704,87 @@ export class StickmanFighterScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const s = this.projection.s;
     g.clear();
-    g.fillGradientStyle(0x0b1026, 0x0b1026, 0x171d3a, 0x171d3a, 1);
-    g.fillRect(0, 0, width, height);
 
-    const moonX = width * 0.82;
-    const moonY = Math.max(24, height * 0.14);
-    const moonR = Math.max(10, 24 * s);
-    g.fillStyle(0xe2e8f0, 0.07);
-    g.fillCircle(moonX, moonY, moonR * 1.7);
-    g.fillStyle(0xe2e8f0, 0.85);
-    g.fillCircle(moonX, moonY, moonR);
+    const oy = this.projection.oy;
+    const groundScreen = Math.round(oy + GROUND * s);
+    const horizon = Math.min(height, groundScreen);
+
+    // Flat navy sky with a dithered step toward the horizon: no gradient.
+    pixelRect(g, 0, 0, width, Math.max(0, horizon - 12), ART.sky);
+    ditherFill(g, 0, Math.max(0, horizon - 12), width, 12, ART.sky, ART.skyDeep, DITHER.check50, 4);
+    pixelRect(g, 0, horizon, width, Math.max(0, height - horizon), ART.skyDeep);
+
+    // Stars: 2px crosses on a fixed grid, dimmed above the mountains.
+    for (let i = 0; i < 14; i += 1) {
+      const x = Math.round((((i * 137 + 61) % Math.max(1, width)) / 2)) * 2;
+      const y = Math.round((((i * 83 + 29) % Math.max(1, Math.floor(horizon * 0.7))) / 2)) * 2;
+      pixelRect(g, x, y, 2, 2, ART.star);
+      if (i % 3 === 0) {
+        pixelRect(g, x - 2, y, 6, 2, ART.star);
+        pixelRect(g, x, y - 2, 2, 6, ART.star);
+      }
+    }
+
+    // Pixel moon: flat disc, crater pixels, no glow.
+    const moonX = Math.round(width * 0.82);
+    const moonY = Math.max(24, Math.round(height * 0.14));
+    const moonR = Math.max(10, Math.round(24 * s));
+    pixelEllipse(g, moonX, moonY, moonR, moonR, ART.moon);
+    pixelEllipse(
+      g,
+      moonX - Math.round(moonR * 0.35),
+      moonY,
+      Math.max(2, Math.round(moonR * 0.3)),
+      Math.max(2, Math.round(moonR * 0.3)),
+      ART.moonCrater,
+    );
+    pixelEllipse(
+      g,
+      moonX + Math.round(moonR * 0.4),
+      moonY + Math.round(moonR * 0.35),
+      Math.max(1, Math.round(moonR * 0.2)),
+      Math.max(1, Math.round(moonR * 0.2)),
+      ART.moonCrater,
+    );
+    pixelRect(g, moonX + Math.round(moonR * 0.1), moonY - Math.round(moonR * 0.5), 2, 2, ART.moonCrater);
 
     this.buildScenery(this.session.state);
     const sc = this.scenery;
     if (!sc) return;
-    const oy = this.projection.oy;
-    const groundScreen = oy + GROUND * s;
 
-    const layer = (values: number[], parallax: number, step: number, color: number): void => {
+    // Stepped pixel mountains: each sampled column snaps to an 8px step.
+    const layer = (values: number[], parallax: number, step: number, color: number, rim: number): void => {
       const off = -this.camX * parallax * s;
-      g.fillStyle(color, 1);
-      g.beginPath();
-      g.moveTo(-20, groundScreen);
-      for (let x = -step; x <= width + step; x += step) {
+      const n = values.length;
+      const colW = 8;
+      for (let x = -step; x <= width + step; x += colW) {
         const worldIndex = Math.round((x - off) / step);
-        const n = values.length;
         const value = values[((worldIndex % n) + n) % n] ?? GROUND;
-        g.lineTo(x, oy + value * s);
+        const top = Math.round((oy + value * s) / 8) * 8;
+        if (top >= groundScreen) continue;
+        pixelRect(g, x, top, colW, groundScreen - top, color);
+        pixelRect(g, x, top, colW, 2, rim);
       }
-      g.lineTo(width + 20, groundScreen);
-      g.closePath();
-      g.fillPath();
     };
 
-    layer(sc.far, 0.18, 90 * s, 0x141b36);
-    layer(sc.mid, 0.45, 70 * s, 0x1a2240);
+    layer(sc.far, 0.18, Math.max(8, 90 * s), ART.mountainFar, VGA.navy);
+    layer(sc.mid, 0.45, Math.max(8, 70 * s), ART.mountainMid, VGA.navy);
 
-    g.fillStyle(0x212b50, 1);
+    // Towers: stepped silhouettes with one lit window.
     for (const tower of sc.towers) {
-      const x = this.projection.ox + (tower.x - this.camX * 0.45) * s;
-      if (x < -80 || x > width + 80) continue;
-      g.fillTriangle(x, groundScreen, x + 10 * s, groundScreen - tower.h * s, x + 20 * s, groundScreen);
+      const x = Math.round(this.projection.ox + (tower.x - this.camX * 0.45) * s);
+      if (x < -80 || x > width + 80 || groundScreen <= 8) continue;
+      const hgt = Math.max(6, Math.round(tower.h * s));
+      const levels = [Math.round(hgt * 0.45), Math.round(hgt * 0.7), hgt];
+      let prev = 0;
+      for (let i = 0; i < levels.length; i += 1) {
+        const levelH = levels[i] ?? hgt;
+        const w = 20 - i * 4;
+        pixelRect(g, x - w / 2, groundScreen - levelH, w, Math.max(0, levelH - prev), ART.tower);
+        prev = levelH;
+      }
+      pixelRect(g, x - 1, groundScreen - hgt - 6, 2, 6, ART.tower);
+      pixelRect(g, x + 2, groundScreen - Math.round(hgt * 0.55), 2, 2, ART.towerLight);
     }
   }
 
@@ -711,56 +795,70 @@ export class StickmanFighterScene extends Phaser.Scene {
     const S = this.session.state;
     const s = this.projection.s;
     const width = this.scale.width;
-    const groundY = this.sy(GROUND);
+    const bottom = this.scale.height;
+    const groundY = Math.round(this.sy(GROUND));
 
-    g.fillStyle(0x10162b, 1);
-    g.fillRect(0, groundY, width, this.scale.height - groundY);
-    g.lineStyle(2 * s, 0x31406e, 1);
-    g.lineBetween(0, groundY, width, groundY);
+    // Black ground platform with a bevelled lip and a dithered apron.
+    pixelRect(g, 0, groundY, width, bottom - groundY, ART.ground);
+    pixelRect(g, 0, groundY, width, 2, ART.groundLip);
+    pixelRect(g, 0, groundY + 2, width, 1, MIX.deepPurple);
+    ditherFill(g, 0, groundY + 3, width, Math.min(14, bottom - groundY - 3), ART.ground, ART.groundDeep, DITHER.check25, 4);
 
-    g.lineStyle(1.5 * s, 0x1b2340, 1);
+    // Ground seams every 90 world px.
     const gs = 90;
     const g0 = Math.floor(this.camX / gs) * gs;
     for (let wx = g0; wx < this.camX + VW + gs; wx += gs) {
-      const x = this.sx(wx);
-      g.lineBetween(x, this.sy(GROUND + 16), x + 26 * s, this.sy(GROUND + 16));
+      const x = Math.round(this.sx(wx));
+      pixelRect(g, x, groundY + 4, 2, Math.max(0, Math.min(10, bottom - groundY - 6)), ART.groundDeep);
     }
 
-    g.fillStyle(0x31406e, 1);
-    for (const fx of [10, S.worldW - 14]) g.fillRect(this.sx(fx), this.sy(GROUND - 90), 4 * s, 90 * s);
+    // Arena edge posts.
+    for (const fx of [10, S.worldW - 14]) {
+      const x = Math.round(this.sx(fx));
+      const top = Math.round(this.sy(GROUND - 90));
+      const pw = Math.max(4, Math.round(6 * s));
+      bevelRect(g, x, top, pw, Math.max(0, groundY - top), {
+        fill: ART.platform,
+        light: ART.platformLight,
+        dark: ART.platformDark,
+        thickness: 2,
+      });
+      pixelRect(g, x + 1, top - 6, Math.max(2, pw - 2), 6, VGA.yellow);
+    }
 
     for (const p of S.plats) {
-      const x = this.sx(p.x);
-      const y = this.sy(p.y);
-      const w = p.w * s;
-      g.fillStyle(0x232c44, 1);
-      g.fillRoundedRect(x, y, w, 10 * s, 5 * s);
-      g.fillStyle(0x3d4c78, 1);
-      g.fillRoundedRect(x, y, w, 3 * s, 1.5 * s);
+      const x = Math.round(this.sx(p.x));
+      const y = Math.round(this.sy(p.y));
+      const w = Math.round(p.w * s);
+      const ph = Math.max(6, Math.round(10 * s));
+      bevelRect(g, x, y, w, ph, {
+        fill: ART.platform,
+        light: ART.platformLight,
+        dark: ART.platformDark,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, Math.max(0, w - 4), 2, ART.platformLight);
     }
 
     this.drawFighter(g, S.f[1]);
     this.drawFighter(g, S.f[0]);
 
     for (const p of S.pr) {
-      const px = this.sx(p.x);
-      const py = this.sy(p.y);
+      const px = Math.round(this.sx(p.x));
+      const py = Math.round(this.sy(p.y));
       const sg = Math.sign(p.vx) || 1;
+      const r = Math.max(3, Math.round(8 * s));
       if (p.kind === "blaze") {
-        g.fillStyle(0xfb923c, 0.5);
-        g.fillCircle(px - sg * 12 * s, py, 5 * s);
-        g.fillStyle(0xfdba74, 1);
-        g.fillCircle(px, py, 8 * s);
-        g.fillStyle(0xfff7ed, 1);
-        g.fillCircle(px, py, 4 * s);
+        pixelEllipse(g, px - sg * r, py + 2, r, Math.max(2, r - 2), VGA.maroon);
+        pixelEllipse(g, px, py, r, r, VGA.olive);
+        pixelEllipse(g, px - sg, py - 1, Math.max(2, r - 2), Math.max(2, r - 2), VGA.yellow);
+        pixelRect(g, px - 2, py - 2, 4, 4, VGA.white);
+        pixelRect(g, px - sg * (r + 4), py - 2, 2, 2, VGA.yellow);
       } else {
-        g.fillStyle(0xbae6fd, 0.5);
-        g.fillCircle(px, py, 9 * s);
-        g.fillStyle(0x7dd3fc, 1);
-        g.fillCircle(px, py, 5 * s);
-        g.lineStyle(1.5 * s, 0xe0f2fe, 1);
-        g.lineBetween(px - 8 * s, py, px + 8 * s, py);
-        g.lineBetween(px, py - 8 * s, px, py + 8 * s);
+        pixelEllipse(g, px, py, r, r, VGA.navy);
+        pixelEllipse(g, px, py, Math.max(2, r - 2), Math.max(2, r - 2), VGA.cyan);
+        pixelLine(g, px - r - 2, py, px + r + 2, py, VGA.white, 2);
+        pixelLine(g, px, py - r - 2, px, py + r + 2, VGA.white, 2);
       }
     }
   }
@@ -768,125 +866,156 @@ export class StickmanFighterScene extends Phaser.Scene {
   private drawFighter(g: Phaser.GameObjects.Graphics, f: Fighter): void {
     const S = this.session.state;
     const s = this.projection.s;
-    const x = this.sx(f.x);
-    const y = this.sy(f.y);
+    const x = Math.round(this.sx(f.x));
+    const y = Math.round(this.sy(f.y));
     const d = f.face;
-    const col = hexColor(f.flash > 0 ? "#ffffff" : f.frz > 0 ? "#7dd3fc" : f.color);
-    const fy = this.sy(floorAt(S, f));
+    const side = f === S.f[0] ? 0 : 1;
+    const base = side === 0 ? ART.p1 : ART.p2;
+    const col = f.flash > 0 ? VGA.white : f.frz > 0 ? VGA.cyan : base;
+    const fy = Math.round(this.sy(floorAt(S, f)));
     const hgt = Math.max(0, (fy - y) / s);
-    const shadowR = Math.max(6, 14 - hgt * 0.05) * s;
-    g.fillStyle(0x000000, 0.4);
-    g.fillEllipse(x, fy + 7 * s, shadowR * 2, 8 * s);
+    const shadowR = Math.max(6, Math.round((14 - hgt * 0.05) * s));
+    const limb = Math.max(1, Math.round(3 * s));
+    const outline = Math.max(1, Math.round(2 * s));
+
+    // Flat pixel shadow: no blur.
+    pixelEllipse(g, x, fy + Math.round(7 * s), shadowR, Math.max(2, Math.round(4 * s)), VGA.black);
 
     if (f.ko) {
-      g.lineStyle(3 * s, col, 0.9);
-      g.fillStyle(0x0a0d16, 1);
-      g.fillCircle(x - d * 24 * s, y - 9 * s, 8 * s);
-      g.strokeCircle(x - d * 24 * s, y - 9 * s, 8 * s);
-      g.lineBetween(x - d * 16 * s, y - 8 * s, x + d * 10 * s, y - 8 * s);
-      g.lineBetween(x + d * 10 * s, y - 8 * s, x + d * 22 * s, y - 13 * s);
-      g.lineBetween(x + d * 10 * s, y - 8 * s, x + d * 20 * s, y - 4 * s);
-      g.lineBetween(x - d * 6 * s, y - 8 * s, x - d * 14 * s, y - 16 * s);
-      g.lineBetween(x - d * 2 * s, y - 8 * s, x - d * 6 * s, y - 2 * s);
+      const hx = x - d * Math.round(24 * s);
+      const hy = y - Math.round(9 * s);
+      const hr = Math.max(4, Math.round(8 * s));
+      pixelEllipse(g, hx, hy, hr, hr, VGA.black);
+      pixelEllipseOutline(g, hx, hy, hr, hr, col, outline);
+      pixelLine(g, x - d * Math.round(16 * s), y - Math.round(8 * s), x + d * Math.round(10 * s), y - Math.round(8 * s), col, limb);
+      pixelLine(g, x + d * Math.round(10 * s), y - Math.round(8 * s), x + d * Math.round(22 * s), y - Math.round(13 * s), col, limb);
+      pixelLine(g, x + d * Math.round(10 * s), y - Math.round(8 * s), x + d * Math.round(20 * s), y - Math.round(4 * s), col, limb);
+      pixelLine(g, x - d * Math.round(6 * s), y - Math.round(8 * s), x - d * Math.round(14 * s), y - Math.round(16 * s), col, limb);
+      pixelLine(g, x - d * Math.round(2 * s), y - Math.round(8 * s), x - d * Math.round(6 * s), y - Math.round(2 * s), col, limb);
       const a = (this.clockMs / 1000) * 4;
-      g.fillStyle(0xfde047, 1);
-      g.fillCircle(x - d * 24 * s + Math.cos(a) * 12 * s, y - 26 * s + Math.sin(a) * 4 * s, 2 * s);
+      const starX = Math.round(hx + Math.cos(a) * 12 * s);
+      const starY = Math.round(hy - 17 * s + Math.sin(a) * 4 * s);
+      pixelRect(g, starX - 2, starY, 4, 2, VGA.yellow);
+      pixelRect(g, starX, starY - 2, 2, 4, VGA.yellow);
       return;
     }
 
-    const pin = S.pIn[f === S.f[0] ? 0 : 1];
+    const pin = S.pIn[side];
     const moving = !!(pin.l || pin.r) && !f.blk && f.onG;
-    const bob = f.onG && !moving && !f.atk ? Math.sin((this.clockMs / 1000) * 3 + (f === S.f[1] ? 2 : 0)) * 1.3 * s : 0;
-    const hy = y - 62 * s + bob;
-    const shoulderY = y - 54 * s + bob;
-    const armY = y - 46 * s + bob;
-    const hipY = y - 28 * s + bob;
+    const bob = f.onG && !moving && !f.atk ? Math.round(Math.sin((this.clockMs / 1000) * 3 + side * 2) * 2 * s) : 0;
+    const hy = y - Math.round(62 * s) + bob;
+    const shoulderY = y - Math.round(54 * s) + bob;
+    const armY = y - Math.round(46 * s) + bob;
+    const hipY = y - Math.round(28 * s) + bob;
+    const headR = Math.max(4, Math.round(8 * s));
 
-    g.lineStyle(3 * s, col, 1);
-    g.fillStyle(0x0a0d16, 1);
-    g.fillCircle(x, hy, 8 * s);
-    g.strokeCircle(x, hy, 8 * s);
-    g.fillStyle(col, 1);
-    g.fillCircle(x + d * 3.5 * s, hy - s, 1.6 * s);
-    g.lineBetween(x, shoulderY, x, hipY);
+    // Head: flat disc with a stepped outline and one eye pixel.
+    pixelEllipse(g, x, hy, headR, headR, VGA.black);
+    pixelEllipseOutline(g, x, hy, headR, headR, col, outline);
+    pixelRect(g, x + d * Math.round(3 * s), hy - Math.round(s), 2, 2, col);
+    pixelLine(g, x, shoulderY, x, hipY, col, limb);
 
     if (!f.onG) {
-      g.lineBetween(x, hipY, x - 8 * s, hipY + 12 * s);
-      g.lineBetween(x - 8 * s, hipY + 12 * s, x - s, hipY + 16 * s);
-      g.lineBetween(x, hipY, x + 9 * s, hipY + 11 * s);
-      g.lineBetween(x + 9 * s, hipY + 11 * s, x + 3 * s, hipY + 16 * s);
+      pixelLine(g, x, hipY, x - Math.round(8 * s), hipY + Math.round(12 * s), col, limb);
+      pixelLine(g, x - Math.round(8 * s), hipY + Math.round(12 * s), x - Math.round(s), hipY + Math.round(16 * s), col, limb);
+      pixelLine(g, x, hipY, x + Math.round(9 * s), hipY + Math.round(11 * s), col, limb);
+      pixelLine(g, x + Math.round(9 * s), hipY + Math.round(11 * s), x + Math.round(3 * s), hipY + Math.round(16 * s), col, limb);
     } else if (f.atk && f.atk.kind === "kick") {
       const m = MOVES.kick;
       const p = clamp((f.atk.t - m.wind) / m.act, 0, 1);
       const ext = Math.sin(p * Math.PI);
-      g.lineBetween(x, hipY, x - d * 5 * s, hipY + 28 * s);
-      g.lineBetween(x, hipY, x + d * (10 + 24 * ext) * s, hipY + (-2 - 6 * ext) * s);
+      pixelLine(g, x, hipY, x - Math.round(5 * s), hipY + Math.round(28 * s), col, limb);
+      pixelLine(g, x, hipY, x + Math.round((10 + 24 * ext) * s), hipY + Math.round((-2 - 6 * ext) * s), col, limb);
     } else {
       const sw = moving ? Math.sin(f.walk * 12) * 7 : 0;
-      g.lineBetween(x, hipY, x + (-7 + sw) * s, hipY + 28 * s);
-      g.lineBetween(x, hipY, x + (7 - sw) * s, hipY + 28 * s);
+      pixelLine(g, x, hipY, x + Math.round((-7 + sw) * s), hipY + Math.round(28 * s), col, limb);
+      pixelLine(g, x, hipY, x + Math.round((7 - sw) * s), hipY + Math.round(28 * s), col, limb);
     }
 
     if (f.blk) {
-      g.lineBetween(x, armY, x + d * 10 * s, armY - 8 * s);
-      g.lineBetween(x, armY, x + d * 14 * s, armY + 3 * s);
-      g.lineBetween(x + d * 14 * s, armY + 3 * s, x + d * 16 * s, armY - 9 * s);
-      g.lineStyle(2 * s, 0x60a5fa, 0.85);
-      g.beginPath();
-      if (d > 0) g.arc(x + d * 19 * s, armY - 2 * s, 15 * s, -Math.PI / 2, Math.PI / 2);
-      else g.arc(x + d * 19 * s, armY - 2 * s, 15 * s, Math.PI / 2, Math.PI * 1.5);
-      g.strokePath();
+      pixelLine(g, x, armY, x + d * Math.round(10 * s), armY - Math.round(8 * s), col, limb);
+      pixelLine(g, x, armY, x + d * Math.round(14 * s), armY + Math.round(3 * s), col, limb);
+      pixelLine(g, x + d * Math.round(14 * s), armY + Math.round(3 * s), x + d * Math.round(16 * s), armY - Math.round(9 * s), col, limb);
+      // Stepped shield arc instead of a smooth stroke.
+      const cx = x + d * Math.round(19 * s);
+      const cy = armY - Math.round(2 * s);
+      const shieldR = Math.max(4, Math.round(15 * s));
+      for (let dy = -shieldR; dy <= shieldR; dy += 2) {
+        const span = Math.floor(shieldR * Math.sqrt(Math.max(0, 1 - (dy * dy) / (shieldR * shieldR))));
+        pixelRect(g, cx + d * span, cy + dy, 2, 2, VGA.cyan);
+        if (Math.abs(dy) % 6 === 0) pixelRect(g, cx + d * Math.max(0, span - 4), cy + dy, 2, 2, MIX.deepNavy);
+      }
     } else if (f.atk && f.atk.kind === "punch") {
       const m = MOVES.punch;
       const p = clamp((f.atk.t - m.wind) / m.act, 0, 1);
       const ext = Math.sin(p * Math.PI);
-      g.lineBetween(x, armY, x - d * 8 * s, armY + 10 * s);
-      g.lineBetween(x, armY, x + d * (8 + 22 * ext) * s, armY - 2 * s);
+      pixelLine(g, x, armY, x - d * Math.round(8 * s), armY + Math.round(10 * s), col, limb);
+      pixelLine(g, x, armY, x + d * Math.round((8 + 22 * ext) * s), armY - Math.round(2 * s), col, limb);
     } else if (f.dash > 0) {
-      g.lineBetween(x, armY, x - d * 14 * s, armY + 6 * s);
-      g.lineBetween(x, armY, x - d * 12 * s, armY + 10 * s);
+      pixelLine(g, x, armY, x - d * Math.round(14 * s), armY + Math.round(6 * s), col, limb);
+      pixelLine(g, x, armY, x - d * Math.round(12 * s), armY + Math.round(10 * s), col, limb);
     } else if (f.spPose > 0) {
-      g.lineBetween(x, armY, x + d * 20 * s, armY - 6 * s);
-      g.lineBetween(x, armY, x + d * 18 * s, armY + 5 * s);
+      pixelLine(g, x, armY, x + d * Math.round(20 * s), armY - Math.round(6 * s), col, limb);
+      pixelLine(g, x, armY, x + d * Math.round(18 * s), armY + Math.round(5 * s), col, limb);
     } else {
       const swA = moving ? Math.sin(f.walk * 12) * 4 : 0;
-      g.lineBetween(x, armY, x + (-d * 9 + swA) * s, armY + 12 * s);
-      g.lineBetween(x, armY, x + (d * 9 - swA) * s, armY + 12 * s);
+      pixelLine(g, x, armY, x + Math.round((-d * 9 + swA) * s), armY + Math.round(12 * s), col, limb);
+      pixelLine(g, x, armY, x + Math.round((d * 9 - swA) * s), armY + Math.round(12 * s), col, limb);
     }
 
     if (f.frz > 0) {
-      g.fillStyle(0x7dd3fc, 0.22);
-      g.fillRoundedRect(x - 14 * s, y - 74 * s, 28 * s, 76 * s, 6 * s);
-      g.lineStyle(s, 0xbae6fd, 1);
-      g.strokeRoundedRect(x - 14 * s, y - 74 * s, 28 * s, 76 * s, 6 * s);
+      // Ice: a stepped frame with a checkerboard of frozen pixels, no alpha.
+      const bx = x - Math.round(14 * s);
+      const by = y - Math.round(74 * s);
+      const bw = Math.round(28 * s);
+      const bh = Math.round(76 * s);
+      for (let j = 0; j * 4 < bh; j += 1) {
+        for (let i = 0; i * 4 < bw; i += 1) {
+          if ((i + j) % 2 === 0) pixelRect(g, bx + i * 4, by + j * 4, 2, 2, VGA.cyan);
+        }
+      }
+      bevelRect(g, bx, by, bw, bh, { light: VGA.white, dark: VGA.blue, thickness: 2 });
     }
     if (f.lock > 0 && S.phase === "fight") {
-      g.fillStyle(0xcbd5e1, 0.8);
       for (let i = 0; i < 3; i += 1) {
-        g.fillCircle(x - 8 * s + Math.sin(this.clockMs * 0.004 + i) * 3 * s, hy - (14 + i * 6) * s, (1.2 + i * 0.4) * s);
+        const dotX = Math.round(x - 8 * s + Math.sin(this.clockMs * 0.004 + i) * 3 * s);
+        pixelRect(g, dotX, hy - Math.round((14 + i * 6) * s), 2 + i, 2, MIX.silverLight);
       }
     }
     if (f === S.f[0] && (S.phase === "fight" || S.phase === "intro")) {
-      g.fillStyle(0x34d399, 1);
-      g.fillTriangle(x, hy - 18 * s, x - 5 * s, hy - 26 * s, x + 5 * s, hy - 26 * s);
+      const my = hy - Math.round(18 * s);
+      pixelRect(g, x - 6, my - 6, 12, 2, VGA.lime);
+      pixelRect(g, x - 4, my - 4, 8, 2, VGA.lime);
+      pixelRect(g, x - 2, my - 2, 4, 2, VGA.lime);
     }
 
+    // Segmented health and special bars in a sunken black track.
     const ratio = clamp(f.hp / f.maxHp, 0, 1);
-    const bw = 40 * s;
-    const bh = 3 * s;
-    const bx = x - bw / 2;
-    const by = hy - 36 * s;
-    g.fillStyle(0x0a0d16, 0.65);
-    g.fillRect(bx, by, bw, bh);
-    g.fillStyle(col, 1);
-    g.fillRect(bx, by, bw * ratio, bh);
+    const bw = Math.max(24, Math.round(48 * s));
+    const bh = Math.max(3, Math.round(4 * s));
+    const bx = x - Math.floor(bw / 2);
+    const by = hy - Math.round(36 * s);
+    const segs = 10;
+    const gap = 1;
+    const segW = Math.max(1, Math.floor((bw - gap * (segs - 1)) / segs));
+    const hpColor = ratio <= 0.25 ? VGA.red : ratio <= 0.5 ? VGA.yellow : base;
+    pixelRect(g, bx - 1, by - 1, bw + 2, bh + 2, VGA.black);
+    pixelRect(g, bx - 1, by - 1, bw + 2, 1, VGA.gray);
+    for (let i = 0; i < segs; i += 1) {
+      const filled = ratio * segs > i + 0.001;
+      pixelRect(g, bx + i * (segW + gap), by, segW, bh, filled ? hpColor : MIX.deepGray);
+    }
 
     const spRatio = f.spMax > 0 ? clamp(1 - f.sp / f.spMax, 0, 1) : 1;
-    const spy = by + bh + 1.5 * s;
-    g.fillStyle(0x0a0d16, 0.65);
-    g.fillRect(bx, spy, bw, 2 * s);
-    g.fillStyle(f.sp <= 0 ? 0xfde047 : 0x38bdf8, 1);
-    g.fillRect(bx, spy, bw * spRatio, 2 * s);
+    const spH = Math.max(2, Math.round(2 * s));
+    const spy = by + bh + Math.max(2, Math.round(2 * s));
+    const spSegs = 5;
+    const spW = Math.max(1, Math.floor((bw - gap * (spSegs - 1)) / spSegs));
+    pixelRect(g, bx - 1, spy - 1, bw + 2, spH + 2, VGA.black);
+    for (let i = 0; i < spSegs; i += 1) {
+      const filled = spRatio * spSegs > i + 0.001;
+      pixelRect(g, bx + i * (spW + gap), spy, spW, spH, filled ? (f.sp <= 0 ? VGA.yellow : VGA.cyan) : MIX.deepGray);
+    }
   }
 
   private drawEffects(): void {
@@ -898,41 +1027,74 @@ export class StickmanFighterScene extends Phaser.Scene {
     for (const p of this.parts) {
       const pr = p.t / p.life;
       const al = Math.max(0, 1 - pr);
-      const px = this.sx(p.x);
-      const py = this.sy(p.y);
+      const px = Math.round(this.sx(p.x));
+      const py = Math.round(this.sy(p.y));
+      const t = Math.max(1, Math.round(2 * s));
       if (p.kind === "spark") {
-        const r = (6 + 18 * pr) * s;
-        g.lineStyle(2.5 * s, p.color, al);
-        g.lineBetween(px - r, py, px + r, py);
-        g.lineBetween(px, py - r, px, py + r);
-        g.lineBetween(px - r * 0.7, py - r * 0.7, px + r * 0.7, py + r * 0.7);
-        g.lineBetween(px + r * 0.7, py - r * 0.7, px - r * 0.7, py + r * 0.7);
+        const r = Math.max(3, Math.round((6 + 18 * pr) * s));
+        if (al > 0.55) {
+          pixelLine(g, px - r, py, px + r, py, p.color, t);
+          pixelLine(g, px, py - r, px, py + r, p.color, t);
+        }
+        if (al > 0.25) {
+          pixelLine(g, px - Math.round(r * 0.7), py - Math.round(r * 0.7), px + Math.round(r * 0.7), py + Math.round(r * 0.7), p.color, t);
+          pixelLine(g, px + Math.round(r * 0.7), py - Math.round(r * 0.7), px - Math.round(r * 0.7), py + Math.round(r * 0.7), p.color, t);
+        }
       } else if (p.kind === "ring") {
-        g.lineStyle(2 * s, p.color, 0.7 * al);
-        g.strokeCircle(px, py, (4 + 14 * pr) * s);
+        if (al > 0.2) {
+          pixelEllipseOutline(
+            g,
+            px,
+            py,
+            Math.max(2, Math.round((4 + 14 * pr) * s)),
+            Math.max(1, Math.round((3 + 10 * pr) * s)),
+            p.color,
+            t,
+          );
+        }
       } else if (p.kind === "dust") {
-        g.fillStyle(p.color, 0.5 * al);
-        g.fillCircle(px, py, 2.5 * s);
+        if (al > 0.25) pixelRect(g, px - 2, py - 2, 4, 4, p.color);
       } else {
-        g.lineStyle(2 * s, p.color, al);
-        g.lineBetween(px, py, px + p.vx * 0.03 * s, py + p.vy * 0.03 * s);
+        pixelLine(g, px, py, Math.round(px + p.vx * 0.03 * s), Math.round(py + p.vy * 0.03 * s), p.color, t);
       }
     }
 
+    // Off-screen opponent arrow: stepped pixel triangle.
     const S = this.session.state;
     const op = S.f[1];
     if (!op.ko) {
-      const ox = this.sx(op.x);
-      const ay = clamp(this.sy(op.y - 70), 56, this.scale.height - 40);
-      const alpha = 0.55 + 0.35 * Math.sin((this.clockMs / 1000) * 6);
-      g.fillStyle(hexColor(op.color), alpha);
-      if (ox < -8) g.fillTriangle(16, ay, 28, ay - 8, 28, ay + 8);
-      else if (ox > this.scale.width + 8) g.fillTriangle(this.scale.width - 16, ay, this.scale.width - 28, ay - 8, this.scale.width - 28, ay + 8);
+      const ox = Math.round(this.sx(op.x));
+      const ay = Math.round(clamp(this.sy(op.y - 70), 56, this.scale.height - 40));
+      const blink = 0.55 + 0.35 * Math.sin((this.clockMs / 1000) * 6) > 0.6;
+      if (blink) {
+        if (ox < -8) {
+          pixelRect(g, 16, ay - 2, 4, 4, ART.p2);
+          pixelRect(g, 20, ay - 4, 4, 8, ART.p2);
+          pixelRect(g, 24, ay - 6, 4, 12, ART.p2);
+        } else if (ox > this.scale.width + 8) {
+          pixelRect(g, this.scale.width - 20, ay - 2, 4, 4, ART.p2);
+          pixelRect(g, this.scale.width - 24, ay - 4, 4, 8, ART.p2);
+          pixelRect(g, this.scale.width - 28, ay - 6, 4, 12, ART.p2);
+        }
+      }
     }
 
-    if (this.flashT > 0 && g) {
-      g.fillStyle(0xffffff, this.flashT);
-      g.fillRect(0, 0, this.scale.width, this.scale.height);
+    // K.O. flash as stepped scanlines instead of a white wash.
+    if (this.flashT > 0) {
+      const step = this.flashT > 0.25 ? 4 : 8;
+      for (let yy = 0; yy < this.scale.height; yy += step) {
+        pixelRect(g, 0, yy, this.scale.width, 2, VGA.white);
+      }
+    }
+
+    // Toast: raised silver box with a hard shadow behind the label.
+    if (this.toast && this.toast.until > this.clockMs) {
+      const tw = Math.max(140, this.toast.text.length * 8 + 20);
+      const th = 24;
+      const tx = Math.round((this.scale.width - tw) / 2);
+      const ty = 6;
+      hardShadow(g, tx, ty, tw, th, 2);
+      bevelRect(g, tx, ty, tw, th, { fill: VGA.silver, light: VGA.white, dark: MIX.inkMuted, thickness: 2 });
     }
   }
 
@@ -943,14 +1105,13 @@ export class StickmanFighterScene extends Phaser.Scene {
       this.bannerText
         .setText(S.banner)
         .setAlpha(S.banner ? 1 : 0)
-        .setPosition(this.scale.width / 2, this.projection.oy + VH * 0.42 * s)
-        .setFontSize(Math.max(18, 38 * Math.min(1.2, s)));
+        .setPosition(Math.round(this.scale.width / 2), Math.round(this.projection.oy + VH * 0.42 * s));
     }
     if (this.subText) {
       this.subText
         .setText(S.sub)
         .setAlpha(S.sub ? 1 : 0)
-        .setPosition(this.scale.width / 2, this.projection.oy + VH * 0.42 * s + 30 * Math.min(1.2, s));
+        .setPosition(Math.round(this.scale.width / 2), Math.round(this.projection.oy + VH * 0.42 * s + 30 * Math.min(1.2, s)));
     }
     for (let i = 0; i < this.nameTexts.length; i += 1) {
       const f = S.f[i === 0 ? 0 : 1];
@@ -959,8 +1120,8 @@ export class StickmanFighterScene extends Phaser.Scene {
       const label = i === 0 ? (f.name === "Kamu" ? "KAMU" : f.name) : f.name;
       node
         .setText(label)
-        .setColor(f.color)
-        .setPosition(this.sx(f.x), this.sy(f.y) - 100 * s)
+        .setColor(hex(i === 0 ? ART.p1 : ART.p2))
+        .setPosition(Math.round(this.sx(f.x)), Math.round(this.sy(f.y) - 100 * s))
         .setVisible(!f.ko);
     }
     for (let i = 0; i < this.floatTexts.length; i += 1) {
@@ -975,13 +1136,13 @@ export class StickmanFighterScene extends Phaser.Scene {
       node
         .setText(state.text)
         .setColor(state.color)
-        .setPosition(this.sx(state.x), this.sy(state.y))
+        .setPosition(Math.round(this.sx(state.x)), Math.round(this.sy(state.y)))
         .setAlpha(Math.max(0, 1 - p));
     }
     if (this.hintText) {
       this.hintText
         .setText(this.session.hintOn ? this.session.hintText() : "")
-        .setPosition(10, this.scale.height - 8);
+        .setPosition(10, Math.round(this.scale.height - 8));
     }
     if (this.toastText) {
       const left = this.toast ? this.toast.until - this.clockMs : 0;
@@ -991,7 +1152,7 @@ export class StickmanFighterScene extends Phaser.Scene {
         this.toastText
           .setText(this.toast.text)
           .setAlpha(Math.min(1, left / 200))
-          .setPosition(this.scale.width / 2, 6);
+          .setPosition(Math.round(this.scale.width / 2), 11);
       }
     }
   }

@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatKey } from "./session";
 import { LittleDetectiveScene } from "./scene";
@@ -44,81 +45,38 @@ class LittleDetectiveGame implements GameInstance {
   }
 
   cheats(): void {
-    const flags = this.scene.cheatFlags;
-    const playing = this.scene.phase === "play";
-    const inWhere = playing && this.scene.activeStageId === "where";
-
-    const toggle = (key: CheatKey, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${label}: ${flags[key] ? "ON" : "OFF"}`,
-      );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheat console",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats work offline only. Using one marks the run assisted and disables best-score saving.",
-        }),
-        ...CHEATS.map((entry) => toggle(entry.key, entry.label)),
-        h(
-          "div",
-          { class: "shell-overlay-actions" },
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              disabled: !playing,
-              onclick: () => this.scene.cheatCollect(),
-            },
-            "Collect all objects",
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const flags = scene.cheatFlags;
+      const playing = scene.phase === "play";
+      const inWhere = playing && scene.activeStageId === "where";
+      return {
+        note: "Cheats work offline only. Using one marks the run assisted and disables best-score saving.",
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEATS.map((entry) =>
+              cheatToggle(entry.key, entry.label, flags[entry.key], () =>
+                scene.toggleCheat(entry.key),
+              ),
+            ),
           ),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
+          cheatSection("actions", "Actions", [
+            cheatAction("collect", "Collect all objects", () => scene.cheatCollect(), {
+              disabled: !playing,
+            }),
+            cheatAction("autofill", "Fill WHERE answers", () => scene.cheatAutofill(), {
               disabled: !inWhere,
-              onclick: () => this.scene.cheatAutofill(),
-            },
-            "Fill WHERE answers",
-          ),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              disabled: !playing,
-              onclick: () => this.scene.giveHint(),
-            },
-            "Hint",
-          ),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              disabled: !playing,
-              onclick: () => this.scene.cheatSolve(),
-            },
-            "Solve case",
-          ),
-        ),
-      ),
-      actions: [{ label: "Done", variant: "primary" }],
+            }),
+            cheatAction("hint", "Hint", () => scene.giveHint(), { disabled: !playing }),
+            cheatAction("solve", "Solve case", () => scene.cheatSolve(), { disabled: !playing }),
+            cheatAction("done", "Done", () => this.shell.hideDialog("cheats"), {
+              variant: "primary",
+            }),
+          ]),
+        ],
+      };
     });
   }
 

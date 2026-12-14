@@ -5,6 +5,22 @@
  * into whacks.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  bitmapTexture,
+  cartridge,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   DECOY_POINTS,
@@ -15,41 +31,90 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { WhackAMoleSession, levelLabel, type LevelResult } from "./session";
 
-const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("whack-a-mole");
+
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  dirt: MIX.deepOlive,
+  dirtLip: VGA.olive,
+  dirtRim: VGA.black,
+  mole: MIX.brown,
+  moleFace: MIX.brownLight,
+  eye: VGA.black,
+  nose: VGA.red,
+  doll: VGA.magenta,
+  dollFace: VGA.white,
+  dollEye: VGA.black,
+  stitch: VGA.maroon,
+  cursor: VGA.white,
+  hint: VGA.yellow,
+  score: VGA.yellow,
+  decoy: VGA.red,
+  safe: VGA.cyan,
+  miss: VGA.silver,
+} as const;
+
+const MOLE_ROWS = [
+  "......BBBBBBBBBB......",
+  "....BBBBBBBBBBBBBB....",
+  "...BBBBBBBBBBBBBBBB...",
+  "..BBBBBBBBBBBBBBBBBB..",
+  "..BBBBBBBBBBBBBBBBBB..",
+  ".BBBBBBBBBBBBBBBBBBBB.",
+  ".BBBBBBBBBBBBBBBBBBBB.",
+  ".BBBEEBBBBBBBBBBEEBBB.",
+  ".BBBEEBBBBBBBBBBEEBBB.",
+  ".BBBBBBBBBBBBBBBBBBBB.",
+  ".BBBBBBBBBLLLLBBBBBBB.",
+  ".BBBBBBBBLLLLLLBBBBBB.",
+  ".BBBBBBBBLLNNLLBBBBBB.",
+  ".BBBBBBBBLLLLLLBBBBBB.",
+  "..BBBBBBBBLLLLBBBBBB..",
+  "..BBBBBBBBBBBBBBBBBB..",
+  "...BBBBBBBBBBBBBBBB...",
+  "....BBBBBBBBBBBBBB....",
+  ".....BBBBBBBBBBBB.....",
+  "......BBBBBBBBBB......",
+] as const;
+
+const DOLL_ROWS = [
+  "...PP............PP...",
+  "..PPPP..........PPPP..",
+  "..PPPP..........PPPP..",
+  "...PP............PP...",
+  "......PPPPPPPPPP......",
+  ".....PPPPPPPPPPPP.....",
+  "....PPPPPPPPPPPPPP....",
+  "....PPWWPPPPPPWWPP....",
+  "....PPWEPPPPPPEWPP....",
+  "....PPPPPPPPPPPPPP....",
+  ".....PPPPPPPPPPPP.....",
+  "......PPRRRRRRPP......",
+  "......PPPPPPPPPP......",
+  ".......PPPPPPPP.......",
+  ".......PPPPPPPP.......",
+  ".......PPPPPPPP.......",
+  "......PPPPPPPPPP......",
+  "......PPPPPPPPPP......",
+  ".......PPPPPPPP.......",
+  "........PPPPPP........",
+] as const;
+
 const BOARD_WIDTH = 480;
 const BOARD_HEIGHT = 396;
 const COL_X = [96, 240, 384] as const;
 const ROW_Y = [92, 204, 316] as const;
 const HOLE_RX = 52;
 const HOLE_RY = 16;
+/** Integer art scale for critters; keeps every sprite pixel square. */
+const CRITTER_SCALE = 2;
 /** Seconds a whacked critter stays visible while sinking away. */
 const RESOLVE_FLASH = 0.32;
 const HINT_MS = 2200;
 
-const COLOR = {
-  bgTop: 0xdff3c8,
-  bgBottom: 0xb7d98a,
-  pit: 0x5b3a29,
-  lip: 0x7a5235,
-  rim: 0x4a2f21,
-  moleBody: 0x8b5e3c,
-  moleStroke: 0x5c3a24,
-  moleBelly: 0xc49a6c,
-  eye: 0x2b2118,
-  nose: 0xd9777c,
-  noseStroke: 0x8b3a3a,
-  dollBody: 0xf9a8d4,
-  dollStroke: 0xbe185d,
-  dollEarIn: 0xfbcfe8,
-  dollEye: 0x1f2937,
-  dollStitch: 0x831843,
-  dollHeart: 0xfb7185,
-  dollHeartStroke: 0xbe123c,
-  tagMole: "#92400e",
-  tagDoll: "#9d174d",
-  hint: 0xf59e0b,
-  cursor: 0xffffff,
-} as const;
 
 interface HoleNode {
   index: number;
@@ -58,7 +123,7 @@ interface HoleNode {
   critter: Phaser.GameObjects.Container;
   mole: Phaser.GameObjects.Container;
   doll: Phaser.GameObjects.Container;
-  moleNormal: Phaser.GameObjects.Container;
+  /** X-eyes overlay shown for a moment after a hit. */
   moleDizzy: Phaser.GameObjects.Container;
   tag: Phaser.GameObjects.Text;
   ring: Phaser.GameObjects.Graphics;
@@ -79,6 +144,7 @@ export class WhackAMoleScene extends Phaser.Scene {
   private board: Phaser.GameObjects.Container | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
   private cursor: Phaser.GameObjects.Graphics | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -107,27 +173,29 @@ export class WhackAMoleScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(0x0b1120);
+    this.cameras.main.setBackgroundColor(MIX.night);
     this.board = this.add.container(0, 0);
     const background = this.add.graphics();
     this.drawBackground(background);
+    const field = this.add
+      .tileSprite(
+        6,
+        6,
+        BOARD_WIDTH - 12,
+        BOARD_HEIGHT - 12,
+        patternTexture(this, "wam-field", C.field, C.fieldDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     const holeLayer = this.add.container(0, 0);
     this.buildHoles(holeLayer);
     this.cursor = this.add.graphics();
     this.fxLayer = this.add.container(0, 0);
+    this.toastBox = this.add.graphics();
     this.toastText = this.add
-      .text(BOARD_WIDTH / 2, 14, "", {
-        fontFamily: FONT,
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#ffffff",
-        backgroundColor: "#111827",
-        padding: { left: 12, right: 12, top: 5, bottom: 5 },
-        align: "center",
-      })
-      .setOrigin(0.5, 0)
+      .text(BOARD_WIDTH / 2, 25, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0.5, 0.5)
       .setVisible(false);
-    this.board.add([background, holeLayer, this.cursor, this.fxLayer, this.toastText]);
+    this.board.add([background, field, holeLayer, this.cursor, this.fxLayer, this.toastBox, this.toastText]);
 
     this.layout();
     this.drawCursor();
@@ -253,7 +321,9 @@ export class WhackAMoleScene extends Phaser.Scene {
     const padding = 8;
     const factor = Math.max(
       0.05,
-      Math.min((width - padding * 2) / BOARD_WIDTH, (height - padding * 2) / BOARD_HEIGHT),
+      integerScale(
+        Math.min((width - padding * 2) / BOARD_WIDTH, (height - padding * 2) / BOARD_HEIGHT),
+      ),
     );
     this.board.setScale(factor);
     this.board.setPosition(
@@ -263,8 +333,20 @@ export class WhackAMoleScene extends Phaser.Scene {
   }
 
   private drawBackground(graphics: Phaser.GameObjects.Graphics): void {
-    graphics.fillGradientStyle(COLOR.bgTop, COLOR.bgTop, COLOR.bgBottom, COLOR.bgBottom, 1);
-    graphics.fillRoundedRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT, 14);
+    // Raised silver frame around a sunken playfield well.
+    bevelRect(graphics, 0, 0, BOARD_WIDTH, BOARD_HEIGHT, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 4,
+    });
+    bevelRect(graphics, 4, 4, BOARD_WIDTH - 8, BOARD_HEIGHT - 8, {
+      raised: false,
+      fill: VGA.black,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
   }
 
   /* --------------------------------- board ----------------------------------- */
@@ -277,9 +359,14 @@ export class WhackAMoleScene extends Phaser.Scene {
         const cy = ROW_Y[row] ?? 0;
 
         const pit = this.add.graphics();
-        pit.fillStyle(COLOR.pit, 1);
-        pit.fillEllipse(cx, cy, HOLE_RX * 2, HOLE_RY * 2);
+        pixelEllipse(pit, cx, cy, HOLE_RX, HOLE_RY, ART.dirt);
+        pixelEllipse(pit, cx, cy + 2, HOLE_RX - 8, HOLE_RY - 5, VGA.black);
         layer.add(pit);
+
+        // Back rim first: the critter must cover it, not the other way round.
+        const rim = this.add.graphics();
+        pixelEllipseOutline(rim, cx, cy, HOLE_RX, HOLE_RY, ART.dirtRim, 2);
+        layer.add(rim);
 
         const critter = this.add.container(cx, cy + 80);
         const mole = this.buildMole();
@@ -288,49 +375,39 @@ export class WhackAMoleScene extends Phaser.Scene {
         critter.setVisible(false);
         layer.add(critter);
 
-        const lip = this.add.graphics();
-        this.drawLip(lip, cx, cy);
-        layer.add(lip);
-
-        const rim = this.add.graphics();
-        rim.lineStyle(2.5, COLOR.rim, 1);
-        rim.strokeEllipse(cx, cy, HOLE_RX * 2, HOLE_RY * 2);
-        layer.add(rim);
+        const front = this.add.graphics();
+        this.drawHoleFront(front, cx, cy);
+        layer.add(front);
 
         const key = this.add
-          .text(cx, cy + 30, String(index + 1), {
-            fontFamily: FONT,
-            fontSize: "11px",
-            fontStyle: "bold",
-            color: "rgba(55,65,81,0.55)",
-          })
-          .setOrigin(0.5);
+          .text(cx, cy + 28, String(index + 1), pixelTextStyle(12, hex(VGA.silver), { bold: true }))
+          .setOrigin(0.5)
+          .setShadow(1, 1, "#000000", 0, true, true);
         layer.add(key);
 
         const tag = this.add
-          .text(cx, cy - 62, "", {
-            fontFamily: FONT,
-            fontSize: "10px",
-            fontStyle: "bold",
-            color: COLOR.tagMole,
-          })
-          .setOrigin(0.5);
+          .text(cx, cy - 50, "", pixelTextStyle(12, hex(ART.hint), { bold: true }))
+          .setOrigin(0.5)
+          .setShadow(1, 1, "#000000", 0, true, true);
         layer.add(tag);
 
         const ring = this.add.graphics();
-        ring.lineStyle(3, COLOR.hint, 0.95);
-        ring.strokeEllipse(cx, cy - 20, HOLE_RX * 1.9, 78);
+        pixelEllipseOutline(ring, cx, cy - 14, 40, 26, ART.hint, 2);
         ring.setVisible(false);
         layer.add(ring);
 
         const hit = this.add
-          .zone(cx, cy - 12, HOLE_RX * 2 + 20, 92)
+          .zone(cx, cy - 16, HOLE_RX * 2 + 20, 92)
           .setOrigin(0.5)
           .setInteractive(
             new Phaser.Geom.Ellipse(HOLE_RX + 10, 46, HOLE_RX * 2 + 20, 92),
             Phaser.Geom.Ellipse.Contains,
           );
         hit.on("pointerdown", () => this.whackHole(index));
+        hit.on("pointerover", () => {
+          this.selectedHole = index;
+          this.drawCursor();
+        });
         layer.add(hit);
 
         this.holes.push({
@@ -340,7 +417,6 @@ export class WhackAMoleScene extends Phaser.Scene {
           critter,
           mole: mole.node,
           doll,
-          moleNormal: mole.normal,
           moleDizzy: mole.dizzy,
           tag,
           ring,
@@ -349,114 +425,77 @@ export class WhackAMoleScene extends Phaser.Scene {
     }
   }
 
-  /** Front lip of the hole: the bottom half of the pit ellipse. */
-  private drawLip(graphics: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-    const points: Phaser.Math.Vector2[] = [];
-    const steps = 24;
-    for (let i = 0; i <= steps; i += 1) {
-      const angle = (i / steps) * Math.PI;
-      points.push(
-        new Phaser.Math.Vector2(cx + Math.cos(angle) * HOLE_RX, cy + Math.sin(angle) * HOLE_RY),
+  /** Front wall of the hole: filled lower half plus its rim, over the critter. */
+  private drawHoleFront(graphics: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+    const spans: number[] = [];
+    for (let dy = 0; dy <= HOLE_RY; dy += 1) {
+      spans.push(
+        Math.floor(HOLE_RX * Math.sqrt(Math.max(0, 1 - (dy * dy) / (HOLE_RY * HOLE_RY)))),
       );
     }
-    graphics.fillStyle(COLOR.lip, 1);
-    graphics.fillPoints(points, true);
+    graphics.fillStyle(ART.dirtLip, 1);
+    for (let dy = 0; dy < spans.length; dy += 1) {
+      const span = spans[dy] ?? 0;
+      graphics.fillRect(cx - span, cy + dy, span * 2 + 1, 1);
+    }
+    graphics.fillStyle(ART.dirtRim, 1);
+    for (let dy = 0; dy < spans.length; dy += 1) {
+      const span = spans[dy] ?? 0;
+      graphics.fillRect(cx - span, cy + dy, 2, 2);
+      graphics.fillRect(cx + span - 1, cy + dy, 2, 2);
+    }
   }
 
   private buildMole(): {
     node: Phaser.GameObjects.Container;
-    normal: Phaser.GameObjects.Container;
     dizzy: Phaser.GameObjects.Container;
   } {
-    const body = this.add.graphics();
-    this.drawCritterBody(body, COLOR.moleBody, COLOR.moleStroke);
-    body.fillStyle(COLOR.moleBelly, 1);
-    body.fillEllipse(0, 6, 26, 32);
-
-    const normal = this.add.container(0, 0);
-    const face = this.add.graphics();
-    face.fillStyle(COLOR.eye, 1);
-    face.fillCircle(-9, -30, 2.6);
-    face.fillCircle(9, -30, 2.6);
-    face.fillStyle(COLOR.nose, 1);
-    face.lineStyle(1.2, COLOR.noseStroke, 1);
-    face.fillCircle(0, -22, 3);
-    face.strokeCircle(0, -22, 3);
-    normal.add(face);
+    const sprite = this.add
+      .image(
+        0,
+        0,
+        bitmapTexture(this, "wam-mole", {
+          palette: { B: ART.mole, L: ART.moleFace, E: ART.eye, N: ART.nose },
+          rows: MOLE_ROWS,
+        }),
+      )
+      .setOrigin(0.5, 1)
+      .setScale(CRITTER_SCALE);
 
     const dizzy = this.add.container(0, 0);
-    const dizzyFace = this.add.graphics();
-    dizzyFace.lineStyle(2.2, COLOR.eye, 1);
-    dizzyFace.lineBetween(-12, -33, -6, -27);
-    dizzyFace.lineBetween(-6, -33, -12, -27);
-    dizzyFace.lineBetween(6, -33, 12, -27);
-    dizzyFace.lineBetween(12, -33, 6, -27);
-    dizzyFace.beginPath();
-    dizzyFace.moveTo(-6, -20);
-    dizzyFace.lineTo(-3, -23);
-    dizzyFace.lineTo(0, -20);
-    dizzyFace.lineTo(3, -23);
-    dizzyFace.lineTo(6, -20);
-    dizzyFace.strokePath();
-    dizzy.add(dizzyFace);
+    const cross = this.add.graphics();
+    const s = CRITTER_SCALE;
+    pixelLine(cross, -9 * s, -15 * s, -4 * s, -10 * s, ART.eye, 2);
+    pixelLine(cross, -4 * s, -15 * s, -9 * s, -10 * s, ART.eye, 2);
+    pixelLine(cross, 4 * s, -15 * s, 9 * s, -10 * s, ART.eye, 2);
+    pixelLine(cross, 9 * s, -15 * s, 4 * s, -10 * s, ART.eye, 2);
+    dizzy.add(cross);
     dizzy.setVisible(false);
 
-    return { node: this.add.container(0, 0, [body, normal, dizzy]), normal, dizzy };
+    return { node: this.add.container(0, 0, [sprite, dizzy]), dizzy };
   }
 
   private buildDoll(): Phaser.GameObjects.Container {
-    const graphics = this.add.graphics();
-    graphics.lineStyle(2, COLOR.dollStroke, 1);
-    graphics.fillStyle(COLOR.dollBody, 1);
-    graphics.fillCircle(-16, -52, 9);
-    graphics.strokeCircle(-16, -52, 9);
-    graphics.fillCircle(16, -52, 9);
-    graphics.strokeCircle(16, -52, 9);
-    graphics.fillStyle(COLOR.dollEarIn, 1);
-    graphics.fillCircle(-16, -52, 4);
-    graphics.fillCircle(16, -52, 4);
-
-    this.drawCritterBody(graphics, COLOR.dollBody, COLOR.dollStroke);
-
-    graphics.fillStyle(COLOR.dollEye, 1);
-    graphics.fillCircle(-9, -30, 3.5);
-    graphics.fillCircle(9, -30, 3.5);
-
-    graphics.lineStyle(1.8, COLOR.dollStitch, 1);
-    graphics.lineBetween(-11, -32, -7, -28);
-    graphics.lineBetween(-7, -32, -11, -28);
-    graphics.lineBetween(7, -32, 11, -28);
-    graphics.lineBetween(11, -32, 7, -28);
-    graphics.beginPath();
-    graphics.moveTo(-8, -20);
-    graphics.lineTo(-4, -17);
-    graphics.lineTo(0, -19);
-    graphics.lineTo(4, -17);
-    graphics.lineTo(8, -20);
-    graphics.strokePath();
-
-    graphics.fillStyle(COLOR.dollHeart, 1);
-    graphics.lineStyle(1.2, COLOR.dollHeartStroke, 1);
-    graphics.fillCircle(-3, 10, 4);
-    graphics.fillCircle(3, 10, 4);
-    graphics.fillTriangle(-6.5, 12, 6.5, 12, 0, 20);
-
-    return this.add.container(0, 0, [graphics]);
-  }
-
-  private drawCritterBody(
-    graphics: Phaser.GameObjects.Graphics,
-    fill: number,
-    stroke: number,
-  ): void {
-    graphics.fillStyle(fill, 1);
-    graphics.lineStyle(2, stroke, 1);
-    graphics.fillRoundedRect(-24, -34, 48, 68, { tl: 24, tr: 24, bl: 0, br: 0 });
-    graphics.strokeRoundedRect(-24, -34, 48, 68, { tl: 24, tr: 24, bl: 0, br: 0 });
+    const sprite = this.add
+      .image(
+        0,
+        0,
+        bitmapTexture(this, "wam-doll", {
+          palette: { P: ART.doll, W: ART.dollFace, E: ART.dollEye, R: ART.stitch },
+          rows: DOLL_ROWS,
+        }),
+      )
+      .setOrigin(0.5, 1)
+      .setScale(CRITTER_SCALE);
+    return this.add.container(0, 0, [sprite]);
   }
 
   private moleY(hole: HoleNode, k: number): number {
-    return hole.cy + 80 - 74 * k;
+    // Sprite origin is its bottom edge. Full rise clears the hole lip; at
+    // k = 0 the whole sprite is tucked below it.
+    const height = MOLE_ROWS.length * CRITTER_SCALE;
+    const lip = HOLE_RY;
+    return hole.cy + lip + height - (lip + height - 6) * k;
   }
 
   private drawCritters(): void {
@@ -502,13 +541,10 @@ export class WhackAMoleScene extends Phaser.Scene {
       hole.critter.setPosition(hole.cx + shakeX, this.moleY(hole, k));
       hole.mole.setVisible(kind === "m");
       hole.doll.setVisible(kind === "d");
-      if (kind === "m") {
-        hole.moleNormal.setVisible(!dizzy);
-        hole.moleDizzy.setVisible(dizzy);
-      }
+      hole.moleDizzy.setVisible(kind === "m" && dizzy);
       const showTag = reveal || k > 0.25;
       hole.tag.setText(showTag ? (kind === "m" ? "MOLE" : "DOLL") : "");
-      hole.tag.setColor(kind === "m" ? COLOR.tagMole : COLOR.tagDoll);
+      hole.tag.setColor(kind === "m" ? hex(ART.hint) : hex(ART.doll));
     }
   }
 
@@ -517,8 +553,8 @@ export class WhackAMoleScene extends Phaser.Scene {
     const hole = this.holes[this.selectedHole];
     if (!graphics || !hole) return;
     graphics.clear();
-    graphics.lineStyle(2, COLOR.cursor, 0.85);
-    graphics.strokeEllipse(hole.cx, hole.cy - 10, HOLE_RX * 2 + 14, 74);
+    // White ring sits on the hole the keyboard or d-pad has selected.
+    pixelEllipseOutline(graphics, hole.cx, hole.cy, HOLE_RX + 8, HOLE_RY + 8, ART.cursor, 2);
   }
 
   /* ----------------------------------- FX ------------------------------------ */
@@ -527,15 +563,16 @@ export class WhackAMoleScene extends Phaser.Scene {
     const layer = this.fxLayer;
     if (!layer) return;
     const label = this.add
-      .text(x, y, text, { fontFamily: FONT, fontSize: "20px", fontStyle: "bold", color })
-      .setOrigin(0.5);
-    label.setStroke("#ffffff", 3);
+      .text(x, y, text, pixelTextStyle(24, color, { family: "display", bold: true }))
+      .setOrigin(0.5)
+      .setShadow(2, 2, "#000000", 0, true, true);
     layer.add(label);
     this.tweens.add({
       targets: label,
-      y: y - 32,
+      y: y - 24,
       alpha: 0,
-      duration: 550,
+      duration: 480,
+      ease: (t: number) => Phaser.Math.Easing.Stepped(t, 4),
       onComplete: () => label.destroy(),
     });
   }
@@ -544,8 +581,7 @@ export class WhackAMoleScene extends Phaser.Scene {
     const layer = this.fxLayer;
     if (!layer) return;
     const graphics = this.add.graphics();
-    graphics.lineStyle(3, color, 1);
-    graphics.strokeEllipse(0, 0, 12, 8);
+    pixelEllipseOutline(graphics, 0, 0, 7, 5, color, 2);
     graphics.setPosition(x, y);
     layer.add(graphics);
     this.tweens.add({
@@ -553,19 +589,34 @@ export class WhackAMoleScene extends Phaser.Scene {
       scaleX: 4,
       scaleY: 4,
       alpha: 0,
-      duration: 550,
+      duration: 480,
+      ease: (t: number) => Phaser.Math.Easing.Stepped(t, 4),
       onComplete: () => graphics.destroy(),
     });
   }
 
   private toast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
+    const box = this.toastBox;
+    if (!text || !box) return;
     this.toastTimer?.remove(false);
     text.setText(message).setVisible(true).setAlpha(1);
+    const width = Math.max(220, Math.round(text.width) + 28);
+    const height = 26;
+    const x = Math.round((BOARD_WIDTH - width) / 2);
+    const y = 12;
+    box.clear();
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: ART.frame,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+    });
+    text.setPosition(BOARD_WIDTH / 2, y + height / 2);
     this.toastTimer = this.time.delayedCall(1600, () => {
       this.toastTimer = null;
       text.setVisible(false);
+      box.clear();
     });
   }
 
@@ -653,23 +704,22 @@ export class WhackAMoleScene extends Phaser.Scene {
     const node = this.holes[hole];
     if (this.session.online) {
       this.session.online.sendLocalInput({ hole });
-      if (node) this.popRing(node.cx, node.cy - 26, 0xf59e0b);
+      if (node) this.popRing(node.cx, node.cy - 8, ART.hint);
       return;
     }
     const outcome = this.session.whack(hole);
     if (!node) return;
     if (outcome.kind === "mole") {
-      this.popText(node.cx, node.cy - 58, `+${HIT_POINTS}`, "#059669");
-      this.popRing(node.cx, node.cy - 26, 0xd97706);
+      this.popText(node.cx, node.cy - 6, `+${HIT_POINTS}`, hex(ART.score));
+      this.popRing(node.cx, node.cy - 8, ART.hint);
     } else if (outcome.kind === "decoy") {
-      this.popText(node.cx, node.cy - 58, String(DECOY_POINTS), "#dc2626");
-      this.popRing(node.cx, node.cy - 26, 0xdc2626);
-      this.cameras.main.shake(120, 0.004);
+      this.popText(node.cx, node.cy - 6, String(DECOY_POINTS), hex(ART.decoy));
+      this.popRing(node.cx, node.cy - 8, ART.decoy);
     } else if (outcome.kind === "shield") {
-      this.popText(node.cx, node.cy - 58, "SAFE", "#0284c7");
-      this.popRing(node.cx, node.cy - 26, 0x0284c7);
+      this.popText(node.cx, node.cy - 6, "SAFE", hex(ART.safe));
+      this.popRing(node.cx, node.cy - 8, ART.safe);
     } else if (outcome.kind === "miss") {
-      this.popText(node.cx, node.cy - 58, "MISS", "#a8a29e");
+      this.popText(node.cx, node.cy - 6, "MISS", hex(ART.miss));
     }
   }
 

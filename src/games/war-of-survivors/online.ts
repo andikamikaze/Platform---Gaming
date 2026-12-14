@@ -10,9 +10,13 @@
  */
 import type { OnlineApplyResult, OnlineTurnState } from "../../core/rooms/turn-room";
 import {
-  ACTS,
+  ALL_ACTS,
+  BUNKER_ROOMS,
+  FACILITY_ORDER,
   ZONE_ORDER,
   type ActionType,
+  type BunkerState,
+  type FacilityId,
   type Survivor,
   type SurvivorAction,
   type WarState,
@@ -104,10 +108,26 @@ function isZone(value: unknown): value is ZoneId {
   return typeof value === "string" && ZONE_ORDER.includes(value as ZoneId);
 }
 
+function isFacility(value: unknown): value is FacilityId {
+  return typeof value === "string" && FACILITY_ORDER.includes(value as FacilityId);
+}
+
 function isSurvivorAction(value: unknown): value is SurvivorAction {
   if (!isRecord(value)) return false;
-  if (typeof value.type !== "string" || !ACTS.includes(value.type as ActionType)) return false;
+  if (typeof value.type !== "string" || !ALL_ACTS.includes(value.type as ActionType)) return false;
   if (value.zone !== null && value.zone !== undefined && !isZone(value.zone)) return false;
+  if (value.facility !== null && value.facility !== undefined && !isFacility(value.facility)) {
+    return false;
+  }
+  if (
+    value.room !== null &&
+    value.room !== undefined &&
+    (!Number.isInteger(value.room) ||
+      (value.room as number) < 0 ||
+      (value.room as number) >= BUNKER_ROOMS)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -129,12 +149,31 @@ function isSurvivor(value: unknown): value is Survivor {
   return isSurvivorAction(value.action);
 }
 
+function isBunkerState(value: unknown): value is BunkerState {
+  if (!isRecord(value)) return false;
+  if (!Array.isArray(value.rooms) || value.rooms.length !== BUNKER_ROOMS) return false;
+  for (const room of value.rooms) {
+    if (!isRecord(room)) return false;
+    if (
+      typeof room.dug !== "boolean" ||
+      typeof room.damaged !== "boolean" ||
+      typeof room.cache !== "boolean"
+    ) {
+      return false;
+    }
+    if (room.facility !== null && !isFacility(room.facility)) return false;
+  }
+  if (typeof value.scouted !== "boolean") return false;
+  return value.readyDay === null || isFiniteNumber(value.readyDay);
+}
+
 function isWarState(value: unknown): value is WarState {
   if (!isRecord(value)) return false;
-  if (value.v !== 2 || !isFiniteNumber(value.seed) || !isFiniteNumber(value.day)) return false;
+  if (value.v !== 3 || !isFiniteNumber(value.seed) || !isFiniteNumber(value.day)) return false;
   if (!isRecord(value.level)) return false;
   if (!Array.isArray(value.party) || !value.party.every(isSurvivor)) return false;
   if (!isRecord(value.inv) || !isFiniteNumber(value.security)) return false;
+  if (!isBunkerState(value.bunker)) return false;
   if (value.phase !== "play" && value.phase !== "won" && value.phase !== "lost") return false;
   if (!Array.isArray(value.seats) || !value.seats.every((seat) => typeof seat === "string")) {
     return false;

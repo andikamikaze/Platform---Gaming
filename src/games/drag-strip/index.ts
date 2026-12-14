@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DragStripScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -38,32 +39,20 @@ class DragStripGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label, description] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button", title: description },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat runs still race, but they do not save best ETs or unlock levels.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheat runs still race, but they do not save best ETs or unlock levels.",
+      sections: [
+        cheatSection(
+          "cheats",
+          "Cheats",
+          CHEAT_LIST.map(([key, label, description]) =>
+            cheatToggle(key, label, this.scene.cheatEnabled(key), () => this.scene.toggleCheat(key), {
+              hint: description,
+            }),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -102,7 +91,7 @@ function helpBody(): HTMLElement {
 export const dragStripGame: GameDefinition = {
   meta: {
     id: "drag-strip",
-    name: "Drag Strip 3D",
+    name: "Drag Strip",
     category: "racing",
     catLabel: "Racing",
     description:

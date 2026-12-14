@@ -47,7 +47,7 @@ export const GAME_INFO = Object.freeze({
     modes: ["Solo"],
     controls: "Gunakan panah/WASD atau tombol layar untuk berjalan. Dekati petunjuk atau pintu lalu klik/tap untuk berinteraksi.",
   },
-  "mini-dungeon": {
+  "dungeon": {
     overview:
       "Lorong bawah tanah bertema irama. Ambil kunci emas, menghindari makhluk yang tidak bisa disentuh, lalu keluar dari ruang bawah tanah.",
     enemies: ["Makhluk mati yang berkeliaran"],
@@ -76,28 +76,21 @@ export const GAME_INFO = Object.freeze({
     modes: ["Solo", "Lawan rival"],
     controls: "Geser meriam ke kiri/kanan untuk mengatur arah, lepas pasukan, dan pilih gerbang pengali yang paling menguntungkan.",
   },
-  "airport-manager": {
-    overview:
-      "Atur lalu lintas bandara: arahkan pesawat untuk mendarat, kelola landasan dan gerbang, lalu selesaikan sepuluh penerbangan.",
-    challenges: ["Sepuluh penerbangan", "Landasan dan gerbang terbatas"],
-    modes: ["Solo · 1P"],
-    controls: "Klik atau tap pesawat untuk memilihnya, lalu pilih landasan atau gerbang yang kosong. Gunakan tombol aksi untuk mengatur antrean.",
-  },
-  "mini-soccer": {
+  "soccer": {
     overview:
       "Sepak bola arcade dengan hingga lima pemain per tim, termasuk kiper. Dribble, slide tackle, dan tendangan bertenaga melawan bot atau teman.",
     challenges: ["Lawan bot atau teman", "Level acak"],
     modes: ["Solo vs bot", "Multiplayer"],
     controls: "Pilih pemain dengan klik/tap, lalu gunakan tombol arah untuk bergerak dan tombol aksi untuk tackle, oper, atau tendang.",
   },
-  "farming-mini": {
+  "farming": {
     overview:
       "Jelajahi kebun open-world 2D secara singleplayer: olah tanah, tanam benih, siram, panen, lalu jual di bin sebelum musim berakhir.",
     challenges: ["Tanaman layu bila tanah kering terlalu lama", "Teko harus diisi ulang di kolam", "Target koin sebelum musim habis"],
     modes: ["Solo"],
     controls: "Gunakan WASD/panah atau stik di layar untuk berjalan. Klik/tap petak atau tombol AKSI untuk memakai alat; pilih alat dan benih di panel atas.",
   },
-  "crossword-mini": {
+  "crossword": {
     overview:
       "Isi teka-teki silang mini 5x5 yang dibuat acak. Setiap huruf yang benar terkunci, sampai semua kotak putih terisi.",
     challenges: ["Petunjuk Across dan Down", "Kotak hitam yang membatasi panjang kata"],
@@ -174,14 +167,14 @@ export const GAME_INFO = Object.freeze({
 /* Game yang sudah punya tombol bantuan di dalam game-nya sendiri.
  * Tombol "How to play" global disembunyikan untuk game-game ini. */
 export const GAMES_WITH_INTERNAL_HELP = Object.freeze([
-  "alien-siege", "airplane-combat", "airport-manager", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-puzzle", "block-shift", "border-desk",
-  "bowling", "boat-slalom", "bubble-shooter", "bunker-prepper", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "chomp", "circuit-sprint", "city-take-over", "clash-village", "coin-flip", "color-block", "connect-four", "count-master", "count-the-cube", "counting-farm", "crossword-mini", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf-mini", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "mini-dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming-mini", "food-match-swipe",
-  "haunted-house", "hexa-polis", "little-detective", "mini-city-builder", "mini-gta",
-  "mini-soccer", "mob-control", "monopoly", "number-connect", "number-hunt", "number-learning", "one-page-quest", "pairs-memory", "paper-io", "reversi", "rock-paper-scissors", "sliding-puzzle", "sprout-defense", "stickman-war", "sword-master", "target-24", "tic-tac-toe", "virtual-piano", "arena-battle", "mini-battle-royale", "number-link", "pesta-bintang", "who-is-it",
+  "alien-siege", "airplane-combat", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-puzzle", "block-shift", "border-desk",
+  "bowling", "bubble-shooter", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "chomp", "circuit-sprint", "city-take-over", "clash-village", "block-color", "connect-four", "count-master", "count-the-cube", "counting-farm", "crossword", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming", "food-match-swipe",
+  "haunted-house", "hexa-polis", "little-detective", "city-builder", "gta",
+  "soccer", "mob-control", "monopoly", "number-connect", "number-hunt", "number-learning", "one-page-quest", "pairs-memory", "paper-io", "reversi", "sliding-puzzle", "sprout-defense", "stickman-war", "sword-master", "target-24", "tic-tac-toe", "virtual-piano", "arena-battle", "battle-royale", "number-link", "pesta-bintang", "who-is-it",
   "number-merge", "odd-one-out", "pac-man", "parking-jam", "pattern-party",
   "pemimpin-nusantara", "periodic-quiz", "petdoku", "piano-tiles", "pipe-connect",
   "poker", "poly-tribes", "pong", "pool", "pusher-square", "rally-racer", "remember-where",
-  "rise-of-empires", "road-crossing", "roulette", "screw-out", "shape-sorter", "selling-simulator",
+  "rise-of-empires", "road-crossing", "roulette", "screw-out", "shape-sorter",
   "shikaku", "ship-combat", "sling-puck", "slot-machine", "snake",
   "snakes-and-ladders", "snakes-io", "solitaire", "sorry", "space-invaders",
   "space-shooter", "stack-tower", "star-catcher", "stickman-beat-em-up",
@@ -189,7 +182,7 @@ export const GAMES_WITH_INTERNAL_HELP = Object.freeze([
   "sudoku", "tangram", "tank-battle", "tank-combat", "tap-match", "tennis", "tetris",
   "tower-guard", "traffic-control", "true-or-false", "uno", "war-of-survivors",
   "water-sort", "whack-a-mole", "word-builder", "word-chain", "word-guess",
-  "wordle", "word-scramble", "word-search", "yahtzee", "zombie-survival",
+  "wordle", "word-search", "yahtzee", "zombie-survival",
   "block-pop", "clash-quest", "clash-smash", "clash-tactic", "clash-royale",
 ]);
 
@@ -201,12 +194,11 @@ const GAME_GOALS = Object.freeze({
   "fruit-slice": { goal: "Iris buah sebanyak mungkin tanpa menyentuh bom.", win: "Skor target tercapai sebelum nyawa habis; bom yang terkena mengakhiri sesi." },
   "knife-throw": { goal: "Tancapkan semua pisau ke balok berputar.", win: "Semua pisau berhasil tertancap tanpa bertabrakan; tabrakan berarti kalah." },
   "haunted-house": { goal: "Temukan empat petunjuk kode dan buka pintu keluar.", win: "Keluar dari rumah sebelum hantu menangkapmu atau cahaya habis." },
-  "mini-dungeon": { goal: "Ambil kunci emas dan keluar dari ruang bawah tanah.", win: "Kunci didapat dan pintu tercapai; menyentuh makhluk berarti kalah." },
+  "dungeon": { goal: "Ambil kunci emas dan keluar dari ruang bawah tanah.", win: "Kunci didapat dan pintu tercapai; menyentuh makhluk berarti kalah." },
   "maze-escape": { goal: "Ambil kunci dan permata lalu keluar dari labirin.", win: "Pintu keluar terbuka dan tercapai sebelum hantu menangkapmu." },
   "cat-crash": { goal: "Runtuhkan kennel dan singkirkan semua anjing di arena.", win: "Semua anjing tersingkir dalam batas tembakan yang tersedia." },
   "mob-control": { goal: "Alirkan pasukan melalui gerbang pengali dan hancurkan markas musuh.", win: "Markas musuh hancur lebih dulu dari rival." },
-  "airport-manager": { goal: "Arahkan pesawat mendarat dan kelola landasan/gerbang untuk 10 penerbangan.", win: "Sepuluh penerbangan selesai tanpa tabrakan; antrean yang gagal berarti kalah." },
-  "mini-soccer": { goal: "Cetak gol lebih banyak dari lawan.", win: "Skor akhir lebih tinggi ketika pertandingan selesai." },
+  "soccer": { goal: "Cetak gol lebih banyak dari lawan.", win: "Skor akhir lebih tinggi ketika pertandingan selesai." },
   tangram: { goal: "Isi siluet target dengan semua potongan tanpa tumpang tindih.", win: "Semua potongan terpasang dan siluet tertutup penuh; lanjut ke level berikutnya." },
   "pusher-square": { goal: "Dorong semua balok ke target.", win: "Semua target tertutup balok; langkah lebih sedikit memberi bintang lebih banyak." },
   chomp: { goal: "Paksa lawan memakan kotak beracun.", win: "Lawan memilih kotak beracun berarti kamu menang; kamu memakannya berarti kalah." },

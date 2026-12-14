@@ -31,7 +31,7 @@ describe("alphabet-match game wiring", () => {
     expect(alphabetMatchGame.meta.maxPlayers).toBe(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(4);
     // D-pad (4 keys) plus Pick and Hint.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(6);
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(2);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);
@@ -40,9 +40,7 @@ describe("alphabet-match game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     expect(
-      shell.root.querySelectorAll(
-        '[data-overlay="dialog-cheats"] .shell-overlay-actions .shell-button',
-      ),
+      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-row'),
     ).toHaveLength(4);
     shell.hideDialog("cheats");
 

@@ -1,10 +1,27 @@
 /*
  * Phaser view for Car Driving Simulator. All rules, traffic and scoring live
- * in logic.ts/session.ts; this file draws the road, traffic and car, and turns
- * keyboard, pointer and touch-pad input into steering.
+ * in logic.ts/session.ts; this file draws the road, traffic, car and dashboard
+ * with the shared pixel kit and turns keyboard, pointer and touch-pad input
+ * into steering.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  hardShadow,
+  hex,
+  integerScale,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAR_H,
@@ -14,6 +31,7 @@ import {
   VIEW_H,
   VIEW_W,
   type DriveInput,
+  type Obstacle,
   clamp,
   hasMod,
   roadBounds,
@@ -21,38 +39,89 @@ import {
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { CarDrivingSession, type RunResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
+const C = cartridge("car-driving-simulator");
 
-const DAY_SHOULDER = 0x334155;
-const DAY_ROAD = 0x475569;
-const DAY_EDGE = 0x64748b;
-const DAY_LANE = 0xffffff;
-const NIGHT_SHOULDER = 0x0b1220;
-const NIGHT_ROAD = 0x1e293b;
-const NIGHT_EDGE = 0x475569;
-const NIGHT_LANE = 0x64748b;
-const NARROW_EDGE = 0xf59e0b;
+/* ------------------------------- VGA roles ------------------------------- */
 
-const CAR_BODY = 0xef4444;
-const CAR_GLASS = 0x93c5fd;
-const CAR_LIGHT = 0xfde047;
-const CAR_DARK = 0xb91c1c;
-
-const OBS_BODY = 0x3b82f6;
-const OBS_GLASS = 0x93c5fd;
-const OBS_LIGHT = 0xef4444;
-const OBS_EDGE = 0x1e3a8a;
-
-const TIMER_BG = 0x000000;
-const TIMER_GOOD = 0x22c55e;
-const TIMER_LOW = 0xef4444;
-
+const ROAD_X = 40;
+const ROAD_W = VIEW_W - ROAD_X * 2;
 const LANE_A = 333;
 const LANE_B = 626;
 
-const OVERLAY_INK = "#f8fafc";
+const DASH_Y = 510;
+const DASH_H = VIEW_H - DASH_Y;
+const DASH_CELL_W = 308;
+
+const DASH_LEN = 22;
+const DASH_GAP = 18;
+const DASH_PERIOD = DASH_LEN + DASH_GAP;
+const DASH_W = 4;
+
 const HUD_INTERVAL_MS = 100;
 const RESULT_DELAY_MS = 420;
+
+/* -------------------------------- bitmaps -------------------------------- */
+
+/** 20x30 top-down car, stamped at 2x to match the 40x60 playfield hitbox. */
+const CAR_ROWS = [
+  "......KKKKKKKK......",
+  ".....KRRRRRRRRK.....",
+  "....KRRRRRRRRRRK....",
+  "....KRWWWWWWWWRK....",
+  "....KRRRRRRRRRRK....",
+  "....KRYYRRRRYYRK....",
+  "....KRYYRRRRYYRK....",
+  "....KRRRRRRRRRRK....",
+  "....KRrrrrrrrrRK....",
+  "....KGGGGGGGGGGK....",
+  "....KGggggggggGK....",
+  "....KGggggggggGK....",
+  "....KGGGGGGGGGGK....",
+  "....KRRRRRRRRRRK....",
+  "...KRRRRRRRRRRRRK...",
+  "...KRRWWWWWWWWRRK...",
+  "...KRRWWWWWWWWRRK...",
+  "...KRRRRRRRRRRRRK...",
+  "...KRRRRRRRRRRRRK...",
+  "...KRrrrrrrrrrrRK...",
+  "....KGGGGGGGGGGK....",
+  "....KGggggggggGK....",
+  "....KGGGGGGGGGGK....",
+  "....KRRRRRRRRRRK....",
+  "....KRRRRRRRRRRK....",
+  "....KROORRRROORK....",
+  "....KRRRRRRRRRRK....",
+  "....KSSSSSSSSSSK....",
+  ".....KSSSSSSSSK.....",
+  "......KKKKKKKK......",
+] as const;
+
+const PLAYER_PALETTE: Record<string, number> = {
+  K: VGA.black,
+  R: VGA.red,
+  r: VGA.maroon,
+  W: VGA.white,
+  G: VGA.cyan,
+  g: VGA.teal,
+  Y: VGA.yellow,
+  S: VGA.silver,
+  O: VGA.olive,
+};
+
+const TRAFFIC_PALETTE: Record<string, number> = {
+  K: VGA.black,
+  R: VGA.blue,
+  r: VGA.navy,
+  W: VGA.white,
+  G: VGA.cyan,
+  g: VGA.teal,
+  Y: VGA.yellow,
+  S: VGA.silver,
+  O: VGA.red,
+};
+
+/** Oncoming traffic is the same grid flipped so its nose points down-screen. */
+const ONCOMING_ROWS: readonly string[] = [...CAR_ROWS].reverse();
 
 interface WorldMetrics {
   originX: number;
@@ -71,18 +140,30 @@ export class CarDrivingScene extends Phaser.Scene {
 
   private world: Phaser.GameObjects.Container | null = null;
   private roadG: Phaser.GameObjects.Graphics | null = null;
+  private laneG: Phaser.GameObjects.Graphics | null = null;
   private trafficG: Phaser.GameObjects.Graphics | null = null;
   private carG: Phaser.GameObjects.Graphics | null = null;
-  private timerG: Phaser.GameObjects.Graphics | null = null;
+  private dashG: Phaser.GameObjects.Graphics | null = null;
+  private overlayG: Phaser.GameObjects.Graphics | null = null;
   private overlayDim: Phaser.GameObjects.Rectangle | null = null;
-  private overlayText: Phaser.GameObjects.Text | null = null;
+  private overlayTitle: Phaser.GameObjects.Text | null = null;
+  private overlayHeadline: Phaser.GameObjects.Text | null = null;
+  private overlayBody: Phaser.GameObjects.Text | null = null;
+  private dashSpeed: Phaser.GameObjects.Text | null = null;
+  private dashGear: Phaser.GameObjects.Text | null = null;
+  private dashTime: Phaser.GameObjects.Text | null = null;
 
   private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
   private readonly keys = { left: false, right: false };
   private pointerDown = false;
   private pointerDir = 0;
+  private steerLeft = false;
+  private steerRight = false;
   private padVisible = false;
   private hudAccumulator = 0;
+  private roadKey = "";
+  private overlayKey = "";
+  private scrollY = 0;
 
   private resultPending: RunResult | null = null;
   private resultScheduled = false;
@@ -99,35 +180,59 @@ export class CarDrivingScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(VGA.black);
+    this.roadKey = "";
+    this.overlayKey = "";
+    this.scrollY = 0;
     this.world = this.add.container(0, 0);
+
     this.roadG = this.add.graphics();
+    this.laneG = this.add.graphics();
     this.trafficG = this.add.graphics();
     this.carG = this.add.graphics();
-    this.timerG = this.add.graphics();
+    this.dashG = this.add.graphics();
+    this.overlayG = this.add.graphics();
+
     this.overlayDim = this.add
-      .rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x020617, 0.55)
+      .rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, VGA.black, 0.6)
       .setVisible(false);
-    this.overlayText = this.add
-      .text(VIEW_W / 2, VIEW_H / 2, "", {
-        fontFamily: "monospace",
-        fontSize: "20px",
-        fontStyle: "bold",
-        color: OVERLAY_INK,
-        align: "center",
-        lineSpacing: 8,
-      })
-      .setOrigin(0.5)
-      .setAlign("center")
+    this.overlayTitle = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0)
       .setVisible(false);
+    this.overlayHeadline = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.navy), { family: "display", bold: true }))
+      .setOrigin(0)
+      .setVisible(false);
+    this.overlayBody = this.add
+      .text(0, 0, "", { ...pixelTextStyle(14, hex(VGA.black)), lineSpacing: 6 })
+      .setOrigin(0)
+      .setVisible(false);
+
+    this.dashSpeed = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.dashGear = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.yellow), { bold: true }))
+      .setOrigin(0.5);
+    this.dashTime = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
 
     this.world.add([
       this.roadG,
+      this.laneG,
       this.trafficG,
       this.carG,
-      this.timerG,
+      this.dashG,
+      this.dashSpeed,
+      this.dashGear,
+      this.dashTime,
       this.overlayDim,
-      this.overlayText,
+      this.overlayG,
+      this.overlayTitle,
+      this.overlayHeadline,
+      this.overlayBody,
     ]);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -153,9 +258,12 @@ export class CarDrivingScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
+    const steering = this.steeringInput();
+    this.steerLeft = steering.left;
+    this.steerRight = steering.right;
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
-    if (!frozen) this.session.advance(dt, this.steeringInput());
-    this.render();
+    if (!frozen) this.session.advance(dt, steering);
+    this.render(dt);
     this.hudAccumulator += delta;
     if (this.hudAccumulator >= HUD_INTERVAL_MS) {
       this.hudAccumulator = 0;
@@ -348,7 +456,9 @@ export class CarDrivingScene extends Phaser.Scene {
     const padReserve = this.padVisible ? Math.min(120, height * 0.2) : 0;
     const availableW = Math.max(120, width - marginX * 2);
     const availableH = Math.max(160, height - topReserve - padReserve);
-    const scale = clamp(Math.min(availableW / VIEW_W, availableH / VIEW_H), 0.15, 2.4);
+    const raw = Math.min(availableW / VIEW_W, availableH / VIEW_H);
+    // Whole-pixel steps above 1x keep the VGA art crisp; small screens pass through.
+    const scale = clamp(raw >= 1 ? integerScale(raw) : raw, 0.15, 2.4);
     this.metrics = {
       originX: (width - VIEW_W * scale) / 2,
       originY: topReserve + Math.max(0, (availableH - VIEW_H * scale) / 2),
@@ -360,33 +470,17 @@ export class CarDrivingScene extends Phaser.Scene {
 
   /* -------------------------------- rendering -------------------------------- */
 
-  private render(): void {
+  private render(dt: number): void {
+    const state = this.session.state;
+    if (this.session.phase === "running" && state) {
+      this.scrollY = (this.scrollY + state.speed * dt) % DASH_PERIOD;
+    }
     this.drawRoad();
+    this.drawLanes();
     this.drawTraffic();
     this.drawCar();
-    this.drawTimer();
+    this.drawDashboard();
     this.drawOverlay();
-  }
-
-  private dashed(
-    g: Phaser.GameObjects.Graphics,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    dash: number,
-    gap: number,
-  ): void {
-    const length = Math.hypot(x2 - x1, y2 - y1);
-    if (length <= 0) return;
-    const ux = (x2 - x1) / length;
-    const uy = (y2 - y1) / length;
-    let travelled = 0;
-    while (travelled < length) {
-      const end = Math.min(length, travelled + dash);
-      g.lineBetween(x1 + ux * travelled, y1 + uy * travelled, x1 + ux * end, y1 + uy * end);
-      travelled = end + gap;
-    }
   }
 
   private drawRoad(): void {
@@ -394,27 +488,117 @@ export class CarDrivingScene extends Phaser.Scene {
     if (!g) return;
     const level = this.session.level;
     const night = hasMod(level, "night");
+    const key = `${level.id}:${night ? "night" : "day"}`;
+    if (key === this.roadKey) return;
+    this.roadKey = key;
     g.clear();
 
-    g.fillStyle(night ? NIGHT_SHOULDER : DAY_SHOULDER, 1);
-    g.fillRect(0, 0, VIEW_W, VIEW_H);
-    g.fillStyle(night ? NIGHT_ROAD : DAY_ROAD, 1);
-    g.fillRect(40, 0, VIEW_W - 80, VIEW_H);
+    const shoulder = night ? VGA.black : MIX.deepGray;
+    const shoulderDither = night ? MIX.night : MIX.inkMuted;
+    const road = night ? MIX.deepGray : MIX.inkMuted;
+    const band = night ? VGA.black : VGA.gray;
 
-    g.lineStyle(4, night ? NIGHT_EDGE : DAY_EDGE, 1);
-    g.lineBetween(40, 0, 40, VIEW_H);
-    g.lineBetween(VIEW_W - 40, 0, VIEW_W - 40, VIEW_H);
+    pixelRect(g, 0, 0, VIEW_W, VIEW_H, shoulder);
+    ditherFill(g, 0, 0, 16, VIEW_H, shoulder, shoulderDither, DITHER.check25, 4);
+    ditherFill(g, VIEW_W - 16, 0, 16, VIEW_H, shoulder, shoulderDither, DITHER.check25, 4);
 
-    const road = roadBounds(level);
-    if (road.min > 60) {
-      g.lineStyle(3, NARROW_EDGE, 0.9);
-      this.dashed(g, road.min - 20, 0, road.min - 20, VIEW_H, 14, 10);
-      this.dashed(g, road.max + 20, 0, road.max + 20, VIEW_H, 14, 10);
+    pixelRect(g, ROAD_X, 0, ROAD_W, VIEW_H, road);
+    for (let y = 0; y < VIEW_H; y += 72) {
+      ditherFill(g, ROAD_X, y, ROAD_W, 12, road, band, DITHER.check25, 4);
+    }
+    ditherFill(g, ROAD_X, 0, 8, VIEW_H, road, band, DITHER.check50, 4);
+    ditherFill(g, ROAD_X + ROAD_W - 8, 0, 8, VIEW_H, road, band, DITHER.check50, 4);
+
+    this.drawCurbs(g, night);
+    this.drawRoadside(g, night);
+  }
+
+  private drawCurbs(g: Phaser.GameObjects.Graphics, night: boolean): void {
+    const light = night ? VGA.silver : VGA.white;
+    const dark = night ? VGA.maroon : VGA.red;
+    for (let y = 0, step = 0; y < VIEW_H; y += 16, step += 1) {
+      const color = step % 2 === 0 ? light : dark;
+      pixelRect(g, ROAD_X - 8, y, 8, 16, color);
+      pixelRect(g, ROAD_X + ROAD_W, y, 8, 16, color);
+    }
+    pixelRect(g, ROAD_X, 0, 2, VIEW_H, night ? VGA.gray : VGA.white);
+    pixelRect(g, ROAD_X + ROAD_W - 2, 0, 2, VIEW_H, night ? VGA.gray : VGA.white);
+  }
+
+  private drawRoadside(g: Phaser.GameObjects.Graphics, night: boolean): void {
+    const rail = night ? MIX.inkMuted : VGA.gray;
+    const railLight = night ? VGA.gray : VGA.silver;
+    for (let y = 0; y < VIEW_H; y += 48) {
+      for (const left of [true, false]) {
+        const x = left ? 8 : VIEW_W - 10;
+        const postX = left ? 4 : VIEW_W - 14;
+        pixelRect(g, x, y, 2, 48, rail);
+        pixelRect(g, x, y, 1, 48, railLight);
+        pixelRect(g, postX, y + 20, 10, 6, railLight);
+        pixelRect(g, postX, y + 26, 10, 2, VGA.black);
+      }
+    }
+    for (let y = 56; y < VIEW_H; y += 160) {
+      this.drawLamp(g, 12, y, 1, night);
+      this.drawLamp(g, VIEW_W - 12, y + 80, -1, night);
+    }
+  }
+
+  /** A stepped lamp base plus, at night, a dithered light cone over the road. */
+  private drawLamp(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    dir: -1 | 1,
+    night: boolean,
+  ): void {
+    bevelRect(g, x - 6, y - 6, 12, 12, {
+      fill: VGA.gray,
+      light: VGA.silver,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    pixelRect(g, x - 2, y - 2, 4, 4, VGA.yellow);
+    if (!night) return;
+    const tip = x + dir * 6;
+    ditherPolygon(
+      g,
+      [
+        [tip, y - 2],
+        [tip + dir * 54, y - 30],
+        [tip + dir * 54, y + 30],
+        [tip, y + 2],
+      ],
+      VGA.yellow,
+      { rowStep: 6, period: 10, duty: 3 },
+    );
+  }
+
+  private drawLanes(): void {
+    const g = this.laneG;
+    if (!g) return;
+    g.clear();
+    const night = hasMod(this.session.level, "night");
+    const phase = Math.round(this.scrollY) % DASH_PERIOD;
+    const color = night ? VGA.gray : VGA.white;
+
+    for (const x of [LANE_A, LANE_B]) {
+      for (let y = -DASH_PERIOD; y < VIEW_H + DASH_PERIOD; y += DASH_PERIOD) {
+        const top = y + phase;
+        pixelRect(g, x - DASH_W / 2, top, DASH_W, DASH_LEN, color);
+        pixelRect(g, x - 1, top + 2, 2, 2, night ? VGA.yellow : VGA.silver);
+      }
     }
 
-    g.lineStyle(4, night ? NIGHT_LANE : DAY_LANE, 1);
-    this.dashed(g, LANE_A, 0, LANE_A, VIEW_H, 20, 20);
-    this.dashed(g, LANE_B, 0, LANE_B, VIEW_H, 20, 20);
+    const road = roadBounds(this.session.level);
+    if (road.min > 60) {
+      const warnPhase = Math.round(this.scrollY * 1.5) % 28;
+      for (const x of [road.min - 20, road.max + 20]) {
+        for (let y = -28; y < VIEW_H + 28; y += 28) {
+          pixelRect(g, x - 2, y + warnPhase, 4, 14, VGA.yellow);
+        }
+      }
+    }
   }
 
   private drawTraffic(): void {
@@ -423,77 +607,182 @@ export class CarDrivingScene extends Phaser.Scene {
     g.clear();
     const state = this.session.state;
     if (!state) return;
-
     for (const obstacle of state.obstacles) {
       if (obstacle.y > VIEW_H || obstacle.y + obstacle.h < 0) continue;
-      g.fillStyle(OBS_BODY, 1);
-      g.fillRect(obstacle.x, obstacle.y, obstacle.w, obstacle.h);
-      g.lineStyle(2, OBS_EDGE, 0.8);
-      g.strokeRect(obstacle.x, obstacle.y, obstacle.w, obstacle.h);
-      g.fillStyle(OBS_GLASS, 1);
-      g.fillRect(obstacle.x + 5, obstacle.y + obstacle.h - 25, obstacle.w - 10, 12);
-      g.fillStyle(OBS_LIGHT, 1);
-      g.fillRect(obstacle.x + 4, obstacle.y + obstacle.h - 6, 8, 4);
-      g.fillRect(obstacle.x + obstacle.w - 12, obstacle.y + obstacle.h - 6, 8, 4);
+      if (obstacle.h > 70) this.drawTruck(g, obstacle);
+      else this.drawTrafficCar(g, obstacle);
     }
+  }
+
+  private drawTrafficCar(g: Phaser.GameObjects.Graphics, obstacle: Obstacle): void {
+    const cx = Math.round(obstacle.x + obstacle.w / 2);
+    const cy = Math.round(obstacle.y + obstacle.h / 2);
+    pixelEllipse(g, cx + 3, Math.round(obstacle.y + obstacle.h - 3), Math.round(obstacle.w / 2) + 2, 4, VGA.black);
+    stampSprite(g, ONCOMING_ROWS, TRAFFIC_PALETTE, cx, cy, 2);
+  }
+
+  private drawTruck(g: Phaser.GameObjects.Graphics, obstacle: Obstacle): void {
+    const x = Math.round(obstacle.x);
+    const y = Math.round(obstacle.y);
+    const w = Math.round(obstacle.w);
+    const h = Math.round(obstacle.h);
+
+    pixelEllipse(g, x + Math.round(w / 2) + 3, y + h - 4, Math.round(w / 2) + 2, 5, VGA.black);
+
+    bevelRect(g, x + 2, y + 2, w - 4, h - 26, {
+      fill: VGA.blue,
+      light: VGA.white,
+      dark: VGA.navy,
+      thickness: 2,
+    });
+    pixelRect(g, x + 6, y + 8, w - 12, 2, VGA.cyan);
+    pixelRect(g, x + 6, y + h - 32, w - 12, 2, VGA.navy);
+
+    bevelRect(g, x, y + h - 24, w, 22, {
+      fill: VGA.blue,
+      light: VGA.white,
+      dark: VGA.navy,
+      thickness: 2,
+    });
+    pixelRect(g, x + 6, y + h - 20, w - 12, 8, VGA.cyan);
+    pixelRect(g, x + 8, y + h - 18, w - 16, 3, VGA.teal);
+    pixelRect(g, x + 4, y + h - 5, 8, 3, VGA.yellow);
+    pixelRect(g, x + w - 12, y + h - 5, 8, 3, VGA.yellow);
+
+    pixelRect(g, x + 1, y + 12, 3, 12, VGA.black);
+    pixelRect(g, x + w - 4, y + 12, 3, 12, VGA.black);
+    pixelRect(g, x + 1, y + h - 34, 3, 10, VGA.black);
+    pixelRect(g, x + w - 4, y + h - 34, 3, 10, VGA.black);
   }
 
   private drawCar(): void {
     const g = this.carG;
     if (!g) return;
     g.clear();
-    const x = this.session.state?.carX ?? VIEW_W / 2;
+    const x = Math.round(this.session.state?.carX ?? VIEW_W / 2);
+    const cy = CAR_Y + CAR_H / 2;
 
-    g.fillStyle(CAR_BODY, 1);
-    g.fillRect(x - CAR_W / 2, CAR_Y, CAR_W, CAR_H);
-    g.fillStyle(CAR_GLASS, 1);
-    g.fillRect(x - 16, CAR_Y + 12, 32, 14);
-    g.fillRect(x - 16, CAR_Y + 38, 32, 10);
-    g.fillStyle(CAR_LIGHT, 1);
-    g.fillRect(x - 18, CAR_Y + 2, 8, 6);
-    g.fillRect(x + 10, CAR_Y + 2, 8, 6);
-    g.fillStyle(CAR_DARK, 1);
-    g.fillRect(x - 18, CAR_Y + 54, 8, 4);
-    g.fillRect(x + 10, CAR_Y + 54, 8, 4);
+    pixelEllipse(g, x + 3, CAR_Y + CAR_H - 2, Math.round(CAR_W / 2) + 2, 5, VGA.black);
+    stampSprite(g, CAR_ROWS, PLAYER_PALETTE, x, cy, 2);
+
+    if (this.session.phase !== "running") return;
+    // Stepped steering chevrons: touch and keyboard feedback beside the car.
+    if (this.steerLeft) {
+      pixelRect(g, x - 34, cy - 2, 4, 4, C.accent);
+      pixelRect(g, x - 30, cy - 4, 4, 8, C.accent);
+      pixelRect(g, x - 26, cy - 6, 4, 12, C.accent);
+    }
+    if (this.steerRight) {
+      pixelRect(g, x + 30, cy - 2, 4, 4, C.accent);
+      pixelRect(g, x + 26, cy - 4, 4, 8, C.accent);
+      pixelRect(g, x + 22, cy - 6, 4, 12, C.accent);
+    }
   }
 
-  private drawTimer(): void {
-    const g = this.timerG;
+  private drawDashboard(): void {
+    const g = this.dashG;
     if (!g) return;
     g.clear();
+
+    bevelRect(g, 0, DASH_Y, VIEW_W, DASH_H, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
+    });
+    for (let cell = 0; cell < 3; cell += 1) {
+      wellRect(g, 6 + cell * 320, DASH_Y + 4, DASH_CELL_W, DASH_H - 8, VGA.black, {
+        light: VGA.silver,
+        dark: MIX.inkMuted,
+        thickness: 2,
+      });
+    }
+    pixelRect(g, 320, DASH_Y + 4, 2, DASH_H - 8, MIX.inkMuted);
+    pixelRect(g, 640, DASH_Y + 4, 2, DASH_H - 8, MIX.inkMuted);
+
     const state = this.session.state;
-    if (!state || this.session.phase !== "running") return;
-    const pct = clamp(state.timeLeftMs / (this.session.level.timeLimitSec * 1000), 0, 1);
-    g.fillStyle(TIMER_BG, 0.35);
-    g.fillRect(40, 0, VIEW_W - 80, 8);
-    g.fillStyle(pct < 0.25 ? TIMER_LOW : TIMER_GOOD, 1);
-    g.fillRect(40, 0, (VIEW_W - 80) * pct, 8);
+    const speedCells = Math.min(10, Math.max(0, Math.round((state?.speed ?? 0) / 80)));
+    this.drawSegmentBar(g, 200, DASH_Y + 11, 10, speedCells, VGA.cyan);
+    const pct = state
+      ? clamp(state.timeLeftMs / (this.session.level.timeLimitSec * 1000), 0, 1)
+      : 1;
+    const timeColor = pct < 0.25 ? VGA.red : pct < 0.5 ? VGA.yellow : VGA.lime;
+    this.drawSegmentBar(g, 840, DASH_Y + 11, 10, Math.ceil(pct * 10), timeColor);
+  }
+
+  private drawSegmentBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    count: number,
+    filled: number,
+    color: number,
+  ): void {
+    const lit = Math.max(0, Math.min(count, filled));
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * 10, y, 8, 8, i < lit ? color : MIX.deepGray);
+    }
   }
 
   private drawOverlay(): void {
-    const text = this.overlayText;
+    const g = this.overlayG;
     const dim = this.overlayDim;
-    if (!text || !dim) return;
+    const title = this.overlayTitle;
+    const headline = this.overlayHeadline;
+    const body = this.overlayBody;
+    if (!g || !dim || !title || !headline || !body) return;
+
     if (this.session.phase !== "ready") {
       dim.setVisible(false);
-      text.setVisible(false);
+      g.setVisible(false);
+      title.setVisible(false);
+      headline.setVisible(false);
+      body.setVisible(false);
+      this.overlayKey = "";
       return;
     }
 
     const level = this.session.level;
     const mods = level.mods.map((mod) => MOD_LABELS[mod]).join(" + ");
     const lines = [
-      this.session.endless
-        ? `Endless ${this.session.levelIndex - CAMPAIGN_LEVELS}`
-        : `Level ${this.session.levelIndex} / ${CAMPAIGN_LEVELS}`,
-      level.name,
-      `Target ${level.targetScore} score - ${level.timeLimitSec}s`,
+      `${levelLabel(this.session.levelIndex)} - Target ${level.targetScore} - ${level.timeLimitSec}s`,
     ];
     if (mods) lines.push(mods);
     lines.push("Press Start to drive");
 
+    const key = `${level.id}:${lines.join("|")}`;
+    if (key !== this.overlayKey) {
+      this.overlayKey = key;
+      title.setText("CAR DRIVING SIMULATOR");
+      headline.setText(level.name);
+      body.setText(lines.join("\n"));
+    }
+
+    const pad = 14;
+    const contentW = Math.max(320, title.width + 24, headline.width, body.width);
+    const w = Math.min(VIEW_W - 64, Math.ceil(contentW) + pad * 2 + 12);
+    const headH = Math.ceil(headline.height);
+    const bodyH = Math.ceil(body.height);
+    const h = 24 + 12 + headH + 8 + bodyH + 14;
+    const x = Math.round((VIEW_W - w) / 2);
+    const y = Math.round((DASH_Y - h) / 2);
+
     dim.setVisible(true);
-    text.setVisible(true).setText(lines.join("\n"));
+    g.setVisible(true).clear();
+    hardShadow(g, x, y, w, h, 3, VGA.black);
+    bevelRect(g, x, y, w, h, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
+    });
+    pixelRect(g, x + 5, y + 5, w - 10, 22, VGA.navy);
+    pixelRect(g, x + 5, y + 5, w - 10, 1, VGA.blue);
+    wellRect(g, x + 6, y + 31, w - 12, h - 37, VGA.white);
+
+    title.setPosition(x + 11, y + 8).setVisible(true);
+    headline.setPosition(x + 14, y + 38).setVisible(true);
+    body.setPosition(x + 14, y + 38 + headH + 8).setVisible(true);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -511,6 +800,26 @@ export class CarDrivingScene extends Phaser.Scene {
     );
     this.shell.setChip("best", String(session.bestScore));
     this.shell.setChip("status", this.statusText());
+
+    const running = session.phase === "running" && state !== null;
+    const seconds = state
+      ? Math.max(0, Math.ceil(state.timeLeftMs / 1000))
+      : session.level.timeLimitSec;
+    const pct = state
+      ? clamp(state.timeLeftMs / (session.level.timeLimitSec * 1000), 0, 1)
+      : 1;
+    this.dashSpeed
+      ?.setText(`SPEED ${String(Math.round((state?.speed ?? 0) / 2.5)).padStart(3, "0")}`)
+      .setPosition(16, DASH_Y + 15);
+    const gear = running && state ? String(Math.min(5, Math.max(1, Math.round(state.speed / 110)))) : "N";
+    this.dashGear
+      ?.setText(gear)
+      .setColor(hex(running ? VGA.yellow : VGA.silver))
+      .setPosition(VIEW_W / 2, DASH_Y + 15);
+    this.dashTime
+      ?.setText(`TIME ${seconds}s`)
+      .setColor(hex(pct < 0.25 ? VGA.red : pct < 0.5 ? VGA.yellow : VGA.white))
+      .setPosition(656, DASH_Y + 15);
   }
 
   private statusText(): string {

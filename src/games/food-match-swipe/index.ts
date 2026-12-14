@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { FoodMatchSwipeScene } from "./scene";
 
@@ -37,26 +38,21 @@ class FoodMatchSwipeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        cheatButton("+5 moves", () => this.scene.cheatMoves()),
-        cheatButton("+5 goal treats", () => this.scene.cheatGoal()),
-        cheatButton("Hint", () => this.scene.hint()),
-        cheatButton("Reshuffle", () => this.scene.cheatShuffle()),
-        cheatButton("Unlimited moves", () => this.scene.cheatUnlimited()),
-        cheatButton("Instant win", () => this.scene.cheatWin()),
-      ),
+    this.shell.showCheats({
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("moves", "+5 moves", () => this.scene.cheatMoves()),
+          cheatAction("goal", "+5 goal treats", () => this.scene.cheatGoal()),
+          cheatAction("hint", "Hint", () => this.scene.hint()),
+          cheatAction("shuffle", "Reshuffle", () => this.scene.cheatShuffle()),
+          cheatAction("unlimited", "Unlimited moves", () => this.scene.cheatUnlimited()),
+          cheatAction("win", "Instant win", () => this.scene.cheatWin()),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

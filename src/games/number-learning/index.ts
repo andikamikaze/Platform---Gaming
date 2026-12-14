@@ -4,7 +4,8 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { QUESTIONS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { NumberLearningScene } from "./scene";
@@ -49,36 +50,27 @@ class NumberLearningGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are free helpers in this solo learning game - they never block progress, but a cheated run is not saved as a record.",
-      }),
-      actions: [
-        toggle("Reveal answer", scene.isRevealOn(), () => scene.toggleReveal()),
-        toggle("Unlimited lives", scene.isLivesOn(), () => scene.toggleLives()),
-        toggle("Auto answer", scene.isAutoOn(), () => scene.toggleAuto()),
-        { label: "Solve this question", onClick: () => scene.solveCheat() },
-        { label: "Skip question", onClick: () => scene.skipCheat() },
-        {
-          label: "Turn all off",
-          onClick: () => {
-            scene.clearCheats();
-            this.cheats();
-          },
-        },
+    this.shell.showCheats(() => ({
+      note: "Cheats are free helpers in this solo learning game - they never block progress, but a cheated run is not saved as a record.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal answer", scene.isRevealOn(), () => scene.toggleReveal()),
+          cheatToggle("lives", "Unlimited lives", scene.isLivesOn(), () => scene.toggleLives()),
+          cheatToggle("auto", "Auto answer", scene.isAutoOn(), () => scene.toggleAuto()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("solve", "Solve this question", () => {
+            this.shell.hideDialog("cheats");
+            scene.solveCheat();
+          }),
+          cheatAction("skip", "Skip question", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipCheat();
+          }),
+          cheatAction("clear", "Turn all off", () => scene.clearCheats()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

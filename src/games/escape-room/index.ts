@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatKey } from "./session";
 import { EscapeRoomScene } from "./scene";
@@ -49,36 +50,22 @@ class EscapeRoomGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const playing = this.scene.session.phase === "play";
-    const grid = h("div", {});
-    grid.style.display = "flex";
-    grid.style.flexWrap = "wrap";
-    grid.style.gap = "8px";
-    for (const cheat of CHEATS) {
-      grid.append(
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            disabled: !playing,
-            onclick: () => this.scene.cheat(cheat.key),
-          },
-          cheat.label,
-        ),
-      );
-    }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Bantuan saat terjebak — kecuali kode, semua tetap memakai AP. Cheat menandai level: skor terbaik tidak disimpan.",
-        }),
-        grid,
-      ),
+    this.shell.showCheats(() => {
+      const playing = this.scene.session.phase === "play";
+      return {
+        note: "Bantuan saat terjebak \u2014 kecuali kode, semua tetap memakai AP. Cheat menandai level: skor terbaik tidak disimpan.",
+        sections: [
+          cheatSection(
+            "cheats",
+            "Cheats",
+            CHEATS.map((cheat) =>
+              cheatAction(cheat.key, cheat.label, () => this.scene.cheat(cheat.key), {
+                disabled: !playing,
+              }),
+            ),
+          ),
+        ],
+      };
     });
   }
 
@@ -129,6 +116,7 @@ export const escapeRoomGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "round", label: "RONDE", initial: "1/30" },

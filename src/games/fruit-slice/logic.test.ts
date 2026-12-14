@@ -3,18 +3,23 @@ import {
   BOARD_HEIGHT,
   COMBO_BONUS,
   COMBO_WINDOW,
+  FRUITS,
   GRAVITY,
+  TARGET_FRUIT_KINDS,
   type FruitSliceRules,
   type RunState,
   type SliceItem,
   apexHeight,
   autoSlice,
+  bladeSpeedOk,
   createRun,
   findHint,
   levelSeed,
   makeRng,
+  multiCutBonus,
   segmentDistanceSquared,
   segmentHitsCircle,
+  settleSwipe,
   sliceSegment,
   spawnItem,
   stepRun,
@@ -140,6 +145,91 @@ describe("fruit-slice slicing", () => {
     const safe = sliceSegment(shielded, 0, 100, 200, 100, { shield: true });
     expect(safe[0]?.shielded).toBe(true);
     expect(shielded.lives).toBe(3);
+  });
+});
+
+describe("fruit-slice target rules", () => {
+  it("has six Target Run fruits with the spec point values", () => {
+    expect(TARGET_FRUIT_KINDS).toHaveLength(6);
+    expect(FRUITS.watermelon.points).toBe(25);
+    expect(FRUITS.pineapple.points).toBe(20);
+    expect(FRUITS.banana.points).toBe(15);
+    expect(FRUITS.strawberry.points).toBe(10);
+  });
+
+  it("resolves cuts in blade order so a winning fruit beats a later bomb", () => {
+    const win = createRun({ ...RULES, target: 10, lives: 1 }, 1);
+    place(win, { kind: "bomb", x: 100, y: 100, points: 0, radius: 17 });
+    place(win, { x: 200, y: 100 });
+    const winningHits = sliceSegment(win, 300, 100, 0, 100);
+    expect(win.status).toBe("cleared");
+    expect(win.lives).toBe(1);
+    expect(winningHits).toHaveLength(1);
+    expect(winningHits[0]?.kind).toBe("apple");
+
+    const lose = createRun({ ...RULES, target: 10, lives: 1 }, 1);
+    place(lose, { kind: "bomb", x: 100, y: 100, points: 0, radius: 17 });
+    place(lose, { x: 200, y: 100 });
+    const losingHits = sliceSegment(lose, 0, 100, 300, 100);
+    expect(lose.status).toBe("failed");
+    expect(lose.lives).toBe(0);
+    expect(losingHits).toHaveLength(1);
+    expect(losingHits[0]?.kind).toBe("bomb");
+  });
+
+  it("counts a held swipe and pays the multi-cut bonus on settle", () => {
+    const run = createRun(RULES, 1);
+    place(run, { x: 100, y: 100 });
+    place(run, { x: 150, y: 100 });
+    place(run, { x: 200, y: 100 });
+    sliceSegment(run, 0, 100, 300, 100, {
+      multiCut: true,
+      comboWindow: 1,
+      comboEvery: 5,
+      comboBonus: 10,
+    });
+    expect(run.swipeCuts).toBe(3);
+    expect(run.score).toBe(30);
+    const settlement = settleSwipe(run, { multiCut: true });
+    expect(settlement?.cuts).toBe(3);
+    expect(settlement?.bonus).toBe(10);
+    expect(run.score).toBe(40);
+    expect(run.swipeCuts).toBe(0);
+    expect(multiCutBonus(2)).toBe(0);
+    expect(multiCutBonus(4)).toBe(25);
+    expect(multiCutBonus(7)).toBe(50);
+  });
+
+  it("awards +10 on every fifth combo cut instead of the legacy per-step bonus", () => {
+    const run = createRun(RULES, 1);
+    for (let index = 0; index < 5; index += 1) {
+      place(run, { x: 100, y: 100 });
+      run.comboT = 0.2;
+      sliceSegment(run, 0, 100, 200, 100, {
+        comboWindow: 1,
+        comboEvery: 5,
+        comboBonus: 10,
+      });
+    }
+    expect(run.combo).toBe(5);
+    expect(run.score).toBe(5 * 10 + 10);
+  });
+
+  it("does not charge a life for a missed fruit when missCostsLife is false", () => {
+    const run = createRun(RULES, 1);
+    run.spawnT = 999;
+    place(run, { y: BOARD_HEIGHT + 61, vy: 100 });
+    const events = stepRun(run, RULES, 0.001, makeRng(1), { missCostsLife: false });
+    expect(events.missed).toHaveLength(1);
+    expect(run.lives).toBe(3);
+    expect(run.status).toBe("playing");
+  });
+
+  it("enforces the minimum blade speed", () => {
+    expect(bladeSpeedOk(0, 0, 0.016)).toBe(false);
+    expect(bladeSpeedOk(1, 0, 0.016)).toBe(false);
+    expect(bladeSpeedOk(10, 0, 0.016)).toBe(true);
+    expect(bladeSpeedOk(10, 0, 0)).toBe(false);
   });
 });
 

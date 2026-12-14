@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { DominoOnline } from "./online-controller";
 import type { OnlineDominoAction } from "./online";
 import type { DominoRound } from "./logic";
@@ -51,51 +52,54 @@ class DominoGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline games only. Cheat wins still unlock levels, but do not count toward best scores.",
-      }),
-      actions: [
-        toggle("Reveal opponent hand", scene.revealEnabled, () => scene.toggleRevealCheat()),
-        toggle("Peek boneyard", scene.peekEnabled, () => scene.togglePeekCheat()),
-        toggle("Best-move hint", scene.hintEnabled, () => scene.toggleHintCheat()),
-        {
-          label: scene.canUndo ? "Undo last move" : "Undo last move (none)",
-          onClick: () => scene.undoCheat(),
-        },
-        {
-          label: scene.canSkipBot ? "Skip bot turn" : "Skip bot turn (bot idle)",
-          onClick: () => scene.skipBotCheat(),
-        },
-        {
-          label: scene.canAddPoints ? "+25 points (All Fives)" : "+25 points (All Fives only)",
-          onClick: () => scene.addPointsCheat(),
-        },
-        {
-          label: "Win this round",
-          variant: "primary",
-          onClick: () => scene.winRoundCheat(),
-        },
+    this.shell.showCheats(() => ({
+      note: "Offline games only. Cheat wins still unlock levels, but do not count toward best scores.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal opponent hand", scene.revealEnabled, () => scene.toggleRevealCheat()),
+          cheatToggle("peek", "Peek boneyard", scene.peekEnabled, () => scene.togglePeekCheat()),
+          cheatToggle("hint", "Best-move hint", scene.hintEnabled, () => scene.toggleHintCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("undo", scene.canUndo ? "Undo last move" : "Undo last move (none)", () => {
+            this.shell.hideDialog("cheats");
+            scene.undoCheat();
+          }),
+          cheatAction("skip", scene.canSkipBot ? "Skip bot turn" : "Skip bot turn (bot idle)", () => {
+            this.shell.hideDialog("cheats");
+            scene.skipBotCheat();
+          }),
+          cheatAction(
+            "points",
+            scene.canAddPoints ? "+25 points (All Fives)" : "+25 points (All Fives only)",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.addPointsCheat();
+            },
+          ),
+          cheatAction(
+            "win",
+            "Win this round",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.winRoundCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

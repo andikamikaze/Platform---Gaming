@@ -4,7 +4,8 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { AlphabetLearningScene } from "./scene";
 
 class AlphabetLearningGame implements GameInstance {
@@ -47,37 +48,22 @@ class AlphabetLearningGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    const toggle = (label: string, on: boolean, action: () => void): DialogAction => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are free helpers in this solo learning game - they never block progress.",
-      }),
-      actions: [
-        toggle("Reveal answer", scene.isRevealOn(), () => scene.toggleReveal()),
-        toggle("Auto answer", scene.isAutoOn(), () => scene.toggleAuto()),
-        toggle("Sound", scene.isSoundOn(), () => scene.toggleSound()),
-        { label: "Skip question", onClick: () => scene.skipCheat() },
-        { label: "Learn 5 letters", onClick: () => scene.learnCheat() },
-        { label: "Win now", onClick: () => scene.winCheat() },
-        {
-          label: "Turn all off",
-          onClick: () => {
-            scene.clearCheats();
-            this.cheats();
-          },
-        },
+    this.shell.showCheats(() => ({
+      note: "Cheats are free helpers in this solo learning game - they never block progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal answer", scene.isRevealOn(), () => scene.toggleReveal()),
+          cheatToggle("auto", "Auto answer", scene.isAutoOn(), () => scene.toggleAuto()),
+          cheatToggle("sound", "Sound", scene.isSoundOn(), () => scene.toggleSound()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("skip", "Skip question", () => scene.skipCheat()),
+          cheatAction("learn", "Learn 5 letters", () => scene.learnCheat()),
+          cheatAction("win", "Win now", () => scene.winCheat(), { variant: "primary" }),
+          cheatAction("clear", "Turn all off", () => scene.clearCheats()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

@@ -1,11 +1,27 @@
 /*
  * Phaser view for Snakes Io. Rules, bots and campaign state live in
- * logic.ts/session.ts; this file draws the continuous arena and turns
+ * logic.ts/session.ts; this file draws the continuous arena as a retro-OS
+ * arena window (bevel frame, dithered floor, chunky snake blocks) and turns
  * keyboard, pointer and touch-pad input into session input.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import {
@@ -14,10 +30,12 @@ import {
   HEAD_R,
   MODS,
   PLAYER_SEAT,
+  SEG,
   WALL_INSET,
   WORLD_H,
   WORLD_W,
   clamp,
+  segs,
 } from "./logic";
 import {
   type CheatAction,
@@ -26,15 +44,56 @@ import {
   type SnakesIoResult,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1220;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x0f172a;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const GRID = tokenColor("color-border", "dark") ?? 0x334155;
+const C = cartridge("snakes-io");
 
-const WALL = 0x94a3b8;
-const FOOD_YELLOW = 0xfacc15;
-const FOOD_ORANGE = 0xfb923c;
-const EYE = 0x0f172a;
+/* Night arena: the cartridge identity over the VGA set. */
+const DESK = C.fieldDeep;
+const DESK_ALT = VGA.black;
+const FLOOR = VGA.black;
+const FLOOR_ALT = MIX.deepNavy;
+const SEAM = MIX.deepGray;
+const SEAM_MAJOR = VGA.navy;
+const WALL = MIX.inkMuted;
+const WALL_LIGHT = VGA.silver;
+const WALL_DARK = VGA.black;
+const FENCE = VGA.maroon;
+const FENCE_HOT = C.danger;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const MARKER = C.reward;
+const EYE = VGA.black;
+
+/* Food orbs authored as character grids and stamped through the kit. */
+const ORB_SMALL = [
+  "..D..",
+  ".DYD.",
+  "DYWYD",
+  ".DYD.",
+  "..D..",
+] as const;
+const ORB_SMALL_PALETTE = { D: MIX.brown, Y: VGA.yellow, W: VGA.white };
+
+const ORB_LARGE = [
+  "...D...",
+  "..DOD..",
+  ".DOOOD.",
+  "DOOWOOD",
+  ".DOOOD.",
+  "..DOD..",
+  "...D...",
+] as const;
+const ORB_LARGE_PALETTE = { D: VGA.maroon, O: MIX.brown, W: VGA.yellow };
+
+/** Discrete shade of a palette colour: snapped back onto the VGA/MIX set. */
+function tone(color: number, factor: number): number {
+  const r = Math.min(255, Math.round(((color >> 16) & 0xff) * factor));
+  const g = Math.min(255, Math.round(((color >> 8) & 0xff) * factor));
+  const b = Math.min(255, Math.round((color & 0xff) * factor));
+  return snapToPalette((r << 16) | (g << 8) | b);
+}
 
 interface ArenaView {
   left: number;
@@ -42,14 +101,30 @@ interface ArenaView {
   scale: number;
 }
 
+interface FooterMetrics {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  compact: boolean;
+  pad: number;
+  scoreX: number;
+  scoreY: number;
+  scoreW: number;
+  lengthX: number;
+  lengthY: number;
+  lengthW: number;
+  barX: number;
+  barY: number;
+  barW: number;
+  barH: number;
+  rowY: number;
+  cellW: number;
+}
+
 export interface SnakesIoSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
-}
-
-function colorNumber(hex: string): number {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : 0x10b981;
 }
 
 export class SnakesIoScene extends Phaser.Scene {
@@ -57,13 +132,42 @@ export class SnakesIoScene extends Phaser.Scene {
   private readonly hooks: SnakesIoSceneHooks;
   private readonly session: SnakesIoSession;
 
-  private panel: Phaser.GameObjects.Rectangle | null = null;
+  private deskTile: Phaser.GameObjects.TileSprite | null = null;
+  private arenaTile: Phaser.GameObjects.TileSprite | null = null;
+  private frameG: Phaser.GameObjects.Graphics | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private dynamicG: Phaser.GameObjects.Graphics | null = null;
+  private footerG: Phaser.GameObjects.Graphics | null = null;
+  private toastG: Phaser.GameObjects.Graphics | null = null;
   private captionText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private scoreText: Phaser.GameObjects.Text | null = null;
+  private lengthText: Phaser.GameObjects.Text | null = null;
+  private readonly leaderTexts: (Phaser.GameObjects.Text | null)[] = [null, null, null, null];
 
   private view: ArenaView = { left: 0, top: 0, scale: 1 };
+  private footer: FooterMetrics = {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    compact: false,
+    pad: 0,
+    scoreX: 0,
+    scoreY: 0,
+    scoreW: 0,
+    lengthX: 0,
+    lengthY: 0,
+    lengthW: 0,
+    barX: 0,
+    barY: 0,
+    barW: 0,
+    barH: 0,
+    rowY: 0,
+    cellW: 0,
+  };
+  private captionY = 0;
+  private toastY = 0;
   private staticKey = "";
   private readonly keys = { left: false, right: false, boost: false };
   private pointerBoost = false;
@@ -84,15 +188,37 @@ export class SnakesIoScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.panel = this.add.rectangle(0, 0, 10, 10, PANEL).setStrokeStyle(1, EDGE);
+    this.cameras.main.setBackgroundColor(DESK);
+
+    this.deskTile = this.add
+      .tileSprite(0, 0, 10, 10, patternTexture(this, "snakes-io-desk", DESK, DESK_ALT, DITHER.check50, 4))
+      .setOrigin(0, 0);
+    this.frameG = this.add.graphics();
+    this.arenaTile = this.add
+      .tileSprite(0, 0, 10, 10, patternTexture(this, "snakes-io-floor", FLOOR, FLOOR_ALT, DITHER.check25, 4))
+      .setOrigin(0, 0);
     this.staticG = this.add.graphics();
     this.dynamicG = this.add.graphics();
+    this.footerG = this.add.graphics();
+
     this.captionText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: "#94a3b8" })
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.silver)))
       .setOrigin(0.5, 0);
+    this.scoreText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.lengthText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5);
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      this.leaderTexts[id] = this.add
+        .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: id === PLAYER_SEAT }))
+        .setOrigin(0, 0.5);
+    }
+
+    this.toastG = this.add.graphics();
     this.toastText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "13px", fontStyle: "bold", color: "#f8fafc" })
+      .text(0, 0, "", pixelTextStyle(14, hex(INK), { bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
 
@@ -357,134 +483,359 @@ export class SnakesIoScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 14;
-    const padSpace = 60;
-    const board = Math.max(120, Math.min(width - margin * 2, height - margin * 2 - padSpace));
-    const left = (width - board) / 2;
-    const top = (height - padSpace - board) / 2;
-
+    const margin = 10;
+    const compact = width < 460 || height < 440;
+    const reserve = compact ? 78 : 112;
+    const board = Math.max(
+      120,
+      Math.min(width - margin * 2 - 16, height - margin * 2 - reserve),
+    );
+    const left = Math.round((width - board) / 2);
+    const top = Math.max(margin, Math.round((height - reserve - board) / 2) + 2);
     this.view = { left, top, scale: board / WORLD_W };
-    this.panel?.setPosition(left + board / 2, top + board / 2).setSize(board + 12, board + 12);
-    this.captionText?.setPosition(width / 2, top + board + 4).setFontSize(Math.max(9, Math.min(12, board * 0.02)));
-    this.toastText?.setPosition(width / 2, top + board + 24);
+
+    this.deskTile?.setPosition(0, 0).setSize(width, height);
+    this.arenaTile?.setPosition(left, top).setSize(Math.round(board), Math.round(board));
+
+    const x = left - 8;
+    const y = top + Math.round(board) + 12;
+    const w = Math.round(board) + 16;
+    const h = compact ? 40 : 64;
+    const pad = 6;
+    const inner = w - pad * 2;
+    const scoreW = Math.round(inner * 0.52);
+    const lengthW = inner - scoreW - 4;
+    this.footer = {
+      x,
+      y,
+      w,
+      h,
+      compact,
+      pad,
+      scoreX: x + pad,
+      scoreY: y + pad,
+      scoreW,
+      lengthX: x + pad + scoreW + 4,
+      lengthY: y + pad,
+      lengthW,
+      barX: x + pad,
+      barY: y + pad + 20,
+      barW: inner,
+      barH: 8,
+      rowY: y + pad + 32,
+      cellW: Math.floor((inner - 12) / 4),
+    };
+
+    this.captionY = y + h + 6;
+    this.toastY = top + 8;
+
+    this.scoreText?.setPosition(this.footer.scoreX + 5, this.footer.scoreY + 8);
+    this.lengthText?.setPosition(this.footer.lengthX + 5, this.footer.lengthY + 8);
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      const text = this.leaderTexts[id];
+      if (!text) continue;
+      text.setVisible(!compact);
+      if (!compact) {
+        text.setPosition(
+          this.footer.x + pad + id * (this.footer.cellW + 4) + 14,
+          this.footer.rowY + 8,
+        );
+      }
+    }
+    this.captionText?.setPosition(Math.round(width / 2), this.captionY);
+    this.toastText?.setPosition(Math.round(width / 2), this.toastY + 13);
+
+    this.drawFrame();
     this.drawStatic(true);
+    this.drawFooter();
     this.drawDynamic();
   }
 
   /* -------------------------------- rendering -------------------------------- */
 
+  /** Silver OS frame around the arena; the well rim is drawn above the floor. */
+  private drawFrame(): void {
+    const g = this.frameG;
+    if (!g) return;
+    g.clear();
+    const { left, top, scale } = this.view;
+    const board = Math.round(WORLD_W * scale);
+    const x = left - 8;
+    const y = top - 8;
+    const size = board + 16;
+    hardShadow(g, x + 3, y + 3, size, size, 3);
+    bevelRect(g, x, y, size, size, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+  }
+
   private drawStatic(force = false): void {
     const state = this.session.state;
-    const graphics = this.staticG;
-    if (!state || !graphics) return;
+    const g = this.staticG;
+    if (!state || !g) return;
     const key = `${this.session.levelIndex}|${state.seed}|${state.walls.length}|${this.view.scale.toFixed(4)}`;
     if (!force && key === this.staticKey) return;
     this.staticKey = key;
 
     const { left, top, scale } = this.view;
-    const board = WORLD_W * scale;
-    graphics.clear();
+    const board = Math.round(WORLD_W * scale);
+    g.clear();
 
-    graphics.lineStyle(1, GRID, 0.35);
-    for (let i = 0; i <= GRID_N; i += 1) {
-      const x = left + i * GRID_CELL * scale;
-      const y = top + i * GRID_CELL * scale;
-      graphics.lineBetween(x, top, x, top + board);
-      graphics.lineBetween(left, y, left + board, y);
+    /* Sunken rim: dark above/left, light below/right. */
+    bevelRect(g, left, top, board, board, {
+      raised: false,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* 2px seams on the 30x30 generator grid; every fifth line is major. */
+    for (let i = 1; i < GRID_N; i += 1) {
+      const color = i % 5 === 0 ? SEAM_MAJOR : SEAM;
+      const sx = Math.round(left + i * GRID_CELL * scale);
+      const sy = Math.round(top + i * GRID_CELL * scale);
+      pixelRect(g, sx, top + 2, 2, board - 4, color);
+      pixelRect(g, left + 2, sy, board - 4, 2, color);
     }
 
-    graphics.fillStyle(WALL, 1);
+    /* Wall blocks: raised bevels with rivets. */
     for (const r of state.walls) {
-      graphics.fillRoundedRect(
-        left + r[0] * scale,
-        top + r[1] * scale,
-        r[2] * scale,
-        r[3] * scale,
-        Math.max(2, 6 * scale),
-      );
+      const wx = Math.round(left + r[0] * scale);
+      const wy = Math.round(top + r[1] * scale);
+      const ww = Math.max(4, Math.round(r[2] * scale));
+      const wh = Math.max(4, Math.round(r[3] * scale));
+      bevelRect(g, wx, wy, ww, wh, {
+        fill: WALL,
+        light: WALL_LIGHT,
+        dark: WALL_DARK,
+        thickness: 2,
+      });
+      for (let sy = wy + 5; sy < wy + wh - 4; sy += 8) {
+        for (let sx = wx + 5; sx < wx + ww - 4; sx += 8) {
+          pixelRect(g, sx, sy, 2, 2, WALL_LIGHT);
+        }
+      }
     }
 
-    graphics.lineStyle(2, 0xf87171, 0.38);
-    graphics.strokeRoundedRect(
-      left + WALL_INSET * scale,
-      top + WALL_INSET * scale,
-      (WORLD_W - 2 * WALL_INSET) * scale,
-      (WORLD_H - 2 * WALL_INSET) * scale,
-      Math.max(2, 8 * scale),
-    );
+    /* Dashed danger fence on the collision inset, hot corners. */
+    const fx = Math.round(left + WALL_INSET * scale);
+    const fy = Math.round(top + WALL_INSET * scale);
+    const fw = Math.round((WORLD_W - WALL_INSET * 2) * scale);
+    const fh = Math.round((WORLD_H - WALL_INSET * 2) * scale);
+    for (let x = 0; x < fw; x += 12) {
+      const run = Math.min(6, fw - x);
+      pixelRect(g, fx + x, fy, run, 2, FENCE);
+      pixelRect(g, fx + x, fy + fh - 2, run, 2, FENCE);
+    }
+    for (let y = 0; y < fh; y += 12) {
+      const run = Math.min(6, fh - y);
+      pixelRect(g, fx, fy + y, 2, run, FENCE);
+      pixelRect(g, fx + fw - 2, fy + y, 2, run, FENCE);
+    }
+    for (const [cx, cy] of [
+      [fx, fy],
+      [fx + fw - 3, fy],
+      [fx, fy + fh - 3],
+      [fx + fw - 3, fy + fh - 3],
+    ] as const) {
+      pixelRect(g, cx, cy, 3, 3, FENCE_HOT);
+    }
   }
 
   private drawDynamic(): void {
     const state = this.session.state;
-    const graphics = this.dynamicG;
-    if (!state || !graphics) return;
+    const g = this.dynamicG;
+    if (!state || !g) return;
     const { left, top, scale } = this.view;
-    graphics.clear();
+    g.clear();
 
+    const foodScale = clamp(Math.round(scale * 2), 1, 3);
     for (const food of state.foods) {
-      const x = left + food.x * scale;
-      const y = top + food.y * scale;
-      const color = food.v === 2 ? FOOD_ORANGE : FOOD_YELLOW;
-      graphics.fillStyle(color, 0.16);
-      graphics.fillCircle(x, y, food.r * 2.4 * scale);
-      graphics.fillStyle(color, 1);
-      graphics.fillCircle(x, y, Math.max(1.5, food.r * scale));
+      const x = Math.round(left + food.x * scale);
+      const y = Math.round(top + food.y * scale);
+      if (food.v === 2) stampSprite(g, ORB_LARGE, ORB_LARGE_PALETTE, x, y, foodScale);
+      else stampSprite(g, ORB_SMALL, ORB_SMALL_PALETTE, x, y, foodScale);
     }
 
     for (const snake of state.snakes) {
       if (!snake.alive) continue;
-      const color = colorNumber(snake.color);
-      const alpha = snake.wait > 0 ? 0.45 : 0.95;
-      const headX = left + snake.x * scale;
-      const headY = top + snake.y * scale;
+      const color = snapToPalette(snake.color);
+      const light = tone(color, 1.6);
+      const dark = tone(color, 0.45);
+      const waiting = snake.wait > 0;
+      const bodyColor = waiting ? tone(color, 0.55) : color;
+      const bodyLight = waiting ? tone(color, 0.85) : light;
+      const bodyDark = waiting ? VGA.black : dark;
 
-      if (snake.boost) {
-        graphics.fillStyle(color, 0.25);
-        graphics.fillCircle(headX, headY, (HEAD_R + 6) * scale);
+      const hx = Math.round(left + snake.x * scale);
+      const hy = Math.round(top + snake.y * scale);
+
+      if (snake.boost && !waiting) {
+        const glow = Math.max(3, Math.round((HEAD_R + 10) * scale));
+        const cell = Math.max(2, Math.round(2 * scale));
+        ditherEllipse(g, hx, hy, glow, glow, tone(color, 0.6), { cellX: cell, cellY: cell });
       }
 
-      graphics.lineStyle(Math.max(2, (HEAD_R * 2 - 1) * scale), color, alpha);
-      graphics.beginPath();
-      graphics.moveTo(headX, headY);
-      for (const point of snake.path) {
-        graphics.lineTo(left + point.x * scale, top + point.y * scale);
+      /* Chunky body blocks, tail to head so the head stays on top. */
+      const block = Math.max(3, Math.round((HEAD_R * 2 - 2) * scale));
+      const stride = Math.max(1, Math.ceil(block / Math.max(0.5, SEG * scale)) - 1);
+      for (let i = snake.path.length - 1; i >= 1; i -= stride) {
+        const p = snake.path[i];
+        if (!p) continue;
+        const bx = Math.round(left + p.x * scale - block / 2);
+        const by = Math.round(top + p.y * scale - block / 2);
+        g.fillStyle(bodyColor, 1);
+        g.fillRect(bx, by, block, block);
+        g.fillStyle(bodyLight, 1);
+        g.fillRect(bx, by, block, 2);
+        g.fillStyle(bodyDark, 1);
+        g.fillRect(bx, by + block - 2, block, 2);
       }
-      graphics.strokePath();
 
-      graphics.fillStyle(color, 1);
-      graphics.fillCircle(headX, headY, Math.max(2, (HEAD_R + 1) * scale));
-
-      const eye = Math.max(1, 1.7 * scale);
-      graphics.fillStyle(EYE, 1);
-      graphics.fillCircle(
-        headX + Math.cos(snake.ang - 0.6) * 4.4 * scale,
-        headY + Math.sin(snake.ang - 0.6) * 4.4 * scale,
-        eye,
+      /* Distinct head: full bevel, eyes and a nose block facing travel. */
+      const hs = Math.max(6, Math.round((HEAD_R * 2 + 2) * scale));
+      const hx0 = hx - Math.floor(hs / 2);
+      const hy0 = hy - Math.floor(hs / 2);
+      bevelRect(g, hx0, hy0, hs, hs, {
+        fill: bodyColor,
+        light: bodyLight,
+        dark: bodyDark,
+        thickness: 2,
+      });
+      const fx = Math.cos(snake.ang);
+      const fy = Math.sin(snake.ang);
+      const sx = -fy;
+      const sy = fx;
+      const eye = Math.max(2, Math.round(2 * scale + 1));
+      const eyeX = hx + fx * hs * 0.22;
+      const eyeY = hy + fy * hs * 0.22;
+      const side = hs * 0.24;
+      for (const dir of [1, -1]) {
+        pixelRect(
+          g,
+          Math.round(eyeX + sx * side * dir - eye / 2),
+          Math.round(eyeY + sy * side * dir - eye / 2),
+          eye,
+          eye,
+          EYE,
+        );
+      }
+      pixelRect(
+        g,
+        Math.round(hx + fx * (hs / 2 + 1)) - 1,
+        Math.round(hy + fy * (hs / 2 + 1)) - 1,
+        3,
+        3,
+        bodyLight,
       );
-      graphics.fillCircle(
-        headX + Math.cos(snake.ang + 0.6) * 4.4 * scale,
-        headY + Math.sin(snake.ang + 0.6) * 4.4 * scale,
-        eye,
-      );
 
+      /* Player bracket: a square reticle instead of a smooth ring. */
       if (snake.id === PLAYER_SEAT) {
-        graphics.lineStyle(1.5, color, 0.55);
-        graphics.strokeCircle(headX, headY, Math.max(3, (HEAD_R + 5) * scale));
+        const r = Math.floor(hs / 2) + 4;
+        const len = 6;
+        const x0 = hx - r;
+        const y0 = hy - r;
+        const x1 = hx + r;
+        const y1 = hy + r;
+        pixelRect(g, x0, y0, len, 2, MARKER);
+        pixelRect(g, x0, y0, 2, len, MARKER);
+        pixelRect(g, x1 - len, y0, len, 2, MARKER);
+        pixelRect(g, x1 - 2, y0, 2, len, MARKER);
+        pixelRect(g, x0, y1 - 2, len, 2, MARKER);
+        pixelRect(g, x0, y1 - len, 2, len, MARKER);
+        pixelRect(g, x1 - len, y1 - 2, len, 2, MARKER);
+        pixelRect(g, x1 - 2, y1 - len, 2, len, MARKER);
       }
+    }
+  }
+
+  private drawFooter(): void {
+    const g = this.footerG;
+    if (!g) return;
+    const f = this.footer;
+    g.clear();
+    if (f.w <= 0 || f.h <= 0) return;
+
+    hardShadow(g, f.x + 2, f.y + 2, f.w, f.h, 2);
+    bevelRect(g, f.x, f.y, f.w, f.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    const well = (x: number, y: number, w: number, h: number, fill: number = PAPER): void => {
+      wellRect(g, x, y, w, h, fill, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    };
+
+    well(f.scoreX, f.scoreY, f.scoreW, 16);
+    well(f.lengthX, f.lengthY, f.lengthW, 16);
+
+    /* Length/target as a segmented progress track. */
+    well(f.barX, f.barY, f.barW, f.barH);
+    const segments = Math.max(1, Math.floor((f.barW - 4) / 4));
+    const fraction = clamp(this.session.length / Math.max(1, this.session.target), 0, 1);
+    const filled = Math.round(fraction * segments);
+    const barColor = fraction >= 1 ? VGA.green : VGA.navy;
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(g, f.barX + 2 + i * 4, f.barY + 2, 3, f.barH - 4, barColor);
+    }
+
+    if (f.compact) return;
+
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      const x = f.x + f.pad + id * (f.cellW + 4);
+      const player = id === PLAYER_SEAT;
+      well(x, f.rowY, f.cellW, 16, player ? VGA.navy : PAPER);
+      const snake = this.session.state?.snakes[id];
+      const color = snake ? snapToPalette(snake.color) : VGA.gray;
+      pixelRect(g, x + 3, f.rowY + 4, 8, 8, player ? PAPER : INK);
+      pixelRect(g, x + 4, f.rowY + 5, 6, 6, color);
     }
   }
 
   private showToast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
-    text.setText(message).setAlpha(1);
+    const box = this.toastG;
+    if (!text || !box) return;
     this.toastTween?.stop();
+    const width = Math.min(
+      this.scale.width - 16,
+      Math.max(160, message.length * 8 + 28),
+    );
+    const height = 26;
+    const x = Math.round((this.scale.width - width) / 2);
+    const y = this.toastY;
+    box.clear();
+    box.setAlpha(1);
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
+    text
+      .setText(message)
+      .setPosition(Math.round(this.scale.width / 2), y + height / 2)
+      .setAlpha(1);
     this.toastTween = this.tweens.add({
-      targets: text,
+      targets: [text, box],
       alpha: 0,
-      delay: 1200,
+      delay: 1400,
       duration: 400,
-      ease: "Power2",
+      ease: (t: number) => Math.floor(t * 3) / 3,
+      onComplete: () => {
+        box.clear();
+        box.setAlpha(1);
+        text.setAlpha(0);
+      },
     });
   }
 
@@ -503,6 +854,28 @@ export class SnakesIoScene extends Phaser.Scene {
     this.captionText?.setText(
       `${levelLabel(session.levelIndex)} · ${session.level.name}${mod ? ` · ${mod.label}` : ""}`,
     );
+
+    const f = this.footer;
+    this.scoreText?.setText(f.scoreW < 90 ? String(session.score) : `SCORE ${session.score}`);
+    this.lengthText?.setText(
+      f.lengthW < 90 ? `${session.length}/${session.target}` : `LEN ${session.length}/${session.target}`,
+    );
+
+    const snakes = session.state?.snakes ?? [];
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      const text = this.leaderTexts[id];
+      if (!text) continue;
+      const snake = snakes[id];
+      const name = (snake?.name ?? "---").toUpperCase();
+      const value = snake ? segs(snake) : 0;
+      const label =
+        f.cellW < 72 ? String(value) : f.cellW < 96 ? `${name.slice(0, 3)} ${value}` : `${name} ${value}`;
+      text.setText(label);
+      text.setAlpha(snake?.alive ? 1 : 0.45);
+      text.setColor(hex(id === PLAYER_SEAT ? VGA.white : INK));
+    }
+
+    this.drawFooter();
   }
 
   private handleResult(result: SnakesIoResult): void {

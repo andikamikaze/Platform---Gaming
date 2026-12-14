@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineReversiAction, OnlineReversiState } from "./online";
 import { ReversiScene } from "./scene";
@@ -47,52 +48,33 @@ class ReversiGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs still unlock the next level but are not saved as best scores.",
-      }),
-      actions: [
-        {
-          label: `Auto-play your moves: ${this.scene.autoEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleAutoCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Hint (mark the best move): ${this.scene.hintEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleHintCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: "Flip a random AI disc",
-          close: false,
-          onClick: () => {
-            this.scene.flipCheat();
-          },
-        },
-        {
-          label: "Win instantly",
-          variant: "primary",
-          onClick: () => {
-            this.scene.winCheat();
-          },
-        },
+    this.shell.showCheats(() => ({
+      note: "Cheat runs still unlock the next level but are not saved as best scores.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("auto", "Auto-play your moves", this.scene.autoEnabled, () =>
+            this.scene.toggleAutoCheat(),
+          ),
+          cheatToggle("hint", "Hint (mark the best move)", this.scene.hintEnabled, () =>
+            this.scene.toggleHintCheat(),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("flip", "Flip a random AI disc", () => this.scene.flipCheat()),
+          cheatAction("win", "Win instantly", () => this.scene.winCheat(), { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineTicAction, OnlineTicState } from "./online";
 import { TicTacToeOnline } from "./online-controller";
@@ -53,59 +54,55 @@ class TicTacToeGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene as TicTacToeScene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Cheat-assisted wins still unlock the next level but do not count toward the best streak.",
-      }),
-      actions: [
-        {
-          label: `Hint (mark the best move): ${scene.hintEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleHintCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: "Play my best move now",
-          onClick: () => scene.playBestCheat(),
-        },
-        {
-          label: "Undo my last move",
-          onClick: () => scene.undoCheat(),
-        },
-        {
-          label: `Freeze bot next turn: ${scene.skipArmed ? "ARMED" : "ARM"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleSkipCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Bot skill: ${scene.aiStrength}`,
-          close: false,
-          onClick: () => {
-            scene.toggleDifficultyCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: "Deal a practice puzzle",
-          onClick: () => scene.newPuzzle(),
-        },
+    this.shell.showCheats(() => ({
+      note: "Offline only. Cheat-assisted wins still unlock the next level but do not count toward the best streak.",
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          cheatToggle("hint", "Hint (mark the best move)", scene.hintEnabled, () =>
+            scene.toggleHintCheat(),
+          ),
+          cheatAction("best", "Play my best move now", () => {
+            scene.playBestCheat();
+            this.shell.hideDialog("cheats");
+          }),
+          cheatAction("undo", "Undo my last move", () => {
+            scene.undoCheat();
+            this.shell.hideDialog("cheats");
+          }),
+          cheatToggle("freeze", "Freeze bot next turn", scene.skipArmed, () =>
+            scene.toggleSkipCheat(),
+          ),
+          cheatAction("skill", `Bot skill: ${scene.aiStrength}`, () =>
+            scene.toggleDifficultyCheat(),
+          ),
+          cheatAction("puzzle", "Deal a practice puzzle", () => {
+            scene.newPuzzle();
+            this.shell.hideDialog("cheats");
+          }),
+        ]),
       ],
-    });
+    }));
+  }
+
+  saveState(): unknown {
+    if (this.online) return undefined;
+    return (this.scene as TicTacToeScene).session.saveState();
+  }
+
+  loadState(state: unknown): void {
+    if (this.online) return;
+    (this.scene as TicTacToeScene).session.loadState(state);
   }
 
   destroy(): void {

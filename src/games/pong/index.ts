@@ -3,6 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ABILITIES, ABILITY_TYPES } from "./logic";
 import { PongOnline } from "./online";
@@ -60,44 +61,41 @@ class PongGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    const point = h("button", { class: "shell-button", type: "button" }, "+1 point");
-    point.addEventListener("click", () => this.scene.cheatPoint());
-    const win = h("button", { class: "shell-button", type: "button" }, "Win now");
-    win.addEventListener("click", () => this.scene.cheatWin());
-    grid.append(point, win);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Offline practice only - using any cheat tags the match and skips campaign unlocks.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Offline practice only - using any cheat tags the match and skips campaign unlocks.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, scene.cheatEnabled(key), () => {
+              scene.toggleCheat(key);
+            }),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("point", "+1 point", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatPoint();
+          }),
+          cheatAction("win", "Win now", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatWin();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {
@@ -154,6 +152,7 @@ export const pongGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "YOU", initial: "0" },

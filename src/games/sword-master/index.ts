@@ -5,6 +5,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SwordMasterScene } from "./scene";
 import { CHEAT_ACTIONS, CHEAT_TOGGLES } from "./session";
@@ -43,44 +44,28 @@ class SwordMasterGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const toggles = CHEAT_TOGGLES.map(([key, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${label}: ${this.scene.cheatOn(key) ? "ON" : "OFF"}`,
-      ),
-    );
-    const actions = CHEAT_ACTIONS.map(([action, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.applyCheatAction(action);
-            this.shell.hideDialog("cheats");
-          },
-        },
-        label,
-      ),
-    );
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text: "Cheats make the run easier but mark it as cheated; a cheated loss does not advance progress.",
-      }),
-      h("div", { class: "shell-cheats" }, toggles),
-      h("div", { class: "shell-cheats" }, actions),
-    );
-    this.shell.showDialog("cheats", { title: "Cheats", wide: true, body });
+    this.shell.showCheats(() => ({
+      note: "Cheats make the run easier but mark it as cheated; a cheated loss does not advance progress.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_TOGGLES.map(([key, label]) =>
+            cheatToggle(key, label, this.scene.cheatOn(key), () => this.scene.toggleCheat(key)),
+          ),
+        ),
+        cheatSection(
+          "actions",
+          "Actions",
+          CHEAT_ACTIONS.map(([action, label]) =>
+            cheatAction(action, label, () => {
+              this.scene.applyCheatAction(action);
+              this.shell.hideDialog("cheats");
+            }),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}

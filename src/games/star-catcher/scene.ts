@@ -3,18 +3,44 @@
  * logic.ts/session.ts; this file draws the arena, rocket, stars and the four
  * asteroid kinds, and turns keyboard, pointer and touch-pad input into a
  * single seat input.
+ *
+ * The look is the project's retro OS 9x pixel system: a VGA night sky in flat
+ * bands with dithered seams, a silver bevel window around the playfield, a
+ * sunken status bar of HUD wells and stamped pixel sprites.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  integerScale,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { GameMenuData } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
   ARENA_W,
   type Asteroid,
-  type CheatFlags,
   HEALTH,
   type Ship,
   type ShipInput,
+  type Star,
   clamp,
   createSeededRandom,
 } from "./logic";
@@ -23,26 +49,99 @@ import { StarCatcherSession, type StarResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
+/** Chrome ring around the playfield, status bar and the gap above it. */
+const FRAME = 6;
+const FOOTER_H = 30;
+const FOOTER_GAP = 6;
+const HUD_TOTAL = FOOTER_H + FOOTER_GAP;
+
+const C = cartridge("star-catcher");
+
 const COL = {
-  bgTop: 0x121735,
-  bgBottom: 0x0d1126,
-  border: 0x312e81,
-  white: 0xffffff,
-  star: 0xfde047,
-  starStroke: 0xf59e0b,
-  shipHull: [0xeef2ff, 0xfff7ed] as const,
-  shipLine: [0x6366f1, 0xf97316] as const,
-  shipGlass: [0x6366f1, 0xf97316] as const,
-  thrust: 0xfb923c,
-  rock: [0x57534e, 0xa8a29e, 0x78716c] as const,
-  ice: [0xbae6fd, 0x7dd3fc, 0xe0f2fe] as const,
-  iron: [0x475569, 0x94a3b8, 0x334155] as const,
-  cometHead: 0xfdba74,
-  cometLine: 0xf97316,
-  cometTail: 0xfb923c,
-  cometInner: 0xfde68a,
-  danger: 0xef4444,
+  skyTop: C.fieldDeep,
+  skyMid: C.surface,
+  skyLow: C.field,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  ink: VGA.black,
+  paper: C.paper,
+  panel: MIX.deepNavy,
+  star: [C.reward, C.accent, C.rival, VGA.lime, VGA.white] as const,
+  trim: [C.accent, C.rival] as const,
+  trimDeep: [VGA.teal, VGA.purple] as const,
+  hull: [VGA.white, MIX.silverLight] as const,
+  thrust: [VGA.red, VGA.yellow] as const,
 } as const;
+
+/** 11x11 four-point star, stamped in the star colour with a white core. */
+const STAR_SPRITE = [
+  ".....K.....",
+  ".....K.....",
+  "....KAK....",
+  "....KAK....",
+  ".KKKAAAKKK.",
+  "KKAAAWAAAKK",
+  ".KKKAAAKKK.",
+  "....KAK....",
+  "....KAK....",
+  ".....K.....",
+  ".....K.....",
+] as const;
+
+interface RockStyle {
+  fill: number;
+  edge: number;
+  shade: number;
+  glint: number;
+}
+
+const ROCK_STYLES: Record<"rock" | "ice" | "iron", RockStyle> = {
+  rock: { fill: VGA.gray, edge: MIX.deepGray, shade: MIX.inkMuted, glint: MIX.silverLight },
+
+  ice: { fill: VGA.cyan, edge: VGA.white, shade: MIX.deepTeal, glint: VGA.white },
+  iron: { fill: MIX.inkMuted, edge: VGA.silver, shade: MIX.deepGray, glint: VGA.silver },
+};
+
+/* Rocket geometry in local units, nose pointing up (-y). */
+const SHIP_OUTLINE: ReadonlyArray<readonly [number, number]> = [
+  [-12, 14],
+  [12, 14],
+  [12, 5],
+  [6, -6],
+  [0, -18],
+  [-6, -6],
+  [-12, 5],
+];
+const SHIP_HULL: ReadonlyArray<readonly [number, number]> = [
+  [-9, 12],
+  [9, 12],
+  [9, 5],
+  [4, -4],
+  [0, -14],
+  [-4, -4],
+  [-9, 5],
+];
+const SHIP_COCKPIT: ReadonlyArray<readonly [number, number]> = [
+  [-4, 6],
+  [4, 6],
+  [0, -5],
+];
+const SHIP_FIN_LEFT: ReadonlyArray<readonly [number, number]> = [
+  [-9, 4],
+  [-14, 13],
+  [-7, 11],
+];
+const SHIP_FIN_RIGHT: ReadonlyArray<readonly [number, number]> = [
+  [9, 4],
+  [14, 13],
+  [7, 11],
+];
+const FLAME_OUTER: ReadonlyArray<readonly [number, number]> = [
+  [-5, 11],
+  [5, 11],
+  [0, 22],
+];
 
 interface Projection {
   s: number;
@@ -54,7 +153,7 @@ interface Dot {
   x: number;
   y: number;
   r: number;
-  a: number;
+  phase: number;
 }
 
 interface Poof {
@@ -71,6 +170,17 @@ interface MapPoint {
   y: number;
 }
 
+interface FooterMetrics {
+  x: number;
+  y: number;
+  w: number;
+}
+
+interface CellMetrics {
+  x: number;
+  w: number;
+}
+
 export class StarCatcherScene extends Phaser.Scene {
   readonly session: StarCatcherSession;
 
@@ -82,8 +192,15 @@ export class StarCatcherScene extends Phaser.Scene {
   private bannerText: Phaser.GameObjects.Text | null = null;
   private bannerSub: Phaser.GameObjects.Text | null = null;
   private shipTags: Phaser.GameObjects.Text[] = [];
+  private scoreText: Phaser.GameObjects.Text | null = null;
+  private starsText: Phaser.GameObjects.Text | null = null;
+  private hullText: Phaser.GameObjects.Text | null = null;
+  private startHint: Phaser.GameObjects.Text | null = null;
 
   private projection: Projection = { s: 1, ox: 0, oy: 0 };
+  private footer: FooterMetrics = { x: 0, y: 0, w: 0 };
+  private hudCells: CellMetrics[] = [];
+  private hudCompact = false;
   private dots: Dot[] = [];
   private poofs: Poof[] = [];
   private padVisible = false;
@@ -98,7 +215,7 @@ export class StarCatcherScene extends Phaser.Scene {
   private lastAsts = new Map<number, MapPoint & { kind: string }>();
   private lastHp: number[] = [];
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, private readonly openMenu?: () => void) {
     super("star-catcher");
     this.shell = shell;
     this.session = new StarCatcherSession({
@@ -108,31 +225,45 @@ export class StarCatcherScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.bgBottom);
+    this.cameras.main.setBackgroundColor(COL.skyTop);
     this.bgG = this.add.graphics();
     this.entityG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e0e7ff",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "48px" }).setOrigin(0.5).setAlpha(0);
-    this.bannerSub = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "13px", color: "#a5b4fc" })
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(C.reward), { family: "display" }))
       .setOrigin(0.5)
       .setAlpha(0);
-    this.shipTags = [0, 1].map(() =>
-      this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#c7d2fe" }).setOrigin(0.5).setAlpha(0),
+    this.bannerSub = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.cyan), { bold: true }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.shipTags = [0, 1].map((index) =>
+      this.add
+        .text(0, 0, "", pixelTextStyle(12, hex(COL.trim[index] ?? VGA.white), { bold: true }))
+        .setOrigin(0.5)
+        .setAlpha(0),
     );
+    this.scoreText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.starsText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.hullText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.startHint = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.cyan), { bold: true }))
+      .setOrigin(0.5)
+      .setAlpha(0);
 
     const rnd = createSeededRandom(42);
-    this.dots = Array.from({ length: 46 }, () => ({
+    this.dots = Array.from({ length: 56 }, () => ({
       x: rnd() * ARENA_W,
       y: rnd() * ARENA_H,
       r: 0.7 + rnd() * 1.6,
-      a: 0.25 + rnd() * 0.5,
+      phase: Math.floor(rnd() * 7),
     }));
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -141,7 +272,6 @@ export class StarCatcherScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -333,40 +463,34 @@ export class StarCatcherScene extends Phaser.Scene {
 
   /* -------------------------------- panels -------------------------------- */
 
-  private openStartDialog(): void {
-    this.started = false;
+  menuData(): GameMenuData {
     const next = this.session.unlocked;
-    this.shell.showDialog("start", {
+    return {
+      eyebrow: "Arcade",
       title: "Star Catcher",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Steer the rocket, catch twinkling stars and dodge asteroids. Every mission is checked against the legacy safety envelope.",
-        }),
-        h("p", {
-          class: "shell-cheat-note",
-          text: `Level ${next} unlocked - progress saves in gamespace.v2.star-catcher.`,
-        }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "Steer: WASD / arrows, press & drag to aim, or the touch D-pad." }),
-          h("li", { text: "H help - C cheats - R restart - P pause." }),
-          h("li", { text: "Solo clears unlock the next mission; Race vs bot is a shared star field duel." }),
-        ),
-      ),
-      actions: [
-        { label: `Solo - Level ${next}`, variant: "primary", onClick: () => this.startMode("solo") },
-        { label: "Race vs bot", onClick: () => this.startMode("duel") },
-        { label: "How to play", close: false, onClick: () => this.toggleHelp() },
+      tagline: "Steer the rocket, catch twinkling stars and dodge asteroids.",
+      badges: ["Solo", "Race vs Bot"],
+      stats: [
+        { label: "LEVEL", value: String(next) },
+        { label: "BEST", value: String(this.session.bestScore) },
       ],
-    });
+      actions: [
+        {
+          id: "solo",
+          label: `Solo - Level ${next}`,
+          hint: "100 misi handcrafted + endless 101+",
+          primary: true,
+          onSelect: () => this.startMode("solo"),
+        },
+        { id: "duel", label: "Race vs bot", onSelect: () => this.startMode("duel") },
+        { id: "help", label: "How to play", keepOpen: true, onSelect: () => this.toggleHelp() },
+      ],
+      note: `Progress tersimpan otomatis · level ${next} terbuka.`,
+    };
   }
 
   private startMode(mode: "solo" | "duel"): void {
     this.started = true;
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.session.start(mode);
     this.resetView();
@@ -408,55 +532,34 @@ export class StarCatcherScene extends Phaser.Scene {
   }
 
   private showCheatsDialog(): void {
-    const st = this.session.state;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (key: keyof CheatFlags, label: string): HTMLElement =>
-      button(`${label}: ${st.cheats[key] ? "ON" : "OFF"}`, () => {
-        this.session.toggleCheat(key);
-        this.showCheatsDialog();
-      });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Local only. Using cheats disables Best-score saving for this run.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("god", "Invincible hull"),
-          toggle("slow", "Slow asteroids (45%)"),
-          toggle("magnet", "Star magnet"),
-          toggle("freeze", "Freeze asteroids"),
-          button("+10 seconds", () => {
-            this.session.cheatTime();
-            this.showCheatsDialog();
-          }),
-          button("Repair hull", () => {
-            this.session.cheatHull();
-            this.showCheatsDialog();
-          }),
-          ...(st.mode === "solo"
-            ? [
-                button("Skip level", () => {
-                  this.shell.hideDialog("cheats");
-                  this.session.cheatSkip();
-                }),
-              ]
-            : []),
-        ),
-        st.cheated
-          ? h("p", { class: "shell-cheat-note", text: "Cheats active - this run will not be saved to Best." })
-          : null,
-      ),
+    const session = this.session;
+    this.shell.showCheats(() => {
+      const st = session.state;
+      return {
+        note: `Local only. Using cheats disables Best-score saving for this run.${
+          st.cheated ? " Cheats active - this run will not be saved to Best." : ""
+        }`,
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "Invincible hull", st.cheats.god, () => session.toggleCheat("god")),
+            cheatToggle("slow", "Slow asteroids (45%)", st.cheats.slow, () => session.toggleCheat("slow")),
+            cheatToggle("magnet", "Star magnet", st.cheats.magnet, () => session.toggleCheat("magnet")),
+            cheatToggle("freeze", "Freeze asteroids", st.cheats.freeze, () => session.toggleCheat("freeze")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("time", "+10 seconds", () => session.cheatTime()),
+            cheatAction("hull", "Repair hull", () => session.cheatHull()),
+            ...(st.mode === "solo"
+              ? [
+                  cheatAction("skip", "Skip level", () => {
+                    this.shell.hideDialog("cheats");
+                    session.cheatSkip();
+                  }),
+                ]
+              : []),
+          ]),
+        ],
+      };
     });
   }
 
@@ -495,7 +598,13 @@ export class StarCatcherScene extends Phaser.Scene {
       const me = this.session.state.ships[0]?.stars ?? 0;
       const rival = this.session.state.ships[1]?.stars ?? 0;
       actions.push({ label: "Rematch", variant: "primary", onClick: () => this.restartLevel() });
-      actions.push({ label: "Change mode", onClick: () => this.openStartDialog() });
+      actions.push({
+        label: "Change mode",
+        onClick: () => {
+          this.shell.hideDialog("result");
+          this.openMenu?.();
+        },
+      });
       this.shell.showDialog("result", {
         title: result.draw ? "Draw" : result.win ? "You win!" : "Bot wins",
         wide: true,
@@ -511,7 +620,13 @@ export class StarCatcherScene extends Phaser.Scene {
     }
 
     actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
-    actions.push({ label: "Change mode", onClick: () => this.openStartDialog() });
+    actions.push({
+      label: "Change mode",
+      onClick: () => {
+        this.shell.hideDialog("result");
+        this.openMenu?.();
+      },
+    });
     this.shell.showDialog("result", {
       title: "Game over",
       wide: true,
@@ -535,12 +650,51 @@ export class StarCatcherScene extends Phaser.Scene {
     const padReserve = this.padVisible ? Math.min(170, height * 0.28) : 0;
     const availableW = Math.max(120, width - margin * 2);
     const availableH = Math.max(160, height - margin * 2 - padReserve);
-    const s = clamp(Math.min(availableW / ARENA_W, availableH / ARENA_H), 0.1, 4);
+    const s = clamp(
+      integerScale(
+        Math.min(availableW / (ARENA_W + FRAME * 2), (availableH - HUD_TOTAL) / (ARENA_H + FRAME * 2)),
+      ),
+      0.1,
+      4,
+    );
+    const arenaW = ARENA_W * s;
+    const arenaH = ARENA_H * s;
+    const totalH = arenaH + FRAME * 2 + HUD_TOTAL;
     this.projection = {
       s,
-      ox: width / 2 - (ARENA_W * s) / 2,
-      oy: margin + (availableH - ARENA_H * s) / 2,
+      ox: Math.round(width / 2 - arenaW / 2),
+      oy: Math.round(margin + (availableH - totalH) / 2 + FRAME),
     };
+    this.layoutHud();
+  }
+
+  /** Status-bar cells under the playfield; text objects follow them. */
+  private layoutHud(): void {
+    const s = this.projection.s;
+    const fw = Math.round(ARENA_W * s) + FRAME * 2;
+    const x = this.projection.ox - FRAME;
+    const y = this.projection.oy + Math.round(ARENA_H * s) + FOOTER_GAP;
+    this.footer = { x, y, w: fw };
+
+    const innerX = x + 4;
+    const innerW = Math.max(0, fw - 8);
+    this.hudCompact = innerW < 250;
+    const gap = 4;
+    const usable = Math.max(0, innerW - gap * 2);
+    const w0 = Math.round(usable * 0.42);
+    const w1 = Math.round(usable * 0.34);
+    const w2 = Math.max(0, usable - w0 - w1);
+    this.hudCells = [
+      { x: innerX, w: w0 },
+      { x: innerX + w0 + gap, w: w1 },
+      { x: innerX + w0 + gap + w1 + gap, w: w2 },
+    ];
+
+    const textY = y + FOOTER_H / 2;
+    const visible = !this.hudCompact;
+    this.scoreText?.setPosition((this.hudCells[0]?.x ?? 0) + 6, textY).setVisible(visible);
+    this.starsText?.setPosition((this.hudCells[1]?.x ?? 0) + 6, textY).setVisible(visible);
+    this.hullText?.setPosition((this.hudCells[2]?.x ?? 0) + 6, textY).setVisible(visible);
   }
 
   private px(x: number): number {
@@ -556,8 +710,21 @@ export class StarCatcherScene extends Phaser.Scene {
   private render(): void {
     this.drawBackground();
     this.drawEntities();
-    this.drawPoofs();
+    this.drawFx();
     this.drawTexts();
+  }
+
+  /** Night sky as flat VGA bands with dithered seams, never a gradient. */
+  private paintSky(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+    if (w <= 0 || h <= 0) return;
+    const topH = Math.round(h * 0.46);
+    const midH = Math.round(h * 0.32);
+    const lowY = y + topH + midH;
+    pixelRect(g, x, y, w, topH, COL.skyTop);
+    pixelRect(g, x, y + topH, w, midH, COL.skyMid);
+    pixelRect(g, x, lowY, w, h - topH - midH, COL.skyLow);
+    ditherFill(g, x, y + topH - 3, w, 6, COL.skyTop, COL.skyMid, DITHER.check50, 2);
+    ditherFill(g, x, lowY - 3, w, 6, COL.skyMid, COL.skyLow, DITHER.check50, 2);
   }
 
   private drawBackground(): void {
@@ -565,18 +732,68 @@ export class StarCatcherScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const { width, height } = this.scale;
-    g.fillGradientStyle(COL.bgTop, COL.bgTop, COL.bgBottom, COL.bgBottom, 1);
-    g.fillRect(0, 0, width, height);
+    this.paintSky(g, 0, 0, width, height);
 
     const s = this.projection.s;
-    for (const dot of this.dots) {
-      const twinkle = 0.7 + 0.3 * Math.sin(this.clockMs * 0.001 + dot.x);
-      g.fillStyle(COL.white, dot.a * twinkle);
-      g.fillCircle(this.px(dot.x), this.py(dot.y), Math.max(0.4, dot.r * s));
+    const ax = this.projection.ox;
+    const ay = this.projection.oy;
+    const aw = Math.max(2, Math.round(ARENA_W * s));
+    const ah = Math.max(2, Math.round(ARENA_H * s));
+    const fx = ax - FRAME;
+    const fy = ay - FRAME;
+    const fw = aw + FRAME * 2;
+    const fh = ah + FRAME * 2;
+
+    hardShadow(g, fx + 3, fy + 3, fw, fh, 3);
+    bevelRect(g, fx, fy, fw, fh, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 3,
+    });
+    bevelRect(g, ax - 2, ay - 2, aw + 4, ah + 4, {
+      raised: false,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.paintSky(g, ax, ay, aw, ah);
+
+    for (let i = 0; i < this.dots.length; i += 1) {
+      const dot = this.dots[i];
+      if (!dot) continue;
+      const phase = (Math.floor(this.clockMs / 320) + dot.phase) % 4;
+      if (phase === 0 && dot.r < 1.6) continue;
+      const x = Math.round(this.px(dot.x));
+      const y = Math.round(this.py(dot.y));
+      if (x < ax + 2 || y < ay + 2 || x > ax + aw - 3 || y > ay + ah - 3) continue;
+      const size = dot.r < 1.2 ? 1 : dot.r < 1.9 ? 2 : 3;
+      const color = dot.r < 1.2 ? MIX.silverLight : dot.r < 1.9 ? VGA.white : VGA.cyan;
+      pixelRect(g, x, y, size, size, color);
+      if (size === 3) {
+        pixelRect(g, x - 1, y + 1, 1, 1, color);
+        pixelRect(g, x + 3, y + 1, 1, 1, color);
+        pixelRect(g, x + 1, y - 1, 1, 1, color);
+        pixelRect(g, x + 1, y + 3, 1, 1, color);
+      }
     }
 
-    g.lineStyle(1, COL.border, 0.8);
-    g.strokeRect(this.projection.ox, this.projection.oy, ARENA_W * s, ARENA_H * s);
+    const footer = this.footer;
+    bevelRect(g, footer.x, footer.y, footer.w, FOOTER_H, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    if (!this.hudCompact) {
+      for (const cell of this.hudCells) {
+        wellRect(g, cell.x, footer.y + 4, cell.w, FOOTER_H - 8, COL.paper, {
+          light: COL.chromeLight,
+          dark: COL.chromeDark,
+          thickness: 1,
+        });
+      }
+    }
   }
 
   private drawEntities(): void {
@@ -584,25 +801,15 @@ export class StarCatcherScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const st = this.session.state;
-    const s = this.projection.s;
 
     /* stars */
     const seenStars = new Map<number, MapPoint>();
     for (const star of st.stars) {
       seenStars.set(star.id, { x: star.x, y: star.y });
-      const x = this.px(star.x);
-      const y = this.py(star.y);
-      g.fillStyle(COL.star, 0.12);
-      g.fillCircle(x, y, 20 * s);
-      const pulse = 0.72 + 0.28 * Math.sin(this.clockMs * 0.006 + star.id);
-      this.starPath(g, x, y, 16 * s * pulse, 4.5 * s * pulse);
-      g.fillStyle(COL.star, 1);
-      g.fillPath();
-      g.lineStyle(Math.max(1, 2 * s), COL.starStroke, 1);
-      g.strokePath();
+      this.drawStar(g, star);
     }
     for (const [id, pos] of this.lastStars) {
-      if (!seenStars.has(id)) this.poof(pos.x, pos.y, COL.star, 5);
+      if (!seenStars.has(id)) this.poof(pos.x, pos.y, C.reward, 5);
     }
     this.lastStars = seenStars;
 
@@ -613,7 +820,7 @@ export class StarCatcherScene extends Phaser.Scene {
       this.drawAsteroid(g, ast);
     }
     for (const [id, pos] of this.lastAsts) {
-      if (!seenAsts.has(id)) this.poof(pos.x, pos.y, pos.kind === "comet" ? COL.cometLine : COL.rock[1], 6);
+      if (!seenAsts.has(id)) this.poof(pos.x, pos.y, pos.kind === "comet" ? VGA.olive : VGA.gray, 6);
     }
     this.lastAsts = seenAsts;
 
@@ -621,81 +828,121 @@ export class StarCatcherScene extends Phaser.Scene {
     st.ships.forEach((ship, index) => {
       this.drawShip(g, ship, index);
       const previous = this.lastHp[index];
-      if (previous !== undefined && ship.hp < previous) this.poof(ship.x, ship.y, COL.danger, 8);
+      if (previous !== undefined && ship.hp < previous) this.poof(ship.x, ship.y, C.danger, 8);
       this.lastHp[index] = ship.hp;
     });
   }
 
+  private drawStar(g: Phaser.GameObjects.Graphics, star: Star): void {
+    const s = this.projection.s;
+    const x = Math.round(this.px(star.x));
+    const y = Math.round(this.py(star.y));
+    const color = COL.star[star.id % COL.star.length] ?? VGA.yellow;
+    const lit = Math.floor(this.clockMs / 180 + star.id) % 2 === 0;
+    const glow = Math.max(6, Math.round(13 * Math.max(0.7, s)));
+    if (lit) ditherEllipse(g, x, y, glow, glow, color, { cellX: 4, cellY: 2 });
+    const scale = Math.max(1, Math.round(1.7 * s));
+    stampSprite(g, STAR_SPRITE, { A: color, W: VGA.white, K: VGA.black }, x, y, scale);
+  }
+
   private drawAsteroid(g: Phaser.GameObjects.Graphics, ast: Asteroid): void {
     const s = this.projection.s;
-    const x = this.px(ast.x);
-    const y = this.py(ast.y);
+    const x = Math.round(this.px(ast.x));
+    const y = Math.round(this.py(ast.y));
 
     if (ast.kind === "comet") {
       const rot = Math.atan2(ast.vy, ast.vx);
-      this.path(g, [[0, ast.r * 0.75], [-ast.r * 3.6, 0], [0, -ast.r * 0.75]], x, y, s, rot);
-      g.fillStyle(COL.cometTail, 0.45);
-      g.fillPath();
-      this.path(g, [[0, ast.r * 0.4], [-ast.r * 2.2, 0], [0, -ast.r * 0.4]], x, y, s, rot);
-      g.fillStyle(COL.cometInner, 0.6);
-      g.fillPath();
-      g.fillStyle(COL.cometHead, 1);
-      g.fillCircle(x, y, Math.max(1, ast.r * s));
-      g.lineStyle(Math.max(1, 2 * s), COL.cometLine, 1);
-      g.strokeCircle(x, y, Math.max(1, ast.r * s));
+      const dx = Math.cos(rot);
+      const dy = Math.sin(rot);
+      const len = Math.max(16, 52 * s);
+      const head = Math.max(2, Math.round(ast.r * s));
+      pixelLine(g, x, y, x - dx * len, y - dy * len, MIX.deepOlive, Math.max(2, Math.round(7 * s)));
+      pixelLine(g, x, y, x - dx * len * 0.65, y - dy * len * 0.65, VGA.olive, Math.max(2, Math.round(4 * s)));
+      pixelLine(g, x, y, x - dx * len * 0.35, y - dy * len * 0.35, VGA.yellow, Math.max(1, Math.round(2 * s)));
+      pixelEllipse(g, x, y, head, head, VGA.yellow);
+      pixelEllipseOutline(g, x, y, head, head, VGA.olive, Math.max(1, Math.round(s)));
+      pixelRect(g, x - 1, y - 1, 2, 2, VGA.white);
       return;
     }
 
-    const fill = ast.kind === "rock" ? COL.rock : ast.kind === "ice" ? COL.ice : COL.iron;
+    const style = ROCK_STYLES[ast.kind];
     const rot = (ast.rot * Math.PI) / 180;
-    this.path(g, ast.pts, x, y, s, rot);
-    g.fillStyle(fill[0], 1);
-    g.fillPath();
-    g.lineStyle(Math.max(1, 2.5 * s), fill[1], 1);
-    g.strokePath();
-
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
+    fillPolygon(
+      g,
+      ast.pts.map(([lx, ly]) => this.project(lx * 1.16, ly * 1.16, x, y, s, rot)),
+      style.edge,
+    );
+    fillPolygon(
+      g,
+      ast.pts.map(([lx, ly]) => this.project(lx, ly, x, y, s, rot)),
+      style.fill,
+    );
     for (const crater of ast.craters) {
-      const cx = x + (crater.cx * cos - crater.cy * sin) * s;
-      const cy = y + (crater.cx * sin + crater.cy * cos) * s;
-      g.fillStyle(fill[2], 1);
-      g.fillCircle(cx, cy, Math.max(1, crater.cr * s));
+      const [cx, cy] = this.project(crater.cx, crater.cy, x, y, s, rot);
+      const cr = Math.max(1, Math.round(crater.cr * s * 0.7));
+      pixelEllipse(g, cx, cy, cr, Math.max(1, cr - 1), style.shade);
     }
+    const glintA = this.project(-ast.r * 0.4, -ast.r * 0.35, x, y, s, rot);
+    const glintB = this.project(ast.r * 0.15, -ast.r * 0.5, x, y, s, rot);
+    pixelLine(g, glintA[0], glintA[1], glintB[0], glintB[1], style.glint, Math.max(1, Math.round(2 * s)));
     if (ast.kind === "ice") {
-      const ax = x + (-ast.r * 0.3 * cos - -ast.r * 0.4 * sin) * s;
-      const ay = y + (-ast.r * 0.3 * sin + -ast.r * 0.4 * cos) * s;
-      const bx = x + (ast.r * 0.25 * cos - ast.r * 0.1 * sin) * s;
-      const by = y + (ast.r * 0.25 * sin + ast.r * 0.1 * cos) * s;
-      g.lineStyle(Math.max(1, 1.5 * s), COL.white, 0.7);
-      g.lineBetween(ax, ay, bx, by);
+      const crackA = this.project(-ast.r * 0.3, -ast.r * 0.4, x, y, s, rot);
+      const crackB = this.project(ast.r * 0.25, -ast.r * 0.1, x, y, s, rot);
+      pixelLine(g, crackA[0], crackA[1], crackB[0], crackB[1], VGA.white, Math.max(1, Math.round(1.5 * s)));
     }
   }
 
   private drawShip(g: Phaser.GameObjects.Graphics, ship: Ship, index: number): void {
     const st = this.session.state;
     const s = this.projection.s;
-    const x = this.px(ship.x);
-    const y = this.py(ship.y);
+    const x = Math.round(this.px(ship.x));
+    const y = Math.round(this.py(ship.y));
     const rot = ship.ang + Math.PI / 2;
-    const blink = st.gt < ship.inv ? (Math.floor(st.gt / 110) % 2 ? 0.3 : 1) : 1;
-    const alpha = ship.alive ? blink : 0.25;
+    const trim = COL.trim[index] ?? COL.trim[0] ?? VGA.cyan;
+    const trimDeep = COL.trimDeep[index] ?? COL.trimDeep[0] ?? VGA.teal;
+    const blinking = ship.alive && st.gt < ship.inv && Math.floor(st.gt / 110) % 2 === 0;
     const thrust =
       index === 0 && ship.alive && st.phase === "play" && st.gt >= ship.unlockAt && this.thrusting();
 
     if (thrust) {
-      this.path(g, [[-5, 14], [5, 14], [0, 26]], x, y, s, rot);
-      g.fillStyle(COL.thrust, 0.9);
-      g.fillPath();
+      const step = Math.floor(this.clockMs / 90) % 2;
+      this.poly(g, FLAME_OUTER, x, y, s, rot, COL.thrust[0] ?? VGA.red);
+      this.poly(
+        g,
+        [
+          [-3, 11],
+          [3, 11],
+          [0, 15 + step * 4],
+        ],
+        x,
+        y,
+        s,
+        rot,
+        COL.thrust[1] ?? VGA.yellow,
+      );
     }
-    this.path(g, [[-11, 12], [11, 12], [0, -16]], x, y, s, rot);
-    g.fillStyle(ship.alive ? COL.shipHull[index] ?? COL.shipHull[0] : 0xcbd5e1, alpha);
-    g.fillPath();
-    g.lineStyle(Math.max(1, 2.5 * s), COL.shipLine[index] ?? COL.shipLine[0], alpha);
-    g.strokePath();
-    this.path(g, [[-4, 6], [4, 6], [0, -8]], x, y, s, rot);
-    g.fillStyle(COL.shipGlass[index] ?? COL.shipGlass[0], alpha);
-    g.fillPath();
+
+    if (!ship.alive) {
+      this.poly(g, SHIP_OUTLINE, x, y, s, rot, MIX.deepGray);
+      this.poly(g, SHIP_HULL, x, y, s, rot, MIX.inkMuted);
+      this.poly(g, SHIP_COCKPIT, x, y, s, rot, MIX.deepGray);
+    } else if (blinking) {
+      this.poly(g, SHIP_OUTLINE, x, y, s, rot, trimDeep);
+    } else {
+      this.poly(g, SHIP_OUTLINE, x, y, s, rot, VGA.black);
+      this.poly(g, SHIP_HULL, x, y, s, rot, COL.hull[index] ?? COL.hull[0]);
+      const bevelLightA = this.project(-8, 8, x, y, s, rot);
+      const bevelLightB = this.project(0, -12, x, y, s, rot);
+      pixelLine(g, bevelLightA[0], bevelLightA[1], bevelLightB[0], bevelLightB[1], VGA.white, Math.max(1, Math.round(2 * s)));
+      const bevelDarkA = this.project(8, 8, x, y, s, rot);
+      const bevelDarkB = this.project(1, -10, x, y, s, rot);
+      pixelLine(g, bevelDarkA[0], bevelDarkA[1], bevelDarkB[0], bevelDarkB[1], MIX.inkMuted, Math.max(1, Math.round(2 * s)));
+      this.poly(g, SHIP_FIN_LEFT, x, y, s, rot, trimDeep);
+      this.poly(g, SHIP_FIN_RIGHT, x, y, s, rot, trimDeep);
+      this.poly(g, SHIP_COCKPIT, x, y, s, rot, trim);
+      const glass = this.project(0, 1, x, y, s, rot);
+      pixelRect(g, glass[0] - 1, glass[1] - 2, 2, 4, VGA.white);
+    }
 
     const tag = this.shipTags[index];
     if (!tag) return;
@@ -703,15 +950,35 @@ export class StarCatcherScene extends Phaser.Scene {
       const waiting = st.phase === "play" && st.gt < ship.unlockAt;
       tag
         .setText(waiting ? "WAIT" : index === 0 ? "YOU" : "BOT")
-        .setPosition(x, y - 30 * s)
-        .setAlpha(0.9)
-        .setFontSize(Math.max(8, 10 * s));
+        .setPosition(x, y - Math.max(16, Math.round(30 * s)))
+        .setAlpha(0.9);
       if (waiting) {
-        g.lineStyle(Math.max(1, 1.5 * s), 0x94a3b8, 0.7);
-        g.strokeCircle(x, y, 24 * s);
+        const ring = Math.max(6, Math.round(24 * s));
+        pixelEllipseOutline(g, x, y, ring, ring, VGA.gray, 2);
       }
     } else {
       tag.setAlpha(0);
+    }
+  }
+
+  private drawFx(): void {
+    const g = this.fxG;
+    if (!g) return;
+    g.clear();
+    const s = this.projection.s;
+    for (const poof of this.poofs) {
+      const k = poof.t / poof.max;
+      const radius = Math.max(2, Math.round(((poof.r0 + 16 * k) * s) / 2) * 2);
+      const color = k < 0.34 ? poof.col : k < 0.67 ? MIX.inkMuted : MIX.deepGray;
+      pixelEllipseOutline(
+        g,
+        Math.round(this.px(poof.x)),
+        Math.round(this.py(poof.y)),
+        radius,
+        radius,
+        color,
+        2,
+      );
     }
   }
 
@@ -733,70 +1000,83 @@ export class StarCatcherScene extends Phaser.Scene {
         ? `Coin toss - ${st.first === 0 ? "you start first" : "bot starts first"}`
         : `Level ${st.level} - get ready`;
     }
+
     const k = Math.max(0.7, Math.min(1.4, s));
+    const centerY = Math.round(this.py(ARENA_H * 0.42));
     banner
       .setText(text)
       .setAlpha(text ? 1 : 0)
-      .setFontSize(48 * k)
-      .setPosition(width / 2, this.py(ARENA_H * 0.42));
+      .setFontSize(k < 0.9 ? 24 : 32)
+      .setPosition(Math.round(width / 2), centerY - 10);
     sub
       .setText(subText)
       .setAlpha(subText ? 1 : 0)
-      .setFontSize(13 * k)
-      .setPosition(width / 2, this.py(ARENA_H * 0.42) + 34 * k);
-  }
+      .setPosition(Math.round(width / 2), centerY + 20);
 
-  private drawPoofs(): void {
+    const hint = this.startHint;
+    if (hint) {
+      const blink = Math.floor(this.clockMs / 420) % 2 === 0;
+      hint
+        .setText(this.started ? "" : "SPACE / TAP TO START")
+        .setAlpha(this.started ? 0 : blink ? 1 : 0.4)
+        .setPosition(Math.round(width / 2), centerY + 46);
+    }
+
+    if (!text) return;
     const g = this.fxG;
     if (!g) return;
-    g.clear();
-    const s = this.projection.s;
-    for (const poof of this.poofs) {
-      const k = poof.t / poof.max;
-      g.lineStyle(Math.max(1, 2.5 * s), poof.col, Math.max(0, 1 - k));
-      g.strokeCircle(this.px(poof.x), this.py(poof.y), (poof.r0 + 15 * k) * s);
-    }
+    const pw = Math.min(360, Math.max(200, Math.round(ARENA_W * s * 0.52)));
+    const ph = 64;
+    const plateX = Math.round(width / 2 - pw / 2);
+    const plateY = centerY - ph / 2;
+    hardShadow(g, plateX, plateY, pw, ph, 2);
+    bevelRect(g, plateX, plateY, pw, ph, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    wellRect(g, plateX + 4, plateY + 4, pw - 8, ph - 8, COL.panel, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
   }
 
   /* --------------------------------- helpers -------------------------------- */
 
-  private path(
+  /** Local point (art units) to rounded screen coordinates. */
+  private project(
+    lx: number,
+    ly: number,
+    cx: number,
+    cy: number,
+    s: number,
+    rot: number,
+  ): [number, number] {
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    return [
+      Math.round(cx + (lx * cos - ly * sin) * s),
+      Math.round(cy + (lx * sin + ly * cos) * s),
+    ];
+  }
+
+  /** Fills a rotated local-space polygon on the integer grid. */
+  private poly(
     g: Phaser.GameObjects.Graphics,
     points: ReadonlyArray<readonly [number, number]>,
     cx: number,
     cy: number,
-    scale: number,
-    rot = 0,
+    s: number,
+    rot: number,
+    color: number,
   ): void {
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
-    g.beginPath();
-    points.forEach(([lx, ly], index) => {
-      const x = cx + (lx * cos - ly * sin) * scale;
-      const y = cy + (lx * sin + ly * cos) * scale;
-      if (index === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    });
-    g.closePath();
-  }
-
-  private starPath(
-    g: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    outer: number,
-    inner: number,
-  ): void {
-    g.beginPath();
-    for (let i = 0; i < 8; i += 1) {
-      const ang = -Math.PI / 2 + (i * Math.PI) / 4;
-      const r = i % 2 === 0 ? outer : inner;
-      const x = cx + Math.cos(ang) * r;
-      const y = cy + Math.sin(ang) * r;
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    }
-    g.closePath();
+    fillPolygon(
+      g,
+      points.map(([lx, ly]) => this.project(lx, ly, cx, cy, s, rot)),
+      color,
+    );
   }
 
   private poof(x: number, y: number, col: number, r0: number): void {
@@ -845,6 +1125,14 @@ export class StarCatcherScene extends Phaser.Scene {
     const leftMs = st.phase === "count" ? st.cfg.timeMs : Math.max(0, st.cfg.timeMs - st.gt);
     this.shell.setChip("time", `${Math.ceil(leftMs / 1000)}s`);
     this.shell.setChip("status", this.statusText());
+
+    this.scoreText?.setText(`SCORE ${st.score}`);
+    const starsW = this.hudCells[1]?.w ?? 0;
+    const starPair = `${me?.stars ?? 0}:${rival?.stars ?? 0}/${st.cfg.target}`;
+    this.starsText?.setText(
+      st.race ? `${starsW < 110 ? "S" : "STARS"} ${starPair}` : `STARS ${me?.stars ?? 0}/${st.cfg.target}`,
+    );
+    this.hullText?.setText(`HULL ${Math.max(0, me?.hp ?? 0)}/${HEALTH}`);
   }
 
   private statusText(): string {

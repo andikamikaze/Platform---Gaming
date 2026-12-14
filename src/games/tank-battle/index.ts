@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TankBattleScene } from "./scene";
@@ -46,41 +47,30 @@ class TankBattleGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-
-    action(`God mode: ${onOff(session.cheats.god)}`, () => session.toggleCheat("god"));
-    action(`Infinite AP: ${onOff(session.cheats.ap)}`, () => session.toggleCheat("ap"));
-    action(`One-hit kill: ${onOff(session.cheats.onehit)}`, () => session.toggleCheat("onehit"));
-    action(`Freeze bot: ${onOff(session.cheats.freeze)}`, () => session.toggleCheat("freeze"));
-    action("Repair hull", () => session.cheatAction("heal"));
-    action("Clear bricks", () => session.cheatAction("clear"));
-    action("Skip enemy turn", () => session.cheatAction("skip"));
-    action(`Hint: ${onOff(session.hintOn)}`, () => this.scene.hint());
-    action("Previous level", () => this.scene.previousLevel(), false);
-    action("Next level", () => this.scene.nextLevel(), false);
-    action("Pick level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Solo mode only. Cheats still clear the level like the legacy game; best score only counts real progress.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Solo mode only. Cheats still clear the level like the legacy game; best score only counts real progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("god", "God mode", session.cheats.god, () => session.toggleCheat("god")),
+          cheatToggle("ap", "Infinite AP", session.cheats.ap, () => session.toggleCheat("ap")),
+          cheatToggle("onehit", "One-hit kill", session.cheats.onehit, () =>
+            session.toggleCheat("onehit"),
+          ),
+          cheatToggle("freeze", "Freeze bot", session.cheats.freeze, () =>
+            session.toggleCheat("freeze"),
+          ),
+          cheatToggle("hint", "Hint", session.hintOn, () => this.scene.hint()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("heal", "Repair hull", () => session.cheatAction("heal")),
+          cheatAction("clear", "Clear bricks", () => session.cheatAction("clear")),
+          cheatAction("skip", "Skip enemy turn", () => session.cheatAction("skip")),
+          cheatAction("previous", "Previous level", () => this.scene.previousLevel()),
+          cheatAction("next", "Next level", () => this.scene.nextLevel()),
+          cheatAction("levels", "Pick level...", () => this.openLevels()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -180,6 +170,7 @@ export const tankBattleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "theme", label: "MAP", initial: "-" },

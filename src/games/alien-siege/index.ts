@@ -3,12 +3,12 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { GameShell } from "../../shell/GameShell";
+import type { CheatMenuOptions } from "../../shell/CheatMenu";
+import type { GameActionSection, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { AlienSiegeOnline } from "./online";
 import {
   AlienSiegeScene,
-  type MenuKind,
   buildingOptions,
   powerOptions,
   researchOptions,
@@ -26,9 +26,10 @@ class AlienSiegeGame implements GameInstance {
     this.scene = new AlienSiegeScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
-      onMenu: (kind) => this.openMenu(kind),
+      onMenu: (kind) => this.shell.openActions(kind),
       onLevels: () => this.openLevels(),
     });
+    this.shell.setActionProvider(() => this.actionSections());
     this.online = room
       ? new AlienSiegeOnline(
           this.scene.session,
@@ -68,162 +69,187 @@ class AlienSiegeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    this.shell.showCheats(() => this.cheatMenuOptions());
+  }
+
+  private cheatMenuOptions(): CheatMenuOptions {
     const S = this.scene.state;
     const cheats = S?.cheats ?? {};
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (label: string, on: boolean, run: () => void): HTMLElement =>
-      button(`${label}: ${on ? "ON" : "OFF"}`, run);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats marks the run: best scores, stars and campaign progress are not saved.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("+5000 resources", () => {
-            this.scene.cheat("res");
-            this.cheats();
-          }),
-          toggle("Infinite resources", Boolean(cheats.inf), () => {
-            this.scene.cheat("inf");
-            this.cheats();
-          }),
-          toggle("Instant build & production", Boolean(cheats.inst), () => {
-            this.scene.cheat("inst");
-            this.cheats();
-          }),
-          toggle("God mode", Boolean(cheats.god), () => {
-            this.scene.cheat("god");
-            this.cheats();
-          }),
-          toggle("Radar active", Boolean(cheats.reveal), () => {
-            this.scene.cheat("reveal");
-            this.cheats();
-          }),
-          button("Max research", () => {
-            this.scene.cheat("tech");
-            this.cheats();
-          }),
-          button("Call army", () => this.scene.cheat("army")),
-          button("Restore all", () => this.scene.cheat("heal")),
-          button("Kill all aliens", () => this.scene.cheat("wipe")),
-          button("Next wave now", () => this.scene.cheat("wave")),
-          button(`Sound: ${this.scene.soundOn ? "ON" : "OFF"}`, () => {
-            this.scene.toggleSound();
-            this.cheats();
-          }),
-          button(`Speed x${this.scene.session.speed}`, () => {
-            this.scene.cheat("speed");
-            this.cheats();
-          }),
-          button("Hint", () => this.scene.showHint()),
-          button("Win now", () => {
-            this.scene.cheat("win");
-            this.shell.hideDialog("cheats");
-          }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("Previous level", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.prevLevel();
-          }),
-          button("Next level", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.nextLevel();
-          }),
-          button("Pick level...", () => {
-            this.shell.hideDialog("cheats");
-            this.openLevels();
-          }),
-        ),
-      ),
-      actions: [{ label: "Close" }],
+    const toggle = (id: string, label: string, value: boolean, run: () => void) => ({
+      kind: "toggle" as const,
+      id,
+      label,
+      value,
+      onChange: run,
     });
+    const action = (
+      id: string,
+      label: string,
+      run: () => void,
+      variant?: "primary" | "danger",
+    ) => ({ kind: "action" as const, id, label, variant, onSelect: run });
+
+    return {
+      note: "Using cheats marks the run: best scores, stars and campaign progress are not saved.",
+      sections: [
+        {
+          id: "resources",
+          label: "Resources",
+          controls: [
+            action("res", "+5000 resources", () => this.scene.cheat("res")),
+            toggle("inf", "Infinite resources", Boolean(cheats.inf), () => this.scene.cheat("inf")),
+            action("tech", "Max research", () => this.scene.cheat("tech")),
+          ],
+        },
+        {
+          id: "army",
+          label: "Army",
+          controls: [
+            action("army", "Call army", () => this.scene.cheat("army")),
+            action("heal", "Restore all", () => this.scene.cheat("heal")),
+            action("wipe", "Kill all aliens", () => this.scene.cheat("wipe"), "danger"),
+            action("wave", "Next wave now", () => this.scene.cheat("wave")),
+          ],
+        },
+        {
+          id: "world",
+          label: "World",
+          controls: [
+            toggle("inst", "Instant build & production", Boolean(cheats.inst), () => this.scene.cheat("inst")),
+            toggle("god", "God mode", Boolean(cheats.god), () => this.scene.cheat("god")),
+            toggle("reveal", "Radar active", Boolean(cheats.reveal), () => this.scene.cheat("reveal")),
+          ],
+        },
+        {
+          id: "system",
+          label: "System",
+          controls: [
+            toggle("sound", "Sound", this.scene.soundOn, () => this.scene.toggleSound()),
+            action("speed", `Speed x${this.scene.session.speed}`, () => this.scene.cheat("speed")),
+            action("hint", "Hint", () => this.scene.showHint()),
+            action(
+              "win",
+              "Win now",
+              () => {
+                this.scene.cheat("win");
+                this.shell.hideDialog("cheats");
+              },
+              "primary",
+            ),
+          ],
+        },
+        {
+          id: "campaign",
+          label: "Campaign",
+          controls: [
+            action("prev", "Previous level", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.prevLevel();
+            }),
+            action("next", "Next level", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.nextLevel();
+            }),
+            action("pick", "Pick level...", () => {
+              this.shell.hideDialog("cheats");
+              this.openLevels();
+            }),
+          ],
+        },
+      ],
+    };
   }
 
   destroy(): void {
     this.online?.destroy();
   }
 
-  /* ------------------------------- command menus --------------------------- */
+  /* ------------------------------ actions drawer ---------------------------- */
 
-  private openMenu(kind: MenuKind): void {
+  private actionSections(): GameActionSection[] {
     const S = this.scene.state;
-    const title = {
-      build: "Build structures",
-      defense: "Defense & turrets",
-      units: "Train units",
-      research: "Research",
-      powers: "Commander powers",
-    }[kind];
-    const item = (label: string, sub: string, disabled: boolean, run: () => void): HTMLElement => {
-      const node = h(
-        "button",
-        { class: "shell-button", type: "button", title: sub, disabled },
-        h("b", { text: label }),
-        " ",
-        h("small", { text: sub }),
-      );
-      if (!disabled) node.addEventListener("click", run);
-      return node;
-    };
-
-    let items: HTMLElement[] = [];
-    if (kind === "build" || kind === "defense") {
-      items = buildingOptions(kind).map((option) =>
-        item(option.name, option.cost, false, () => {
-          this.shell.hideDialog("menu");
-          this.scene.beginPlacement(option.id);
-        }),
-      );
-    } else if (kind === "units") {
-      items = unitOptions(S).map((option) =>
-        item(option.name, option.why || option.cost, Boolean(option.why), () => {
-          this.shell.hideDialog("menu");
-          this.scene.queueUnit(option.id);
-        }),
-      );
-    } else if (kind === "research") {
-      items = researchOptions(S).map((option) =>
-        item(option.name, option.why || "Ready", Boolean(option.why), () => {
-          this.shell.hideDialog("menu");
-          this.scene.startResearch(option.id);
-        }),
-      );
-    } else {
-      items = powerOptions(S).map((option) =>
-        item(option.name, option.why || option.cost, Boolean(option.why), () => {
-          this.shell.hideDialog("menu");
-          this.scene.activatePower(option.id);
-        }),
-      );
-    }
-
-    this.shell.showDialog("menu", {
-      title,
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `Level ${this.scene.levelIndex} - ${this.scene.session.levelName}. Resources: ${S ? Math.floor((S.res[0]?.e ?? 0)) + "E " + Math.floor((S.res[0]?.m ?? 0)) + "M " + Math.floor((S.res[0]?.c ?? 0)) + "C" : "-"}.`,
-        }),
-        h("div", { class: "shell-cheats" }, items),
-      ),
+    const section = (
+      id: string,
+      label: string,
+      items: Array<{ id: string; label: string; hint?: string; disabled?: boolean; run: () => void }>,
+    ): GameActionSection => ({
+      id,
+      label,
+      actions: items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        hint: item.hint,
+        disabled: item.disabled,
+        onSelect: item.run,
+      })),
     });
+
+    const sections: GameActionSection[] = [
+      section(
+        "build",
+        "Build",
+        buildingOptions("build").map((option) => ({
+          id: option.id,
+          label: option.name,
+          hint: option.cost,
+          run: () => this.scene.beginPlacement(option.id),
+        })),
+      ),
+      section(
+        "defense",
+        "Defense",
+        buildingOptions("defense").map((option) => ({
+          id: option.id,
+          label: option.name,
+          hint: option.cost,
+          run: () => this.scene.beginPlacement(option.id),
+        })),
+      ),
+      section(
+        "units",
+        "Units",
+        unitOptions(S).map((option) => ({
+          id: option.id,
+          label: option.name,
+          hint: option.why || option.cost,
+          disabled: Boolean(option.why),
+          run: () => this.scene.queueUnit(option.id),
+        })),
+      ),
+      section(
+        "research",
+        "Research",
+        researchOptions(S).map((option) => ({
+          id: option.id,
+          label: option.name,
+          hint: option.why || "Ready",
+          disabled: Boolean(option.why),
+          run: () => this.scene.startResearch(option.id),
+        })),
+      ),
+      section(
+        "powers",
+        "Powers",
+        powerOptions(S).map((option) => ({
+          id: option.id,
+          label: option.name,
+          hint: option.why || option.cost,
+          disabled: Boolean(option.why),
+          run: () => this.scene.activatePower(option.id),
+        })),
+      ),
+      section(
+        "commands",
+        "Commands",
+        this.scene.commandItems().map((option) => ({
+          id: option.action,
+          label: option.label,
+          disabled: !option.enabled,
+          run: () => this.scene.runCommand(option.action),
+        })),
+      ),
+    ];
+    return sections.filter((entry) => entry.actions.length > 0);
   }
 
   private openLevels(): void {

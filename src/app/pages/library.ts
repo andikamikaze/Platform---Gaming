@@ -1,7 +1,6 @@
 import { GAMES } from "../../data/games.generated";
 import { libraryStore, favoriteSet } from "../../core/stores/library";
 import { statsFor, statsStore } from "../../core/stores/stats";
-import { openLaunchDialog } from "../launch";
 import { h } from "../dom";
 import { icon } from "../components/icon";
 import { gameCard } from "../components/game-card";
@@ -11,12 +10,66 @@ import type { PageContext } from "../context";
 import type { GameEntry } from "../../data/types";
 import type { Page } from "./types";
 
+interface LibraryViewState {
+  filter: string;
+  mode: string;
+  query: string;
+  scrollTop: number;
+  filtersOpen: boolean;
+}
+
+const VIEW_KEY = "gamespace.v2.library-view";
+
+function loadView(): Partial<LibraryViewState> {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<LibraryViewState> | null;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveView(view: LibraryViewState): void {
+  try {
+    localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    /* storage blocked: filters just reset next time */
+  }
+}
+
 export function createLibraryPage(context: PageContext): Page {
-  let filter = "all";
-  let mode = "all";
-  let query = "";
+  const saved = loadView();
+  let filter = typeof saved.filter === "string" ? saved.filter : "all";
+  let mode = typeof saved.mode === "string" ? saved.mode : "all";
+  let query = typeof saved.query === "string" ? saved.query : "";
+  let scrollTop = typeof saved.scrollTop === "number" ? saved.scrollTop : 0;
+  // Filters start hidden; the toggle in the heading brings them back.
+  let filtersOpen = saved.filtersOpen === true;
+  let scrollContainer: HTMLElement | null = null;
+  let scrollFrame = 0;
+
+  const persist = (resetScroll = false): void => {
+    if (resetScroll && scrollContainer) {
+      scrollContainer.scrollTop = 0;
+      scrollTop = 0;
+    }
+    saveView({ filter, mode, query, scrollTop, filtersOpen });
+  };
 
   const grid = h("div", { class: "game-grid", "aria-live": "polite" });
+  // Desktop keeps the card grid; phones (portrait or short landscape) switch
+  // to compact list rows.
+  const listQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 639px), (max-height: 480px)")
+      : null;
+  const syncViewMode = (): void => {
+    grid.classList.toggle("game-list", listQuery?.matches === true);
+  };
+  syncViewMode();
+  listQuery?.addEventListener("change", syncViewMode);
   const empty = h("div", {});
   const shown = h("span", { class: "game-total" });
   const chips = h("div", { class: "filter-list", role: "group", "aria-label": "Filter games" });
@@ -26,19 +79,72 @@ export function createLibraryPage(context: PageContext): Page {
     type: "search",
     placeholder: "Search games",
     "aria-label": "Search games",
+    value: query,
   });
   search.addEventListener("input", () => {
     query = search.value;
+    persist(true);
+    syncReset();
     renderGrid();
   });
   modeSelect.addEventListener("change", () => {
     mode = modeSelect.value;
+    persist(true);
+    syncReset();
     renderGrid();
+  });
+
+  const resetFilters = h(
+    "button",
+    { class: "filter-chip reset-filters", type: "button", onclick: () => resetView() },
+    icon("rotateCcw"),
+    "Reset",
+  );
+
+  const filtersToggle = h(
+    "button",
+    {
+      class: "filter-chip filter-toggle",
+      type: "button",
+      "aria-expanded": String(filtersOpen),
+      "aria-controls": "library-filters",
+    },
+    icon(filtersOpen ? "chevronUp" : "chevronDown"),
+    h("span", { text: "Filters" }),
+  );
+
+  const toolbar = h(
+    "div",
+    { class: "library-toolbar", id: "library-filters" },
+    h("label", { class: "mode-filter" }, icon("users"), modeSelect),
+    chips,
+    h("label", { class: "search-box" }, icon("search"), search),
+  );
+
+  const syncFiltersToggle = (): void => {
+    filtersToggle.setAttribute("aria-expanded", String(filtersOpen));
+    filtersToggle.replaceChildren(
+      icon(filtersOpen ? "chevronUp" : "chevronDown"),
+      h("span", { text: "Filters" }),
+    );
+    toolbar.hidden = !filtersOpen;
+  };
+
+  filtersToggle.addEventListener("click", () => {
+    filtersOpen = !filtersOpen;
+    syncFiltersToggle();
+    persist();
   });
 
   const categories = [...new Map(GAMES.map((game) => [game.category, game.catLabel || game.category])).entries()].sort(
     (a, b) => a[1].localeCompare(b[1], "en", { sensitivity: "base" }),
   );
+
+  // A stored filter may belong to a game that was removed since the last visit.
+  const validFilters = new Set(["all", "favorites", ...categories.map(([value]) => value)]);
+  if (!validFilters.has(filter)) filter = "all";
+  const validModes = new Set(MODE_OPTIONS.map((option) => option.value));
+  if (!validModes.has(mode)) mode = "all";
 
   function filtered(): GameEntry[] {
     const favorites = favoriteSet();
@@ -86,6 +192,7 @@ export function createLibraryPage(context: PageContext): Page {
             "aria-pressed": String(active),
             onclick: () => {
               filter = item.value;
+              persist(true);
               renderChips();
               renderGrid();
             },
@@ -96,6 +203,22 @@ export function createLibraryPage(context: PageContext): Page {
         );
       }),
     );
+    syncReset();
+  }
+
+  function syncReset(): void {
+    resetFilters.disabled = filter === "all" && mode === "all" && !query.trim();
+  }
+
+  function resetView(): void {
+    filter = "all";
+    mode = "all";
+    query = "";
+    search.value = "";
+    modeSelect.value = "all";
+    persist(true);
+    renderChips();
+    renderGrid();
   }
 
   function renderModes(): void {
@@ -118,7 +241,7 @@ export function createLibraryPage(context: PageContext): Page {
           index: GAMES.indexOf(game) + 1,
           favorite: favorites.has(game.id),
           best: statsFor(game.id).best,
-          onPlay: () => openLaunchDialog(game, context),
+          onPlay: () => context.navigate(`/play/${game.id}`),
           onInfo: () => showInfo(game),
           onFavorite: () => libraryStore.getState().toggleFavorite(game.id),
         }),
@@ -139,38 +262,55 @@ export function createLibraryPage(context: PageContext): Page {
   renderChips();
   renderModes();
   renderGrid();
+  syncFiltersToggle();
 
   const el = h(
     "section",
     { class: "page-view", id: "library" },
     h(
       "div",
-      { class: "section-heading library-heading" },
+      { class: "library-sticky" },
       h(
         "div",
-        {},
-        h("p", { class: "eyebrow", text: "THE COLLECTION" }),
-        h("h2", { text: "Game library" }),
-        h("p", { class: "section-description", text: "Pick a game. Choose your opponent. Start playing." }),
+        { class: "section-heading library-heading" },
+        h(
+          "div",
+          {},
+          h("p", { class: "eyebrow", text: "THE COLLECTION" }),
+          h("h2", { text: "Game library" }),
+          h("p", { class: "section-description", text: "Pick a game. Choose your opponent. Start playing." }),
+        ),
+        h("div", { class: "library-heading-tools" }, filtersToggle, resetFilters, shown),
       ),
-      shown,
-    ),
-    h(
-      "div",
-      { class: "library-toolbar" },
-      h("label", { class: "mode-filter" }, icon("users"), modeSelect),
-      chips,
-      h("label", { class: "search-box" }, icon("search"), search),
+      toolbar,
     ),
     grid,
     empty,
   );
 
+  const onScroll = (): void => {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      scrollTop = scrollContainer?.scrollTop ?? 0;
+      saveView({ filter, mode, query, scrollTop, filtersOpen });
+    });
+  };
+
   return {
     el,
+    mounted: () => {
+      scrollContainer = el.closest<HTMLElement>(".window-body");
+      if (!scrollContainer) return;
+      scrollContainer.scrollTop = scrollTop;
+      scrollContainer.addEventListener("scroll", onScroll, { passive: true });
+    },
     destroy: () => {
       unsubLibrary();
       unsubStats();
+      listQuery?.removeEventListener("change", syncViewMode);
+      if (scrollFrame) cancelAnimationFrame(scrollFrame);
+      scrollContainer?.removeEventListener("scroll", onScroll);
     },
   };
 }

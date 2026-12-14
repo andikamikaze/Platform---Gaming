@@ -16,15 +16,32 @@ export const EAT_CHEF = 60; // Marko gets more from a meal
 export const EXH = 80; // exhausted threshold
 export const EXH_DRAIN = 8; // hp lost per dawn while exhausted
 export const HEAL_AMT = 35;
+export const BUNKER_ROOMS = 6; // room slots under the house
+export const BUNKER_CAP_BONUS = 10; // extra supply capacity per storage
+export const BUNKER_DEF = 8; // defense per generator
 
 export type ZoneId = "ruins" | "market" | "clinic";
-export type ActionType = "rest" | "scavenge" | "guard" | "board" | "heal";
+export type ActionType =
+  | "rest"
+  | "scavenge"
+  | "guard"
+  | "board"
+  | "heal"
+  | "dig"
+  | "build"
+  | "scout";
+export type FacilityId = "bed" | "generator" | "farm" | "radio" | "storage";
+export type BunkerEventKind = "calm" | "cavein" | "storm" | "windfall";
 export type ResourceId = "food" | "wood" | "meds";
 export type Phase = "play" | "won" | "lost";
 
 export interface SurvivorAction {
   type: ActionType;
   zone: ZoneId | null;
+  /** Only for build: the facility to raise. */
+  facility?: FacilityId | null;
+  /** Only for dig/build: the bunker room slot. */
+  room?: number | null;
 }
 
 export interface Survivor {
@@ -52,6 +69,28 @@ export interface WarTarget {
   score: number;
 }
 
+/** One bunker room slot: soil until dug, then an optional facility. */
+export interface BunkerRoomState {
+  dug: boolean;
+  facility: FacilityId | null;
+  damaged: boolean;
+  cache: boolean;
+}
+
+export interface BunkerState {
+  rooms: BunkerRoomState[];
+  scouted: boolean;
+  readyDay: number | null;
+}
+
+/** Bunker goals for a level; omitted fields are derived from the level. */
+export interface BunkerConfig {
+  digTarget: number;
+  facilityTarget: number;
+  stock: Supplies;
+  events?: Record<number, BunkerEventKind>;
+}
+
 /** Plain, serialisable level payload (100 static levels + endless generator). */
 export interface WarLevelData {
   name: string;
@@ -61,11 +100,12 @@ export interface WarLevelData {
   raids: Record<number, number>;
   boost: ZoneId;
   target: WarTarget;
+  bunker?: BunkerConfig;
   endless?: boolean;
 }
 
 export interface WarState {
-  v: 2;
+  v: 3;
   seed: number;
   level: WarLevelData;
   levelNum: number;
@@ -74,6 +114,7 @@ export interface WarState {
   party: Survivor[];
   inv: Supplies;
   security: number;
+  bunker: BunkerState;
   seats: string[];
   scores: Record<string, number>;
   cheats: { god: boolean; used: boolean };
@@ -112,9 +153,17 @@ export const FAT: Record<ActionType, number> = {
   guard: 25,
   board: 20,
   heal: 10,
+  dig: 30,
+  build: 25,
+  scout: 15,
 };
 
 export const ACTS: readonly ActionType[] = ["rest", "scavenge", "guard", "board", "heal"];
+
+/** Bunker chores, kept apart from the five house actions in the UI. */
+export const BUNKER_ACTS: readonly ActionType[] = ["dig", "build", "scout"];
+
+export const ALL_ACTS: readonly ActionType[] = [...ACTS, ...BUNKER_ACTS];
 
 export const ACT_META: Record<ActionType, { label: string; icon: string; hint: string }> = {
   rest: { label: "Rest", icon: "\u{1F634}", hint: "fatigue -55" },
@@ -122,6 +171,33 @@ export const ACT_META: Record<ActionType, { label: string; icon: string; hint: s
   guard: { label: "Guard", icon: "\u{1F6E1}", hint: "defend tonight" },
   board: { label: "Board Up", icon: "\u{1F528}", hint: "4 wood, +12 def" },
   heal: { label: "Heal", icon: "\u{1F48A}", hint: "1 med, +35 hp" },
+  dig: { label: "Dig", icon: "\u{26CF}", hint: "dig or repair a room" },
+  build: { label: "Build", icon: "\u{1F3D7}", hint: "raise a facility" },
+  scout: { label: "Scout", icon: "\u{1F50D}", hint: "mark caches" },
+};
+
+export const FACILITY_ORDER: readonly FacilityId[] = [
+  "storage",
+  "bed",
+  "farm",
+  "generator",
+  "radio",
+];
+
+export const FACILITY_META: Record<FacilityId, { label: string; icon: string; hint: string }> = {
+  storage: { label: "Storage", icon: "\u{1F4E6}", hint: "+10 capacity, less raid loss" },
+  bed: { label: "Bed", icon: "\u{1F6CF}", hint: "dawn fatigue -8" },
+  farm: { label: "Farm", icon: "\u{1F33E}", hint: "+1 food each dawn" },
+  generator: { label: "Generator", icon: "\u{26A1}", hint: `+${BUNKER_DEF} defense, storm shield` },
+  radio: { label: "Radio", icon: "\u{1F4FB}", hint: "invasion -10, exact forecast" },
+};
+
+export const FACILITY_COSTS: Record<FacilityId, Partial<Supplies>> = {
+  storage: { wood: 3 },
+  bed: { wood: 4, meds: 1 },
+  farm: { wood: 5, food: 2 },
+  generator: { wood: 6, meds: 1 },
+  radio: { wood: 8 },
 };
 
 export const ZONES: Record<ZoneId, ZoneInfo> = {
@@ -225,7 +301,7 @@ export function scoreOf(st: WarState): number {
 export function estimateDefense(st: WarState): number {
   let def = st.security * BOARD_DEF;
   for (const p of st.party) if (p.alive && p.action.type === "guard") def += guardPower(p);
-  return def;
+  return def + facilityCount(st, "generator") * BUNKER_DEF;
 }
 
 function lootSalt(zone: ZoneId, pid: string): number {
@@ -237,10 +313,105 @@ function lootKeys(loot: Partial<Record<ResourceId, number>>): ResourceId[] {
 }
 
 export function sanitizeAction(value: Partial<SurvivorAction> | null | undefined): SurvivorAction {
-  const type = value && ACTS.includes(value.type as ActionType) ? (value.type as ActionType) : "rest";
+  const type = value && ALL_ACTS.includes(value.type as ActionType) ? (value.type as ActionType) : "rest";
   const rawZone = value?.zone;
   const zone = type === "scavenge" && rawZone && ZONES[rawZone] ? rawZone : type === "scavenge" ? "market" : null;
-  return { type, zone };
+  const action: SurvivorAction = { type, zone };
+  if (type === "build") {
+    const facility = value?.facility;
+    action.facility = facility && FACILITY_META[facility] ? facility : null;
+    action.room = Number.isInteger(value?.room) ? clamp(Number(value?.room), 0, BUNKER_ROOMS - 1) : null;
+  } else if (type === "dig") {
+    action.room = Number.isInteger(value?.room) ? clamp(Number(value?.room), 0, BUNKER_ROOMS - 1) : null;
+  }
+  return action;
+}
+
+/* ---------------------------------- bunker ---------------------------------- */
+
+/** Bunker goals for a level; explicit level data wins over the derived tier. */
+export function bunkerConfigFor(level: WarLevelData, levelNum = 1): BunkerConfig {
+  if (level.bunker) return level.bunker;
+  const num = Math.max(1, Math.floor(levelNum || 1));
+  const tier = Math.floor((num - 1) / 20);
+  return {
+    digTarget: Math.min(BUNKER_ROOMS, 3 + Math.floor(tier / 2)),
+    facilityTarget: Math.min(FACILITY_ORDER.length, 2 + Math.floor(tier / 2)),
+    stock: { food: 6 + tier, wood: 8 + tier, meds: 2 + Math.floor(tier / 2) },
+  };
+}
+
+/** Fresh bunker: six soil slots with two hidden caches. */
+export function makeBunker(seed: number): BunkerState {
+  const r = rng(h32(seed, 0, 0xb0e));
+  const cache = new Set<number>();
+  while (cache.size < 2) cache.add(Math.floor(r() * BUNKER_ROOMS));
+  return {
+    rooms: Array.from({ length: BUNKER_ROOMS }, (_, index) => ({
+      dug: false,
+      facility: null,
+      damaged: false,
+      cache: cache.has(index),
+    })),
+    scouted: false,
+    readyDay: null,
+  };
+}
+
+export function facilityCount(st: WarState, id: FacilityId): number {
+  return st.bunker.rooms.filter((room) => room.facility === id && !room.damaged).length;
+}
+
+export function hasFacility(st: WarState, id: FacilityId): boolean {
+  return facilityCount(st, id) > 0;
+}
+
+export function bunkerCap(st: WarState): number {
+  return CAP + facilityCount(st, "storage") * BUNKER_CAP_BONUS;
+}
+
+export interface BunkerChecks {
+  dug: number;
+  dugTarget: number;
+  facilities: number;
+  facilityTarget: number;
+  stock: Array<{ res: ResourceId; have: number; need: number }>;
+}
+
+export function bunkerChecks(st: WarState): BunkerChecks {
+  const config = bunkerConfigFor(st.level, st.levelNum);
+  return {
+    dug: st.bunker.rooms.filter((room) => room.dug).length,
+    dugTarget: config.digTarget,
+    facilities: st.bunker.rooms.filter((room) => room.facility && !room.damaged).length,
+    facilityTarget: config.facilityTarget,
+    stock: (["food", "wood", "meds"] as const).map((res) => ({
+      res,
+      have: st.inv[res],
+      need: config.stock[res],
+    })),
+  };
+}
+
+export function bunkerReadiness(st: WarState): number {
+  const checks = bunkerChecks(st);
+  const done =
+    Math.min(checks.dug, checks.dugTarget) +
+    Math.min(checks.facilities, checks.facilityTarget) +
+    checks.stock.filter((entry) => entry.have >= entry.need).length;
+  const total = checks.dugTarget + checks.facilityTarget + checks.stock.length;
+  return Math.round((done / Math.max(1, total)) * 100);
+}
+
+export function bunkerEventOn(level: WarLevelData, day: number, levelNum = 1): BunkerEventKind {
+  const override = bunkerConfigFor(level, levelNum).events?.[day];
+  if (override) return override;
+  if (day <= 1) return "calm";
+  const roll = rng(h32(level.seed, day, 0x0b0e))();
+  if (roll < 0.14) return "cavein";
+  if (roll < 0.34) return "storm";
+  if (roll < 0.52) return "windfall";
+  return "calm";
 }
 
 /* -------------------------------- party setup ------------------------------- */
@@ -291,6 +462,70 @@ export function hurt(p: Survivor, amount: number, day: number, god: boolean): bo
   return false;
 }
 
+/* ----------------------------- bunker chores -------------------------------- */
+
+function digBunker(st: WarState, p: Survivor, room: number | null): { ok: boolean; msg: string } {
+  const slots = st.bunker.rooms;
+  const chosen = room !== null && room >= 0 && room < slots.length ? slots[room] : undefined;
+  const damaged = chosen?.damaged ? chosen : slots.find((slot) => slot.damaged);
+  if (damaged) {
+    damaged.damaged = false;
+    const label = damaged.facility ? FACILITY_META[damaged.facility].label : "room";
+    return { ok: true, msg: `\u{26CF} ${p.name} repaired the ${label}.` };
+  }
+  const target = chosen && !chosen.dug ? chosen : slots.find((slot) => !slot.dug);
+  if (!target) return { ok: false, msg: `\u{26CF} ${p.name} found no more soil and rested.` };
+  target.dug = true;
+  let bonus = "";
+  if (target.cache) {
+    target.cache = false;
+    const res = (["food", "wood", "meds"] as const)[slots.indexOf(target) % 3] ?? "food";
+    st.inv[res] = Math.min(bunkerCap(st), st.inv[res] + 3);
+    bonus = ` and a cache (+3 ${res})`;
+  }
+  return { ok: true, msg: `\u{26CF} ${p.name} dug a new bunker room${bonus}.` };
+}
+
+function buildBunker(
+  st: WarState,
+  p: Survivor,
+  facility: FacilityId | null,
+  room: number | null,
+): { ok: boolean; msg: string } {
+  if (!facility || !FACILITY_META[facility]) {
+    return { ok: false, msg: `\u{1F610} ${p.name} had nothing to build and rested.` };
+  }
+  const meta = FACILITY_META[facility];
+  if (st.bunker.rooms.some((slot) => slot.facility === facility)) {
+    return { ok: false, msg: `\u{1F610} The ${meta.label} is already built - ${p.name} rested.` };
+  }
+  const target = room !== null && room >= 0 && room < st.bunker.rooms.length ? st.bunker.rooms[room] : undefined;
+  if (!target || !target.dug || target.facility || target.damaged) {
+    return { ok: false, msg: `\u{1F610} ${p.name} had no empty dug room and rested.` };
+  }
+  const cost = FACILITY_COSTS[facility];
+  for (const key of Object.keys(cost) as ResourceId[]) {
+    if (st.inv[key] < (cost[key] ?? 0)) {
+      return { ok: false, msg: `\u{1F610} ${p.name} lacked supplies for the ${meta.label} and rested.` };
+    }
+  }
+  for (const key of Object.keys(cost) as ResourceId[]) st.inv[key] -= cost[key] ?? 0;
+  target.facility = facility;
+  return { ok: true, msg: `${meta.icon} ${p.name} built the ${meta.label}.` };
+}
+
+function scoutBunker(st: WarState, p: Survivor): string {
+  if (!st.bunker.scouted) {
+    st.bunker.scouted = true;
+    const caches = st.bunker.rooms.filter((slot) => slot.cache).length;
+    return `\u{1F50D} ${p.name} scouted the bunker: ${caches} cache${caches === 1 ? "" : "s"} marked.`;
+  }
+  const r = rng(h32(st.seed, st.day, 0x5c07))();
+  const res = (["food", "wood", "meds"] as const)[Math.floor(r * 3)] ?? "food";
+  st.inv[res] = Math.min(bunkerCap(st), st.inv[res] + 1);
+  return `\u{1F50D} ${p.name} salvaged 1 ${res} in the tunnels.`;
+}
+
 /* ------------------------------- day resolution ----------------------------- */
 
 /**
@@ -306,6 +541,9 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
   const report: string[] = [];
   let gain = 0;
   const scavenged = new Set<string>();
+  const bunkerEvent = bunkerEventOn(next.level, day, next.levelNum);
+  const storm = bunkerEvent === "storm" && !hasFacility(next, "generator");
+  const cap = bunkerCap(next);
 
   /* 1) day actions, in party order */
   for (const p of next.party) {
@@ -331,13 +569,27 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
         p.action = { type: "rest", zone: null };
         report.push(`\u{1F610} ${p.name} had no meds and rested instead.`);
       }
+    } else if (type === "dig") {
+      const dig = digBunker(next, p, p.action.room ?? null);
+      if (dig.ok) gain += 4;
+      else p.action = { type: "rest", zone: null };
+      report.push(dig.msg);
+    } else if (type === "build") {
+      const build = buildBunker(next, p, p.action.facility ?? null, p.action.room ?? null);
+      if (build.ok) gain += 8;
+      else p.action = { type: "rest", zone: null };
+      report.push(build.msg);
+    } else if (type === "scout") {
+      report.push(scoutBunker(next, p));
+      gain += 2;
     } else if (type === "scavenge") {
       const zone = p.action.zone ?? "market";
       const z = ZONES[zone];
       const lootRng = rng(h32(seed, day, lootSalt(zone, p.id)));
       const loot = rollLoot(next, p, lootRng);
+      if (storm) for (const key of lootKeys(loot)) loot[key] = Math.max(0, (loot[key] ?? 0) - 1);
       scavenged.add(p.id);
-      const risk = Math.max(0, z.risk - (p.trait === "Careful" ? 0.1 : 0));
+      const risk = Math.max(0, z.risk + (storm ? 0.1 : 0) - (p.trait === "Careful" ? 0.1 : 0));
       if (lootRng() < risk) {
         let injury = 14 + Math.floor(lootRng() * 17);
         if (p.trait === "Tough") injury = Math.round(injury * 0.7);
@@ -356,7 +608,7 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
         const amount = loot[key] ?? 0;
         if (amount <= 0) continue;
         const before = next.inv[key];
-        next.inv[key] = Math.min(CAP, before + amount);
+        next.inv[key] = Math.min(cap, before + amount);
         const got = next.inv[key] - before;
         if (got > 0) {
           stored.push(`${got} ${key}`);
@@ -369,20 +621,73 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
     }
   }
 
-  /* 2) raid tonight */
-  const raid = raidOn(next.level, day);
+  /* 2) bunker events, then the raid */
+  const eventRng = rng(h32(seed, day, 0xc0e));
+  if (bunkerEvent === "cavein") {
+    const built = next.bunker.rooms.filter((room) => room.facility && !room.damaged);
+    if (built.length) {
+      const room = built[Math.floor(eventRng() * built.length)];
+      if (room?.facility) {
+        room.damaged = true;
+        report.push(
+          `\u{26A0} Cave-in! The ${FACILITY_META[room.facility].label} is damaged - dig to repair.`,
+        );
+      }
+    } else {
+      const alive = next.party.filter((p) => p.alive);
+      const victim = alive[Math.floor(eventRng() * alive.length)];
+      if (victim) {
+        const died = hurt(victim, 8, day, god);
+        report.push(
+          `\u{26A0} Cave-in! ${victim.name} was hurt (-8 hp).${died ? ` \u{1F480} ${victim.name} did not survive.` : ""}`,
+        );
+      }
+    }
+  } else if (bunkerEvent === "windfall") {
+    const res = (["food", "wood", "meds"] as const)[Math.floor(eventRng() * 3)] ?? "food";
+    next.inv[res] = Math.min(cap, next.inv[res] + 2);
+    report.push(`\u{1F4E6} Windfall: +2 ${res} in the bunker.`);
+  } else if (bunkerEvent === "storm") {
+    report.push(
+      storm
+        ? "\u{26C8} Storm outside - the generator kept the bunker dry."
+        : "\u{26C8} Storm outside - scavenging was risky today.",
+    );
+  }
+
+  const invasion = day >= next.level.days;
+  const readiness = bunkerReadiness(next);
+  let raid = raidOn(next.level, day);
   if (raid) {
+    if (invasion) {
+      if (readiness >= 100) raid = Math.max(0, raid - 10);
+      if (hasFacility(next, "radio")) raid = Math.max(0, raid - 10);
+    }
     const guards = next.party.filter(
       (p) => p.alive && !scavenged.has(p.id) && p.action.type === "guard",
     );
-    const defense = next.security * BOARD_DEF + guards.reduce((sum, g) => sum + guardPower(g), 0);
+    const defense =
+      next.security * BOARD_DEF +
+      facilityCount(next, "generator") * BUNKER_DEF +
+      guards.reduce((sum, g) => sum + guardPower(g), 0) +
+      (invasion ? Math.floor(readiness / 5) : 0);
     const raidRng = rng(h32(seed, day, 77));
     if (defense >= raid) {
-      gain += 15;
-      report.push(`\u{1F6E1} Raiders hit the house and were repelled (${defense} vs ${raid}).`);
+      gain += invasion ? 25 : 15;
+      report.push(
+        invasion
+          ? `\u{1F6E1} The invasion broke on the bunker (${defense} vs ${raid}).`
+          : `\u{1F6E1} Raiders hit the house and were repelled (${defense} vs ${raid}).`,
+      );
     } else {
       const home = next.party.filter((p) => p.alive && !scavenged.has(p.id));
-      const pct = home.length ? 25 + Math.floor(raidRng() * 16) : 40 + Math.floor(raidRng() * 16);
+      const base = home.length ? 25 + Math.floor(raidRng() * 16) : 40 + Math.floor(raidRng() * 16);
+      const pct = Math.max(
+        0,
+        base -
+          (hasFacility(next, "storage") ? 10 : 0) +
+          (invasion && readiness < 50 ? 10 : 0),
+      );
       for (const key of Object.keys(next.inv) as ResourceId[]) {
         next.inv[key] -= Math.round((next.inv[key] * pct) / 100);
       }
@@ -409,8 +714,9 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
 
   /* 3) dawn: fatigue, hunger, auto-eat, attrition */
   let alive = next.party.filter((p) => p.alive);
+  const bedBonus = facilityCount(next, "bed") * 8;
   for (const p of alive) {
-    p.fatigue = clamp(p.fatigue + (FAT[p.action.type] ?? -55), 0, 100);
+    p.fatigue = clamp(p.fatigue + (FAT[p.action.type] ?? -55) - bedBonus, 0, 100);
     p.hunger = clamp(p.hunger + HUNGER_DAY, 0, 100);
   }
   let ate = 0;
@@ -423,6 +729,11 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
     }
   }
   if (ate) report.push(`\u{1F37D} The team ate ${ate} food at dawn.`);
+  const farm = facilityCount(next, "farm");
+  if (farm) {
+    next.inv.food = Math.min(cap, next.inv.food + farm);
+    report.push(`\u{1F33E} The farm added ${farm} food.`);
+  }
   for (const p of alive) {
     if (p.hunger >= 100) {
       if (hurt(p, 20, day, god)) report.push(`\u{1F480} ${p.name} starved.`);
@@ -440,6 +751,15 @@ export function resolveDay(st: WarState, opts: { god?: boolean } = {}): DayResol
   next.day += 1;
   if (!alive.length) next.phase = "lost";
   else if (next.day > next.level.days) next.phase = "won";
+  const readyNow = bunkerReadiness(next);
+  if (readyNow >= 100 && next.bunker.readyDay === null) {
+    next.bunker.readyDay = day;
+    gain += 15;
+    report.push("\u2705 Bunker ready - every check is covered.");
+  }
+  if (next.phase === "won" && next.bunker.readyDay !== null) {
+    gain += Math.max(0, next.level.days - next.bunker.readyDay) * 2;
+  }
   next.scores[cmd] = (next.scores[cmd] ?? 0) + gain;
   next.report = report;
   return { next, report, gain };
@@ -509,6 +829,37 @@ export function planFor(st: WarState, r: () => number): SurvivorPlan {
     const pick = candidates[0];
     if (pick) plan[pick.id] = { type: "scavenge", zone: "market" };
   }
+  // Bunker chores only when the house is quiet and the pantry is healthy, so
+  // the reference policy keeps winning the legacy levels.
+  if (!raid && st.inv.food >= alive.length * 3) {
+    const config = bunkerConfigFor(st.level, st.levelNum);
+    const damaged = st.bunker.rooms.some((room) => room.damaged);
+    const built = st.bunker.rooms.filter((room) => room.facility).length;
+    const dug = st.bunker.rooms.filter((room) => room.dug).length;
+    const emptyRoom = st.bunker.rooms.findIndex(
+      (room) => room.dug && !room.facility && !room.damaged,
+    );
+    const missing = FACILITY_ORDER.find(
+      (id) => !st.bunker.rooms.some((room) => room.facility === id),
+    );
+    let chore: SurvivorAction | null = null;
+    if (damaged) {
+      chore = { type: "dig", zone: null };
+    } else if (
+      missing &&
+      built < config.facilityTarget &&
+      emptyRoom >= 0 &&
+      st.inv.wood >= (FACILITY_COSTS[missing].wood ?? 0)
+    ) {
+      chore = { type: "build", zone: null, facility: missing, room: emptyRoom };
+    } else if (dug < config.digTarget) {
+      chore = { type: "dig", zone: null };
+    }
+    if (chore) {
+      const pick = alive.find((p) => plan[p.id]?.type === "scavenge");
+      if (pick) plan[pick.id] = chore;
+    }
+  }
   return plan;
 }
 
@@ -517,16 +868,18 @@ export function planFor(st: WarState, r: () => number): SurvivorPlan {
 export function createRunState(level: WarLevelData, levelNum: number, seats: readonly string[]): WarState {
   const scores: Record<string, number> = {};
   for (const seat of seats) scores[seat] = 0;
+  const num = Math.max(1, Math.floor(levelNum || 1));
   return {
-    v: 2,
+    v: 3,
     seed: level.seed,
     level,
-    levelNum: Math.max(1, Math.floor(levelNum || 1)),
+    levelNum: num,
     day: 1,
     phase: "play",
     party: makeParty(level.seed),
     inv: { food: level.start.food, wood: level.start.wood, meds: level.start.meds },
     security: 0,
+    bunker: makeBunker(level.seed),
     seats: seats.slice(),
     scores,
     cheats: { god: false, used: false },
@@ -615,6 +968,11 @@ export function checklist(st: WarState): ChecklistItem[] {
   if (!alive.some((p) => p.action.type === "scavenge") && st.inv.food < 8) {
     items.push({ done: false, text: "Nobody is scavenging - supplies will run low." });
   }
+  const readiness = bunkerReadiness(st);
+  items.push({
+    done: readiness >= 100,
+    text: `Bunker ready ${readiness}% - dig, build and stock to raise it.`,
+  });
   return items.slice(0, 4);
 }
 
@@ -643,6 +1001,13 @@ export function hintFor(st: WarState, pid?: string): SurvivorHint | null {
     text = `${target.name}: guard tonight (+${Math.round(guardPower(target))} def).`;
   } else if (action.type === "heal") {
     text = `${target.name}: heal with a med (+${HEAL_AMT} hp).`;
+  } else if (action.type === "dig") {
+    text = `${target.name}: dig or repair a bunker room.`;
+  } else if (action.type === "build") {
+    const facility = action.facility ?? "storage";
+    text = `${target.name}: build the ${FACILITY_META[facility].label} in the bunker.`;
+  } else if (action.type === "scout") {
+    text = `${target.name}: scout the bunker for caches.`;
   } else {
     text = `${target.name}: rest (fatigue -55).`;
   }
@@ -696,6 +1061,37 @@ export function levelProblems(level: WarLevelData): WarLevelProblem[] {
     }
     if (!Number.isFinite(level.target.score) || level.target.score < 0) {
       push("wos/score", `Score target ${level.target.score} must be >= 0.`);
+    }
+  }
+  if (level.bunker) {
+    const bunker = level.bunker;
+    if (!Number.isInteger(bunker.digTarget) || bunker.digTarget < 1 || bunker.digTarget > BUNKER_ROOMS) {
+      push("wos/bunker-dig", `Bunker dig target ${bunker.digTarget} must be 1-${BUNKER_ROOMS}.`);
+    }
+    if (
+      !Number.isInteger(bunker.facilityTarget) ||
+      bunker.facilityTarget < 0 ||
+      bunker.facilityTarget > FACILITY_ORDER.length
+    ) {
+      push(
+        "wos/bunker-facility",
+        `Bunker facility target ${bunker.facilityTarget} must be 0-${FACILITY_ORDER.length}.`,
+      );
+    }
+    for (const key of ["food", "wood", "meds"] as const) {
+      const value = bunker.stock[key];
+      if (!Number.isFinite(value) || value < 0) {
+        push("wos/bunker-stock", `Bunker ${key} target ${value} must be >= 0.`);
+      }
+    }
+    for (const [dayKey, kind] of Object.entries(bunker.events ?? {})) {
+      const day = Number(dayKey);
+      if (!Number.isInteger(day) || day < 1 || day > level.days) {
+        push("wos/bunker-event-day", `Bunker event day ${dayKey} must be within 1-${level.days}.`);
+      }
+      if (!["calm", "cavein", "storm", "windfall"].includes(kind)) {
+        push("wos/bunker-event", `Unknown bunker event "${kind}".`);
+      }
     }
   }
   return problems;

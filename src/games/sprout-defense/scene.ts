@@ -9,6 +9,24 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { createAudioContext } from "../../core/audio/unlock";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COLS,
@@ -29,19 +47,204 @@ import {
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { SproutDefenseSession, type SproutResult } from "./session";
 
-const BACKGROUND = 0x0b1220;
-const GRASS_A = 0x15251b;
-const GRASS_B = 0x1a2c20;
-const GRID_LINE = 0x2f4634;
-const DANGER_STRIP = 0x16a34a;
-const SPAWN_STRIP = 0x7c3aed;
-const CARD_BG = 0x111827;
-const CARD_LINE = 0x334155;
-const TEXT_COLOR = "#e2e8f0";
-const MUTED_COLOR = "#94a3b8";
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const C = cartridge("sprout-defense");
+
+/* OS 9x chrome plus the garden's VGA colour roles. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const TITLE = VGA.navy;
+const LAWN = VGA.green;
+const LAWN_DEEP = MIX.deepGreen;
+const LAWN_LIGHT = VGA.lime;
+const SOIL = MIX.brown;
+const SOIL_DEEP = MIX.deepOlive;
+const SUN = C.reward;
+const SUN_DEEP = VGA.olive;
+const BREACH = C.danger;
+const BREACH_DEEP = VGA.maroon;
+const SPAWN = VGA.purple;
+const SPAWN_LIGHT = VGA.magenta;
+const SLOW = VGA.cyan;
+const HP_PLANT = VGA.lime;
+const HP_ZOMBIE = VGA.magenta;
+
 /** Bottom strip kept clear for the shared touch pad. */
 const PAD_RESERVE = 140;
+
+/* ------------------------------ pixel sprites ------------------------------ */
+
+/**
+ * Chunky plants authored as character grids: bud on top, leaves and stem
+ * below. K outline, B body, L light, D shade, S stem, G leaf.
+ */
+const PLANT_SPRITES: Record<PlantKind, readonly string[]> = {
+  seed: [
+    "....KKKK.....",
+    "...KBBBBK....",
+    "..KBLLLLBK...",
+    "..KBLLLLBK...",
+    "..KBBBBBBK...",
+    "...KBBBBK....",
+    "....KSSK.....",
+    "...KGSSGK....",
+    "..KGGSSGGK...",
+    "...GKSSKG....",
+    "....KSSK.....",
+    "....KSSK.....",
+    "...KKSSKK....",
+    "..KKKKKKKK...",
+  ],
+  bloom: [
+    "....KKKK.....",
+    "..KKYYYYKK...",
+    ".KYYLLLLYYK..",
+    ".KYLLLLLLYK..",
+    "KYYLLLLLLYYK.",
+    "KYYLLLLLLYYK.",
+    ".KYLLLLLLYK..",
+    ".KYYLLLLYYK..",
+    "..KKYOOYKK...",
+    "....KSSK.....",
+    "...KGSSGK....",
+    "....KSSK.....",
+    "....KSSK.....",
+    "..KKKKKKKK...",
+  ],
+  bark: [
+    ".KKKKKKKKKKK.",
+    ".KBBBBBBBBBBK",
+    ".KBLBBBBBBBBK",
+    ".KBBBBBLBBBBK",
+    ".KBBBBBBBBBBK",
+    ".KBLLBBBBBBBK",
+    ".KBBBBBBLLBBK",
+    ".KBBBBBBBBBBK",
+    ".KBBBBBBBBBDK",
+    ".KDDDDDDDDDDK",
+    ".KKKKKKKKKKK.",
+  ],
+  frost: [
+    "......K......",
+    ".....KWK.....",
+    "....KWBBK....",
+    "....KBBBK....",
+    "..KKWBBBKK...",
+    ".KWBBBBBBBK..",
+    ".KBBBBBBBBDK.",
+    "..KBBBBBDBK..",
+    "...KBBBDK....",
+    "....KBBK.....",
+    "....KSSK.....",
+    "...KGSSGK....",
+    "..KKKKKKKK...",
+  ],
+  bomb: [
+    "......K......",
+    ".....KYK.....",
+    ".....K.K.....",
+    "...KKKKKKK...",
+    "..KBBBBBBBK..",
+    ".KBBLLBBBBBK.",
+    ".KBBBBBBBBBK.",
+    ".KBBBBBBBBMK.",
+    ".KBBBBBBBMMK.",
+    "..KBBBBBMMK..",
+    "...KKKKKKK...",
+  ],
+};
+
+/** Bug-like zombie critters: shell, legs and antennae. */
+const ZOMBIE_SPRITES: Record<ZombieKind, readonly string[]> = {
+  walker: [
+    "..K......K...",
+    "...K....K....",
+    "..KKKKKKKK...",
+    ".KBBBBBBBBK..",
+    "KBBLLBBBBBBK.",
+    "KBBBBBBBBDBK.",
+    "KBBBBBBBBDBK.",
+    ".KBBBBBBDBK..",
+    "..KKKKKKKK...",
+    ".K..K..K..K..",
+    "K...K..K...K.",
+  ],
+  runner: [
+    ".....K.......",
+    "...KKKK......",
+    "..KBBBBK.....",
+    ".KBLLLLBK....",
+    "KBBBBBBBBK...",
+    "KBBBBBBBDBK..",
+    ".KBBBBBBDBK..",
+    "..KKKKKKKK...",
+    "...K.K.K.....",
+    "..K..K..K....",
+    ".K..K....K...",
+  ],
+  tank: [
+    "...KKKKKKK...",
+    "..KSSSSSSSK..",
+    "..KSLLLLLSK..",
+    "...KKKKKKK...",
+    "..KKBBBBBKK..",
+    ".KBBBBBBBBK..",
+    "KBBBBBBBBBDBK",
+    "KBBBBBBBBBDBK",
+    ".KBBBBBBBDBK.",
+    "..KKKKKKKKK..",
+    ".K.K.K.K.K.K.",
+  ],
+  leaper: [
+    "..K.......K..",
+    "...K.....K...",
+    "..KKKKKKKKK..",
+    ".KBBBBBBBBBK.",
+    "KBBLLBBBBBBBK",
+    "KBBBBBBBBBDBK",
+    ".KBBBBBBBDBK.",
+    "..KKKKKKKKK..",
+    "...K..K..K...",
+    "..K...K...K..",
+    ".K....K....K.",
+  ],
+};
+
+/** Darker VGA partner for a snapped colour; used as the sprite shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.white]: VGA.silver,
+  [VGA.silver]: VGA.gray,
+  [VGA.gray]: MIX.inkMuted,
+  [VGA.black]: MIX.deepGray,
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.lime]: VGA.green,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.magenta]: VGA.purple,
+  [VGA.purple]: MIX.deepPurple,
+  [MIX.brown]: MIX.deepMaroon,
+  [MIX.brownLight]: MIX.brown,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/** Shortens a label so 12px deck text stays inside its card. */
+function fitLabel(text: string, width: number): string {
+  const max = Math.max(1, Math.floor(width / 7));
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 1))}.` : text;
+}
 
 type Direction = "up" | "down" | "left" | "right";
 
@@ -71,10 +274,6 @@ interface CardRect {
   y: number;
   w: number;
   h: number;
-}
-
-function colorOf(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16) || 0x94a3b8;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -126,16 +325,14 @@ export class SproutDefenseScene extends Phaser.Scene {
   /* ------------------------------- lifecycle ------------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK);
     this.boardLayer = this.add.graphics();
     this.dynamicLayer = this.add.graphics();
     this.bannerNode = this.add
       .text(0, 0, "", {
-        fontFamily: UI_FONT,
-        fontSize: "13px",
-        color: "#f8fafc",
-        backgroundColor: "#0b1220cc",
-        padding: { x: 10, y: 5 },
+        ...pixelTextStyle(14, hex(INK)),
+        backgroundColor: hex(VGA.yellow),
+        padding: { x: 8, y: 4 },
         align: "center",
       })
       .setOrigin(0.5, 0)
@@ -408,45 +605,28 @@ export class SproutDefenseScene extends Phaser.Scene {
   openCheats(): void {
     if (this.session.over) return;
     this.shell.hideDialog("help");
-    const state = this.session.state;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (label: string, on: boolean, run: () => void): HTMLElement =>
-      button(`${label}: ${on ? "ON" : "OFF"}`, run);
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats marks the run: campaign progress and best level are not saved.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("+500 resources", () => this.cheatAndRefresh("sun")),
-          toggle("No cooldown", state.cheat.nocd, () => this.cheatAndRefresh("nocd")),
-          toggle("Freeze zombies", state.cheat.freeze, () => this.cheatAndRefresh("freeze")),
-          toggle("Invincible plants", state.cheat.god, () => this.cheatAndRefresh("god")),
-          button("Clear zombies", () => this.cheatAndRefresh("kill")),
-          button("Instant win", () => this.cheatAndRefresh("win")),
-          button(`Speed x${this.session.speed}`, () => this.cheatAndRefresh("speed")),
-          button(`Sound: ${this.session.soundOn ? "ON" : "OFF"}`, () => {
-            this.session.toggleSound();
-            this.openCheats();
-          }),
-          button("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.showHint();
-          }),
-        ),
-      ),
-      actions: [{ label: "Close" }],
+    const session = this.session;
+    this.shell.showCheats(() => {
+      const state = session.state;
+      return {
+        note: "Using cheats marks the run: campaign progress and best level are not saved.",
+        sections: [
+          cheatSection("cheats", "Cheats", [
+            cheatAction("sun", "+500 resources", () => this.cheatAndRefresh("sun")),
+            cheatToggle("nocd", "No cooldown", state.cheat.nocd, () => this.cheatAndRefresh("nocd")),
+            cheatToggle("freeze", "Freeze zombies", state.cheat.freeze, () => this.cheatAndRefresh("freeze")),
+            cheatToggle("god", "Invincible plants", state.cheat.god, () => this.cheatAndRefresh("god")),
+            cheatAction("kill", "Clear zombies", () => this.cheatAndRefresh("kill")),
+            cheatAction("win", "Instant win", () => this.cheatAndRefresh("win")),
+            cheatAction("speed", `Speed x${session.speed}`, () => this.cheatAndRefresh("speed")),
+            cheatToggle("sound", "Sound", session.soundOn, () => session.toggleSound()),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.showHint();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -454,7 +634,6 @@ export class SproutDefenseScene extends Phaser.Scene {
     this.session.cheat(kind);
     this.updateHud();
     this.render();
-    if (!this.session.over) this.openCheats();
   }
 
   private showHint(): void {
@@ -568,25 +747,26 @@ export class SproutDefenseScene extends Phaser.Scene {
   /* --------------------------------- layout --------------------------------- */
 
   private layout(): void {
-    const width = this.scale.width;
-    const height = this.scale.height;
+    const width = Math.round(this.scale.width);
+    const height = Math.round(this.scale.height);
     const lanes = this.session.state.lanes;
     const usable = Math.max(240, height - PAD_RESERVE);
     const deckHeight = this.controllers.length > 1 ? 116 : 58;
     const boardArea = Math.max(120, usable - deckHeight - 16);
     const cell = Math.max(
       20,
-      Math.min(84, (width - 24) / COLS, (boardArea - 12) / Math.max(1, lanes)),
+      Math.floor(Math.min(84, (width - 24) / COLS, (boardArea - 12) / Math.max(1, lanes))),
     );
     const boardW = cell * COLS;
     const boardH = cell * lanes;
+    const top = Math.max(8, Math.round((boardArea - boardH) / 2));
     this.view = {
-      left: (width - boardW) / 2,
-      top: Math.max(8, (boardArea - boardH) / 2),
+      left: Math.round((width - boardW) / 2),
+      top,
       cell,
       boardW,
       boardH,
-      deckTop: Math.max(8, (boardArea - boardH) / 2) + boardH + 10,
+      deckTop: top + boardH + 10,
       width,
       height,
     };
@@ -611,25 +791,82 @@ export class SproutDefenseScene extends Phaser.Scene {
   private drawBoard(): void {
     const g = this.boardLayer;
     g.clear();
-    const { left, top, cell, boardW, boardH } = this.view;
+    const { left, top, cell, boardW, boardH, width, height } = this.view;
     const lanes = this.session.state.lanes;
+
+    /* Desktop wallpaper: teal checker behind the garden window. */
+    ditherFill(g, 0, 0, width, height, DESK, DESK_DEEP, DITHER.check50, 4);
+
+    /* Garden window: raised silver frame around a sunken field. */
+    hardShadow(g, left - 8, top - 6, boardW + 16, boardH + 12, 3, INK);
+    bevelRect(g, left - 8, top - 6, boardW + 16, boardH + 12, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, left - 4, top - 2, boardW + 8, boardH + 4, LAWN_DEEP, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* Lawn: alternating VGA green dither bands, one per lane. */
     for (let lane = 0; lane < lanes; lane += 1) {
-      for (let col = 0; col < COLS; col += 1) {
-        g.fillStyle((lane + col) % 2 ? GRASS_A : GRASS_B, 1);
-        g.fillRect(left + col * cell, top + lane * cell, cell, cell);
+      const even = lane % 2 === 0;
+      ditherFill(
+        g,
+        left,
+        top + lane * cell,
+        boardW,
+        cell,
+        even ? LAWN : LAWN_DEEP,
+        even ? LAWN_DEEP : LAWN,
+        DITHER.check25,
+        4,
+      );
+    }
+
+    /* Soil seams and stepped column ticks instead of hairlines. */
+    for (let lane = 1; lane < lanes; lane += 1) {
+      const y = top + lane * cell;
+      pixelRect(g, left, y - 1, boardW, 2, SOIL_DEEP);
+      pixelRect(g, left, y + 1, boardW, 1, SOIL);
+    }
+    for (let col = 1; col < COLS; col += 1) {
+      const x = left + col * cell;
+      for (let y = top + 4; y < top + boardH - 4; y += 8) {
+        pixelRect(g, x - 1, y, 2, 3, LAWN_DEEP);
       }
     }
-    g.lineStyle(1, GRID_LINE, 0.5);
-    for (let col = 1; col < COLS; col += 1) {
-      g.lineBetween(left + col * cell, top, left + col * cell, top + boardH);
+
+    /* Stepping-stone path the critters follow, one dashed trail per lane. */
+    for (let lane = 0; lane < lanes; lane += 1) {
+      const y = top + lane * cell + cell - 7;
+      const tone = lane % 2 === 0 ? LAWN_DEEP : LAWN;
+      for (let x = 10 + (lane % 2) * 12; x < boardW - 16; x += 24) {
+        pixelRect(g, left + x, y, 8, 2, tone);
+        pixelRect(g, left + x + 2, y - 2, 4, 2, tone);
+      }
     }
-    for (let lane = 1; lane < lanes; lane += 1) {
-      g.lineBetween(left, top + lane * cell, left + boardW, top + lane * cell);
+
+    /* Breach edge (left) and spawn edge (right) as stepped tile strips. */
+    for (let y = top; y < top + boardH; y += 8) {
+      const phase = Math.floor((y - top) / 8) % 2 === 0;
+      pixelRect(g, left, y, 6, 8, phase ? BREACH_DEEP : BREACH);
+      pixelRect(g, left + boardW - 6, y, 6, 8, phase ? SPAWN : SPAWN_LIGHT);
     }
-    g.fillStyle(DANGER_STRIP, 0.35);
-    g.fillRect(left, top, 5, boardH);
-    g.fillStyle(SPAWN_STRIP, 0.18);
-    g.fillRect(left + boardW - 10, top, 10, boardH);
+
+    /* Corner rivets on the frame. */
+    for (const [rx, ry] of [
+      [left - 7, top - 5],
+      [left + boardW + 1, top - 5],
+      [left - 7, top + boardH + 2],
+      [left + boardW + 1, top + boardH + 2],
+    ] as const) {
+      pixelRect(g, rx, ry, 3, 3, CHROME_LIGHT);
+      pixelRect(g, rx + 2, ry + 2, 1, 1, CHROME_DARK);
+    }
   }
 
   private render(): void {
@@ -642,18 +879,24 @@ export class SproutDefenseScene extends Phaser.Scene {
     for (const plant of state.plants) this.drawPlant(g, plant, t);
     for (const zombie of state.zombies) this.drawZombie(g, zombie, t);
     for (const shot of state.shots) {
-      const y = this.view.top + (shot.lane + 0.5) * this.view.cell - this.view.cell * 0.1;
-      g.fillStyle(shot.slow ? 0x22d3ee : 0x22c55e, 1);
-      g.fillCircle(this.view.left + shot.x * this.view.cell, y, Math.max(2, this.view.cell * 0.08));
+      const y = Math.round(this.view.top + (shot.lane + 0.5) * this.view.cell - this.view.cell * 0.1);
+      const x = Math.round(this.view.left + shot.x * this.view.cell);
+      pixelRect(g, x - 2, y - 1, 4, 2, INK);
+      pixelRect(g, x - 1, y - 1, 3, 2, shot.slow ? SLOW : LAWN_LIGHT);
+      pixelRect(g, x, y - 1, 1, 1, PAPER);
     }
     for (const fx of state.fx) {
-      const k = (t - fx.t) / 0.6;
-      g.fillStyle(0xf97316, Math.max(0, 0.5 * (1 - k)));
-      g.fillCircle(
-        this.view.left + (fx.col + 0.5) * this.view.cell,
-        this.view.top + (fx.lane + 0.5) * this.view.cell,
-        this.view.cell * (0.5 + k * 1.3),
-      );
+      const k = Math.max(0, Math.min(1, (t - fx.t) / 0.6));
+      const cx = Math.round(this.view.left + (fx.col + 0.5) * this.view.cell);
+      const cy = Math.round(this.view.top + (fx.lane + 0.5) * this.view.cell);
+      const radius = Math.max(2, Math.round(this.view.cell * (0.3 + k * 1.1)));
+      const color = k < 0.33 ? VGA.yellow : k < 0.66 ? VGA.red : VGA.maroon;
+      pixelEllipseOutline(g, cx, cy, radius, Math.max(2, Math.round(radius * 0.72)), color, 2);
+      if (k < 0.5) {
+        const arm = Math.max(2, Math.round(this.view.cell * 0.22));
+        pixelRect(g, cx - arm, cy, arm * 2, 2, VGA.yellow);
+        pixelRect(g, cx, cy - arm, 2, arm * 2, VGA.yellow);
+      }
     }
 
     label = this.drawCursors(g, label);
@@ -669,79 +912,144 @@ export class SproutDefenseScene extends Phaser.Scene {
     }
   }
 
-  private drawPlant(g: Phaser.GameObjects.Graphics, plant: PlantUnit, t: number, alpha = 1): void {
+  private drawPlant(
+    g: Phaser.GameObjects.Graphics,
+    plant: PlantUnit,
+    t: number,
+    preview = false,
+  ): void {
     const def = PLANTS[plant.kind];
-    const { x, y: baseY } = this.cellCenter(plant.lane, plant.col);
-    const y = baseY + Math.sin(t * 3 + plant.id) * 1.5;
-    const radius = this.view.cell * 0.3;
-    g.fillStyle(colorOf(def.color), alpha);
-    if (def.role === "shooter") {
-      g.fillRect(x + 4, y - radius * 0.35, radius * 1.3, radius * 0.7);
-      g.fillCircle(x - radius * 0.2, y, radius);
-    } else if (def.role === "frost") {
-      g.fillTriangle(x - radius, y, x, y - radius * 1.3, x + radius, y);
-      g.fillTriangle(x - radius, y, x, y + radius * 1.3, x + radius, y);
-    } else if (def.role === "producer") {
-      const pulse = plant.pulse !== undefined && t - plant.pulse < 0.4 ? 1.2 : 1;
-      for (let i = 0; i < 8; i += 1) {
-        g.fillCircle(
-          x + Math.cos(i * 0.785) * radius * 0.9 * pulse,
-          y + Math.sin(i * 0.785) * radius * 0.9 * pulse,
-          radius * 0.4,
-        );
-      }
-      g.fillCircle(x, y, radius * 0.7 * pulse);
-    } else if (def.role === "wall") {
-      g.fillRoundedRect(x - radius, y - radius * 1.3, radius * 2, radius * 2.6, 8);
-    } else {
-      g.fillCircle(x, y + 4, radius);
-      g.lineStyle(3, 0x78350f, alpha);
-      g.lineBetween(x, y - radius * 0.7, x + 6, y - radius * 1.2);
+    const { x: centerX, y: baseY } = this.cellCenter(plant.lane, plant.col);
+    const bob = Math.round(Math.sin(t * 3 + plant.id) * 1.5);
+    const cx = Math.round(centerX);
+    const cy = Math.round(baseY + bob);
+    const scale = Math.max(1, Math.floor(this.view.cell / 16));
+    const base = snapToPalette(def.color);
+    const palette = preview ? { K: LAWN_LIGHT } : this.plantPalette(plant.kind, base);
+
+    if (!preview) {
+      pixelEllipse(
+        g,
+        cx,
+        Math.round(baseY + this.view.cell * 0.3),
+        Math.round(this.view.cell * 0.24),
+        Math.max(1, Math.round(this.view.cell * 0.05)),
+        LAWN_DEEP,
+      );
+    }
+    stampSprite(g, PLANT_SPRITES[plant.kind], palette, cx, cy, scale);
+
+    if (!preview && def.role === "producer" && plant.pulse !== undefined && t - plant.pulse < 0.4) {
+      const r = Math.round(this.view.cell * 0.34);
+      pixelRect(g, cx - r - 1, cy - 1, 3, 3, SUN);
+      pixelRect(g, cx + r - 1, cy - 1, 3, 3, SUN);
+      pixelRect(g, cx - 1, cy - r - 1, 3, 3, SUN);
+      pixelRect(g, cx - 1, cy + r - 1, 3, 3, SUN);
     }
 
     if (plant.hp < def.hp) {
-      this.drawBar(g, x, this.view.top + plant.lane * this.view.cell + 4, plant.hp / def.hp, 0x16a34a);
+      this.drawBar(g, cx, this.view.top + plant.lane * this.view.cell + 4, plant.hp / def.hp, HP_PLANT);
     }
+  }
+
+  private plantPalette(kind: PlantKind, base: number): Record<string, number> {
+    const palette: Record<string, number> = {
+      K: INK,
+      B: base,
+      L: VGA.white,
+      D: shadeOf(base),
+      S: VGA.green,
+      G: LAWN_LIGHT,
+      Y: SUN,
+      O: SOIL,
+      M: VGA.maroon,
+      W: VGA.white,
+    };
+    if (kind === "bark") palette.L = MIX.brownLight;
+    return palette;
   }
 
   private drawZombie(g: Phaser.GameObjects.Graphics, zombie: ZombieUnit, t: number): void {
     const def = ZOMBIES[zombie.kind];
     const cell = this.view.cell;
-    const x = this.view.left + zombie.x * cell;
-    let y = this.view.top + (zombie.lane + 0.5) * cell + cell * 0.1;
+    const x = Math.round(this.view.left + zombie.x * cell);
+    const laneCenter = Math.round(this.view.top + (zombie.lane + 0.5) * cell);
+    let y = Math.round(this.view.top + (zombie.lane + 0.5) * cell + cell * 0.1);
     if (zombie.jump !== undefined && t - zombie.jump < 0.35) {
-      y -= Math.sin(((t - zombie.jump) / 0.35) * Math.PI) * cell * 0.4;
+      y -= Math.round(Math.sin(((t - zombie.jump) / 0.35) * Math.PI) * cell * 0.4);
     }
-    const bodyW = cell * (zombie.kind === "runner" ? 0.24 : zombie.kind === "tank" ? 0.36 : 0.3);
-    const bodyH = cell * 0.5;
-    const wobble = Math.sin(t * 6 + zombie.id) * 3;
-    g.fillStyle(0x475569, 1);
-    g.fillRect(x - bodyW * 0.3 + wobble, y + bodyH * 0.35, bodyW * 0.28, bodyH * 0.25);
-    g.fillRect(x + bodyW * 0.05 - wobble, y + bodyH * 0.35, bodyW * 0.28, bodyH * 0.25);
-    g.fillStyle(colorOf(def.color), 1);
-    g.fillRoundedRect(x - bodyW / 2, y - bodyH / 2, bodyW, bodyH, 7);
-    g.fillRect(x - bodyW / 2 - bodyW * 0.5, y - bodyH * 0.2, bodyW * 0.55, bodyH * 0.16);
-    g.fillStyle(0xd9dec8, 1);
-    g.fillCircle(x - 2, y - bodyH * 0.65, cell * 0.13);
-    if (zombie.kind === "tank") {
-      g.fillStyle(0xcbd5e1, 1);
-      g.fillRoundedRect(x - cell * 0.16, y - bodyH * 1.05, cell * 0.3, cell * 0.14, 3);
-    }
+    const wobble = Math.round(Math.sin(t * 6 + zombie.id) * 2);
+    const scale = Math.max(1, Math.floor(cell / 18));
+    const base = snapToPalette(def.color);
+    const palette = this.zombiePalette(base);
+
+    pixelEllipse(
+      g,
+      x,
+      laneCenter + Math.round(cell * 0.3),
+      Math.round(cell * 0.2),
+      Math.max(1, Math.round(cell * 0.04)),
+      LAWN_DEEP,
+    );
+    stampSprite(g, ZOMBIE_SPRITES[zombie.kind], palette, x + wobble, y, scale);
+
     if (zombie.slow > 0) {
-      g.lineStyle(3, 0x22d3ee, 1);
-      g.strokeRect(x - bodyW / 2 - 3, y - bodyH * 0.95, bodyW + 6, bodyH * 1.7);
+      const halfW = Math.round((13 * scale) / 2);
+      const halfH = Math.round((11 * scale) / 2);
+      for (const [dx, dy] of [
+        [-halfW, -halfH],
+        [halfW - 2, -halfH],
+        [-halfW, halfH - 2],
+        [halfW - 2, halfH - 2],
+      ] as const) {
+        pixelRect(g, x + wobble + dx, y + dy, 2, 2, SLOW);
+      }
     }
     if (zombie.hp < zombie.maxHp) {
-      this.drawBar(g, x, y - bodyH * 1.15, zombie.hp / zombie.maxHp, 0x7c3aed);
+      this.drawBar(g, x, y - Math.round((11 * scale) / 2) - 6, zombie.hp / zombie.maxHp, HP_ZOMBIE);
     }
   }
 
+  private zombiePalette(base: number): Record<string, number> {
+    return {
+      K: INK,
+      B: base,
+      D: shadeOf(base),
+      L: VGA.white,
+      S: VGA.silver,
+      W: VGA.white,
+    };
+  }
+
   private drawBar(g: Phaser.GameObjects.Graphics, x: number, y: number, fraction: number, color: number): void {
-    const width = Math.max(18, this.view.cell * 0.5);
-    g.fillStyle(0x000000, 0.35);
-    g.fillRect(x - width / 2, y, width, 4);
-    g.fillStyle(color, 1);
-    g.fillRect(x - width / 2, y, width * Math.max(0, Math.min(1, fraction)), 4);
+    const width = Math.max(18, Math.round(this.view.cell * 0.5));
+    const bx = Math.round(x - width / 2);
+    const by = Math.round(y);
+    const filled = Math.max(0, Math.min(1, fraction));
+    pixelRect(g, bx - 1, by - 1, width + 2, 6, INK);
+    pixelRect(g, bx, by, width, 4, MIX.deepGray);
+    pixelRect(g, bx, by, Math.round(width * filled), 4, color);
+  }
+
+  /** Stepped corner brackets around the placement cursor. */
+  private bracket(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const arm = Math.max(4, Math.round(Math.min(w, h) * 0.22));
+    const t = 2;
+    pixelRect(g, x, y, arm, t, color);
+    pixelRect(g, x, y, t, arm, color);
+    pixelRect(g, x + w - arm, y, arm, t, color);
+    pixelRect(g, x + w - t, y, t, arm, color);
+    pixelRect(g, x, y + h - t, arm, t, color);
+    pixelRect(g, x, y + h - arm, t, arm, color);
+    pixelRect(g, x + w - arm, y + h - t, arm, t, color);
+    pixelRect(g, x + w - t, y + h - arm, t, arm, color);
   }
 
   private drawCursors(g: Phaser.GameObjects.Graphics, labelStart: number): number {
@@ -750,32 +1058,57 @@ export class SproutDefenseScene extends Phaser.Scene {
     const cell = this.view.cell;
     for (const controller of this.controllers) {
       const center = this.cellCenter(controller.lane, controller.col);
+      const cx = Math.round(center.x);
+      const cy = Math.round(center.y);
       if (controller.side === "plants") {
         const kinds = state.avail.plants;
         const kind = kinds.length
           ? kinds[((controller.selected % kinds.length) + kinds.length) % kinds.length]
           : undefined;
+        const busy = state.plants.some(
+          (plant) => plant.lane === controller.lane && plant.col === controller.col,
+        );
+        const color = busy ? BREACH : LAWN_LIGHT;
+        const half = Math.floor(cell / 2);
+        ditherFill(
+          g,
+          cx - half + 2,
+          cy - half + 2,
+          cell - 4,
+          cell - 4,
+          controller.lane % 2 === 0 ? LAWN : LAWN_DEEP,
+          color,
+          DITHER.check25,
+          4,
+        );
         if (kind) {
           this.drawPlant(
             g,
             { id: 0, kind, lane: controller.lane, col: controller.col, hp: 1e9, cd: 0 },
             0,
-            0.3,
+            true,
           );
         }
-        const busy = state.plants.some(
-          (plant) => plant.lane === controller.lane && plant.col === controller.col,
-        );
-        g.lineStyle(3, busy ? 0xef4444 : 0x4ade80, 1);
-        g.strokeRect(center.x - cell / 2 + 2, center.y - cell / 2 + 2, cell - 4, cell - 4);
+        this.bracket(g, cx - half + 2, cy - half + 2, cell - 4, cell - 4, color);
       } else {
-        g.fillStyle(SPAWN_STRIP, 0.12);
-        g.fillRect(this.view.left, this.view.top + controller.lane * cell, this.view.boardW, cell);
-        g.fillStyle(SPAWN_STRIP, 1);
-        const arrowX = this.view.left + this.view.boardW - 6;
-        const arrowY = this.view.top + (controller.lane + 0.5) * cell;
-        g.fillTriangle(arrowX, arrowY, arrowX - 16, arrowY - 9, arrowX - 16, arrowY + 9);
-        label = this.cardLabel(label, arrowX - 24, arrowY - 14, "SEND", 9, "#c4b5fd");
+        const laneY = this.view.top + controller.lane * cell;
+        ditherFill(
+          g,
+          this.view.left,
+          laneY,
+          this.view.boardW,
+          cell,
+          controller.lane % 2 === 0 ? LAWN : LAWN_DEEP,
+          SPAWN_LIGHT,
+          DITHER.check25,
+          4,
+        );
+        const arrowX = this.view.left + this.view.boardW - 10;
+        const arrowY = Math.round(this.view.top + (controller.lane + 0.5) * cell);
+        pixelRect(g, arrowX - 4, arrowY - 8, 8, 16, PAPER);
+        pixelRect(g, arrowX - 10, arrowY - 6, 8, 12, PAPER);
+        pixelRect(g, arrowX - 16, arrowY - 3, 8, 6, PAPER);
+        label = this.cardLabel(label, arrowX - 26, arrowY - 20, "SEND", 12, hex(VGA.white), 1);
       }
     }
     return label;
@@ -789,23 +1122,23 @@ export class SproutDefenseScene extends Phaser.Scene {
     this.controllers.forEach((controller, row) => {
       const y = this.view.deckTop + row * 58;
       const isPlants = controller.side === "plants";
+      const kindColor = isPlants ? LAWN_LIGHT : SPAWN_LIGHT;
+
+      /* Header chip, then the resource in a sunken well. */
+      pixelRect(g, 8, y + 5, 6, 6, kindColor);
+      pixelRect(g, 8, y + 5, 3, 3, PAPER);
+      label = this.cardLabel(label, 18, y + 2, isPlants ? "PLANTS" : "ZOMBIES", 12, hex(PAPER));
+      wellRect(g, this.view.width - 58, y + 1, 50, 15, PAPER, { thickness: 1 });
       label = this.cardLabel(
         label,
-        8,
+        this.view.width - 12,
         y + 2,
-        isPlants ? "PLANTS" : "ZOMBIES",
-        10,
-        isPlants ? "#4ade80" : "#c4b5fd",
-      );
-      label = this.cardLabel(
-        label,
-        this.view.width - 8,
-        y + 1,
         String(Math.floor(state.res[controller.side])),
         12,
-        "#f8fafc",
+        hex(INK),
         1,
       );
+
       const kinds = isPlants ? state.avail.plants : state.avail.zombies;
       const cardW = Math.max(52, Math.min(96, (this.view.width - 16) / Math.max(1, kinds.length) - 4));
       kinds.forEach((kind, index) => {
@@ -818,18 +1151,68 @@ export class SproutDefenseScene extends Phaser.Scene {
         const cooldown = def.cooldown > 0 ? Math.min(1, remaining / def.cooldown) : 0;
         const affordable = state.res[controller.side] >= def.cost;
         const selected = controller.selected === index;
-        g.fillStyle(CARD_BG, 0.95);
-        g.fillRoundedRect(x, cardY, cardW, cardH, 8);
-        g.lineStyle(selected ? 2 : 1, selected ? 0x4ade80 : CARD_LINE, 1);
-        g.strokeRoundedRect(x, cardY, cardW, cardH, 8);
-        g.fillStyle(colorOf(def.color), affordable ? 1 : 0.4);
-        g.fillRoundedRect(x + 5, cardY + 6, 10, 10, 3);
-        if (cooldown > 0) {
-          g.fillStyle(0x000000, 0.45);
-          g.fillRect(x, cardY + cardH - cardH * cooldown, cardW, cardH * cooldown);
+        const base = snapToPalette(def.color);
+
+        /* Card face: raised chrome, pressed when selected. */
+        bevelRect(g, x, cardY, cardW, cardH, {
+          fill: selected ? MIX.silverLight : CHROME,
+          raised: !selected,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+        if (selected) {
+          pixelRect(g, x + 2, cardY + 2, cardW - 4, 1, TITLE);
+          pixelRect(g, x + 2, cardY + cardH - 3, cardW - 4, 1, TITLE);
         }
-        label = this.cardLabel(label, x + 18, cardY + 4, def.name, 9, affordable ? TEXT_COLOR : MUTED_COLOR);
-        label = this.cardLabel(label, x + 5, cardY + 20, String(def.cost), 9, "#fde047");
+
+        /* Icon well with the unit's pixel sprite. */
+        const iconX = x + 3;
+        const iconY = cardY + 3;
+        wellRect(g, iconX, iconY, 14, 14, PAPER, { thickness: 1 });
+        if (isPlants) {
+          stampSprite(
+            g,
+            PLANT_SPRITES[kind as PlantKind],
+            this.plantPalette(kind as PlantKind, base),
+            iconX + 7,
+            iconY + 7,
+            1,
+          );
+        } else {
+          stampSprite(g, ZOMBIE_SPRITES[kind as ZombieKind], this.zombiePalette(base), iconX + 7, iconY + 7, 1);
+        }
+
+        const name = fitLabel(def.name, cardW - 21);
+        label = this.cardLabel(label, x + 19, cardY + 2, name, 12, hex(affordable ? INK : MIX.inkMuted));
+
+        /* Cost row: sun coin for plants, brain for zombies. */
+        if (isPlants) {
+          pixelRect(g, x + 4, cardY + 21, 5, 5, SUN_DEEP);
+          pixelRect(g, x + 5, cardY + 22, 3, 3, SUN);
+        } else {
+          pixelRect(g, x + 4, cardY + 21, 6, 5, MIX.deepPurple);
+          pixelRect(g, x + 5, cardY + 22, 4, 3, SPAWN_LIGHT);
+        }
+        label = this.cardLabel(
+          label,
+          x + 12,
+          cardY + 19,
+          String(def.cost),
+          12,
+          hex(affordable ? INK : MIX.inkMuted),
+        );
+
+        /* Cooldown: sunken meter plus a dithered veil on the icon. */
+        const trackX = x + cardW - 7;
+        const trackY = cardY + 21;
+        const trackH = 12;
+        wellRect(g, trackX, trackY, 4, trackH, MIX.deepGray, { thickness: 1 });
+        if (cooldown > 0) {
+          const fillH = Math.max(1, Math.round((trackH - 2) * cooldown));
+          pixelRect(g, trackX + 1, trackY + 1 + (trackH - 2 - fillH), 2, fillH, CHROME_DARK);
+          ditherFill(g, iconX, iconY, 14, 14, PAPER, CHROME, DITHER.check50, 2);
+        }
         this.cardRects.push({ row, index, x, y: cardY, w: cardW, h: cardH });
       });
     });
@@ -847,16 +1230,15 @@ export class SproutDefenseScene extends Phaser.Scene {
   ): number {
     let node = this.labels[index];
     if (!node) {
-      node = this.add
-        .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_COLOR })
-        .setDepth(20);
+      node = this.add.text(0, 0, "", pixelTextStyle(12, hex(VGA.white))).setDepth(20);
       this.labels[index] = node;
     }
+    const snapped = size >= 24 ? 24 : size >= 16 ? 16 : size >= 14 ? 14 : 12;
     node
-      .setPosition(x, y)
+      .setPosition(Math.round(x), Math.round(y))
       .setOrigin(originX, 0)
       .setText(text)
-      .setFontSize(size)
+      .setFontSize(snapped)
       .setColor(color)
       .setVisible(true);
     return index + 1;

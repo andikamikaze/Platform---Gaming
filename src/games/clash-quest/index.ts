@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TROOPS, TROOP_KEYS } from "./logic";
 import type { OnlineClashAction, OnlineClashState } from "./online";
@@ -47,41 +48,31 @@ class ClashQuestGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const action = (label: string, cheat: "coins" | "spawn" | "refill" | "win"): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.shell.hideDialog("cheats");
-            this.scene.applyCheat(cheat);
-          },
-        },
-        label,
-      );
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", { text: "Legacy cheats: they can unlock levels and grant coins." }),
-        h(
-          "div",
-          { class: "shell-cheats" },
+    const action = (label: string, cheat: "coins" | "spawn" | "refill" | "win") =>
+      cheatAction(cheat, label, () => {
+        this.shell.hideDialog("cheats");
+        this.scene.applyCheat(cheat);
+      });
+    this.shell.showCheats({
+      note: "Legacy cheats: they can unlock levels and grant coins.",
+      sections: [
+        cheatSection("actions", "Actions", [
           action("+500 Coins", "coins"),
           action("Spawn Tier-4 Troop", "spawn"),
           action("Refill Grid", "refill"),
           action("Instant Win", "win"),
-        ),
-      ),
+        ]),
+      ],
     });
   }
 

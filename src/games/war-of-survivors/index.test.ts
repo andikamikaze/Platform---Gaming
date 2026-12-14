@@ -34,12 +34,15 @@ describe("war-of-survivors game wiring", () => {
       "guard",
       "board",
       "heal",
+      "dig",
+      "build",
+      "scout",
       "end",
       "hint",
     ]);
     expect(game.scenes).toHaveLength(1);
-    expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(10);
-    expect(shell.root.querySelectorAll(".shell-key.dpad")).toHaveLength(4);
+    expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(12);
+    expect(shell.root.querySelectorAll(".shell-stick")).toHaveLength(1);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

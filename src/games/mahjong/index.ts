@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MahjongScene } from "./scene";
 
@@ -37,38 +38,27 @@ class MahjongGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests or level progress.",
-      }),
-      actions: [
-        {
-          label: `Unlimited hints & shuffles: ${this.scene.infiniteEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleInfiniteCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Reveal matching pairs: ${this.scene.revealEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        { label: "Hint a pair", onClick: () => this.scene.hintCheat() },
-        { label: "Shuffle the board", onClick: () => this.scene.shuffleCheat() },
-        {
-          label: "Clear the board (sweep)",
-          variant: "primary",
-          onClick: () => this.scene.sweepCheat(),
-        },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are not saved as personal bests or level progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("infinite", "Unlimited hints & shuffles", scene.infiniteEnabled, () =>
+            scene.toggleInfiniteCheat(),
+          ),
+          cheatToggle("reveal", "Reveal matching pairs", scene.revealEnabled, () =>
+            scene.toggleRevealCheat(),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint a pair", () => scene.hintCheat()),
+          cheatAction("shuffle", "Shuffle the board", () => scene.shuffleCheat()),
+          cheatAction("sweep", "Clear the board (sweep)", () => scene.sweepCheat(), {
+            variant: "primary",
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

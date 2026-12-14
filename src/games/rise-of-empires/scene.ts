@@ -7,6 +7,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BUILD,
@@ -264,87 +265,47 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
   }
 
   openCheats(): void {
-    const me = this.state.players[0];
-    const passive = this.state.cheats.botPassive;
-    const cheatButton = (label: string, kind: "res" | "troops" | "heal" | "build" | "weaken" | "win" | "passive"): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.cheat(kind);
-            this.openCheats();
-          },
-        },
-        label,
-      );
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat hanya untuk mode AI. Kemenangan cheat tetap dihitung seperti di game lama.",
-      }),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        cheatButton("+1000 semua sumber daya", "res"),
-        cheatButton("+20 setiap pasukan", "troops"),
-        cheatButton("Pulihkan kota & luka", "heal"),
-        cheatButton("Bangunan level max", "build"),
-        cheatButton("Lemahkan lawan", "weaken"),
-        cheatButton("Menang instan", "win"),
-        cheatButton(`Bot pasif: ${passive ? "ON" : "OFF"}`, "passive"),
-      ),
-      h("h3", { text: "Hint" }),
-      h("p", { text: hintText(this.state, 0) }),
-      h("h3", { text: "Level" }),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            disabled: this.levelIndex <= 1,
-            onclick: () => this.previousLevel(),
-          },
-          "Level sebelumnya",
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            disabled: this.levelIndex >= this.progress.unlocked,
-            onclick: () => this.nextLevel(),
-          },
-          "Level berikutnya",
-        ),
-        h(
-          "button",
-          { class: "shell-button", type: "button", onclick: () => this.openCampaignDialog() },
-          "Pilih level...",
-        ),
-      ),
-      h("h3", { text: "Kota" }),
-      h("p", {
-        text: `HP ${me.hp} - pasukan ${tot(me.army)} - luka ${woundedTotal(me)} - kapasitas ${capOf(me)}`,
-      }),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        this.button("Menyerah...", () => this.confirmSurrender()),
-      ),
-    );
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: `Cheats - Level ${this.levelIndex}`,
-      wide: true,
-      body,
-      actions: [{ label: "Tutup" }],
+    this.shell.showCheats(() => {
+      const me = this.state.players[0];
+      return {
+        note: "Cheat hanya untuk mode AI. Kemenangan cheat tetap dihitung seperti di game lama.",
+        sections: [
+          cheatSection("cheats", "Cheats", [
+            cheatAction("res", "+1000 semua sumber daya", () => this.cheat("res")),
+            cheatAction("troops", "+20 setiap pasukan", () => this.cheat("troops")),
+            cheatAction("heal", "Pulihkan kota & luka", () => this.cheat("heal")),
+            cheatAction("build", "Bangunan level max", () => this.cheat("build")),
+            cheatAction("weaken", "Lemahkan lawan", () => this.cheat("weaken")),
+            cheatAction("win", "Menang instan", () => this.cheat("win")),
+            cheatToggle("passive", "Bot pasif", this.state.cheats.botPassive, () =>
+              this.cheat("passive"),
+            ),
+          ]),
+          cheatSection("hint", "Hint", [
+            cheatCustom("hint", "Hint", h("p", { text: hintText(this.state, 0) })),
+          ]),
+          cheatSection("level", `Level ${this.levelIndex}`, [
+            cheatAction("prev", "Level sebelumnya", () => this.previousLevel(), {
+              disabled: this.levelIndex <= 1,
+            }),
+            cheatAction("next", "Level berikutnya", () => this.nextLevel(), {
+              disabled: this.levelIndex >= this.progress.unlocked,
+            }),
+            cheatAction("pick", "Pilih level...", () => this.openCampaignDialog()),
+          ]),
+          cheatSection("city", "Kota", [
+            cheatCustom(
+              "stats",
+              "Status",
+              h("p", {
+                text: `HP ${me.hp} - pasukan ${tot(me.army)} - luka ${woundedTotal(me)} - kapasitas ${capOf(me)}`,
+              }),
+            ),
+            cheatAction("surrender", "Menyerah...", () => this.confirmSurrender()),
+          ]),
+        ],
+      };
     });
   }
 

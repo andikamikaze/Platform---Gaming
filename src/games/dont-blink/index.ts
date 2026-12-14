@@ -1,8 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DontBlinkScene } from "./scene";
-import type { CheatName } from "./session";
 
 class DontBlinkGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -36,46 +36,24 @@ class DontBlinkGame implements GameInstance {
   }
 
   cheats(): void {
-    const toggle = (name: CheatName, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.toggleCheat(name);
-            this.cheats();
-          },
-        },
-        `${label}: ${this.scene.isCheatOn(name) ? "ON" : "OFF"}`,
-      );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Cheats are local to your screen. The clock pauses while this menu is open.",
-        }),
-        toggle("reveal", "Reveal target"),
-        toggle("slow", "Slow watch x2.5"),
-        toggle("lives", "Infinite lives"),
-        toggle("auto", "Auto spot"),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.shell.hideDialog("cheats");
-              this.scene.hint();
-            },
-          },
-          "Show a hint",
-        ),
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats are local to your screen. The clock pauses while this menu is open.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal target", scene.isCheatOn("reveal"), () => scene.toggleCheat("reveal")),
+          cheatToggle("slow", "Slow watch x2.5", scene.isCheatOn("slow"), () => scene.toggleCheat("slow")),
+          cheatToggle("lives", "Infinite lives", scene.isCheatOn("lives"), () => scene.toggleCheat("lives")),
+          cheatToggle("auto", "Auto spot", scene.isCheatOn("auto"), () => scene.toggleCheat("auto")),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Show a hint", () => {
+            this.shell.hideDialog("cheats");
+            scene.hint();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

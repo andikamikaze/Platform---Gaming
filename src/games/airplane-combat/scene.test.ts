@@ -31,11 +31,28 @@ vi.mock("phaser", () => {
     setColor(): this { return this; }
     setFontSize(): this { return this; }
     setPosition(): this { return this; }
+    setSize(): this { return this; }
     setVisible(): this { return this; }
   }
 
+  class CanvasTextureStub {
+    context = {
+      fillStyle: "#000000",
+      fillRect: (..._args: unknown[]): void => undefined,
+    };
+    refresh(): this { return this; }
+  }
+
   class Scene {
-    add = { graphics: () => new Stub(), text: () => new Stub() };
+    add = {
+      graphics: () => new Stub(),
+      text: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: (): boolean => false,
+      createCanvas: (): CanvasTextureStub => new CanvasTextureStub(),
+    };
     scale = { width: 800, height: 600, on: () => undefined, off: () => undefined };
     input = {
       keyboard: { on: () => undefined, off: () => undefined },

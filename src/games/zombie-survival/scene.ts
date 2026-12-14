@@ -1,23 +1,37 @@
 /*
  * Phaser view for Zombie Survival. Rules and the simulation live in logic.ts
- * and the campaign state in session.ts; this file draws the arena, zombies,
- * loot, shots and effects, and turns keyboard, pointer and touch-pad input into
- * seat inputs.
+ * and the campaign state in session.ts; this file draws the arena in the
+ * shared pixel kit (VGA palette, beveled tiles, stepped sprites), and turns
+ * keyboard, pointer and touch-pad input into seat inputs.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import type { GameMenuData } from "../../engine/types";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CELL,
   COLS,
   H,
-  PLAYER_PALETTES,
   RARITY,
   ROWS,
   SKILL_BY_ID,
   W,
   WEAPONS,
-  ZTYPES,
   clamp,
   type CheatAction,
   type CheatFlags,
@@ -33,7 +47,6 @@ import type { ZombieOnlineInput } from "./online";
 import { ZombieSession, type ZombieResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 interface Projection {
   s: number;
@@ -44,25 +57,97 @@ interface Projection {
 export interface ZombieSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+  onMenu: () => void;
 }
 
-const COL = {
-  bg: 0x171b16,
-  arena: 0x161a15,
-  arenaEdge: 0x2a3327,
-  obstacle: 0x262b24,
-  obstacleEdge: 0x3a4136,
-  dot: 0xffffff,
-  white: 0xffffff,
-  danger: 0xef4444,
-  boss: 0xa78bfa,
-  bossEdge: 0xddd6fe,
-  gold: 0xfbbf24,
-  green: 0xa3e635,
-  cyan: 0x22d3ee,
-  blue: 0x38bdf8,
-  brown: 0xa16207,
+const C = cartridge("zombie-survival");
+
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  outer: MIX.night,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  field: C.field,
+  fieldDeep: C.fieldDeep,
+  grid: MIX.deepOlive,
+  obstacle: C.surface,
+  obstacleLight: VGA.olive,
+  obstacleDark: MIX.deepGray,
+  ink: VGA.black,
+  white: VGA.white,
+  danger: VGA.red,
+  dangerDeep: MIX.deepMaroon,
+  boss: VGA.purple,
+  bossLight: VGA.magenta,
+  gold: VGA.yellow,
+  green: VGA.lime,
+  cyan: VGA.cyan,
+  blue: VGA.blue,
+  blueDeep: MIX.deepNavy,
+  brown: MIX.brown,
+  brownLight: MIX.brownLight,
+  gray: VGA.gray,
+  silver: VGA.silver,
+  silverLight: MIX.silverLight,
+  olive: VGA.olive,
+  magenta: VGA.magenta,
+  yellow: VGA.yellow,
 } as const;
+
+/** Every palette entry a snapped colour may land on. */
+const PALETTE: readonly number[] = [...Object.values(VGA), ...Object.values(MIX)];
+
+/** Nearest VGA/MIX colour, so every drawn pixel stays on the shared palette. */
+function snap(css: string): number {
+  const value = Number.parseInt(css.replace("#", ""), 16);
+  if (!Number.isFinite(value)) return VGA.white;
+  const r = (value >> 16) & 0xff;
+  const green = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  let best: number = VGA.white;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const candidate of PALETTE) {
+    const dr = ((candidate >> 16) & 0xff) - r;
+    const dg = ((candidate >> 8) & 0xff) - green;
+    const db = (candidate & 0xff) - b;
+    const d = dr * dr + dg * dg + db * db;
+    if (d < bestD) {
+      bestD = d;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function zSkin(type: string): { fill: number; stroke: number } {
+  switch (type) {
+    case "runner":
+      return { fill: VGA.lime, stroke: VGA.yellow };
+    case "brute":
+      return { fill: VGA.olive, stroke: VGA.green };
+    case "boss":
+      return { fill: VGA.purple, stroke: VGA.magenta };
+    default:
+      return { fill: VGA.green, stroke: VGA.lime };
+  }
+}
+
+const PSKIN = [
+  { body: VGA.blue, edge: VGA.cyan, hood: MIX.deepNavy },
+  { body: VGA.yellow, edge: VGA.white, hood: MIX.deepOlive },
+] as const;
+
+const WCOLOR: Record<string, number> = {
+  bat: VGA.yellow,
+  katana: VGA.silver,
+  hammer: VGA.gray,
+  spear: MIX.brown,
+  pistol: VGA.cyan,
+  shotgun: VGA.magenta,
+  smg: VGA.lime,
+  rifle: VGA.purple,
+};
 
 export class ZombieSurvivalScene extends Phaser.Scene {
   readonly session: ZombieSession;
@@ -70,6 +155,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ZombieSceneHooks;
 
+  private fieldTile: Phaser.GameObjects.TileSprite | null = null;
   private bgG: Phaser.GameObjects.Graphics | null = null;
   private entityG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
@@ -116,22 +202,35 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.bg);
+    this.cameras.main.setBackgroundColor(ART.outer);
     this.input.mouse?.disableContextMenu();
+    this.fieldTile = this.add
+      .tileSprite(0, 0, 1, 1, patternTexture(this, "zs-field", C.field, C.fieldDeep, DITHER.check50, 2))
+      .setOrigin(0, 0);
     this.bgG = this.add.graphics();
     this.entityG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: UI_FONT,
-      fontStyle: "bold",
-      color: "#f5f5f4",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "30px" }).setOrigin(0.5).setAlpha(0);
-    this.bannerSub = this.add.text(0, 0, "", { ...textStyle, fontSize: "13px", color: "#d6d3d1" }).setOrigin(0.5).setAlpha(0);
-    this.bossLabel = this.add.text(0, 0, "THE ABOMINATION", { ...textStyle, fontSize: "10px", color: "#e9d5ff" }).setOrigin(0.5).setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#d9f99d" }).setOrigin(0, 1).setAlpha(0);
-    this.toastText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#fef3c7" }).setOrigin(0, 1).setAlpha(0);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(24, hex(VGA.white), { family: "display" }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.bannerSub = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(ART.silverLight)))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.bossLabel = this.add
+      .text(0, 0, "THE ABOMINATION", pixelTextStyle(12, hex(VGA.magenta), { family: "display" }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.hintText = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.lime)))
+      .setOrigin(0, 1)
+      .setAlpha(0);
+    this.toastText = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.yellow)))
+      .setOrigin(0, 1)
+      .setAlpha(0);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -141,7 +240,6 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     this.lastLevel = this.session.levelIndex;
     this.ready = true;
     this.updateHud();
-    if (!this.session.online) this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -156,6 +254,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     this.clockMs += delta;
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
@@ -287,6 +386,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (!this.started && !this.session.online) {
       this.startRun(this.session.levelIndex);
       return;
@@ -306,6 +406,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
+    if (this.shell.isMainMenuOpen()) return;
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -362,6 +463,7 @@ export class ZombieSurvivalScene extends Phaser.Scene {
   }
 
   private pollPad(): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (this.shell.consumePress(0, "hint")) this.hint();
     if (this.shell.consumePress(0, "dash")) this.dash();
     if (!this.started && !this.session.online && this.shell.isControlDown(0, "hit")) {
@@ -423,38 +525,33 @@ export class ZombieSurvivalScene extends Phaser.Scene {
 
   /* -------------------------------- dialogs ------------------------------- */
 
-  private openStartDialog(): void {
-    this.started = false;
-    this.shell.showDialog("start", {
+  menuData(): GameMenuData {
+    return {
+      eyebrow: "Action",
       title: "Zombie Survival",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, grab weapon drops and survive the 100-level campaign.",
-        }),
-        h("p", {
-          text: `Progress: unlocked level ${this.session.unlocked}/${CAMPAIGN_LEVELS} - best score ${this.session.bestScore} - best level ${this.session.bestLevel}.`,
-        }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "Move: WASD / arrows or the touch D-pad. Aim: mouse (auto-aim otherwise)." }),
-          h("li", { text: "Attack: click, Space or HIT. Dash: Shift, right-click or DASH." }),
-          h("li", { text: "1-3 draft a skill - I hint - H help - C cheats - R restart - P pause." }),
-        ),
-      ),
-      actions: [
-        { label: "Start / Continue", variant: "primary", onClick: () => this.startRun(this.session.levelIndex) },
-        { label: "Level 1", onClick: () => this.startRun(1) },
-        { label: "How to play", onClick: () => this.hooks.onHelp() },
+      tagline:
+        "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, grab weapon drops and survive the 100-level campaign.",
+      badges: ["Solo", "Co-op Room"],
+      stats: [
+        { label: "TERBUKA", value: `${this.session.unlocked}/${CAMPAIGN_LEVELS}` },
+        { label: "BEST", value: String(this.session.bestScore) },
       ],
-    });
+      actions: [
+        {
+          id: "continue",
+          label: "Start / Continue",
+          hint: `Level ${this.session.levelIndex}`,
+          primary: true,
+          onSelect: () => this.startRun(this.session.levelIndex),
+        },
+        { id: "level-1", label: "Level 1", onSelect: () => this.startRun(1) },
+        { id: "help", label: "How to play", keepOpen: true, onSelect: () => this.hooks.onHelp() },
+      ],
+      note: `Best level ${this.session.bestLevel} · progress tersimpan otomatis.`,
+    };
   }
 
   private startRun(index: number): void {
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.shell.hideDialog("draft");
     this.draftSig = "";
@@ -540,7 +637,13 @@ export class ZombieSurvivalScene extends Phaser.Scene {
       body: h("div", {}, ...lines.map((line) => h("p", { text: line }))),
       actions: [
         { label: "Retry level", variant: "primary", onClick: () => this.restartLevel() },
-        { label: "Start menu", onClick: () => this.openStartDialog() },
+        {
+          label: "Start menu",
+          onClick: () => {
+            this.shell.hideDialog("result");
+            this.hooks.onMenu();
+          },
+        },
       ],
     });
   }
@@ -579,6 +682,9 @@ export class ZombieSurvivalScene extends Phaser.Scene {
       ox: width / 2 - (W * s) / 2,
       oy: margin + (availableH - H * s) / 2,
     };
+    this.fieldTile
+      ?.setPosition(Math.round(this.px(0)), Math.round(this.py(0)))
+      .setSize(Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s)));
   }
 
   private px(x: number): number {
@@ -604,34 +710,59 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     g.clear();
     const { width, height } = this.scale;
     const s = this.projection.s;
-    g.fillStyle(COL.bg, 1);
-    g.fillRect(0, 0, width, height);
-    g.fillStyle(COL.arena, 1);
-    g.fillRect(this.px(0), this.py(0), W * s, H * s);
+    const ax = Math.round(this.px(0));
+    const ay = Math.round(this.py(0));
+    const aw = Math.max(1, Math.round(W * s));
+    const ah = Math.max(1, Math.round(H * s));
 
+    // Desktop behind the arena window.
+    pixelRect(g, 0, 0, Math.round(width), Math.round(height), ART.outer);
+
+    // Arena floor studs on the dithered field.
     for (let r = 0; r < ROWS; r += 1) {
       for (let c = 0; c < COLS; c += 1) {
-        g.fillStyle(COL.dot, 0.03);
-        g.fillCircle(this.px(c * CELL + CELL / 2), this.py(r * CELL + CELL / 2), 1.3);
+        pixelRect(
+          g,
+          Math.round(this.px(c * CELL + CELL / 2)),
+          Math.round(this.py(r * CELL + CELL / 2)),
+          2,
+          2,
+          ART.grid,
+        );
       }
     }
 
+    // Obstacle blocks: raised beveled tiles with rivets.
     for (const index of this.session.state.blocked) {
       const c = index % COLS;
       const r = (index / COLS) | 0;
-      const x = this.px(c * CELL + 3);
-      const y = this.py(r * CELL + 3);
-      const w = (CELL - 6) * s;
-      g.fillStyle(COL.obstacle, 1);
-      g.fillRoundedRect(x, y, w, w, 7 * s);
-      g.lineStyle(1.5, COL.obstacleEdge, 1);
-      g.strokeRoundedRect(x, y, w, w, 7 * s);
-      g.fillStyle(COL.white, 0.03);
-      g.fillRoundedRect(x + 4 * s, y + 4 * s, w - 8 * s, 4 * s, 2 * s);
+      const x = Math.round(this.px(c * CELL + 3));
+      const y = Math.round(this.py(r * CELL + 3));
+      const w = Math.max(2, Math.round((CELL - 6) * s));
+      bevelRect(g, x, y, w, w, {
+        fill: ART.obstacle,
+        light: ART.obstacleLight,
+        dark: ART.obstacleDark,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, Math.max(0, w - 4), 2, ART.obstacleDark);
+      pixelRect(g, x + 3, y + 3, 2, 2, ART.obstacleLight);
+      pixelRect(g, x + w - 5, y + w - 5, 2, 2, ART.obstacleDark);
     }
 
-    g.lineStyle(2, COL.arenaEdge, 1);
-    g.strokeRect(this.px(0), this.py(0), W * s, H * s);
+    // Raised chrome frame around the sunken playfield well.
+    bevelRect(g, ax - 4, ay - 4, aw + 8, ah + 8, {
+      raised: true,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 3,
+    });
+    bevelRect(g, ax, ay, aw, ah, {
+      raised: false,
+      light: ART.frameLight,
+      dark: ART.frameDark,
+      thickness: 2,
+    });
   }
 
   private drawWorld(): void {
@@ -644,12 +775,18 @@ export class ZombieSurvivalScene extends Phaser.Scene {
 
     /* items */
     for (const item of run.items) {
-      const x = this.px(item.x);
-      const y = this.py(item.y + Math.sin(item.t * 3) * 2.5);
-      const alpha = item.t > 19 ? (Math.sin(item.t * 12) > 0 ? 1 : 0.25) : 1;
-      g.fillStyle(0x000000, 0.25 * alpha);
-      g.fillEllipse(x, y + 9 * s, 16 * s, 5 * s);
-      this.drawItem(g, item.type, item.wkey, x, y, s, alpha);
+      if (item.t > 19 && Math.sin(item.t * 12) <= 0) continue;
+      const x = Math.round(this.px(item.x));
+      const y = Math.round(this.py(item.y + Math.sin(item.t * 3) * 2.5));
+      pixelEllipse(
+        g,
+        x,
+        Math.round(this.py(item.y) + Math.max(1, Math.round(9 * s))),
+        Math.max(2, Math.round(8 * s)),
+        Math.max(1, Math.round(2.5 * s)),
+        ART.ink,
+      );
+      this.drawItem(g, item.type, item.wkey, x, y, s);
     }
 
     /* zombies */
@@ -664,18 +801,13 @@ export class ZombieSurvivalScene extends Phaser.Scene {
       const n = player.stats.orbits;
       for (let i = 0; i < n; i += 1) {
         const a = run.time * 3.2 + (i * Math.PI * 2) / n;
-        const bx = this.px(player.x + Math.cos(a) * 34);
-        const by = this.py(player.y + Math.sin(a) * 34);
-        g.fillStyle(0xe2e8f0, 1);
-        g.beginPath();
-        g.moveTo(bx, by - 7 * s);
-        g.lineTo(bx + 3 * s, by);
-        g.lineTo(bx, by + 7 * s);
-        g.lineTo(bx - 3 * s, by);
-        g.closePath();
-        g.fillPath();
-        g.lineStyle(1, 0x94a3b8, 1);
-        g.strokePath();
+        const bx = Math.round(this.px(player.x + Math.cos(a) * 34));
+        const by = Math.round(this.py(player.y + Math.sin(a) * 34));
+        const rr = Math.max(2, Math.round(7 * s));
+        for (let dy = -rr; dy <= rr; dy += 2) {
+          const span = Math.max(0, Math.round((1 - Math.abs(dy) / rr) * 2));
+          pixelRect(g, bx - span, by + dy, span * 2 + 1, 2, dy < 0 ? ART.white : ART.silver);
+        }
       }
     }
 
@@ -685,33 +817,37 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     /* shots */
     for (const shot of run.shots) {
       const d = Math.hypot(shot.vx, shot.vy) || 1;
-      const x1 = this.px(shot.x - (shot.vx / d) * 6);
-      const y1 = this.py(shot.y - (shot.vy / d) * 6);
-      const x2 = this.px(shot.x + (shot.vx / d) * 6);
-      const y2 = this.py(shot.y + (shot.vy / d) * 6);
-      g.lineStyle((shot.pierce > 0 ? 3 : 2.5) * s, Phaser.Display.Color.HexStringToColor(shot.c).color, 1);
-      g.lineBetween(x1, y1, x2, y2);
+      const x1 = Math.round(this.px(shot.x - (shot.vx / d) * 6));
+      const y1 = Math.round(this.py(shot.y - (shot.vy / d) * 6));
+      const x2 = Math.round(this.px(shot.x + (shot.vx / d) * 6));
+      const y2 = Math.round(this.py(shot.y + (shot.vy / d) * 6));
+      pixelLine(g, x1, y1, x2, y2, snap(shot.c), Math.max(1, Math.round((shot.pierce > 0 ? 3 : 2.5) * s)));
     }
 
     /* aim reticle */
     const me = this.localPlayer();
     if (this.pointerAim && me?.alive && run.phase === "fight") {
-      g.lineStyle(1.5 * s, COL.green, 0.8);
-      g.strokeCircle(this.px(this.pointerAim.x), this.py(this.pointerAim.y), 6 * s);
+      const rx = Math.round(this.px(this.pointerAim.x));
+      const ry = Math.round(this.py(this.pointerAim.y));
+      const rr = Math.max(3, Math.round(6 * s));
+      pixelEllipseOutline(g, rx, ry, rr, rr, ART.green, 2);
+      pixelRect(g, rx - 1, ry - 1, 3, 3, ART.green);
     }
 
     /* boss bar */
     const boss = run.bossId !== null ? run.zombies.find((z) => z.id === run.bossId) : null;
     if (boss) {
-      const barW = Math.min(W * 0.7, 340) * s;
-      const barX = this.px(W / 2) - barW / 2;
-      const barY = this.py(8);
-      g.fillStyle(COL.white, 0.13);
-      g.fillRoundedRect(barX, barY, barW, 7 * s, 3.5 * s);
-      g.fillStyle(COL.boss, 1);
-      g.fillRoundedRect(barX, barY, Math.max(0, barW * clamp(boss.hp / Math.max(1, boss.maxHp), 0, 1)), 7 * s, 3.5 * s);
-      g.lineStyle(1, COL.white, 0.25);
-      g.strokeRoundedRect(barX, barY, barW, 7 * s, 3.5 * s);
+      const barW = Math.max(24, Math.round(Math.min(W * 0.7, 340) * s));
+      const barH = Math.max(4, Math.round(6 * s));
+      const barX = Math.round(this.px(W / 2) - barW / 2);
+      const barY = Math.round(this.py(8));
+      wellRect(g, barX - 2, barY - 2, barW + 4, barH + 4, ART.ink, {
+        thickness: 1,
+        light: ART.frameLight,
+        dark: ART.frameDark,
+      });
+      pixelRect(g, barX, barY, barW, barH, ART.dangerDeep);
+      pixelRect(g, barX, barY, Math.round(barW * clamp(boss.hp / Math.max(1, boss.maxHp), 0, 1)), barH, ART.bossLight);
     }
   }
 
@@ -722,102 +858,106 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     x: number,
     y: number,
     s: number,
-    alpha: number,
   ): void {
+    const unit = Math.max(1, Math.round(2 * s));
     if (type === "weapon") {
-      const weapon = wkey ? WEAPONS[wkey] : WEAPONS.bat;
-      const color = Phaser.Display.Color.HexStringToColor(weapon.color).color;
-      g.fillStyle(0x1e293b, alpha);
-      g.fillRoundedRect(x - 9 * s, y - 8 * s, 18 * s, 16 * s, 3 * s);
-      g.lineStyle(1.5 * s, color, alpha);
-      g.strokeRoundedRect(x - 9 * s, y - 8 * s, 18 * s, 16 * s, 3 * s);
-      g.lineBetween(x - 5 * s, y + 4 * s, x + 6 * s, y - 5 * s);
+      const color = WCOLOR[wkey ?? "bat"] ?? ART.gold;
+      const half = Math.round(8 * s);
+      bevelRect(g, x - half, y - Math.round(7 * s), half * 2, Math.round(14 * s), {
+        fill: ART.ink,
+        light: ART.silver,
+        dark: ART.frameDark,
+        thickness: 1,
+      });
+      pixelLine(g, x - Math.round(5 * s), y + Math.round(4 * s), x + Math.round(6 * s), y - Math.round(5 * s), color, unit);
     } else if (type === "medkit") {
-      g.fillStyle(0xfafaf9, alpha);
-      g.fillRoundedRect(x - 8 * s, y - 6 * s, 16 * s, 13 * s, 3 * s);
-      g.lineStyle(1, 0xd6d3d1, alpha);
-      g.strokeRoundedRect(x - 8 * s, y - 6 * s, 16 * s, 13 * s, 3 * s);
-      g.fillStyle(0xef4444, alpha);
-      g.fillRect(x - 1.5 * s, y - 3.5 * s, 3 * s, 8 * s);
-      g.fillRect(x - 4 * s, y - 1 * s, 8 * s, 3 * s);
+      const w = Math.max(6, Math.round(14 * s));
+      const hgt = Math.max(5, Math.round(11 * s));
+      bevelRect(g, x - Math.round(w / 2), y - Math.round(hgt / 2), w, hgt, {
+        fill: ART.white,
+        light: ART.white,
+        dark: ART.gray,
+        thickness: 1,
+      });
+      pixelRect(g, x - 1, y - Math.round(hgt / 3), 2, Math.round(hgt / 1.6), ART.danger);
+      pixelRect(g, x - Math.round(w / 3), y - 1, Math.round(w / 1.6), 2, ART.danger);
     } else if (type === "ammo") {
-      g.fillStyle(0xfbbf24, alpha);
-      g.fillRoundedRect(x - 7 * s, y - 5 * s, 14 * s, 11 * s, 2 * s);
-      g.lineStyle(1, 0x92400e, alpha);
-      g.strokeRoundedRect(x - 7 * s, y - 5 * s, 14 * s, 11 * s, 2 * s);
-      for (const dx of [-3.5, 0, 3.5]) g.lineBetween(x + dx * s, y - 2 * s, x + dx * s, y + 3 * s);
+      const w = Math.max(6, Math.round(13 * s));
+      const hgt = Math.max(5, Math.round(10 * s));
+      bevelRect(g, x - Math.round(w / 2), y - Math.round(hgt / 2), w, hgt, {
+        fill: ART.gold,
+        light: ART.yellow,
+        dark: ART.brown,
+        thickness: 1,
+      });
+      for (const dx of [-0.25, 0, 0.25]) {
+        pixelRect(g, Math.round(x + dx * w), y - Math.round(hgt / 4), 1, Math.round(hgt / 2), ART.brown);
+      }
     } else if (type === "gem") {
-      g.fillStyle(0x22d3ee, alpha);
-      g.beginPath();
-      g.moveTo(x, y - 8 * s);
-      g.lineTo(x + 7 * s, y);
-      g.lineTo(x, y + 8 * s);
-      g.lineTo(x - 7 * s, y);
-      g.closePath();
-      g.fillPath();
-      g.lineStyle(1.5 * s, 0xa5f3fc, alpha);
-      g.strokePath();
+      const rr = Math.max(3, Math.round(7 * s));
+      for (let dy = -rr; dy <= rr; dy += 2) {
+        const span = Math.max(0, Math.round((1 - Math.abs(dy) / rr) * rr));
+        pixelRect(g, x - span, y + dy, span * 2 + 1, 2, dy < 0 ? ART.cyan : ART.blue);
+      }
     } else if (type === "nuke") {
-      g.fillStyle(0xef4444, alpha);
-      g.fillCircle(x, y, 8 * s);
-      g.lineStyle(1.5 * s, 0xfecaca, alpha);
-      g.strokeCircle(x, y, 8 * s);
-      g.fillStyle(0xfecaca, alpha);
-      g.fillCircle(x, y, 2.5 * s);
+      const rr = Math.max(3, Math.round(8 * s));
+      pixelEllipse(g, x, y, rr, rr, ART.danger);
+      pixelEllipseOutline(g, x, y, rr, rr, ART.magenta, 1);
+      pixelEllipse(g, x, y, Math.max(1, Math.round(rr / 3)), Math.max(1, Math.round(rr / 3)), ART.white);
     } else if (type === "shield") {
-      g.fillStyle(0x60a5fa, alpha);
-      g.beginPath();
-      g.moveTo(x, y - 8 * s);
-      g.lineTo(x + 7 * s, y - 5 * s);
-      g.lineTo(x + 7 * s, y + s);
-      g.lineTo(x, y + 9 * s);
-      g.lineTo(x - 7 * s, y + s);
-      g.lineTo(x - 7 * s, y - 5 * s);
-      g.closePath();
-      g.fillPath();
-      g.lineStyle(1.5 * s, 0xdbeafe, alpha);
-      g.strokePath();
+      const rr = Math.max(3, Math.round(7 * s));
+      for (let row = -rr; row <= rr; row += 2) {
+        const span =
+          row < rr * 0.4
+            ? rr
+            : Math.max(1, Math.round(rr * (1 - (row - rr * 0.4) / (rr * 0.8))));
+        pixelRect(g, x - span, y + row, span * 2, 2, row < 0 ? ART.cyan : ART.blue);
+      }
     } else if (type === "coffee") {
-      g.fillStyle(0xa16207, alpha);
-      g.fillRoundedRect(x - 6 * s, y - 4 * s, 11 * s, 10 * s, 2 * s);
-      g.lineStyle(1.6 * s, 0x713f12, alpha);
-      g.strokeRoundedRect(x - 6 * s, y - 4 * s, 11 * s, 10 * s, 2 * s);
-      g.beginPath();
-      g.arc(x + 6 * s, y + s, 4 * s, -Math.PI / 2, Math.PI / 2);
-      g.strokePath();
+      const w = Math.max(5, Math.round(10 * s));
+      const hgt = Math.max(4, Math.round(9 * s));
+      bevelRect(g, x - Math.round(w / 2), y - Math.round(hgt / 2), w, hgt, {
+        fill: ART.brown,
+        light: ART.brownLight,
+        dark: ART.ink,
+        thickness: 1,
+      });
+      pixelRect(g, x + Math.round(w / 2) - 1, y - Math.round(hgt / 4), unit + 1, Math.max(2, Math.round(hgt / 2)), ART.brownLight);
     }
   }
 
   private drawZombie(g: Phaser.GameObjects.Graphics, zombie: ZombieState, s: number): void {
-    const def = ZTYPES[zombie.type];
-    const fill = Phaser.Display.Color.HexStringToColor(def.fill).color;
-    const stroke = Phaser.Display.Color.HexStringToColor(zombie.elite ? "#fbbf24" : def.stroke).color;
-    const x = this.px(zombie.x);
-    const y = this.py(zombie.y);
+    const skin = zSkin(zombie.type);
+    const edge = zombie.elite ? ART.gold : skin.stroke;
+    const x = Math.round(this.px(zombie.x));
+    const y = Math.round(this.py(zombie.y));
     const k = zombie.st === "rise" ? clamp(zombie.t / 0.5, 0, 1) : 1;
-    const r = zombie.r * s * (0.3 + 0.7 * k);
-    const alpha = k;
+    if (k <= 0.34) return;
+    const r = Math.max(2, Math.round(zombie.r * s * (0.3 + 0.7 * k)));
     const tele = zombie.st === "windup" || zombie.st === "stompTele" || zombie.st === "chargeTele";
 
-    g.fillStyle(0x000000, 0.28 * alpha);
-    g.fillEllipse(x, y + zombie.r * 0.8 * s, zombie.r * 1.8 * s, zombie.r * 0.6 * s);
+    // Ground shadow.
+    pixelEllipse(
+      g,
+      x,
+      Math.round(y + zombie.r * 0.8 * s),
+      Math.max(2, Math.round(zombie.r * 0.9 * s)),
+      Math.max(1, Math.round(zombie.r * 0.3 * s)),
+      ART.ink,
+    );
 
     /* boss telegraphs */
     if (zombie.type === "boss") {
       if (zombie.st === "stompTele") {
-        const ringR = 95 * clamp(zombie.t / 0.8, 0, 1) * s;
-        g.lineStyle(2 * s, COL.danger, 0.8);
-        g.strokeCircle(x, y, ringR);
-        g.fillStyle(COL.danger, 0.12);
-        g.fillCircle(x, y, ringR);
+        const ringR = Math.max(3, Math.round(95 * clamp(zombie.t / 0.8, 0, 1) * s));
+        pixelEllipseOutline(g, x, y, ringR, ringR, ART.danger, Math.max(1, Math.round(2 * s)));
+        pixelEllipseOutline(g, x, y, Math.max(2, ringR - 6), Math.max(2, ringR - 6), ART.dangerDeep, 1);
       }
       if (zombie.st === "chargeTele" || zombie.st === "charge") {
-        const ex = x + Math.cos(zombie.dir) * 240 * s;
-        const ey = y + Math.sin(zombie.dir) * 240 * s;
-        g.lineStyle(26 * s, COL.danger, zombie.st === "charge" ? 0.3 : 0.16);
-        g.lineBetween(x, y, ex, ey);
-        g.lineStyle(1.5 * s, COL.danger, 0.7);
-        g.lineBetween(x, y, ex, ey);
+        const ex = Math.round(x + Math.cos(zombie.dir) * 240 * s);
+        const ey = Math.round(y + Math.sin(zombie.dir) * 240 * s);
+        pixelLine(g, x, y, ex, ey, ART.dangerDeep, Math.max(2, Math.round(8 * s)));
+        pixelLine(g, x, y, ex, ey, ART.danger, Math.max(1, Math.round(2 * s)));
       }
     }
 
@@ -826,136 +966,144 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     const ay = Math.sin(zombie.dir);
     const sideX = -ay;
     const sideY = ax;
-    g.lineStyle(4.5 * s, fill, alpha);
+    const armW = Math.max(1, Math.round(4.5 * s));
     for (const side of [-1, 1]) {
-      g.lineBetween(
-        x + ax * r * 0.35 + sideX * side * r * 0.7,
-        y + ay * r * 0.35 + sideY * side * r * 0.7,
-        x + ax * (r + 8 * s) + sideX * side * r * 0.45,
-        y + ay * (r + 8 * s) + sideY * side * r * 0.45,
+      pixelLine(
+        g,
+        Math.round(x + ax * r * 0.35 + sideX * side * r * 0.7),
+        Math.round(y + ay * r * 0.35 + sideY * side * r * 0.7),
+        Math.round(x + ax * (r + 8 * s) + sideX * side * r * 0.45),
+        Math.round(y + ay * (r + 8 * s) + sideY * side * r * 0.45),
+        skin.fill,
+        armW,
       );
     }
 
     /* body */
-    g.fillStyle(fill, alpha);
-    g.fillRoundedRect(x - r, y - r, r * 2, r * 2, r * 0.55);
-    g.lineStyle(2 * s, stroke, alpha);
-    g.strokeRoundedRect(x - r, y - r, r * 2, r * 2, r * 0.55);
+    pixelEllipse(g, x, y, r, r, skin.fill);
+    pixelEllipseOutline(g, x, y, r, r, edge, Math.max(1, Math.round(2 * s)));
 
     /* eyes / mouth */
+    const eye = Math.max(1, Math.round(2 * s));
+    const eyeX = Math.round(x + ax * r * 0.45);
+    const eyeY = Math.round(y + ay * r * 0.45);
+    const eyeOffX = Math.round(sideX * r * 0.32);
+    const eyeOffY = Math.round(sideY * r * 0.32);
     if (zombie.type === "boss") {
-      g.fillStyle(0xf0abfc, alpha);
-      g.fillCircle(x + ax * r * 0.45 - sideX * r * 0.32, y + ay * r * 0.45 - sideY * r * 0.32, 3 * s);
-      g.fillCircle(x + ax * r * 0.45 + sideX * r * 0.32, y + ay * r * 0.45 + sideY * r * 0.32, 3 * s);
+      pixelRect(g, eyeX - eyeOffX, eyeY - eyeOffY, eye + 1, eye + 1, ART.bossLight);
+      pixelRect(g, eyeX + eyeOffX, eyeY + eyeOffY, eye + 1, eye + 1, ART.bossLight);
     } else {
-      g.fillStyle(0x101410, alpha);
-      g.fillCircle(x + ax * r * 0.45 - sideX * r * 0.32, y + ay * r * 0.45 - sideY * r * 0.32, 1.8 * s);
-      g.fillCircle(x + ax * r * 0.45 + sideX * r * 0.32, y + ay * r * 0.45 + sideY * r * 0.32, 1.8 * s);
+      pixelRect(g, eyeX - eyeOffX, eyeY - eyeOffY, eye, eye, ART.ink);
+      pixelRect(g, eyeX + eyeOffX, eyeY + eyeOffY, eye, eye, ART.ink);
     }
 
     /* hit flash */
-    if (zombie.hitT > 0) {
-      g.fillStyle(COL.white, 0.6);
-      g.fillRoundedRect(x - r, y - r, r * 2, r * 2, r * 0.55);
-    }
+    if (zombie.hitT > 0) pixelEllipse(g, x, y, r, r, ART.white);
 
     /* hp bar */
     if (zombie.hp < zombie.maxHp) {
-      const barW = 22 * s;
-      g.fillStyle(COL.white, 0.15);
-      g.fillRect(x - barW / 2, y - r - 10 * s, barW, 3 * s);
-      g.fillStyle(0xf87171, 1);
-      g.fillRect(x - barW / 2, y - r - 10 * s, barW * clamp(zombie.hp / zombie.maxHp, 0, 1), 3 * s);
+      const barW = Math.max(6, Math.round(22 * s));
+      const barY = Math.round(y - r - 10 * s);
+      pixelRect(g, x - Math.round(barW / 2) - 1, barY - 1, barW + 2, 5, ART.ink);
+      pixelRect(g, x - Math.round(barW / 2), barY, barW, 3, ART.dangerDeep);
+      pixelRect(g, x - Math.round(barW / 2), barY, Math.round(barW * clamp(zombie.hp / zombie.maxHp, 0, 1)), 3, ART.danger);
     }
 
     /* wind-up marker */
     if (tele) {
-      g.fillStyle(COL.danger, 1);
-      g.fillRect(x - 1.3 * s, y - r - 24 * s, 2.6 * s, 8 * s);
-      g.fillCircle(x, y - r - 13 * s, 1.6 * s);
+      const top = Math.round(y - r - 24 * s);
+      pixelRect(g, x - 1, top, 3, Math.max(4, Math.round(7 * s)), ART.danger);
+      pixelRect(g, x - 1, top + Math.max(6, Math.round(9 * s)), 3, 3, ART.danger);
     }
 
     /* status dots */
     if (zombie.burnT > 0) {
-      g.fillStyle(0xfb923c, 1);
-      g.fillCircle(x - r - 5 * s, y - r - 5 * s, 2.5 * s);
+      pixelRect(g, x - r - Math.max(2, Math.round(5 * s)), y - r - Math.max(2, Math.round(5 * s)), 3, 3, ART.yellow);
     }
     if (zombie.slowT > 0) {
-      g.fillStyle(0x60a5fa, 1);
-      g.fillCircle(x + r + 5 * s, y - r - 5 * s, 2.5 * s);
+      pixelRect(g, x + r + Math.max(1, Math.round(3 * s)), y - r - Math.max(2, Math.round(5 * s)), 3, 3, ART.cyan);
     }
   }
 
   private drawPlayer(g: Phaser.GameObjects.Graphics, player: PlayerState, s: number, blink: boolean): void {
-    const palette = PLAYER_PALETTES[player.color] ?? PLAYER_PALETTES[0]!;
-    const body = Phaser.Display.Color.HexStringToColor(player.alive ? palette.body : "#57534e").color;
-    const edge = Phaser.Display.Color.HexStringToColor(player.alive ? palette.edge : "#44403c").color;
-    const hood = Phaser.Display.Color.HexStringToColor(player.alive ? palette.hood : "#44403c").color;
-    const x = this.px(player.x);
-    const y = this.py(player.y);
-    const alpha = player.alive ? (player.inv > 0 && blink ? 0.55 : 1) : 0.5;
-    const r = 12 * s;
+    const skin = PSKIN[player.color] ?? PSKIN[0];
+    const alive = player.alive;
+    const body = alive ? skin.body : ART.gray;
+    const edge = alive ? skin.edge : ART.frameDark;
+    const hood = alive ? skin.hood : ART.frameDark;
+    const x = Math.round(this.px(player.x));
+    const y = Math.round(this.py(player.y));
+    const r = Math.max(3, Math.round(12 * s));
+    const blinkNow = player.inv > 0 && blink;
 
-    g.fillStyle(0x000000, 0.3 * alpha);
-    g.fillEllipse(x, y + 11 * s, 22 * s, 7 * s);
+    // Ground shadow.
+    pixelEllipse(
+      g,
+      x,
+      Math.round(y + 11 * s),
+      Math.max(3, Math.round(11 * s)),
+      Math.max(1, Math.round(3.5 * s)),
+      ART.ink,
+    );
 
     /* shield */
     if (player.shield > 0) {
-      g.lineStyle(2 * s, COL.blue, 0.9);
-      g.strokeCircle(x, y, 17 * s);
+      pixelEllipseOutline(g, x, y, r + 5, r + 5, ART.cyan, 2);
     }
 
     /* weapon behind the body for melee */
     const weapon = WEAPONS[player.weapon];
-    const weaponColor = Phaser.Display.Color.HexStringToColor(weapon.color).color;
-    if (player.alive) {
-      const reach = (weapon.kind === "melee" ? weapon.range + player.stats.rangeAdd : 30) * s;
-      g.lineStyle(3 * s, weaponColor, 0.95);
-      g.lineBetween(x, y, x + Math.cos(player.face) * reach, y + Math.sin(player.face) * reach);
+    const weaponColor = WCOLOR[player.weapon] ?? ART.gold;
+    if (alive) {
+      const reach = Math.max(2, Math.round((weapon.kind === "melee" ? weapon.range + player.stats.rangeAdd : 30) * s));
+      const hx = Math.round(x + Math.cos(player.face) * reach);
+      const hy = Math.round(y + Math.sin(player.face) * reach);
+      pixelLine(g, x, y, hx, hy, weaponColor, Math.max(1, Math.round(2.5 * s)));
       if (weapon.kind === "melee" && player.swingT > 0) {
         const half = ((weapon.half + player.stats.arcAdd) * Math.PI) / 180;
-        const range = (weapon.range + player.stats.rangeAdd) * s;
-        g.fillStyle(0xfef3c7, 0.2);
-        g.lineStyle(2 * s, 0xfde68a, 0.9);
-        g.beginPath();
-        g.moveTo(x, y);
-        g.arc(x, y, range, player.face - half, player.face + half);
-        g.closePath();
-        g.fillPath();
-        g.strokePath();
+        const range = Math.max(3, Math.round((weapon.range + player.stats.rangeAdd) * s));
+        for (let i = 0; i <= 8; i += 1) {
+          const a = player.face - half + (half * 2 * i) / 8;
+          pixelRect(
+            g,
+            Math.round(x + Math.cos(a) * range),
+            Math.round(y + Math.sin(a) * range),
+            2,
+            2,
+            i % 2 === 0 ? ART.yellow : ART.olive,
+          );
+        }
       }
     }
 
     /* body */
-    g.fillStyle(body, alpha);
-    g.fillCircle(x, y, r);
-    g.lineStyle(2 * s, edge, alpha);
-    g.strokeCircle(x, y, r);
+    if (!blinkNow) {
+      pixelEllipse(g, x, y, r, r, body);
+      pixelEllipseOutline(g, x, y, r, r, edge, Math.max(1, Math.round(2 * s)));
+      for (let dy = -r; dy <= -1; dy += 2) {
+        const span = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)));
+        pixelRect(g, x - span, y + dy, span * 2 + 1, 2, hood);
+      }
+    }
 
-    /* hood */
-    g.lineStyle(5 * s, hood, alpha);
-    g.beginPath();
-    g.arc(x, y - 5 * s, 11 * s, Math.PI, 0);
-    g.strokePath();
-
-    if (player.alive) {
-      g.fillStyle(0x0b1020, alpha);
-      const ex = Math.cos(player.face) * 2 * s;
-      const ey = Math.sin(player.face) * 2 * s;
-      g.fillCircle(x - 3.5 * s + ex, y - 1 * s + ey, 1.9 * s);
-      g.fillCircle(x + 3.5 * s + ex, y - 1 * s + ey, 1.9 * s);
+    /* face */
+    const ex = Math.round(Math.cos(player.face) * 2 * s);
+    const ey = Math.round(Math.sin(player.face) * 2 * s);
+    if (alive) {
+      const eye = Math.max(1, Math.round(2 * s));
+      pixelRect(g, x - Math.round(3.5 * s) + ex, y - Math.round(1 * s) + ey, eye, eye, ART.ink);
+      pixelRect(g, x + Math.round(3.5 * s) + ex, y - Math.round(1 * s) + ey, eye, eye, ART.ink);
     } else {
-      g.lineStyle(1.8 * s, 0x0b1020, alpha);
-      g.lineBetween(x - 5.5 * s, y - 3 * s, x - 1.5 * s, y + s);
-      g.lineBetween(x - 1.5 * s, y - 3 * s, x - 5.5 * s, y + s);
-      g.lineBetween(x + 1.5 * s, y - 3 * s, x + 5.5 * s, y + s);
-      g.lineBetween(x + 5.5 * s, y - 3 * s, x + 1.5 * s, y + s);
+      const arm = Math.max(2, Math.round(3 * s));
+      pixelLine(g, x - Math.round(5 * s), y - Math.round(3 * s), x - Math.round(2 * s), y, ART.ink, 1);
+      pixelLine(g, x - Math.round(2 * s), y - Math.round(3 * s), x - Math.round(5 * s), y, ART.ink, 1);
+      pixelLine(g, x + arm, y - Math.round(3 * s), x + arm + Math.round(3 * s), y, ART.ink, 1);
+      pixelLine(g, x + arm + Math.round(3 * s), y - Math.round(3 * s), x + arm, y, ART.ink, 1);
     }
 
     /* invulnerability shimmer */
-    if (player.inv > 0 && blink && player.alive) {
-      g.lineStyle(1.5 * s, COL.white, 0.4);
-      g.strokeCircle(x, y, 20 * s);
+    if (blinkNow && alive) {
+      pixelEllipseOutline(g, x, y, r + 6, r + 6, ART.white, 1);
     }
   }
 
@@ -966,20 +1114,15 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     const s = this.projection.s;
     for (const ring of this.session.state.rings) {
       const k = clamp(ring.t / ring.dur, 0, 1);
-      const radius = (ring.r0 + (ring.r1 - ring.r0) * k) * s;
-      const color = Phaser.Display.Color.HexStringToColor(ring.c).color;
-      if (ring.fill) {
-        g.fillStyle(color, 0.15 * (1 - k));
-        g.fillCircle(this.px(ring.x), this.py(ring.y), radius);
-      }
-      g.lineStyle(Math.max(0.5, ring.w * (1 - k) + 0.5) * s, color, 0.9 * (1 - k));
-      g.strokeCircle(this.px(ring.x), this.py(ring.y), radius);
+      const radius = Math.max(2, Math.round((ring.r0 + (ring.r1 - ring.r0) * k) * s));
+      const thickness = Math.max(1, Math.round(ring.w * (1 - k) + 1));
+      pixelEllipseOutline(g, Math.round(this.px(ring.x)), Math.round(this.py(ring.y)), radius, radius, snap(ring.c), thickness);
     }
 
     /* shake the whole drawn world by offsetting the graphics containers */
     const shake = this.session.state.shake > 0 ? this.session.state.shake * 14 : 0;
-    const ox = shake ? (Math.random() - 0.5) * shake : 0;
-    const oy = shake ? (Math.random() - 0.5) * shake : 0;
+    const ox = shake ? Math.round((Math.random() - 0.5) * shake) : 0;
+    const oy = shake ? Math.round((Math.random() - 0.5) * shake) : 0;
     if (this.entityG) this.entityG.setPosition(ox, oy);
     if (this.fxG) this.fxG.setPosition(ox, oy);
   }
@@ -996,18 +1139,18 @@ export class ZombieSurvivalScene extends Phaser.Scene {
 
     if (run.banner) {
       const k = clamp(run.banner.t / 0.4, 0, 1);
-      banner.setText(run.banner.txt).setAlpha(k).setFontSize(30 * Math.max(0.7, Math.min(1.4, s)));
-      sub.setText(run.banner.sub).setAlpha(k).setFontSize(13 * Math.max(0.7, Math.min(1.4, s)));
+      banner.setText(run.banner.txt).setAlpha(k);
+      sub.setText(run.banner.sub).setAlpha(k);
     } else {
       banner.setAlpha(0);
       sub.setAlpha(0);
     }
-    banner.setPosition(this.px(W / 2), this.py(H * 0.4));
-    sub.setPosition(this.px(W / 2), this.py(H * 0.4) + 28 * Math.max(0.7, Math.min(1.4, s)));
+    banner.setPosition(Math.round(this.px(W / 2)), Math.round(this.py(H * 0.4)));
+    sub.setPosition(Math.round(this.px(W / 2)), Math.round(this.py(H * 0.4) + 28 * Math.max(0.7, Math.min(1.4, s))));
 
     const boss = run.bossId !== null ? run.zombies.find((z) => z.id === run.bossId) : null;
     if (boss) {
-      bossLabel.setAlpha(1).setPosition(this.px(W / 2), this.py(2));
+      bossLabel.setAlpha(1).setPosition(Math.round(this.px(W / 2)), Math.round(this.py(2)));
     } else {
       bossLabel.setAlpha(0);
     }
@@ -1016,14 +1159,12 @@ export class ZombieSurvivalScene extends Phaser.Scene {
     hint
       .setText(hintLine)
       .setAlpha(hintLine ? 0.95 : 0)
-      .setFontSize(10 * Math.max(0.85, Math.min(1.4, s)))
-      .setPosition(this.px(8), this.py(H - 8));
+      .setPosition(Math.round(this.px(8)), Math.round(this.py(H - 8)));
 
     toast
       .setText(this.toastT > 0 ? this.toast : "")
       .setAlpha(this.toastT > 0 ? Math.min(1, this.toastT) : 0)
-      .setFontSize(10 * Math.max(0.85, Math.min(1.4, s)))
-      .setPosition(this.px(8), this.py(H - 24));
+      .setPosition(Math.round(this.px(8)), Math.round(this.py(H - 24)));
 
     /* floating combat text */
     const seen = new Set<number>();
@@ -1031,17 +1172,14 @@ export class ZombieSurvivalScene extends Phaser.Scene {
       seen.add(entry.id);
       let node = this.popTexts.get(entry.id);
       if (!node) {
-        node = this.add
-          .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", fontStyle: "bold", color: "#ffffff" })
-          .setOrigin(0.5);
+        node = this.add.text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true })).setOrigin(0.5);
         this.popTexts.set(entry.id, node);
       }
       const k = entry.t / 0.6;
       node
         .setText(entry.txt)
-        .setColor(entry.c)
-        .setFontSize(Math.max(6, entry.size * Math.max(0.7, Math.min(1.6, s))))
-        .setPosition(this.px(entry.x), this.py(entry.y - 24 * k))
+        .setColor(hex(snap(entry.c)))
+        .setPosition(Math.round(this.px(entry.x)), Math.round(this.py(entry.y - 24 * k)))
         .setAlpha(1 - k);
     }
     for (const [id, node] of this.popTexts) {

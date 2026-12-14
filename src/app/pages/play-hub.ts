@@ -1,6 +1,5 @@
 import { GAMES } from "../../data/games.generated";
 import { libraryStore } from "../../core/stores/library";
-import { openLaunchDialog } from "../launch";
 import { h } from "../dom";
 import { icon } from "../components/icon";
 import { pickerCard } from "../components/game-card";
@@ -21,7 +20,7 @@ export function createPlayHubPage(context: PageContext): Page {
 
     recentGrid.replaceChildren(
       ...(recentGames.length
-        ? recentGames.map((game) => pickerCard(game, () => openLaunchDialog(game, context)))
+        ? recentGames.map((game) => pickerCard(game, () => context.navigate(`/play/${game.id}`)))
         : [
             emptyState(
               "No recent games",
@@ -31,7 +30,7 @@ export function createPlayHubPage(context: PageContext): Page {
     );
     favoritesGrid.replaceChildren(
       ...(favoriteGames.length
-        ? favoriteGames.map((game) => pickerCard(game, () => openLaunchDialog(game, context)))
+        ? favoriteGames.map((game) => pickerCard(game, () => context.navigate(`/play/${game.id}`)))
         : [emptyState("No favorites yet", "Use the heart on a game card to save it here.")]),
     );
   }

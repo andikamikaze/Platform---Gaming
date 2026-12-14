@@ -3,6 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { COIN5_INDEX, JACKPOT_INDEX, type CheatKey } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -62,54 +63,49 @@ class LuckyWheelGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const player = scene.session.player;
-    const idle = scene.session.phase === "idle";
-    const cheatButton = (label: string, key: CheatKey, active = false): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          disabled: !idle,
-          onclick: () => {
+    this.shell.showCheats(() => {
+      const player = scene.session.player;
+      const idle = scene.session.phase === "idle";
+      const cheat = (label: string, key: CheatKey, active = false) =>
+        cheatAction(
+          key,
+          active ? `${label} (ON)` : label,
+          () => {
             const outcome = scene.applyCheat(key);
-            if (outcome === "ended") {
-              this.shell.hideDialog("cheats");
-              return;
-            }
-            if (outcome !== "blocked") this.cheats();
+            if (outcome === "ended") this.shell.hideDialog("cheats");
           },
-        },
-        active ? `${label} (ON)` : label,
-      );
+          { disabled: !idle },
+        );
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: idle
-            ? "Practice tools. Cheat clears still unlock levels, like the legacy game."
-            : "Wait for the wheel to stop before using cheats.",
-        }),
-        cheatButton("+100 coins", "coins"),
-        cheatButton("+5 spins", "spins"),
-        cheatButton("Grant missing prize", "grant"),
-        cheatButton("Next spin: Jackpot", "jackpot", player.forced === JACKPOT_INDEX),
-        cheatButton("Next spin: Coin x5", "coin5", player.forced === COIN5_INDEX),
-      ),
-      actions: [{ label: "Done", variant: "primary" }],
+      return {
+        note: idle
+          ? "Practice tools. Cheat clears still unlock levels, like the legacy game."
+          : "Wait for the wheel to stop before using cheats.",
+        sections: [
+          cheatSection("actions", "Actions", [
+            cheat("+100 coins", "coins"),
+            cheat("+5 spins", "spins"),
+            cheat("Grant missing prize", "grant"),
+            cheat("Next spin: Jackpot", "jackpot", player.forced === JACKPOT_INDEX),
+            cheat("Next spin: Coin x5", "coin5", player.forced === COIN5_INDEX),
+            cheatAction("done", "Done", () => this.shell.hideDialog("cheats"), {
+              variant: "primary",
+            }),
+          ]),
+        ],
+      };
     });
   }
 

@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ShikakuScene } from "./scene";
 
@@ -37,18 +38,31 @@ class ShikakuGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests. Hints still count against the score.",
-      }),
-      actions: [
-        { label: "Solution overlay (toggle)", onClick: () => this.scene.toggleSolution() },
-        { label: "Hint next box", onClick: () => this.scene.hintCheat() },
-        { label: "Place one correct box", onClick: () => this.scene.stepCheat() },
-        { label: "Solve level", variant: "primary", onClick: () => this.scene.solveCheat() },
-        { label: "Skip level", onClick: () => this.scene.skipCheat() },
+    this.shell.showCheats({
+      note: "Cheat runs are not saved as personal bests. Hints still count against the score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("solution", "Solution overlay (toggle)", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.toggleSolution();
+          }),
+          cheatAction("hint", "Hint next box", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.hintCheat();
+          }),
+          cheatAction("step", "Place one correct box", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.stepCheat();
+          }),
+          cheatAction("solve", "Solve level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.solveCheat();
+          }, { variant: "primary" }),
+          cheatAction("skip", "Skip level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.skipCheat();
+          }),
+        ]),
       ],
     });
   }

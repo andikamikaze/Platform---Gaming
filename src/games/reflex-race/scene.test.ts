@@ -12,6 +12,7 @@ vi.mock("phaser", () => {
     width = 0;
     clear(): this { return this; }
     fillStyle(): this { return this; }
+    fillRect(): this { return this; }
     lineStyle(): this { return this; }
     fillRoundedRect(): this { return this; }
     strokeRoundedRect(): this { return this; }
@@ -45,12 +46,23 @@ vi.mock("phaser", () => {
     ) {}
   }
 
+  class CanvasTexture {
+    context = { fillStyle: "", fillRect: () => undefined };
+    constructor(public key: string) {}
+    refresh(): void {}
+  }
+
   class Scene {
     add = {
       container: () => new Stub(),
       rectangle: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: () => false,
+      createCanvas: (key: string) => new CanvasTexture(key),
     };
     tweens = { add: () => ({}) };
     time = { delayedCall: () => ({ remove: () => undefined }) };

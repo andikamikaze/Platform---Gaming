@@ -8,5 +8,15 @@
       "levels": true,
       "smoke": null
     }
+  },
+  "fruit-slice": {
+    "status": "migrated",
+    "verifiedAt": "2026-12-14T06:40:04.584Z",
+    "checks": {
+      "typecheck": true,
+      "tests": true,
+      "levels": true,
+      "smoke": null
+    }
   }
 }

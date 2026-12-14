@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineLudoAction, OnlineLudoState } from "./online";
 import { LudoScene } from "./scene";
@@ -48,44 +49,41 @@ class LudoGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const diceActions = [1, 2, 3, 4, 5, 6].map((value) => ({
-      label: scene.forcedDice === value ? `Next roll: ${value} (armed)` : `Force next roll: ${value}`,
-      close: false,
-      onClick: () => {
-        scene.armDice(value);
-        this.cheats();
-      },
-    }));
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only \u00b7 you are Red. Assisted runs still clear the level but are not saved as best scores.",
-      }),
-      actions: [
-        {
-          label: `Shield: ${scene.shieldEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleShield();
-            this.cheats();
-          },
-        },
-        ...diceActions,
-        { label: "Release all pawns", onClick: () => scene.releaseAll() },
-        { label: "Warp a pawn home", onClick: () => scene.warpHome() },
-        { label: "Send foes to the yard", onClick: () => scene.banishFoes() },
-        { label: "Win instantly", variant: "primary", onClick: () => scene.winInstantly() },
+    this.shell.showCheats(() => ({
+      note: "Offline only \u00b7 you are Red. Assisted runs still clear the level but are not saved as best scores.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("shield", "Shield", scene.shieldEnabled, () => scene.toggleShield()),
+        ]),
+        cheatSection(
+          "dice",
+          "Forced dice",
+          [1, 2, 3, 4, 5, 6].map((value) =>
+            cheatAction(
+              `dice-${value}`,
+              scene.forcedDice === value ? `Next roll: ${value} (armed)` : `Force next roll: ${value}`,
+              () => scene.armDice(value),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("release", "Release all pawns", () => scene.releaseAll()),
+          cheatAction("warp", "Warp a pawn home", () => scene.warpHome()),
+          cheatAction("banish", "Send foes to the yard", () => scene.banishFoes()),
+          cheatAction("win", "Win instantly", () => scene.winInstantly(), { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

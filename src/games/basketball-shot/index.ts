@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BasketballShotScene } from "./scene";
-import { CHEAT_LIST, type CheatKey } from "./session";
+import { CHEAT_LIST } from "./session";
 
 class BasketballShotGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,32 +39,20 @@ class BasketballShotGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const entry of CHEAT_LIST) {
-      const key: CheatKey = entry.key;
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${entry.label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${entry.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Offline only. Cheats still clear the level, exactly like the legacy game.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Offline only. Cheats still clear the level, exactly like the legacy game.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map((entry) =>
+            cheatToggle(entry.key, entry.label, this.scene.cheatEnabled(entry.key), () =>
+              this.scene.toggleCheat(entry.key),
+            ),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}

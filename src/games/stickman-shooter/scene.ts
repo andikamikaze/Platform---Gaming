@@ -1,11 +1,30 @@
 /*
  * Phaser view for Stickman Shooter. All rules and the duel simulation live in
- * logic.ts/session.ts; this file draws the side-scrolling arena, the stickmen,
- * crates, bullets and effects, and turns keyboard, pointer and touch-pad input
- * into the P1 input state.
+ * logic.ts/session.ts; this file draws the side-scrolling arena inside a retro
+ * OS 9x window, plus the stickmen, crates, bullets and effects, and turns
+ * keyboard, pointer and touch-pad input into the P1 input state.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { GameMenuData } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   GROUND,
@@ -13,6 +32,8 @@ import {
   VIEW_H,
   VIEW_W,
   WORLD_W,
+  type Bullet,
+  type Crate,
   type InputState,
   type ShooterCheatKey,
   type SimEvent,
@@ -24,35 +45,87 @@ import { ShooterSession, type ShooterResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
-const COL = {
-  skyTop: 0xf8fafc,
-  skyBottom: 0xe8eef5,
-  sun: 0xfde68a,
-  cloud: 0xffffff,
-  farHill: 0xe7edf4,
-  nearHill: 0xdbe3ee,
-  ground: 0xdfe7f0,
-  groundLine: 0x94a3b8,
-  groundTick: 0xb6c2d2,
-  crateFill: 0xffffff,
-  crateStroke: 0x94a3b8,
-  crateBrace: 0xe2e8f0,
-  crateCrack: 0x64748b,
-  ink: 0x0f172a,
-  muted: 0x64748b,
-  hurt: 0xef4444,
-  bullet: 0xfbbf24,
-  white: 0xffffff,
+const C = cartridge("stickman-shooter");
+
+/** Retro OS 9x chrome and the night arena it frames. */
+const ART = {
+  desk: VGA.teal,
+  deskDeep: MIX.deepTeal,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  well: VGA.black,
+  ink: VGA.black,
+  paper: VGA.white,
+  sky: MIX.deepNavy,
+  skyDeep: MIX.night,
+  star: MIX.silverLight,
+  moon: VGA.silver,
+  crater: VGA.gray,
+  cloud: MIX.inkMuted,
+  cloudLight: VGA.gray,
+  hillFar: MIX.deepNavy,
+  hillFarRim: MIX.inkMuted,
+  hillNear: MIX.deepPurple,
+  hillNearRim: VGA.purple,
+  ground: MIX.deepGray,
+  groundLight: VGA.gray,
+  groundDeep: VGA.black,
+  crate: MIX.brown,
+  crateLight: MIX.brownLight,
+  crateDark: MIX.deepMaroon,
+  flash: VGA.red,
+  flashDeep: VGA.maroon,
 } as const;
 
-const SEAT_FILL = [0x2563eb, 0xe11d48] as const;
-const SEAT_STROKE = [0x1d4ed8, 0xbe123c] as const;
-const SEAT_LIGHT = [0x60a5fa, 0xfb7185] as const;
+interface SeatSkin {
+  base: number;
+  deep: number;
+}
+
+/** Player and bot identities, snapped to the VGA set. */
+const SEAT: readonly [SeatSkin, SeatSkin] = [
+  { base: C.accent, deep: MIX.deepTeal },
+  { base: C.rival, deep: MIX.deepPurple },
+];
+
+const HUD_LABELS = ["HP", "BOT", "TIME", "AMMO"] as const;
+const HUD_COLORS = [SEAT[0].base, SEAT[1].base, VGA.yellow, VGA.white] as const;
+
+/** Target icon for the title bar, 7x7. */
+const TARGET_ICON = [
+  "..XXX..",
+  ".X...X.",
+  "X..X..X",
+  "X.XXX.X",
+  "X..X..X",
+  ".X...X.",
+  "..XXX..",
+] as const;
+
+/* OS 9x window metrics: title bar, HUD wells, arena well and status line. */
+const FRAME = 6;
+const TITLE_H = 18;
+const HUD_H = 30;
+const STATUS_H = 18;
+const GAP = 4;
+const CHROME_TOP = 3 + TITLE_H + GAP;
+const ARENA_TOP = CHROME_TOP + HUD_H + GAP;
+const OVERHEAD = ARENA_TOP + GAP + STATUS_H + 3;
 
 interface Projection {
   s: number;
   ox: number;
   oy: number;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Cloud {
@@ -62,10 +135,17 @@ interface Cloud {
   speed: number;
 }
 
+interface Star {
+  x: number;
+  y: number;
+  big: boolean;
+}
+
 interface Scenery {
   clouds: Cloud[];
   far: number[];
   near: number[];
+  stars: Star[];
 }
 
 interface Particle {
@@ -92,6 +172,7 @@ interface FloatTextState {
 export interface ShooterSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+  onMenu: () => void;
 }
 
 export class StickmanShooterScene extends Phaser.Scene {
@@ -100,16 +181,29 @@ export class StickmanShooterScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ShooterSceneHooks;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
   private bgG: Phaser.GameObjects.Graphics | null = null;
   private worldG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleTag: Phaser.GameObjects.Text | null = null;
   private bannerText: Phaser.GameObjects.Text | null = null;
   private subText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private statusLine: Phaser.GameObjects.Text | null = null;
+  private hintLine: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
   private nameTexts: Phaser.GameObjects.Text[] = [];
   private floatTexts: Phaser.GameObjects.Text[] = [];
 
   private projection: Projection = { s: 1, ox: 0, oy: 0 };
+  private windowBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private arenaBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private hudWells: Box[] = [];
+  private statusBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private statusMaxChars = 24;
+
   private camX = 0;
   private shx = 0;
   private shy = 0;
@@ -143,31 +237,76 @@ export class StickmanShooterScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.skyBottom);
+    this.cameras.main.setBackgroundColor(ART.desk);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "stickman-shooter-desk", ART.desk, ART.deskDeep, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
     this.bgG = this.add.graphics();
     this.worldG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#0f172a",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "38px" }).setOrigin(0.5).setAlpha(0);
+    this.titleText = this.add
+      .text(0, 0, "STICKMAN SHOOTER", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleTag = this.add
+      .text(0, 0, "VS BOT", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
+      .setOrigin(1, 0.5);
+    this.bannerText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }),
+        backgroundColor: hex(ART.title),
+        padding: { left: 12, right: 12, top: 2, bottom: 2 },
+      })
+      .setOrigin(0.5)
+      .setAlpha(0);
     this.subText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "13px", color: "#475569" })
+      .text(0, 0, "", pixelTextStyle(14, hex(MIX.silverLight), { bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
     this.toastText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", backgroundColor: "rgba(255,255,255,0.92)", padding: { x: 10, y: 4 } })
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0.5)
       .setAlpha(0);
+
     for (let seat = 0; seat < 2; seat += 1) {
-      this.nameTexts.push(this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#64748b" }).setOrigin(0.5, 1));
+      this.nameTexts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(12, hex(SEAT[seat === 0 ? 0 : 1].base), { bold: true }))
+          .setOrigin(0.5, 1),
+      );
     }
     for (let index = 0; index < 12; index += 1) {
-      this.floatTexts.push(this.add.text(0, 0, "", { ...textStyle, fontSize: "13px" }).setOrigin(0.5, 1).setAlpha(0));
+      this.floatTexts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { family: "display" }))
+          .setOrigin(0.5, 1)
+          .setAlpha(0),
+      );
     }
+    for (let index = 0; index < HUD_LABELS.length; index += 1) {
+      this.hudLabels.push(
+        this.add.text(0, 0, HUD_LABELS[index] ?? "", pixelTextStyle(12, hex(VGA.gray), { bold: true })),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(16, hex(HUD_COLORS[index] ?? VGA.white), { family: "display" }))
+          .setOrigin(1, 0),
+      );
+    }
+    this.statusLine = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(0, 0.5);
+    this.hintLine = this.add
+      .text(0, 0, "H BANTUAN \u00b7 C CHEAT", pixelTextStyle(12, hex(VGA.gray)))
+      .setOrigin(1, 0.5);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -175,7 +314,6 @@ export class StickmanShooterScene extends Phaser.Scene {
     this.resetView();
     this.bindInput();
     this.updateHud();
-    this.openStartDialog();
 
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -191,6 +329,7 @@ export class StickmanShooterScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     this.clockMs += delta;
     const dt = Math.min(0.1, delta / 1000);
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
@@ -422,40 +561,38 @@ export class StickmanShooterScene extends Phaser.Scene {
     for (const name of ["start", "result", "help", "cheats", "levels"]) this.shell.hideDialog(name);
   }
 
-  private openStartDialog(): void {
-    this.started = false;
+  menuData(): GameMenuData {
     const session = this.session;
     const level = session.level;
     const button =
       session.levelIndex > CAMPAIGN_LEVELS
         ? `Mulai Endless ${session.levelIndex - CAMPAIGN_LEVELS}`
         : `Mulai Level ${session.levelIndex}`;
-    this.shell.showDialog("start", {
+    return {
+      eyebrow: "Arcade",
       title: "Stickman Shooter",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", { class: "shell-cheat-note", text: `Level ${levelLabel(session.levelIndex)} \u00b7 ${level.name}` }),
-        h("p", {
-          class: "shell-cheat-note",
-          text: `Menang ${level.target.wins} ronde \u00b7 ${level.target.time} detik/ronde \u00b7 HP kamu ${level.playerHp} \u00b7 lawan: Bot.`,
-        }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "A/D atau panah: gerak. W/panah atas: lompat. Spasi/J: tembak." }),
-          h("li", { text: "Bidik otomatis ke lawan; gerakkan mouse di arena untuk bidik manual sesaat." }),
-          h("li", { text: "Peti menahan peluru dan bisa hancur. Giliran awal diundi tiap ronde." }),
-          h("li", { text: "H bantuan \u00b7 C cheat \u00b7 P jeda \u00b7 R ulang." }),
-        ),
-      ),
-      actions: [{ label: button, variant: "primary", onClick: () => this.startMatch() }],
-    });
+      tagline:
+        "Duel tembak stickman 2D side-scroll: bidik otomatis, lompati peti, menang ronde melawan bot.",
+      badges: ["Vs Bot"],
+      stats: [
+        { label: "LEVEL", value: levelLabel(session.levelIndex) },
+        { label: "BEST", value: String(session.bestScore) },
+      ],
+      actions: [
+        {
+          id: "start",
+          label: button,
+          hint: `${level.name} \u00b7 ${level.target.time}s/ronde`,
+          primary: true,
+          onSelect: () => this.startMatch(),
+        },
+        { id: "help", label: "Cara main", keepOpen: true, onSelect: () => this.hooks.onHelp() },
+      ],
+      note: `Menang ${level.target.wins} ronde \u00b7 HP kamu ${level.playerHp} \u00b7 lawan bot.`,
+    };
   }
 
   private startMatch(): void {
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.session.start();
     this.started = true;
@@ -500,15 +637,60 @@ export class StickmanShooterScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const margin = 6;
     const padReserve = this.padVisible ? Math.min(170, height * 0.3) : 0;
-    const availW = Math.max(120, width - margin * 2);
-    const availH = Math.max(140, height - margin * 2 - padReserve);
+    const availW = Math.max(120, width - margin * 2 - FRAME * 2);
+    const availH = Math.max(140, height - margin * 2 - padReserve - OVERHEAD);
     const s = clamp(Math.min(availW / VIEW_W, availH / VIEW_H), 0.1, 3);
-    this.projection = {
-      s,
-      ox: (width - VIEW_W * s) / 2,
-      oy: margin + (availH - VIEW_H * s) / 2,
+    const arenaW = Math.round(VIEW_W * s);
+    const arenaH = Math.round(VIEW_H * s);
+    const winW = arenaW + FRAME * 2;
+    const winH = arenaH + OVERHEAD;
+
+    this.windowBox = {
+      x: Math.round((width - winW) / 2),
+      y: Math.round(margin + Math.max(0, (height - margin * 2 - padReserve - winH) / 2)),
+      w: winW,
+      h: winH,
     };
+    this.projection = { s, ox: this.windowBox.x + FRAME, oy: this.windowBox.y + ARENA_TOP };
+    this.arenaBox = { x: this.projection.ox, y: this.projection.oy, w: arenaW, h: arenaH };
+
+    const hudX = this.windowBox.x + FRAME;
+    const hudY = this.windowBox.y + CHROME_TOP;
+    const hpW = Math.round(arenaW * 0.32);
+    const foeW = Math.round(arenaW * 0.28);
+    const timeW = Math.round(arenaW * 0.18);
+    const ammoW = Math.max(0, arenaW - hpW - foeW - timeW - 2 * 3);
+    this.hudWells = [
+      { x: hudX, y: hudY, w: hpW, h: HUD_H },
+      { x: hudX + hpW + 2, y: hudY, w: foeW, h: HUD_H },
+      { x: hudX + hpW + foeW + 4, y: hudY, w: timeW, h: HUD_H },
+      { x: hudX + hpW + foeW + timeW + 6, y: hudY, w: ammoW, h: HUD_H },
+    ];
+    this.statusBox = { x: hudX, y: this.arenaBox.y + arenaH + GAP, w: arenaW, h: STATUS_H };
+    this.statusMaxChars = Math.max(8, Math.floor((arenaW - (arenaW >= 280 ? 150 : 12)) / 7));
+
+    this.desk?.setPosition(0, 0).setSize(width, height);
+    this.titleText?.setPosition(this.windowBox.x + 22, this.windowBox.y + 3 + Math.floor(TITLE_H / 2));
+    this.titleTag
+      ?.setVisible(winW >= 220)
+      .setPosition(this.windowBox.x + winW - 9, this.windowBox.y + 3 + Math.floor(TITLE_H / 2));
+    this.placeHudText();
     this.camX = clamp(this.camX, 0, Math.max(0, WORLD_W - VIEW_W));
+  }
+
+  private placeHudText(): void {
+    for (let index = 0; index < HUD_LABELS.length; index += 1) {
+      const well = this.hudWells[index];
+      const label = this.hudLabels[index];
+      const value = this.hudValues[index];
+      if (!well) continue;
+      label?.setVisible(well.w >= 26).setPosition(well.x + 4, well.y + 2);
+      value?.setVisible(well.w >= 24).setPosition(well.x + well.w - 4, well.y + 1);
+    }
+    this.statusLine?.setPosition(this.statusBox.x + 5, this.statusBox.y + Math.floor(STATUS_H / 2));
+    this.hintLine
+      ?.setVisible(this.statusBox.w >= 280)
+      .setPosition(this.statusBox.x + this.statusBox.w - 5, this.statusBox.y + Math.floor(STATUS_H / 2));
   }
 
   private sx(x: number): number {
@@ -554,12 +736,12 @@ export class StickmanShooterScene extends Phaser.Scene {
   private handleEvent(event: SimEvent): void {
     switch (event.k) {
       case "shot":
-        this.burst(event.x ?? 0, event.y ?? 0, COL.bullet, 3, 70, 0.16);
+        this.burst(event.x ?? 0, event.y ?? 0, VGA.yellow, 3, 70, 0.16);
         break;
       case "hit": {
         const seat = event.seat ?? 0;
-        this.burst(event.x ?? 0, event.y ?? 0, SEAT_LIGHT[seat], 8, 170, 0.35);
-        this.floatText(event.x ?? 0, event.y ?? 0, `-${event.d ?? 0}`, "#ef4444");
+        this.burst(event.x ?? 0, event.y ?? 0, SEAT[seat].base, 8, 170, 0.35);
+        this.floatText(event.x ?? 0, event.y ?? 0, `-${event.d ?? 0}`, hex(VGA.red));
         if (seat === 0) {
           this.shake = Math.max(this.shake, 7);
           this.flashT = 0.28;
@@ -569,10 +751,10 @@ export class StickmanShooterScene extends Phaser.Scene {
         break;
       }
       case "shield":
-        this.burst(event.x ?? 0, event.y ?? 0, 0x22d3ee, 8, 140, 0.3);
+        this.burst(event.x ?? 0, event.y ?? 0, VGA.cyan, 8, 140, 0.3);
         break;
       case "crate":
-        this.burst(event.x ?? 0, event.y ?? 0, 0x94a3b8, 4, 110, 0.25);
+        this.burst(event.x ?? 0, event.y ?? 0, ART.crateLight, 4, 110, 0.25);
         break;
       case "break":
         this.debris(event.x ?? 0, event.y ?? 0, 12);
@@ -588,12 +770,12 @@ export class StickmanShooterScene extends Phaser.Scene {
         this.dust(event.x ?? 0, event.y ?? 0, 4);
         break;
       case "death":
-        this.burst(event.x ?? 0, event.y ?? 0, SEAT_LIGHT[event.seat ?? 0], 22, 250, 0.6);
+        this.burst(event.x ?? 0, event.y ?? 0, SEAT[event.seat ?? 0].base, 22, 250, 0.6);
         this.shake = Math.max(this.shake, 10);
         break;
       case "heal":
-        this.burst(event.x ?? 0, event.y ?? 0, 0x4ade80, 12, 130, 0.5);
-        this.floatText(event.x ?? 0, event.y ?? 0, "HP", "#22c55e");
+        this.burst(event.x ?? 0, event.y ?? 0, VGA.lime, 12, 130, 0.5);
+        this.floatText(event.x ?? 0, event.y ?? 0, "HP", hex(VGA.lime));
         break;
       case "round":
         this.toastMsg(`Ronde ${event.n ?? 1}`);
@@ -603,7 +785,7 @@ export class StickmanShooterScene extends Phaser.Scene {
         break;
       case "ko":
         this.toastMsg(`K.O.! ${this.seatName(event.seat ?? 0)} menang ronde`);
-        this.burst(this.session.state.players[event.seat ?? 0].x, GROUND - 50, SEAT_LIGHT[event.seat ?? 0], 14, 220, 0.5);
+        this.burst(this.session.state.players[event.seat ?? 0].x, GROUND - 50, SEAT[event.seat ?? 0].base, 14, 220, 0.5);
         break;
       case "time":
         this.toastMsg("Waktu habis!");
@@ -650,7 +832,7 @@ export class StickmanShooterScene extends Phaser.Scene {
         vy: -30 - Math.random() * 50,
         t: 0,
         life: 0.4,
-        color: 0xcbd5e1,
+        color: VGA.gray,
         size: 2.5 + Math.random() * 2,
       });
     }
@@ -666,14 +848,14 @@ export class StickmanShooterScene extends Phaser.Scene {
         vy: -120 - Math.random() * 180,
         t: 0,
         life: 0.7,
-        color: Math.random() < 0.5 ? 0x94a3b8 : 0xcbd5e1,
+        color: Math.random() < 0.5 ? ART.crate : ART.crateLight,
         size: 2.5 + Math.random() * 3,
       });
     }
   }
 
   private confetti(x: number, y: number): void {
-    const colors = [0x2563eb, 0xf59e0b, 0x22c55e, 0xe11d48, 0xa855f7];
+    const colors = [VGA.cyan, VGA.yellow, VGA.lime, VGA.magenta, VGA.red];
     for (let i = 0; i < 40; i += 1) {
       this.parts.push({
         kind: "shard",
@@ -683,7 +865,7 @@ export class StickmanShooterScene extends Phaser.Scene {
         vy: -200 - Math.random() * 260,
         t: 0,
         life: 1.2,
-        color: colors[Math.floor(Math.random() * colors.length)] ?? 0x2563eb,
+        color: colors[Math.floor(Math.random() * colors.length)] ?? VGA.cyan,
         size: 2.5 + Math.random() * 3,
       });
     }
@@ -728,6 +910,10 @@ export class StickmanShooterScene extends Phaser.Scene {
     if (this.sceneryKey === key) return;
     this.sceneryKey = key;
     const random = rng((seed ^ 0x5f3759df) >>> 0);
+    const stars: Star[] = [];
+    for (let i = 0; i < 70; i += 1) {
+      stars.push({ x: random() * VIEW_W, y: random() * (GROUND - 120), big: random() < 0.14 });
+    }
     const clouds: Cloud[] = [];
     for (let i = 0; i < 6; i += 1) {
       clouds.push({ base: random() * 1200, y: 26 + random() * 100, scale: 0.6 + random() * 0.8, speed: 6 + random() * 10 });
@@ -736,54 +922,195 @@ export class StickmanShooterScene extends Phaser.Scene {
     for (let x = 0; x <= WORLD_W * 0.25 + VIEW_W + 240; x += 140) far.push(GROUND - 60 - random() * 90);
     const near: number[] = [];
     for (let x = 0; x <= WORLD_W * 0.5 + VIEW_W + 240; x += 140) near.push(GROUND - 26 - random() * 62);
-    this.scenery = { clouds, far, near };
+    this.scenery = { clouds, far, near, stars };
   }
 
   private drawBackground(): void {
     const g = this.bgG;
     if (!g) return;
-    const { width, height } = this.scale;
-    const s = this.projection.s;
     g.clear();
-    g.fillGradientStyle(COL.skyTop, COL.skyTop, COL.skyBottom, COL.skyBottom, 1);
-    g.fillRect(0, 0, width, height);
+    const win = this.windowBox;
+    if (win.w <= 0 || win.h <= 0) return;
+    const arena = this.arenaBox;
 
-    g.fillStyle(COL.sun, 0.9);
-    g.fillCircle(width * 0.89, Math.max(26, height * 0.12), Math.max(14, 26 * Math.max(0.7, s)));
+    /* Application window: raised silver chrome over a hard shadow. */
+    hardShadow(g, win.x, win.y, win.w, win.h, 3);
+    bevelRect(g, win.x, win.y, win.w, win.h, {
+      fill: ART.chrome,
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: 2,
+    });
+    pixelRect(g, win.x + 3, win.y + 3, win.w - 6, TITLE_H, ART.title);
+    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H - 1, win.w - 6, 1, ART.titleDeep);
+    stampSprite(g, TARGET_ICON, { X: VGA.yellow }, win.x + 11, win.y + 3 + Math.floor(TITLE_H / 2), 2);
+
+    /* HUD strip: sunken wells for HP, the bot, the round clock and ammo. */
+    for (const well of this.hudWells) {
+      if (well.w <= 0) continue;
+      wellRect(g, well.x, well.y, well.w, well.h, ART.well, {
+        light: ART.chromeLight,
+        dark: ART.chromeDark,
+        thickness: 2,
+      });
+    }
+    this.drawHudBars(g);
+
+    /* Arena: a deep sunken well holding the night playfield. */
+    wellRect(g, arena.x - 2, arena.y - 2, arena.w + 4, arena.h + 4, ART.well, {
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: 2,
+    });
+
+    /* Status line: sunken white-on-black readout. */
+    wellRect(g, this.statusBox.x, this.statusBox.y, this.statusBox.w, this.statusBox.h, ART.well, {
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: 2,
+    });
+
+    this.drawArena(g);
+  }
+
+  private drawArena(g: Phaser.GameObjects.Graphics): void {
+    const arena = this.arenaBox;
+    if (arena.w <= 0 || arena.h <= 0) return;
+    const s = this.projection.s;
+    const ax = arena.x;
+    const ay = arena.y;
+    const aw = arena.w;
+    const ah = arena.h;
+
+    /* Night sky in flat bands with a dithered seam, never a gradient. */
+    pixelRect(g, ax, ay, aw, ah, ART.skyDeep);
+    const band = Math.min(ah, Math.max(8, Math.round(ah * 0.52)));
+    pixelRect(g, ax, ay, aw, band, ART.sky);
+    const seam = Math.min(12, ah - band);
+    if (seam > 0) ditherFill(g, ax, ay + band, aw, seam, ART.sky, ART.skyDeep, DITHER.check50, 4);
 
     this.buildScenery();
     const scenery = this.scenery;
     if (!scenery) return;
 
-    const cloudT = this.clockMs / 1000;
-    for (const cloud of scenery.clouds) {
-      const cx = ((cloud.base + cloudT * cloud.speed) % (VIEW_W + 260)) - 130;
-      const screenX = this.projection.ox + cx * s;
-      const screenY = this.projection.oy + cloud.y * s;
-      g.fillStyle(COL.cloud, 0.85);
-      g.fillEllipse(screenX, screenY, 68 * cloud.scale, 26 * cloud.scale);
-      g.fillEllipse(screenX + 22 * s, screenY - 7 * s, 44 * cloud.scale, 22 * cloud.scale);
-      g.fillEllipse(screenX - 24 * s, screenY - 5 * s, 36 * cloud.scale, 18 * cloud.scale);
+    for (const star of scenery.stars) {
+      const x = Math.round(ax + star.x * s);
+      const y = Math.round(ay + star.y * s);
+      pixelRect(g, x, y, 2, 2, ART.star);
+      if (star.big) {
+        pixelRect(g, x - 2, y, 6, 2, ART.star);
+        pixelRect(g, x, y - 2, 2, 6, ART.star);
+      }
     }
 
-    const groundScreen = this.sy(GROUND);
-    const layer = (values: number[], parallax: number, step: number, color: number): void => {
+    /* Flat pixel moon with crater steps, no glow. */
+    const moonX = Math.round(ax + aw * 0.84);
+    const moonY = Math.round(ay + Math.min(ah * 0.18, 60 * Math.max(0.7, s)));
+    const moonR = Math.max(6, Math.round(17 * Math.max(0.7, s)));
+    pixelEllipse(g, moonX, moonY, moonR, moonR, ART.moon);
+    const crater = Math.max(1, Math.round(moonR * 0.28));
+    pixelRect(g, moonX - crater * 2, moonY - crater, crater * 2, crater * 2, ART.crater);
+    pixelRect(g, moonX + crater, moonY + crater * 2, crater, crater, ART.crater);
+
+    /* Blocky clouds drifting over the arena. */
+    const cloudT = this.clockMs / 1000;
+    for (const cloud of scenery.clouds) {
+      const cx = Math.round(ax + (((cloud.base + cloudT * cloud.speed) % (VIEW_W + 260)) - 130) * s);
+      const cy = Math.round(ay + cloud.y * s);
+      const cw = Math.max(10, Math.round(38 * cloud.scale * s));
+      const ch = Math.max(3, Math.round(7 * cloud.scale * s));
+      pixelRect(g, cx, cy, cw, ch, ART.cloud);
+      pixelRect(g, cx + Math.round(cw * 0.2), cy - ch, Math.round(cw * 0.5), ch, ART.cloud);
+      pixelRect(g, cx, cy, cw, Math.max(1, Math.round(ch / 2)), ART.cloudLight);
+    }
+
+    /* Parallax hills as stepped pixel columns. */
+    const groundY = Math.round(this.sy(GROUND));
+    const layer = (values: number[], parallax: number, step: number, color: number, rim: number): void => {
+      if (values.length === 0) return;
       const off = -this.camX * parallax * s;
-      g.fillStyle(color, 1);
-      g.beginPath();
-      g.moveTo(-20, groundScreen);
-      const count = values.length;
-      for (let x = -step; x <= this.scale.width + step; x += step) {
-        const worldIndex = Math.round((x - off) / step);
-        const value = values[((worldIndex % count) + count) % count] ?? GROUND;
-        g.lineTo(x, this.sy(value));
+      const n = values.length;
+      const colW = Math.max(4, Math.round(8 * Math.max(0.6, s)));
+      for (let x = ax; x < ax + aw; x += colW) {
+        const worldIndex = Math.round((x - ax - off) / Math.max(1, step));
+        const value = values[((worldIndex % n) + n) % n] ?? GROUND;
+        const top = Math.round(this.sy(value) / 4) * 4;
+        if (top >= groundY) continue;
+        const span = Math.min(colW, ax + aw - x);
+        pixelRect(g, x, top, span, groundY - top, color);
+        pixelRect(g, x, top, span, 2, rim);
       }
-      g.lineTo(this.scale.width + 20, groundScreen);
-      g.closePath();
-      g.fillPath();
     };
-    layer(scenery.far, 0.18, 90 * s, COL.farHill);
-    layer(scenery.near, 0.45, 70 * s, COL.nearHill);
+    layer(scenery.far, 0.18, 90 * s, ART.hillFar, ART.hillFarRim);
+    layer(scenery.near, 0.45, 70 * s, ART.hillNear, ART.hillNearRim);
+
+    /* Ground: a beveled slab with a dithered apron. */
+    const groundH = ay + ah - groundY;
+    if (groundH > 0) {
+      bevelRect(g, ax, groundY, aw, groundH, {
+        fill: ART.ground,
+        light: ART.groundLight,
+        dark: ART.groundDeep,
+        thickness: 2,
+      });
+      const apron = Math.min(14, groundH - 5);
+      if (apron > 0) ditherFill(g, ax + 3, groundY + 4, aw - 6, apron, ART.ground, ART.groundDeep, DITHER.check25, 4);
+    }
+
+    const step = 160;
+    const first = Math.floor(this.camX / step) * step;
+    for (let wx = first; wx < this.camX + VIEW_W + step; wx += step) {
+      const x = Math.round(this.sx(wx));
+      if (x < ax || x > ax + aw - 2) continue;
+      pixelRect(g, x, groundY + 6, 2, 6, ART.groundDeep);
+    }
+
+    /* Spawn pads: beveled strips with a seat-colour notch. */
+    for (const seat of [0, 1] as const) {
+      const skin = SEAT[seat];
+      const padW = Math.max(10, Math.round(52 * s));
+      const padH = Math.max(3, Math.round(6 * s));
+      const px = Math.round(this.sx(SPAWN[seat] - 26));
+      const py = Math.round(this.sy(GROUND - 3));
+      if (px + padW < ax || px > ax + aw) continue;
+      bevelRect(g, px, py, padW, padH, {
+        fill: skin.deep,
+        light: skin.base,
+        dark: VGA.black,
+        thickness: 1,
+      });
+      pixelRect(g, px + Math.floor(padW / 2) - 1, py + 1, 2, Math.max(1, padH - 2), skin.base);
+    }
+  }
+
+  private drawHudBars(g: Phaser.GameObjects.Graphics): void {
+    const st = this.session.state;
+    for (const seat of [0, 1] as const) {
+      const well = this.hudWells[seat];
+      if (!well || well.w < 26) continue;
+      const p = st.players[seat];
+      const max = seat === 0 ? Math.max(1, st.playerHp) : 100;
+      const ratio = clamp(p.hp / max, 0, 1);
+      const x = well.x + 4;
+      const y = well.y + well.h - 9;
+      const width = well.w - 8;
+      const segs = Math.max(4, Math.min(10, Math.floor(width / 5)));
+      const segW = Math.max(1, Math.floor((width - (segs - 1)) / segs));
+      pixelRect(g, x - 1, y - 1, width + 2, 7, VGA.black);
+      for (let i = 0; i < segs; i += 1) {
+        const on = ratio * segs > i + 0.001;
+        const color = ratio <= 0.25 ? VGA.red : ratio <= 0.5 ? VGA.yellow : SEAT[seat].base;
+        pixelRect(g, x + i * (segW + 1), y, segW, 5, on ? color : MIX.deepGray);
+      }
+    }
+
+    const ammo = this.hudWells[3];
+    if (ammo && ammo.w >= 30) {
+      for (let i = 0; i < 3; i += 1) {
+        pixelRect(g, ammo.x + 4 + i * 5, ammo.y + ammo.h - 9, 3, 6, VGA.yellow);
+        pixelRect(g, ammo.x + 4 + i * 5, ammo.y + ammo.h - 9, 3, 2, VGA.white);
+      }
+    }
   }
 
   private drawWorld(): void {
@@ -791,89 +1118,67 @@ export class StickmanShooterScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const st = this.session.state;
-    const s = this.projection.s;
-    const groundY = this.sy(GROUND);
 
-    g.fillStyle(COL.ground, 1);
-    g.fillRect(0, groundY, this.scale.width, this.scale.height - groundY);
-    g.lineStyle(2, COL.groundLine, 1);
-    g.lineBetween(0, groundY, this.scale.width, groundY);
-
-    g.lineStyle(2, COL.groundTick, 1);
-    const step = 160;
-    const first = Math.floor(this.camX / step) * step;
-    for (let wx = first; wx < this.camX + VIEW_W + step; wx += step) {
-      const x = this.sx(wx);
-      g.lineBetween(x, this.sy(GROUND + 9), x, this.sy(GROUND + 15));
-    }
-
-    for (const seat of [0, 1] as const) {
-      g.fillStyle(SEAT_LIGHT[seat], 0.8);
-      const x = this.sx(SPAWN[seat] - 26);
-      g.fillRoundedRect(x, this.sy(GROUND - 3), 52 * s, 6 * s, 3 * s);
-    }
-
-    for (const crate of st.arena.crates) {
-      const x = this.sx(crate.x);
-      const top = this.sy(GROUND - crate.h);
-      const w = crate.w * s;
-      const h = crate.h * s;
-      g.fillStyle(COL.crateFill, 1);
-      g.fillRect(x, top, w, h);
-      g.lineStyle(2 * s, COL.crateStroke, 1);
-      g.strokeRect(x, top, w, h);
-      g.lineStyle(2 * s, COL.crateBrace, 1);
-      g.lineBetween(x + 4 * s, top + 4 * s, x + w - 4 * s, top + h - 4 * s);
-      g.lineBetween(x + w - 4 * s, top + 4 * s, x + 4 * s, top + h - 4 * s);
-      if (crate.h === 88) g.lineBetween(x, top + h / 2, x + w, top + h / 2);
-      if (crate.hp < crate.max) {
-        const damage = 1 - crate.hp / crate.max;
-        g.lineStyle(1.5 * s, COL.crateCrack, damage);
-        g.lineBetween(x + w * 0.3, top + 6 * s, x + w * 0.3 + 6 * s, top + 16 * s);
-        g.lineBetween(x + w * 0.7, top + 12 * s, x + w * 0.7 - 6 * s, top + 24 * s);
-        if (damage > 0.5) g.lineBetween(x + w * 0.5, top + 20 * s, x + w * 0.5 + 8 * s, top + 34 * s);
-      }
-    }
+    for (const crate of st.arena.crates) this.drawCrate(g, crate);
 
     this.drawPlayer(g, 1);
     this.drawPlayer(g, 0);
 
-    for (const bullet of st.bullets) {
-      const x = this.sx(bullet.x);
-      const y = this.sy(bullet.y);
-      const fill = SEAT_FILL[bullet.o];
-      g.lineStyle(3 * s, fill, 0.35);
-      g.lineBetween(x - bullet.vx * 0.03 * s, y - bullet.vy * 0.03 * s, x, y);
-      g.fillStyle(fill, 1);
-      g.fillCircle(x, y, Math.max(2, 4.5 * s));
-      g.fillStyle(COL.white, 1);
-      g.fillCircle(x, y, Math.max(1, 2 * s));
-    }
+    for (const bullet of st.bullets) this.drawBullet(g, bullet);
 
     if (this.clockMs < this.aimUntil && this.pointerAim !== null && st.phase === "play" && !st.players[0].dead) {
-      const me = st.players[0];
-      const startX = this.sx(me.x);
-      const startY = this.sy(me.y - 36);
-      const dx = Math.cos(this.pointerAim);
-      const dy = -Math.sin(this.pointerAim);
-      g.lineStyle(2 * s, COL.muted, 0.4);
-      for (let d = 32; d < 110; d += 12) {
-        g.lineBetween(startX + dx * d * s, startY + dy * d * s, startX + dx * (d + 7) * s, startY + dy * (d + 7) * s);
+      this.drawAim(g);
+    }
+
+    this.drawOffscreen(g);
+  }
+
+  private drawCrate(g: Phaser.GameObjects.Graphics, crate: Crate): void {
+    const s = this.projection.s;
+    const x = Math.round(this.sx(crate.x));
+    const top = Math.round(this.sy(GROUND - crate.h));
+    const w = Math.max(4, Math.round(crate.w * s));
+    const hgt = Math.max(4, Math.round(crate.h * s));
+
+    bevelRect(g, x, top, w, hgt, {
+      fill: ART.crate,
+      light: ART.crateLight,
+      dark: ART.crateDark,
+      thickness: 2,
+    });
+    if (w > 10 && hgt > 10) {
+      ditherFill(g, x + 3, top + 3, w - 6, hgt - 6, ART.crate, ART.crateDark, DITHER.check25, 4);
+      pixelLine(g, x + 3, top + 3, x + w - 4, top + hgt - 4, ART.crateLight, 2);
+      pixelLine(g, x + w - 4, top + 3, x + 3, top + hgt - 4, ART.crateDark, 2);
+      for (const [rx, ry] of [
+        [2, 2],
+        [w - 4, 2],
+        [2, hgt - 4],
+        [w - 4, hgt - 4],
+      ] as const) {
+        pixelRect(g, x + rx, top + ry, 2, 2, VGA.silver);
       }
     }
 
-    const foe = st.players[1];
-    const foeX = this.sx(foe.x);
-    if ((foeX < 0 || foeX > this.scale.width) && !foe.dead) {
-      const edgeX = foeX < 0 ? 16 : this.scale.width - 16;
-      const edgeY = clamp(this.sy(foe.y - 36), 40, this.scale.height - 40);
-      const dir = foeX < 0 ? -1 : 1;
-      g.fillStyle(COL.white, 0.9);
-      g.fillCircle(edgeX, edgeY, 11 * Math.max(0.8, s));
-      g.lineStyle(2.4 * s, SEAT_FILL[1], 1);
-      g.strokeCircle(edgeX, edgeY, 11 * Math.max(0.8, s));
-      g.fillStyle(SEAT_FILL[1], 1);
-      g.fillTriangle(edgeX + dir * 6 * s, edgeY, edgeX - dir * 2 * s, edgeY - 5 * s, edgeX - dir * 2 * s, edgeY + 5 * s);
+    const ratio = clamp(crate.hp / Math.max(1, crate.max), 0, 1);
+    if (ratio < 1) {
+      const segs = 6;
+      const bw = Math.max(6, w - 8);
+      const segW = Math.max(1, Math.floor((bw - (segs - 1)) / segs));
+      const by = top - 5;
+      pixelRect(g, x + 3, by - 1, bw + 2, 5, VGA.black);
+      for (let i = 0; i < segs; i += 1) {
+        const on = ratio * segs > i + 0.001;
+        const color = ratio <= 0.35 ? VGA.red : ratio <= 0.6 ? VGA.yellow : VGA.green;
+        pixelRect(g, x + 4 + i * (segW + 1), by, segW, 3, on ? color : MIX.deepGray);
+      }
+      if (ratio < 0.7) {
+        pixelLine(g, x + Math.round(w * 0.25), top + 6, x + Math.round(w * 0.32), top + Math.round(hgt * 0.4), VGA.black, 1);
+        pixelLine(g, x + Math.round(w * 0.32), top + Math.round(hgt * 0.4), x + Math.round(w * 0.25), top + Math.round(hgt * 0.7), VGA.black, 1);
+      }
+      if (ratio < 0.4) {
+        pixelLine(g, x + Math.round(w * 0.7), top + Math.round(hgt * 0.2), x + Math.round(w * 0.62), top + Math.round(hgt * 0.55), VGA.black, 1);
+      }
     }
   }
 
@@ -881,68 +1186,186 @@ export class StickmanShooterScene extends Phaser.Scene {
     const st = this.session.state;
     const p = st.players[seat];
     const s = this.projection.s;
-    const x = this.sx(p.x);
-    const y = this.sy(p.y);
+    const x = Math.round(this.sx(p.x));
+    const y = Math.round(this.sy(p.y));
     const frozen = st.phase === "play" && st.initT > 0 && seat !== st.first && !p.dead;
+    const skin = SEAT[seat];
+    const limb = Math.max(1, Math.round(2.4 * s));
+    const outline = Math.max(1, Math.round(1.4 * s));
 
     if (p.dead) {
       const d = p.face || 1;
-      g.fillStyle(COL.white, 1);
-      g.lineStyle(2.6 * s, SEAT_STROKE[seat], 0.85);
-      g.fillCircle(x - d * 22 * s, y - 8 * s, 8 * s);
-      g.strokeCircle(x - d * 22 * s, y - 8 * s, 8 * s);
-      g.lineBetween(x - d * 14 * s, y - 8 * s, x + d * 10 * s, y - 8 * s);
-      g.lineBetween(x + d * 10 * s, y - 8 * s, x + d * 20 * s, y - 16 * s);
-      g.lineBetween(x + d * 10 * s, y - 8 * s, x + d * 22 * s, y - 3 * s);
-      g.lineBetween(x - d * 2 * s, y - 8 * s, x - d * 6 * s, y - 1 * s);
+      const hr = Math.max(2, Math.round(6 * s));
+      const hx = x - d * Math.round(22 * s);
+      const hy = y - Math.round(8 * s);
+      pixelEllipse(g, hx, hy, hr, hr, VGA.silver);
+      pixelEllipseOutline(g, hx, hy, hr, hr, skin.base, outline);
+      pixelLine(g, hx + d * hr, hy, x + d * Math.round(10 * s), y - Math.round(8 * s), skin.base, limb);
+      pixelLine(g, x + d * Math.round(10 * s), y - Math.round(8 * s), x + d * Math.round(20 * s), y - Math.round(16 * s), skin.base, limb);
+      pixelLine(g, x + d * Math.round(10 * s), y - Math.round(8 * s), x + d * Math.round(22 * s), y - Math.round(3 * s), skin.base, limb);
+      pixelLine(g, x - d * Math.round(2 * s), y - Math.round(8 * s), x - d * Math.round(6 * s), y - Math.round(1 * s), skin.base, limb);
+      pixelRect(g, hx - 1, hy - 1, 2, 2, VGA.red);
       return;
     }
 
-    const stroke = p.hurt > 0 ? COL.hurt : SEAT_STROKE[seat];
-    const alpha = frozen ? 0.55 : 1;
-    g.lineStyle(2.6 * s, stroke, alpha);
+    const col = p.hurt > 0 ? VGA.white : frozen ? VGA.gray : skin.base;
+    const headY = y - Math.round(50 * s);
+    const shoulderY = y - Math.round(42 * s);
+    const hipY = y - Math.round(20 * s);
+    const armY = y - Math.round(36 * s);
+    const hr = Math.max(2, Math.round(7 * s));
 
-    const headY = y - 50 * s;
-    g.fillStyle(COL.white, alpha);
-    g.fillCircle(x, headY, 8 * s);
-    g.strokeCircle(x, headY, 8 * s);
-    g.fillStyle(stroke, alpha);
-    g.fillCircle(x + p.face * 3 * s, headY - 2 * s, Math.max(0.8, 1.6 * s));
-    g.lineBetween(x, y - 42 * s, x, y - 20 * s);
-
-    if (!p.onGround) {
-      g.lineBetween(x, y - 20 * s, x - 7 * s, y - 6 * s);
-      g.lineBetween(x, y - 20 * s, x + 8 * s, y - 10 * s);
-    } else {
-      const swing = Math.abs(p.vx) > 1 ? Math.sin(p.walk) * 6 * s : 0;
-      g.lineBetween(x, y - 20 * s, x - 7 * s + swing, y);
-      g.lineBetween(x, y - 20 * s, x + 7 * s - swing, y);
+    if (p.onGround) {
+      pixelEllipse(g, x, y + Math.max(1, Math.round(2 * s)), Math.max(4, Math.round(10 * s)), Math.max(1, Math.round(2 * s)), VGA.black);
     }
 
-    g.lineBetween(x, y - 36 * s, x - p.face * 7 * s, y - 28 * s);
+    /* Legs: crisp pixel runs, walking swing or airborne tuck. */
+    if (!p.onGround) {
+      pixelLine(g, x, hipY, x - Math.round(7 * s), y - Math.round(6 * s), col, limb);
+      pixelLine(g, x, hipY, x + Math.round(8 * s), y - Math.round(10 * s), col, limb);
+    } else {
+      const swing = Math.round((Math.abs(p.vx) > 1 ? Math.sin(p.walk) * 6 : 0) * s);
+      pixelLine(g, x, hipY, x - Math.round(7 * s) + swing, y, col, limb);
+      pixelLine(g, x, hipY, x + Math.round(7 * s) - swing, y, col, limb);
+    }
 
+    /* Torso. */
+    pixelLine(g, x, shoulderY, x, hipY, col, limb);
+
+    /* Back arm. */
+    pixelLine(g, x, armY, x - p.face * Math.round(7 * s), armY + Math.round(9 * s), col, limb);
+
+    /* Head: beveled pixel disc with a glint, a shade step and one eye. */
+    pixelEllipse(g, x, headY, hr, hr, VGA.silver);
+    pixelEllipseOutline(g, x, headY, hr, hr, col, outline);
+    pixelRect(g, x - Math.max(1, hr - 2), headY - Math.max(1, hr - 2), 2, 2, VGA.white);
+    pixelRect(g, x + Math.round(hr * 0.35), headY + Math.round(hr * 0.45), Math.max(1, Math.round(hr * 0.5)), 1, VGA.gray);
+    const eye = Math.max(1, Math.round(s));
+    pixelRect(g, x + p.face * Math.max(1, Math.round(3 * s)) - Math.floor(eye / 2), headY - eye, eye, eye, col);
+
+    /* Gun arm, gun and stepped muzzle burst. */
     const ca = Math.cos(p.aim);
     const sa = -Math.sin(p.aim);
-    g.lineBetween(x, y - 36 * s, x + ca * 12 * s, y - 36 * s + sa * 12 * s);
-    g.lineStyle(4.5 * s, 0x334155, alpha);
-    const gunLength = 26 - 60 * p.recoil;
-    g.lineBetween(x + ca * 12 * s, y - 36 * s + sa * 12 * s, x + ca * gunLength * s, y - 36 * s + sa * gunLength * s);
+    const handX = x + Math.round(ca * 12 * s);
+    const handY = armY + Math.round(sa * 12 * s);
+    pixelLine(g, x, armY, handX, handY, col, limb);
+    const gunLen = Math.round((26 - 60 * p.recoil) * s);
+    const tipX = x + Math.round(ca * gunLen * s);
+    const tipY = armY + Math.round(sa * gunLen * s);
+    pixelLine(g, handX, handY, tipX, tipY, MIX.inkMuted, Math.max(2, Math.round(3 * s)));
+    pixelRect(g, tipX - 1, tipY - 1, 2, 2, VGA.silver);
+
     if (p.recoil > 0.055) {
-      g.fillStyle(COL.bullet, Math.min(1, p.recoil / 0.1));
-      g.fillCircle(x + ca * 32 * s, y - 36 * s + sa * 32 * s, 4 * s);
+      const power = Math.min(1, p.recoil / 0.1);
+      const arm = Math.max(2, Math.round((3 + 5 * power) * Math.max(0.7, s)));
+      const flash = Math.max(1, Math.round(2 * s));
+      pixelRect(g, tipX - arm, tipY - Math.floor(flash / 2), arm * 2 + 1, flash, VGA.yellow);
+      pixelRect(g, tipX - Math.floor(flash / 2), tipY - arm, flash, arm * 2 + 1, VGA.yellow);
+      pixelRect(g, tipX - 1, tipY - 1, 2, 2, VGA.white);
+      const d = Math.max(1, Math.round(arm * 0.6));
+      pixelRect(g, tipX + d, tipY + d, 2, 2, VGA.olive);
+      pixelRect(g, tipX - d - 2, tipY + d, 2, 2, VGA.olive);
+      pixelRect(g, tipX + d, tipY - d - 2, 2, 2, VGA.olive);
+      pixelRect(g, tipX - d - 2, tipY - d - 2, 2, 2, VGA.olive);
+      for (let step = 10; step <= 58; step += 12) {
+        const tx = Math.round(tipX + ca * step * s);
+        const ty = Math.round(tipY + sa * step * s);
+        const size = Math.max(1, Math.round(2 * s));
+        pixelRect(g, tx, ty, size, size, step % 24 === 10 ? VGA.white : VGA.yellow);
+      }
     }
 
-    g.fillStyle(0xe2e8f0, 1);
-    g.fillRect(x - 15 * s, y - 70 * s, 30 * s, 3.5 * s);
-    g.fillStyle(SEAT_FILL[seat], 1);
-    g.fillRect(x - 15 * s, y - 70 * s, 30 * s * clamp(p.hp / 100, 0, 1), 3.5 * s);
+    /* Head-top HP well: dark track, segmented seat fill. */
+    const bw = Math.max(18, Math.round(30 * s));
+    const bh = Math.max(2, Math.round(3 * s));
+    const bx = x - Math.floor(bw / 2);
+    const by = y - Math.round(70 * s);
+    pixelRect(g, bx - 1, by - 1, bw + 2, bh + 2, VGA.black);
+    pixelRect(g, bx - 1, by - 1, bw + 2, 1, MIX.inkMuted);
+    pixelRect(g, bx - 1, by + bh, bw + 2, 1, VGA.silver);
+    const segs = 8;
+    const segW = Math.max(1, Math.floor((bw - (segs - 1)) / segs));
+    const ratio = clamp(p.hp / (seat === 0 ? Math.max(1, st.playerHp) : 100), 0, 1);
+    for (let i = 0; i < segs; i += 1) {
+      const on = ratio * segs > i + 0.001;
+      pixelRect(g, bx + i * (segW + 1), by, segW, bh, on ? (ratio <= 0.25 ? VGA.red : skin.base) : MIX.deepGray);
+    }
 
     if (frozen) {
-      g.lineStyle(2 * s, 0xf59e0b, 0.9);
-      g.strokeCircle(x, y - 84 * s, 4 * s);
-      g.fillStyle(0xf59e0b, 0.9);
-      g.fillRect(x - 5 * s, y - 82 * s, 10 * s, 8 * s);
+      const wx = x;
+      const wy = y - Math.round(84 * s);
+      pixelRect(g, wx - 3, wy, 6, 2, VGA.yellow);
+      pixelRect(g, wx - 2, wy + 2, 4, 2, VGA.yellow);
+      pixelRect(g, wx - 1, wy + 4, 2, 2, VGA.yellow);
+      pixelRect(g, wx - 2, wy + 6, 4, 2, VGA.yellow);
     }
+  }
+
+  private drawBullet(g: Phaser.GameObjects.Graphics, bullet: Bullet): void {
+    const s = this.projection.s;
+    const skin = SEAT[bullet.o];
+    const cell = Math.max(1, Math.round(2 * Math.max(0.6, s)));
+    for (let i = 3; i >= 1; i -= 1) {
+      const tx = Math.round(this.sx(bullet.x - bullet.vx * 0.012 * i));
+      const ty = Math.round(this.sy(bullet.y - bullet.vy * 0.012 * i));
+      pixelRect(g, tx - Math.floor(cell / 2), ty - Math.floor(cell / 2), cell, cell, i === 1 ? skin.base : skin.deep);
+    }
+    const x = Math.round(this.sx(bullet.x));
+    const y = Math.round(this.sy(bullet.y));
+    pixelRect(g, x - 1, y - 1, 2 + cell, 2 + cell, VGA.yellow);
+    pixelRect(g, x, y, cell, cell, VGA.white);
+  }
+
+  private drawAim(g: Phaser.GameObjects.Graphics): void {
+    if (this.pointerAim === null) return;
+    const me = this.session.state.players[0];
+    const s = this.projection.s;
+    const startX = Math.round(this.sx(me.x));
+    const startY = Math.round(this.sy(me.y - 36));
+    const dx = Math.cos(this.pointerAim);
+    const dy = -Math.sin(this.pointerAim);
+    const thick = Math.max(1, Math.round(1.4 * s));
+    for (let d = 32; d < 110; d += 12) {
+      pixelLine(
+        g,
+        startX + dx * d * s,
+        startY + dy * d * s,
+        startX + dx * (d + 7) * s,
+        startY + dy * (d + 7) * s,
+        MIX.silverLight,
+        thick,
+      );
+    }
+    const rx = Math.round(startX + dx * 112 * s);
+    const ry = Math.round(startY + dy * 112 * s);
+    const r = Math.max(3, Math.round(5 * s));
+    pixelRect(g, rx - r, ry - 1, r, 2, VGA.yellow);
+    pixelRect(g, rx + 1, ry - 1, r, 2, VGA.yellow);
+    pixelRect(g, rx - 1, ry - r, 2, r, VGA.yellow);
+    pixelRect(g, rx - 1, ry + 1, 2, r, VGA.yellow);
+    pixelRect(g, rx - 1, ry - 1, 2, 2, VGA.white);
+  }
+
+  private drawOffscreen(g: Phaser.GameObjects.Graphics): void {
+    const arena = this.arenaBox;
+    const foe = this.session.state.players[1];
+    if (foe.dead) return;
+    const foeX = Math.round(this.sx(foe.x));
+    if (foeX >= arena.x && foeX <= arena.x + arena.w) return;
+    const s = this.projection.s;
+    const edgeX = foeX < arena.x ? arena.x + 20 : arena.x + arena.w - 20;
+    const edgeY = Math.round(clamp(this.sy(foe.y - 36), arena.y + 18, arena.y + arena.h - 18));
+    const dir = foeX < arena.x ? -1 : 1;
+    bevelRect(g, edgeX - 9, edgeY - 9, 18, 18, {
+      fill: ART.title,
+      light: ART.chromeLight,
+      dark: VGA.black,
+      thickness: 1,
+    });
+    const step = Math.max(2, Math.round(2 * Math.max(0.7, s)));
+    pixelRect(g, edgeX - dir * 6, edgeY - step, step, step * 2, SEAT[1].base);
+    pixelRect(g, edgeX - dir * 2, edgeY - step * 2, step, step * 4, SEAT[1].base);
+    pixelRect(g, edgeX + dir * 2, edgeY - step * 3, step, step * 6, SEAT[1].base);
   }
 
   private drawEffects(): void {
@@ -953,35 +1376,63 @@ export class StickmanShooterScene extends Phaser.Scene {
 
     for (const p of this.parts) {
       const progress = p.t / p.life;
-      const alpha = Math.max(0, 1 - progress);
-      const x = this.sx(p.x);
-      const y = this.sy(p.y);
+      const fade = Math.max(0, 1 - progress);
+      const x = Math.round(this.sx(p.x));
+      const y = Math.round(this.sy(p.y));
       if (p.kind === "spark") {
-        g.fillStyle(p.color, alpha);
-        g.fillCircle(x, y, Math.max(1, p.size * (1 - progress * 0.5) * s));
+        const arm = Math.max(1, Math.round(p.size * (1 - progress * 0.5) * Math.max(0.6, s)));
+        pixelRect(g, x - arm, y, arm * 2 + 1, Math.max(1, Math.round(arm / 2)), p.color);
+        pixelRect(g, x, y - arm, Math.max(1, Math.round(arm / 2)), arm * 2 + 1, p.color);
+        if (progress < 0.4) pixelRect(g, x - 1, y - 1, 2, 2, VGA.white);
       } else if (p.kind === "dust") {
-        g.fillStyle(p.color, 0.5 * alpha);
-        g.fillCircle(x, y, Math.max(1, p.size * s));
+        if (fade > 0.2) {
+          const size = Math.max(1, Math.round(p.size * (1 - progress * 0.5)));
+          pixelRect(g, x - 1, y - 1, size, size, p.color);
+        }
       } else if (p.kind === "ring") {
-        g.lineStyle(2 * s, p.color, 0.7 * alpha);
-        g.strokeCircle(x, y, (4 + 14 * progress) * s);
+        const radius = Math.max(2, Math.round((4 + 14 * progress) * s));
+        pixelEllipseOutline(g, x, y, radius, radius, p.color, Math.max(1, Math.round(2 * s)));
       } else {
-        g.fillStyle(p.color, alpha);
-        g.fillRect(x - p.size * s, y - p.size * s, p.size * 2 * s, p.size * 2 * s);
+        const size = Math.max(1, Math.round(p.size * (1 - progress * 0.5)));
+        pixelRect(g, x, y, size, size, p.color);
       }
     }
 
+    /* Hit flash: stepped scanlines inside the arena well. */
     if (this.flashT > 0) {
-      g.fillStyle(COL.hurt, this.flashT * 2.4);
-      g.fillRect(0, 0, this.scale.width, this.scale.height);
+      const arena = this.arenaBox;
+      const step = this.flashT > 0.18 ? 6 : 10;
+      const color = this.flashT > 0.12 ? ART.flash : ART.flashDeep;
+      for (let yy = arena.y + 2; yy < arena.y + arena.h - 2; yy += step) {
+        pixelRect(g, arena.x + 2, yy, arena.w - 4, 2, color);
+      }
     }
+
+    /* Toast: raised silver box with a hard shadow. */
+    if (this.toast && this.toast.until > this.clockMs) {
+      const box = this.toastBoxFor(this.toast.text);
+      hardShadow(g, box.x, box.y, box.w, box.h, 2);
+      bevelRect(g, box.x, box.y, box.w, box.h, {
+        fill: ART.chrome,
+        light: ART.chromeLight,
+        dark: ART.chromeDark,
+        thickness: 2,
+      });
+    }
+  }
+
+  private toastBoxFor(text: string): Box {
+    const arena = this.arenaBox;
+    const w = Math.min(Math.max(120, arena.w - 8), text.length * 8 + 24);
+    return { x: Math.round(arena.x + (arena.w - w) / 2), y: arena.y + 8, w, h: 22 };
   }
 
   private drawTexts(): void {
     const st = this.session.state;
     const s = this.projection.s;
-    const centerX = this.scale.width / 2;
-    const centerY = this.sy(VIEW_H * 0.42);
+    const arena = this.arenaBox;
+    const centerX = Math.round(arena.x + arena.w / 2);
+    const centerY = Math.round(arena.y + arena.h * 0.42);
 
     let banner = "";
     let sub = "";
@@ -1001,24 +1452,24 @@ export class StickmanShooterScene extends Phaser.Scene {
       sub = `Skor ${st.score[0]} - ${st.score[1]}`;
     }
 
+    const bannerSize = s >= 1.2 ? 32 : s >= 0.8 ? 24 : s >= 0.45 ? 16 : 12;
     this.bannerText
       ?.setText(banner)
       .setAlpha(banner ? 1 : 0)
-      .setFontSize(Math.max(16, 38 * Math.min(1.2, s)))
+      .setFontSize(bannerSize)
       .setPosition(centerX, centerY);
     this.subText
       ?.setText(sub)
       .setAlpha(sub ? 1 : 0)
-      .setFontSize(Math.max(10, 13 * Math.min(1.2, s)))
-      .setPosition(centerX, centerY + 28 * Math.min(1.2, s));
+      .setPosition(centerX, centerY + 26);
 
     for (const seat of [0, 1] as const) {
       const p = st.players[seat];
       const node = this.nameTexts[seat];
       node
         ?.setText(seat === 0 ? "KAMU" : "BOT")
-        .setColor(seat === 0 ? "#2563eb" : "#e11d48")
-        .setPosition(this.sx(p.x), this.sy(p.y) - 76 * s)
+        .setColor(hex(SEAT[seat].base))
+        .setPosition(Math.round(this.sx(p.x)), Math.round(this.sy(p.y) - 76 * s))
         .setAlpha(p.dead ? 0.4 : 1);
     }
 
@@ -1033,7 +1484,7 @@ export class StickmanShooterScene extends Phaser.Scene {
       node
         .setText(state.text)
         .setColor(state.color)
-        .setPosition(this.sx(state.x), this.sy(state.y))
+        .setPosition(Math.round(this.sx(state.x)), Math.round(this.sy(state.y)))
         .setAlpha(Math.max(0, 1 - state.t / state.life));
     }
 
@@ -1042,10 +1493,11 @@ export class StickmanShooterScene extends Phaser.Scene {
       if (!this.toast || left <= 0) {
         this.toastText.setAlpha(0);
       } else {
+        const box = this.toastBoxFor(this.toast.text);
         this.toastText
           .setText(this.toast.text)
           .setAlpha(Math.min(1, left / 200))
-          .setPosition(centerX, 6);
+          .setPosition(box.x + Math.round(box.w / 2), box.y + Math.round(box.h / 2));
       }
     }
   }
@@ -1095,5 +1547,20 @@ export class StickmanShooterScene extends Phaser.Scene {
     this.shell.setChip("hp", `${Math.max(0, Math.ceil(me.hp))}/${Math.max(0, Math.ceil(foe.hp))}`);
     this.shell.setChip("best", String(this.session.bestScore));
     this.shell.setChip("status", this.statusText());
+
+    const values = [
+      String(Math.max(0, Math.ceil(me.hp))),
+      String(Math.max(0, Math.ceil(foe.hp))),
+      String(Math.max(0, Math.ceil(st.roundT))),
+      "\u221e",
+    ];
+    for (let index = 0; index < values.length; index += 1) {
+      this.hudValues[index]?.setText(values[index] ?? "");
+    }
+    this.statusLine?.setText(truncate(`${this.statusText()} \u00b7 ${this.session.level.name}`, this.statusMaxChars));
   }
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
 }

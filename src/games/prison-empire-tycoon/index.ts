@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PrisonEmpireScene } from "./scene";
 
@@ -38,17 +39,15 @@ class PrisonEmpireGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheat",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat menandai level ini; progres campaign tidak disimpan.",
-      }),
-      actions: [
-        { label: "+$1.000", onClick: () => scene.cheat("money") },
-        { label: "+3 sel", onClick: () => scene.cheat("cells") },
-        { label: "+2 penjaga", onClick: () => scene.cheat("guards") },
-        { label: "Menang instan", onClick: () => scene.cheat("win") },
+    this.shell.showCheats({
+      note: "Cheat menandai level ini; progres campaign tidak disimpan.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$1.000", () => scene.cheat("money")),
+          cheatAction("cells", "+3 sel", () => scene.cheat("cells")),
+          cheatAction("guards", "+2 penjaga", () => scene.cheat("guards")),
+          cheatAction("win", "Menang instan", () => scene.cheat("win"), { variant: "primary" }),
+        ]),
       ],
     });
   }

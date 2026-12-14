@@ -11,6 +11,7 @@ import {
   CAP,
   HUMAN_SEAT,
   MAX_BOARDS,
+  bunkerReadiness,
   hintFor,
   living,
   newGame,
@@ -47,6 +48,7 @@ export interface WarResult {
   best: boolean;
   cheated: boolean;
   endless: boolean;
+  bunkerReady: number;
 }
 
 export interface WarSessionEvents {
@@ -191,6 +193,7 @@ export class WarSession {
       best: false,
       cheated: false,
       endless: isEndless(st.levelNum),
+      bunkerReady: bunkerReadiness(st),
     };
   }
 
@@ -318,6 +321,7 @@ export class WarSession {
       best,
       cheated: st.cheats.used,
       endless: this.endless,
+      bunkerReady: bunkerReadiness(st),
     });
   }
 }

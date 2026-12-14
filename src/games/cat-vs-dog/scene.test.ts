@@ -28,6 +28,9 @@ vi.mock("phaser", () => {
     "setPosition",
     "setVisible",
     "setScale",
+    "setMask",
+    "createGeometryMask",
+    "destroy",
     "add",
   ] as const;
 
@@ -43,6 +46,9 @@ vi.mock("phaser", () => {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+    };
+    make = {
+      graphics: () => new Stub(),
     };
     scale = { width: 960, height: 540, on: () => undefined, off: () => undefined };
     input = {

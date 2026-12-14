@@ -7,6 +7,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   MAX_LEVEL,
@@ -239,60 +240,33 @@ export class PolyTribesScene extends Phaser.Scene {
   openCheats(): void {
     if (this.state.phase !== "playing") return;
     this.shell.hideDialog("help");
-    const button = (label: string, run: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: run }, label);
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text: `Cheats are available in the campaign vs the bot. Stars: ${starsOf(this.state, 0)}.`,
-      }),
-      h(
-        "div",
-        { class: "shell-overlay-actions" },
-        button("+25 Stars", () => {
-          this.act({ type: "cheat", kind: "stars" }, true);
-          this.openCheats();
-        }),
-        button("Reveal map", () => {
-          this.act({ type: "cheat", kind: "reveal" }, true);
-          this.openCheats();
-        }),
-        button("Refresh units", () => {
-          this.act({ type: "cheat", kind: "refresh" }, true);
-          this.openCheats();
-        }),
-        button("City level up", () => {
-          this.act({ type: "cheat", kind: "level" }, true);
-          this.openCheats();
-        }),
-        button("Smite enemy", () => {
-          this.act({ type: "cheat", kind: "smite" }, true);
-          this.openCheats();
-        }),
-      ),
-      h(
-        "div",
-        { class: "shell-overlay-actions" },
-        button("Hint", () => {
-          this.shell.hideDialog("cheats");
-          this.useHint();
-        }),
-        button("Previous level", () => this.startLevel(this.levelIndex - 1)),
-        button("Next level", () => this.startLevel(this.levelIndex + 1)),
-        button("Pick level...", () => {
-          this.shell.hideDialog("cheats");
-          this.openLevelPicker();
-        }),
-        button("Retry level", () => this.restartLevel()),
-      ),
-    );
-    this.shell.showDialog("cheats", {
-      title: `Cheats - Level ${this.levelIndex}`,
-      wide: true,
-      body,
-      actions: [{ label: "Close" }],
-    });
+    this.shell.showCheats(() => ({
+      note: `Cheats are available in the campaign vs the bot. Stars: ${starsOf(this.state, 0)}.`,
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          cheatAction("stars", "+25 Stars", () => this.act({ type: "cheat", kind: "stars" }, true)),
+          cheatAction("reveal", "Reveal map", () => this.act({ type: "cheat", kind: "reveal" }, true)),
+          cheatAction("refresh", "Refresh units", () =>
+            this.act({ type: "cheat", kind: "refresh" }, true),
+          ),
+          cheatAction("level", "City level up", () => this.act({ type: "cheat", kind: "level" }, true)),
+          cheatAction("smite", "Smite enemy", () => this.act({ type: "cheat", kind: "smite" }, true)),
+        ]),
+        cheatSection("levels", "Levels", [
+          cheatAction("hint", "Hint", () => {
+            this.shell.hideDialog("cheats");
+            this.useHint();
+          }),
+          cheatAction("previous", "Previous level", () => this.startLevel(this.levelIndex - 1)),
+          cheatAction("next", "Next level", () => this.startLevel(this.levelIndex + 1)),
+          cheatAction("pick", "Pick level...", () => {
+            this.shell.hideDialog("cheats");
+            this.openLevelPicker();
+          }),
+          cheatAction("retry", "Retry level", () => this.restartLevel()),
+        ]),
+      ],
+    }));
   }
 
   dispose(): void {

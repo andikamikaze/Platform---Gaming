@@ -2,12 +2,12 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, type PatternPartyLevel } from "./levels";
 import { PATTERN_ADAPTER, PATTERN_RACE } from "./online";
 import { PatternPartyScene } from "./scene";
-import type { CheatName } from "./session";
 
 class PatternPartyGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -60,59 +60,41 @@ class PatternPartyGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const toggle = (name: CheatName, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            scene.toggleCheat(name);
-            this.cheats();
-          },
-        },
-        `${label}: ${scene.isCheatOn(name) ? "ON" : "OFF"}`,
-      );
 
-    this.shell.showDialog("cheats", {
-      title: "Cheat lab",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats only change your own screen. +1 point adds to your session score.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("hint", "Answer hint"),
-          toggle("fifty", "50 / 50"),
-          toggle("auto", "Auto answer"),
-          h(
-            "button",
-            {
-              class: "shell-button",
-              type: "button",
-              onclick: () => {
-                scene.addPointCheat();
-                this.shell.hideDialog("cheats");
-              },
-            },
-            "+1 point",
+    this.shell.showCheats(() => ({
+      note: "Cheats only change your own screen. +1 point adds to your session score.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("hint", "Answer hint", scene.isCheatOn("hint"), () =>
+            scene.toggleCheat("hint"),
           ),
-        ),
-      ),
-    });
+          cheatToggle("fifty", "50 / 50", scene.isCheatOn("fifty"), () =>
+            scene.toggleCheat("fifty"),
+          ),
+          cheatToggle("auto", "Auto answer", scene.isCheatOn("auto"), () =>
+            scene.toggleCheat("auto"),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("point", "+1 point", () => {
+            scene.addPointCheat();
+            this.shell.hideDialog("cheats");
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

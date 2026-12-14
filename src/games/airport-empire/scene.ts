@@ -4,8 +4,8 @@
  * touch buttons, and turns pointer, keyboard and pad input into actions.
  */
 import Phaser from "phaser";
-import { h } from "../../app/dom";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   ECON,
@@ -145,21 +145,19 @@ export class AirportEmpireScene extends Phaser.Scene {
   }
 
   openCheatDialog(): void {
-    const state = this.session.state;
-    const toggle = (on: boolean, text: string): string => `${on ? "✓ " : ""}${text}`;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats mark this level: progress and best cash are not saved.",
-      }),
-      actions: [
-        { label: toggle(state.freeze, "Freeze time"), close: false, onClick: () => this.runCheat("freeze") },
-        { label: "+$500", close: false, onClick: () => this.runCheat("money") },
-        { label: "+30 seconds", close: false, onClick: () => this.runCheat("time") },
-        { label: "Instant win", close: false, onClick: () => this.runCheat("win") },
+    this.shell.showCheats(() => ({
+      note: "Cheats mark this level: progress and best cash are not saved.",
+      sections: [
+        cheatSection("time", "Time", [
+          cheatToggle("freeze", "Freeze time", this.session.state.freeze, () => this.runCheat("freeze")),
+          cheatAction("time", "+30 seconds", () => this.runCheat("time")),
+        ]),
+        cheatSection("progress", "Progress", [
+          cheatAction("money", "+$500", () => this.runCheat("money")),
+          cheatAction("win", "Instant win", () => this.runCheat("win"), { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   /* --------------------------------- input ---------------------------------- */
@@ -239,7 +237,6 @@ export class AirportEmpireScene extends Phaser.Scene {
     this.session.cheat(kind);
     this.sync(true);
     if (this.session.over) this.shell.hideDialog("cheats");
-    else this.openCheatDialog();
   }
 
   /* ------------------------------- lifecycle -------------------------------- */

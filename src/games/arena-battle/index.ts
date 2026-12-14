@@ -3,6 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { fighterAt } from "./logic";
 import { ArenaOnline } from "./online";
@@ -61,39 +62,32 @@ class ArenaBattleGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheat",
-        body: h("p", { class: "shell-cheat-note", text: "Cheat dinonaktifkan di room online." }),
-        actions: [{ label: "Tutup" }],
+      this.shell.showCheats({
+        note: "Cheat dinonaktifkan di room online.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Tutup", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
+
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", run);
-      grid.append(button);
-    };
-    action("+ Energi tim", () => session.cheatEnergy());
-    action("+ Pulihkan HP", () => session.cheatHp());
-    action("+ Gol instan", () => session.cheatGoal());
-    action("Lewati ronde", () => session.cheatSkip());
-    action(`Ganti fighter P1 (${fighterAt(session.fighter).name})`, () => {
-      this.scene.cycleFighter(1);
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheat",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat tetap menyelesaikan level seperti game lama; rekor streak hanya menghitung progres asli.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheat tetap menyelesaikan level seperti game lama; rekor streak hanya menghitung progres asli.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("energy", "+ Energi tim", () => session.cheatEnergy()),
+          cheatAction("hp", "+ Pulihkan HP", () => session.cheatHp()),
+          cheatAction("goal", "+ Gol instan", () => session.cheatGoal()),
+          cheatAction("skip", "Lewati ronde", () => session.cheatSkip()),
+          cheatAction(`fighter`, `Ganti fighter P1 (${fighterAt(session.fighter).name})`, () => {
+            this.scene.cycleFighter(1);
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

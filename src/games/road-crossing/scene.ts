@@ -1,11 +1,31 @@
 /*
  * Phaser view for Road Crossing. Rules, the row generator and the race state
  * live in logic.ts/session.ts; this file draws the scrolling road, traffic,
- * logs, trains, runners and effects, and turns keyboard, pointer and touch-pad
- * input into session actions.
+ * logs, trains, runners and effects inside a retro OS 9x window, and turns
+ * keyboard, pointer and touch-pad input into session actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_LEVELS,
@@ -19,6 +39,9 @@ import {
   itemX,
   lerp,
   trainState,
+  type GrassRow,
+  type RailRow,
+  type RoadRow,
 } from "./logic";
 import {
   type CheatAction,
@@ -30,37 +53,135 @@ import {
 const HUD_INTERVAL_MS = 120;
 const RESULT_DELAY_MS = 650;
 
-const BACKGROUND = 0x0d1322;
-const GRASS_A = 0x96d15c;
-const GRASS_B = 0x9fd964;
-const GRASS_DOT = 0x8bc355;
-const ROAD = 0x565d6d;
-const ROAD_DASH = 0xe2e8f0;
-const WATER = 0x4fb3e8;
-const WATER_WAVE = 0xbfe6f7;
-const RAIL = 0x808693;
-const SLEEPER = 0x6a707c;
-const RAIL_LINE = 0xd7dbe2;
-const ICE = 0xd6f0fa;
-const ICE_SHINE = 0xffffff;
-const LOG = 0xa9744f;
-const LOG_LINE = 0x8a5a3b;
-const LOG_END = 0xc08a5e;
-const PAD = 0x58c26a;
-const PAD_INNER = 0x6fd683;
-const TRAIN = 0xe25555;
-const TRAIN_WINDOW = 0xffe3e3;
-const TRAIN_LIGHT = 0xfde047;
-const WARN = 0xef4444;
-const TREE_LEAF = 0x2f7a3d;
-const TREE_TRUNK = 0x8a5a3b;
-const ROCK = 0xaab4bd;
-const ROCK_LIGHT = 0xc3ccd4;
-const HINT = 0xfacc15;
-const INK = "#e5e7eb";
+const C = cartridge("road-crossing");
 
-const CAR_COLORS = [0xef6461, 0xf4a259, 0x5aa9e6, 0x9b5de5, 0x43aa8b] as const;
-const SLOT_NAMES = ["Chick", "Duck"] as const;
+/* OS 9x desktop, silver application chrome and navy title wells. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WELL = VGA.black;
+
+/* World palette: green banks, asphalt, river, rail bed and ice. */
+const GRASS = VGA.green;
+const GRASS_DEEP = MIX.deepGreen;
+const GRASS_TUFT = VGA.lime;
+const GOAL_LIGHT = VGA.white;
+const GOAL_DARK = VGA.black;
+
+const ROAD = MIX.inkMuted;
+const ROAD_DEEP = MIX.deepGray;
+const ROAD_LINE = VGA.silver;
+const ROAD_EDGE = VGA.gray;
+
+const WATER = VGA.navy;
+const WATER_DEEP = MIX.deepNavy;
+const WATER_WAVE = VGA.blue;
+const WATER_FOAM = VGA.cyan;
+
+const RAIL_BED = MIX.inkMuted;
+const RAIL_GRAVEL = MIX.deepGray;
+const SLEEPER = MIX.brown;
+const RAIL_LINE = VGA.silver;
+
+const ICE = MIX.silverLight;
+const ICE_TINT = VGA.cyan;
+const ICE_SHINE = VGA.white;
+
+const LOG = MIX.brown;
+const LOG_LIGHT = MIX.brownLight;
+const LOG_DARK = MIX.deepMaroon;
+
+const PAD = VGA.green;
+const PAD_LIGHT = VGA.lime;
+const PAD_DARK = MIX.deepGreen;
+
+const TRAIN = VGA.red;
+const TRAIN_DARK = VGA.maroon;
+const TRAIN_WINDOW = VGA.white;
+const TRAIN_LIGHT = VGA.yellow;
+
+const WARN = VGA.red;
+const HINT = C.reward;
+
+interface CarSkin {
+  base: number;
+  light: number;
+  dark: number;
+}
+
+const CAR_SKINS = [
+  { base: VGA.red, light: VGA.yellow, dark: VGA.maroon },
+  { base: VGA.yellow, light: VGA.white, dark: VGA.olive },
+  { base: VGA.cyan, light: VGA.white, dark: VGA.teal },
+  { base: VGA.magenta, light: VGA.white, dark: VGA.purple },
+  { base: VGA.lime, light: VGA.white, dark: VGA.green },
+] as const satisfies readonly CarSkin[];
+
+interface FrogSkin {
+  body: number;
+  shade: number;
+  eye: number;
+}
+
+const FROG_SKINS = [
+  { body: VGA.lime, shade: VGA.green, eye: VGA.white },
+  { body: C.rival, shade: VGA.purple, eye: VGA.white },
+] as const satisfies readonly FrogSkin[];
+
+/** Chunky 14x11 frog: eye whites, dark pupils and a wide squat body. */
+const FROG = [
+  "..EE......EE..",
+  ".EEEE....EEEE.",
+  ".EWEE....EEWE.",
+  "..GGGGGGGGGG..",
+  ".GGGGGGGGGGGG.",
+  "GGGGGGGGGGGGGG",
+  "GG.GGGGGGGG.GG",
+  "GG..GGGGGG..GG",
+  "G...GGGGGG...G",
+  "...GG.GG.GG...",
+  "..GG..GG..GG..",
+] as const;
+
+/** 8x8 title-bar frog. */
+const FROG_ICON = [
+  "..E..E..",
+  ".EEE.EEE",
+  ".EWE.EWE",
+  "GGGGGGGG",
+  "GGGGGGGG",
+  "GG.GG.GG",
+  ".G.GG.G.",
+  "..G..G..",
+] as const;
+
+/** 12x12 stamped tree: beveled canopy over a short trunk. */
+const TREE = [
+  "....LLLL....",
+  "..LLLLLLLL..",
+  ".LLHLLLLLLL.",
+  "LLLLLLLLLLLL",
+  "LLHLLLLLLHLL",
+  "LLLLLLLLLLLL",
+  ".LLLLLLLLLL.",
+  "..LLLLLLLL..",
+  "...LLLLLL...",
+  "....TTTT....",
+  "....TTTT....",
+  "...TTTTTT...",
+] as const;
+
+const FRAME = 6;
+const TITLE_H = 18;
+const HUD_H = 28;
+const STATUS_H = 18;
+const GAP = 4;
+const CHROME_TOP = 3 + TITLE_H + 4;
+const HUD_KEYS = ["LEVEL", "ROW", "LIVES", "BOT"] as const;
 
 const PAD_MAP: ReadonlyArray<readonly [string, number, number]> = [
   ["up", 1, 0],
@@ -73,6 +194,13 @@ interface WorldMetrics {
   originX: number;
   originY: number;
   scale: number;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Display {
@@ -100,11 +228,20 @@ function rowY(i: number, camY: number): number {
   return (VIS - 1 - (i - camY)) * CELL;
 }
 
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
+}
+
+const SLOT_NAMES = ["Chick", "Duck"] as const;
+
 export class RoadCrossingScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: RoadCrossingSceneHooks;
   private readonly session: RoadCrossingSession;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private hudG: Phaser.GameObjects.Graphics | null = null;
   private world: Phaser.GameObjects.Container | null = null;
   private rowsG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
@@ -112,14 +249,25 @@ export class RoadCrossingScene extends Phaser.Scene {
   private playersG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
   private dangerG: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private levelText: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
   private countText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Array<Phaser.GameObjects.Text | null> = [];
+  private readonly hudValues: Array<Phaser.GameObjects.Text | null> = [];
   private tags: Array<Phaser.GameObjects.Text | null> = [null, null];
 
   private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
+  private windowBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private statusBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private hudCells: Box[] = [];
+  private statusMaxChars = 20;
+
   private padVisible = false;
   private hudAccumulator = 0;
   private toastUntil = 0;
+  private lastCount = 0;
 
   private readonly disp: [Display, Display] = [
     { x: 0, row: 0, lift: 0 },
@@ -146,8 +294,20 @@ export class RoadCrossingScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.world = this.add.container(0, 0);
+    this.cameras.main.setBackgroundColor(DESK);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "road-crossing-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+    this.chromeG = this.add.graphics().setDepth(0);
+    this.hudG = this.add.graphics().setDepth(1);
+    this.world = this.add.container(0, 0).setDepth(2);
     this.rowsG = this.add.graphics();
     this.hintG = this.add.graphics();
     this.itemsG = this.add.graphics();
@@ -156,24 +316,43 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.dangerG = this.add.graphics();
     this.world.add([this.rowsG, this.hintG, this.itemsG, this.playersG, this.fxG, this.dangerG]);
 
+    this.titleText = this.add
+      .text(0, 0, "ROAD CROSSING", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(3);
+    this.levelText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setDepth(3);
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(0, 0.5)
+      .setDepth(3);
+    for (const key of HUD_KEYS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, key, pixelTextStyle(12, hex(MIX.silverLight), { bold: true }))
+          .setDepth(3),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(VGA.yellow), { family: "display", bold: true }))
+          .setDepth(3),
+      );
+    }
+
     this.countText = this.add
       .text(W / 2, H * 0.42, "", {
-        fontFamily: "ui-monospace, monospace",
-        fontStyle: "bold",
-        fontSize: "76px",
-        color: "#f5f7fa",
-        stroke: "#0b0d10",
-        strokeThickness: 7,
+        ...pixelTextStyle(32, hex(VGA.yellow), { family: "display", bold: true }),
+        backgroundColor: hex(TITLE),
+        padding: { left: 8, right: 8, top: 2, bottom: 2 },
       })
       .setOrigin(0.5);
     this.toastText = this.add
-      .text(W / 2, 52, "", {
-        fontFamily: "ui-monospace, monospace",
-        fontStyle: "bold",
-        fontSize: "12px",
-        color: INK,
-        backgroundColor: "#0b1020cc",
-        padding: { x: 10, y: 5 },
+      .text(W / 2, 40, "", {
+        ...pixelTextStyle(12, hex(VGA.yellow), { bold: true }),
+        backgroundColor: hex(TITLE),
+        padding: { x: 8, y: 4 },
       })
       .setOrigin(0.5, 0)
       .setVisible(false);
@@ -182,15 +361,12 @@ export class RoadCrossingScene extends Phaser.Scene {
     for (const index of [0, 1]) {
       const tag = this.add
         .text(0, 0, "", {
-          fontFamily: "ui-monospace, monospace",
-          fontStyle: "bold",
-          fontSize: "9px",
-          color: "#0f172a",
-          stroke: "#ffffff",
-          strokeThickness: 3,
+          ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+          backgroundColor: hex(TITLE),
+          padding: { x: 3, y: 1 },
         })
         .setOrigin(0.5, 1);
-      this.tags[index === 1 ? 1 : 0] = tag;
+      this.tags[index] = tag;
       this.world.add(tag);
     }
 
@@ -199,7 +375,11 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.disp[0] = { x: player.x, row: player.row, lift: 0 };
     this.disp[1] = { x: rival.x, row: rival.row, lift: 0 };
 
-    this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    this.padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
     this.shell.setPadsVisible(this.padVisible);
 
     this.layout();
@@ -273,7 +453,8 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   hint(): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
-    this.session.toggleHint();
+    const on = this.session.toggleHint();
+    this.showToast(on ? "Hint path on" : "Hint path off");
     this.updateHud();
   }
 
@@ -314,9 +495,9 @@ export class RoadCrossingScene extends Phaser.Scene {
     const session = this.session;
     const level = session.level;
     const lines: HTMLElement[] = [
-      h("p", { text: `${session.levelLabel()} · ${level.name}` }),
+      h("p", { text: `${session.levelLabel()} \u00b7 ${level.name}` }),
       h("p", {
-        text: `You run as the ${SLOT_NAMES[session.run.slotOf(0)] ?? "Chick"} · P${session.run.pnumOf(0)}. Reach row ${level.target} before the bot - the camera never stops.`,
+        text: `You run as the ${SLOT_NAMES[session.run.slotOf(0)] ?? "Chick"} \u00b7 P${session.run.pnumOf(0)}. Reach row ${level.target} before the bot - the camera never stops.`,
       }),
       h("p", {
         text:
@@ -324,6 +505,7 @@ export class RoadCrossingScene extends Phaser.Scene {
             ? `Checkpoints at rows ${level.checkpoints.join(", ")} refill one life.`
             : "No checkpoints on this trek.",
       }),
+      h("p", { text: `Hop with WASD / arrows, swipe the board, or tap a tile. Best row so far: ${session.bestRow}.` }),
     ];
     if (level.note) lines.push(h("p", { text: level.note }));
 
@@ -521,18 +703,64 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const marginX = 12;
-    const topReserve = 10;
-    const padReserve = this.padVisible ? Math.min(150, height * 0.24) : 0;
-    const availableW = Math.max(160, width - marginX * 2);
-    const availableH = Math.max(200, height - topReserve - padReserve);
-    const scale = clamp(Math.min(availableW / W, availableH / H), 0.15, 2.4);
+    const margin = 8;
+    const padReserve =
+      this.padVisible && height < width ? Math.min(90, Math.round(height * 0.18)) : 0;
+
+    const overhead = 3 + TITLE_H + 4 + HUD_H + GAP + GAP + STATUS_H + 3;
+    const availableW = Math.max(120, width - margin * 2 - FRAME * 2);
+    const availableH = Math.max(160, height - margin * 2 - padReserve - overhead);
+    const scale = clamp(integerScale(Math.min(availableW / W, availableH / H)), 0.15, 2.4);
+
+    const boardW = Math.round(W * scale);
+    const boardH = Math.round(H * scale);
+    const winW = boardW + FRAME * 2;
+    const winH = overhead + boardH;
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(
+      margin + Math.max(0, (height - margin * 2 - padReserve - winH) / 2),
+    );
+
+    this.windowBox = { x: winX, y: winY, w: winW, h: winH };
     this.metrics = {
-      originX: (width - W * scale) / 2,
-      originY: topReserve + Math.max(0, (availableH - H * scale) / 2),
+      originX: winX + FRAME,
+      originY: winY + CHROME_TOP + HUD_H + GAP,
       scale,
     };
+
+    const hudX = winX + FRAME;
+    const hudY = winY + CHROME_TOP;
+    const hudW = winW - FRAME * 2;
+    const gap = 2;
+    const count = HUD_KEYS.length;
+    const cellW = Math.floor((hudW - gap * (count - 1)) / count);
+    this.hudCells = HUD_KEYS.map((_, index) => ({
+      x: hudX + index * (cellW + gap),
+      y: hudY,
+      w: cellW,
+      h: HUD_H,
+    }));
+    this.statusBox = {
+      x: hudX,
+      y: this.metrics.originY + boardH + GAP,
+      w: hudW,
+      h: STATUS_H,
+    };
+    this.statusMaxChars = Math.max(8, Math.floor((this.statusBox.w - 10) / 7.5));
+
+    this.desk?.setPosition(0, 0).setSize(width, height);
     this.world?.setPosition(this.metrics.originX, this.metrics.originY).setScale(scale);
+
+    this.titleText?.setVisible(winW >= 160).setPosition(winX + 21, winY + 3 + TITLE_H / 2);
+    this.levelText
+      ?.setVisible(winW >= 250)
+      .setPosition(winX + winW - 9, winY + 3 + TITLE_H / 2);
+    this.statusText?.setPosition(this.statusBox.x + 5, this.statusBox.y + STATUS_H / 2);
+
+    this.drawStatic();
+    this.drawHud();
+    this.placeHudText();
+    this.updateStatusLine();
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -548,22 +776,30 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.drawDanger(camY);
 
     const count = this.countText;
-    if (count) {
-      if (run.phase === "countdown") {
-        count
-          .setText(String(Math.max(1, Math.ceil((run.cdEnd - gt) / 1000))))
-          .setVisible(true)
-          .setAlpha(1)
-          .setColor("#f5f7fa");
-      } else if (run.phase === "running" && gt < run.cdEnd + 700) {
-        count
-          .setText("GO!")
-          .setVisible(true)
-          .setAlpha(clamp(1 - (gt - run.cdEnd) / 700, 0, 1))
-          .setColor("#4ade80");
-      } else {
-        count.setVisible(false);
+    if (!count) return;
+    if (run.phase === "countdown") {
+      const value = Math.max(1, Math.ceil((run.cdEnd - gt) / 1000));
+      count.setText(String(value)).setVisible(true).setAlpha(1).setColor(hex(VGA.yellow));
+      if (value !== this.lastCount) {
+        this.lastCount = value;
+        count.setScale(1.4);
+        this.tweens.add({
+          targets: count,
+          scale: 1,
+          duration: 180,
+          ease: (t: number) => Math.floor(t * 3) / 3,
+        });
       }
+    } else if (run.phase === "running" && gt < run.cdEnd + 700) {
+      this.lastCount = 0;
+      count
+        .setText("GO!")
+        .setVisible(true)
+        .setAlpha(clamp(1 - (gt - run.cdEnd) / 700, 0, 1))
+        .setColor(hex(VGA.lime));
+    } else {
+      this.lastCount = 0;
+      count.setVisible(false);
     }
   }
 
@@ -576,73 +812,92 @@ export class RoadCrossingScene extends Phaser.Scene {
     for (let i = i0; i <= i1; i += 1) {
       const index = Math.max(0, i);
       const spec = this.session.run.rowAt(index);
-      const y = rowY(i, camY);
+      const y = Math.round(rowY(i, camY));
       if (y > H || y + CELL < 0) continue;
-      if (spec.type === "grass") {
-        g.fillStyle(i % 2 ? GRASS_A : GRASS_B, 1);
-        g.fillRect(0, y, W, CELL + 0.5);
-        g.fillStyle(GRASS_DOT, 1);
-        g.fillCircle(((i * 97) % 360) + 14, y + 12, 4);
-        g.fillCircle(((i * 61 + 180) % 350) + 20, y + 30, 3);
-        for (const c of spec.cols ?? []) {
-          const cx = c * CELL + 20;
-          if ((i + c) % 3 === 0) {
-            g.fillStyle(ROCK, 1);
-            g.fillRoundedRect(cx - 11, y + 13, 22, 17, 7);
-            g.fillStyle(ROCK_LIGHT, 1);
-            g.fillRoundedRect(cx - 6, y + 16, 8, 4, 2);
-          } else {
-            g.fillStyle(TREE_TRUNK, 1);
-            g.fillRect(cx - 3, y + 26, 6, 9);
-            g.fillStyle(TREE_LEAF, 1);
-            g.fillTriangle(cx - 14, y + 28, cx + 14, y + 28, cx, y + 4);
-          }
-        }
-        if (index === this.session.level.target) {
-          for (let c = 0; c < COLS; c += 1) {
-            g.fillStyle(0x0f172a, 1);
-            g.fillRect(c * CELL, y + 8, CELL / 2, 12);
-            g.fillStyle(0xffffff, 1);
-            g.fillRect(c * CELL + CELL / 2, y + 8, CELL / 2, 12);
-            g.fillStyle(0xffffff, 1);
-            g.fillRect(c * CELL, y + 20, CELL / 2, 12);
-            g.fillStyle(0x0f172a, 1);
-            g.fillRect(c * CELL + CELL / 2, y + 20, CELL / 2, 12);
-          }
-        }
-      } else if (spec.type === "road") {
-        g.fillStyle(ROAD, 1);
-        g.fillRect(0, y, W, CELL + 0.5);
-        g.fillStyle(ROAD_DASH, 0.35);
-        for (let x = 0; x < W; x += 30) g.fillRect(x, y + 19, 16, 3);
-      } else if (spec.type === "river") {
-        g.fillStyle(WATER, 1);
-        g.fillRect(0, y, W, CELL + 0.5);
-        g.lineStyle(2.5, WATER_WAVE, 0.55);
-        for (let k = 0; k < 7; k += 1) {
-          const wx = ((i * 61 + k * 53) % 340) + 10;
-          const wy = y + (k % 2 ? 28 : 12);
-          g.lineBetween(wx, wy, wx + 14, wy);
-        }
-      } else if (spec.type === "rail") {
-        g.fillStyle(RAIL, 1);
-        g.fillRect(0, y, W, CELL + 0.5);
-        g.fillStyle(SLEEPER, 1);
-        for (let x = 4; x < W; x += 26) g.fillRect(x, y + 8, 10, 24);
-        g.lineStyle(3, RAIL_LINE, 1);
-        g.lineBetween(0, y + 13, W, y + 13);
-        g.lineBetween(0, y + 27, W, y + 27);
+      if (spec.type === "grass") this.drawGrass(g, i, y, spec, index);
+      else if (spec.type === "road") this.drawRoad(g, y, spec);
+      else if (spec.type === "river") this.drawRiver(g, i, y);
+      else if (spec.type === "rail") this.drawRail(g, y);
+      else this.drawIce(g, i, y);
+    }
+  }
+
+  private drawGrass(
+    g: Phaser.GameObjects.Graphics,
+    i: number,
+    y: number,
+    spec: GrassRow,
+    index: number,
+  ): void {
+    ditherFill(g, 0, y, W, CELL, GRASS_DEEP, GRASS, DITHER.check25, 4);
+    pixelRect(g, 0, y, W, 1, GRASS);
+    for (let k = 0; k < 7; k += 1) {
+      const tx = ((i * 71 + k * 59) % (W - 14)) + 6;
+      const ty = y + 6 + ((k * 13 + i * 7) % 28);
+      pixelRect(g, tx, ty, 2, 3, GRASS_TUFT);
+      pixelRect(g, tx + 3, ty + 2, 2, 2, GRASS_TUFT);
+    }
+    for (const c of spec.cols ?? []) {
+      const cx = c * CELL + 20;
+      if ((i + c) % 3 === 0) {
+        pixelEllipse(g, cx, y + 25, 11, 7, VGA.gray);
+        pixelEllipse(g, cx - 2, y + 22, 6, 3, MIX.silverLight);
+        pixelRect(g, cx - 10, y + 31, 20, 2, MIX.deepGray);
       } else {
-        g.fillStyle(ICE, 1);
-        g.fillRect(0, y, W, CELL + 0.5);
-        g.lineStyle(2.5, ICE_SHINE, 0.6);
-        const sx = ((i * 37) % 300) + 20;
-        g.lineBetween(sx, y + 30, sx + 22, y + 10);
-        g.lineBetween(sx + 70, y + 32, sx + 88, y + 16);
-        g.fillStyle(0xbfe4f2, 1);
-        g.fillRect(0, y + CELL - 2, W, 2);
+        stampSprite(
+          g,
+          TREE,
+          { L: VGA.green, H: VGA.lime, T: MIX.brown },
+          cx,
+          y + 18,
+          2,
+        );
       }
     }
+    if (index === this.session.level.target) {
+      for (let c = 0; c < COLS; c += 1) {
+        for (let r = 0; r < 2; r += 1) {
+          const lit = (c + r) % 2 === 0;
+          pixelRect(g, c * CELL, y + 8 + r * 12, CELL, 12, lit ? GOAL_LIGHT : GOAL_DARK);
+        }
+      }
+      pixelRect(g, 0, y + 32, W, 3, TRAIN_LIGHT);
+    }
+  }
+
+  private drawRoad(g: Phaser.GameObjects.Graphics, y: number, spec: RoadRow): void {
+    ditherFill(g, 0, y, W, CELL, ROAD, ROAD_DEEP, DITHER.check25, 4);
+    pixelRect(g, 0, y, W, 2, ROAD_EDGE);
+    const start = spec.dir === 1 ? 4 : 20;
+    for (let x = start; x < W; x += 36) pixelRect(g, x, y + 19, 18, 3, ROAD_LINE);
+  }
+
+  private drawRiver(g: Phaser.GameObjects.Graphics, i: number, y: number): void {
+    ditherFill(g, 0, y, W, CELL, WATER, WATER_DEEP, DITHER.check25, 4);
+    for (let k = 0; k < 8; k += 1) {
+      const wx = ((i * 53 + k * 47) % (W - 12)) + 2;
+      const wy = y + 5 + (k % 3) * 12;
+      pixelLine(g, wx, wy, wx + 8, wy, WATER_WAVE, 2);
+      if (k % 2 === 0) pixelLine(g, wx + 10, wy, wx + 15, wy, WATER_FOAM, 2);
+    }
+  }
+
+  private drawRail(g: Phaser.GameObjects.Graphics, y: number): void {
+    ditherFill(g, 0, y, W, CELL, RAIL_BED, RAIL_GRAVEL, DITHER.check25, 4);
+    for (let x = 2; x < W; x += 26) pixelRect(g, x, y + 8, 10, 24, SLEEPER);
+    pixelRect(g, 0, y + 12, W, 3, RAIL_LINE);
+    pixelRect(g, 0, y + 26, W, 3, RAIL_LINE);
+    pixelRect(g, 0, y + 15, W, 1, MIX.deepGray);
+    pixelRect(g, 0, y + 29, W, 1, MIX.deepGray);
+  }
+
+  private drawIce(g: Phaser.GameObjects.Graphics, i: number, y: number): void {
+    ditherFill(g, 0, y, W, CELL, ICE, ICE_TINT, DITHER.check25, 4);
+    for (let k = 0; k < 4; k += 1) {
+      const sx = ((i * 37 + k * 83) % (W - 34)) + 8;
+      pixelLine(g, sx, y + 30, sx + 22, y + 10, ICE_SHINE, 2);
+    }
+    pixelRect(g, 0, y + CELL - 2, W, 2, ICE_TINT);
   }
 
   private drawHint(camY: number): void {
@@ -652,12 +907,21 @@ export class RoadCrossingScene extends Phaser.Scene {
     if (!this.session.hintOn) return;
     const rows = this.session.run.hintRows(Math.max(0, Math.floor(camY)), VIS + 2);
     for (const entry of rows) {
-      const y = rowY(entry.row, camY);
+      const y = Math.round(rowY(entry.row, camY));
       if (y < -CELL || y > H) continue;
-      g.fillStyle(HINT, 0.12);
-      g.fillRect(entry.col * CELL + 4, y + 4, CELL - 8, CELL - 8);
-      g.lineStyle(1.5, HINT, 0.6);
-      g.strokeRect(entry.col * CELL + 4, y + 4, CELL - 8, CELL - 8);
+      const x = entry.col * CELL + 4;
+      const top = y + 4;
+      const size = CELL - 8;
+      const arm = 8;
+      pixelRect(g, x, top, arm, 2, HINT);
+      pixelRect(g, x, top, 2, arm, HINT);
+      pixelRect(g, x + size - arm, top, arm, 2, HINT);
+      pixelRect(g, x + size - 2, top, 2, arm, HINT);
+      pixelRect(g, x, top + size - 2, arm, 2, HINT);
+      pixelRect(g, x, top + size - arm, 2, arm, HINT);
+      pixelRect(g, x + size - arm, top + size - 2, arm, 2, HINT);
+      pixelRect(g, x + size - 2, top + size - arm, 2, arm, HINT);
+      pixelRect(g, x + Math.floor(size / 2) - 1, top + Math.floor(size / 2) - 1, 2, 2, HINT);
     }
   }
 
@@ -670,74 +934,169 @@ export class RoadCrossingScene extends Phaser.Scene {
     for (let i = i0; i <= i1; i += 1) {
       const index = Math.max(0, i);
       const spec = this.session.run.rowAt(index);
-      const y = rowY(i, camY);
+      const y = Math.round(rowY(i, camY));
       if (y > H + CELL || y + CELL < -CELL) continue;
       if (spec.type === "road") {
         for (let k = 0; k < spec.n; k += 1) {
           const x = itemX(spec, gt, k);
           if (x > W + 40 || x + spec.len < -40) continue;
-          const color = CAR_COLORS[(index + k * 2) % CAR_COLORS.length] ?? CAR_COLORS[0];
-          if (spec.sub === "truck") {
-            const cabX = spec.dir === 1 ? x + spec.len - 24 : x;
-            const trailerX = spec.dir === 1 ? x : x + 24;
-            g.fillStyle(0xcbd5e1, 1);
-            g.fillRoundedRect(trailerX, y + 7, spec.len - 26, 25, 4);
-            g.fillStyle(color, 1);
-            g.fillRoundedRect(cabX, y + 9, 24, 23, 5);
-            g.fillStyle(0x1f2430, 0.55);
-            g.fillRoundedRect(cabX + (spec.dir === 1 ? 12 : 4), y + 12, 8, 8, 2);
-            g.fillStyle(0x1f2430, 1);
-            g.fillRect(x + 8, y + 30, 9, 4);
-            g.fillRect(x + spec.len - 17, y + 30, 9, 4);
-          } else {
-            g.fillStyle(color, 1);
-            g.fillRoundedRect(x, y + 8, spec.len, 24, 7);
-            g.fillStyle(0x1f2430, 0.55);
-            g.fillRoundedRect(x + 7, y + 12, 12, 9, 2);
-            g.fillRoundedRect(x + spec.len - 19, y + 12, 12, 9, 2);
-            g.fillStyle(0x1f2430, 1);
-            g.fillRect(x + 6, y + 29, 9, 4);
-            g.fillRect(x + spec.len - 15, y + 29, 9, 4);
-          }
+          const skin = CAR_SKINS[(index + k * 2) % CAR_SKINS.length] ?? CAR_SKINS[0];
+          if (spec.sub === "truck") this.drawTruck(g, x, y, spec.len, skin, spec.dir);
+          else this.drawCar(g, x, y, spec.len, skin, spec.dir);
         }
       } else if (spec.type === "river") {
-        for (const c of spec.pads ?? []) {
-          g.fillStyle(PAD, 1);
-          g.fillCircle(c * CELL + 20, y + 20, 15);
-          g.fillStyle(PAD_INNER, 1);
-          g.fillCircle(c * CELL + 20, y + 20, 9);
-        }
+        for (const c of spec.pads ?? []) this.drawPad(g, c * CELL + 20, y + 20);
         for (let k = 0; k < spec.n; k += 1) {
           const x = itemX(spec, gt, k);
           if (x > W + 40 || x + spec.len < -40) continue;
-          g.fillStyle(LOG, 1);
-          g.fillRoundedRect(x, y + 6, spec.len, 28, 13);
-          g.lineStyle(3, LOG_LINE, 1);
-          g.lineBetween(x + 12, y + 20, x + spec.len - 12, y + 20);
-          g.fillStyle(LOG_END, 1);
-          g.fillEllipse(x + 5, y + 20, 8, 22);
-          g.fillEllipse(x + spec.len - 5, y + 20, 8, 22);
+          this.drawLog(g, x, y, spec.len);
         }
       } else if (spec.type === "rail") {
-        const train = trainState(spec, gt);
-        if (train.warn && train.x === null) {
-          const on = Math.floor(gt / 180) % 2 === 0;
-          if (on) {
-            g.fillStyle(WARN, 1);
-            g.fillCircle(20, y + 7, 6);
-            g.fillCircle(W - 20, y + 7, 6);
-          }
-        }
-        if (train.x !== null) {
-          g.fillStyle(TRAIN, 1);
-          g.fillRoundedRect(train.x, y + 5, spec.len, 30, 6);
-          g.fillStyle(TRAIN_WINDOW, 1);
-          for (let w = 14; w < spec.len - 22; w += 28) g.fillRect(train.x + w, y + 11, 16, 10);
-          g.fillStyle(TRAIN_LIGHT, 1);
-          g.fillRect(spec.dir === 1 ? train.x + spec.len - 10 : train.x + 2, y + 13, 8, 9);
-        }
+        this.drawTrain(g, spec, y, gt);
       }
     }
+  }
+
+  /** Boxy sedan: 2px bevel, dark windscreens and four wheels. */
+  private drawCar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    len: number,
+    skin: CarSkin,
+    dir: number,
+  ): void {
+    const px = Math.round(x);
+    const top = y + 9;
+    const bodyH = 24;
+    pixelRect(g, px + 2, top + bodyH, Math.max(4, len - 4), 3, MIX.deepGray);
+    bevelRect(g, px, top, len, bodyH, {
+      fill: skin.base,
+      light: skin.light,
+      dark: skin.dark,
+      thickness: 2,
+    });
+    const winW = Math.max(8, Math.round(len * 0.24));
+    pixelRect(g, px + 7, top + 4, winW, 8, MIX.deepNavy);
+    pixelRect(g, px + len - 7 - winW, top + 4, winW, 8, MIX.deepNavy);
+    pixelRect(g, px + 8, top + 5, Math.max(2, winW - 4), 2, VGA.cyan);
+    pixelRect(g, px + 6, top + bodyH - 2, 9, 5, VGA.black);
+    pixelRect(g, px + len - 15, top + bodyH - 2, 9, 5, VGA.black);
+    pixelRect(g, dir === 1 ? px + len - 4 : px + 1, top + 5, 3, 4, TRAIN_LIGHT);
+    pixelRect(g, px + 3, top + bodyH - 5, len - 6, 2, skin.dark);
+  }
+
+  /** Cab plus ribbed silver trailer; the cab leads in the travel direction. */
+  private drawTruck(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    len: number,
+    skin: CarSkin,
+    dir: number,
+  ): void {
+    const px = Math.round(x);
+    const top = y + 8;
+    const bodyH = 26;
+    const cabW = 24;
+    const cabX = dir === 1 ? px + len - cabW : px;
+    const trailerX = dir === 1 ? px : px + cabW;
+    const trailerW = len - cabW;
+    pixelRect(g, px + 2, top + bodyH, Math.max(4, len - 4), 3, MIX.deepGray);
+    bevelRect(g, trailerX, top + 2, trailerW, bodyH - 4, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: VGA.gray,
+      thickness: 2,
+    });
+    for (let ry = top + 7; ry < top + bodyH - 4; ry += 6) {
+      pixelRect(g, trailerX + 3, ry, trailerW - 6, 2, VGA.gray);
+    }
+    bevelRect(g, cabX, top, cabW, bodyH, {
+      fill: skin.base,
+      light: skin.light,
+      dark: skin.dark,
+      thickness: 2,
+    });
+    const windX = dir === 1 ? cabX + cabW - 10 : cabX + 4;
+    pixelRect(g, windX, top + 4, 6, 8, MIX.deepNavy);
+    pixelRect(g, windX + 1, top + 5, 4, 2, VGA.cyan);
+    for (const wx of [px + 6, px + len - 16]) {
+      pixelRect(g, wx, top + bodyH - 2, 10, 5, VGA.black);
+    }
+    pixelRect(g, dir === 1 ? cabX + cabW - 3 : cabX, top + 6, 3, 4, TRAIN_LIGHT);
+  }
+
+  private drawPad(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+    pixelEllipse(g, cx, cy + 1, 16, 13, PAD_DARK);
+    pixelEllipse(g, cx, cy, 14, 11, PAD);
+    pixelEllipse(g, cx - 2, cy - 2, 8, 5, PAD_LIGHT);
+    fillPolygon(
+      g,
+      [
+        [cx, cy],
+        [cx + 16, cy - 5],
+        [cx + 16, cy + 5],
+      ],
+      WATER,
+    );
+    pixelRect(g, cx + 2, cy - 1, 4, 2, WATER_DEEP);
+  }
+
+  private drawLog(g: Phaser.GameObjects.Graphics, x: number, y: number, len: number): void {
+    const px = Math.round(x);
+    const top = y + 8;
+    const bodyH = 24;
+    bevelRect(g, px, top, len, bodyH, {
+      fill: LOG,
+      light: LOG_LIGHT,
+      dark: LOG_DARK,
+      thickness: 2,
+    });
+    pixelEllipse(g, px + 2, top + bodyH / 2, 4, 10, LOG_LIGHT);
+    pixelEllipse(g, px + len - 2, top + bodyH / 2, 4, 10, LOG_LIGHT);
+    pixelEllipse(g, px + 2, top + bodyH / 2, 2, 6, LOG_DARK);
+    pixelEllipse(g, px + len - 2, top + bodyH / 2, 2, 6, LOG_DARK);
+    pixelLine(g, px + 6, top + 6, px + len - 6, top + 6, LOG_DARK, 1);
+    pixelLine(g, px + 6, top + bodyH - 6, px + len - 6, top + bodyH - 6, LOG_DARK, 1);
+  }
+
+  private drawTrain(
+    g: Phaser.GameObjects.Graphics,
+    spec: RailRow,
+    y: number,
+    gt: number,
+  ): void {
+    const train = trainState(spec, gt);
+    if (train.warn && train.x === null) {
+      const on = Math.floor(gt / 180) % 2 === 0;
+      if (on) {
+        for (const wx of [10, W - 18]) {
+          bevelRect(g, wx, y + 4, 8, 8, {
+            fill: WARN,
+            light: VGA.white,
+            dark: VGA.maroon,
+            thickness: 1,
+          });
+        }
+      }
+      return;
+    }
+    if (train.x === null) return;
+    const tx = Math.round(train.x);
+    bevelRect(g, tx, y + 5, spec.len, 30, {
+      fill: TRAIN,
+      light: VGA.yellow,
+      dark: TRAIN_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, tx + 4, y + 9, spec.len - 8, 3, TRAIN_DARK);
+    for (let w = 14; w < spec.len - 22; w += 28) {
+      pixelRect(g, tx + w, y + 12, 16, 10, TRAIN_WINDOW);
+      pixelRect(g, tx + w, y + 12, 16, 2, VGA.cyan);
+    }
+    pixelRect(g, tx + 4, y + 27, spec.len - 8, 3, TRAIN_DARK);
+    pixelRect(g, spec.dir === 1 ? tx + spec.len - 10 : tx + 2, y + 13, 8, 9, TRAIN_LIGHT);
   }
 
   private drawPlayers(camY: number, gt: number, now: number): void {
@@ -755,60 +1114,69 @@ export class RoadCrossingScene extends Phaser.Scene {
         continue;
       }
       const y = rowY(d.row, camY) - d.lift;
-      const blink = gt < p.invulnUntil ? (Math.floor(gt / 120) % 2 ? 0.3 : 1) : 1;
-      this.drawBird(g, d.x, y, this.session.run.slotOf(a), blink);
+      const blink = gt < p.invulnUntil && Math.floor(gt / 120) % 2 === 0;
+      this.drawFrog(g, d.x, y, this.session.run.slotOf(a), blink);
       if (tag) {
         const waiting = this.session.run.phase === "running" && gt < p.releaseAt;
         tag
           .setText(a === 0 ? "YOU" : waiting ? "WAIT" : "BOT")
-          .setPosition(d.x, y - 4)
+          .setPosition(Math.round(d.x), Math.round(y - 4))
           .setVisible(true)
-          .setAlpha(blink);
+          .setAlpha(blink ? 0.4 : 1);
       }
     }
 
     const fx = this.fxG;
-    if (fx) {
-      fx.clear();
-      for (let a = 0; a < 2; a += 1) {
-        const p = this.session.run.playerAt(a);
-        if (!p.fx || gt >= p.fx.until) continue;
-        const k = (p.fx.until - gt) / 550;
-        const color = p.fx.kind === "splash" ? 0x38bdf8 : p.fx.kind === "zap" ? 0xef4444 : p.fx.kind === "cam" ? 0x64748b : 0xf97316;
-        fx.lineStyle(4, color, k * 0.8);
-        fx.strokeCircle(p.fx.x, rowY(p.fx.row, camY) + 20, 16 + (1 - k) * 26);
-      }
+    if (!fx) return;
+    fx.clear();
+    for (let a = 0; a < 2; a += 1) {
+      const p = this.session.run.playerAt(a);
+      if (!p.fx || gt >= p.fx.until) continue;
+      const k = (p.fx.until - gt) / 550;
+      const color =
+        p.fx.kind === "splash"
+          ? WATER_FOAM
+          : p.fx.kind === "zap"
+            ? VGA.red
+            : p.fx.kind === "cam"
+              ? VGA.gray
+              : VGA.yellow;
+      const rx = Math.round(16 + (1 - k) * 26);
+      pixelEllipseOutline(
+        fx,
+        Math.round(p.fx.x),
+        Math.round(rowY(p.fx.row, camY) + 20),
+        rx,
+        Math.round(rx * 0.7),
+        color,
+        2,
+      );
     }
   }
 
-  private drawBird(g: Phaser.GameObjects.Graphics, x: number, y: number, slot: number, alpha: number): void {
-    g.save();
-    g.translateCanvas(x, y);
-    g.fillStyle(0x000000, 0.19 * alpha);
-    g.fillEllipse(0, 29, 24, 8);
-    const body = slot === 0 ? 0xfffdf7 : 0x8ec9ff;
-    const wing = slot === 0 ? 0xf3ead8 : 0x6db2f2;
-    const beak = slot === 0 ? 0xf59e0b : 0xfbbf24;
-    g.fillStyle(body, alpha);
-    g.fillRoundedRect(-11, 6, 22, 20, 6);
-    g.fillStyle(wing, alpha);
-    g.fillRoundedRect(-9, 12, 8, 9, 3);
-    if (slot === 0) {
-      g.fillStyle(0xef4444, alpha);
-      g.fillRoundedRect(-4, 1, 4, 6, 1.5);
-      g.fillRoundedRect(1, 2, 4, 5, 1.5);
-    } else {
-      g.fillStyle(0x5aa7e8, alpha);
-      g.fillRoundedRect(-2, 1, 5, 5, 2);
-    }
-    g.fillStyle(beak, alpha);
-    g.fillTriangle(11, 12, 18, 14, 11, 17);
-    g.fillStyle(0x1f2937, alpha);
-    g.fillCircle(5, 11, 1.8);
-    g.fillStyle(beak, alpha);
-    g.fillRoundedRect(-7, 26, 5, 4, 1.5);
-    g.fillRoundedRect(2, 26, 5, 4, 1.5);
-    g.restore();
+  private drawFrog(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    slot: number,
+    dim: boolean,
+  ): void {
+    const skin = FROG_SKINS[slot] ?? FROG_SKINS[0];
+    const outline = { G: VGA.black, E: VGA.black, W: VGA.black };
+    stampSprite(g, FROG, outline, x - 2, y + 20, 2);
+    stampSprite(g, FROG, outline, x + 2, y + 20, 2);
+    stampSprite(g, FROG, outline, x, y + 18, 2);
+    stampSprite(g, FROG, outline, x, y + 22, 2);
+    stampSprite(
+      g,
+      FROG,
+      dim
+        ? { G: skin.shade, E: skin.shade, W: skin.shade }
+        : { G: skin.body, E: skin.eye, W: VGA.black },
+      x,
+      y + 20,
+      2,
+    );
   }
 
   private drawDanger(camY: number): void {
@@ -819,11 +1187,20 @@ export class RoadCrossingScene extends Phaser.Scene {
     if (!me.alive || this.session.run.phase !== "running") return;
     const lead = me.row - camY;
     if (lead >= 2) return;
-    const strength = ((2 - lead) / 2) * 0.5;
-    for (let band = 0; band < 3; band += 1) {
-      g.fillStyle(0xef4444, (strength * (band + 1)) / 3);
-      g.fillRect(0, H - 20 * (band + 1), W, 20);
+    const strength = clamp((2 - lead) / 2, 0, 1);
+    const on = Math.floor(this.time.now / 150) % 2 === 0;
+    const color = on ? VGA.red : VGA.maroon;
+    const bands = 1 + Math.floor(strength * 2);
+    for (let band = 0; band < bands; band += 1) {
+      const top = H - 18 * (band + 1);
+      const step = band === 0 ? 8 : band === 1 ? 6 : 4;
+      for (let yy = top; yy < top + 18; yy += step) {
+        pixelRect(g, 0, yy, W, 2, color);
+      }
     }
+    pixelRect(g, 0, H - 4, W, 4, color);
+    pixelRect(g, 0, H - 24, 4, 20, color);
+    pixelRect(g, W - 4, H - 24, 4, 20, color);
   }
 
   private syncAnim(index: number, now: number): void {
@@ -841,7 +1218,7 @@ export class RoadCrossingScene extends Phaser.Scene {
         this.disp[seat] = {
           x: lerp(anim.x0, anim.x1, e),
           row: lerp(anim.r0, anim.r1, e),
-          lift: anim.arc ? Math.sin(Math.PI * t) * 5 : 0,
+          lift: anim.arc ? Math.round((Math.sin(Math.PI * t) * 6) / 2) * 2 : 0,
         };
       }
       return;
@@ -866,11 +1243,98 @@ export class RoadCrossingScene extends Phaser.Scene {
   }
 
   private consumeMessages(now: number): void {
-    for (const message of this.session.run.drainMessages()) {
-      this.toastText?.setText(message).setVisible(true);
-      this.toastUntil = now + 1900;
-    }
+    for (const message of this.session.run.drainMessages()) this.showToast(message, now);
     if (this.toastText && now >= this.toastUntil) this.toastText.setVisible(false);
+  }
+
+  private showToast(message: string, now = this.time.now): void {
+    this.toastText?.setText(message).setVisible(true);
+    this.toastUntil = now + 1900;
+  }
+
+  /* --------------------------------- window ---------------------------------- */
+
+  private drawStatic(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    g.clear();
+    const win = this.windowBox;
+    if (win.w <= 0) return;
+    const boardW = Math.round(W * this.metrics.scale);
+    const boardH = Math.round(H * this.metrics.scale);
+
+    hardShadow(g, win.x, win.y, win.w, win.h, 3);
+    bevelRect(g, win.x, win.y, win.w, win.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, win.x + 3, win.y + 3, win.w - 6, TITLE_H, TITLE);
+    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H - 1, win.w - 6, 1, TITLE_DEEP);
+    stampSprite(
+      g,
+      FROG_ICON,
+      { G: VGA.lime, E: VGA.white, W: VGA.black },
+      win.x + 12,
+      win.y + 3 + TITLE_H / 2,
+      1,
+    );
+
+    wellRect(
+      g,
+      this.metrics.originX - 2,
+      this.metrics.originY - 2,
+      boardW + 4,
+      boardH + 4,
+      WELL,
+      { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 },
+    );
+    const status = this.statusBox;
+    if (status.w > 0) {
+      wellRect(g, status.x, status.y, status.w, status.h, WELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+  }
+
+  private drawHud(): void {
+    const g = this.hudG;
+    if (!g) return;
+    g.clear();
+    for (const cell of this.hudCells) {
+      if (cell.w <= 0) continue;
+      wellRect(g, cell.x, cell.y, cell.w, cell.h, WELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
+  }
+
+  private placeHudText(): void {
+    for (let index = 0; index < HUD_KEYS.length; index += 1) {
+      const cell = this.hudCells[index];
+      const label = this.hudLabels[index];
+      const value = this.hudValues[index];
+      if (!cell) continue;
+      const wide = cell.w >= 46;
+      label?.setVisible(wide).setPosition(cell.x + 3, cell.y + 2);
+      value?.setPosition(cell.x + 3, cell.y + (wide ? 13 : 8));
+    }
+  }
+
+  private updateStatusLine(): void {
+    const session = this.session;
+    const line = `${session.statusText(this.shell.isPaused())} \u00b7 ${session.timeText()} \u00b7 GOAL ${session.level.target}`;
+    this.statusText?.setText(truncate(line, this.statusMaxChars));
+  }
+
+  private fit(value: string, width: number): string {
+    const budget = Math.max(1, Math.floor((width - 8) / 7));
+    return value.length <= budget ? value : value.slice(0, budget);
   }
 
   /* ----------------------------------- HUD ----------------------------------- */
@@ -886,6 +1350,17 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.shell.setChip("rival", String(session.rival.maxRow));
     this.shell.setChip("best", session.bestLabel());
     this.shell.setChip("first", session.run.nameOf(session.run.firstMover));
+
+    const values = [
+      session.chipLabel(),
+      String(session.player.maxRow),
+      String(session.player.lives),
+      String(session.rival.maxRow),
+    ];
+    for (let index = 0; index < values.length; index += 1) {
+      this.hudValues[index]?.setText(this.fit(values[index] ?? "", this.hudCells[index]?.w ?? 0));
+    }
+    this.updateStatusLine();
   }
 
   /* --------------------------------- results -------------------------------- */
@@ -914,8 +1389,8 @@ export class RoadCrossingScene extends Phaser.Scene {
         ? "Draw"
         : "Bot wins";
     const lines: string[] = [
-      `${result.endless ? `Endless ${result.level}` : `Level ${result.level}/${CAMPAIGN_LEVELS}`} · ${result.reason}`,
-      `You ${result.maxRow}/${result.target} rows · bot ${result.rivalRow}/${result.target} · ${result.lives} lives left · ${Math.floor(result.timeMs / 1000)}s`,
+      `${result.endless ? `Endless ${result.level}` : `Level ${result.level}/${CAMPAIGN_LEVELS}`} \u00b7 ${result.reason}`,
+      `You ${result.maxRow}/${result.target} rows \u00b7 bot ${result.rivalRow}/${result.target} \u00b7 ${result.lives} lives left \u00b7 ${Math.floor(result.timeMs / 1000)}s`,
     ];
     if (result.cheated) lines.push("Cheat run: best row and campaign progress were not saved.");
     else if (result.cleared) lines.push("New best row saved.");

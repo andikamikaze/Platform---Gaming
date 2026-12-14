@@ -5,8 +5,8 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import type { CheatId } from "./logic";
 import { CountMasterScene } from "./scene";
 
 class CountMasterGame implements GameInstance {
@@ -43,43 +43,25 @@ class CountMasterGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-    const grid = h("div", { class: "shell-cheats" });
-    const run = (id: CheatId, keepOpen = true): void => {
-      this.scene.applyCheat(id);
-      if (keepOpen) this.cheats();
-      else this.shell.hideDialog("cheats");
-    };
-
-    grid.append(
-      h("button", { class: "shell-button", type: "button", onclick: () => run("plus") }, "+25 crowd"),
-      h("button", { class: "shell-button", type: "button", onclick: () => run("double") }, "Double crowd"),
-      h(
-        "button",
-        { class: "shell-button", type: "button", onclick: () => run("inv") },
-        `Invincible: ${onOff(this.scene.cheatOn("inv"))}`,
-      ),
-      h(
-        "button",
-        { class: "shell-button", type: "button", onclick: () => run("slow") },
-        `Slow motion: ${onOff(this.scene.cheatOn("slow"))}`,
-      ),
-      h("button", { class: "shell-button", type: "button", onclick: () => run("weapon") }, "All weapons"),
-      h("button", { class: "shell-button", type: "button", onclick: () => run("skip", false) }, "Skip to boss"),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Assisted runs do not save best scores or unlock campaign levels.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Assisted runs do not save best scores or unlock campaign levels.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("inv", "Invincible", scene.cheatOn("inv"), () => scene.applyCheat("inv")),
+          cheatToggle("slow", "Slow motion", scene.cheatOn("slow"), () => scene.applyCheat("slow")),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("plus", "+25 crowd", () => scene.applyCheat("plus")),
+          cheatAction("double", "Double crowd", () => scene.applyCheat("double")),
+          cheatAction("weapon", "All weapons", () => scene.applyCheat("weapon")),
+          cheatAction("skip", "Skip to boss", () => {
+            scene.applyCheat("skip");
+            this.shell.hideDialog("cheats");
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -127,6 +109,7 @@ export const countMasterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "crowd", label: "CROWD", initial: "10" },

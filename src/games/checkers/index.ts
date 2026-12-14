@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineCheckersAction, OnlineCheckersState } from "./online";
 import { CheckersScene } from "./scene";
@@ -48,54 +49,39 @@ class CheckersGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const toggle = (label: string, on: boolean, onClick: () => void) => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        onClick();
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats & options",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are offline only. Cheat runs still clear the level but are not saved as best scores.",
-      }),
-      actions: [
-        {
-          label: `Mode: ${scene.modeLabel} (tap to switch)`,
-          close: false,
-          onClick: () => {
-            scene.cycleMode();
-            this.cheats();
-          },
-        },
-        {
-          label: `Bot skill: ${scene.aiLabel} (tap to change)`,
-          close: false,
-          onClick: () => {
-            scene.cycleElo();
-            this.cheats();
-          },
-        },
-        toggle("Remove enemy piece", scene.removeEnabled, () => scene.toggleCheat("remove")),
-        toggle("Free movement", scene.freeEnabled, () => scene.toggleCheat("free")),
-        toggle("Extra turn", scene.extraEnabled, () => scene.toggleCheat("extra")),
-        { label: "Crown my army", onClick: () => scene.crownCheat() },
-        { label: "Win instantly", variant: "primary", onClick: () => scene.winCheat() },
-        { label: "Undo my last move", onClick: () => scene.undoCheat() },
-        { label: "Previous level", onClick: () => scene.previousLevel() },
-        { label: "Next level", onClick: () => scene.nextLevel() },
+    this.shell.showCheats(() => ({
+      note: "Cheats are offline only. Cheat runs still clear the level but are not saved as best scores.",
+      sections: [
+        cheatSection("options", "Options", [
+          cheatAction("mode", `Mode: ${scene.modeLabel} (tap to switch)`, () => scene.cycleMode()),
+          cheatAction("skill", `Bot skill: ${scene.aiLabel} (tap to change)`, () => scene.cycleElo()),
+        ]),
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("remove", "Remove enemy piece", scene.removeEnabled, () =>
+            scene.toggleCheat("remove"),
+          ),
+          cheatToggle("free", "Free movement", scene.freeEnabled, () => scene.toggleCheat("free")),
+          cheatToggle("extra", "Extra turn", scene.extraEnabled, () => scene.toggleCheat("extra")),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("crown", "Crown my army", () => scene.crownCheat()),
+          cheatAction("win", "Win instantly", () => scene.winCheat(), { variant: "primary" }),
+          cheatAction("undo", "Undo my last move", () => scene.undoCheat()),
+          cheatAction("previous", "Previous level", () => scene.previousLevel()),
+          cheatAction("next", "Next level", () => scene.nextLevel()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

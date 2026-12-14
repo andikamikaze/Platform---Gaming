@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { NutsSortScene } from "./scene";
 
@@ -35,17 +36,20 @@ class NutsSortGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Hints and extra bolts are limited per level. Cheat wins still unlock the next level.",
-      }),
-      actions: [
-        { label: "Hint a move", onClick: () => this.scene.hintCheat() },
-        { label: "Add an empty bolt", onClick: () => this.scene.addBoltCheat() },
-        { label: "Toggle symbols", onClick: () => this.scene.toggleSymbolsCheat() },
-        { label: "Undo a move", onClick: () => this.scene.undoCheat() },
+    // Legacy dialog actions closed the menu before running, so keep that order.
+    const run = (action: () => void): (() => void) => () => {
+      this.shell.hideDialog("cheats");
+      action();
+    };
+    this.shell.showCheats({
+      note: "Hints and extra bolts are limited per level. Cheat wins still unlock the next level.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint a move", run(() => this.scene.hintCheat())),
+          cheatAction("bolt", "Add an empty bolt", run(() => this.scene.addBoltCheat())),
+          cheatAction("symbols", "Toggle symbols", run(() => this.scene.toggleSymbolsCheat())),
+          cheatAction("undo", "Undo a move", run(() => this.scene.undoCheat())),
+        ]),
       ],
     });
   }

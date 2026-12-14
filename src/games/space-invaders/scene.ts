@@ -6,13 +6,28 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hex,
+  integerScale,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+} from "../../engine/pixel";
+import type { GameMenuData } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
   ARENA_W,
   type CheatFlags,
-  ENEMY_HH,
-  ENEMY_HW,
   ENEMY_MAP,
   type InputState,
   type InvaderMode,
@@ -29,18 +44,20 @@ import { InvaderSession, type InvaderResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
+const C = cartridge("space-invaders");
+
 const COL = {
-  bgTop: 0x070b18,
-  bgBottom: 0x03050c,
-  border: 0x1e293b,
-  player: [0x4f7dff, 0xf5a524] as const,
-  enemy: 0xe8eaf0,
-  bullet: [0x93c5fd, 0xfcd34d] as const,
-  bomb: 0xff6b6b,
-  shield: 0x22d3ee,
-  white: 0xffffff,
-  danger: 0xff6b6b,
-  amber: 0xfde68a,
+  bgTop: C.fieldDeep,
+  bgBottom: VGA.black,
+  border: MIX.inkMuted,
+  player: [C.accent, C.reward] as const,
+  enemy: VGA.white,
+  bullet: [VGA.cyan, VGA.yellow] as const,
+  bomb: C.danger,
+  shield: VGA.cyan,
+  white: VGA.white,
+  danger: C.danger,
+  amber: C.reward,
 } as const;
 
 const SHIP_POINTS: ReadonlyArray<readonly [number, number]> = [
@@ -103,7 +120,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   private lastCells: number[] = [];
   private lastFormation = -1;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, private readonly openMenu?: () => void) {
     super("space-invaders");
     this.shell = shell;
     this.session = new InvaderSession({
@@ -118,14 +135,17 @@ export class SpaceInvadersScene extends Phaser.Scene {
     this.entityG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e0e7ff",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "32px" }).setOrigin(0.5).setAlpha(0);
-    this.bannerSub = this.add.text(0, 0, "", { ...textStyle, fontSize: "13px", color: "#a5b4fc" }).setOrigin(0.5).setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#94a3b8" }).setOrigin(0, 1);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.bannerSub = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.cyan), { bold: true }))
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.hintText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(0, 1);
 
     const rng = mulberry32(0x5eed);
     this.stars = Array.from({ length: 90 }, () => ({
@@ -135,13 +155,16 @@ export class SpaceInvadersScene extends Phaser.Scene {
       a: 0.06 + rng() * 0.26,
     }));
 
-    this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    this.padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
     this.shell.setPadsVisible(this.padVisible);
     this.layout();
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    if (!this.session.online) this.openStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -155,6 +178,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     this.clockMs += delta;
     const dt = Math.min(0.1, delta / 1000);
     this.pollPad();
@@ -275,6 +299,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (!this.started) {
       this.startMode("solo");
       return;
@@ -293,6 +318,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
+    if (this.shell.isMainMenuOpen()) return;
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -330,6 +356,7 @@ export class SpaceInvadersScene extends Phaser.Scene {
   }
 
   private pollPad(): void {
+    if (this.shell.isMainMenuOpen()) return;
     if (this.shell.consumePress(0, "hint")) this.hint();
     if (!this.started && this.shell.isControlDown(0, "fire")) this.startMode("solo");
   }
@@ -349,36 +376,29 @@ export class SpaceInvadersScene extends Phaser.Scene {
 
   /* -------------------------------- panels -------------------------------- */
 
-  private openStartDialog(): void {
-    this.started = false;
-    this.shell.showDialog("start", {
+  menuData(): GameMenuData {
+    return {
+      eyebrow: "Arcade",
       title: "Space Invaders",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: `Shoot the invader formation, dodge the bombs and don't let them land. ${CAMPAIGN_LEVELS} handcrafted levels, then an endless generator from 101+.`,
-        }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "Move: A/D or arrows, drag on the arena, or the touch pad." }),
-          h("li", { text: "Fire: Space, hold click, or the FIRE pad." }),
-          h("li", { text: "H help - C cheats - I hint - R restart - P pause." }),
-        ),
-      ),
-      actions: [
-        { label: "Solo campaign", variant: "primary", onClick: () => this.startMode("solo") },
-        { label: "VS Bot", onClick: () => this.startMode("bot") },
-        { label: "2P local", onClick: () => this.startMode("duel") },
+      tagline: `Shoot the invader formation, dodge the bombs and don't let them land. ${CAMPAIGN_LEVELS} level handcrafted, lalu endless 101+.`,
+      badges: ["Solo", "VS Bot", "2P Local"],
+      stats: [
+        { label: "LEVEL", value: String(this.session.unlocked) },
+        { label: "BEST", value: String(this.session.bestScore) },
       ],
-    });
+      actions: [
+        { id: "solo", label: "Solo campaign", primary: true, onSelect: () => this.startMode("solo") },
+        { id: "bot", label: "VS Bot", onSelect: () => this.startMode("bot") },
+        { id: "duel", label: "2P local", onSelect: () => this.startMode("duel") },
+        { id: "help", label: "How to play", keepOpen: true, onSelect: () => this.toggleHelp() },
+      ],
+      note: "Jangan biarkan invader mendarat. Menang membuka level berikutnya.",
+    };
   }
 
   private startMode(mode: InvaderMode): void {
     if (this.session.online) return;
     this.started = true;
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.session.start(mode);
     this.resetView();
@@ -410,70 +430,54 @@ export class SpaceInvadersScene extends Phaser.Scene {
 
   private showCheatsDialog(): void {
     if (this.session.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const cheats = this.session.cheats;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (key: keyof CheatFlags, label: string): HTMLElement =>
-      button(`${label}: ${cheats[key] ? "ON" : "OFF"}`, () => {
-        this.session.toggleCheat(key);
-        this.showCheatsDialog();
-      });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Local only. Using cheats marks the run: no campaign unlock or best score for this run.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("god", "God mode"),
-          toggle("rapid", "Rapid fire"),
-          toggle("slow", "Slow motion"),
-          toggle("nobombs", "No bombs"),
-          toggle("x2", "Score x2"),
-          button("+1 life", () => this.session.cheatLife()),
-          button("Skip level", () => this.cheatSkip()),
-          button("Reset all", () => {
-            this.session.cheatReset();
-            this.showCheatsDialog();
-          }),
-          button("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.hint();
-          }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("Previous level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex - 1);
-          }),
-          button("Next level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex + 1);
-          }),
-          button("Pick level...", () => {
-            this.shell.hideDialog("cheats");
-            this.showLevelsDialog();
-          }),
-        ),
-      ),
+    const session = this.session;
+    this.shell.showCheats(() => {
+      const cheats = session.cheats;
+      return {
+        note: "Local only. Using cheats marks the run: no campaign unlock or best score for this run.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "God mode", cheats.god, () => session.toggleCheat("god")),
+            cheatToggle("rapid", "Rapid fire", cheats.rapid, () => session.toggleCheat("rapid")),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => session.toggleCheat("slow")),
+            cheatToggle("nobombs", "No bombs", cheats.nobombs, () => session.toggleCheat("nobombs")),
+            cheatToggle("x2", "Score x2", cheats.x2, () => session.toggleCheat("x2")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("life", "+1 life", () => session.cheatLife()),
+            cheatAction("skip", "Skip level", () => this.cheatSkip()),
+            cheatAction("reset", "Reset all", () => session.cheatReset()),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.hint();
+            }),
+          ]),
+          cheatSection("levels", "Levels", [
+            cheatAction("prev", "Previous level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(session.levelIndex - 1);
+            }),
+            cheatAction("next", "Next level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(session.levelIndex + 1);
+            }),
+            cheatAction("pick", "Pick level...", () => {
+              this.shell.hideDialog("cheats");
+              this.showLevelsDialog();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -569,7 +573,13 @@ export class SpaceInvadersScene extends Phaser.Scene {
     } else {
       actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
     }
-    actions.push({ label: "Change mode", onClick: () => this.openStartDialog() });
+    actions.push({
+      label: "Change mode",
+      onClick: () => {
+        this.shell.hideDialog("result");
+        this.openMenu?.();
+      },
+    });
 
     this.shell.showDialog("result", {
       title,
@@ -584,10 +594,11 @@ export class SpaceInvadersScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const margin = 8;
-    const padReserve = this.padVisible ? Math.min(170, height * 0.28) : 0;
+    // Only landscape overlays the pad on the arena; portrait keeps a footer.
+    const padReserve = this.padVisible && height < width ? Math.min(90, height * 0.18) : 0;
     const availableW = Math.max(120, width - margin * 2);
     const availableH = Math.max(160, height - margin * 2 - padReserve);
-    const s = clamp(Math.min(availableW / ARENA_W, availableH / ARENA_H), 0.1, 4);
+    const s = clamp(integerScale(Math.min(availableW / ARENA_W, availableH / ARENA_H)), 0.1, 4);
     this.projection = {
       s,
       ox: width / 2 - (ARENA_W * s) / 2,
@@ -617,21 +628,29 @@ export class SpaceInvadersScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const { width, height } = this.scale;
-    g.fillGradientStyle(COL.bgTop, COL.bgTop, COL.bgBottom, COL.bgBottom, 1);
-    g.fillRect(0, 0, width, height);
+
+    // Night sky in flat bands with a dithered seam, never a gradient.
+    const band = Math.min(56, Math.round(height * 0.14));
+    pixelRect(g, 0, 0, width, height, COL.bgBottom);
+    pixelRect(g, 0, 0, width, band, COL.bgTop);
+    ditherFill(g, 0, band, width, 4, COL.bgTop, COL.bgBottom, DITHER.check50, 4);
 
     const s = this.projection.s;
     for (const star of this.stars) {
       const twinkle = 0.75 + 0.25 * Math.sin(this.clockMs * 0.0015 + star.x);
       g.fillStyle(COL.white, star.a * twinkle);
-      g.fillCircle(this.px(star.x), this.py(star.y), star.r * Math.max(0.6, s));
+      const size = Math.max(1, Math.round(star.r * Math.max(0.6, s)));
+      g.fillRect(Math.round(this.px(star.x)), Math.round(this.py(star.y)), size, size);
     }
 
-    g.lineStyle(1, COL.border, 1);
-    g.strokeRect(this.projection.ox, this.projection.oy, ARENA_W * s, ARENA_H * s);
-    g.lineStyle(2, COL.white, 0.1);
+    bevelRect(g, this.projection.ox - 2, this.projection.oy - 2, ARENA_W * s + 4, ARENA_H * s + 4, {
+      raised: true,
+      light: VGA.silver,
+      dark: COL.border,
+      thickness: 2,
+    });
     for (let x = 14; x < ARENA_W - 14; x += 14) {
-      g.lineBetween(this.px(x), this.py(ARENA_H - 16), this.px(x + 4), this.py(ARENA_H - 16));
+      pixelRect(g, this.px(x), this.py(ARENA_H - 16), Math.max(2, Math.round(4 * s)), 2, COL.border);
     }
   }
 
@@ -655,8 +674,29 @@ export class SpaceInvadersScene extends Phaser.Scene {
 
     /* Shields (online rooms only). */
     for (const shield of this.session.shields) {
-      g.fillStyle(COL.shield, clamp(shield.hp / SHIELD_HP, 0.25, 1));
-      g.fillRect(this.px(shield.x - SHIELD_W / 2), this.py(shield.y), SHIELD_W * s, SHIELD_H * s);
+      const w = Math.max(2, Math.round(SHIELD_W * s));
+      const hh = Math.max(2, Math.round(SHIELD_H * s));
+      const sx = Math.round(this.px(shield.x - SHIELD_W / 2));
+      const sy = Math.round(this.py(shield.y));
+      bevelRect(g, sx, sy, w, hh, {
+        fill: COL.shield,
+        light: VGA.white,
+        dark: VGA.navy,
+        thickness: 1,
+      });
+      const hp = clamp(shield.hp / SHIELD_HP, 0, 1);
+      if (hp < 0.75) {
+        for (let i = 0; i < Math.ceil((1 - hp) * 4); i += 1) {
+          pixelRect(
+            g,
+            sx + 1 + ((i * 5) % Math.max(1, w - 2)),
+            sy + 1 + ((i * 3) % Math.max(1, hh - 2)),
+            2,
+            2,
+            VGA.black,
+          );
+        }
+      }
     }
 
     /* Ships. */
@@ -675,40 +715,36 @@ export class SpaceInvadersScene extends Phaser.Scene {
 
     /* Bullets. */
     for (const bullet of st.bullets) {
-      g.fillStyle(COL.bullet[bullet.owner === 1 ? 1 : 0], 1);
-      g.fillRoundedRect(this.px(bullet.x) - 1.5 * s, this.py(bullet.y), Math.max(1.5, 3 * s), Math.max(4, 10 * s), 1.5 * s);
+      const bw = Math.max(2, Math.round(3 * s));
+      const bh = Math.max(4, Math.round(10 * s));
+      pixelRect(
+        g,
+        Math.round(this.px(bullet.x) - bw / 2),
+        Math.round(this.py(bullet.y)),
+        bw,
+        bh,
+        COL.bullet[bullet.owner === 1 ? 1 : 0],
+      );
     }
 
     /* Bombs. */
-    g.fillStyle(COL.bomb, 1);
     for (const bomb of st.bombs) {
-      g.fillRoundedRect(this.px(bomb.x) - 2 * s, this.py(bomb.y), Math.max(2, 4 * s), Math.max(5, 10 * s), 2 * s);
+      const bw = Math.max(2, Math.round(4 * s));
+      const bh = Math.max(5, Math.round(10 * s));
+      pixelRect(g, Math.round(this.px(bomb.x) - bw / 2), Math.round(this.py(bomb.y)), bw, bh, COL.bomb);
     }
   }
 
   private drawInvader(g: Phaser.GameObjects.Graphics, cx: number, cy: number, scale: number): void {
-    const left = this.px(cx) - ENEMY_HW * scale;
-    const top = this.py(cy) - ENEMY_HH * scale;
-    const cell = 2 * scale;
-    for (let r = 0; r < ENEMY_MAP.length; r += 1) {
-      const row = ENEMY_MAP[r] ?? "";
-      for (let c = 0; c < row.length; c += 1) {
-        if (row[c] === "1") g.fillRect(left + c * cell, top + r * cell, cell, cell);
-      }
-    }
+    const cell = Math.max(1, Math.round(2 * scale));
+    stampSprite(g, ENEMY_MAP, { "1": COL.enemy }, this.px(cx), this.py(cy), cell);
   }
 
   private drawShip(g: Phaser.GameObjects.Graphics, arenaX: number, color: number, alpha: number): void {
-    g.fillStyle(color, alpha);
-    g.beginPath();
-    SHIP_POINTS.forEach(([x, y], index) => {
-      const px = this.px(arenaX - 18 + x);
-      const py = this.py(SHIP_Y + y);
-      if (index === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
-    });
-    g.closePath();
-    g.fillPath();
+    const points = SHIP_POINTS.map(
+      ([x, y]) => [this.px(arenaX - 18 + x), this.py(SHIP_Y + y)] as const,
+    );
+    fillPolygon(g, points, color, alpha);
   }
 
   /** Spawns a poof for every invader cell that disappeared since the last frame. */
@@ -736,8 +772,9 @@ export class SpaceInvadersScene extends Phaser.Scene {
     const s = this.projection.s;
     for (const poof of this.poofs) {
       const k = poof.t / poof.max;
-      g.lineStyle(2.5 * s, poof.col, Math.max(0, 1 - k));
-      g.strokeCircle(this.px(poof.x), this.py(poof.y), (poof.r0 + 15 * k) * s);
+      const radius = Math.max(1, Math.round((poof.r0 + 15 * k) * s));
+      const color = k < 0.33 ? poof.col : k < 0.66 ? MIX.deepOlive : MIX.inkMuted;
+      pixelEllipseOutline(g, this.px(poof.x), this.py(poof.y), radius, radius, color, 2);
     }
   }
 
@@ -749,25 +786,20 @@ export class SpaceInvadersScene extends Phaser.Scene {
     if (!banner || !sub || !hint) return;
 
     const { width } = this.scale;
-    const s = this.projection.s;
-    const fontScale = Math.max(0.7, Math.min(1.4, s));
     const visible = st.msgT > 0 && st.msg.length > 0;
     banner
       .setText(visible ? st.msg : "")
-      .setAlpha(visible ? clamp(st.msgT / 0.35, 0, 1) : 0)
-      .setFontSize(32 * fontScale);
+      .setAlpha(visible ? clamp(st.msgT / 0.35, 0, 1) : 0);
     banner.setPosition(width / 2, this.py(ARENA_H * 0.42));
     sub
       .setText(visible ? st.msg2 : "")
-      .setAlpha(visible ? clamp(st.msgT / 0.35, 0, 1) : 0)
-      .setFontSize(13 * fontScale);
-    sub.setPosition(width / 2, this.py(ARENA_H * 0.42) + 30 * fontScale);
+      .setAlpha(visible ? clamp(st.msgT / 0.35, 0, 1) : 0);
+    sub.setPosition(width / 2, this.py(ARENA_H * 0.42) + 28);
 
     const hintLineText = this.started && this.session.hintOn ? this.session.hint : "";
     hint
       .setText(hintLineText)
       .setAlpha(hintLineText ? 0.9 : 0)
-      .setFontSize(10 * Math.max(0.85, Math.min(1.4, s)))
       .setPosition(this.px(8), this.py(ARENA_H - 8));
     hint.setVisible(hintLineText.length > 0);
   }

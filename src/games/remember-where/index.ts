@@ -1,23 +1,24 @@
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { RememberWhereScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class RememberWhereGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
+  private readonly mainMenu?: MainMenuHost;
   private readonly scene: RememberWhereScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
     this.shell = shell;
+    this.mainMenu = mainMenu;
     this.scene = new RememberWhereScene(shell, {
       openHelp: () => this.help(),
       openCheats: () => this.cheats(),
-      openMenu: () => this.showMenu(),
+      openMenu: () => this.mainMenu?.show(),
     });
     this.scenes = [this.scene];
-    this.showMenu();
   }
 
   pause(paused: boolean): void {
@@ -40,73 +41,60 @@ class RememberWhereGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const session = this.scene.session;
-    const toggle = (key: CheatKey, label: string): HTMLElement =>
-      cheatButton(`${label}: ${session.cheats[key] ? "ON" : "OFF"}`, () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: cheatGrid(
-        toggle("xray", "X-ray"),
-        toggle("slow", "Slow timer"),
-        toggle("god", "God mode"),
-        cheatButton("+1 life", () => this.scene.addLife()),
-        cheatButton("Solve this round", () => this.scene.solveRound()),
-        cheatButton("Skip this round", () => this.scene.skipRound()),
-        cheatButton("Hint: reveal one answer", () => this.scene.hint()),
-        cheatButton("New game", () => {
-          this.scene.session.resetToLobby();
-          this.showMenu();
-        }),
-      ),
+    this.shell.showCheats(() => {
+      const session = this.scene.session;
+      return {
+        sections: [
+          cheatSection("cheats", "Cheats", [
+            cheatToggle("xray", "X-ray", session.cheats.xray, () => this.scene.toggleCheat("xray")),
+            cheatToggle("slow", "Slow timer", session.cheats.slow, () =>
+              this.scene.toggleCheat("slow"),
+            ),
+            cheatToggle("god", "God mode", session.cheats.god, () => this.scene.toggleCheat("god")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("life", "+1 life", () => this.scene.addLife()),
+            cheatAction("solve", "Solve this round", () => this.scene.solveRound()),
+            cheatAction("skip", "Skip this round", () => this.scene.skipRound()),
+            cheatAction("hint", "Hint: reveal one answer", () => this.scene.hint()),
+            cheatAction("new", "New game", () => {
+              this.scene.session.resetToLobby();
+              this.mainMenu?.show();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
   destroy(): void {}
 
-  private showMenu(): void {
+  menu(): GameMenuData {
     this.shell.hideDialog("result");
-    this.shell.showDialog("start", {
+    return {
+      eyebrow: "Puzzle",
       title: "Remember Where",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Shapes appear for a moment, then hide and move to the tray. Put every shape back on the cell where it appeared.",
-        }),
-        h(
-          "ul",
-          {},
-          h("li", { text: "Correct placement: +10 points." }),
-          h("li", { text: "Wrong cell: -1 life. You get 3 lives per run." }),
-          h("li", { text: "Clear a level quickly for a speed bonus." }),
-          h("li", { text: "100 handcrafted levels, then endless 101+." }),
-        ),
-        h("p", { text: `Best score: ${this.scene.session.best}` }),
-      ),
-      actions: [
-        { label: "Play solo", variant: "primary", onClick: () => this.scene.startRun("solo") },
-        { label: "Vs bot", onClick: () => this.scene.startRun("bot") },
-        { label: "How to play", close: false, onClick: () => this.help() },
+      tagline:
+        "Shapes appear for a moment, then hide and move to the tray. Put every shape back on the cell where it appeared.",
+      badges: ["Solo", "Vs Bot"],
+      stats: [
+        { label: "BEST", value: String(this.scene.session.best) },
+        { label: "NYAWA", value: "3" },
       ],
-    });
+      actions: [
+        {
+          id: "solo",
+          label: "Play solo",
+          hint: "100 level handcrafted + endless 101+",
+          primary: true,
+          onSelect: () => this.scene.startRun("solo"),
+        },
+        { id: "bot", label: "Vs bot", onSelect: () => this.scene.startRun("bot") },
+        { id: "help", label: "How to play", keepOpen: true, onSelect: () => this.help() },
+      ],
+      note: "Penempatan benar +10 poin · salah -1 nyawa · 3 nyawa per run.",
+    };
   }
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-}
-
-function cheatGrid(...children: HTMLElement[]): HTMLElement {
-  const grid = h("div", {}, ...children);
-  grid.style.display = "flex";
-  grid.style.flexWrap = "wrap";
-  grid.style.gap = "8px";
-  return grid;
 }
 
 function helpBody(): HTMLElement {
@@ -187,7 +175,7 @@ export const rememberWhereGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new RememberWhereGame(shell);
+  create({ shell, mainMenu }) {
+    return new RememberWhereGame(shell, mainMenu);
   },
 };

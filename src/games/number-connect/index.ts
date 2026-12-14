@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { NumberConnectScene } from "./scene";
 
@@ -37,20 +38,23 @@ class NumberConnectGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats act on the cursor cell: use the arrows or tap a tile first.",
-      }),
-      actions: [
-        { label: "Show hint", onClick: () => this.scene.hintCheat() },
-        { label: "Play best move", onClick: () => this.scene.bestMoveCheat() },
-        { label: "Double tile", onClick: () => this.scene.doubleCheat() },
-        { label: "+500 score", onClick: () => this.scene.scoreCheat() },
-        { label: "Place target", onClick: () => this.scene.targetCheat() },
-        { label: "New board", onClick: () => this.scene.reshuffleCheat() },
-        { label: "Skip level", onClick: () => this.scene.skipCheat() },
+    const scene = this.scene;
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    this.shell.showCheats({
+      note: "Cheats act on the cursor cell: use the arrows or tap a tile first.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Show hint", () => close(() => scene.hintCheat())),
+          cheatAction("best", "Play best move", () => close(() => scene.bestMoveCheat())),
+          cheatAction("double", "Double tile", () => close(() => scene.doubleCheat())),
+          cheatAction("score", "+500 score", () => close(() => scene.scoreCheat())),
+          cheatAction("target", "Place target", () => close(() => scene.targetCheat())),
+          cheatAction("new", "New board", () => close(() => scene.reshuffleCheat())),
+          cheatAction("skip", "Skip level", () => close(() => scene.skipCheat())),
+        ]),
       ],
     });
   }

@@ -2,11 +2,11 @@ import { h } from "../../app/dom";
 import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PoolOnline } from "./online";
 import { PoolScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class PoolGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -14,11 +14,12 @@ class PoolGame implements GameInstance {
   private readonly scene: PoolScene;
   private readonly online: PoolOnline | null;
 
-  constructor(shell: GameShell, room?: RoomContext) {
+  constructor(shell: GameShell, room?: RoomContext, mainMenu?: MainMenuHost) {
     this.shell = shell;
     this.scene = new PoolScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
+      onMenu: () => mainMenu?.show(),
     });
     this.online = room
       ? new PoolOnline(
@@ -35,6 +36,10 @@ class PoolGame implements GameInstance {
   startRoom(): void {
     this.online?.start();
     this.shell.hideRoomLobby();
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -58,40 +63,44 @@ class PoolGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const cheats = this.scene.cheats;
-    const toggle = (
-      key: CheatKey,
-      label: string,
-    ): { label: string; close: boolean; onClick: () => void } => ({
-      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Cheat runs still unlock levels but never save a best level.",
-      }),
-      actions: [
-        toggle("guide", "Full aim guide"),
-        toggle("slow", "Slow motion"),
-        toggle("noFoul", "Ignore fouls"),
-        { label: "Auto-aim", close: false, onClick: () => this.scene.autoAim() },
-        { label: "Pot 1 ball", close: false, onClick: () => this.scene.cheatPot() },
-        { label: "Reset fouls", close: false, onClick: () => this.scene.resetFouls() },
-        { label: "Instant win", onClick: () => this.scene.cheatWin() },
-      ],
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const cheats = scene.cheats;
+      return {
+        note: "Offline only. Cheat runs still unlock levels but never save a best level.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("guide", "Full aim guide", cheats.guide, () => {
+              scene.toggleCheat("guide");
+            }),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => {
+              scene.toggleCheat("slow");
+            }),
+            cheatToggle("noFoul", "Ignore fouls", cheats.noFoul, () => {
+              scene.toggleCheat("noFoul");
+            }),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("auto", "Auto-aim", () => scene.autoAim()),
+            cheatAction("pot", "Pot 1 ball", () => scene.cheatPot()),
+            cheatAction("fouls", "Reset fouls", () => scene.resetFouls()),
+            cheatAction("win", "Instant win", () => {
+              this.shell.hideDialog("cheats");
+              scene.cheatWin();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -163,7 +172,7 @@ export const poolGame: GameDefinition = {
       ],
     },
   },
-  create({ shell, room }) {
-    return new PoolGame(shell, room);
+  create({ shell, room, mainMenu }) {
+    return new PoolGame(shell, room, mainMenu);
   },
 };

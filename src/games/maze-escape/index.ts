@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MazeEscapeScene } from "./scene";
 import { CHEAT_KEYS, CHEAT_LABELS } from "./session";
@@ -38,81 +39,30 @@ class MazeEscapeGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const state = this.scene.cheatState;
-
-    const rows = CHEAT_KEYS.map((key) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${CHEAT_LABELS[key]}: ${state[key] ? "ON" : "OFF"}`,
-      ),
-    );
-
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text: "Cheats make the run easier but disable best-score saving.",
-      }),
-      h("div", { class: "shell-cheats" }, rows),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.collectGemsCheat();
-              this.cheats();
-            },
-          },
-          "Collect all gems",
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.warpCheat();
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const state = scene.cheatState;
+      const uses = scene.cheatUses;
+      return {
+        note: `Cheats make the run easier but disable best-score saving. ${uses} cheat ${uses === 1 ? "use" : "uses"} this run.`,
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEAT_KEYS.map((key) =>
+              cheatToggle(key, CHEAT_LABELS[key], state[key], () => scene.toggleCheat(key)),
+            ),
+          ),
+          cheatSection("actions", "Actions", [
+            cheatAction("gems", "Collect all gems", () => scene.collectGemsCheat()),
+            cheatAction("warp", "Warp to exit", () => {
+              scene.warpCheat();
               this.shell.hideDialog("cheats");
-            },
-          },
-          "Warp to exit",
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.disableCheats();
-              this.cheats();
-            },
-          },
-          "Disable all",
-        ),
-      ),
-      h("p", {
-        class: "shell-cheat-note",
-        text: `${this.scene.cheatUses} cheat ${this.scene.cheatUses === 1 ? "use" : "uses"} this run.`,
-      }),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body,
+            }),
+            cheatAction("disable", "Disable all", () => scene.disableCheats()),
+          ]),
+        ],
+      };
     });
   }
 

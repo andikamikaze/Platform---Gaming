@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockPaintScene } from "./scene";
 
@@ -35,29 +36,21 @@ class BlockPaintGame implements GameInstance {
   }
 
   cheats(): void {
-    const refresh = (): void => this.cheats();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat paints still unlock the next level but never save a best score.",
-      }),
-      actions: [
-        {
-          label: `Solution route: ${this.scene.routeVisible ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleRouteCheat();
-            refresh();
-          },
-        },
-        { label: "Hint next move", onClick: () => this.scene.hintCheat() },
-        { label: "Play best move", onClick: () => this.scene.bestMoveCheat() },
-        { label: "Paint +5", onClick: () => this.scene.paintCheat() },
-        { label: "Paint all", onClick: () => this.scene.paintAllCheat() },
-        { label: "Skip level", onClick: () => this.scene.skipCheat() },
+    this.shell.showCheats(() => ({
+      note: "Cheat paints still unlock the next level but never save a best score.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("route", "Solution route", this.scene.routeVisible, () => this.scene.toggleRouteCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint next move", () => this.scene.hintCheat()),
+          cheatAction("best", "Play best move", () => this.scene.bestMoveCheat()),
+          cheatAction("paint", "Paint +5", () => this.scene.paintCheat()),
+          cheatAction("paint-all", "Paint all", () => this.scene.paintAllCheat()),
+          cheatAction("skip", "Skip level", () => this.scene.skipCheat()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

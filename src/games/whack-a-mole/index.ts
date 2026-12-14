@@ -3,11 +3,12 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { DECOY_POINTS, HIT_POINTS } from "./logic";
 import { WhackAMoleOnline } from "./online";
 import { WhackAMoleScene } from "./scene";
-import { CHEAT_KEYS, CHEAT_LABELS, type CheatKey } from "./session";
+import { CHEAT_KEYS, CHEAT_LABELS } from "./session";
 
 class WhackAMoleGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -61,33 +62,44 @@ class WhackAMoleGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const toggle = (key: CheatKey): DialogAction => ({
-      label: `${CHEAT_LABELS[key]}: ${this.scene.cheatFlags[key] ? "ON" : "OFF"}`,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Any cheat marks the run: campaign progress and best score are not saved.",
-      }),
-      actions: [
-        ...CHEAT_KEYS.map(toggle),
-        { label: "+100 points", onClick: () => this.scene.cheatScore() },
-        { label: "Instant win", onClick: () => this.scene.cheatWin() },
-        { label: "Reset cheats", onClick: () => this.scene.resetCheats() },
+    this.shell.showCheats(() => ({
+      note: "Any cheat marks the run: campaign progress and best score are not saved.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatFlags[key] ?? false, () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("score", "+100 points", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.cheatScore();
+          }),
+          cheatAction("win", "Instant win", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.cheatWin();
+          }),
+          cheatAction("reset", "Reset cheats", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.resetCheats();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {
@@ -133,6 +145,8 @@ export const whackAMoleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
+    orientation: "landscape",
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

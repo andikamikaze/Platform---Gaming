@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACTS,
+  ALL_ACTS,
   BOARD_COST,
   BOARD_DEF,
+  BUNKER_DEF,
+  BUNKER_ROOMS,
+  CAP,
   MAX_BOARDS,
   ZONES,
+  bunkerCap,
+  bunkerEventOn,
+  bunkerReadiness,
   createRunState,
   estimateDefense,
+  hasFacility,
   hintFor,
   levelProblems,
   makeParty,
   newGame,
   resolveDay,
   rng,
+  sanitizeAction,
   scoreOf,
   simPolicy,
   verifyLevel,
@@ -150,12 +158,94 @@ describe("war-of-survivors logic", () => {
     const hint = hintFor(st);
     expect(hint).not.toBeNull();
     if (hint) {
-      expect(ACTS).toContain(hint.action.type);
+      expect(ALL_ACTS).toContain(hint.action.type);
       expect(hint.text.length).toBeGreaterThan(0);
       if (hint.action.type === "scavenge") {
         expect(Object.keys(ZONES)).toContain(hint.action.zone ?? "market");
       }
     }
     expect(levelProblems(levelConfig(1))).toEqual([]);
+  });
+
+  it("digs bunker rooms and builds facilities from supplies", () => {
+    const digRun = createRunState(levelConfig(1), 1, ["human"]);
+    digRun.party[0]!.action = { type: "dig", zone: null };
+    const dug = resolveDay(digRun).next;
+    expect(dug.bunker.rooms.filter((room) => room.dug)).toHaveLength(1);
+
+    const buildRun = createRunState(levelConfig(1), 1, ["human"]);
+    buildRun.bunker.rooms[0]!.dug = true;
+    buildRun.inv.wood = 10;
+    buildRun.party[0]!.action = { type: "build", zone: null, facility: "storage", room: 0 };
+    const built = resolveDay(buildRun).next;
+    expect(built.bunker.rooms[0]!.facility).toBe("storage");
+    expect(built.inv.wood).toBe(10 - 3);
+  });
+
+  it("raises readiness from dug rooms, working facilities and stock", () => {
+    const st = createRunState(levelConfig(1), 1, ["human"]);
+    const before = bunkerReadiness(st);
+    st.bunker.rooms[0]!.dug = true;
+    const afterDig = bunkerReadiness(st);
+    expect(afterDig).toBeGreaterThan(before);
+    st.bunker.rooms[0]!.facility = "storage";
+    expect(bunkerReadiness(st)).toBeGreaterThan(afterDig);
+  });
+
+  it("ignores damaged facilities until they are repaired", () => {
+    const st = createRunState(levelConfig(1), 1, ["human"]);
+    st.bunker.rooms[0] = { dug: true, facility: "generator", damaged: true, cache: false };
+    expect(hasFacility(st, "generator")).toBe(false);
+    expect(bunkerCap(st)).toBe(CAP);
+    expect(estimateDefense(st)).toBe(0);
+    st.bunker.rooms[0]!.damaged = false;
+    expect(hasFacility(st, "generator")).toBe(true);
+    expect(estimateDefense(st)).toBe(BUNKER_DEF);
+  });
+
+  it("scripts bunker events deterministically and keeps day one calm", () => {
+    const level = levelConfig(4);
+    expect(bunkerEventOn(level, 1)).toBe("calm");
+    for (const day of [2, 3, 7, 9]) {
+      expect(bunkerEventOn(level, day)).toBe(bunkerEventOn(level, day));
+    }
+  });
+
+  it("sanitises bunker actions from the wire", () => {
+    expect(
+      sanitizeAction({ type: "build", zone: null, facility: "radio", room: 3 }),
+    ).toEqual({ type: "build", zone: null, facility: "radio", room: 3 });
+    expect(
+      sanitizeAction({ type: "build", zone: null, facility: "pool" as never, room: 99 }),
+    ).toEqual({ type: "build", zone: null, facility: null, room: BUNKER_ROOMS - 1 });
+    expect(sanitizeAction({ type: "dig", zone: null, room: -5 })).toEqual({
+      type: "dig",
+      zone: null,
+      room: 0,
+    });
+  });
+
+  it("adds readiness defense on the invasion day", () => {
+    const level: WarLevelData = { ...levelConfig(1), days: 1, raids: { 1: 5 } };
+    const st = createRunState(level, 1, ["human"]);
+    expect(bunkerReadiness(st)).toBeGreaterThan(0);
+    const resolution = resolveDay(st);
+    expect(resolution.report.some((line) => line.includes("invasion"))).toBe(true);
+  });
+
+  it("grows food with a farm and softens dawn fatigue with a bed", () => {
+    const farmed = createRunState(levelConfig(1), 1, ["human"]);
+    farmed.bunker.rooms[0] = { dug: true, facility: "farm", damaged: false, cache: false };
+    const farmReport = resolveDay(farmed).next.report;
+    expect(farmReport.some((line) => line.includes("farm added"))).toBe(true);
+
+    const bedded = createRunState(levelConfig(1), 1, ["human"]);
+    const plain = createRunState(levelConfig(1), 1, ["human"]);
+    bedded.bunker.rooms[0] = { dug: true, facility: "bed", damaged: false, cache: false };
+    bedded.party[0]!.fatigue = 90;
+    plain.party[0]!.fatigue = 90;
+    const rested = resolveDay(bedded).next;
+    const tired = resolveDay(plain).next;
+    expect(rested.party[0]!.fatigue).toBeLessThan(tired.party[0]!.fatigue);
   });
 });

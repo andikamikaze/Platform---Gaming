@@ -1,12 +1,31 @@
 /*
  * Phaser view for Flight Simulator. Rules and the flight model live in
- * logic.ts/session.ts; this file draws the sky, parallax hills, obstacles and
- * plane with Phaser Graphics, and turns keyboard and touch-pad input into the
- * two-axis flight input. All HUD/overlay chrome comes from the shared
- * GameShell.
+ * logic.ts/session.ts; this file draws the VGA sky bands, parallax hills,
+ * tiled ground and runway, the pixel plane and the cockpit instrument strip,
+ * and turns keyboard and touch-pad input into the two-axis flight input. All
+ * dialog chrome comes from the shared GameShell.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
@@ -23,21 +42,133 @@ import { FlightSimulatorSession, type FlightResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
-const SKY_TOP = 0x0ea5e9;
-const SKY_BOTTOM = 0xbae6fd;
-const HILL = 0x7dd3fc;
-const GROUND = 0x4ade80;
-const GROUND_EDGE = 0x22c55e;
-const PLANE_BODY = 0xe2e8f0;
-const PLANE_WING = 0x94a3b8;
-const PLANE_COCKPIT = 0x38bdf8;
-const BIRD = 0x334155;
-const CLOUD = 0xffffff;
+const C = cartridge("flight-simulator");
+
+/* VGA scene palette: teal sky, olive hills, green field, silver cockpit. */
+const COL = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  skyTop: C.fieldDeep,
+  skyMid: C.field,
+  skyLow: VGA.teal,
+  horizon: C.accent,
+  sun: C.reward,
+  sunRim: MIX.brown,
+  cloud: VGA.white,
+  cloudShade: VGA.silver,
+  cloudMist: MIX.silverLight,
+  hillFar: MIX.deepOlive,
+  hillFarEdge: VGA.olive,
+  hillNear: VGA.green,
+  hillNearEdge: VGA.lime,
+  grass: VGA.green,
+  grassDeep: MIX.deepGreen,
+  runway: VGA.gray,
+  runwayLight: MIX.silverLight,
+  runwayDark: MIX.inkMuted,
+  runwayLine: VGA.white,
+  light: VGA.yellow,
+  panel: VGA.silver,
+  panelLight: VGA.white,
+  panelDark: MIX.inkMuted,
+  well: VGA.white,
+  inkMuted: MIX.inkMuted,
+  navy: VGA.navy,
+  reward: C.reward,
+} as const;
+
+/*
+ * Pixel plane, side view facing right. Authored on an integer grid: K outline,
+ * W fuselage, S wing/silver bevel, G shading, C canopy, L canopy highlight,
+ * R tail stripe, Y nose light. The propeller is drawn separately so it can
+ * spin in stepped frames.
+ */
+const PLANE_ROWS = [
+  ".......KK..............K............",
+  "......KWWK..........KKKCKKK.........",
+  "......KWWK.........KCCLLCCCK........",
+  ".....KWWRWK.......KCCCCCCCCCKK......",
+  ".....KWWRWKKKKKKKKWKGGGGGGGKKWKKK...",
+  "....KWWWWWWWWWWWWWWWWWWGWWWWWWWWWK..",
+  "....KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.",
+  "..KKWWWWWWWWWWWWWWWWWWWWWWWWWWWWYYWK",
+  ".KGGGGGWWWWWWWWWWWWWWWWWWWWWWWWWWWK.",
+  "..KGGGGGGKSSSSSSSSSSSSSSSSSSSSSSSK..",
+  "...KKGGKK.KSSSSSKSSSSSSSSSKKKSKKK...",
+  ".....KK..KSSSSSSKSSSSSSSSSK..K......",
+  "........KSSSSSSSKSSSSSSSSK..........",
+  ".........KKKKKSSKSSSSSSSSK..........",
+  "..............KKKKKGGGGGK...........",
+  ".............KKKKKKKKKKK............",
+  "..............KKKKK.................",
+  "...............KKK..................",
+] as const;
+
+const PLANE_PALETTE: Record<string, number> = {
+  K: VGA.black,
+  W: VGA.white,
+  S: VGA.silver,
+  G: MIX.inkMuted,
+  C: VGA.cyan,
+  L: VGA.white,
+  R: VGA.red,
+  Y: VGA.yellow,
+};
+
+const PLANE_WIDTH = Math.max(...PLANE_ROWS.map((row) => row.length));
+
+/* Flapping bird, two integer frames. */
+const BIRD_UP = [
+  ".......K........",
+  "......KGK...K...",
+  "......KGK..KWK..",
+  ".KK..KGGWKKWEWK.",
+  "KGGKKWWWWWWWWYYK",
+  ".KGGWWWWWWWWWWK.",
+  ".KGKKWWWWWWWWK..",
+  "..K..KKKWKKKK...",
+  "........K.......",
+  "................",
+] as const;
+
+const BIRD_DOWN = [
+  "................",
+  "............K...",
+  "........K..KWK..",
+  ".KK..KKKWKKWEWK.",
+  "KGGKKWWWWWWWWYYK",
+  ".KGGWWWWWWWWWWK.",
+  ".KGKKWWWWWWWWK..",
+  "..K..KKGWKKKK...",
+  ".......KGK......",
+  "........K.......",
+] as const;
+
+const BIRD_PALETTE: Record<string, number> = {
+  K: VGA.black,
+  W: VGA.gray,
+  G: MIX.inkMuted,
+  Y: VGA.yellow,
+  E: VGA.white,
+};
 
 interface Projection {
   s: number;
   ox: number;
   oy: number;
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface GaugeTexts {
+  label: Phaser.GameObjects.Text;
+  value: Phaser.GameObjects.Text;
 }
 
 /** Phaser view for flight-simulator; all rules live in logic.ts/session.ts. */
@@ -50,8 +181,11 @@ export class FlightSimulatorScene extends Phaser.Scene {
   private bannerTitle: Phaser.GameObjects.Text | null = null;
   private bannerSub: Phaser.GameObjects.Text | null = null;
   private bannerNote: Phaser.GameObjects.Text | null = null;
+  private missionLabel: Phaser.GameObjects.Text | null = null;
+  private windLabel: Phaser.GameObjects.Text | null = null;
   private progressText: Phaser.GameObjects.Text | null = null;
   private windText: Phaser.GameObjects.Text | null = null;
+  private readonly gauges: GaugeTexts[] = [];
 
   private projection: Projection = { s: 1, ox: 0, oy: 0 };
   private bannerT = 0;
@@ -70,16 +204,49 @@ export class FlightSimulatorScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(0x0b1120);
+    this.cameras.main.setBackgroundColor(MIX.night);
     this.skyG = this.add.graphics();
     this.worldG = this.add.graphics();
 
-    const font = { fontFamily: "ui-monospace, monospace", fontStyle: "bold" } as const;
-    this.bannerTitle = this.add.text(0, 0, "", { ...font, fontSize: "27px", color: "#ffffff" }).setOrigin(0.5).setDepth(5).setAlpha(0);
-    this.bannerSub = this.add.text(0, 0, "", { ...font, fontSize: "15px", color: "#ffffff" }).setOrigin(0.5).setDepth(5).setAlpha(0);
-    this.bannerNote = this.add.text(0, 0, "", { ...font, fontSize: "12px", color: "#e0f2fe" }).setOrigin(0.5).setDepth(5).setAlpha(0);
-    this.progressText = this.add.text(0, 0, "", { ...font, fontSize: "11px", color: "#ffffff" }).setOrigin(0.5).setDepth(5);
-    this.windText = this.add.text(0, 0, "", { ...font, fontSize: "12px", color: "#0f172a" }).setOrigin(1, 0.5).setDepth(5);
+    this.bannerTitle = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0)
+      .setDepth(5)
+      .setAlpha(0);
+    this.bannerSub = this.add
+      .text(0, 0, "", pixelTextStyle(24, hex(VGA.black), { family: "display" }))
+      .setOrigin(0.5)
+      .setDepth(5)
+      .setAlpha(0);
+    this.bannerNote = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.inkMuted)))
+      .setOrigin(0.5)
+      .setDepth(5)
+      .setAlpha(0);
+    this.missionLabel = this.add
+      .text(0, 0, "MISSION", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setDepth(5);
+    this.windLabel = this.add
+      .text(0, 0, "WIND", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setDepth(5);
+    this.progressText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.navy), { bold: true }))
+      .setOrigin(1, 0)
+      .setDepth(5);
+    this.windText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(1, 0)
+      .setDepth(5);
+
+    for (const label of ["ALT", "SPD", "HDG"]) {
+      this.gauges.push({
+        label: this.add.text(0, 0, label, pixelTextStyle(12, hex(VGA.black), { bold: true })).setDepth(5),
+        value: this.add
+          .text(0, 0, "000", pixelTextStyle(24, hex(VGA.navy), { family: "display" }))
+          .setOrigin(0.5)
+          .setDepth(5),
+      });
+    }
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -282,34 +449,217 @@ export class FlightSimulatorScene extends Phaser.Scene {
   private drawSky(): void {
     const g = this.skyG;
     if (!g) return;
+    g.clear();
+    const s = this.projection.s;
+    const { width, height } = this.scale;
+
+    pixelRect(g, 0, 0, width, height, MIX.night);
+
+    const left = Math.round(this.px(0));
+    const top = Math.round(this.py(0));
+    const fieldW = Math.round(ARENA_W * s);
+    const fieldH = Math.round(ARENA_H * s);
+
+    /* Raised silver frame around the sunken playfield. */
+    bevelRect(g, left - 4, top - 4, fieldW + 8, fieldH + 8, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 4,
+    });
+
+    /* Flat VGA sky bands, never a gradient. */
+    const bands: ReadonlyArray<readonly [number, number, number]> = [
+      [0, 130, COL.skyTop],
+      [130, 270, COL.skyMid],
+      [270, 390, COL.skyLow],
+      [390, GROUND_Y, COL.horizon],
+    ];
+    for (const [y0, y1, color] of bands) {
+      const bandTop = Math.round(this.py(y0));
+      const bandBottom = Math.round(this.py(y1));
+      pixelRect(g, left, bandTop, fieldW, bandBottom - bandTop, color);
+    }
+
+    /* Dithered seams between bands: discrete steps, no blending. */
+    const cell = Math.max(1, Math.round(2 * s));
+    const seams: ReadonlyArray<readonly [number, number, number]> = [
+      [130, COL.skyTop, COL.skyMid],
+      [270, COL.skyMid, COL.skyLow],
+      [390, COL.skyLow, COL.horizon],
+    ];
+    for (const [y, from, to] of seams) {
+      const seamY = Math.round(this.py(y)) - Math.round(4 * s);
+      ditherFill(g, left, seamY, fieldW, Math.max(2, Math.round(8 * s)), from, to, DITHER.check50, cell);
+    }
+
+    this.drawSun(g);
+    this.drawBackgroundClouds(g);
+    this.drawHillLayer(g, 446, 58, 300, 0.16, COL.hillFar, COL.hillFarEdge);
+    this.drawHillLayer(g, 472, 34, 190, 0.34, COL.hillNear, COL.hillNearEdge);
+    this.drawGround(g);
+  }
+
+  private drawSun(g: Phaser.GameObjects.Graphics): void {
+    const s = this.projection.s;
+    const sx = Math.round(this.px(808));
+    const sy = Math.round(this.py(104));
+    const r = Math.max(5, Math.round(20 * s));
+    ditherEllipse(g, sx, sy, r * 2, r * 2, COL.sun, {
+      cellX: Math.max(2, Math.round(6 * s)),
+      cellY: Math.max(2, Math.round(4 * s)),
+    });
+    pixelEllipse(g, sx, sy, r, r, COL.sun);
+    pixelEllipseOutline(g, sx, sy, r, r, COL.sunRim, Math.max(1, Math.round(2 * s)));
+  }
+
+  private drawBackgroundClouds(g: Phaser.GameObjects.Graphics): void {
+    const s = this.projection.s;
+    const puffs: ReadonlyArray<readonly [number, number, number]> = [
+      [140, 352, 30],
+      [430, 330, 22],
+      [690, 360, 34],
+      [900, 338, 20],
+    ];
+    const span = ARENA_W + 160;
+    const scroll = this.session.state.distance * 0.08;
+    for (const [x, y, r] of puffs) {
+      const wrapped = (((x - scroll) % span) + span) % span;
+      const cx = Math.round(this.px(wrapped - 80));
+      const cy = Math.round(this.py(y + Math.sin(this.clockMs / 900 + x) * 3));
+      const rx = Math.max(3, Math.round(r * s));
+      const ry = Math.max(2, Math.round(r * 0.55 * s));
+      this.drawPuff(g, cx, cy, rx, ry, COL.cloudMist, VGA.silver);
+    }
+  }
+
+  /** Stepped pixel puff: three ellipse lobes over a flat base with a shaded lip. */
+  private drawPuff(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    fill: number,
+    shade: number,
+  ): void {
+    pixelEllipse(g, cx - Math.round(rx * 0.45), cy + Math.round(ry * 0.2), Math.round(rx * 0.6), Math.round(ry * 0.65), fill);
+    pixelEllipse(g, cx + Math.round(rx * 0.45), cy + Math.round(ry * 0.15), Math.round(rx * 0.55), Math.round(ry * 0.6), fill);
+    pixelEllipse(g, cx, cy - Math.round(ry * 0.15), Math.round(rx * 0.7), Math.round(ry * 0.8), fill);
+    pixelRect(g, cx - rx, cy + Math.round(ry * 0.35), rx * 2, Math.max(1, Math.round(ry * 0.45)), fill);
+    pixelRect(g, cx - rx, cy + Math.round(ry * 0.8), rx * 2, Math.max(1, Math.round(ry * 0.2)), shade);
+  }
+
+  private drawHillLayer(
+    g: Phaser.GameObjects.Graphics,
+    baseY: number,
+    amp: number,
+    wavelength: number,
+    speed: number,
+    color: number,
+    edge: number,
+  ): void {
+    const s = this.projection.s;
+    const scroll = this.session.state.distance * speed;
+    const shift = ((scroll % wavelength) + wavelength) % wavelength;
+    const step = 48;
+    const ridge: Array<[number, number]> = [];
+    for (let x = -step; x <= ARENA_W + step; x += step) {
+      const phase = ((x + shift) / wavelength) * Math.PI * 2;
+      const raw = baseY - Math.abs(Math.sin(phase)) * amp;
+      const y = Math.round(raw / 10) * 10;
+      ridge.push([Math.round(this.px(x)), Math.round(this.py(y))]);
+    }
+    const points: Array<[number, number]> = [
+      ...ridge,
+      [Math.round(this.px(ARENA_W + step)), Math.round(this.py(GROUND_Y))],
+      [Math.round(this.px(-step)), Math.round(this.py(GROUND_Y))],
+    ];
+    fillPolygon(g, points, color);
+    const thick = Math.max(1, Math.round(2 * s));
+    for (let i = 0; i + 1 < ridge.length; i += 1) {
+      const a = ridge[i];
+      const b = ridge[i + 1];
+      if (a && b) pixelLine(g, a[0], a[1], b[0], b[1], edge, thick);
+    }
+  }
+
+  private drawGround(g: Phaser.GameObjects.Graphics): void {
     const s = this.projection.s;
     const state = this.session.state;
-    g.clear();
+    const left = Math.round(this.px(0));
+    const width = Math.round(ARENA_W * s);
+    const at = (y: number): number => Math.round(this.py(y));
+    const cell = Math.max(1, Math.round(2 * s));
 
-    const { width, height } = this.scale;
-    g.fillStyle(0x0b1120, 1);
-    g.fillRect(0, 0, width, height);
+    /* Grass field. */
+    pixelRect(g, left, at(GROUND_Y), width, at(ARENA_H) - at(GROUND_Y), COL.grass);
+    const lip = Math.max(2, Math.round(3 * s));
+    pixelRect(g, left, at(GROUND_Y), width, lip, COL.grassDeep);
+    ditherFill(
+      g,
+      left,
+      at(GROUND_Y) + lip,
+      width,
+      Math.max(2, Math.round(8 * s)),
+      COL.grass,
+      COL.grassDeep,
+      DITHER.check50,
+      cell,
+    );
 
-    g.fillGradientStyle(SKY_TOP, SKY_TOP, SKY_BOTTOM, SKY_BOTTOM, 1);
-    g.fillRect(this.px(0), this.py(0), ARENA_W * s, ARENA_H * s);
+    /* Runway band: tiled asphalt with scrolling dashes and edge lights. */
+    const runwayTop = at(496);
+    const runwayBottom = at(524);
+    if (runwayBottom > runwayTop) {
+      pixelRect(g, left, runwayTop, width, runwayBottom - runwayTop, COL.runway);
+      pixelRect(g, left, runwayTop, width, Math.max(1, Math.round(2 * s)), COL.runwayLight);
+      pixelRect(
+        g,
+        left,
+        runwayBottom - Math.max(1, Math.round(2 * s)),
+        width,
+        Math.max(1, Math.round(2 * s)),
+        COL.runwayDark,
+      );
 
-    /* Parallax hills, ported from the legacy canvas path. */
-    g.fillStyle(HILL, 1);
-    g.beginPath();
-    g.moveTo(this.px(0), this.py(ARENA_H));
-    for (let i = 0; i <= ARENA_W; i += 120) {
-      const offset = (state.distance * 0.2) % 120;
-      g.lineTo(this.px(i + 60 - offset), this.py(400 - Math.sin((i + state.distance * 0.5) * 0.01) * 50));
-      g.lineTo(this.px(i + 120 - offset), this.py(ARENA_H));
+      const period = Math.max(16, Math.round(46 * s));
+      const offset = ((state.distance * 1.6) % period + period) % period;
+      const dashW = Math.max(6, Math.round(22 * s));
+      const dashH = Math.max(1, Math.round(3 * s));
+      const dashY = at(508);
+      for (let dx = -period; dx < width + period; dx += period) {
+        const dashX = left + Math.round(dx - offset);
+        const from = Math.max(left, dashX);
+        const to = Math.min(left + width, dashX + dashW);
+        if (to > from) pixelRect(g, from, dashY, to - from, dashH, COL.runwayLine);
+      }
+
+      const lightPeriod = Math.max(24, Math.round(64 * s));
+      const lightOffset = ((state.distance * 1.6) % lightPeriod + lightPeriod) % lightPeriod;
+      const lightSize = Math.max(2, Math.round(3 * s));
+      const topLightY = Math.min(runwayBottom - lightSize, runwayTop + Math.max(2, lip));
+      const bottomLightY = Math.max(runwayTop, runwayBottom - Math.max(4, lip + 2));
+      for (let dx = -lightPeriod; dx < width + lightPeriod; dx += lightPeriod) {
+        const lx = left + Math.round(dx - lightOffset);
+        if (lx < left || lx + lightSize > left + width) continue;
+        pixelRect(g, lx, topLightY, lightSize, lightSize, COL.light);
+        pixelRect(g, lx, bottomLightY, lightSize, lightSize, COL.light);
+      }
     }
-    g.closePath();
-    g.fillPath();
 
-    /* Ground strip. */
-    g.fillStyle(GROUND, 1);
-    g.fillRect(this.px(0), this.py(GROUND_Y), ARENA_W * s, (ARENA_H - GROUND_Y) * s);
-    g.fillStyle(GROUND_EDGE, 1);
-    g.fillRect(this.px(0), this.py(GROUND_Y), ARENA_W * s, 10 * s);
+    /* Darker field under the runway. */
+    ditherFill(
+      g,
+      left,
+      runwayBottom,
+      width,
+      Math.max(0, at(ARENA_H) - runwayBottom),
+      COL.grass,
+      COL.grassDeep,
+      DITHER.check25,
+      cell,
+    );
   }
 
   private drawWorld(): void {
@@ -319,126 +669,298 @@ export class FlightSimulatorScene extends Phaser.Scene {
     const state = this.session.state;
     g.clear();
 
-    this.drawBannerBox(g, s);
     for (const obs of state.obstacles) this.drawObstacle(g, obs, s);
     this.drawPlane(g);
-    this.drawMissionBar(g, s);
+    this.drawHudPanels(g);
+    this.drawBanner(g);
   }
 
   private drawObstacle(g: Phaser.GameObjects.Graphics, obs: Obstacle, s: number): void {
     if (obs.type === "bird") {
-      g.fillStyle(BIRD, 1);
-      g.fillCircle(this.px(obs.x + obs.width / 2), this.py(obs.y + obs.height / 2), (obs.width / 2) * s);
-      const wingY = Math.sin(this.clockMs * 0.01) * 5;
-      g.lineStyle(Math.max(1, 3 * s), BIRD, 1);
-      g.beginPath();
-      g.moveTo(this.px(obs.x), this.py(obs.y + obs.height / 2));
-      g.lineTo(this.px(obs.x + obs.width / 2), this.py(obs.y + 10 + wingY));
-      g.lineTo(this.px(obs.x + obs.width), this.py(obs.y + obs.height / 2));
-      g.strokePath();
-    } else {
-      g.fillStyle(CLOUD, 0.8);
-      g.fillCircle(this.px(obs.x + 10), this.py(obs.y + 20), 15 * s);
-      g.fillCircle(this.px(obs.x + 25), this.py(obs.y + 15), 20 * s);
-      g.fillCircle(this.px(obs.x + 40), this.py(obs.y + 20), 15 * s);
+      const scale = Math.max(1, Math.round(1.6 * s));
+      const frame = Math.floor(this.clockMs / 140) % 2;
+      stampSprite(
+        g,
+        frame === 0 ? BIRD_UP : BIRD_DOWN,
+        BIRD_PALETTE,
+        this.px(obs.x + obs.width / 2),
+        this.py(obs.y + obs.height / 2),
+        scale,
+      );
+      return;
     }
+    const cx = Math.round(this.px(obs.x + obs.width / 2));
+    const cy = Math.round(this.py(obs.y + obs.height / 2));
+    const rx = Math.max(4, Math.round(16 * s));
+    const ry = Math.max(3, Math.round(10 * s));
+    this.drawPuff(g, cx + 1, cy + 3, rx + 1, ry + 1, COL.inkMuted, COL.inkMuted);
+    this.drawPuff(g, cx, cy, rx, ry, COL.cloud, COL.cloudShade);
+    ditherEllipse(g, cx, cy + Math.round(ry * 0.5), rx, Math.round(ry * 0.6), COL.cloudShade, {
+      cellX: Math.max(2, Math.round(4 * s)),
+      cellY: Math.max(1, Math.round(2 * s)),
+    });
   }
 
   private drawPlane(g: Phaser.GameObjects.Graphics): void {
     const state = this.session.state;
-    const rot = state.planeVelY * 0.04;
+    const s = this.projection.s;
+    const cx = Math.round(this.px(PLANE_X));
+    const cy = Math.round(this.py(state.planeY));
+    const scale = Math.max(1, Math.min(3, Math.round(2 * s)));
+    const pitch = clampNum(state.planeVelY / 6, -1, 1);
 
-    /* Body ellipse, then wing, tail and cockpit - the legacy draw order. */
-    const body: Array<[number, number]> = [];
-    for (let i = 0; i < 20; i += 1) {
-      const a = (i / 20) * Math.PI * 2;
-      body.push(this.planePoint(Math.cos(a) * 30, Math.sin(a) * 10, rot));
-    }
-    this.fillPoly(g, body, PLANE_BODY);
-    this.fillPoly(g, [this.planePoint(-10, 0, rot), this.planePoint(10, 0, rot), this.planePoint(0, 25, rot)], PLANE_WING);
-    this.fillPoly(g, [this.planePoint(-20, 0, rot), this.planePoint(-30, 0, rot), this.planePoint(-25, -15, rot)], PLANE_WING);
-    const cockpit: Array<[number, number]> = [];
-    for (let i = 0; i < 14; i += 1) {
-      const a = (i / 14) * Math.PI * 2;
-      cockpit.push(this.planePoint(10 + Math.cos(a) * 8, -5 + Math.sin(a) * 5, rot));
-    }
-    this.fillPoly(g, cockpit, PLANE_COCKPIT);
+    this.stampPlane(g, cx, cy, scale, pitch);
+
+    /* Spinning prop: stepped two-frame vertical blur plus a yellow hub. */
+    const noseX = Math.round(cx + (PLANE_WIDTH / 2 - 1) * scale);
+    const noseY = cy + Math.round(pitch * 3) * scale;
+    const spin = Math.floor(this.clockMs / 90) % 2;
+    const propLen = (spin ? 5 : 8) * scale;
+    pixelRect(g, noseX, noseY - propLen, Math.max(2, scale), propLen * 2, MIX.silverLight);
+    pixelRect(g, noseX - scale, noseY - scale, scale * 2, scale * 2, VGA.yellow);
   }
 
-  private planePoint(lx: number, ly: number, rot: number): [number, number] {
-    const cos = Math.cos(rot);
-    const sin = Math.sin(rot);
-    return [
-      this.px(PLANE_X + lx * cos - ly * sin),
-      this.py(this.session.state.planeY + lx * sin + ly * cos),
-    ];
+  /**
+   * Stamps the plane bitmap column by column, shifting each column a stepped
+   * amount so pitch reads as a chunky shear instead of a rotated, blurry sprite.
+   */
+  private stampPlane(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    scale: number,
+    pitch: number,
+  ): void {
+    const height = PLANE_ROWS.length;
+    const ox = Math.round(cx - (PLANE_WIDTH * scale) / 2);
+    const oy = Math.round(cy - (height * scale) / 2);
+    const half = Math.max(1, PLANE_WIDTH / 2);
+    for (let x = 0; x < PLANE_WIDTH; x += 1) {
+      const shift = Math.round(pitch * ((x - half) / half) * 3);
+      let y = 0;
+      while (y < height) {
+        const ch = PLANE_ROWS[y]?.[x] ?? ".";
+        const color = PLANE_PALETTE[ch];
+        if (color === undefined) {
+          y += 1;
+          continue;
+        }
+        let run = 1;
+        while (y + run < height && (PLANE_ROWS[y + run]?.[x] ?? ".") === ch) run += 1;
+        g.fillStyle(color, 1);
+        g.fillRect(ox + x * scale, oy + (y + shift) * scale, scale, run * scale);
+        y += run;
+      }
+    }
   }
 
-  private drawMissionBar(g: Phaser.GameObjects.Graphics, s: number): void {
-    const state = this.session.state;
+  /* --------------------------------- HUD --------------------------------- */
+
+  /** True when the arena is a short strip and the HUD belongs in the margins. */
+  private hudInMargins(): boolean {
+    return ARENA_H * this.projection.s < this.scale.height * 0.55;
+  }
+
+  private missionRect(): Rect {
+    const s = this.projection.s;
+    const arenaW = ARENA_W * s;
+    const w = Math.max(120, Math.min(320, Math.round(arenaW - 16)));
+    if (this.hudInMargins()) {
+      return { x: Math.round((this.scale.width - w) / 2), y: 8, w, h: 52 };
+    }
+    return {
+      x: Math.round(this.px(0) + arenaW - 8 - w),
+      y: Math.round(this.py(0) + 8),
+      w,
+      h: 52,
+    };
+  }
+
+  private panelRect(): Rect {
+    const s = this.projection.s;
+    const h = 56;
+    const w = Math.max(120, Math.min(340, Math.round(ARENA_W * s - 16)));
+    if (this.hudInMargins()) {
+      const padReserve = this.padVisible ? Math.min(170, this.scale.height * 0.28) : 0;
+      return { x: 8, y: Math.round(this.scale.height - h - 8 - padReserve), w, h };
+    }
+    return {
+      x: Math.round(this.px(0) + 8),
+      y: Math.round(this.py(ARENA_H) - h - 8),
+      w,
+      h,
+    };
+  }
+
+  private gaugeWells(): Rect[] {
+    const panel = this.panelRect();
+    const margin = 8;
+    const gap = 6;
+    const w = Math.floor((panel.w - margin * 2 - gap * 2) / 3);
+    const h = panel.h - 16;
+    return [0, 1, 2].map((i) => ({
+      x: panel.x + margin + i * (w + gap),
+      y: panel.y + 8,
+      w,
+      h,
+    }));
+  }
+
+  private drawHudPanels(g: Phaser.GameObjects.Graphics): void {
+    this.drawMissionWell(g);
+    this.drawInstrumentPanel(g);
+  }
+
+  private drawMissionWell(g: Phaser.GameObjects.Graphics): void {
+    const rect = this.missionRect();
+    wellRect(g, rect.x, rect.y, rect.w, rect.h, COL.well, {
+      dark: COL.panelDark,
+      thickness: 2,
+    });
+
+    /* Segmented progress track in a sunken groove. */
+    const tx = rect.x + 8;
+    const ty = rect.y + 22;
+    const tw = rect.w - 16;
+    const th = 12;
+    pixelRect(g, tx, ty, tw, th, COL.panelDark);
+    pixelRect(g, tx + 2, ty + 2, tw - 4, th - 4, COL.well);
     const target = this.session.level.target.distance;
-    if (!Number.isFinite(target)) return;
-    const frac = clampNum(state.distance / Math.max(1, target), 0, 1);
-    const x = this.px(250);
-    const y = this.py(64);
-    const w = 460 * s;
-    const height = 14 * s;
-    g.fillStyle(0x0f172a, 0.35);
-    g.fillRect(x, y, w, height);
-    g.fillStyle(0x22c55e, 1);
-    g.fillRect(x + 2 * s, y + 2 * s, Math.max(0, (w - 4 * s) * frac), height - 4 * s);
+    const frac = clampNum(this.session.state.distance / Math.max(1, target), 0, 1);
+    const inner = tw - 4;
+    const blocks = Math.max(1, Math.floor(inner / 8));
+    const filled = Math.round(blocks * frac);
+    const fillColor = frac >= 1 ? VGA.green : COL.navy;
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(g, tx + 2 + i * 8, ty + 2, 6, th - 4, fillColor);
+    }
+    pixelRect(g, tx + inner - 1, ty + 1, 2, th - 2, COL.reward);
+
+    /* Wind arrow: down pushes the plane toward the ground, up lifts it. */
+    const wind = windAt(this.session.level, this.session.state.elapsed);
+    const down = wind >= 0;
+    const arrowX = rect.x + 52;
+    const arrowY = rect.y + 40;
+    const calm = Math.abs(wind) < 0.02;
+    const arrowColor = calm ? COL.inkMuted : down ? COL.navy : VGA.maroon;
+    if (!calm) {
+      pixelRect(g, arrowX, arrowY - 4, 2, 8, arrowColor);
+      fillPolygon(
+        g,
+        down
+          ? [[arrowX - 4, arrowY + 2], [arrowX + 6, arrowY + 2], [arrowX + 1, arrowY + 8]]
+          : [[arrowX - 4, arrowY - 2], [arrowX + 6, arrowY - 2], [arrowX + 1, arrowY - 8]],
+        arrowColor,
+      );
+    } else {
+      pixelRect(g, arrowX - 3, arrowY, 8, 2, arrowColor);
+    }
   }
 
-  private drawBannerBox(g: Phaser.GameObjects.Graphics, s: number): void {
+  private drawInstrumentPanel(g: Phaser.GameObjects.Graphics): void {
+    const panel = this.panelRect();
+    bevelRect(g, panel.x, panel.y, panel.w, panel.h, {
+      fill: COL.panel,
+      light: COL.panelLight,
+      dark: COL.panelDark,
+      thickness: 2,
+    });
+    for (const well of this.gaugeWells()) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.well, {
+        dark: COL.panelDark,
+        thickness: 2,
+      });
+    }
+  }
+
+  private bannerRect(): Rect {
+    const s = this.projection.s;
+    const arenaW = ARENA_W * s;
+    const arenaH = ARENA_H * s;
+    const w = Math.max(160, Math.min(520, Math.round(arenaW - 16)));
+    return {
+      x: Math.round(this.px(0) + (arenaW - w) / 2),
+      y: Math.round(this.py(0) + Math.min(arenaH * 0.2, 140)),
+      w,
+      h: 92,
+    };
+  }
+
+  private drawBanner(g: Phaser.GameObjects.Graphics): void {
     if (this.bannerT <= 0) return;
-    const alpha = Math.min(1, this.bannerT / 0.6);
-    g.fillStyle(0x0f172a, 0.55 * alpha);
-    g.fillRect(this.px(ARENA_W / 2 - 280), this.py(150), 560 * s, 96 * s);
+    const rect = this.bannerRect();
+    hardShadow(g, rect.x, rect.y, rect.w, rect.h, 3);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.panel,
+      light: COL.panelLight,
+      dark: COL.panelDark,
+      thickness: 2,
+    });
+    /* Title bar with a two-tone groove underneath. */
+    pixelRect(g, rect.x + 2, rect.y + 2, rect.w - 4, 20, COL.navy);
+    pixelRect(g, rect.x + 2, rect.y + 22, rect.w - 4, 1, COL.panelDark);
+    pixelRect(g, rect.x + 2, rect.y + 23, rect.w - 4, 1, COL.panelLight);
   }
 
   private drawTexts(): void {
-    const s = this.projection.s;
-    const state = this.session.state;
     const level = this.session.level;
 
-    if (this.progressText) {
-      this.progressText
-        .setText(`${Math.floor(state.distance)} / ${fmtDist(level.target.distance)}`)
-        .setPosition(this.px(480), this.py(71))
-        .setFontSize(Math.max(8, 11 * s));
-    }
+    /* Mission well labels. */
+    const mission = this.missionRect();
+    this.missionLabel?.setPosition(mission.x + 8, mission.y + 5);
+    this.progressText?.setPosition(mission.x + mission.w - 8, mission.y + 5);
+    this.windLabel?.setPosition(mission.x + 8, mission.y + 34);
+    this.windText?.setPosition(mission.x + mission.w - 8, mission.y + 34);
 
-    const wind = windAt(level, state.elapsed);
-    if (this.windText) {
-      if (Math.abs(wind) > 0.02) {
-        this.windText
-          .setText(`WIND ${wind > 0 ? "\u2193" : "\u2191"} ${Math.abs(wind).toFixed(2)}`)
-          .setPosition(this.px(ARENA_W - 16), this.py(96))
-          .setFontSize(Math.max(8, 12 * s))
-          .setVisible(true);
-      } else {
-        this.windText.setVisible(false);
-      }
-    }
+    /* Gauge labels and values inside their wells. */
+    const wells = this.gaugeWells();
+    this.gauges.forEach((gauge, i) => {
+      const well = wells[i];
+      if (!well) return;
+      gauge.label.setPosition(well.x + 5, well.y + 3);
+      gauge.value.setPosition(Math.round(well.x + well.w / 2), Math.round(well.y + well.h / 2 + 5));
+    });
 
-    const bannerAlpha = this.bannerT <= 0 ? 0 : Math.min(1, this.bannerT / 0.6);
+    /* Mission briefing banner, faded in stepped quarters (no easing curves). */
+    const alpha = this.bannerT <= 0 ? 0 : Math.ceil(Math.min(1, this.bannerT / 0.6) * 4) / 4;
+    const rect = this.bannerRect();
     if (this.bannerTitle && this.bannerSub && this.bannerNote) {
       this.bannerTitle
         .setText(`LEVEL ${this.session.levelIndex}${this.session.endless ? " \u00b7 ENDLESS" : ""} \u00b7 ${level.name}`)
-        .setPosition(this.px(ARENA_W / 2), this.py(188))
-        .setFontSize(Math.max(10, 27 * s))
-        .setAlpha(bannerAlpha);
+        .setPosition(rect.x + 10, rect.y + 5)
+        .setAlpha(alpha);
       this.bannerSub
-        .setText(`Target ${fmtDist(level.target.distance)} \u00b7 limit ${level.timeLimitSec}s`)
-        .setPosition(this.px(ARENA_W / 2), this.py(214))
-        .setFontSize(Math.max(8, 15 * s))
-        .setAlpha(bannerAlpha);
+        .setText(`TARGET ${fmtDist(level.target.distance).toUpperCase()} \u00b7 LIMIT ${level.timeLimitSec}S`)
+        .setPosition(Math.round(rect.x + rect.w / 2), rect.y + 50)
+        .setAlpha(alpha);
       this.bannerNote
         .setText(level.note)
-        .setPosition(this.px(ARENA_W / 2), this.py(236))
-        .setFontSize(Math.max(7, 12 * s))
-        .setAlpha(bannerAlpha * 0.8);
+        .setPosition(Math.round(rect.x + rect.w / 2), rect.y + 74)
+        .setAlpha(alpha * 0.9);
     }
+  }
+
+  /* --------------------------------- values -------------------------------- */
+
+  private updateInstruments(): void {
+    const state = this.session.state;
+    const altitude = Math.max(0, Math.round(GROUND_Y - state.planeY));
+    const speed = Math.max(0, Math.round(state.speed * 18));
+    const heading = ((90 + Math.round(state.planeVelY * 4)) % 360 + 360) % 360;
+    const values = [
+      String(altitude).padStart(3, "0"),
+      String(speed).padStart(3, "0"),
+      String(heading).padStart(3, "0"),
+    ];
+    this.gauges.forEach((gauge, i) => gauge.value.setText(values[i] ?? "000"));
+
+    const target = this.session.level.target.distance;
+    const frac = clampNum(state.distance / Math.max(1, target), 0, 1);
+    this.progressText?.setText(
+      `${String(Math.round(frac * 100)).padStart(3, "0")}% \u00b7 ${fmtDist(state.distance)} / ${fmtDist(target)}`,
+    );
+    const wind = windAt(this.session.level, state.elapsed);
+    this.windText?.setText(Math.abs(wind) < 0.02 ? "CALM" : `${wind > 0 ? "+" : "-"}${Math.abs(wind).toFixed(2)}`);
   }
 
   /* --------------------------------- result -------------------------------- */
@@ -490,6 +1012,10 @@ export class FlightSimulatorScene extends Phaser.Scene {
         "L opens the mission list. P pauses; Esc closes overlays.",
         "Mobile: the \u25b2 / \u25bc buttons under the arena.",
       ]),
+      section("Cockpit", [
+        "The bottom strip shows ALT (altitude), SPD (speed) and HDG (heading).",
+        "The top-right well tracks mission distance against the target and shows the wind pushing you up or down.",
+      ]),
       section("Campaign rules", [
         "The campaign has 100 handcrafted levels; 101+ is the endless generator.",
         "Reach the target distance before the time limit without hitting an obstacle.",
@@ -518,26 +1044,6 @@ export class FlightSimulatorScene extends Phaser.Scene {
     this.shell.setChip("distance", fmtDist(state.distance));
     this.shell.setChip("target", fmtDist(level.target.distance));
     this.shell.setChip("time", `${Math.max(0, Math.ceil(level.timeLimitSec - state.elapsed))}s`);
-  }
-
-  /* --------------------------------- shapes -------------------------------- */
-
-  private fillPoly(
-    g: Phaser.GameObjects.Graphics,
-    points: ReadonlyArray<readonly [number, number]>,
-    color: number,
-    alpha = 1,
-  ): void {
-    const first = points[0];
-    if (!first) return;
-    g.fillStyle(color, alpha);
-    g.beginPath();
-    g.moveTo(first[0], first[1]);
-    for (let i = 1; i < points.length; i += 1) {
-      const point = points[i];
-      if (point) g.lineTo(point[0], point[1]);
-    }
-    g.closePath();
-    g.fillPath();
+    this.updateInstruments();
   }
 }

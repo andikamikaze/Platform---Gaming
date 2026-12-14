@@ -101,9 +101,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "airplane-combat": [
     "solo"
   ],
-  "airport-manager": [
-    "solo"
-  ],
   "alien-siege": [
     "soloBot",
     "coopBot"
@@ -160,10 +157,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "block-shift": [
     "solo"
   ],
-  "boat-slalom": [
-    "soloBot",
-    "versusOnline"
-  ],
   "border-desk": [
     "solo"
   ],
@@ -173,10 +166,6 @@ export const GAME_MODES: Record<string, string[]> = {
   ],
   "bubble-shooter": [
     "solo"
-  ],
-  "bunker-prepper": [
-    "soloBot",
-    "versusOnline"
   ],
   "carrom": [
     "soloBot",
@@ -221,19 +210,12 @@ export const GAME_MODES: Record<string, string[]> = {
   "clash-village": [
     "solo"
   ],
-  "coin-flip": [
-    "soloBot",
-    "versusOnline"
-  ],
-  "color-block": [
+  "block-color": [
     "solo"
   ],
   "connect-four": [
     "soloBot",
     "versusOnline"
-  ],
-  "selling-simulator": [
-    "solo"
   ],
   "count-master": [
     "solo"
@@ -244,7 +226,7 @@ export const GAME_MODES: Record<string, string[]> = {
   "counting-farm": [
     "solo"
   ],
-  "crossword-mini": [
+  "crossword": [
     "solo"
   ],
   "dice-roller": [
@@ -280,7 +262,7 @@ export const GAME_MODES: Record<string, string[]> = {
     "soloBot",
     "versusOnline"
   ],
-  "farming-mini": [
+  "farming": [
     "solo"
   ],
   "food-match-swipe": [
@@ -295,7 +277,7 @@ export const GAME_MODES: Record<string, string[]> = {
   "geography-quiz": [
     "solo"
   ],
-  "golf-mini": [
+  "golf": [
     "solo"
   ],
   "guess-who": [
@@ -362,21 +344,21 @@ export const GAME_MODES: Record<string, string[]> = {
   "minesweeper": [
     "solo"
   ],
-  "mini-battle-royale": [
+  "battle-royale": [
     "soloBot",
     "versusOnline"
   ],
-  "mini-city-builder": [
+  "city-builder": [
     "soloBot",
     "versusOnline"
   ],
-  "mini-dungeon": [
+  "dungeon": [
     "solo"
   ],
-  "mini-gta": [
+  "gta": [
     "solo"
   ],
-  "mini-soccer": [
+  "soccer": [
     "soloBot",
     "versusOnline"
   ],
@@ -498,9 +480,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "road-crossing": [
     "soloBot",
     "versusOnline"
-  ],
-  "rock-paper-scissors": [
-    "soloBot"
   ],
   "roulette": [
     "soloBot",
@@ -691,9 +670,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "word-guess": [
     "solo"
   ],
-  "word-scramble": [
-    "solo"
-  ],
   "word-search": [
     "soloBot",
     "versusOnline"
@@ -726,10 +702,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "clash-royale": [
     "soloBot"
   ],
-  "agriculture-empire": [
-    "soloBot",
-    "versusOnline"
-  ],
   "airport-empire": [
     "soloBot",
     "versusOnline"
@@ -746,23 +718,11 @@ export const GAME_MODES: Record<string, string[]> = {
     "soloBot",
     "versusOnline"
   ],
-  "courier-company-empire": [
-    "soloBot",
-    "versusOnline"
-  ],
   "courthouse-empire-tycoon": [
     "soloBot",
     "versusOnline"
   ],
-  "detective-empire": [
-    "soloBot",
-    "versusOnline"
-  ],
   "flight-simulator": [
-    "soloBot",
-    "versusOnline"
-  ],
-  "kelola-kos": [
     "soloBot",
     "versusOnline"
   ],

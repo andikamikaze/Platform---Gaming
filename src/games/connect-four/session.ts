@@ -405,6 +405,42 @@ export class ConnectFourSession {
     this.moves = snapshot.moves;
   }
 
+  /** Checkpoint for the shared pause menu. */
+  saveState(): unknown {
+    return {
+      ...this.snapshot(),
+      levelIndex: this.levelIndex,
+      difficulty: this.difficulty,
+      cheats: { ...this.cheats },
+      skipAi: this.skipAi,
+      score: { ...this.score },
+    };
+  }
+
+  loadState(state: unknown): void {
+    if (!state || typeof state !== "object") return;
+    const saved = state as Snapshot & {
+      levelIndex?: number;
+      difficulty?: "easy" | "hard";
+      cheats?: { weak: boolean; threats: boolean; hint: boolean };
+      skipAi?: boolean;
+      score?: ConnectFourScore;
+    };
+    if (!Array.isArray(saved.grid) || typeof saved.moves !== "number") return;
+
+    this.levelIndex = Math.max(1, Math.floor(saved.levelIndex ?? this.levelIndex));
+    this.level = levelConfig(this.levelIndex);
+    this.restore(saved);
+    if (saved.difficulty) this.difficulty = saved.difficulty;
+    if (saved.cheats) this.cheats = { ...saved.cheats };
+    if (typeof saved.skipAi === "boolean") this.skipAi = saved.skipAi;
+    if (saved.score) this.score = { ...saved.score };
+    this.history = [];
+    this.hintCache = { key: -1, col: null };
+    this.threatCache = null;
+    this.events.onHud?.();
+  }
+
   private finishRound(): void {
     if (this.tallied) return;
     this.tallied = true;

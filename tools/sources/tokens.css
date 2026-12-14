@@ -1,38 +1,53 @@
 /* =============================================================
- * DESIGN TOKENS — satu sumber warna dinamis (design.md §5)
- * Dimuat sebelum style.css / community.css.
+ * DESIGN TOKENS - satu sumber warna dinamis (design.md §5)
+ * Classic = desktop teal + chrome perak + title bar navy.
+ * Midnight = desktop gelap + chrome lebih gelap, title bar tetap navy.
  * ============================================================= */
 :root {
   color-scheme: light;
 
-  /* Kanonik design.md */
-  --color-bg: #F7F8FA;
-  --color-surface: #FFFFFF;
-  --color-surface-muted: #F1F3F5;
-  --color-text: #17191C;
-  --color-text-muted: #667085;
-  --color-border: #E4E7EC;
-  --color-primary: #2563EB;
-  --color-primary-hover: #1D4ED8;
-  --color-success: #16803C;
-  --color-warning: #B7791F;
-  --color-danger: #DC2626;
+  /* Palet chrome (16-color VGA, design.md §5.2) */
+  --color-bg: #008080;
+  --color-surface: #C0C0C0;
+  --color-surface-muted: #DFDFDF;
+  --color-text: #000000;
+  --color-text-muted: #404040;
+  --color-border: #808080;
+  --color-primary: #000080;
+  --color-primary-hover: #0000A0;
+  --color-success: #006400;
+  --color-warning: #806000;
+  --color-danger: #C00000;
   --color-on-primary: #FFFFFF;
-  --color-purple: #8B5CF6;
-  --color-orange: #F97316;
+  --color-purple: #800080;
+  --color-orange: #808000;
 
-  /* Turunan dinamis — tidak ditulis manual */
-  --color-surface-soft: color-mix(in srgb, var(--color-surface) 96%, var(--color-bg));
-  --color-primary-soft: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  --color-primary-soft-strong: color-mix(in srgb, var(--color-primary) 16%, transparent);
-  --color-success-soft: color-mix(in srgb, var(--color-success) 12%, transparent);
-  --color-warning-soft: color-mix(in srgb, var(--color-warning) 12%, transparent);
-  --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  /* Chrome OS 9x */
+  --color-desktop: #008080;
+  --color-desktop-dark: #006666;
+  --color-window: #C0C0C0;
+  --color-window-light: #DFDFDF;
+  --color-title: #000080;
+  --color-title-active: #1084D0;
+  --color-title-text: #FFFFFF;
+  --color-bevel-light: #FFFFFF;
+  --color-bevel-dark: #404040;
+  --color-selection: #000080;
+  --color-tooltip: #FFFFE1;
+  --color-focus: #000000;
 
-  /* Radius/spacing/focus/shadow */
-  --radius-panel: 12px;
-  --radius-control: 9px;
-  --radius: var(--radius-panel);
+  /* Turunan diskrit (bukan opacity/ blur) */
+  --color-surface-soft: #D4D4D4;
+  --color-primary-soft: #D8D8E8;
+  --color-primary-soft-strong: #B0B0D0;
+  --color-success-soft: #C8E0C8;
+  --color-warning-soft: #E8E0C0;
+  --color-danger-soft: #E8C8C8;
+
+  /* Radius/spacing/focus/shadow: sudut siku, hard shadow */
+  --radius-panel: 0px;
+  --radius-control: 0px;
+  --radius: 0px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -40,8 +55,8 @@
   --space-6: 24px;
   --space-8: 32px;
   --touch-min: 44px;
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
-  --shadow: 0 12px 32px rgba(16, 24, 40, .10);
+  --focus-ring: none;
+  --shadow: 2px 2px 0 #000000;
 
   /* Alias kompatibilitas (legacy) */
   --page: var(--color-bg);
@@ -54,7 +69,7 @@
   --muted-2: var(--color-text-muted);
   --line: var(--color-border);
   --border: var(--color-border);
-  --line-strong: color-mix(in srgb, var(--color-border) 80%, var(--color-text-muted));
+  --line-strong: var(--color-bevel-dark);
   --accent: var(--color-primary);
   --accent-dark: var(--color-primary-hover);
   --accent-soft: var(--color-primary-soft);
@@ -75,21 +90,41 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-bg: #0F1218;
-  --color-surface: #171B23;
-  --color-surface-muted: #222833;
-  --color-text: #E8ECF3;
-  --color-text-muted: #9AA4B5;
-  --color-border: #2B3340;
-  --color-primary: #7AA7FF;
-  --color-primary-hover: #9DBDFF;
-  --color-success: #3ECF8E;
-  --color-warning: #F0B357;
-  --color-danger: #FF6B6B;
-  --color-on-primary: #0F1218;
+  --color-bg: #0A0A12;
+  --color-surface: #A0A0A0;
+  --color-surface-muted: #909090;
+  --color-text: #000000;
+  --color-text-muted: #303030;
+  --color-border: #606060;
+  --color-primary: #000080;
+  --color-primary-hover: #0000A0;
+  --color-success: #005000;
+  --color-warning: #705000;
+  --color-danger: #A00000;
+  --color-on-primary: #FFFFFF;
 
-  --surface-soft: #1B2029;
-  --line-strong: #394252;
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-primary) 25%, transparent);
-  --shadow: 0 12px 32px rgba(0, 0, 0, .28);
+  --color-desktop: #0A0A12;
+  --color-desktop-dark: #06060C;
+  --color-window: #A0A0A0;
+  --color-window-light: #C0C0C0;
+  --color-title: #000080;
+  --color-title-active: #1084D0;
+  --color-title-text: #FFFFFF;
+  --color-bevel-light: #D0D0D0;
+  --color-bevel-dark: #303030;
+  --color-selection: #000080;
+  --color-tooltip: #FFFFE1;
+  --color-focus: #000000;
+
+  --color-surface-soft: #B0B0B0;
+  --color-primary-soft: #B8B8D0;
+  --color-primary-soft-strong: #9090B8;
+  --color-success-soft: #A8C8A8;
+  --color-warning-soft: #C8C0A0;
+  --color-danger-soft: #C8A8A8;
+
+  --surface-soft: #B0B0B0;
+  --line-strong: var(--color-bevel-dark);
+  --focus-ring: none;
+  --shadow: 2px 2px 0 #000000;
 }

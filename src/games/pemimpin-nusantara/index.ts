@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PemimpinScene } from "./scene";
 
@@ -38,50 +39,31 @@ class PemimpinNusantaraGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const button = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-    const rerender = (): void => {
-      this.shell.hideDialog("cheats");
-      this.cheats();
-    };
-
-    const body = h(
-      "div",
-      {},
-      h("p", { text: "Cheat menandai pemain di log. Skor terbaik tetap dihitung seperti legacy." }),
-      h(
-        "div",
-        {},
-        button("Isi +20 semua indikator", () => {
-          this.scene.boostCheat();
-          this.shell.hideDialog("cheats");
-        }),
-        button("Tambah dana logistik +30", () => {
-          this.scene.moneyCheat();
-          this.shell.hideDialog("cheats");
-        }),
-        button("Perisai: abaikan efek negatif berikutnya", () => {
-          this.scene.shieldCheat();
-          this.shell.hideDialog("cheats");
-        }),
-        button(`Tampilkan angka efek: ${this.scene.numbersOn ? "ON" : "OFF"}`, () => {
-          this.scene.toggleNumbersCheat();
-          rerender();
-        }),
-        button(`Sorot opsi terbaik: ${this.scene.hinting ? "ON" : "OFF"}`, () => {
-          this.scene.toggleHintCheat();
-          rerender();
-        }),
-      ),
-    );
-    const grid = body.querySelector("div");
-    if (grid instanceof HTMLElement) {
-      grid.style.display = "flex";
-      grid.style.flexWrap = "wrap";
-      grid.style.gap = "8px";
-    }
-
-    this.shell.showDialog("cheats", { title: "Cheat", body });
+    this.shell.showCheats(() => ({
+      note: "Cheat menandai pemain di log. Skor terbaik tetap dihitung seperti legacy.",
+      sections: [
+        cheatSection("cheats", "Cheat", [
+          cheatAction("boost", "Isi +20 semua indikator", () => {
+            this.scene.boostCheat();
+            this.shell.hideDialog("cheats");
+          }),
+          cheatAction("money", "Tambah dana logistik +30", () => {
+            this.scene.moneyCheat();
+            this.shell.hideDialog("cheats");
+          }),
+          cheatAction("shield", "Perisai: abaikan efek negatif berikutnya", () => {
+            this.scene.shieldCheat();
+            this.shell.hideDialog("cheats");
+          }),
+          cheatToggle("numbers", "Tampilkan angka efek", this.scene.numbersOn, () =>
+            this.scene.toggleNumbersCheat(),
+          ),
+          cheatToggle("hint", "Sorot opsi terbaik", this.scene.hinting, () =>
+            this.scene.toggleHintCheat(),
+          ),
+        ]),
+      ],
+    }));
   }
 
   /** Legacy setup dialog: jump to any campaign level. */

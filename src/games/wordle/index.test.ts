@@ -53,7 +53,7 @@ describe("wordle game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     expect(
-      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .shell-overlay-actions .shell-button'),
+      shell.root.querySelectorAll('[data-overlay="dialog-cheats"] .cheat-row'),
     ).toHaveLength(5);
     shell.hideDialog("cheats");
 

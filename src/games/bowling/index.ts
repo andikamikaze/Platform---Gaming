@@ -1,8 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BowlingScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class BowlingGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,28 +38,22 @@ class BowlingGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const cheats = this.scene.cheats;
-    const toggle = (key: CheatKey, label: string): { label: string; close: boolean; onClick: () => void } => ({
-      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Cheat or hint runs still unlock levels but never save a best score.",
-      }),
-      actions: [
-        toggle("guide", "Guide line (real prediction)"),
-        toggle("pocket", "Pocket lock"),
-        toggle("power", "Full power"),
-        toggle("strike", "Auto strike"),
-        toggle("weak", "Weak bot"),
-      ],
+    this.shell.showCheats(() => {
+      const cheats = this.scene.cheats;
+      return {
+        note: "Offline only. Cheat or hint runs still unlock levels but never save a best score.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("guide", "Guide line (real prediction)", cheats.guide, () =>
+              this.scene.toggleCheat("guide"),
+            ),
+            cheatToggle("pocket", "Pocket lock", cheats.pocket, () => this.scene.toggleCheat("pocket")),
+            cheatToggle("power", "Full power", cheats.power, () => this.scene.toggleCheat("power")),
+            cheatToggle("strike", "Auto strike", cheats.strike, () => this.scene.toggleCheat("strike")),
+            cheatToggle("weak", "Weak bot", cheats.weak, () => this.scene.toggleCheat("weak")),
+          ]),
+        ],
+      };
     });
   }
 

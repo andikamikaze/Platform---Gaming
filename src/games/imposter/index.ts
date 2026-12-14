@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineImposterAction, OnlineImposterState } from "./online";
 import { ImposterOnline } from "./online-controller";
@@ -52,45 +53,29 @@ class ImposterGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and do not unlock campaign progress.",
-      }),
-      actions: [
-        {
-          label: `Reveal secret word: ${scene.revealWordEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.applyCheat("word");
-            this.cheats();
-          },
-        },
-        {
-          label: `Reveal imposters: ${scene.revealImpostersEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.applyCheat("imposters");
-            this.cheats();
-          },
-        },
-        {
-          label: "Crew win now",
-          onClick: () => {
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are marked assisted and do not unlock campaign progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("word", "Reveal secret word", scene.revealWordEnabled, () =>
+            scene.applyCheat("word"),
+          ),
+          cheatToggle("imposters", "Reveal imposters", scene.revealImpostersEnabled, () =>
+            scene.applyCheat("imposters"),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("crew", "Crew win now", () => {
             this.shell.hideDialog("cheats");
             scene.applyCheat("crew");
-          },
-        },
-        {
-          label: "Imposters win now",
-          onClick: () => {
+          }),
+          cheatAction("imp", "Imposters win now", () => {
             this.shell.hideDialog("cheats");
             scene.applyCheat("imp");
-          },
-        },
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

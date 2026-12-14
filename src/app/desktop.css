@@ -1,0 +1,482 @@
+/* ============================================================
+ * Desktop shell: wallpaper, desktop icons, application window,
+ * taskbar and Start menu.
+ * ============================================================ */
+
+.desktop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100dvh;
+  padding: 8px 8px 0;
+  overflow: hidden;
+  background-color: var(--color-desktop);
+  background-image: repeating-conic-gradient(
+    var(--color-desktop) 0% 25%,
+    var(--color-desktop-dark) 0% 50%
+  );
+  background-size: 4px 4px;
+}
+
+/* Sparse pixel stars / planet silhouette, purely decorative. */
+.desktop-decor {
+  position: absolute;
+  inset: 0;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 78% 18%, var(--color-bevel-light) 50%, transparent 51%),
+    radial-gradient(2px 2px at 86% 26%, var(--color-bevel-light) 50%, transparent 51%),
+    radial-gradient(1px 1px at 70% 32%, var(--color-bevel-light) 50%, transparent 51%),
+    radial-gradient(2px 2px at 92% 12%, var(--color-bevel-light) 50%, transparent 51%),
+    radial-gradient(6px 6px at 88% 22%, var(--color-desktop-dark) 48%, transparent 50%);
+  opacity: 0.75;
+}
+
+.desktop-icons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  padding-top: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.desktop-icons::-webkit-scrollbar {
+  display: none;
+}
+
+.desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 1px dotted transparent;
+  background: transparent;
+  color: #ffffff;
+  text-align: center;
+  cursor: pointer;
+}
+
+.desktop-icon-img {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #ffffff;
+  filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.7));
+}
+
+.desktop-icon-img .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.desktop-icon-label {
+  padding: 1px 3px;
+  font-size: 12px;
+  line-height: 1.15;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+.desktop-icon:hover .desktop-icon-label,
+.desktop-icon:focus-visible .desktop-icon-label,
+.desktop-icon.active .desktop-icon-label {
+  background: var(--color-title);
+}
+
+.desktop-icon.active .desktop-icon-label {
+  outline: 1px dotted #ffffff;
+}
+
+/* ---------- application window ---------- */
+
+.app-window {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1200px;
+  min-height: 0;
+  max-height: 100%;
+  margin: 0;
+  overflow: hidden;
+  animation: window-open 160ms steps(3, end);
+}
+
+.app-window.is-minimized {
+  display: none;
+}
+
+/* While locked, only the wallpaper, desktop icons and taskbar stay visible. */
+.desktop.is-locked .app-window {
+  visibility: hidden;
+}
+
+.app-window .window-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.page-content {
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+}
+
+/* ---------- taskbar ---------- */
+
+.taskbar {
+  position: relative;
+  z-index: 50;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: var(--taskbar-h);
+  margin: 8px -8px 0;
+  padding: 3px 4px;
+  border-bottom: 0;
+  border-left: 0;
+  border-right: 0;
+  background: var(--color-surface);
+}
+
+.start-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 700 14px var(--font-ui);
+  cursor: pointer;
+}
+
+.start-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.start-button.active,
+.start-button[aria-expanded="true"] {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-surface-muted);
+}
+
+.task-buttons {
+  display: flex;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.task-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+  height: 34px;
+  padding: 0 8px;
+  overflow: hidden;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 700 14px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.task-button .task-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-button[aria-pressed="true"] {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background-image: repeating-conic-gradient(
+    var(--color-surface) 0% 25%,
+    var(--color-surface-muted) 0% 50%
+  );
+  background-size: 4px 4px;
+}
+
+.taskbar-peek {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.taskbar-peek:hover {
+  background: var(--color-surface-muted);
+}
+
+.taskbar-peek[aria-pressed="true"] {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background-image: repeating-conic-gradient(
+    var(--color-surface) 0% 25%,
+    var(--color-surface-muted) 0% 50%
+  );
+  background-size: 4px 4px;
+}
+
+.tray {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 34px;
+  padding: 0 3px;
+}
+
+.tray-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  color: var(--color-text);
+}
+
+.tray-status .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--color-success);
+}
+
+.tray-status.is-offline .status-dot {
+  background: var(--color-danger);
+}
+
+.tray-divider {
+  width: 2px;
+  height: 22px;
+  border-left: 1px solid var(--color-bevel-dark);
+  border-right: 1px solid var(--color-bevel-light);
+}
+
+.clock {
+  min-width: 50px;
+  padding: 0 4px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.tray .avatar-small {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: 700 12px var(--font-ui);
+  cursor: pointer;
+}
+
+/* ---------- start menu ---------- */
+
+.start-menu {
+  position: absolute;
+  bottom: calc(var(--taskbar-h) + 10px);
+  left: 4px;
+  z-index: 60;
+  display: flex;
+  width: 260px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - var(--taskbar-h) - 20px);
+  overflow: hidden;
+  padding: 2px;
+  background: var(--color-surface);
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.start-banner {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  width: 28px;
+  padding: 6px 2px;
+  background: var(--color-title);
+  color: #ffffff;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.start-banner strong {
+  font-weight: 700;
+}
+
+.start-items {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-bevel-dark) var(--color-surface-muted);
+}
+
+/* Chunky OS-style scrollbar doubles as the "more items" indicator. */
+.start-items::-webkit-scrollbar {
+  width: 12px;
+}
+
+.start-items::-webkit-scrollbar-track {
+  border-left: 2px solid var(--color-bevel-dark);
+  background: var(--color-surface-muted);
+}
+
+.start-items::-webkit-scrollbar-thumb {
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+}
+
+.start-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: 400 14px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.start-item:hover,
+.start-item:focus-visible {
+  background: var(--color-selection);
+  color: #ffffff;
+  outline: none;
+}
+
+.start-item-icon {
+  display: flex;
+  width: 18px;
+  justify-content: center;
+}
+
+.start-separator {
+  height: 2px;
+  margin: 3px 4px;
+  border-top: 1px solid var(--color-bevel-dark);
+  border-bottom: 1px solid var(--color-bevel-light);
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 1099px) {
+  .desktop {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .desktop-icons {
+    display: none;
+  }
+
+  .app-window {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 639px) {
+  :root {
+    --taskbar-h: 48px;
+  }
+
+  .desktop {
+    padding: 0;
+  }
+
+  .app-window {
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    box-shadow: none;
+  }
+
+  .taskbar {
+    height: calc(48px + var(--safe-bottom));
+    margin-top: 0;
+    padding-bottom: calc(3px + var(--safe-bottom));
+  }
+
+  .start-button,
+  .task-button,
+  .taskbar-peek,
+  .tray {
+    height: 36px;
+  }
+
+  .start-button strong {
+    display: none;
+  }
+
+  .start-button {
+    padding: 0 6px;
+  }
+
+  .task-button {
+    max-width: none;
+  }
+
+  .tray-status .icon,
+  .tray-divider,
+  .status-tagline {
+    display: none;
+  }
+
+  .page-content {
+    padding: 6px;
+  }
+
+  .start-menu {
+    bottom: calc(52px + var(--safe-bottom));
+    left: 2px;
+    width: calc(100vw - 8px);
+  }
+}
+
+@media (max-width: 380px) {
+  .clock {
+    display: none;
+  }
+}

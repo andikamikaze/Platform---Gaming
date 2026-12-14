@@ -1,10 +1,32 @@
 /*
  * Phaser view for Cave Explorer. Rules, physics and race state live in
  * logic.ts/session.ts; this file draws the scrolling cave, hazards, racers and
- * effects, and turns keyboard, pointer and touch-pad input into session input.
+ * effects in the shared pixel kit (VGA palette, bevels, dither, bitmap
+ * sprites), and turns keyboard, pointer and touch-pad input into session input.
  */
 import Phaser from "phaser";
+import { h } from "../../app/dom";
 import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  bitmapTexture,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   GEM_SCORE,
@@ -31,43 +53,73 @@ import {
   type PlayerInput,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0e1322;
+const C = cartridge("cave-explorer");
 
-/* Cave art palette, kept from the legacy SVG look. */
-const CAVE_BG = 0x0e1322;
-const CAVE_DECOR = 0x161d33;
-const GROUND = 0x232c47;
-const GROUND_TOP = 0x303b60;
-const PLATFORM = 0x2c3654;
-const PLATFORM_EDGE = 0x3a4670;
-const SPIKE = 0x8b95ad;
-const SPIKE_EDGE = 0x5b6577;
-const CRUMBLE = 0x4a4258;
-const CRUMBLE_EDGE = 0x332d40;
-const CRUMBLE_CRACK = 0x1f2437;
-const STAL = 0x7c87a3;
-const STAL_EDGE = 0x4a5470;
-const SAW = 0xa7b0c4;
-const SAW_EDGE = 0x5b6577;
-const BAT_WING = 0x8b7cf0;
-const BAT_BODY = 0xb7a6f7;
-const BAT_EDGE = 0x6d5bd0;
-const EXIT_GREEN = 0x34d399;
-const FLAME = 0xf59e0b;
-const FLAME_CORE = 0xfde047;
+/** Theme background snapped onto the VGA set; the cave itself is cartridge navy. */
+const BACKGROUND = snapToPalette(tokenColor("color-bg", "dark") ?? 0x0e1322);
 
+/** Cave props: the cartridge carries the identity, these are the materials. */
+const ART = {
+  backdrop: C.field,
+  backdropDeep: C.fieldDeep,
+  backdropEdge: VGA.navy,
+  rock: C.surface,
+  rockLight: MIX.brownLight,
+  rockMid: VGA.olive,
+  rockDark: C.surfaceDeep,
+  ink: VGA.black,
+  silver: VGA.silver,
+  silverLight: MIX.silverLight,
+  danger: C.danger,
+  dangerDeep: MIX.deepPurple,
+  reward: C.reward,
+  prop: C.prop,
+} as const;
+
+/** Legacy racer hues snapped onto the palette: cyan miner vs amber bot. */
 const SLOT_COLORS = [
-  { main: 0x38bdf8, dark: 0x0c4a6e, css: "#38bdf8" },
-  { main: 0xfbbf24, dark: 0x78350f, css: "#fbbf24" },
+  { main: snapToPalette(0x38bdf8), dark: MIX.deepNavy, css: hex(snapToPalette(0x38bdf8)) },
+  { main: snapToPalette(0xfbbf24), dark: VGA.maroon, css: hex(snapToPalette(0xfbbf24)) },
 ] as const;
 
-const INK = "#e2e8f0";
-const MUTED_INK = "#94a3b8";
-const COUNT_INK = "#e2e8f0";
-const GO_INK = "#34d399";
+const INK = hex(VGA.white);
+const MUTED_INK = hex(VGA.silver);
+const COUNT_INK = hex(VGA.white);
+const GO_INK = hex(VGA.lime);
 
 const HUD_INTERVAL_MS = 100;
 const FX_LIFE = 0.7;
+/** Saw rotation updates in 45-degree frames so the pixels stay square. */
+const SAW_STEP = Math.PI / 4;
+
+/** 13x13 miner bust; legs are separate rectangles below it. */
+const MINER_ROWS = [
+  "....HHHHH....",
+  "...HHHHHHH...",
+  "...HHLLLHH...",
+  "...HHHHHHH...",
+  "...HFFFFFH...",
+  "...HFKFKFH...",
+  "...HFFFFFH...",
+  "....FFFFF....",
+  "..HHHHHHHHH..",
+  ".HHHBBBBHHHH.",
+  ".HHBBBBBBHH..",
+  "..HBBBBBBH...",
+  "..HBBBBBBH...",
+] as const;
+
+const GEM_ROWS = [
+  "....K....",
+  "...KLK...",
+  "..KLWLK..",
+  ".KLWWWLK.",
+  "KLWWLLWLK",
+  ".KLLLLLK.",
+  "..KLLLK..",
+  "...KLK...",
+  "....K....",
+] as const;
 
 interface WorldMetrics {
   originX: number;
@@ -114,6 +166,7 @@ export class CaveExplorerScene extends Phaser.Scene {
   private readonly session: CaveSession;
 
   private world: Phaser.GameObjects.Container | null = null;
+  private caveBackdrop: Phaser.GameObjects.TileSprite | null = null;
   private bgLayer: Phaser.GameObjects.Graphics | null = null;
   private staticLayer: Phaser.GameObjects.Graphics | null = null;
   private crumbleLayer: Phaser.GameObjects.Graphics | null = null;
@@ -123,8 +176,10 @@ export class CaveExplorerScene extends Phaser.Scene {
   private batLayer: Phaser.GameObjects.Container | null = null;
   private racerLayer: Phaser.GameObjects.Container | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
+  private countBox: Phaser.GameObjects.Graphics | null = null;
   private countText: Phaser.GameObjects.Text | null = null;
   private countHint: Phaser.GameObjects.Text | null = null;
+  private hintBox: Phaser.GameObjects.Graphics | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
 
   private gemNodes: Phaser.GameObjects.Container[] = [];
@@ -160,6 +215,15 @@ export class CaveExplorerScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
     this.world = this.add.container(0, 0);
+    this.caveBackdrop = this.add
+      .tileSprite(
+        0,
+        0,
+        VIEW_W,
+        VIEW_H,
+        patternTexture(this, "cave-rock", ART.backdrop, ART.backdropDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     this.bgLayer = this.add.graphics();
     this.staticLayer = this.add.graphics();
     this.crumbleLayer = this.add.graphics();
@@ -170,39 +234,21 @@ export class CaveExplorerScene extends Phaser.Scene {
     this.racerLayer = this.add.container(0, 0);
     this.fxLayer = this.add.container(0, 0);
 
+    this.countBox = this.add.graphics();
     this.countText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "92px",
-        fontStyle: "bold",
-        color: COUNT_INK,
-        stroke: "#0e1322",
-        strokeThickness: 10,
-        align: "center",
-      })
+      .text(0, 0, "", pixelTextStyle(32, COUNT_INK, { family: "display" }))
       .setOrigin(0.5);
     this.countHint = this.add
-      .text(0, 0, "GET READY", {
-        fontFamily: "monospace",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: MUTED_INK,
-        align: "center",
-      })
+      .text(0, 0, "GET READY", pixelTextStyle(12, hex(VGA.black), { bold: true }))
       .setOrigin(0.5);
+    this.hintBox = this.add.graphics();
     this.hintText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#fde047",
-        backgroundColor: "rgba(14,19,34,0.72)",
-        padding: { x: 8, y: 4 },
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
       .setOrigin(0.5)
       .setVisible(false);
 
     this.world.add([
+      this.caveBackdrop,
       this.bgLayer,
       this.staticLayer,
       this.crumbleLayer,
@@ -212,22 +258,20 @@ export class CaveExplorerScene extends Phaser.Scene {
       this.batLayer,
       this.racerLayer,
       this.fxLayer,
+      this.countBox,
       this.countText,
       this.countHint,
+      this.hintBox,
       this.hintText,
     ]);
 
     this.buildRacers();
     for (let index = 0; index < 16; index += 1) {
       const text = this.add
-        .text(0, 0, "", {
-          fontFamily: "monospace",
-          fontSize: "16px",
-          fontStyle: "bold",
-          color: INK,
-        })
+        .text(0, 0, "", pixelTextStyle(16, INK, { bold: true }))
         .setOrigin(0.5)
         .setVisible(false);
+      text.setShadow(1, 1, hex(VGA.black), 0, true, true);
       this.fxLayer.add(text);
       this.fxNodes.push({ text, age: 0, baseY: 0, active: false });
     }
@@ -469,8 +513,8 @@ export class CaveExplorerScene extends Phaser.Scene {
     const availableH = Math.max(180, height - margin * 2 - padReserve);
     const scale = clamp(Math.min(availableW / VIEW_W, availableH / VIEW_H), 0.15, 3);
     this.metrics = {
-      originX: (width - VIEW_W * scale) / 2,
-      originY: margin + Math.max(0, (availableH - VIEW_H * scale) / 2),
+      originX: Math.round((width - VIEW_W * scale) / 2),
+      originY: margin + Math.round(Math.max(0, (availableH - VIEW_H * scale) / 2)),
       scale,
     };
     this.world?.setScale(scale);
@@ -485,7 +529,10 @@ export class CaveExplorerScene extends Phaser.Scene {
     const player = this.session.player;
     const follow = player.dead && !player.fin ? this.session.rival : player;
     this.camX = camClamp(follow.x + PW / 2, level.worldW);
-    this.world?.setPosition(this.metrics.originX - this.camX * this.metrics.scale, this.metrics.originY);
+    this.world?.setPosition(
+      Math.round(this.metrics.originX - this.camX * this.metrics.scale),
+      Math.round(this.metrics.originY),
+    );
     this.drawCrumbles(level, state);
     this.drawStalactites(level, state);
     this.syncSaws(level, state.t);
@@ -515,6 +562,7 @@ export class CaveExplorerScene extends Phaser.Scene {
     this.levelTexts = [];
     this.clearFx();
 
+    this.caveBackdrop?.setSize(Math.round(level.worldW), VIEW_H);
     this.drawBackdrop(level);
     this.drawStatic(level);
     this.buildGems(level);
@@ -526,17 +574,26 @@ export class CaveExplorerScene extends Phaser.Scene {
     const g = this.bgLayer;
     if (!g) return;
     g.clear();
-    g.fillStyle(CAVE_BG, 1);
-    g.fillRect(0, 0, level.worldW, VIEW_H);
-    g.fillStyle(CAVE_DECOR, 1);
-    for (let x = 40; x < level.worldW; x += 130) {
-      const len = 40 + ((x * 7) % 60);
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.lineTo(x + 14, len);
-      g.lineTo(x + 28, 0);
-      g.closePath();
-      g.fillPath();
+    const width = Math.round(level.worldW);
+
+    // Jagged ceiling lip in two navy steps, with a dithered underside.
+    for (let x = 0; x < width; x += 8) {
+      const depth = 8 + (Math.floor(x / 8) % 4) * 6;
+      pixelRect(g, x, 0, 8, depth, MIX.deepNavy);
+    }
+    for (let x = 0; x < width; x += 4) {
+      const depth = 8 + (Math.floor(x / 8) % 4) * 6;
+      pixelRect(g, x, depth, 4, 2, ART.backdropEdge);
+    }
+
+    // Distant stalactite silhouettes.
+    for (let x = 40; x < width; x += 130) {
+      const len = 36 + ((x * 7) % 64);
+      for (let row = 0; row < len; row += 2) {
+        const half = Math.max(1, Math.round(9 * (1 - row / len)));
+        pixelRect(g, x - half, 16 + row, half * 2, 2, MIX.deepNavy);
+        if (row % 6 === 0) pixelRect(g, x - half, 16 + row, 2, 2, ART.backdropEdge);
+      }
     }
   }
 
@@ -546,73 +603,142 @@ export class CaveExplorerScene extends Phaser.Scene {
     g.clear();
 
     for (const ground of level.ground) {
-      g.fillStyle(GROUND, 1);
-      g.fillRoundedRect(ground.x, ground.y, ground.w, ground.h, 6);
-      g.fillStyle(GROUND_TOP, 1);
-      g.fillRoundedRect(ground.x, ground.y, ground.w, 8, 4);
+      const x = Math.round(ground.x);
+      const y = Math.round(ground.y);
+      const w = Math.round(ground.w);
+      const hgt = Math.round(ground.h);
+      // Brown rock with a lit lip and a black underside.
+      bevelRect(g, x, y, w, hgt, {
+        fill: ART.rock,
+        light: ART.rockLight,
+        dark: ART.ink,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, w - 4, 6, ART.rockLight);
+      pixelRect(g, x + 2, y + 8, w - 4, 2, ART.rockMid);
+      ditherFill(
+        g,
+        x + 2,
+        y + 12,
+        w - 4,
+        Math.min(16, hgt - 18),
+        ART.rock,
+        ART.rockDark,
+        DITHER.check25,
+        4,
+      );
+      pixelRect(g, x + 2, y + hgt - 6, w - 4, 4, MIX.deepMaroon);
+      for (let crack = x + 64; crack < x + w - 40; crack += 180) {
+        pixelLine(g, crack, y + 16, crack + 6, y + 30, ART.ink, 2);
+        pixelLine(g, crack + 6, y + 30, crack + 2, y + 44, ART.ink, 2);
+      }
     }
 
     for (const plat of level.plats) {
       if (plat.kind === "c") continue;
-      g.fillStyle(PLATFORM, 1);
-      g.fillRoundedRect(plat.x, plat.y, plat.w, plat.h, 6);
-      g.lineStyle(1.5, PLATFORM_EDGE, 1);
-      g.strokeRoundedRect(plat.x, plat.y, plat.w, plat.h, 6);
+      const x = Math.round(plat.x);
+      const y = Math.round(plat.y);
+      const w = Math.round(plat.w);
+      const hgt = Math.round(plat.h);
+      bevelRect(g, x, y, w, hgt, {
+        fill: ART.rock,
+        light: ART.rockLight,
+        dark: ART.ink,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, w - 4, 3, ART.rockLight);
+      ditherFill(g, x + 2, y + 7, w - 4, hgt - 9, ART.rock, ART.rockDark, DITHER.check25, 2);
     }
 
     for (const spike of level.spikes) {
-      const count = Math.max(1, Math.round(spike.w / 20));
-      const width = spike.w / count;
-      g.fillStyle(SPIKE, 1);
-      g.lineStyle(1.2, SPIKE_EDGE, 1);
+      const sx = Math.round(spike.x);
+      const sy = Math.round(spike.y);
+      const sw = Math.round(spike.w);
+      const sh = Math.round(spike.h);
+      const count = Math.max(1, Math.round(sw / 20));
+      const tooth = Math.max(4, Math.floor(sw / count));
       for (let i = 0; i < count; i += 1) {
-        const x0 = spike.x + i * width;
-        g.beginPath();
-        g.moveTo(x0, spike.y + spike.h);
-        g.lineTo(x0 + width / 2, spike.y);
-        g.lineTo(x0 + width, spike.y + spike.h);
-        g.closePath();
-        g.fillPath();
-        g.strokePath();
+        const mid = sx + i * tooth + Math.floor(tooth / 2);
+        for (let row = 0; row < sh; row += 1) {
+          const half = Math.max(1, Math.round(((sh - row) / sh) * (tooth / 2)));
+          const top = sy + sh - row - 1;
+          pixelRect(g, mid - half, top, half * 2, 1, ART.silver);
+          pixelRect(g, mid - half, top, 1, 1, VGA.white);
+          pixelRect(g, mid + half - 1, top, 1, 1, MIX.inkMuted);
+        }
       }
+      pixelRect(g, sx, sy + sh - 2, tooth * count, 2, ART.ink);
     }
 
     for (const cp of level.cps) {
-      g.fillStyle(0x78350f, 1);
-      g.fillRoundedRect(cp.x + 8, cp.y + 12, 5, 34, 2);
-      g.fillStyle(FLAME, 1);
-      g.beginPath();
-      g.moveTo(cp.x + 10.5, cp.y + 12);
-      g.lineTo(cp.x + 5, cp.y + 2);
-      g.lineTo(cp.x + 10.5, cp.y - 8);
-      g.lineTo(cp.x + 16, cp.y + 2);
-      g.closePath();
-      g.fillPath();
-      g.fillStyle(FLAME_CORE, 1);
-      g.fillCircle(cp.x + 10.5, cp.y + 4, 3);
+      this.drawTorch(g, Math.round(cp.x) + 10, Math.round(cp.y) + 34);
     }
 
-    const e = level.exit;
-    g.fillStyle(0x0b1020, 1);
-    g.fillRoundedRect(e.x, e.y, e.w, e.h, 18);
-    g.lineStyle(3, EXIT_GREEN, 1);
-    g.strokeRoundedRect(e.x, e.y, e.w, e.h, 18);
-    g.beginPath();
-    g.moveTo(e.x + 12, e.y + e.h - 6);
-    g.lineTo(e.x + 12, e.y + e.h - 46);
-    g.lineTo(e.x + 42, e.y + e.h - 46);
-    g.lineTo(e.x + 42, e.y + e.h - 6);
-    g.lineStyle(3, EXIT_GREEN, 1);
-    g.strokePath();
+    this.drawExit(g, level.exit);
+  }
+
+  private drawTorch(g: Phaser.GameObjects.Graphics, cx: number, baseY: number): void {
+    // Stepped amber light: a dithered halo, never a gradient.
+    ditherEllipse(g, cx, baseY - 26, 22, 18, VGA.olive, { cellX: 4, cellY: 2 });
+    ditherEllipse(g, cx, baseY - 28, 12, 10, MIX.brown, { cellX: 2, cellY: 2 });
+
+    bevelRect(g, cx - 3, baseY - 24, 6, 24, {
+      fill: MIX.brown,
+      light: MIX.brownLight,
+      dark: ART.ink,
+      thickness: 1,
+    });
+    pixelRect(g, cx - 7, baseY - 4, 14, 4, ART.ink);
+    pixelRect(g, cx - 5, baseY - 6, 10, 2, VGA.gray);
+
+    pixelEllipse(g, cx, baseY - 30, 6, 8, VGA.olive);
+    pixelEllipse(g, cx, baseY - 29, 4, 6, MIX.brown);
+    pixelEllipse(g, cx, baseY - 28, 3, 4, VGA.yellow);
+    pixelRect(g, cx - 1, baseY - 27, 2, 2, VGA.white);
+    pixelRect(g, cx + 4, baseY - 42, 2, 2, VGA.yellow);
+    pixelRect(g, cx - 5, baseY - 38, 2, 2, MIX.brown);
+  }
+
+  private drawExit(g: Phaser.GameObjects.Graphics, exit: CaveLevel["exit"]): void {
+    const ex = Math.round(exit.x);
+    const ey = Math.round(exit.y);
+    const ew = Math.round(exit.w);
+    const eh = Math.round(exit.h);
+
+    hardShadow(g, ex, ey, ew, eh, 4);
+    bevelRect(g, ex, ey, ew, eh, {
+      fill: ART.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
+    });
+    wellRect(g, ex + 4, ey + 4, ew - 8, eh - 8, ART.ink, {
+      light: VGA.white,
+      dark: MIX.inkMuted,
+    });
+
+    // Stepped mine doorway with a lime frame and a ladder.
+    const dx = ex + 12;
+    const dy = ey + 14;
+    const dw = ew - 24;
+    const dh = eh - 20;
+    pixelRect(g, dx + 4, dy, dw - 8, dh, ART.ink);
+    pixelRect(g, dx, dy + 4, dw, dh - 4, ART.ink);
+    pixelRect(g, dx + 4, dy - 2, dw - 8, 2, ART.reward);
+    pixelRect(g, dx - 2, dy + 4, 2, dh - 4, ART.reward);
+    pixelRect(g, dx + dw, dy + 4, 2, dh - 4, ART.reward);
+    pixelRect(g, dx, dy + dh, dw, 2, ART.reward);
+
+    pixelRect(g, dx + 8, dy + 10, 2, dh - 12, MIX.inkMuted);
+    pixelRect(g, dx + dw - 10, dy + 10, 2, dh - 12, MIX.inkMuted);
+    for (let rung = dy + 14; rung < dy + dh - 4; rung += 8) {
+      pixelRect(g, dx + 8, rung, dw - 16, 2, MIX.inkMuted);
+    }
 
     const label = this.add
-      .text(e.x + e.w / 2, e.y - 10, "EXIT", {
-        fontFamily: "monospace",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#34d399",
-      })
+      .text(ex + ew / 2, ey - 12, "EXIT", pixelTextStyle(14, hex(ART.reward), { bold: true }))
       .setOrigin(0.5);
+    label.setShadow(1, 1, hex(VGA.black), 0, true, true);
     this.racerLayer?.add(label);
     this.levelTexts.push(label);
   }
@@ -620,11 +746,14 @@ export class CaveExplorerScene extends Phaser.Scene {
   private buildGems(level: CaveLevel): void {
     const layer = this.gemLayer;
     if (!layer) return;
+    const texture = bitmapTexture(this, "cave-gem", {
+      palette: { K: ART.ink, L: ART.reward, W: VGA.white },
+      rows: GEM_ROWS,
+    });
     for (const gem of level.gems) {
-      const diamond = this.add.rectangle(0, 0, 15, 15, 0x22d3ee).setAngle(45);
-      diamond.setStrokeStyle(2, 0x0e7490);
-      const facet = this.add.rectangle(0, -2, 6, 6, 0xa5f3fc).setAngle(45);
-      const node = this.add.container(gem.x + 10, gem.y + 10, [diamond, facet]);
+      const node = this.add.container(Math.round(gem.x) + 10, Math.round(gem.y) + 10, [
+        this.add.image(0, 0, texture).setOrigin(0.5).setScale(2),
+      ]);
       layer.add(node);
       this.gemNodes.push(node);
     }
@@ -637,30 +766,36 @@ export class CaveExplorerScene extends Phaser.Scene {
       const node = this.add.container(0, 0);
       const inner = this.add.container(0, 0);
       const g = this.add.graphics();
-      g.fillStyle(SAW, 1);
+      const r = Math.max(6, Math.round(saw.r));
+
+      pixelEllipse(g, 0, 0, r, r, ART.silver);
+      pixelEllipseOutline(g, 0, 0, r, r, ART.ink, 2);
       for (let i = 0; i < 8; i += 1) {
         const a = (i / 8) * Math.PI * 2;
-        const x1 = Math.cos(a) * saw.r;
-        const y1 = Math.sin(a) * saw.r;
-        const a2 = a + 0.22;
-        const x2 = Math.cos(a2) * (saw.r + 6);
-        const y2 = Math.sin(a2) * (saw.r + 6);
-        const a3 = a + 0.44;
-        const x3 = Math.cos(a3) * saw.r;
-        const y3 = Math.sin(a3) * saw.r;
-        g.beginPath();
-        g.moveTo(x1, y1);
-        g.lineTo(x2, y2);
-        g.lineTo(x3, y3);
-        g.closePath();
-        g.fillPath();
+        const a2 = a + 0.24;
+        const a3 = a + 0.48;
+        pixelLine(
+          g,
+          Math.round(Math.cos(a) * (r - 2)),
+          Math.round(Math.sin(a) * (r - 2)),
+          Math.round(Math.cos(a2) * (r + 6)),
+          Math.round(Math.sin(a2) * (r + 6)),
+          VGA.white,
+          2,
+        );
+        pixelLine(
+          g,
+          Math.round(Math.cos(a2) * (r + 6)),
+          Math.round(Math.sin(a2) * (r + 6)),
+          Math.round(Math.cos(a3) * (r - 2)),
+          Math.round(Math.sin(a3) * (r - 2)),
+          ART.silver,
+          2,
+        );
       }
-      g.fillStyle(SAW, 1);
-      g.fillCircle(0, 0, saw.r);
-      g.lineStyle(2, SAW_EDGE, 1);
-      g.strokeCircle(0, 0, saw.r);
-      g.fillStyle(SAW_EDGE, 1);
-      g.fillCircle(0, 0, 4);
+      pixelEllipse(g, 0, 0, 4, 4, MIX.inkMuted);
+      pixelRect(g, -1, -1, 2, 2, VGA.white);
+
       inner.add(g);
       node.add(inner);
       layer.add(node);
@@ -674,26 +809,21 @@ export class CaveExplorerScene extends Phaser.Scene {
     for (let index = 0; index < level.bats.length; index += 1) {
       const node = this.add.container(0, 0);
       const inner = this.add.container(0, 0);
-      const wings = this.add.graphics();
-      wings.fillStyle(BAT_WING, 1);
-      wings.beginPath();
-      wings.moveTo(-6, -1);
-      wings.lineTo(-22, -7);
-      wings.lineTo(-16, 4);
-      wings.closePath();
-      wings.fillPath();
-      wings.beginPath();
-      wings.moveTo(6, -1);
-      wings.lineTo(22, -7);
-      wings.lineTo(16, 4);
-      wings.closePath();
-      wings.fillPath();
-      const body = this.add.ellipse(0, 0, 18, 13, BAT_BODY).setStrokeStyle(1.5, BAT_EDGE);
-      const earL = this.add.triangle(-4, -6, 0, 0, 4, 0, 2, -5, BAT_EDGE);
-      const earR = this.add.triangle(4, -6, 0, 0, 4, 0, 2, -5, BAT_EDGE);
-      const eyeL = this.add.circle(-3, -1, 1.4, 0x1e1b4b);
-      const eyeR = this.add.circle(3, -1, 1.4, 0x1e1b4b);
-      inner.add([wings, body, earL, earR, eyeL, eyeR]);
+      const g = this.add.graphics();
+      // Stepped wings, then the body and face.
+      pixelLine(g, -3, 0, -12, -5, ART.dangerDeep, 3);
+      pixelLine(g, -12, -5, -10, 3, ART.danger, 2);
+      pixelLine(g, 3, 0, 12, -5, ART.dangerDeep, 3);
+      pixelLine(g, 12, -5, 10, 3, ART.danger, 2);
+      pixelRect(g, -6, -8, 2, 4, ART.danger);
+      pixelRect(g, 4, -8, 2, 4, ART.danger);
+      pixelEllipse(g, 0, 0, 4, 5, ART.danger);
+      pixelEllipse(g, 0, -1, 2, 3, ART.dangerDeep);
+      pixelRect(g, -2, -2, 1, 1, VGA.white);
+      pixelRect(g, 2, -2, 1, 1, VGA.white);
+      pixelRect(g, -1, 4, 1, 2, VGA.white);
+      pixelRect(g, 1, 4, 1, 2, VGA.white);
+      inner.add(g);
       node.add(inner);
       layer.add(node);
       this.batNodes.push({ node, inner });
@@ -711,29 +841,34 @@ export class CaveExplorerScene extends Phaser.Scene {
       let offsetX = 0;
       let offsetY = 0;
       let alpha = 1;
-      if (crumble.s === 1) offsetX = Math.sin(state.t * 40 + (plat.ci ?? 0)) * 2;
+      if (crumble.s === 1) offsetX = Math.round(Math.sin(state.t * 40 + (plat.ci ?? 0)) * 2);
       else if (crumble.s === 2) {
-        offsetY = Math.min(crumble.t * 520, 620);
+        offsetY = Math.round(Math.min(crumble.t * 520, 620));
         alpha = Math.max(0, 1 - crumble.t * 1.3);
       }
       if (alpha <= 0) continue;
-      g.fillStyle(CRUMBLE, alpha);
-      g.fillRoundedRect(plat.x + offsetX, plat.y + offsetY, plat.w, plat.h, 6);
-      g.lineStyle(1.5, CRUMBLE_EDGE, alpha);
-      g.strokeRoundedRect(plat.x + offsetX, plat.y + offsetY, plat.w, plat.h, 6);
-      g.lineStyle(1.5, CRUMBLE_CRACK, alpha);
-      g.lineBetween(
-        plat.x + offsetX + plat.w * 0.3,
-        plat.y + offsetY,
-        plat.x + offsetX + plat.w * 0.3 + 4,
-        plat.y + offsetY + plat.h,
-      );
-      g.lineBetween(
-        plat.x + offsetX + plat.w * 0.65,
-        plat.y + offsetY,
-        plat.x + offsetX + plat.w * 0.65 - 4,
-        plat.y + offsetY + plat.h,
-      );
+      const x = Math.round(plat.x) + offsetX;
+      const y = Math.round(plat.y) + offsetY;
+      const w = Math.round(plat.w);
+      const hgt = Math.round(plat.h);
+
+      g.fillStyle(ART.prop, alpha);
+      g.fillRect(x, y, w, hgt);
+      g.fillStyle(ART.silverLight, alpha);
+      g.fillRect(x, y, w, 2);
+      g.fillRect(x, y, 2, hgt);
+      g.fillStyle(ART.ink, alpha);
+      g.fillRect(x, y + hgt - 2, w, 2);
+      g.fillRect(x + w - 2, y, 2, hgt);
+      for (let crack = 8; crack < w - 6; crack += 18) {
+        g.fillRect(x + crack, y + 2, 2, 4);
+        g.fillRect(x + crack - 2, y + 6, 2, 4);
+        g.fillRect(x + crack + 1, y + 10, 1, 2);
+      }
+      if (crumble.s === 1 && Math.floor(state.t * 20) % 2 === 0) {
+        g.fillStyle(VGA.yellow, alpha);
+        g.fillRect(x, y, w, 2);
+      }
     }
   }
 
@@ -744,18 +879,21 @@ export class CaveExplorerScene extends Phaser.Scene {
     level.stals.forEach((stal, index) => {
       const st = state.st[index];
       if (!st || st.s === 3) return;
-      const x = stal.x + (st.s === 1 ? Math.sin(state.t * 50) * 2 : 0);
-      const y = st.s === 2 ? st.y : ST_Y0;
+      const x = Math.round(stal.x + (st.s === 1 ? Math.sin(state.t * 50) * 2 : 0));
+      const y = Math.round(st.s === 2 ? st.y : ST_Y0);
       const alpha = st.s === 1 ? 0.6 + Math.abs(Math.sin(state.t * 20)) * 0.4 : 1;
-      g.fillStyle(STAL, alpha);
-      g.lineStyle(1.5, STAL_EDGE, alpha);
-      g.beginPath();
-      g.moveTo(x - 8, y);
-      g.lineTo(x + 8, y);
-      g.lineTo(x, y + ST_LEN);
-      g.closePath();
-      g.fillPath();
-      g.strokePath();
+      const body = st.s === 1 ? ART.silver : ART.prop;
+      for (let row = 0; row < ST_LEN; row += 2) {
+        const half = Math.max(1, Math.round(8 * (1 - row / ST_LEN)));
+        g.fillStyle(body, alpha);
+        g.fillRect(x - half, y + row, half * 2, 2);
+        g.fillStyle(ART.silverLight, alpha);
+        g.fillRect(x - half, y + row, 1, 2);
+        g.fillStyle(ART.ink, alpha);
+        g.fillRect(x + half - 1, y + row, 1, 2);
+      }
+      g.fillStyle(VGA.white, alpha);
+      g.fillRect(x - 2, y, 2, 4);
     });
   }
 
@@ -763,8 +901,8 @@ export class CaveExplorerScene extends Phaser.Scene {
     level.saws.forEach((saw, index) => {
       const node = this.sawNodes[index];
       if (!node) return;
-      node.node.setPosition(sawX(saw, t), saw.y);
-      node.inner.setRotation(Phaser.Math.DegToRad((t * 240) % 360));
+      node.node.setPosition(Math.round(sawX(saw, t)), Math.round(saw.y));
+      node.inner.setRotation((Math.floor(t * 8) % 8) * SAW_STEP);
     });
   }
 
@@ -773,10 +911,11 @@ export class CaveExplorerScene extends Phaser.Scene {
       const node = this.batNodes[index];
       if (!node) return;
       const [bx, by] = batPos(bat, t);
-      node.node.setPosition(bx, by);
+      node.node.setPosition(Math.round(bx), Math.round(by));
       const span = bat.x1 - bat.x0;
       const u = span > 0 ? ((t * bat.v) / span + bat.ph) % 2 : 0;
-      node.inner.setScale(u < 1 ? 1 : -1, 1);
+      const flap = Math.sin(t * 12 + index) > 0 ? 1 : 0.8;
+      node.inner.setScale(u < 1 ? 1 : -1, flap);
     });
   }
 
@@ -793,28 +932,30 @@ export class CaveExplorerScene extends Phaser.Scene {
     for (let slot = 0; slot < 2; slot += 1) {
       const colors = SLOT_COLORS[slot] ?? SLOT_COLORS[0];
       const label = this.add
-        .text(PW / 2, -8, slot === 0 ? "YOU" : "BOT", {
-          fontFamily: "monospace",
-          fontSize: "9px",
-          fontStyle: "bold",
-          color: slot === 0 ? INK : MUTED_INK,
-        })
+        .text(PW / 2, -10, slot === 0 ? "YOU" : "BOT", pixelTextStyle(12, colors.css, { bold: true }))
         .setOrigin(0.5);
+      label.setShadow(1, 1, hex(VGA.black), 0, true, true);
       const inner = this.add.container(0, 0);
       const legA = this.add.rectangle(5, 26, 6, 8, colors.dark).setOrigin(0, 0);
       const legB = this.add.rectangle(15, 26, 6, 8, colors.dark).setOrigin(0, 0);
-      const pack = this.add.rectangle(-1, 13, 5, 11, colors.dark).setOrigin(0, 0);
       const body = this.add
-        .rectangle(2, 8, 22, 20, colors.main)
+        .image(
+          0,
+          0,
+          bitmapTexture(this, `cave-miner-${slot}`, {
+            palette: {
+              H: colors.main,
+              L: VGA.yellow,
+              F: MIX.brownLight,
+              K: VGA.black,
+              B: colors.dark,
+            },
+            rows: MINER_ROWS,
+          }),
+        )
         .setOrigin(0, 0)
-        .setStrokeStyle(2, colors.dark);
-      const cap = this.add.rectangle(2, 6, 22, 9, colors.dark).setOrigin(0, 0);
-      const visor = this.add
-        .circle(21, 10, 3, 0xfde047)
-        .setStrokeStyle(1, colors.dark);
-      const eye = this.add.circle(17, 18, 2.2, 0x0b1020);
-      const mouth = this.add.rectangle(14, 23, 5, 1.6, 0x0b1020).setOrigin(0, 0.5);
-      inner.add([legA, legB, pack, body, cap, visor, eye, mouth]);
+        .setScale(2);
+      inner.add([legA, legB, body]);
       const root = this.add.container(0, 0, [inner, label]);
       layer.add(root);
       this.racerNodes.push({ root, inner, legA, legB, label });
@@ -827,13 +968,13 @@ export class CaveExplorerScene extends Phaser.Scene {
       const racer = state.racers[slot];
       const node = this.racerNodes[slot];
       if (!racer || !node) continue;
-      node.root.setPosition(racer.x, racer.y);
+      node.root.setPosition(Math.round(racer.x), Math.round(racer.y));
       node.inner.setScale(racer.face < 0 ? -1 : 1, 1);
       node.inner.setX(racer.face < 0 ? PW : 0);
       const running = racer.og && Math.abs(racer.vx) > 10 && !racer.dead && racer.go;
       const swing = running ? Math.sin(state.t * 24) * 2.5 : 0;
-      node.legA.setY(26 + swing);
-      node.legB.setY(26 - swing);
+      node.legA.setY(Math.round(26 + swing));
+      node.legB.setY(Math.round(26 - swing));
       let alpha = 1;
       if (racer.dead) alpha = 0.22;
       else if (!racer.go) alpha = 0.45;
@@ -845,37 +986,74 @@ export class CaveExplorerScene extends Phaser.Scene {
   private syncCountdown(): void {
     const text = this.countText;
     const hint = this.countHint;
+    const box = this.countBox;
     if (!text || !hint) return;
     const state = this.session.state;
     const left = Math.min(state.rel[0], state.rel[1]) - state.t;
+    const cx = Math.round(this.camX + VIEW_W / 2);
+
+    let show = false;
+    let hintOn = false;
+    let label = "";
+    let color = COUNT_INK;
     if (state.phase === "play" && left > 0) {
-      text.setVisible(true).setText(String(Math.max(1, Math.ceil(left))));
-      text.setColor(COUNT_INK);
-      hint.setVisible(true);
+      show = true;
+      hintOn = true;
+      label = String(Math.max(1, Math.ceil(left)));
     } else if (state.phase === "play" && left > -0.7) {
-      text.setVisible(true).setText("GO!").setColor(GO_INK);
-      hint.setVisible(false);
-    } else {
-      text.setVisible(false);
-      hint.setVisible(false);
+      show = true;
+      label = "GO!";
+      color = GO_INK;
     }
-    text.setPosition(this.camX + VIEW_W / 2, 236);
-    hint.setPosition(this.camX + VIEW_W / 2, 278);
+
+    text.setVisible(show);
+    hint.setVisible(show && hintOn);
+    if (!show) {
+      box?.clear();
+      return;
+    }
+    text.setText(label).setColor(color).setPosition(cx, 230);
+    hint.setPosition(cx, 268);
+
+    if (!box) return;
+    box.clear();
+    hardShadow(box, cx - 78, 198, 156, 88, 3);
+    bevelRect(box, cx - 78, 198, 156, 88, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 3,
+    });
+    wellRect(box, cx - 70, 206, 140, 48, VGA.black, {
+      light: VGA.white,
+      dark: MIX.inkMuted,
+    });
   }
 
   private syncHint(): void {
     const hint = this.hintText;
-    if (!hint) return;
+    const box = this.hintBox;
+    if (!hint || !box) return;
     if (this.session.hintTime <= 0 || this.session.over) {
       hint.setVisible(false);
+      box.clear();
       return;
     }
     const player = this.session.player;
     const remaining = Math.max(0, Math.round(this.session.level.exit.x - player.x));
-    hint
-      .setVisible(true)
-      .setText(`EXIT \u2192 ${remaining}px`)
-      .setPosition(player.x + PW / 2, player.y - 26);
+    hint.setVisible(true).setText(`EXIT \u2192 ${remaining}px`);
+    const width = Math.round(hint.width) + 14;
+    const height = 22;
+    const x = Math.round(player.x + PW / 2 - width / 2);
+    const y = Math.round(player.y - 40);
+    hint.setPosition(Math.round(player.x + PW / 2), y + height / 2);
+    box.clear();
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+    });
   }
 
   private handleRaceEvent(event: RaceEvent): void {
@@ -890,11 +1068,11 @@ export class CaveExplorerScene extends Phaser.Scene {
         );
         break;
       case "cp":
-        if (event.racer === 0) this.popText(event.x + 10, event.y - 30, "CHECKPOINT", "#fbbf24");
+        if (event.racer === 0) this.popText(event.x + 10, event.y - 30, "CHECKPOINT", hex(VGA.yellow));
         break;
       case "hurt": {
         const racer = racers[event.racer];
-        if (racer) this.popText(racer.x + PW / 2, racer.y - 6, "-1", "#f87171");
+        if (racer) this.popText(racer.x + PW / 2, racer.y - 6, "-1", hex(VGA.red));
         break;
       }
       case "go": {
@@ -904,7 +1082,7 @@ export class CaveExplorerScene extends Phaser.Scene {
       }
       case "fin": {
         const racer = racers[event.racer];
-        if (racer) this.popText(racer.x + PW / 2, racer.y - 14, "FINISH!", "#34d399");
+        if (racer) this.popText(racer.x + PW / 2, racer.y - 14, "FINISH!", hex(ART.reward));
         break;
       }
       case "dead": {
@@ -913,7 +1091,7 @@ export class CaveExplorerScene extends Phaser.Scene {
         break;
       }
       case "shatter":
-        this.popText(event.x, event.y - 12, "!", "#94a3b8");
+        this.popText(event.x, event.y - 12, "!", hex(ART.prop));
         break;
     }
   }
@@ -923,8 +1101,13 @@ export class CaveExplorerScene extends Phaser.Scene {
     if (!node) return;
     node.active = true;
     node.age = 0;
-    node.baseY = y;
-    node.text.setText(message).setColor(color).setPosition(x, y).setAlpha(1).setVisible(true);
+    node.baseY = Math.round(y);
+    node.text
+      .setText(message)
+      .setColor(color)
+      .setPosition(Math.round(x), Math.round(y))
+      .setAlpha(1)
+      .setVisible(true);
   }
 
   private updateFx(dt: number): void {
@@ -937,7 +1120,7 @@ export class CaveExplorerScene extends Phaser.Scene {
         node.text.setVisible(false);
         continue;
       }
-      node.text.setY(node.baseY - 30 * k);
+      node.text.setY(Math.round(node.baseY - 30 * k));
       node.text.setAlpha(1 - k);
     }
   }
@@ -977,19 +1160,6 @@ export class CaveExplorerScene extends Phaser.Scene {
         : result.reason === "dead"
           ? "Out of hearts"
           : "Bot wins";
-    const lines: string[] = [
-      `Level ${result.level} \u00b7 ${result.name}`,
-      `Gems ${result.gems}/${result.gemsTotal} \u00b7 ${result.time}s \u00b7 par ${result.par}s \u00b7 ${result.score} pts`,
-    ];
-    if (result.best) lines.push("New best time for this level!");
-    else if (result.bestTime !== null) lines.push(`Best ${result.bestTime}s.`);
-    if (result.assisted) lines.push("Assisted run \u2014 the campaign does not advance.");
-    if (result.won && !result.assisted) {
-      if (result.campaignComplete) lines.push("Campaign complete! Endless 101+ unlocked.");
-      else lines.push(`Level ${result.level} cleared \u2014 next: ${result.level + 1}.`);
-    } else if (result.endless && result.won) {
-      lines.push(`Endless ${result.level} cleared.`);
-    }
 
     const actions: DialogAction[] = [{ label: "Replay", onClick: () => this.restartLevel() }];
     if (result.won) {
@@ -1004,8 +1174,35 @@ export class CaveExplorerScene extends Phaser.Scene {
 
     this.shell.showDialog("result", {
       title,
-      body: lines.join(" "),
+      body: resultBody(result),
       actions,
     });
   }
+}
+
+/** Result dialog body: one stat per line instead of a run-on sentence. */
+function resultBody(result: CaveResult): HTMLElement {
+  const wrap = h("div", {});
+  const line = (text: string): HTMLElement => h("p", { text });
+  wrap.append(
+    line(`Level ${result.level} \u00b7 ${result.name}`),
+    line(
+      `Gems ${result.gems}/${result.gemsTotal} \u00b7 ${result.time}s \u00b7 par ${result.par}s \u00b7 ${result.score} pts`,
+    ),
+  );
+  if (result.best) wrap.append(line("New best time for this level!"));
+  else if (result.bestTime !== null) wrap.append(line(`Best ${result.bestTime}s.`));
+  if (result.assisted) wrap.append(line("Assisted run \u2014 the campaign does not advance."));
+  if (result.won && !result.assisted) {
+    wrap.append(
+      line(
+        result.campaignComplete
+          ? "Campaign complete! Endless 101+ unlocked."
+          : `Level ${result.level} cleared \u2014 next: ${result.level + 1}.`,
+      ),
+    );
+  } else if (result.endless && result.won) {
+    wrap.append(line(`Endless ${result.level} cleared.`));
+  }
+  return wrap;
 }

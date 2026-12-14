@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { JigsawScene } from "./scene";
 
@@ -39,18 +40,19 @@ class JigsawPuzzleGame implements GameInstance {
       this.shell.hideDialog("cheats");
       action();
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        text: "Testing helpers. Finishing with a cheat does not save progress or a best score.",
-      }),
-      actions: [
-        { label: "Reveal / hide picture", onClick: () => run(() => this.scene.togglePeek()) },
-        { label: "Straighten all", onClick: () => run(() => this.scene.straightenCheat()) },
-        { label: "Place one", onClick: () => run(() => this.scene.placeOneCheat()) },
-        { label: "Finish level", variant: "primary", onClick: () => run(() => this.scene.finishCheat()) },
-        { label: "Clear misses", onClick: () => run(() => this.scene.clearMissesCheat()) },
-        { label: "Skip level", onClick: () => run(() => this.scene.skipLevel()) },
+    this.shell.showCheats({
+      note: "Testing helpers. Finishing with a cheat does not save progress or a best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("peek", "Reveal / hide picture", () => run(() => this.scene.togglePeek())),
+          cheatAction("straighten", "Straighten all", () => run(() => this.scene.straightenCheat())),
+          cheatAction("place", "Place one", () => run(() => this.scene.placeOneCheat())),
+          cheatAction("finish", "Finish level", () => run(() => this.scene.finishCheat()), {
+            variant: "primary",
+          }),
+          cheatAction("misses", "Clear misses", () => run(() => this.scene.clearMissesCheat())),
+          cheatAction("skip", "Skip level", () => run(() => this.scene.skipLevel())),
+        ]),
       ],
     });
   }

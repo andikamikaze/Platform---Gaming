@@ -4,7 +4,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance, GameMeta, GameServices } from "../../engine/types";
-import type { DialogAction } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { mountRace } from "../../shell/RaceQuizScene";
 import { BASE_TRIES, revealPattern } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -206,54 +206,36 @@ export const wordleGame: GameDefinition = {
     };
 
     const cheats = (): void => {
-      const state = session.state;
-      if (!state) return;
-      const actions: DialogAction[] = [
-        {
-          label: state.peeked ? "Hide answer" : "Peek answer",
-          close: false,
-          onClick: () => {
-            session.cheatPeek();
-            cheats();
-          },
-        },
-        {
-          label: state.deadMarked ? "Unmark missing letters" : "Mark missing letters",
-          close: false,
-          onClick: () => {
-            session.cheatDead();
-            cheats();
-          },
-        },
-        {
-          label: "Reveal a letter",
-          close: false,
-          onClick: () => {
-            session.cheatReveal();
-            cheats();
-          },
-        },
-        {
-          label: "Fill answer",
-          onClick: () => {
-            session.cheatFill();
-          },
-        },
-        {
-          label: "+2 tries",
-          onClick: () => {
-            session.cheatTries();
-          },
-        },
-      ];
-      shell.showDialog("cheats", {
-        title: "Cheats",
-        body: paragraphBody([
-          "Using a cheat marks this level as assisted: a win with cheats does not save campaign progress.",
-          state.peeked ? `Answer: ${state.answer}` : "Answer hidden.",
-          `Revealed: ${revealPattern(state.answer, state.reveals)}`,
-        ]),
-        actions,
+      const initial = session.state;
+      if (!initial) return;
+      shell.showCheats(() => {
+        const state = session.state ?? initial;
+        return {
+          note: [
+            "Using a cheat marks this level as assisted: a win with cheats does not save campaign progress.",
+            state.peeked ? `Answer: ${state.answer}` : "Answer hidden.",
+            `Revealed: ${revealPattern(state.answer, state.reveals)}`,
+          ].join(" "),
+          sections: [
+            cheatSection("toggles", "Toggles", [
+              cheatToggle("peek", "Peek answer", state.peeked, () => session.cheatPeek()),
+              cheatToggle("dead", "Mark missing letters", state.deadMarked, () =>
+                session.cheatDead(),
+              ),
+            ]),
+            cheatSection("actions", "Actions", [
+              cheatAction("reveal", "Reveal a letter", () => session.cheatReveal()),
+              cheatAction("fill", "Fill answer", () => {
+                shell.hideDialog("cheats");
+                session.cheatFill();
+              }),
+              cheatAction("tries", "+2 tries", () => {
+                shell.hideDialog("cheats");
+                session.cheatTries();
+              }),
+            ]),
+          ],
+        };
       });
     };
 

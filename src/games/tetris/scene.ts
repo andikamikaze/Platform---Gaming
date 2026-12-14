@@ -1,20 +1,34 @@
 /*
  * Phaser view for Tetris. All rules live in logic.ts/session.ts; this file
- * draws the boards, next queue, ghost, hint and countdown, and turns keyboard,
- * pointer and touch-pad input into session actions.
+ * draws the boards, next queue, ghost, hint and countdown inside a retro OS
+ * window, and turns keyboard, pointer and touch-pad input into session actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { levelLabel } from "./levels";
 import {
+  type ActivePiece,
   type CellType,
   COLS,
   PIECES,
   ROWS,
   boundsOf,
-  colorOf,
   dropY,
   rotated,
 } from "./logic";
@@ -22,25 +36,77 @@ import {
   type CheatAction,
   type CheatKey,
   type HintPlan,
+  type PlayerState,
   type TetrisResult,
   TetrisSession,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const INK = tokenValue("color-text", "dark") || "#e2e8f0";
+const C = cartridge("tetris");
+
+/* Desktop teal, silver application chrome, black wells: the OS 9x frame. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = C.ink;
+const PAPER = C.paper;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WELL = VGA.black;
+const GRID = MIX.deepGray;
+const GRID_MAJOR = MIX.inkMuted;
+const AIM = C.accent;
+const HINT = C.reward;
+
+/** VGA block faces: base colour plus a bevel highlight and shade. */
+interface BlockSkin {
+  base: number;
+  light: number;
+  dark: number;
+}
+
+const BLOCKS: Record<CellType, BlockSkin> = {
+  I: { base: VGA.cyan, light: VGA.white, dark: VGA.blue },
+  O: { base: VGA.yellow, light: VGA.white, dark: VGA.olive },
+  T: { base: VGA.purple, light: VGA.magenta, dark: MIX.deepPurple },
+  S: { base: VGA.lime, light: VGA.white, dark: VGA.green },
+  Z: { base: VGA.red, light: VGA.yellow, dark: VGA.maroon },
+  J: { base: VGA.blue, light: VGA.cyan, dark: VGA.navy },
+  L: { base: MIX.brown, light: VGA.yellow, dark: MIX.deepMaroon },
+  G: { base: VGA.gray, light: VGA.silver, dark: MIX.inkMuted },
+};
+
+const HUD_LABELS = ["SCORE", "LINES", "LEVEL"] as const;
+
+const FRAME = 6;
+const TITLE_H = 16;
+const NEXT_H = 26;
+const HUD_H = 34;
+const STATUS_H = 20;
+const GAP = 12;
+const NEXT_GAP = 4;
 
 interface BoardView {
   board: Phaser.GameObjects.Graphics;
   next: Phaser.GameObjects.Graphics;
-  stats: Phaser.GameObjects.Text;
+  hud: Phaser.GameObjects.Graphics;
+  title: Phaser.GameObjects.Text;
   dead: Phaser.GameObjects.Text;
+  labels: Phaser.GameObjects.Text[];
+  values: Phaser.GameObjects.Text[];
   left: number;
   top: number;
   cell: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  nextY: number;
+  nextWell: number;
+  nextCount: number;
+  hudY: number;
+  hudCols: number;
 }
 
 export interface TetrisSceneHooks {
@@ -53,13 +119,20 @@ export class TetrisScene extends Phaser.Scene {
   private readonly hooks: TetrisSceneHooks;
   private readonly session: TetrisSession;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private captionText: Phaser.GameObjects.Text | null = null;
   private countText: Phaser.GameObjects.Text | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
   private readonly views: BoardView[] = [];
   private hintPlan: HintPlan | null = null;
+
+  private status = { x: 0, y: 0, w: 0, maxChars: 20 };
+  private toastY = 8;
+  private padVisible = false;
+  private lastCount = 0;
 
   private readonly padHeld = new Map<string, { held: number; repeat: number }>();
   private lastClick: { at: number; slot: number; column: number } | null = null;
@@ -77,51 +150,85 @@ export class TetrisScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "tetris-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.staticG = this.add.graphics().setDepth(0);
 
     for (let slot = 0; slot < 2; slot += 1) {
       const next = this.add.graphics().setDepth(2);
       const board = this.add.graphics().setDepth(3);
-      const stats = this.add
-        .text(0, 0, "", { fontFamily: "monospace", fontSize: "11px", fontStyle: "bold", color: MUTED })
-        .setOrigin(0.5, 0)
-        .setDepth(4);
+      const hud = this.add.graphics().setDepth(4);
+      const title = this.add
+        .text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+        .setOrigin(0, 0.5)
+        .setDepth(5);
       const dead = this.add
-        .text(0, 0, "TOP OUT", {
-          fontFamily: "system-ui, sans-serif",
-          fontSize: "14px",
-          fontStyle: "bold",
-          color: "#fca5a5",
-          backgroundColor: "#0b0e15cc",
-          padding: { left: 8, right: 8, top: 4, bottom: 4 },
-        })
+        .text(0, 0, "TOP OUT", pixelTextStyle(12, hex(VGA.white), { bold: true }))
         .setOrigin(0.5)
         .setDepth(6)
         .setVisible(false);
-      this.views.push({ board, next, stats, dead, left: 0, top: 0, cell: 24 });
+      const labels = HUD_LABELS.map((label) =>
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
+          .setDepth(5)
+          .setVisible(false),
+      );
+      const values = HUD_LABELS.map(() =>
+        this.add
+          .text(0, 0, "", pixelTextStyle(16, hex(INK), { family: "display" }))
+          .setDepth(5)
+          .setVisible(false),
+      );
+      this.views.push({
+        board,
+        next,
+        hud,
+        title,
+        dead,
+        labels,
+        values,
+        left: 0,
+        top: 0,
+        cell: 24,
+        winX: 0,
+        winY: 0,
+        winW: 0,
+        winH: 0,
+        nextY: 0,
+        nextWell: 20,
+        nextCount: 3,
+        hudY: 0,
+        hudCols: 3,
+      });
     }
 
     this.captionText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", fontStyle: "bold", color: MUTED })
-      .setOrigin(0.5, 0)
-      .setDepth(4);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK)))
+      .setOrigin(0, 0.5)
+      .setDepth(5);
     this.countText = this.add
       .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "72px",
-        color: "#f8fafc",
-        stroke: "#0b1120",
-        strokeThickness: 8,
+        ...pixelTextStyle(32, hex(VGA.white), { family: "display" }),
+        backgroundColor: hex(TITLE),
+        padding: { left: 12, right: 12, top: 2, bottom: 2 },
       })
       .setOrigin(0.5)
       .setDepth(7)
       .setVisible(false);
+    this.toastBox = this.add.graphics().setDepth(8);
     this.toastText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", fontStyle: "bold", color: INK })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0.5)
-      .setDepth(8)
+      .setDepth(9)
       .setAlpha(0);
 
     this.layout();
@@ -304,7 +411,8 @@ export class TetrisScene extends Phaser.Scene {
     }
   }
 
-  private handlePointerDown(pointer: Phaser.Input.Pointer): void {    if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) return;
+  private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) return;
     const slot = this.slotAt(pointer.x, pointer.y);
     if (slot < 0) return;
     if (pointer.rightButtonDown()) {
@@ -429,23 +537,44 @@ export class TetrisScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const boards = this.session.twoBoards ? 2 : 1;
-    const gap = 16;
-    const sidePad = 16;
-    const captionSpace = 24;
-    const nextSpace = 20;
-    const statsSpace = 22;
-    const padSpace = 58;
-    const availableW = Math.max(80, width - sidePad * 2 - gap * (boards - 1));
-    const availableH = Math.max(
-      120,
-      height - captionSpace - nextSpace - statsSpace - padSpace - 12,
+    const margin = 6;
+
+    this.padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(this.padVisible);
+    // Only landscape overlays the pad on the canvas; portrait keeps a footer.
+    const padReserve =
+      this.padVisible && height < width ? Math.min(90, Math.round(height * 0.18)) : 0;
+
+    const overhead = 3 + TITLE_H + FRAME + NEXT_H + 4 + 4 + HUD_H + FRAME + 3;
+    const availableW = Math.max(
+      70,
+      width - margin * 2 - GAP * (boards - 1) - FRAME * 2 * boards,
     );
-    const cell = Math.max(5, Math.min(34, availableW / boards / COLS, availableH / ROWS));
-    const boardW = COLS * cell;
-    const boardH = ROWS * cell;
-    const totalW = boardW * boards + gap * (boards - 1);
-    const startX = (width - totalW) / 2;
-    const top = captionSpace + nextSpace + Math.max(0, (availableH - boardH) / 2) + 4;
+    const availableH = Math.max(
+      80,
+      height - margin * 2 - STATUS_H - 6 - padReserve - overhead,
+    );
+    const cell = Math.max(
+      5,
+      Math.min(32, Math.floor(Math.min(availableW / boards / COLS, availableH / ROWS))),
+    );
+    const wellW = COLS * cell;
+    const wellH = ROWS * cell;
+    const winW = wellW + FRAME * 2;
+    const winH = wellH + overhead;
+    const totalW = winW * boards + GAP * (boards - 1);
+    const startX = Math.round((width - totalW) / 2);
+    const top = Math.round(
+      margin + Math.max(0, (height - margin * 2 - padReserve - STATUS_H - 6 - winH) / 2),
+    );
+    const wellOffset = 3 + TITLE_H + FRAME + NEXT_H + 4;
+    const duel = this.session.twoBoards;
+
+    this.desk?.setPosition(0, 0).setSize(width, height);
 
     for (let slot = 0; slot < this.views.length; slot += 1) {
       const view = this.views[slot];
@@ -453,22 +582,44 @@ export class TetrisScene extends Phaser.Scene {
       const visible = slot < boards;
       view.board.setVisible(visible);
       view.next.setVisible(visible);
-      view.stats.setVisible(visible);
+      view.hud.setVisible(visible);
+      view.title.setVisible(visible);
       view.dead.setVisible(false);
-      if (!visible) continue;
-      view.left = startX + slot * (boardW + gap);
-      view.top = top;
+      if (!visible) {
+        for (const text of view.labels) text.setVisible(false);
+        for (const text of view.values) text.setVisible(false);
+        continue;
+      }
+      view.winX = startX + slot * (winW + GAP);
+      view.winY = top;
+      view.winW = winW;
+      view.winH = winH;
+      view.left = view.winX + FRAME;
+      view.top = view.winY + wellOffset;
       view.cell = cell;
-      view.stats.setPosition(view.left + boardW / 2, top + boardH + 4);
+      view.nextY = view.winY + 3 + TITLE_H + 4;
+      view.nextWell = Math.max(12, Math.min(22, Math.floor((wellW - 8) / 3)));
+      view.nextCount = 3;
+      view.hudY = view.top + wellH + 4;
+      view.hudCols = wellW >= 150 ? 3 : wellW >= 90 ? 2 : 1;
+      view.title.setText(duel ? (slot === 0 ? "YOU" : "BOT") : "TETRIS");
+      view.title.setVisible(winW >= 76);
+      view.title.setPosition(view.winX + 16, view.winY + 3 + Math.floor(TITLE_H / 2));
     }
 
-    this.captionText?.setPosition(width / 2, 6);
-    this.countText?.setPosition(width / 2, top + boardH / 2);
-    this.toastText?.setPosition(
-      width / 2,
-      Math.min(height - padSpace - 8, top + boardH + statsSpace + 4),
-    );
+    const statusY = Math.min(top + winH + 6, height - padReserve - STATUS_H - margin);
+    this.status = {
+      x: startX,
+      y: statusY,
+      w: totalW,
+      maxChars: Math.max(10, Math.floor((totalW - 16) / 7.5)),
+    };
+    this.captionText?.setPosition(startX + 6, statusY + Math.floor(STATUS_H / 2));
+    this.countText?.setPosition(Math.round(width / 2), top + wellOffset + Math.floor(wellH / 2));
+    this.toastY = top + wellOffset + 8;
+
     this.drawStatic();
+    this.updateCaption();
   }
 
   private drawStatic(): void {
@@ -476,23 +627,87 @@ export class TetrisScene extends Phaser.Scene {
     if (!graphics) return;
     graphics.clear();
     const boards = this.session.twoBoards ? 2 : 1;
+
     for (let slot = 0; slot < boards; slot += 1) {
       const view = this.views[slot];
       if (!view) continue;
-      const boardW = COLS * view.cell;
-      const boardH = ROWS * view.cell;
-      graphics.fillStyle(PANEL, 0.9);
-      graphics.fillRoundedRect(view.left - 4, view.top - 4, boardW + 8, boardH + 8, 10);
-      graphics.lineStyle(1, EDGE, 0.9);
-      graphics.strokeRoundedRect(view.left - 4, view.top - 4, boardW + 8, boardH + 8, 10);
-      graphics.lineStyle(1, EDGE, 0.28);
-      for (let x = 0; x <= COLS; x += 1) {
-        graphics.lineBetween(view.left + x * view.cell, view.top, view.left + x * view.cell, view.top + boardH);
+      const wellW = COLS * view.cell;
+      const wellH = ROWS * view.cell;
+
+      hardShadow(graphics, view.winX + 2, view.winY + 2, view.winW, view.winH, 3);
+      bevelRect(graphics, view.winX, view.winY, view.winW, view.winH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(graphics, view.winX + 3, view.winY + 3, view.winW - 6, TITLE_H, TITLE);
+      pixelRect(
+        graphics,
+        view.winX + 3,
+        view.winY + 3 + TITLE_H - 1,
+        view.winW - 6,
+        1,
+        TITLE_DEEP,
+      );
+      stampSprite(
+        graphics,
+        ["XXX", ".X."],
+        { X: VGA.yellow },
+        view.winX + 9,
+        view.winY + 3 + TITLE_H / 2,
+        2,
+      );
+
+      const row = this.nextRow(view);
+      for (let index = 0; index < view.nextCount; index += 1) {
+        wellRect(
+          graphics,
+          row.x + index * (row.size + NEXT_GAP),
+          row.y,
+          row.size,
+          row.size,
+          WELL,
+          { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 1 },
+        );
       }
-      for (let y = 0; y <= ROWS; y += 1) {
-        graphics.lineBetween(view.left, view.top + y * view.cell, view.left + boardW, view.top + y * view.cell);
+
+      wellRect(graphics, view.left - 2, view.top - 2, wellW + 4, wellH + 4, WELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      if (view.cell >= 7) {
+        for (let x = 1; x < COLS; x += 1) {
+          graphics.fillStyle(x % 4 === 0 ? GRID_MAJOR : GRID, 1);
+          graphics.fillRect(view.left + x * view.cell, view.top, 1, wellH);
+        }
+        for (let y = 1; y < ROWS; y += 1) {
+          graphics.fillStyle(y % 4 === 0 ? GRID_MAJOR : GRID, 1);
+          graphics.fillRect(view.left, view.top + y * view.cell, wellW, 1);
+        }
       }
     }
+
+    const status = this.status;
+    if (status.w > 0) {
+      bevelRect(graphics, status.x, status.y, status.w, STATUS_H, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      wellRect(graphics, status.x + 3, status.y + 3, status.w - 6, STATUS_H - 6, PAPER, {
+        thickness: 1,
+      });
+    }
+  }
+
+  private nextRow(view: BoardView): { x: number; y: number; size: number; gap: number } {
+    const size = view.nextWell;
+    const gap = NEXT_GAP;
+    const total = view.nextCount * size + (view.nextCount - 1) * gap;
+    return { x: view.winX + Math.round((view.winW - total) / 2), y: view.nextY, size, gap };
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -500,20 +715,45 @@ export class TetrisScene extends Phaser.Scene {
   private render(): void {
     const session = this.session;
     if (this.hintPlan && session.players[0]?.piece?.id !== this.hintPlan.pieceId) this.hintPlan = null;
-    this.captionText?.setText(
-      session.mode === "duel"
-        ? `VS Bot · race to ${session.target} lines`
-        : `${levelLabel(session.levelIndex)} · ${session.level.name}`,
-    );
+    this.updateCaption();
+
     this.countText?.setVisible(session.phase === "count");
-    if (session.phase === "count") this.countText?.setText(String(session.countdown));
+    if (session.phase === "count") {
+      const count = session.countdown;
+      if (count !== this.lastCount) {
+        this.lastCount = count;
+        const text = this.countText;
+        if (text) {
+          text.setText(String(count)).setScale(1.25);
+          this.tweens.add({
+            targets: text,
+            scale: 1,
+            duration: 200,
+            ease: (t: number) => Math.floor(t * 3) / 3,
+          });
+        }
+      }
+    } else {
+      this.lastCount = 0;
+    }
 
     const boards = session.twoBoards ? 2 : 1;
     for (let slot = 0; slot < boards; slot += 1) {
       this.drawBoard(slot);
       this.drawNext(slot);
-      this.drawStats(slot);
+      this.drawHud(slot);
     }
+  }
+
+  private updateCaption(): void {
+    const session = this.session;
+    const text =
+      session.mode === "duel"
+        ? `VS Bot \u00b7 race to ${session.target} lines`
+        : `${levelLabel(session.levelIndex)} \u00b7 ${session.level.name}`;
+    const max = this.status.maxChars;
+    const shown = text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
+    this.captionText?.setText(shown);
   }
 
   private drawBoard(slot: number): void {
@@ -523,108 +763,184 @@ export class TetrisScene extends Phaser.Scene {
     const graphics = view.board;
     const cell = view.cell;
     graphics.clear();
-    const clearing = player.clearing ? new Set(player.clearing) : null;
-    const flash = clearing ? 0.35 + 0.65 * Math.abs(Math.sin((player.clearMs / 230) * Math.PI * 3)) : 1;
 
     const aim = this.aim;
-    if (aim && aim.slot === slot && player.piece) {
-      graphics.fillStyle(0xffffff, 0.045);
-      graphics.fillRect(view.left + aim.column * cell, view.top, cell, ROWS * cell);
-    }
+    if (aim && aim.slot === slot && player.piece) this.drawAim(graphics, view, aim.column);
+
+    const clearing = player.clearing ? new Set(player.clearing) : null;
+    const flashOn = clearing ? Math.floor(player.clearMs / 55) % 2 === 0 : false;
 
     for (let y = 0; y < ROWS; y += 1) {
       for (let x = 0; x < COLS; x += 1) {
         const value = player.board[y]?.[x];
         if (!value) continue;
-        this.drawCell(graphics, view, x, y, this.colorNumber(value.t), clearing?.has(y) ? flash : 1);
+        this.drawBlock(
+          graphics,
+          view.left + x * cell,
+          view.top + y * cell,
+          cell,
+          value.t,
+          Boolean(clearing?.has(y)) && flashOn,
+        );
       }
     }
 
     view.dead.setVisible(!player.alive);
-    view.dead.setPosition(view.left + (COLS * cell) / 2, view.top + (ROWS * cell) / 2);
+    if (!player.alive) {
+      view.dead.setText(COLS * cell >= 90 ? "TOP OUT" : "OVER");
+      this.drawDeadBox(graphics, view);
+    }
 
     const piece = player.piece;
     if (!piece) return;
 
-    const ghostY = dropY(player.board, piece.m, piece.x, piece.y);
-    if (ghostY > piece.y) {
-      for (let y = 0; y < piece.m.length; y += 1) {
-        for (let x = 0; x < (piece.m[y]?.length ?? 0); x += 1) {
-          if (!piece.m[y]?.[x]) continue;
-          const gx = piece.x + x;
-          const gy = ghostY + y;
-          if (gy < 0) continue;
-          graphics.fillStyle(this.colorNumber(piece.t), 0.12);
-          graphics.fillRoundedRect(
-            view.left + gx * cell + 1,
-            view.top + gy * cell + 1,
-            cell - 2,
-            cell - 2,
-            Math.max(2, cell * 0.16),
-          );
-        }
-      }
-    }
+    this.drawGhost(graphics, view, player, piece);
 
     const hint = this.hintPlan;
-    if (hint && slot === 0) {
-      const matrix = rotated(piece.m, hint.rot);
-      const bounds = boundsOf(matrix);
-      const width = (bounds.maxX - bounds.minX + 1) * cell;
-      graphics.fillStyle(ACCENT, 0.1);
-      graphics.fillRect(
-        view.left + hint.x * cell,
-        view.top,
-        width,
-        ROWS * cell,
-      );
-      const targetY = dropY(player.board, matrix, hint.x, piece.y);
-      for (let y = 0; y < matrix.length; y += 1) {
-        for (let x = 0; x < (matrix[y]?.length ?? 0); x += 1) {
-          if (!matrix[y]?.[x]) continue;
-          const gx = hint.x + x;
-          const gy = targetY + y;
-          if (gy < 0) continue;
-          graphics.lineStyle(Math.max(1, cell * 0.08), ACCENT, 0.9);
-          graphics.strokeRoundedRect(
-            view.left + gx * cell + 1.5,
-            view.top + gy * cell + 1.5,
-            cell - 3,
-            cell - 3,
-            Math.max(2, cell * 0.16),
-          );
-        }
-      }
-    }
+    if (hint && slot === 0) this.drawHint(graphics, view, player, piece, hint);
 
     for (let y = 0; y < piece.m.length; y += 1) {
       for (let x = 0; x < (piece.m[y]?.length ?? 0); x += 1) {
         if (!piece.m[y]?.[x]) continue;
         const py = piece.y + y;
         if (py < 0) continue;
-        this.drawCell(graphics, view, piece.x + x, py, this.colorNumber(piece.t), 1);
+        this.drawBlock(
+          graphics,
+          view.left + (piece.x + x) * cell,
+          view.top + py * cell,
+          cell,
+          piece.t,
+        );
       }
     }
   }
 
-  private drawCell(
+  /** One beveled VGA block; flash alternates to white while a row clears. */
+  private drawBlock(
     graphics: Phaser.GameObjects.Graphics,
-    view: BoardView,
     x: number,
     y: number,
-    color: number,
-    alpha: number,
+    size: number,
+    type: CellType,
+    flash = false,
   ): void {
+    const skin = BLOCKS[type];
+    const s = Math.max(1, Math.round(size));
+    const px = Math.round(x);
+    const py = Math.round(y);
+    if (flash) {
+      graphics.fillStyle(VGA.white, 1);
+      graphics.fillRect(px, py, s, s);
+      graphics.fillStyle(VGA.silver, 1);
+      graphics.fillRect(px, py + s - 1, s, 1);
+      graphics.fillRect(px + s - 1, py, 1, s);
+      return;
+    }
+    graphics.fillStyle(skin.base, 1);
+    graphics.fillRect(px, py, s, s);
+    const t = s >= 14 ? 2 : 1;
+    graphics.fillStyle(skin.light, 1);
+    graphics.fillRect(px, py, s, t);
+    graphics.fillRect(px, py, t, s);
+    graphics.fillStyle(skin.dark, 1);
+    graphics.fillRect(px, py + s - t, s, t);
+    graphics.fillRect(px + s - t, py, t, s);
+  }
+
+  private drawGhost(
+    graphics: Phaser.GameObjects.Graphics,
+    view: BoardView,
+    player: PlayerState,
+    piece: ActivePiece,
+  ): void {
+    const ghostY = dropY(player.board, piece.m, piece.x, piece.y);
+    if (ghostY <= piece.y) return;
     const cell = view.cell;
-    const pad = Math.max(0.5, cell * 0.06);
-    graphics.fillStyle(color, alpha);
-    graphics.fillRoundedRect(
-      view.left + x * cell + pad,
-      view.top + y * cell + pad,
-      cell - pad * 2,
-      cell - pad * 2,
-      Math.max(1.5, cell * 0.16),
-    );
+    const skin = BLOCKS[piece.t];
+    const ditherCell = Math.max(1, Math.floor(cell / 6));
+    for (let y = 0; y < piece.m.length; y += 1) {
+      for (let x = 0; x < (piece.m[y]?.length ?? 0); x += 1) {
+        if (!piece.m[y]?.[x]) continue;
+        const gy = ghostY + y;
+        if (gy < 0) continue;
+        ditherFill(
+          graphics,
+          view.left + (piece.x + x) * cell + 1,
+          view.top + gy * cell + 1,
+          cell - 2,
+          cell - 2,
+          WELL,
+          skin.base,
+          DITHER.check25,
+          ditherCell,
+        );
+      }
+    }
+  }
+
+  private drawHint(
+    graphics: Phaser.GameObjects.Graphics,
+    view: BoardView,
+    player: PlayerState,
+    piece: ActivePiece,
+    hint: HintPlan,
+  ): void {
+    const matrix = rotated(piece.m, hint.rot);
+    const bounds = boundsOf(matrix);
+    const cell = view.cell;
+    const bandX = view.left + (hint.x + bounds.minX) * cell;
+    const bandW = (bounds.maxX - bounds.minX + 1) * cell;
+    graphics.fillStyle(HINT, 0.18);
+    for (let x = bandX + 1; x < bandX + bandW; x += 4) {
+      graphics.fillRect(x, view.top, 1, ROWS * cell);
+    }
+
+    const targetY = dropY(player.board, matrix, hint.x, piece.y);
+    const tick = Math.max(1, Math.floor(cell / 5));
+    const arm = Math.min(cell, tick * 3);
+    for (let y = 0; y < matrix.length; y += 1) {
+      for (let x = 0; x < (matrix[y]?.length ?? 0); x += 1) {
+        if (!matrix[y]?.[x]) continue;
+        const gy = targetY + y;
+        if (gy < 0) continue;
+        const px = view.left + (hint.x + x) * cell;
+        const py = view.top + gy * cell;
+        graphics.fillStyle(HINT, 0.9);
+        graphics.fillRect(px, py, arm, tick);
+        graphics.fillRect(px, py, tick, arm);
+        graphics.fillRect(px + cell - arm, py + cell - tick, arm, tick);
+        graphics.fillRect(px + cell - tick, py + cell - arm, tick, arm);
+      }
+    }
+  }
+
+  private drawAim(
+    graphics: Phaser.GameObjects.Graphics,
+    view: BoardView,
+    column: number,
+  ): void {
+    const x = Math.round(view.left + column * view.cell + view.cell / 2);
+    graphics.fillStyle(AIM, 0.55);
+    for (let y = view.top + 2; y < view.top + ROWS * view.cell - 2; y += 6) {
+      graphics.fillRect(x, y, 1, 3);
+    }
+  }
+
+  private drawDeadBox(graphics: Phaser.GameObjects.Graphics, view: BoardView): void {
+    const wellW = COLS * view.cell;
+    const wellH = ROWS * view.cell;
+    const width = Math.min(wellW - 8, 108);
+    const height = 20;
+    const x = Math.round(view.left + (wellW - width) / 2);
+    const y = Math.round(view.top + (wellH - height) / 2);
+    bevelRect(graphics, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(graphics, x + 2, y + 2, width - 4, height - 4, TITLE);
+    view.dead.setPosition(x + width / 2, y + height / 2);
   }
 
   private drawNext(slot: number): void {
@@ -633,54 +949,137 @@ export class TetrisScene extends Phaser.Scene {
     if (!view || !player) return;
     const graphics = view.next;
     graphics.clear();
-    const size = Math.max(3, Math.min(5, view.cell * 0.16));
-    let x = view.left;
-    const y = view.top - 16;
-    for (const type of player.queue.slice(0, 3)) {
+    const row = this.nextRow(view);
+    for (let index = 0; index < view.nextCount; index += 1) {
+      const type = player.queue[index];
+      if (!type) continue;
       const matrix = PIECES[type].matrix;
       const bounds = boundsOf(matrix);
-      const color = this.colorNumber(type);
-      for (let row = 0; row < matrix.length; row += 1) {
-        for (let col = 0; col < (matrix[row]?.length ?? 0); col += 1) {
-          if (!matrix[row]?.[col]) continue;
-          graphics.fillStyle(color, 0.9);
-          graphics.fillRect(
-            x + (col - bounds.minX) * size,
-            y + (row - bounds.minY) * size,
-            size - 0.5,
-            size - 0.5,
+      const w = bounds.maxX - bounds.minX + 1;
+      const hgt = bounds.maxY - bounds.minY + 1;
+      const block = Math.max(2, Math.min(4, Math.floor((row.size - 4) / Math.max(w, hgt))));
+      const ox = row.x + index * (row.size + row.gap) + Math.round((row.size - w * block) / 2);
+      const oy = row.y + Math.round((row.size - hgt * block) / 2);
+      for (let y = 0; y < matrix.length; y += 1) {
+        for (let x = 0; x < (matrix[y]?.length ?? 0); x += 1) {
+          if (!matrix[y]?.[x]) continue;
+          this.drawBlock(
+            graphics,
+            ox + (x - bounds.minX) * block,
+            oy + (y - bounds.minY) * block,
+            block,
+            type,
           );
         }
       }
-      x += (bounds.maxX - bounds.minX + 1) * size + 7;
     }
   }
 
-  private drawStats(slot: number): void {
+  private drawHud(slot: number): void {
     const view = this.views[slot];
     const player = this.session.players[slot];
     if (!view || !player) return;
-    const who = slot === 0 ? "YOU" : "BOT";
-    const lines = this.session.mode === "duel" ? `${player.lines}/${this.session.target}` : `${player.linesLevel}/${this.session.goal}`;
-    const garbage = player.pendingGarbage > 0 ? ` · +${player.pendingGarbage} G` : "";
-    view.stats.setText(`${who} · ${player.score} pts · ${lines} lines${garbage}`);
+    const graphics = view.hud;
+    graphics.clear();
+    const wellW = COLS * view.cell;
+    const count = view.hudCols;
+    const gap = 2;
+    const cellW = Math.floor((wellW - gap * (count - 1)) / count);
+
+    for (let index = 0; index < HUD_LABELS.length; index += 1) {
+      const label = view.labels[index];
+      const value = view.values[index];
+      if (index >= count) {
+        label?.setVisible(false);
+        value?.setVisible(false);
+        continue;
+      }
+      const x = view.left + index * (cellW + gap);
+      wellRect(graphics, x, view.hudY, cellW, HUD_H, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      const wide = cellW >= 44;
+      if (label) {
+        label.setVisible(wide);
+        label.setPosition(x + 3, view.hudY + 2);
+      }
+      if (value) {
+        value.setVisible(true);
+        value.setText(this.hudValue(slot, index, cellW));
+        value.setPosition(x + 3, view.hudY + (wide ? 13 : 9));
+      }
+      if (index === 1) this.drawLineMeter(graphics, x + 3, view.hudY + HUD_H - 7, cellW - 6, player);
+    }
   }
 
-  private colorNumber(type: CellType): number {
-    return Number.parseInt(colorOf(type).replace("#", ""), 16);
+  private hudValue(slot: number, index: number, cellW: number): string {
+    const player = this.session.players[slot];
+    if (!player) return "-";
+    if (index === 0) {
+      const score = player.score;
+      const budget = Math.max(1, Math.floor((cellW - 4) / 8));
+      if (String(score).length > budget) return `${Math.floor(score / 1000)}K`;
+      return String(score);
+    }
+    if (index === 1) {
+      return this.session.mode === "duel"
+        ? `${player.lines}/${this.session.target}`
+        : `${player.linesLevel}/${this.session.goal}`;
+    }
+    return String(this.session.levelIndex);
+  }
+
+  private drawLineMeter(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    player: PlayerState,
+  ): void {
+    if (width <= 0) return;
+    const target = this.session.mode === "duel" ? this.session.target : this.session.goal;
+    const done = this.session.mode === "duel" ? player.lines : player.linesLevel;
+    const fraction = target > 0 ? Math.max(0, Math.min(1, done / target)) : 0;
+    pixelRect(graphics, x, y, width, 4, MIX.silverLight);
+    const segments = Math.max(1, Math.floor(width / 4));
+    const filled = Math.min(segments, Math.round(fraction * segments));
+    const color = fraction >= 1 ? VGA.green : VGA.navy;
+    for (let segment = 0; segment < filled; segment += 1) {
+      pixelRect(graphics, x + segment * 4, y, 3, 4, color);
+    }
+    const garbage = Math.min(segments - filled, player.pendingGarbage);
+    for (let segment = 0; segment < garbage; segment += 1) {
+      pixelRect(graphics, x + (segments - 1 - segment) * 4, y, 3, 4, VGA.red);
+    }
   }
 
   private toast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
-    text.setText(message).setAlpha(1);
+    const box = this.toastBox;
+    if (!text || !box) return;
+    const width = Math.max(96, message.length * 8 + 24);
+    const height = 22;
+    const x = Math.round(this.scale.width / 2 - width / 2);
+    const y = this.toastY;
+    box.clear();
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    text.setText(message).setPosition(Math.round(this.scale.width / 2), y + height / 2).setAlpha(1);
     this.toastTween?.stop();
     this.toastTween = this.tweens.add({
       targets: text,
       alpha: 0,
       delay: 1400,
       duration: 400,
-      ease: "Power2",
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onComplete: () => box.clear(),
     });
   }
 
@@ -710,8 +1109,8 @@ export class TetrisScene extends Phaser.Scene {
     if (result.mode === "duel") {
       title = result.won ? "You win!" : "You lose";
       lines.push(result.reason);
-      lines.push(`You: ${result.scores[0]} pts · ${result.linesPair[0]} lines`);
-      lines.push(`Bot: ${result.scores[1]} pts · ${result.linesPair[1]} lines`);
+      lines.push(`You: ${result.scores[0]} pts \u00b7 ${result.linesPair[0]} lines`);
+      lines.push(`Bot: ${result.scores[1]} pts \u00b7 ${result.linesPair[1]} lines`);
       actions.push({ label: "Rematch", variant: "primary", onClick: () => this.restartLevel() });
       actions.push({
         label: "Solo campaign",
@@ -722,7 +1121,7 @@ export class TetrisScene extends Phaser.Scene {
       });
     } else if (result.levelComplete) {
       title = `Level ${result.level} complete!`;
-      lines.push(`Score ${result.score} · ${result.linesLevel} lines cleared.`);
+      lines.push(`Score ${result.score} \u00b7 ${result.linesLevel} lines cleared.`);
       lines.push(
         result.campaignComplete
           ? "Campaign complete! Endless levels 101+ are next."
@@ -734,7 +1133,7 @@ export class TetrisScene extends Phaser.Scene {
     } else {
       title = "Game over";
       lines.push(result.reason);
-      lines.push(`Score ${result.score} · ${result.lines} lines · level ${result.level}.`);
+      lines.push(`Score ${result.score} \u00b7 ${result.lines} lines \u00b7 level ${result.level}.`);
       if (result.cheated) lines.push("Cheat run: best score was not saved.");
       else lines.push(result.best ? "New best score!" : `Best ${this.session.bestScore}.`);
       actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });

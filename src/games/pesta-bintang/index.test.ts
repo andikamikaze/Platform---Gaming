@@ -28,8 +28,8 @@ describe("pesta-bintang game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(7);
-    // d-pad (4) + Roll, Hint, Setup.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(7);
+    // Stick + Roll, Hint, Setup.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(3);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

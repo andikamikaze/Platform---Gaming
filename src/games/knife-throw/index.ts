@@ -1,8 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { KnifeThrowScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class KnifeThrowGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -39,60 +39,31 @@ class KnifeThrowGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    const toggle = (label: string, key: CheatKey): DialogAction => ({
-      label: `${label}: ${scene.cheatOn(key) ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    const grid = h(
-      "div",
-      {},
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
+    this.shell.showCheats(() => ({
+      note: "Cheats mark the run as assisted: the best score is not saved. Levels still unlock.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("lives", "Infinite lives", scene.cheatOn("lives"), () =>
+            scene.toggleCheat("lives"),
+          ),
+          cheatToggle("slow", "Slow motion", scene.cheatOn("slow"), () => scene.toggleCheat("slow")),
+          cheatToggle("aim", "Auto-aim", scene.cheatOn("aim"), () => scene.toggleCheat("aim")),
+          cheatToggle("ghost", "Ghost blade", scene.cheatOn("ghost"), () =>
+            scene.toggleCheat("ghost"),
+          ),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("clear", "Clear board", () => {
             this.shell.hideDialog("cheats");
             scene.clearBoard();
-          },
-        },
-        "Clear board",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
+          }),
+          cheatAction("skip", "Skip level", () => {
             this.shell.hideDialog("cheats");
             scene.skipLevel();
-          },
-        },
-        "Skip level",
-      ),
-    );
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats mark the run as assisted: the best score is not saved. Levels still unlock.",
-        }),
-        grid,
-      ),
-      actions: [
-        toggle("Infinite lives", "lives"),
-        toggle("Slow motion", "slow"),
-        toggle("Auto-aim", "aim"),
-        toggle("Ghost blade", "ghost"),
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}
@@ -135,6 +106,7 @@ export const knifeThrowGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "lives", label: "LIVES", initial: "\u2665\u2665\u2665" },

@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MAX_MISS, MAX_SKIP, QUESTIONS, TARGET, type WhoIsItState } from "./logic";
 import type { OnlineWhoAction } from "./online";
@@ -49,34 +50,35 @@ class WhoIsItGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const state = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and are not saved as a best score.",
-      }),
-      actions: [
-        {
-          label: `Reveal opponent card: ${state.revealCheatEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            state.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Auto-flip your board: ${state.autoFlipEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            state.toggleAutoFlipCheat();
-            this.cheats();
-          },
-        },
-        { label: "Skip current turn", onClick: () => state.skipTurnCheat() },
-        { label: "Add +1 score", onClick: () => state.awardScoreCheat() },
-        { label: "Show a hint", onClick: () => state.hintCheat() },
-      ],
+    this.shell.showCheats(() => {
+      const state = this.scene;
+      return {
+        note: "Cheat runs are marked assisted and are not saved as a best score.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("reveal", "Reveal opponent card", state.revealCheatEnabled, () =>
+              state.toggleRevealCheat(),
+            ),
+            cheatToggle("auto-flip", "Auto-flip your board", state.autoFlipEnabled, () =>
+              state.toggleAutoFlipCheat(),
+            ),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("skip", "Skip current turn", () => {
+              this.shell.hideDialog("cheats");
+              state.skipTurnCheat();
+            }),
+            cheatAction("score", "Add +1 score", () => {
+              this.shell.hideDialog("cheats");
+              state.awardScoreCheat();
+            }),
+            cheatAction("hint", "Show a hint", () => {
+              this.shell.hideDialog("cheats");
+              state.hintCheat();
+            }),
+          ]),
+        ],
+      };
     });
   }
 

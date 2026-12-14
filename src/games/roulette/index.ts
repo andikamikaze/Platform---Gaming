@@ -2,8 +2,9 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { GameShell } from "../../shell/GameShell";
 import {
   ROULETTE_ADAPTER,
   ROULETTE_RACE,
@@ -65,45 +66,55 @@ class RouletteGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const action = (label: string, onClick: () => void): DialogAction => ({ label, onClick });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Offline only. Cheat runs are marked and do not save campaign progress.",
-        }),
-        scene.peekEnabled
-          ? h("p", { text: `Next number: ${scene.nextNumberText()}` })
-          : null,
-      ),
-      actions: [
-        action("+100 chips", () => scene.cheat("cash")),
-        action("Bankroll near target", () => scene.cheat("near")),
-        action("Rig next spin", () => scene.cheat("rig")),
-        {
-          label: `Peek next number: ${scene.peekEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.togglePeek();
-            this.cheats();
-          },
-        },
-        action("Force my turn", () => scene.cheat("turn")),
-        action("Instant win", () => scene.cheat("win")),
+    this.shell.showCheats(() => ({
+      note: "Offline only. Cheat runs are marked and do not save campaign progress.",
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          cheatAction("cash", "+100 chips", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("cash");
+          }),
+          cheatAction("near", "Bankroll near target", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("near");
+          }),
+          cheatAction("rig", "Rig next spin", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("rig");
+          }),
+          cheatToggle("peek", "Peek next number", scene.peekEnabled, () => scene.togglePeek()),
+          ...(scene.peekEnabled
+            ? [
+                cheatCustom(
+                  "peek-value",
+                  "Next number",
+                  h("p", { text: scene.nextNumberText() }),
+                ),
+              ]
+            : []),
+          cheatAction("turn", "Force my turn", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("turn");
+          }),
+          cheatAction("win", "Instant win", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("win");
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

@@ -180,13 +180,16 @@ describe("traffic-control game wiring", () => {
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     const toggle = shell.root.querySelector(
-      '[data-overlay="dialog-cheats"] .shell-cheats .shell-button',
+      '[data-overlay="dialog-cheats"] [data-cheat-key="toggles/ghost"] .cheat-toggle-option[aria-pressed="false"]',
     ) as HTMLButtonElement | null;
     expect(toggle).not.toBeNull();
     toggle?.click();
-    expect(toggle?.textContent).toContain("ON");
     expect(session.cheatEnabled("ghost")).toBe(true);
     expect(session.cheated).toBe(true);
+    const active = shell.root.querySelector(
+      '[data-overlay="dialog-cheats"] [data-cheat-key="toggles/ghost"] .cheat-toggle-option[aria-pressed="true"]',
+    );
+    expect(active?.textContent).toBe("On");
 
     game.restart?.();
     expect(session.state.passed).toBe(0);

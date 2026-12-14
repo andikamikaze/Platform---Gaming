@@ -208,6 +208,14 @@ export class BlockShiftScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  get hintOn(): boolean {
+    return this.session.hintOn;
+  }
+
+  get ghostOn(): boolean {
+    return this.session.ghostOn;
+  }
+
   toggleHint(): void {
     const on = this.session.toggleHint();
     this.renderAll();

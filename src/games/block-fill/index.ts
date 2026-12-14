@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockFillScene } from "./scene";
 
@@ -35,28 +36,20 @@ class BlockFillGame implements GameInstance {
   }
 
   cheats(): void {
-    const refresh = (): void => this.cheats();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Auto-finish flags the run: the level unlocks but no best score is saved.",
-      }),
-      actions: [
-        {
-          label: `Show solution: ${this.scene.ghostOn ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleGhostCheat();
-            refresh();
-          },
-        },
-        { label: "Hint next cell", onClick: () => this.scene.hintCheat() },
-        { label: "Auto-finish level", onClick: () => this.scene.solveCheat() },
-        { label: "Clear my path", onClick: () => this.scene.clearCheat() },
-        { label: "Skip level", onClick: () => this.scene.skipCheat() },
+    this.shell.showCheats(() => ({
+      note: "Auto-finish flags the run: the level unlocks but no best score is saved.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("ghost", "Show solution", this.scene.ghostOn, () => this.scene.toggleGhostCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint next cell", () => this.scene.hintCheat()),
+          cheatAction("solve", "Auto-finish level", () => this.scene.solveCheat()),
+          cheatAction("clear", "Clear my path", () => this.scene.clearCheat()),
+          cheatAction("skip", "Skip level", () => this.scene.skipCheat()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

@@ -5,6 +5,7 @@
 import { h } from "../../app/dom";
 import { settingsStore } from "../../core/stores/settings";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { WordFinderScene } from "./scene";
 import { HINT_LETTER_COST, HINT_WORD_COST } from "./session";
@@ -21,7 +22,7 @@ class WordFinderGame implements GameInstance {
     this.scene = new WordFinderScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
-      onMenu: () => this.menu(),
+      onMenu: () => this.openMenu(),
       onLevels: () => this.openLevels(),
     });
     this.scenes = [this.scene];
@@ -53,23 +54,41 @@ class WordFinderGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Local helpers. Hints still count as hints; solving fills the grid without rewards or unlocking.",
-      }),
-      actions: [
-        { label: `Reveal letter (${HINT_LETTER_COST} coins)`, onClick: () => this.scene.hintLetter() },
-        { label: `Reveal word (${HINT_WORD_COST} coins)`, onClick: () => this.scene.hintWord() },
-        { label: "Add 100 coins", onClick: () => this.scene.grantCoins(100) },
-        { label: "Unlock next level", onClick: () => this.scene.unlockNext() },
-        { label: "Solve grid (no rewards)", variant: "primary", onClick: () => this.scene.solveCheat() },
+    this.shell.showCheats({
+      note: "Local helpers. Hints still count as hints; solving fills the grid without rewards or unlocking.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("letter", `Reveal letter (${HINT_LETTER_COST} coins)`, () => {
+            this.shell.hideDialog("cheats");
+            this.scene.hintLetter();
+          }),
+          cheatAction("word", `Reveal word (${HINT_WORD_COST} coins)`, () => {
+            this.shell.hideDialog("cheats");
+            this.scene.hintWord();
+          }),
+          cheatAction("coins", "Add 100 coins", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.grantCoins(100);
+          }),
+          cheatAction("unlock", "Unlock next level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.unlockNext();
+          }),
+          cheatAction(
+            "solve",
+            "Solve grid (no rewards)",
+            () => {
+              this.shell.hideDialog("cheats");
+              this.scene.solveCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
     });
   }
 
-  private menu(): void {
+  private openMenu(): void {
     const item = (label: string, onClick: () => void): HTMLElement =>
       h(
         "button",

@@ -111,9 +111,8 @@ describe("tank-combat scene", () => {
 
   it("mounts, opens the tank picker and renders without a canvas", () => {
     const { shell, scene, game } = mount();
-    expect(shell.isDialogOpen("start")).toBe(true);
+    expect(scene.menuData().actions.some((action) => action.id === "random")).toBe(true);
     expect(scene.session.begin("medium")).toBe(true);
-    shell.hideDialog("start");
     tick(scene, 40);
     expect(scene.session.state.phase).toBe("rollout");
 

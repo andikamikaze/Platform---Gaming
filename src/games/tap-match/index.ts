@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TapMatchScene } from "./scene";
 
@@ -39,27 +40,22 @@ class TapMatchGame implements GameInstance {
       this.shell.hideDialog("cheats");
       action();
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        cheatButton("+150 points", () => run(() => this.scene.addPointsCheat())),
-        cheatButton("+3 moves", () => run(() => this.scene.addMovesCheat())),
-        cheatButton("Shuffle the board", () => run(() => this.scene.shuffleCheat())),
-        cheatButton("Reduce to 2 colors", () => run(() => this.scene.paintCheat())),
-        cheatButton("Skip the bot turn", () => run(() => this.scene.skipBotCheat())),
-        cheatButton("Highlight the best group", () => run(() => this.scene.hint())),
-        cheatButton("Instant win", () => run(() => this.scene.winCheat())),
-      ),
+    this.shell.showCheats({
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("points", "+150 points", () => run(() => this.scene.addPointsCheat())),
+          cheatAction("moves", "+3 moves", () => run(() => this.scene.addMovesCheat())),
+          cheatAction("shuffle", "Shuffle the board", () => run(() => this.scene.shuffleCheat())),
+          cheatAction("paint", "Reduce to 2 colors", () => run(() => this.scene.paintCheat())),
+          cheatAction("skip", "Skip the bot turn", () => run(() => this.scene.skipBotCheat())),
+          cheatAction("hint", "Highlight the best group", () => run(() => this.scene.hint())),
+          cheatAction("win", "Instant win", () => run(() => this.scene.winCheat())),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

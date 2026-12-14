@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SlidingPuzzleScene } from "./scene";
 
@@ -36,24 +37,19 @@ class SlidingPuzzleGame implements GameInstance {
       action();
       this.shell.hideDialog("cheats");
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        cheatButton("Solve the board", () => run(() => this.scene.solveCheat())),
-        cheatButton("Highlight a misplaced tile", () => run(() => this.scene.hint())),
-        cheatButton("Reshuffle level", () => run(() => this.scene.shuffleCheat())),
-        cheatButton("Reset the clock", () => run(() => this.scene.resetTimeCheat())),
-      ),
+    this.shell.showCheats({
+      sections: [
+        cheatSection("board", "Board", [
+          cheatAction("solve", "Solve the board", () => run(() => this.scene.solveCheat())),
+          cheatAction("hint", "Highlight a misplaced tile", () => run(() => this.scene.hint())),
+          cheatAction("shuffle", "Reshuffle level", () => run(() => this.scene.shuffleCheat())),
+          cheatAction("clock", "Reset the clock", () => run(() => this.scene.resetTimeCheat())),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

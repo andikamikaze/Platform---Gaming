@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
-import type { CheatKey } from "./logic";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { MarbleBlastScene } from "./scene";
 
 class MarbleBlastGame implements GameInstance {
@@ -38,30 +38,25 @@ class MarbleBlastGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const cheats = this.scene.cheatState();
-    const toggle = (key: CheatKey, label: string): DialogAction => ({
-      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats apply to this run only. Cheat scores are not saved as best scores.",
-      }),
-      actions: [
-        toggle("freeze", "Freeze chain"),
-        toggle("slow", "Slow motion"),
-        toggle("wild", "Rainbow shot"),
-        toggle("assist", "Aim assist"),
-        { label: "Blast current color", onClick: () => this.scene.cheat("blast") },
-        { label: "Push chain back", onClick: () => this.scene.cheat("pushback") },
-        { label: "Skip level", variant: "primary", onClick: () => this.scene.cheat("skip") },
-      ],
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const cheats = scene.cheatState();
+      return {
+        note: "Cheats apply to this run only. Cheat scores are not saved as best scores.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("freeze", "Freeze chain", cheats.freeze, () => scene.toggleCheat("freeze")),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => scene.toggleCheat("slow")),
+            cheatToggle("wild", "Rainbow shot", cheats.wild, () => scene.toggleCheat("wild")),
+            cheatToggle("assist", "Aim assist", cheats.assist, () => scene.toggleCheat("assist")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("blast", "Blast current color", () => scene.cheat("blast")),
+            cheatAction("pushback", "Push chain back", () => scene.cheat("pushback")),
+            cheatAction("skip", "Skip level", () => scene.cheat("skip"), { variant: "primary" }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -108,6 +103,7 @@ export const marbleBlastGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

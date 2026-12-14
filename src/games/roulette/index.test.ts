@@ -26,7 +26,7 @@ describe("roulette game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(6);
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(8);
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(4);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

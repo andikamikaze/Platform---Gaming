@@ -3,6 +3,7 @@
  * GameShell (HUD chips, dialogs, pause, touch pad) and the Phaser scene.
  */
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import { mountRace } from "../../shell/RaceQuizScene";
 import { HINT_AT, LIVES } from "./logic";
 import { WORD_GUESS_ADAPTER, WORD_GUESS_RACE } from "./online";
@@ -173,14 +174,27 @@ export const wordGuessGame: GameDefinition = {
     };
 
     const cheats = (): void => {
-      shell.showDialog("cheats", {
-        title: "Cheats",
-        body: "Assists for offline play. Using any of them tags the clear as assisted and blocks best score saving.",
-        actions: [
-          { label: "Reveal a letter", onClick: () => session.revealLetter() },
-          { label: "Peek at the word", onClick: () => peek() },
-          { label: "Erase a miss", onClick: () => session.eraseMiss() },
-          { label: "New word", onClick: () => session.skipWord() },
+      shell.showCheats({
+        note: "Assists for offline play. Using any of them tags the clear as assisted and blocks best score saving.",
+        sections: [
+          cheatSection("actions", "Actions", [
+            cheatAction("letter", "Reveal a letter", () => {
+              shell.hideDialog("cheats");
+              session.revealLetter();
+            }),
+            cheatAction("peek", "Peek at the word", () => {
+              shell.hideDialog("cheats");
+              peek();
+            }),
+            cheatAction("erase", "Erase a miss", () => {
+              shell.hideDialog("cheats");
+              session.eraseMiss();
+            }),
+            cheatAction("new", "New word", () => {
+              shell.hideDialog("cheats");
+              session.skipWord();
+            }),
+          ]),
         ],
       });
     };

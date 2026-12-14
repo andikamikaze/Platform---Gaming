@@ -46,7 +46,7 @@ export function makeRng(seed: number): RandomFn {
 
 /* -------------------------------- enemies -------------------------------- */
 
-export const ENEMY_TYPES = ["bee", "minion", "boss"] as const;
+export const ENEMY_TYPES = ["bee", "minion", "boss", "dummy", "tank", "spawner", "skill"] as const;
 export type EnemyType = (typeof ENEMY_TYPES)[number];
 
 export function isEnemyType(value: string): value is EnemyType {
@@ -68,6 +68,10 @@ export const ENEMY_DEF: Record<EnemyType, EnemyDef> = {
   bee: { r: 22, hp: 28, speed: 145, dmg: 10, score: 20, coins: 4, color: "#facc15", knock: 1.1 },
   minion: { r: 26, hp: 55, speed: 95, dmg: 14, score: 35, coins: 7, color: "#a78bfa", knock: 0.9 },
   boss: { r: 52, hp: 320, speed: 60, dmg: 22, score: 250, coins: 40, color: "#7f1d1d", knock: 0.35 },
+  dummy: { r: 24, hp: 45, speed: 0, dmg: 8, score: 15, coins: 2, color: "#94a3b8", knock: 0.7 },
+  tank: { r: 30, hp: 150, speed: 55, dmg: 18, score: 65, coins: 12, color: "#a16207", knock: 0.55 },
+  spawner: { r: 28, hp: 95, speed: 50, dmg: 12, score: 70, coins: 14, color: "#7c3aed", knock: 0.7 },
+  skill: { r: 24, hp: 65, speed: 115, dmg: 16, score: 55, coins: 10, color: "#dc2626", knock: 0.9 },
 };
 
 /* --------------------------------- levels -------------------------------- */
@@ -106,7 +110,15 @@ export interface BlockSpec {
   hp: number;
 }
 
-export type ObstacleSpec = BushSpec | WallSpec | BlockSpec;
+export interface BumperSpec {
+  type: "bumper";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type ObstacleSpec = BushSpec | WallSpec | BlockSpec | BumperSpec;
 export type ObstacleType = ObstacleSpec["type"];
 
 export interface ClashLevel {
@@ -329,6 +341,8 @@ export interface HeroState {
   trail: TrailPoint[];
   inBush: boolean;
   bushBoost: number;
+  /** Seconds until the shockwave is ready again. */
+  shockCd: number;
 }
 
 export interface EnemyState {
@@ -354,6 +368,10 @@ export interface EnemyState {
   spawnCd: number;
   wobble: number;
   slow: number;
+  /** Seconds spent pinned against an obstacle. */
+  steerTimer: number;
+  /** Preferred way around a wall: 1 or -1. */
+  steer: number;
 }
 
 export interface ObstacleState {
@@ -369,7 +387,7 @@ export interface ObstacleState {
 }
 
 export interface Particle {
-  type?: "web";
+  type?: "web" | "shock";
   x: number;
   y: number;
   vx?: number;
@@ -450,6 +468,8 @@ export function makeEnemy(run: RunState, def: EnemySpec, x: number, y: number): 
     spawnCd: 4.5,
     wobble: rand(0, TAU),
     slow: 0,
+    steerTimer: 0,
+    steer: 1,
   };
 }
 
@@ -459,6 +479,9 @@ export function makeObstacle(spec: ObstacleSpec): ObstacleState {
   }
   if (spec.type === "wall") {
     return { type: "wall", x: spec.x, y: spec.y, r: 0, w: spec.w, h: spec.h, hp: 0, maxHp: 0, dead: false };
+  }
+  if (spec.type === "bumper") {
+    return { type: "bumper", x: spec.x, y: spec.y, r: 0, w: spec.w, h: spec.h, hp: 0, maxHp: 0, dead: false };
   }
   return {
     type: "block",
@@ -513,6 +536,7 @@ export function createRun(level: ClashLevel, options: RunOptions = {}): RunState
       trail: [],
       inBush: false,
       bushBoost: 0,
+      shockCd: 0,
     },
     starsEarned: 0,
     overReason: "",
@@ -678,7 +702,10 @@ export function heroInBush(run: RunState): boolean {
 }
 
 export function obstacleBlocks(obstacle: ObstacleState): boolean {
-  return !obstacle.dead && (obstacle.type === "wall" || obstacle.type === "block");
+  return (
+    !obstacle.dead &&
+    (obstacle.type === "wall" || obstacle.type === "block" || obstacle.type === "bumper")
+  );
 }
 
 /* ------------------------------ hero update ------------------------------- */
@@ -688,6 +715,7 @@ export function updateHero(run: RunState, dt: number): void {
   hero.dashCd = Math.max(0, hero.dashCd - dt);
   hero.iframe = Math.max(0, hero.iframe - dt);
   hero.bushBoost = Math.max(0, hero.bushBoost - dt);
+  hero.shockCd = Math.max(0, hero.shockCd - dt);
 
   if (hero.dashing) {
     hero.dashTime -= dt;
@@ -737,8 +765,13 @@ export function updateHero(run: RunState, dt: number): void {
       const dot = hero.vx * hit.nx + hero.vy * hit.ny;
       hero.vx -= 2 * dot * hit.nx;
       hero.vy -= 2 * dot * hit.ny;
-      hero.vx *= 0.75;
-      hero.vy *= 0.75;
+      // Bumpers keep the dash alive; ordinary obstacles bleed it off.
+      const damping = obstacle.type === "bumper" ? 1.25 : 0.75;
+      hero.vx *= damping;
+      hero.vy *= damping;
+      if (obstacle.type === "bumper") {
+        addParticles(run, obstacle.x, obstacle.y, "#38bdf8", 10, 180);
+      }
       if (obstacle.type === "block") {
         obstacle.hp -= 1;
         addParticles(run, obstacle.x, obstacle.y, "#d97706", 6, 100);
@@ -779,6 +812,45 @@ export function beginDash(run: RunState, dx: number, dy: number, power: number):
   return true;
 }
 
+/* ------------------------------- shockwave ------------------------------- */
+
+export const SHOCK = { radius: 170, damage: 45, cooldown: 6 } as const;
+
+/** Radial burst around the hero; returns false while on cooldown. */
+export function useShockwave(run: RunState): boolean {
+  if (run.phase !== "play" || run.hero.shockCd > 0) return false;
+  const hero = run.hero;
+  hero.shockCd = SHOCK.cooldown;
+  addFloater(run, hero.x, hero.y - 36, "SHOCKWAVE", "#93c5fd");
+  run.particles.push({
+    type: "shock",
+    x: hero.x,
+    y: hero.y,
+    r: SHOCK.radius,
+    life: 0.35,
+    max: 0.35,
+    color: "#93c5fd",
+  });
+  // Copy first: a kill can touch the array while we iterate.
+  for (const enemy of [...run.enemies]) {
+    if (enemy.dead) continue;
+    const dx = enemy.x - hero.x;
+    const dy = enemy.y - hero.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    if (distance > SHOCK.radius + enemy.r) continue;
+    const falloff = clamp(1 - distance / (SHOCK.radius + enemy.r), 0.4, 1);
+    applyDamageToEnemy(
+      run,
+      enemy,
+      Math.round(SHOCK.damage * falloff),
+      (dx / distance) * 320,
+      (dy / distance) * 320,
+      1.2,
+    );
+  }
+  return true;
+}
+
 /* ----------------------------- enemy update ------------------------------ */
 
 export function updateEnemies(run: RunState, dt: number): void {
@@ -790,6 +862,7 @@ export function updateEnemies(run: RunState, dt: number): void {
     enemy.hitCd = Math.max(0, enemy.hitCd - dt);
     enemy.atkCd = Math.max(0, enemy.atkCd - dt);
     enemy.slow = Math.max(0, enemy.slow - dt);
+    enemy.steerTimer = Math.max(0, enemy.steerTimer - dt);
     enemy.wobble += dt * 3;
 
     // Knockback velocity decay.
@@ -820,7 +893,7 @@ export function updateEnemies(run: RunState, dt: number): void {
       my += Math.sin(enemy.wobble * 1.7) * 55;
       enemy.x += mx * dt * speedMul * 0.6;
       enemy.y += my * dt * speedMul * 0.6;
-    } else if (enemy.type === "minion") {
+    } else if (enemy.type === "minion" || enemy.type === "tank") {
       if (!heroHidden) {
         enemy.x += (toHeroX / dHero) * enemy.speed * dt * speedMul;
         enemy.y += (toHeroY / dHero) * enemy.speed * dt * speedMul;
@@ -828,7 +901,51 @@ export function updateEnemies(run: RunState, dt: number): void {
         enemy.x += Math.cos(enemy.wobble) * 20 * dt;
         enemy.y += Math.sin(enemy.wobble) * 20 * dt;
       }
-    } else {
+    } else if (enemy.type === "dummy") {
+      // Stationary training dummy: it wobbles and takes hits, nothing else.
+    } else if (enemy.type === "spawner") {
+      const keep = 250;
+      if (!heroHidden) {
+        if (dHero > keep + 40) {
+          enemy.x += (toHeroX / dHero) * enemy.speed * dt * speedMul;
+          enemy.y += (toHeroY / dHero) * enemy.speed * dt * speedMul;
+        } else if (dHero < keep - 40) {
+          enemy.x -= (toHeroX / dHero) * enemy.speed * dt * speedMul;
+          enemy.y -= (toHeroY / dHero) * enemy.speed * dt * speedMul;
+        } else {
+          enemy.x += (-toHeroY / dHero) * enemy.speed * 0.6 * dt;
+          enemy.y += (toHeroX / dHero) * enemy.speed * 0.6 * dt;
+        }
+      }
+      enemy.spawnCd -= dt;
+      if (
+        enemy.spawnCd <= 0 &&
+        run.enemies.filter((other) => !other.dead && other.type === "bee").length < 5
+      ) {
+        enemy.spawnCd = 4.5;
+        run.enemies.push(
+          makeEnemy(
+            run,
+            { type: "bee", x: enemy.x, y: enemy.y },
+            clamp(enemy.x + (run.random() * 80 - 40), 60, W - 60),
+            clamp(enemy.y + 50, 60, H - 60),
+          ),
+        );
+      }
+    } else if (enemy.type === "skill") {
+      if (!heroHidden) {
+        if (enemy.atkCd <= 0) {
+          // Charge burst toward the hero.
+          enemy.vx += (toHeroX / dHero) * 420;
+          enemy.vy += (toHeroY / dHero) * 420;
+          enemy.atkCd = 2.8;
+        } else if (enemy.atkCd <= 2.3) {
+          enemy.x += (toHeroX / dHero) * enemy.speed * dt * 0.4;
+          enemy.y += (toHeroY / dHero) * enemy.speed * dt * 0.4;
+        }
+        // atkCd > 2.3 is the wind-up telegraph: hold still.
+      }
+    } else if (enemy.type === "boss") {
       // Boss phases at 100/66/33.
       const hpRatio = enemy.hp / enemy.maxHp;
       enemy.phase = hpRatio > 0.66 ? 1 : hpRatio > 0.33 ? 2 : 3;
@@ -863,24 +980,48 @@ export function updateEnemies(run: RunState, dt: number): void {
       }
     }
 
-    // Bounds.
-    enemy.x = clamp(enemy.x, 30, W - 30);
-    enemy.y = clamp(enemy.y, 30, H - 140);
+    // Bounds match the hero's arena, so no band is unreachable.
+    enemy.x = clamp(enemy.x, ARENA_PAD, W - ARENA_PAD);
+    enemy.y = clamp(enemy.y, ARENA_PAD, H - ARENA_PAD);
 
     // Obstacle collision (plus a wall-slam bonus when knocked hard).
     for (const obstacle of run.obstacles) {
       if (!obstacleBlocks(obstacle)) continue;
       const hit = circleRectResolve(enemy.x, enemy.y, enemy.r, obstacle);
-      if (!hit) continue;
-      enemy.x += hit.nx * hit.overlap;
-      enemy.y += hit.ny * hit.overlap;
-      enemy.vx += hit.nx * 40;
-      enemy.vy += hit.ny * 40;
-      if (Math.hypot(enemy.vx, enemy.vy) > 160) {
-        enemy.hp -= 2 * dt * 60;
-        if (enemy.hp <= 0) killEnemy(run, enemy, "wall");
+      if (hit) {
+        enemy.x += hit.nx * hit.overlap;
+        enemy.y += hit.ny * hit.overlap;
+        enemy.vx += hit.nx * 40;
+        enemy.vy += hit.ny * 40;
+        if (Math.hypot(enemy.vx, enemy.vy) > 160) {
+          enemy.hp -= 2 * dt * 60;
+          if (enemy.hp <= 0) killEnemy(run, enemy, "wall");
+        }
       }
+
+      // Keep sliding while hugging the wall. The side is held for a moment so
+      // the tangent does not flip back after passing the hero's axis.
+      const near = hit ?? circleRectResolve(enemy.x, enemy.y, enemy.r + 2, obstacle);
+      if (!near) continue;
+      if (enemy.steerTimer <= 0) {
+        const towardX = hero.x - enemy.x;
+        const towardY = hero.y - enemy.y;
+        const dot = -near.ny * towardX + near.nx * towardY;
+        enemy.steer = dot >= 0 ? 1 : -1;
+        enemy.steerTimer = 1.2;
+      }
+      const slide = enemy.speed * dt * 1.4;
+      enemy.x += -near.ny * enemy.steer * slide;
+      enemy.y += near.nx * enemy.steer * slide;
     }
+
+    // Re-clamp after sliding so steering cannot leave the arena.
+    enemy.x = clamp(enemy.x, ARENA_PAD, W - ARENA_PAD);
+    enemy.y = clamp(enemy.y, ARENA_PAD, H - ARENA_PAD);
+
+    // Re-clamp after sliding so steering cannot leave the arena.
+    enemy.x = clamp(enemy.x, ARENA_PAD, W - ARENA_PAD);
+    enemy.y = clamp(enemy.y, ARENA_PAD, H - ARENA_PAD);
 
     // Contact with the hero.
     const rr = enemy.r + hero.r;

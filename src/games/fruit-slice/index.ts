@@ -1,8 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { FruitSliceScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class FruitSliceGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -39,37 +39,24 @@ class FruitSliceGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    const cheats = scene.cheatState;
-    const toggle = (key: CheatKey, label: string): DialogAction => ({
-      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as campaign progress or best score.",
-      }),
-      actions: [
-        toggle("lives", "Infinite lives"),
-        toggle("noBomb", "No bombs"),
-        toggle("slow", "Slow motion"),
-        toggle("wide", "Wide blade"),
-        toggle("auto", "Auto slice"),
-        toggle("double", "Double points"),
-        {
-          label: "+50 points",
-          close: false,
-          onClick: () => {
-            scene.cheatScore();
-            this.cheats();
-          },
-        },
-      ],
+    this.shell.showCheats(() => {
+      const cheats = scene.cheatState;
+      return {
+        note: "Cheat runs are not saved as campaign progress or Target Run best score/time.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("lives", "Infinite lives", cheats.lives, () => scene.toggleCheat("lives")),
+            cheatToggle("noBomb", "No bombs", cheats.noBomb, () => scene.toggleCheat("noBomb")),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => scene.toggleCheat("slow")),
+            cheatToggle("wide", "Wide blade", cheats.wide, () => scene.toggleCheat("wide")),
+            cheatToggle("auto", "Auto slice", cheats.auto, () => scene.toggleCheat("auto")),
+            cheatToggle("double", "Double points", cheats.double, () => scene.toggleCheat("double")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("score", "+50 points", () => scene.cheatScore()),
+          ]),
+        ],
+      };
     });
   }
 
@@ -84,19 +71,20 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Goal", [
-      "Slice the flying fruit to reach the target score before the level ends.",
-      "Every bomb you slice and every fruit that falls off the bottom costs a life. Lose all three lives and the level fails.",
-      "Clear a level to unlock the next one. Levels 1-100 are handcrafted; 101+ is the endless generated campaign.",
+      "Target Run: hold the left button and slice fruit to climb to the target score (5,000 by default). Slicing a bomb costs a life; a missed fruit costs nothing.",
+      "Campaign: clear the level's target before losing all lives. Levels 1-100 are handcrafted; 101+ is the endless generated campaign.",
+      "Home lets you switch between Target Run and Campaign at any time.",
     ]),
     section("Controls", [
-      "Drag the mouse or a finger across fruit to slice everything the blade crosses.",
+      "Hold the left mouse button and drag across fruit to slice everything the blade crosses. Releasing the button stops the swipe.",
       "WASD / arrow keys move the blade, Space slices. H help, C cheats, P pause, R restart, K hint.",
       "Touch pad: the d-pad moves the blade, Slice cuts, Hint rings the next fruit.",
     ]),
     section("Scoring", [
-      "Apple and orange are worth 10 points, melon 15.",
-      "Slice again within 0.9s to chain a combo: every extra combo step adds +5 points.",
-      "The best score is saved locally in gamespace.v2.fruit-slice.",
+      "Target Run fruit: strawberry/orange/apple 10, banana 15, pineapple 20, watermelon 25.",
+      "Multi-cut: 3 fruit in one swipe +10, 4 fruit +25, 5 or more +50. A combo cut every 5th fruit adds +10.",
+      "Campaign keeps its own combo: slice again within 0.9s and every extra combo step adds +5.",
+      "Target Run settings (target, lives, sound, reduced motion, blade color) and best score/time are saved locally in gamespace.v2.fruit-slice.",
     ]),
     h("p", { text: "Press H to reopen this guide." }),
   );
@@ -109,11 +97,12 @@ export const fruitSliceGame: GameDefinition = {
     category: "action",
     catLabel: "Action",
     description:
-      "Slice flying fruit, dodge bombs and chain combos across 100 handcrafted levels plus an endless generated campaign.",
+      "Slice flying fruit in Target Run or across 100 handcrafted campaign levels plus an endless generated campaign.",
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

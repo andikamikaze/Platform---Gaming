@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   ARCH,
@@ -57,33 +58,47 @@ class ClashVillageGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        this.scene.refresh();
-        this.cheats();
-      });
-      grid.append(button);
-    };
-    action(`God mode: ${session.flags.god ? "ON" : "OFF"}`, () => session.toggleFlag("god"));
-    action(`One-hit buildings: ${session.flags.onehit ? "ON" : "OFF"}`, () => session.toggleFlag("onehit"));
-    action(`Freeze battle time: ${session.flags.freeze ? "ON" : "OFF"}`, () => session.toggleFlag("freeze"));
-    action("Max resources", () => session.cheat("res"));
-    action("Max village + army", () => session.cheat("maxv"));
-    action("Full army", () => session.cheat("army"));
-    action("+1 hall level", () => session.cheat("hall"));
-    action("Win current battle", () => session.cheat("win"));
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", { class: "shell-cheat-note", text: "Singleplayer only: using cheats stops best-score updates." }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Singleplayer only: using cheats stops best-score updates.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("god", "God mode", session.flags.god, () => {
+            session.toggleFlag("god");
+            this.scene.refresh();
+          }),
+          cheatToggle("onehit", "One-hit buildings", session.flags.onehit, () => {
+            session.toggleFlag("onehit");
+            this.scene.refresh();
+          }),
+          cheatToggle("freeze", "Freeze battle time", session.flags.freeze, () => {
+            session.toggleFlag("freeze");
+            this.scene.refresh();
+          }),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("res", "Max resources", () => {
+            session.cheat("res");
+            this.scene.refresh();
+          }),
+          cheatAction("maxv", "Max village + army", () => {
+            session.cheat("maxv");
+            this.scene.refresh();
+          }),
+          cheatAction("army", "Full army", () => {
+            session.cheat("army");
+            this.scene.refresh();
+          }),
+          cheatAction("hall", "+1 hall level", () => {
+            session.cheat("hall");
+            this.scene.refresh();
+          }),
+          cheatAction("win", "Win current battle", () => {
+            session.cheat("win");
+            this.scene.refresh();
+          }),
+        ]),
+      ],
+    }));
   }
 
   openGbis(tab: GbisTab = "analysis"): void {

@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import type { CheatKey } from "./logic";
 import { CircuitSprintScene } from "./scene";
 
 class CircuitSprintGame implements GameInstance {
@@ -38,40 +38,32 @@ class CircuitSprintGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const rows: Array<{ key: CheatKey; label: string }> = [
-      { key: "turbo", label: "Turbo engine" },
-      { key: "grip", label: "Perfect grip" },
-      { key: "grass", label: "Grass grip" },
-      { key: "slow", label: "Slow bots" },
-      { key: "ghost", label: "Ghost mode" },
-      { key: "auto", label: "Autopilot" },
-    ];
-    const grid = h("div", { class: "shell-cheats" });
-    for (const row of rows) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${row.label}: ${this.scene.cheatEnabled(row.key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(row.key);
-        button.textContent = `${row.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats void the best time and do not unlock levels.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheats void the best time and do not unlock levels.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("turbo", "Turbo engine", scene.cheatEnabled("turbo"), () =>
+            scene.toggleCheat("turbo"),
+          ),
+          cheatToggle("grip", "Perfect grip", scene.cheatEnabled("grip"), () =>
+            scene.toggleCheat("grip"),
+          ),
+          cheatToggle("grass", "Grass grip", scene.cheatEnabled("grass"), () =>
+            scene.toggleCheat("grass"),
+          ),
+          cheatToggle("slow", "Slow bots", scene.cheatEnabled("slow"), () =>
+            scene.toggleCheat("slow"),
+          ),
+          cheatToggle("ghost", "Ghost mode", scene.cheatEnabled("ghost"), () =>
+            scene.toggleCheat("ghost"),
+          ),
+          cheatToggle("auto", "Autopilot", scene.cheatEnabled("auto"), () =>
+            scene.toggleCheat("auto"),
+          ),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

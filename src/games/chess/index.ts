@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineChessAction, OnlineChessState } from "./online";
 import { ChessScene } from "./scene";
@@ -48,69 +49,38 @@ class ChessGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const toggle = (label: string, on: boolean, onClick: () => void) => ({
-      label: `${label}: ${on ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        onClick();
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats & options",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats are offline only. Cheat runs still clear the level but are not saved as best scores.",
-      }),
-      actions: [
-        {
-          label: `Mode: ${scene.modeLabel} (tap to switch)`,
-          close: false,
-          onClick: () => {
-            scene.cycleMode();
-            this.cheats();
-          },
-        },
-        {
-          label: `Bot skill: ${scene.aiLabel} (tap to change)`,
-          close: false,
-          onClick: () => {
-            scene.cycleElo();
-            this.cheats();
-          },
-        },
-        { label: "Best move hint", onClick: () => scene.requestHint() },
-        { label: "Undo my last move", onClick: () => scene.undoCheat() },
-        { label: "Skip opponent turn", onClick: () => scene.cheatSkip() },
-        {
-          label: "Remove an enemy piece (then tap it)",
-          close: false,
-          onClick: () => {
-            scene.armCheat("remove");
-            this.cheats();
-          },
-        },
-        {
-          label: "Promote a pawn (then tap it)",
-          close: false,
-          onClick: () => {
-            scene.armCheat("promote");
-            this.cheats();
-          },
-        },
-        toggle("Freeze bot", scene.freezeEnabled, () => scene.toggleFreeze()),
-        { label: "Flip board", onClick: () => scene.flipBoard() },
-        { label: "Previous level", onClick: () => scene.previousLevel() },
-        { label: "Next level", onClick: () => scene.nextLevel() },
+    this.shell.showCheats(() => ({
+      note: "Cheats are offline only. Cheat runs still clear the level but are not saved as best scores.",
+      sections: [
+        cheatSection("options", "Options", [
+          cheatAction("mode", `Mode: ${scene.modeLabel} (tap to switch)`, () => scene.cycleMode()),
+          cheatAction("skill", `Bot skill: ${scene.aiLabel} (tap to change)`, () => scene.cycleElo()),
+        ]),
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("freeze", "Freeze bot", scene.freezeEnabled, () => scene.toggleFreeze()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Best move hint", () => scene.requestHint()),
+          cheatAction("undo", "Undo my last move", () => scene.undoCheat()),
+          cheatAction("skip", "Skip opponent turn", () => scene.cheatSkip()),
+          cheatAction("remove", "Remove an enemy piece (then tap it)", () => scene.armCheat("remove")),
+          cheatAction("promote", "Promote a pawn (then tap it)", () => scene.armCheat("promote")),
+          cheatAction("flip", "Flip board", () => scene.flipBoard()),
+          cheatAction("previous", "Previous level", () => scene.previousLevel()),
+          cheatAction("next", "Next level", () => scene.nextLevel()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

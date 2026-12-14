@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TrainSimulatorScene } from "./scene";
 
@@ -36,25 +37,18 @@ class TrainSimulatorGame implements GameInstance {
       action();
       this.shell.hideDialog("cheats");
     };
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        h("p", {
-          text: "Cheats are for fun: campaign progress is not saved while a cheat is active.",
-        }),
-        cheatButton("+30 seconds", () => run(() => this.scene.addTimeCheat())),
-        cheatButton("+Rp500 balance", () => run(() => this.scene.addMoneyCheat())),
-      ),
+    this.shell.showCheats({
+      note: "Cheats are for fun: campaign progress is not saved while a cheat is active.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+30 seconds", () => run(() => this.scene.addTimeCheat())),
+          cheatAction("money", "+Rp500 balance", () => run(() => this.scene.addMoneyCheat())),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

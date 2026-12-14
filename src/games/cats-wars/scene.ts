@@ -1,23 +1,46 @@
 /*
  * Phaser view for Cats Wars. All rules, terrain, weapons and bot AI live in
  * logic.ts/session.ts; this file paints the destructible battlefield, cats,
- * projectiles and aim guide, and turns keyboard, pointer and touch-pad input
- * into session calls.
+ * projectiles and aim guide in the retro OS 9x pixel style, and turns
+ * keyboard, pointer and touch-pad input into session calls.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   H,
+  TEAMS,
   W,
   WEAPONS,
   WL,
   airSelected,
   clamp,
+  mulberry32,
   previewTrajectory,
   solid,
   surfaceY,
   teamHp,
+  type TerrainTheme,
   windLabel,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -26,27 +49,103 @@ import { CatsWarsSession, type CatsWarsResult } from "./session";
 const HUD_INTERVAL_MS = 120;
 const TERRAIN_TEXTURE = "cats-wars-terrain";
 
-const COL = {
-  sky: 0x0f172a,
-  skyLow: 0x1e293b,
-  water: 0x1d4ed8,
-  waterLight: 0x60a5fa,
-  rain: 0x93c5fd,
-  snow: 0xe2e8f0,
-  orange: 0xf97316,
-  orangeDark: 0xea580c,
-  teal: 0x0d9488,
-  tealDark: 0x0f766e,
-  ink: 0x0f172a,
-  white: 0xf8fafc,
-  green: 0x34d399,
-  amber: 0xfbbf24,
-  red: 0xf87171,
-  shadow: 0x020617,
-  aim: 0x818cf8,
-  purple: 0xa855f7,
-  brown: 0x92400e,
-} as const;
+/* Cartridge colours give the battlefield its family, VGA roles do the rest. */
+const C = cartridge("cats-wars");
+
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+
+const SKY_TOP = MIX.night;
+const SKY_MID = VGA.navy;
+const SKY_LOW = MIX.deepPurple;
+
+const WATER = C.field;
+const WATER_DEEP = C.fieldDeep;
+const WATER_LIGHT = C.accent;
+const WATER_MID = VGA.teal;
+const AIM = C.accent;
+
+/** Two VGA team skins: warm brown/yellow vs teal/cyan. */
+interface TeamSkin {
+  base: number;
+  light: number;
+  dark: number;
+}
+
+const TEAM_SKINS: readonly TeamSkin[] = [
+  { base: MIX.brown, light: VGA.yellow, dark: MIX.deepMaroon },
+  { base: VGA.teal, light: VGA.cyan, dark: MIX.deepTeal },
+];
+
+const CAT_PALETTES: ReadonlyArray<Record<string, number>> = TEAM_SKINS.map((skin) => ({
+  o: VGA.black,
+  b: skin.base,
+  l: skin.light,
+  d: skin.dark,
+  w: VGA.white,
+  e: VGA.black,
+}));
+
+/** Chunky cat unit, 12x13 art pixels stamped at 2x. */
+const CAT_ROWS = [
+  ".oo......oo.",
+  "obbo....obbo",
+  "obbbbbbbbbbo",
+  "obllllllllbo",
+  "obeebbbbeebo",
+  "obbbbbbbbbbo",
+  ".obwwwwwwbo.",
+  ".obwwwwwwbo.",
+  "..obbbbbbo..",
+  "..obbbbbbo..",
+  "..obbbbbbo..",
+  "..odbbbbdo..",
+  "..oooooooo..",
+] as const;
+
+/** Four-legged walker body (head is stamped separately in the facing direction). */
+const BEAST_ROWS = [
+  ".oooooooo...",
+  "obbbbbbbbo..",
+  "obbbbbbbbbo.",
+  "obbbbbbbbbo.",
+  ".obbbbbbo...",
+  "..ob..ob....",
+] as const;
+
+/** Biped walker: hat/hair, face, light collar, body, legs. */
+const PERSON_ROWS = [
+  "..HHHH..",
+  ".HHHHHH.",
+  ".HFFFFH.",
+  ".HFFFFH.",
+  "..FFFF..",
+  ".oLLLLo.",
+  "oBBBBBBo",
+  "oBBBBBBo",
+  "oBBBBBBo",
+  ".oBBBBo.",
+  "..o..o..",
+] as const;
+
+/** Supply crate glyphs: health cross, ammo round, weapon star. */
+const CRATE_ICONS: Record<string, readonly string[]> = {
+  h: ["..X..", ".XXX.", "XXXXX", ".XXX.", "..X.."],
+  a: ["..X..", "..X..", ".XXX.", ".XXX.", ".XXX."],
+  w: ["X...X", ".X.X.", "..X..", ".X.X.", "X...X"],
+};
+
+/** 4x4 ordered dither thresholds, used to quantize terrain depth. */
+const BAYER4: readonly (readonly number[])[] = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
 
 interface Metrics {
   originX: number;
@@ -60,22 +159,51 @@ interface Rgb {
   b: number;
 }
 
-function hexToRgb(hex: string): Rgb {
+function hexToRgb(value: string): Rgb {
   return {
-    r: parseInt(hex.slice(1, 3), 16) || 0,
-    g: parseInt(hex.slice(3, 5), 16) || 0,
-    b: parseInt(hex.slice(5, 7), 16) || 0,
+    r: parseInt(value.slice(1, 3), 16) || 0,
+    g: parseInt(value.slice(3, 5), 16) || 0,
+    b: parseInt(value.slice(5, 7), 16) || 0,
   };
 }
 
+function rgbOf(color: number): Rgb {
+  return { r: (color >> 16) & 0xff, g: (color >> 8) & 0xff, b: color & 0xff };
+}
+
+function lighten(value: string, amount: number): string {
+  const { r, g, b } = hexToRgb(value);
+  const lift = (channel: number): string =>
+    Math.round(channel + (255 - channel) * amount)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${lift(r)}${lift(g)}${lift(b)}`;
+}
+
+function wrap(value: number, size: number): number {
+  return ((value % size) + size) % size;
+}
+
+/** Palette-snapped terrain ramps with guaranteed distinct steps. */
+function terrainTones(theme: TerrainTheme): { rim: Rgb; top: Rgb; mid: Rgb; deep: Rgb } {
+  const top = snapToPalette(theme.top);
+  let mid = snapToPalette(theme.mid);
+  if (mid === top) mid = top === MIX.deepOlive ? VGA.olive : MIX.deepOlive;
+  let deep = snapToPalette(theme.deep);
+  if (deep === mid || deep === top) deep = mid === MIX.deepGray ? VGA.black : MIX.deepGray;
+  let rim = snapToPalette(lighten(theme.top, 0.45));
+  if (rim === top) rim = MIX.silverLight;
+  return { rim: rgbOf(rim), top: rgbOf(top), mid: rgbOf(mid), deep: rgbOf(deep) };
+}
+
 function projectileColor(kind: string): number {
-  if (kind === "fire") return COL.orange;
-  if (kind === "bullet" || kind === "arrow") return COL.amber;
-  if (kind === "rocket" || kind === "homing" || kind === "homing_power" || kind === "magic") return COL.orange;
-  if (kind === "mine" || kind === "dynamite") return COL.red;
-  if (kind === "missile" || kind === "napalm" || kind === "cattle" || kind === "donkey") return COL.red;
-  if (kind === "burrito") return COL.brown;
-  return COL.amber;
+  if (kind === "fire") return VGA.yellow;
+  if (kind === "bullet" || kind === "arrow") return VGA.yellow;
+  if (kind === "rocket" || kind === "homing" || kind === "homing_power" || kind === "magic") return VGA.silver;
+  if (kind === "mine" || kind === "dynamite") return VGA.red;
+  if (kind === "missile" || kind === "napalm" || kind === "cattle" || kind === "donkey") return VGA.red;
+  if (kind === "burrito") return MIX.brown;
+  return VGA.silver;
 }
 
 function projectileRadius(kind: string): number {
@@ -98,14 +226,18 @@ export class CatsWarsScene extends Phaser.Scene {
   private readonly hooks: CatsWarsSceneHooks;
 
   private world: Phaser.GameObjects.Container | null = null;
+  private skyG: Phaser.GameObjects.Graphics | null = null;
   private terrainImage: Phaser.GameObjects.Image | null = null;
   private waterG: Phaser.GameObjects.Graphics | null = null;
   private weatherG: Phaser.GameObjects.Graphics | null = null;
+  private crateG: Phaser.GameObjects.Graphics | null = null;
   private catG: Phaser.GameObjects.Graphics | null = null;
   private walkerG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
   private projG: Phaser.GameObjects.Graphics | null = null;
   private aimG: Phaser.GameObjects.Graphics | null = null;
+  private plateG: Phaser.GameObjects.Graphics | null = null;
+  private frameG: Phaser.GameObjects.Graphics | null = null;
   private bannerText: Phaser.GameObjects.Text | null = null;
   private windText: Phaser.GameObjects.Text | null = null;
 
@@ -122,6 +254,7 @@ export class CatsWarsScene extends Phaser.Scene {
   private clockMs = 0;
   private hudAccumulator = 0;
   private lastEventSeq = 0;
+  private bannerShown = false;
   private fx: Array<{ kind: string; x: number; y: number; radius: number; born: number }> = [];
 
   constructor(shell: GameShell, hooks: CatsWarsSceneHooks) {
@@ -135,9 +268,13 @@ export class CatsWarsScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.sky);
+    this.cameras.main.setBackgroundColor(DESK);
     const world = this.add.container(0, 0);
     this.world = world;
+
+    this.skyG = this.add.graphics();
+    this.drawSky();
+    world.add(this.skyG);
 
     this.terrainTexture = this.ensureTerrainTexture();
     if (this.terrainTexture) {
@@ -147,26 +284,35 @@ export class CatsWarsScene extends Phaser.Scene {
 
     this.waterG = this.add.graphics();
     this.weatherG = this.add.graphics();
+    this.crateG = this.add.graphics();
     this.catG = this.add.graphics();
     this.walkerG = this.add.graphics();
     this.fxG = this.add.graphics();
     this.projG = this.add.graphics();
     this.aimG = this.add.graphics();
-    world.add([this.waterG, this.weatherG, this.catG, this.walkerG, this.fxG, this.projG, this.aimG]);
+    this.plateG = this.add.graphics();
+    world.add([
+      this.waterG,
+      this.weatherG,
+      this.crateG,
+      this.catG,
+      this.walkerG,
+      this.fxG,
+      this.projG,
+      this.aimG,
+      this.plateG,
+    ]);
 
-    const textStyle = {
-      fontFamily: "monospace",
-      fontSize: "16px",
-      fontStyle: "bold",
-      color: "#f8fafc",
-      stroke: "#0f172a",
-      strokeThickness: 4,
-    } as const;
-    this.bannerText = this.add.text(W / 2, 18, "", textStyle).setOrigin(0.5, 0);
+    this.bannerText = this.add
+      .text(W / 2, 12, "", pixelTextStyle(24, hex(VGA.white), { family: "display", bold: true }))
+      .setOrigin(0.5, 0);
     this.windText = this.add
-      .text(W - 12, 18, "", { ...textStyle, fontSize: "13px", color: "#fbbf24" })
+      .text(W - 20, 16, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
       .setOrigin(1, 0);
     world.add([this.bannerText, this.windText]);
+
+    // Screen-space OS frame drawn after the world, so it stays crisp.
+    this.frameG = this.add.graphics();
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -465,6 +611,32 @@ export class CatsWarsScene extends Phaser.Scene {
     };
     this.world?.setPosition(this.metrics.originX, this.metrics.originY);
     this.world?.setScale(scale);
+    this.drawFrame();
+  }
+
+  /** OS window frame around the battlefield, drawn in screen space. */
+  private drawFrame(): void {
+    const g = this.frameG;
+    if (!g) return;
+    g.clear();
+    const x = Math.round(this.metrics.originX);
+    const y = Math.round(this.metrics.originY);
+    const w = Math.round(W * this.metrics.scale);
+    const h = Math.round(H * this.metrics.scale);
+
+    // Dithered desktop halo: the teal wallpaper peeking around the window.
+    ditherFill(g, x - 12, y - 12, w + 24, 8, DESK, DESK_DEEP, DITHER.check50, 4);
+    ditherFill(g, x - 12, y + h + 4, w + 24, 8, DESK, DESK_DEEP, DITHER.check50, 4);
+    ditherFill(g, x - 12, y - 4, 8, h + 8, DESK, DESK_DEEP, DITHER.check50, 4);
+    ditherFill(g, x + w + 4, y - 4, 8, h + 8, DESK, DESK_DEEP, DITHER.check50, 4);
+
+    hardShadow(g, x - 3, y - 3, w + 6, h + 6, 3);
+    bevelRect(g, x - 3, y - 3, w + 6, h + 6, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
   }
 
   /* ------------------------------ rendering ------------------------------ */
@@ -479,6 +651,7 @@ export class CatsWarsScene extends Phaser.Scene {
     }
     this.drawWater();
     this.drawWeather();
+    this.drawCrates();
     this.drawCats();
     this.drawWalkers();
     this.collectEvents();
@@ -486,6 +659,47 @@ export class CatsWarsScene extends Phaser.Scene {
     this.drawProjectiles();
     this.drawAim();
     this.drawText();
+    this.drawPlate();
+  }
+
+  /** Static VGA sky: flat bands with dithered seams, a moon and stamped stars. */
+  private drawSky(): void {
+    const g = this.skyG;
+    if (!g) return;
+    g.clear();
+    const horizon = WL;
+    pixelRect(g, 0, 0, W, horizon, SKY_TOP);
+
+    const midStart = Math.round(horizon * 0.34);
+    pixelRect(g, 0, midStart, W, horizon - midStart, SKY_MID);
+    ditherFill(g, 0, midStart - 6, W, 6, SKY_TOP, SKY_MID, DITHER.check50, 4);
+
+    const glow = Math.round(horizon * 0.3);
+    pixelRect(g, 0, horizon - glow, W, glow, SKY_LOW);
+    ditherFill(g, 0, horizon - glow - 6, W, 6, SKY_MID, SKY_LOW, DITHER.check50, 4);
+
+    // Thin cloud bands, two dither rows each.
+    for (let band = 0; band < 3; band += 1) {
+      const y = midStart + 20 + band * 26;
+      if (y + 10 > horizon - glow - 10) break;
+      ditherFill(g, 0, y, W, 4, SKY_MID, SKY_TOP, DITHER.check25, 4);
+      ditherFill(g, 0, y + 8, W, 4, SKY_MID, SKY_TOP, DITHER.check25, 4);
+    }
+
+    // Moon: a crescent made of two pixel ellipses.
+    pixelEllipse(g, 764, 92, 18, 18, MIX.silverLight);
+    pixelEllipse(g, 774, 84, 16, 16, SKY_TOP);
+    pixelRect(g, 752, 96, 3, 3, VGA.silver);
+    pixelRect(g, 757, 86, 2, 2, VGA.silver);
+
+    // Stars, static and seeded so every run is identical.
+    const random = mulberry32(0xca75);
+    for (let i = 0; i < 48; i += 1) {
+      const x = Math.floor(random() * W);
+      const y = Math.floor(random() * (horizon - glow - 24));
+      const size = random() < 0.2 ? 2 : 1;
+      pixelRect(g, x, y, size, size, random() < 0.3 ? VGA.silver : VGA.white);
+    }
   }
 
   private ensureTerrainTexture(): Phaser.Textures.CanvasTexture | null {
@@ -497,6 +711,10 @@ export class CatsWarsScene extends Phaser.Scene {
     return this.textures.createCanvas(key, W, H);
   }
 
+  /**
+   * Terrain painted into the canvas texture as VGA depth bands: bright rim,
+   * theme top, dithered top/mid seam, mid, dithered mid/deep seam, deep.
+   */
   private paintTerrain(): void {
     const texture = this.terrainTexture;
     if (!texture) return;
@@ -506,10 +724,7 @@ export class CatsWarsScene extends Phaser.Scene {
     const data = image.data;
     const state = this.session.state;
     const mask = state.terrain.mask;
-    const theme = state.terrain.theme;
-    const top = hexToRgb(theme.top);
-    const mid = hexToRgb(theme.mid);
-    const deep = hexToRgb(theme.deep);
+    const tones = terrainTones(state.terrain.theme);
 
     for (let x = 0; x < W; x += 1) {
       let surface = H;
@@ -526,33 +741,32 @@ export class CatsWarsScene extends Phaser.Scene {
           continue;
         }
         const depth = y - surface;
-        let r: number;
-        let g: number;
-        let b: number;
-        if (depth < 3) {
-          r = Math.min(255, top.r + 20);
-          g = Math.min(255, top.g + 20);
-          b = Math.min(255, top.b + 20);
-        } else if (depth < 15) {
-          const t = depth / 15;
-          r = top.r + (mid.r - top.r) * t;
-          g = top.g + (mid.g - top.g) * t;
-          b = top.b + (mid.b - top.b) * t;
-        } else if (depth < 40) {
-          const t = (depth - 15) / 25;
-          r = mid.r + (deep.r - mid.r) * t;
-          g = mid.g + (deep.g - mid.g) * t;
-          b = mid.b + (deep.b - mid.b) * t;
-        } else {
-          const shadow = Math.sin(depth * 0.1) * 10;
-          r = Math.max(0, deep.r - 15 + shadow);
-          g = Math.max(0, deep.g - 15 + shadow);
-          b = Math.max(0, deep.b - 15 + shadow);
-        }
-        const noise = ((x * 7 + y * 13) % 5) - 2;
-        data[offset] = clamp(r + noise, 0, 255);
-        data[offset + 1] = clamp(g + noise, 0, 255);
-        data[offset + 2] = clamp(b + noise, 0, 255);
+        const threshold = ((BAYER4[y & 3]?.[x & 3] ?? 0) + 0.5) / 16;
+        let color: Rgb;
+        if (depth < 2) color = tones.rim;
+        else if (depth < 10) color = tones.top;
+        else if (depth < 16) color = (depth - 10) / 6 > threshold ? tones.mid : tones.top;
+        else if (depth < 34) color = tones.mid;
+        else if (depth < 42) color = (depth - 34) / 8 > threshold ? tones.deep : tones.mid;
+        else color = tones.deep;
+
+        // Deterministic speckles keep the deep mass from reading flat.
+        const speckle = (x * 31 + y * 17) % 53;
+        if (speckle === 0 && depth > 18) color = tones.rim;
+        else if (speckle === 7 && depth > 26) color = tones.mid;
+
+        data[offset] = color.r;
+        data[offset + 1] = color.g;
+        data[offset + 2] = color.b;
+        data[offset + 3] = 255;
+      }
+      // Bottom edge reads as a hard floor line.
+      const bottom = (H - 1) * W + x;
+      if (mask[bottom] === 1) {
+        const offset = bottom * 4;
+        data[offset] = 0;
+        data[offset + 1] = 0;
+        data[offset + 2] = 0;
         data[offset + 3] = 255;
       }
     }
@@ -560,41 +774,81 @@ export class CatsWarsScene extends Phaser.Scene {
     texture.refresh();
   }
 
+  /** Water as dithered VGA bands with stepped wave crests. */
   private drawWater(): void {
     const g = this.waterG;
     if (!g) return;
     g.clear();
-    g.fillStyle(COL.water, 0.55);
-    g.fillRect(0, WL, W, H - WL);
-    g.lineStyle(2, COL.waterLight, 0.5);
-    for (let x = 0; x < W; x += 24) {
-      const y = WL + Math.sin((x + this.clockMs * 0.06) / 40) * 2;
-      g.lineBetween(x, y, x + 12, y);
+    const top = WL;
+    pixelRect(g, 0, top, W, H - top, WATER);
+    pixelRect(g, 0, top + 16, W, H - top - 16, WATER_DEEP);
+    ditherFill(g, 0, top + 10, W, 6, WATER, WATER_DEEP, DITHER.check50, 4);
+    ditherFill(g, 0, top, W, 4, WATER, WATER_MID, DITHER.check25, 4);
+    pixelRect(g, 0, top, W, 1, INK);
+    pixelRect(g, 0, top + 1, W, 1, WATER_MID);
+
+    const phase = Math.floor(this.clockMs / 110) % 32;
+    for (let x = -32; x < W; x += 32) {
+      const xx = x + phase;
+      pixelRect(g, xx, top + 4, 8, 1, WATER_LIGHT);
+      pixelRect(g, xx + 12, top + 4, 4, 1, WATER_MID);
+      pixelRect(g, xx + 8, top + 10, 10, 1, WATER_MID);
+      pixelRect(g, xx + 24, top + 10, 5, 1, WATER_LIGHT);
+      pixelRect(g, xx + 4, top + 22, 6, 1, WATER_MID);
+      pixelRect(g, xx + 18, top + 22, 3, 1, VGA.navy);
     }
   }
 
+  /** Weather in stamped pixels, never translucent streaks. */
   private drawWeather(): void {
     const g = this.weatherG;
     if (!g) return;
     g.clear();
     const weather = this.session.state.weather;
     if (weather === "rain") {
-      g.lineStyle(1, COL.rain, 0.35);
-      for (let i = 0; i < 40; i += 1) {
-        const x = (i * 37 + this.clockMs * 0.2) % W;
-        const y = (i * 53 + this.clockMs * 0.4) % WL;
-        g.lineBetween(x, y, x - 3, y + 10);
+      const step = Math.floor(this.clockMs / 90);
+      for (let i = 0; i < 44; i += 1) {
+        const x = wrap(i * 37 + step * 2, W);
+        const y = wrap(i * 53 + step * 4, WL);
+        pixelLine(g, x, y, x - 3, y + 8, i % 3 === 0 ? VGA.silver : MIX.inkMuted, 1);
       }
     } else if (weather === "snow") {
-      g.fillStyle(COL.snow, 0.6);
-      for (let i = 0; i < 36; i += 1) {
-        const x = (i * 43 + Math.sin(this.clockMs / 900 + i) * 20 + this.clockMs * 0.02) % W;
-        const y = (i * 67 + this.clockMs * 0.03) % WL;
-        g.fillCircle(x, y, 2);
+      const step = Math.floor(this.clockMs / 120);
+      for (let i = 0; i < 38; i += 1) {
+        const x = wrap(i * 43 + Math.floor(Math.sin(step / 8 + i) * 16) + step * 2, W);
+        const y = wrap(i * 67 + step * 2, WL);
+        pixelRect(g, x, y, i % 4 === 0 ? 3 : 2, 2, i % 3 === 0 ? VGA.white : MIX.silverLight);
       }
     }
   }
 
+  /** Supply crates as beveled OS-floppy boxes with stamped glyphs. */
+  private drawCrates(): void {
+    const g = this.crateG;
+    if (!g) return;
+    g.clear();
+    for (const crate of this.session.state.crates) {
+      const x = Math.round(crate.x);
+      const y = Math.round(crate.y);
+      if (crate.vy > 0.4) {
+        for (let i = 1; i <= 3; i += 1) {
+          pixelRect(g, x - 4 - (i % 2) * 2, y + 8 + i * 3, 2, 2, MIX.inkMuted);
+        }
+      }
+      hardShadow(g, x - 8, y - 8, 16, 16, 2);
+      bevelRect(g, x - 8, y - 8, 16, 16, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      const inner = crate.kind === "h" ? VGA.green : crate.kind === "a" ? MIX.deepOlive : VGA.navy;
+      pixelRect(g, x - 6, y - 6, 12, 12, inner);
+      stampSprite(g, CRATE_ICONS[crate.kind] ?? CRATE_ICONS.h!, { X: VGA.white }, x, y, 2);
+    }
+  }
+
+  /** Cats as 2x stamped sprites with team skins, bevel light and sunken HP wells. */
   private drawCats(): void {
     const g = this.catG;
     if (!g) return;
@@ -602,71 +856,114 @@ export class CatsWarsScene extends Phaser.Scene {
     const state = this.session.state;
     state.cats.forEach((cat, index) => {
       if (!cat.alive) return;
-      const color = cat.team === 0 ? COL.orange : COL.teal;
-      const shade = cat.team === 0 ? COL.orangeDark : COL.tealDark;
-      g.fillStyle(COL.shadow, 0.25);
-      g.fillEllipse(cat.x, cat.y, 22, 6);
-      g.fillStyle(color, 1);
-      g.fillEllipse(cat.x, cat.y - 9, 16, 20);
-      g.fillCircle(cat.x + cat.dir * 2, cat.y - 20, 7);
-      g.fillTriangle(cat.x - 1 + cat.dir * 2, cat.y - 25, cat.x - 6 + cat.dir * 2, cat.y - 33, cat.x + 2 + cat.dir * 2, cat.y - 27);
-      g.fillTriangle(cat.x + 3 + cat.dir * 2, cat.y - 25, cat.x + 8 + cat.dir * 2, cat.y - 32, cat.x + 9 + cat.dir * 2, cat.y - 24);
-      g.fillStyle(COL.ink, 1);
-      g.fillCircle(cat.x - 2 + cat.dir * 2, cat.y - 21, 1.4);
-      g.fillCircle(cat.x + 4 + cat.dir * 2, cat.y - 21, 1.4);
-      g.lineStyle(3, shade, 1);
-      g.beginPath();
-      g.moveTo(cat.x - cat.dir * 7, cat.y - 8);
-      g.lineTo(cat.x - cat.dir * 14, cat.y - 15);
-      g.strokePath();
+      const skin = TEAM_SKINS[cat.team] ?? TEAM_SKINS[0]!;
+      const palette = CAT_PALETTES[cat.team] ?? CAT_PALETTES[0]!;
+      const x = Math.round(cat.x);
+      const y = Math.round(cat.y);
+
+      // Contact shadow, then a tail on the side opposite the facing.
+      pixelEllipse(g, x, y + 1, 10, 2, MIX.deepGray);
+      const back = -cat.dir;
+      pixelRect(g, x + back * 13, y - 6, 2, 6, skin.dark);
+      pixelRect(g, x + back * 15, y - 11, 2, 6, skin.base);
+
+      stampSprite(g, CAT_ROWS, palette, x, y - 13, 2);
+
+      // Pupils look toward the aim; whiskers poke past the muzzle.
+      pixelRect(g, x - 7 + cat.dir * 2, y - 17, 1, 1, VGA.white);
+      pixelRect(g, x + 5 + cat.dir * 2, y - 17, 1, 1, VGA.white);
+      pixelRect(g, x - 18, y - 14, 5, 1, MIX.silverLight);
+      pixelRect(g, x + 13, y - 14, 5, 1, MIX.silverLight);
+
+      // Status marks, stepped and colour-coded.
+      const blink = Math.floor(this.clockMs / 160) % 2 === 0;
+      if (cat.status.frozen > 0) {
+        pixelRect(g, x - 20, y - 28, 7, 2, VGA.cyan);
+        pixelRect(g, x - 18, y - 30, 2, 7, VGA.cyan);
+      }
+      if (cat.status.burning > 0 && blink) {
+        pixelRect(g, x + 7, y - 28, 2, 5, VGA.red);
+        pixelRect(g, x + 9, y - 31, 2, 4, VGA.yellow);
+      }
+      if (cat.status.poisoned > 0) {
+        pixelRect(g, x + 9, y - 24, 3, 3, VGA.green);
+        pixelRect(g, x + 7, y - 21, 2, 2, VGA.lime);
+      }
+
+      // HP: sunken black well with a segmented meter.
       const ratio = clamp(cat.hp / (cat.maxHp || 100), 0, 1);
-      g.fillStyle(COL.ink, 0.7);
-      g.fillRect(cat.x - 14, cat.y - 42, 28, 4);
-      g.fillStyle(ratio > 0.5 ? COL.green : ratio > 0.25 ? COL.amber : COL.red, 1);
-      g.fillRect(cat.x - 14, cat.y - 42, 28 * ratio, 4);
+      const bx = x - 14;
+      const by = y - 38;
+      wellRect(g, bx, by, 28, 6, INK, { light: MIX.silverLight, dark: CHROME_DARK, thickness: 1 });
+      const meter = ratio > 0.5 ? VGA.lime : ratio > 0.25 ? VGA.yellow : VGA.red;
+      const filled = Math.round(ratio * 8);
+      for (let segment = 0; segment < filled; segment += 1) {
+        pixelRect(g, bx + 2 + segment * 3, by + 2, 2, 2, meter);
+      }
+
+      // Marker over the cat whose turn it is, bobbing on a stepped sine.
       if (index === state.cur && state.phase !== "over") {
-        const bob = Math.sin(this.clockMs / 180) * 2;
-        g.fillStyle(COL.white, 1);
-        g.fillTriangle(cat.x - 5, cat.y - 52 + bob, cat.x + 5, cat.y - 52 + bob, cat.x, cat.y - 45 + bob);
+        const bob = Math.floor((Math.sin(this.clockMs / 220) + 1) * 1.5) * 2;
+        const ay = by - 10 - bob;
+        fillPolygon(g, [[x - 6, ay], [x + 6, ay], [x, ay + 6]], INK);
+        fillPolygon(g, [[x - 4, ay + 1], [x + 4, ay + 1], [x, ay + 5]], VGA.white);
       }
     });
   }
 
+  /** Mines, animals and civilians as stamped sprites with per-type palettes. */
   private drawWalkers(): void {
     const g = this.walkerG;
     if (!g) return;
     g.clear();
+    const blink = Math.floor(this.clockMs / 180) % 2 === 0;
     for (const walker of this.session.state.walkers) {
+      const x = Math.round(walker.x);
+      const y = Math.round(walker.y);
       if (walker.type === "mine_placed") {
-        g.fillStyle(walker.armed ? COL.red : COL.amber, 1);
-        g.fillCircle(walker.x, walker.y, 5);
-        g.fillStyle(COL.ink, 1);
-        g.fillCircle(walker.x, walker.y, 2);
-        continue;
-      }
-      if (walker.type === "cow") {
-        g.fillStyle(COL.brown, 1);
-        g.fillEllipse(walker.x, walker.y - 4, 16, 10);
-        g.fillStyle(COL.white, 1);
-        g.fillCircle(walker.x + walker.dir * 6, walker.y - 8, 4);
+        pixelEllipse(g, x, y, 6, 4, INK);
+        pixelEllipse(g, x, y - 1, 4, 3, walker.armed ? VGA.red : MIX.inkMuted);
+        pixelRect(g, x - 7, y - 1, 2, 2, MIX.inkMuted);
+        pixelRect(g, x + 6, y - 1, 2, 2, MIX.inkMuted);
+        pixelRect(g, x - 1, y - 6, 2, 2, blink ? VGA.yellow : VGA.maroon);
         continue;
       }
       if (walker.type === "mole") {
-        g.fillStyle(COL.brown, 1);
-        g.fillCircle(walker.x, walker.y - 3, 5);
+        pixelEllipse(g, x, y, 8, 3, MIX.deepOlive);
+        pixelEllipse(g, x, y - 3, 4, 4, MIX.brownLight);
+        pixelRect(g, x - 2, y - 4, 2, 2, VGA.maroon);
+        pixelRect(g, x + 1, y - 4, 2, 2, VGA.maroon);
         continue;
       }
-      if (walker.type === "skunk") {
-        g.fillStyle(COL.ink, 1);
-        g.fillEllipse(walker.x, walker.y - 4, 14, 8);
-        g.fillStyle(COL.white, 1);
-        g.fillRect(walker.x - 2, walker.y - 10, 4, 8);
-        continue;
+
+      let rows: readonly string[] = BEAST_ROWS;
+      let palette: Record<string, number>;
+      if (walker.type === "cow") {
+        palette = { o: INK, b: VGA.white, l: MIX.silverLight, d: MIX.inkMuted, h: MIX.brown };
+      } else if (walker.type === "skunk") {
+        palette = { o: INK, b: VGA.black, l: MIX.deepGray, d: INK, h: VGA.white };
+        pixelRect(g, x - 1, y - 16, 2, 10, VGA.white);
+      } else if (walker.type === "sheep" || walker.type === "super_sheep") {
+        palette = { o: INK, b: VGA.white, l: MIX.silverLight, d: MIX.inkMuted, h: VGA.black };
+        if (walker.type === "super_sheep") pixelRect(g, x - 4, y - 14, 8, 2, VGA.red);
+      } else if (walker.type === "granny") {
+        rows = PERSON_ROWS;
+        palette = { o: INK, B: VGA.purple, L: VGA.magenta, H: VGA.white, F: MIX.brownLight };
+      } else if (walker.type === "salvation") {
+        rows = PERSON_ROWS;
+        palette = { o: INK, B: VGA.olive, L: VGA.yellow, H: VGA.white, F: MIX.brownLight };
+      } else {
+        palette = { o: INK, b: VGA.silver, l: VGA.white, d: MIX.inkMuted, h: MIX.inkMuted };
       }
-      const color = walker.type === "granny" ? COL.purple : walker.type === "salvation" ? COL.amber : COL.white;
-      g.fillStyle(color, 1);
-      g.fillEllipse(walker.x, walker.y - 4, 14, 9);
-      g.fillCircle(walker.x + walker.dir * 5, walker.y - 9, 4);
+
+      const person = rows === PERSON_ROWS;
+      stampSprite(g, rows, palette, x, y - (person ? 11 : 6), 2);
+      if (!person) {
+        const head = palette.h ?? VGA.white;
+        const hx = x + walker.dir * 10;
+        pixelRect(g, hx - 2, y - 12, 5, 5, head);
+        pixelRect(g, hx - 2 + (walker.dir > 0 ? 3 : 0), y - 10, 2, 2, INK);
+      }
     }
   }
 
@@ -679,6 +976,7 @@ export class CatsWarsScene extends Phaser.Scene {
     if (this.fx.length > 24) this.fx.splice(0, this.fx.length - 24);
   }
 
+  /** Explosions and hits as stepped pixel bursts that swap palette per step. */
   private drawEffects(): void {
     const g = this.fxG;
     if (!g) return;
@@ -686,46 +984,82 @@ export class CatsWarsScene extends Phaser.Scene {
     for (const effect of this.fx) {
       const age = (this.clockMs - effect.born) / 500;
       if (age >= 1) continue;
-      const alpha = 1 - age;
+      const step = Math.min(3, Math.floor(age * 4));
+      const x = Math.round(effect.x);
+      const y = Math.round(effect.y);
+      const radius = Math.max(2, Math.round((effect.radius * (0.5 + step * 0.5)) / 2) * 2);
+
       if (effect.kind === "boom") {
-        g.lineStyle(3, COL.amber, alpha);
-        g.strokeCircle(effect.x, effect.y, effect.radius * (0.4 + age * 1.4));
-        g.fillStyle(COL.orange, alpha * 0.4);
-        g.fillCircle(effect.x, effect.y, Math.max(1, effect.radius * 0.5 * alpha));
+        const ring = step === 0 ? VGA.white : step === 1 ? VGA.yellow : step === 2 ? MIX.brown : VGA.maroon;
+        pixelEllipseOutline(g, x, y, radius, Math.max(1, radius - 2), ring, 2);
+        if (step <= 1) {
+          ditherEllipse(g, x, y, Math.max(1, radius - 3), Math.max(1, radius - 4), VGA.yellow, {
+            cellX: 2,
+            cellY: 2,
+          });
+        }
+        if (step === 0) pixelRect(g, x - 2, y - 2, 4, 4, VGA.white);
       } else if (effect.kind === "splash") {
-        g.lineStyle(2, COL.waterLight, alpha);
-        g.strokeCircle(effect.x, effect.y, 8 + age * 20);
+        const color = step < 2 ? VGA.cyan : MIX.deepTeal;
+        pixelRect(g, x - radius, y, radius * 2, 1, color);
+        pixelRect(g, x - radius + 3, y - 2, 6, 1, color);
+        pixelRect(g, x + radius - 6, y - 3, 4, 1, color);
       } else if (effect.kind === "hit") {
-        g.fillStyle(COL.red, alpha);
-        g.fillCircle(effect.x, effect.y, 4 + age * 8);
+        const color = step < 2 ? VGA.red : VGA.maroon;
+        pixelRect(g, x - 1 - step, y, 2 + step * 2, 2, color);
+        pixelRect(g, x, y - 1 - step, 2, 2 + step * 2, color);
       } else if (effect.kind === "pick") {
-        g.fillStyle(COL.green, alpha);
-        g.fillCircle(effect.x, effect.y, 5 + age * 10);
+        const color = step < 2 ? VGA.lime : VGA.green;
+        pixelRect(g, x - 1, y - 1 - step * 2, 2, 2, color);
+        pixelRect(g, x - 1 - step * 2, y - 1, 2, 2, color);
+        pixelRect(g, x + step * 2, y - 1, 2, 2, color);
+      } else if (effect.kind === "melee") {
+        const color = step < 2 ? VGA.white : VGA.silver;
+        pixelRect(g, x - 4 - step * 2, y - 1, 3, 2, color);
+        pixelRect(g, x + 2 + step * 2, y - 1, 3, 2, color);
+      } else if (effect.kind === "jump") {
+        pixelRect(g, x - 3, y - step, 2, 2, MIX.inkMuted);
+        pixelRect(g, x + 2, y - step, 2, 2, MIX.silverLight);
       } else {
-        g.fillStyle(COL.white, alpha);
-        g.fillCircle(effect.x, effect.y, 3 + age * 6);
+        pixelRect(g, x - 1, y - 1, 2, 2, step < 2 ? VGA.yellow : MIX.brown);
+        if (step === 0) pixelRect(g, x - 3, y, 6, 1, VGA.white);
       }
     }
     this.fx = this.fx.filter((effect) => this.clockMs - effect.born < 500);
   }
 
-  private drawProjectiles(): void {    const g = this.projG;
+  /** Projectiles as chunky pixel clusters with a stepped tail and fuse spark. */
+  private drawProjectiles(): void {
+    const g = this.projG;
     if (!g) return;
     g.clear();
     for (const projectile of this.session.state.projs) {
+      const x = Math.round(projectile.x);
+      const y = Math.round(projectile.y);
       const color = projectileColor(projectile.kind);
-      const radius = projectileRadius(projectile.kind);
+      const r = Math.max(1, Math.round(projectileRadius(projectile.kind) / 2));
+
       if (projectile.kind === "fire") {
-        g.fillStyle(color, 0.5);
-        g.fillCircle(projectile.x, projectile.y, radius * 1.6);
+        ditherEllipse(g, x, y, r + 3, r + 2, VGA.maroon, { cellX: 2, cellY: 2 });
+        pixelEllipse(g, x, y, r, r, color);
+        pixelRect(g, x - 1, y - 1, 2, 2, VGA.white);
+        continue;
       }
-      g.fillStyle(color, 1);
-      g.fillCircle(projectile.x, projectile.y, radius);
-      g.fillStyle(COL.white, 0.7);
-      g.fillCircle(projectile.x - radius * 0.3, projectile.y - radius * 0.3, Math.max(1, radius * 0.35));
+
+      const tx = projectile.vx === 0 ? 0 : projectile.vx > 0 ? -1 : 1;
+      const ty = projectile.vy === 0 ? 0 : projectile.vy > 0 ? -1 : 1;
+      pixelRect(g, x + tx * (r + 2), y + ty * (r + 2), 2, 2, MIX.deepOlive);
+      pixelRect(g, x + tx * (r + 4), y + ty * (r + 4), 1, 1, MIX.inkMuted);
+      pixelEllipse(g, x, y, r, r, color);
+      pixelRect(g, x - 1, y - 1, 2, 1, VGA.white);
+      pixelRect(g, x, y + 1, 2, 1, MIX.deepMaroon);
+      if ((projectile.kind === "mine" || projectile.kind === "dynamite") && Math.floor(this.clockMs / 180) % 2 === 0) {
+        pixelRect(g, x - 1, y - r - 3, 2, 2, VGA.yellow);
+      }
     }
   }
 
+  /** Aim guide: stepped dots, an air crosshair and a beveled power well. */
   private drawAim(): void {
     const g = this.aimG;
     if (!g) return;
@@ -736,32 +1070,103 @@ export class CatsWarsScene extends Phaser.Scene {
     if (!cat) return;
 
     if (airSelected(state)) {
-      g.lineStyle(1, COL.white, 0.3);
-      g.lineBetween(state.airX, 0, state.airX, WL);
-      g.lineStyle(2, COL.amber, 0.9);
-      g.strokeCircle(state.airX, WL / 2, 12);
-      g.lineBetween(state.airX - 18, WL / 2, state.airX + 18, WL / 2);
-      g.lineBetween(state.airX, WL / 2 - 18, state.airX, WL / 2 + 18);
+      const x = Math.round(state.airX);
+      for (let y = 0; y < WL; y += 10) pixelRect(g, x, y, 1, 5, MIX.inkMuted);
+      const cy = Math.round(WL / 2);
+      pixelRect(g, x - 13, cy, 9, 1, VGA.yellow);
+      pixelRect(g, x + 5, cy, 9, 1, VGA.yellow);
+      pixelRect(g, x, cy - 13, 1, 9, VGA.yellow);
+      pixelRect(g, x, cy + 5, 1, 9, VGA.yellow);
+      if (Math.floor(this.clockMs / 200) % 2 === 0) pixelRect(g, x - 2, cy - 2, 4, 4, VGA.white);
+      else pixelRect(g, x - 1, cy - 1, 2, 2, VGA.yellow);
       return;
     }
 
     const points = previewTrajectory(state, 64);
     points.forEach((point, index) => {
-      g.fillStyle(COL.aim, Math.max(0.15, 0.85 - index * 0.012));
-      g.fillCircle(point.x, point.y, Math.max(1, 3 - index * 0.03));
+      if (index % 3 !== 0) return;
+      const color = index < 18 ? AIM : index < 36 ? VGA.silver : MIX.inkMuted;
+      pixelRect(g, Math.round(point.x), Math.round(point.y), 2, 2, color);
     });
 
+    // Power meter, clamped away from the top HUD plates.
     const fraction = state.power / 100;
-    g.fillStyle(COL.ink, 0.8);
-    g.fillRoundedRect(cat.x - 50, cat.y - 60, 100, 10, 5);
-    g.fillStyle(fraction > 0.75 ? COL.red : fraction > 0.45 ? COL.amber : COL.green, 1);
-    g.fillRoundedRect(cat.x - 48, cat.y - 58, 96 * fraction, 6, 3);
+    const meterW = 96;
+    const meterH = 12;
+    const mx = Math.round(cat.x - meterW / 2);
+    const my = Math.max(48, Math.round(cat.y - 72));
+    hardShadow(g, mx, my, meterW, meterH, 2);
+    bevelRect(g, mx, my, meterW, meterH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, mx + 4, my + 4, meterW - 8, meterH - 8, INK, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const segments = 11;
+    for (let i = 0; i < segments; i += 1) {
+      if ((i + 0.5) / segments > fraction) continue;
+      const color = fraction > 0.75 ? VGA.red : fraction > 0.45 ? VGA.yellow : VGA.lime;
+      pixelRect(g, mx + 5 + i * 8, my + 5, 6, 2, color);
+    }
   }
 
   private drawText(): void {
     const state = this.session.state;
-    this.bannerText?.setText(state.banner).setVisible(state.bannerTime > 0);
+    const banner = this.bannerText;
+    if (banner) {
+      this.bannerShown = state.bannerTime > 0 && state.banner.length > 0;
+      banner.setText(this.bannerShown ? state.banner : "").setVisible(this.bannerShown);
+    }
     this.windText?.setText(`WIND ${windLabel(state.wind)}`);
+  }
+
+  /** Top HUD plates: team swatch, wind well and the banner title plate. */
+  private drawPlate(): void {
+    const g = this.plateG;
+    if (!g) return;
+    g.clear();
+    const state = this.session.state;
+
+    bevelRect(g, 12, 12, 24, 24, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, 15, 15, 18, 18, INK, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 1 });
+    const skin = TEAM_SKINS[state.turnTeam] ?? TEAM_SKINS[0]!;
+    pixelRect(g, 19, 19, 10, 10, skin.base);
+    pixelRect(g, 19, 19, 10, 2, skin.light);
+    pixelRect(g, 19, 27, 10, 2, skin.dark);
+
+    const windW = 112;
+    const windX = W - 12 - windW;
+    bevelRect(g, windX, 12, windW, 22, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, windX + 3, 15, windW - 6, 16, INK, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 1 });
+
+    if (!this.bannerShown) return;
+    const textW = this.bannerText && Number.isFinite(this.bannerText.width) ? Math.ceil(this.bannerText.width) : 320;
+    const width = Math.min(W - 220, Math.max(140, textW + 24));
+    const x = Math.round(W / 2 - width / 2);
+    hardShadow(g, x, 8, width, 34, 2);
+    bevelRect(g, x, 8, width, 34, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 3, 11, width - 6, 28, VGA.navy);
+    pixelRect(g, x + 3, 11, width - 6, 1, MIX.deepNavy);
   }
 
   /* --------------------------------- HUD --------------------------------- */
@@ -805,7 +1210,7 @@ export class CatsWarsScene extends Phaser.Scene {
       grid.append(button);
     });
     this.shell.showDialog("weapons", {
-      title: `Weapons \u00b7 line ${WEAPONS[state.weapon]?.line ?? 1}`,
+      title: `Weapons \u00b7 ${TEAMS[team]?.name ?? "Team"} \u00b7 line ${WEAPONS[state.weapon]?.line ?? 1}`,
       wide: true,
       body: grid,
       actions: [{ label: "Close" }],

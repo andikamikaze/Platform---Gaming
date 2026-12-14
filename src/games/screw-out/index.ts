@@ -1,22 +1,24 @@
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import { ScrewOutScene } from "./scene";
 
 class ScrewOutGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
+  private readonly mainMenu?: MainMenuHost;
   private readonly scene: ScrewOutScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
     this.shell = shell;
+    this.mainMenu = mainMenu;
     this.scene = new ScrewOutScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
-      onMenu: () => this.showMenu(),
+      onMenu: () => this.mainMenu?.show(),
     });
     this.scenes = [this.scene];
-    this.showMenu();
   }
 
   pause(paused: boolean): void {
@@ -39,88 +41,89 @@ class ScrewOutGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const refresh = (): void => this.cheats();
-    const session = this.scene.session;
-    this.shell.showDialog("cheats", {
-      title: "Cheat workshop",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheats tag the run so best scores are not saved, but they never block campaign progress.",
-      }),
-      actions: [
-        {
-          label: `Freeze timer: ${session.frozen ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleFreezeCheat();
-            refresh();
-          },
-        },
-        {
-          label: `Auto-play: ${session.autoPlay ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleAutoCheat();
-            refresh();
-          },
-        },
-        {
-          label: `X-ray buried screws: ${session.xray ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleXrayCheat();
-            refresh();
-          },
-        },
-        { label: "+30 seconds", onClick: () => this.scene.addTimeCheat() },
-        { label: "Empty the tray", onClick: () => this.scene.emptyTrayCheat() },
-        { label: "Auto-solve one screw", onClick: () => this.scene.solveOneCheat() },
-        { label: "Pop the top panel", onClick: () => this.scene.popTopCheat() },
-        { label: "Skip this level", onClick: () => this.scene.skipLevelCheat() },
-      ],
+    this.shell.showCheats(() => {
+      const session = this.scene.session;
+      return {
+        note: "Cheats tag the run so best scores are not saved, but they never block campaign progress.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("freeze", "Freeze timer", session.frozen, () =>
+              this.scene.toggleFreezeCheat(),
+            ),
+            cheatToggle("auto", "Auto-play", session.autoPlay, () => this.scene.toggleAutoCheat()),
+            cheatToggle("xray", "X-ray buried screws", session.xray, () =>
+              this.scene.toggleXrayCheat(),
+            ),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("time", "+30 seconds", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.addTimeCheat();
+            }),
+            cheatAction("tray", "Empty the tray", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.emptyTrayCheat();
+            }),
+            cheatAction("solve", "Auto-solve one screw", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.solveOneCheat();
+            }),
+            cheatAction("pop", "Pop the top panel", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.popTopCheat();
+            }),
+            cheatAction("skip", "Skip this level", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.skipLevelCheat();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
   destroy(): void {}
 
-  private showMenu(): void {
+  menu(): GameMenuData {
     this.shell.hideDialog("result");
-    this.shell.hideDialog("help");
-    this.shell.hideDialog("cheats");
     const session = this.scene.session;
     const unlocked = session.unlocked;
-    const actions: DialogAction[] = [];
+    const actions: GameMenuData["actions"] = [];
 
     if (unlocked > 1) {
       actions.push({
+        id: "continue",
         label: `Continue L${unlocked}`,
-        variant: "primary",
-        onClick: () => this.scene.startGame("solo", unlocked),
+        primary: true,
+        onSelect: () => this.scene.startGame("solo", unlocked),
       });
     } else {
-      actions.push({ label: "Play solo", variant: "primary", onClick: () => this.scene.startGame("solo", 1) });
+      actions.push({
+        id: "solo",
+        label: "Play solo",
+        primary: true,
+        onSelect: () => this.scene.startGame("solo", 1),
+      });
     }
-    actions.push({ label: "Vs bot", onClick: () => this.scene.startGame("bot", unlocked) });
+    actions.push({ id: "bot", label: "Vs bot", onSelect: () => this.scene.startGame("bot", unlocked) });
     if (unlocked > 1) {
-      actions.push({ label: "From level 1", onClick: () => this.scene.startGame("solo", 1) });
+      actions.push({ id: "from-1", label: "From level 1", onSelect: () => this.scene.startGame("solo", 1) });
     }
-    actions.push({ label: "How to play", close: false, onClick: () => this.help() });
+    actions.push({ id: "help", label: "How to play", keepOpen: true, onSelect: () => this.help() });
 
-    this.shell.showDialog("start", {
+    return {
+      eyebrow: "Puzzle",
       title: "Screw Out",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Unscrew stacked panels into a 3-colour tray before the clock runs out. The third screw of a colour clears its slot.",
-        }),
-        h("p", {
-          text: `Campaign: unlocked level ${unlocked} \u00b7 best cleared ${session.bestLevel}.`,
-        }),
-      ),
+      tagline:
+        "Unscrew stacked panels into a 3-colour tray before the clock runs out. The third screw of a colour clears its slot.",
+      badges: ["Solo", "Vs Bot"],
+      stats: [
+        { label: "TERBUKA", value: `L${unlocked}` },
+        { label: "BEST", value: String(session.bestLevel) },
+      ],
       actions,
-    });
+      note: "Campaign: 100 level handcrafted, lalu endless 101+.",
+    };
   }
 }
 
@@ -190,7 +193,7 @@ export const screwOutGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new ScrewOutGame(shell);
+  create({ shell, mainMenu }) {
+    return new ScrewOutGame(shell, mainMenu);
   },
 };

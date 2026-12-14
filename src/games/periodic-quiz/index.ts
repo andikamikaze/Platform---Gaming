@@ -2,6 +2,7 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import { LIVES, MAX_LIVES, TURN_MS, type PqQuestion } from "./logic";
@@ -62,10 +63,13 @@ class PeriodicQuizGame implements GameInstance {
 
   cheats(): void {
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
@@ -74,33 +78,23 @@ class PeriodicQuizGame implements GameInstance {
     const session = scene.session;
     const run = (action: PqCheatAction, close: boolean): void => {
       const done = scene.runCheat(action);
-      if (close && done) {
-        this.shell.hideDialog("cheats");
-        return;
-      }
-      this.cheats();
+      if (close && done) this.shell.hideDialog("cheats");
     };
-    const button = (label: string, action: PqCheatAction, close = false): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: () => run(action, close) }, label);
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Practice aids from the legacy game. Any cheat marks the run as assisted and disables best-score saving.",
-        }),
-        button(`Reveal answer: ${session.revealAnswer ? "ON" : "OFF"}`, "reveal"),
-        button(`50:50: ${session.fifty ? "USED" : "USE"}`, "fifty"),
-        button(`Hint: ${session.hintVisible ? "SHOWN" : "USE"}`, "hint"),
-        button(`+1 life (${session.lives}/${MAX_LIVES})`, "life"),
-        button("Skip question", "skip", true),
-        button("Auto-solve", "solve", true),
-      ),
-      actions: [{ label: "Close" }],
-    });
+    this.shell.showCheats(() => ({
+      note: "Practice aids from the legacy game. Any cheat marks the run as assisted and disables best-score saving.",
+      sections: [
+        cheatSection("cheats", "Cheats", [
+          cheatToggle("reveal", "Reveal answer", session.revealAnswer, () => run("reveal", false)),
+          cheatAction("fifty", session.fifty ? "50:50 (used)" : "50:50", () => run("fifty", false)),
+          cheatAction("hint", session.hintVisible ? "Hint (shown)" : "Hint", () => run("hint", false)),
+          cheatAction("life", `+1 life (${session.lives}/${MAX_LIVES})`, () => run("life", false)),
+          cheatAction("skip", "Skip question", () => run("skip", true)),
+          cheatAction("solve", "Auto-solve", () => run("solve", true)),
+          cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+        ]),
+      ],
+    }));
   }
 
   levels(): void {

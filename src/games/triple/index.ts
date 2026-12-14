@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TripleScene } from "./scene";
 
@@ -37,23 +38,18 @@ class TripleGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        { class: "shell-cheats" },
-        cheatButton("+30 seconds", () => this.scene.cheatTime()),
-        cheatButton("Clear a strike", () => this.scene.cheatStrike()),
-        cheatButton("Reveal a set", () => this.scene.cheatReveal()),
-      ),
+    this.shell.showCheats({
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("time", "+30 seconds", () => this.scene.cheatTime()),
+          cheatAction("strike", "Clear a strike", () => this.scene.cheatStrike()),
+          cheatAction("reveal", "Reveal a set", () => this.scene.cheatReveal()),
+        ]),
+      ],
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
 }
 
 function helpBody(): HTMLElement {

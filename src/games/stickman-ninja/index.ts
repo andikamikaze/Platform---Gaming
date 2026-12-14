@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatNumber, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEAT_KEYS, CHEAT_LABELS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -46,151 +47,50 @@ class StickmanNinjaGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const state = this.scene.cheatState();
-    const session = this.scene.session;
-    const def = session.level;
+    const scene = this.scene;
 
-    const toggles = CHEAT_KEYS.map((key) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.applyCheat(key);
-            this.cheats();
-          },
-        },
-        `${CHEAT_LABELS[key]}: ${state[key] ? "ON" : "OFF"}`,
-      ),
-    );
-
-    const actions = (["tp-scroll", "tp-gate", "win"] as const).map((action) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.applyCheat(action);
-            if (action === "win") this.shell.hideDialog("cheats");
-            else this.cheats();
-          },
-        },
-        action === "tp-scroll" ? "To scroll" : action === "tp-gate" ? "To gate" : "Win",
-      ),
-    );
-
-    const levelInput = h("input", {
-      type: "number",
-      min: 1,
-      max: MAX_LEVEL,
-      value: String(session.levelIndex),
-      "aria-label": "Level number",
+    this.shell.showCheats(() => {
+      const session = scene.session;
+      const state = scene.cheatState();
+      const def = session.level;
+      const levelNote = `Level ${session.levelIndex}${session.levelIndex > CAMPAIGN_LEVELS ? " (Endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 target ${def.target.time}s \u00b7 alarm \u2264 ${def.target.alarms} \u00b7 koin ${def.target.coins}`;
+      const progressNote = `100 level handcrafted, lalu generator endless 101+. Rekor skor ${session.bestScore || "\u2014"} \u00b7 level terbaik ${session.bestLevel || "\u2014"}. Menang ${session.wins} - kalah ${session.losses}.`;
+      return {
+        note: `Cheat mempermudah run, tapi skor terbaik tidak disimpan selama cheat dipakai. ${levelNote} ${progressNote}`,
+        sections: [
+          cheatSection(
+            "toggles",
+            "Cheats",
+            CHEAT_KEYS.map((key) =>
+              cheatToggle(key, CHEAT_LABELS[key], state[key], () => scene.applyCheat(key)),
+            ),
+          ),
+          cheatSection("actions", "Actions", [
+            cheatAction("tp-scroll", "To scroll", () => scene.applyCheat("tp-scroll")),
+            cheatAction("tp-gate", "To gate", () => scene.applyCheat("tp-gate")),
+            cheatAction("win", "Win", () => {
+              scene.applyCheat("win");
+              this.shell.hideDialog("cheats");
+            }),
+          ]),
+          cheatSection("settings", "Settings", [
+            cheatAction("mode", `Mode: ${session.mode === "bot" ? "Race vs Bot" : "Solo"}`, () =>
+              scene.toggleMode(),
+            ),
+            cheatToggle("hint", "Hint", session.hintOn, () => scene.toggleHint()),
+            cheatToggle("sound", "Sound", !session.muted, () => scene.toggleMute()),
+          ]),
+          cheatSection("level", "Level", [
+            cheatAction("prev", "\u25c0 Level", () => scene.previousLevel()),
+            cheatAction("next", "Level \u25b6", () => scene.nextLevel()),
+            cheatNumber("level", "Level", session.levelIndex, (value) => scene.loadLevel(value), {
+              min: 1,
+              max: MAX_LEVEL,
+            }),
+          ]),
+        ],
+      };
     });
-
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat mempermudah run, tapi skor terbaik tidak disimpan selama cheat dipakai.",
-      }),
-      h("div", { class: "shell-cheats" }, ...toggles),
-      h("div", { class: "shell-cheats" }, ...actions),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.toggleMode();
-              this.cheats();
-            },
-          },
-          `Mode: ${session.mode === "bot" ? "Race vs Bot" : "Solo"}`,
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.toggleHint();
-              this.cheats();
-            },
-          },
-          `Hint: ${session.hintOn ? "ON" : "OFF"}`,
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.toggleMute();
-              this.cheats();
-            },
-          },
-          `Sound: ${session.muted ? "OFF" : "ON"}`,
-        ),
-      ),
-      h(
-        "p",
-        {
-          class: "shell-cheat-note",
-          text: `Level ${session.levelIndex}${session.levelIndex > CAMPAIGN_LEVELS ? " (Endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 target ${def.target.time}s \u00b7 alarm \u2264 ${def.target.alarms} \u00b7 koin ${def.target.coins}`,
-        },
-      ),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.previousLevel();
-              this.cheats();
-            },
-          },
-          "\u25c0 Level",
-        ),
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              this.scene.nextLevel();
-              this.cheats();
-            },
-          },
-          "Level \u25b6",
-        ),
-        levelInput,
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => this.scene.loadLevel(Number(levelInput.value)),
-          },
-          "Load level",
-        ),
-      ),
-      h("p", {
-        class: "shell-cheat-note",
-        text: `100 level handcrafted, lalu generator endless 101+. Rekor skor ${session.bestScore || "\u2014"} \u00b7 level terbaik ${session.bestLevel || "\u2014"}. Menang ${session.wins} - kalah ${session.losses}.`,
-      }),
-    );
-
-    this.shell.showDialog("cheats", { title: "Cheats", wide: true, body });
   }
 
   destroy(): void {}
@@ -248,6 +148,7 @@ export const stickmanNinjaGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "time", label: "TIME", initial: "0.0s" },

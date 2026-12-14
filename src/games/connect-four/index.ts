@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineConnectAction, OnlineConnectState } from "./online";
 import { ConnectFourScene } from "./scene";
@@ -48,63 +49,44 @@ class ConnectFourGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Offline games only. Cheat wins still unlock levels, but do not count toward the best streak.",
-      }),
-      actions: [
-        {
-          label: `Weak AI (random moves): ${scene.weakEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleWeakCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Threat scanner (win in 1-3): ${scene.threatsEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleThreatsCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Best move hint (auto): ${scene.hintEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleHintCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Skip AI turn (once): ${scene.skipArmed ? "ARMED" : "ARM"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleSkipCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `AI strength: ${scene.aiStrength}`,
-          close: false,
-          onClick: () => {
-            scene.toggleDifficultyCheat();
-            this.cheats();
-          },
-        },
-        { label: "Undo my last move", onClick: () => scene.undoCheat() },
+    this.shell.showCheats(() => ({
+      note: "Offline games only. Cheat wins still unlock levels, but do not count toward the best streak.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("weak", "Weak AI (random moves)", scene.weakEnabled, () => scene.toggleWeakCheat()),
+          cheatToggle("threats", "Threat scanner (win in 1-3)", scene.threatsEnabled, () =>
+            scene.toggleThreatsCheat(),
+          ),
+          cheatToggle("hint", "Best move hint (auto)", scene.hintEnabled, () => scene.toggleHintCheat()),
+          cheatToggle("skip", "Skip AI turn (once)", scene.skipArmed, () => scene.toggleSkipCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("difficulty", `AI strength: ${scene.aiStrength}`, () => scene.toggleDifficultyCheat()),
+          cheatAction("undo", "Undo my last move", () => {
+            this.shell.hideDialog("cheats");
+            scene.undoCheat();
+          }),
+        ]),
       ],
-    });
+    }));
+  }
+
+  saveState(): unknown {
+    return this.scene.session.saveState();
+  }
+
+  loadState(state: unknown): void {
+    this.scene.session.loadState(state);
   }
 
   destroy(): void {

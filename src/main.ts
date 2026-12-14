@@ -1,5 +1,8 @@
 import "./assets/generated/tokens.generated.css";
 import "./style.css";
+import "./app/chrome.css";
+import "./app/desktop.css";
+import "./app/screens.css";
 import "./app/ui.css";
 import { registerSW } from "virtual:pwa-register";
 import type { PageContext } from "./app/context";
@@ -13,6 +16,8 @@ import { createNotFoundPage } from "./app/pages/not-found";
 import type { Page } from "./app/pages/types";
 import { navigate, onRouteChange, parseRoute, type Route } from "./app/router";
 import { AppShell, type PageView } from "./app/shell/AppShell";
+import { BootScreen } from "./app/screens/boot";
+import { isUnlocked } from "./app/screens/lock";
 import { watchOrientation } from "./core/platform/orientation";
 import { applyTheme, settingsStore } from "./core/stores/settings";
 
@@ -34,6 +39,7 @@ if (!appRoot) throw new Error("Missing #app root element");
 const root: HTMLElement = appRoot;
 
 const VIEW_PATH: Record<PageView, string> = {
+  desktop: "/desktop",
   overview: "/",
   library: "/library",
   play: "/play",
@@ -49,6 +55,10 @@ const shell = new AppShell({
 });
 root.append(shell.root);
 
+const boot = new BootScreen();
+boot.mount();
+const bootDone = boot.run();
+
 const context: PageContext = { navigate, dialogs: shell.dialogs, shell };
 
 let current: Page | null = null;
@@ -56,6 +66,8 @@ let renderToken = 0;
 
 async function createPage(route: Route): Promise<{ page: Page; view: PageView }> {
   switch (route.name) {
+    case "desktop":
+      return { page: { el: document.createElement("div"), destroy: () => {} }, view: "desktop" };
     case "overview":
       return { page: createOverviewPage(context), view: "overview" };
     case "library":
@@ -117,4 +129,8 @@ async function render(): Promise<void> {
 onRouteChange(() => {
   void render();
 });
-void render().then(() => shell.openWelcome());
+void render()
+  .then(() => bootDone)
+  .then(() => {
+    if (!isUnlocked()) shell.lock();
+  });

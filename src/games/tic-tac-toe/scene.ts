@@ -38,7 +38,7 @@ interface BoardMetrics {
 export class TicTacToeScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: TicTacToeSceneHooks;
-  private readonly session: TicTacToeSession;
+  readonly session: TicTacToeSession;
 
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private marksLayer: Phaser.GameObjects.Container | null = null;

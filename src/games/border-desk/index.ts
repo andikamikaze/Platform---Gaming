@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BorderDeskScene } from "./scene";
 
@@ -37,58 +38,32 @@ class BorderDeskGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const session = this.scene.session;
-    const inWork = session.phase === "work";
-    const toggle = (label: string, on: boolean, action: () => void): HTMLElement =>
-      cheatButton(`${label}: ${on ? "ON" : "OFF"}`, () => {
-        this.shell.hideDialog("cheats");
-        action();
-      });
-    const once = (label: string, action: () => void): HTMLElement =>
-      cheatButton(label, () => {
-        this.shell.hideDialog("cheats");
-        action();
-      });
-
-    const buttons: HTMLElement[] = [
-      once("Tambah 15 detik", () => this.scene.addTimeCheat()),
-      toggle("Bekukan timer", session.freeze, () => this.scene.toggleFreezeCheat()),
-      toggle("Sorot petunjuk", session.hint, () => this.scene.toggleHintCheat()),
-      toggle("Tampilkan saran", session.advice, () => this.scene.toggleAdviceCheat()),
-      once("Putuskan otomatis", () => this.scene.autoDecideCheat()),
-      once("+100 kredit", () => this.scene.addMoneyCheat()),
-      toggle("Tanpa denda", session.noPenalty, () => this.scene.toggleNoPenaltyCheat()),
-      once("Lewati hari", () => this.scene.skipDayCheat()),
-    ];
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: inWork
+    this.shell.showCheats(() => {
+      const session = this.scene.session;
+      return {
+        note:
+          session.phase === "work"
             ? "Cheat aktif menandai shift: skor terbaik tidak disimpan."
             : "Cheat bisa dipakai saat sedang bekerja.",
-        }),
-        cheatGrid(...buttons),
-      ),
+        sections: [
+          cheatSection("timer", "Timer", [
+            cheatAction("time", "Tambah 15 detik", () => this.scene.addTimeCheat()),
+            cheatToggle("freeze", "Bekukan timer", session.freeze, () => this.scene.toggleFreezeCheat()),
+            cheatAction("skip", "Lewati hari", () => this.scene.skipDayCheat()),
+          ]),
+          cheatSection("assist", "Assist", [
+            cheatToggle("hint", "Sorot petunjuk", session.hint, () => this.scene.toggleHintCheat()),
+            cheatToggle("advice", "Tampilkan saran", session.advice, () => this.scene.toggleAdviceCheat()),
+            cheatToggle("penalty", "Tanpa denda", session.noPenalty, () => this.scene.toggleNoPenaltyCheat()),
+            cheatAction("auto", "Putuskan otomatis", () => this.scene.autoDecideCheat()),
+            cheatAction("money", "+100 kredit", () => this.scene.addMoneyCheat()),
+          ]),
+        ],
+      };
     });
   }
 
   destroy(): void {}
-}
-
-function cheatButton(label: string, onClick: () => void): HTMLElement {
-  return h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-}
-
-function cheatGrid(...children: HTMLElement[]): HTMLElement {
-  const grid = h("div", {}, ...children);
-  grid.style.display = "flex";
-  grid.style.flexWrap = "wrap";
-  grid.style.gap = "8px";
-  return grid;
 }
 
 function helpBody(): HTMLElement {

@@ -28,8 +28,8 @@ describe("pool game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(8);
-    // D-pad (4) + Hint + Shoot.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(6);
+    // Stick + Hint + Shoot.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(2);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

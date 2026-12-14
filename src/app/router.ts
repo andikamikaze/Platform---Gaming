@@ -2,6 +2,7 @@ export type CommunityView = "feed" | "communities" | "events" | "online" | "guid
 
 export type Route =
   | { name: "overview" }
+  | { name: "desktop" }
   | { name: "library" }
   | { name: "play-hub" }
   | { name: "rooms" }
@@ -29,6 +30,7 @@ function isCommunityView(value: string): value is CommunityView {
 export function parseRoute(hash: string = window.location.hash): Route {
   const path = hash.replace(/^#/, "").replace(/\/+$/, "") || "/";
   if (path === "/") return { name: "overview" };
+  if (path === "/desktop") return { name: "desktop" };
   if (path === "/library") return { name: "library" };
   if (path === "/play") return { name: "play-hub" };
   if (path === "/rooms") return { name: "rooms" };

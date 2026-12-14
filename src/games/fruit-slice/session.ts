@@ -15,9 +15,26 @@ import {
   stepRun,
 } from "./logic";
 import { CAMPAIGN_LEVELS, clampLevelIndex, levelConfig, type FruitSliceLevel } from "./levels";
+import {
+  BLADE_COLORS,
+  DEFAULT_TARGET_SETTINGS,
+  LIFE_COUNTS,
+  TARGET_SCORES,
+  type BladeColor,
+  type LifeCount,
+  type TargetScore,
+  type TargetSettings,
+} from "./target";
 
 const STORAGE_KEY = "gamespace.v2.fruit-slice";
-const SCHEMA = 1;
+/** Schema 2 adds Target Run best score/time and settings. */
+const SCHEMA = 2;
+
+export interface TargetProgress {
+  bestScore: number;
+  bestTime: number | null;
+  settings: TargetSettings;
+}
 
 export interface FruitSliceProgress {
   schema: number;
@@ -25,6 +42,7 @@ export interface FruitSliceProgress {
   lastLevel: number;
   bestScore: number;
   seenHelp: boolean;
+  target: TargetProgress;
 }
 
 export interface LevelResult {
@@ -101,6 +119,35 @@ export class FruitSliceSession {
 
   get seenHelp(): boolean {
     return this.progress.seenHelp;
+  }
+
+  get targetSettings(): TargetSettings {
+    return this.progress.target.settings;
+  }
+
+  get targetBestScore(): number {
+    return this.progress.target.bestScore;
+  }
+
+  get targetBestTime(): number | null {
+    return this.progress.target.bestTime;
+  }
+
+  setTargetSettings(patch: Partial<TargetSettings>): void {
+    this.progress.target.settings = { ...this.progress.target.settings, ...patch };
+    saveProgress(this.progress);
+  }
+
+  /** Best score always; best time only for a won run. Cheat runs save nothing. */
+  recordTargetRun(score: number, won: boolean, time: number, cheated: boolean): void {
+    if (cheated) return;
+    const target = this.progress.target;
+    target.bestScore = Math.max(target.bestScore, Math.max(0, Math.floor(score)));
+    if (won) {
+      target.bestTime =
+        target.bestTime === null ? time : Math.min(target.bestTime, time);
+    }
+    saveProgress(this.progress);
   }
 
   /** Slow-motion cheat factor applied by the scene to its frame delta. */
@@ -220,8 +267,41 @@ export class FruitSliceSession {
   }
 }
 
+function freshTargetProgress(): TargetProgress {
+  return {
+    bestScore: 0,
+    bestTime: null,
+    settings: { ...DEFAULT_TARGET_SETTINGS },
+  };
+}
+
 function freshProgress(): FruitSliceProgress {
-  return { schema: SCHEMA, unlocked: 1, lastLevel: 1, bestScore: 0, seenHelp: false };
+  return {
+    schema: SCHEMA,
+    unlocked: 1,
+    lastLevel: 1,
+    bestScore: 0,
+    seenHelp: false,
+    target: freshTargetProgress(),
+  };
+}
+
+function clampTargetScore(value: unknown): TargetScore {
+  return TARGET_SCORES.includes(value as TargetScore)
+    ? (value as TargetScore)
+    : DEFAULT_TARGET_SETTINGS.target;
+}
+
+function clampLives(value: unknown): LifeCount {
+  return LIFE_COUNTS.includes(value as LifeCount)
+    ? (value as LifeCount)
+    : DEFAULT_TARGET_SETTINGS.lives;
+}
+
+function clampBladeColor(value: unknown): BladeColor {
+  return BLADE_COLORS.includes(value as BladeColor)
+    ? (value as BladeColor)
+    : DEFAULT_TARGET_SETTINGS.bladeColor;
 }
 
 function loadProgress(): FruitSliceProgress {
@@ -229,13 +309,32 @@ function loadProgress(): FruitSliceProgress {
     const raw = JSON.parse(
       globalThis.localStorage?.getItem(STORAGE_KEY) ?? "{}",
     ) as Partial<FruitSliceProgress>;
-    if (raw.schema !== SCHEMA) return freshProgress();
+    // Schema 1 saves only had campaign fields; migrate them in place.
+    if (raw.schema !== SCHEMA && raw.schema !== 1) return freshProgress();
+    const target = (raw.target ?? {}) as Partial<TargetProgress>;
+    const settings = (target.settings ?? {}) as Partial<TargetSettings>;
     return {
       schema: SCHEMA,
       unlocked: clampLevelIndex(Number(raw.unlocked) || 1),
       lastLevel: clampLevelIndex(Number(raw.lastLevel) || 1),
       bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
       seenHelp: Boolean(raw.seenHelp),
+      target: {
+        bestScore: Math.max(0, Math.floor(Number(target.bestScore) || 0)),
+        bestTime:
+          typeof target.bestTime === "number" &&
+          Number.isFinite(target.bestTime) &&
+          target.bestTime > 0
+            ? target.bestTime
+            : null,
+        settings: {
+          target: clampTargetScore(settings.target),
+          lives: clampLives(settings.lives),
+          sound: settings.sound !== false,
+          reducedMotion: settings.reducedMotion === true,
+          bladeColor: clampBladeColor(settings.bladeColor),
+        },
+      },
     };
   } catch {
     return freshProgress();

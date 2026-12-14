@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatNumber, cheatSection, cheatText, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineSnakesAction, OnlineSnakesState } from "./online";
 import { SnakesScene } from "./scene";
@@ -48,87 +49,46 @@ class SnakesAndLaddersGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const teleportInput = h("input", {
-      type: "number",
-      min: "1",
-      max: "99",
-      value: "50",
-      "aria-label": "Teleport square",
-    });
-    const seedInput = h("input", {
-      type: "text",
-      placeholder: "e.g. 1a2b3c",
-      "aria-label": "Board seed",
-    });
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Assisted runs do not save best rolls or unlock levels.",
-      }),
-      h("p", {}, "Teleport (1-99): ", teleportInput),
-      h("p", {}, "Load board seed: ", seedInput),
-    );
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body,
-      actions: [
-        {
-          label: `Next roll: ${scene.nextRoll === null ? "random" : scene.nextRoll}`,
-          close: false,
-          onClick: () => {
-            scene.cycleNextRoll();
-            this.cheats();
-          },
-        },
-        {
-          label: `Snake shield: ${scene.shield ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleShield();
-            this.cheats();
-          },
-        },
-        {
-          label: `Speed: ${scene.speedLabel}`,
-          close: false,
-          onClick: () => {
-            scene.toggleSpeed();
-            this.cheats();
-          },
-        },
-        {
-          label: "Teleport",
-          close: false,
-          onClick: () => {
-            scene.teleport(Number(teleportInput.value));
-          },
-        },
-        {
-          label: "Skip bot turn",
-          close: false,
-          onClick: () => {
-            scene.skipBotTurn();
-          },
-        },
-        { label: "Instant win", onClick: () => scene.instantWin() },
-        {
-          label: "Load seed",
-          close: false,
-          onClick: () => {
-            scene.loadSeed(seedInput.value);
-          },
-        },
+    this.shell.showCheats(() => ({
+      note: "Offline only. Assisted runs do not save best rolls or unlock levels.",
+      sections: [
+        cheatSection("dice", "Dice", [
+          cheatAction(
+            "next-roll",
+            `Next roll: ${scene.nextRoll === null ? "random" : scene.nextRoll}`,
+            () => scene.cycleNextRoll(),
+          ),
+          cheatToggle("shield", "Snake shield", scene.shield, () => scene.toggleShield()),
+          cheatAction("speed", `Speed: ${scene.speedLabel}`, () => scene.toggleSpeed()),
+          cheatAction("skip-bot", "Skip bot turn", () => scene.skipBotTurn()),
+        ]),
+        cheatSection("board", "Board", [
+          cheatNumber("teleport", "Teleport (1-99)", 50, (value) => scene.teleport(value), {
+            min: 1,
+            max: 99,
+          }),
+          cheatText("seed", "Load board seed", "", (value) => scene.loadSeed(value), {
+            placeholder: "e.g. 1a2b3c",
+          }),
+        ]),
+        cheatSection("finish", "Finish", [
+          cheatAction("win", "Instant win", () => {
+            this.shell.hideDialog("cheats");
+            scene.instantWin();
+          }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

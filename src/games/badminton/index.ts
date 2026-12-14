@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BadmintonScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -38,36 +39,22 @@ class BadmintonGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    const point = h("button", { class: "shell-button", type: "button" }, "+1 point");
-    point.addEventListener("click", () => this.scene.cheatPoint());
-    const win = h("button", { class: "shell-button", type: "button" }, "Win match");
-    win.addEventListener("click", () => this.scene.cheatWin());
-    grid.append(point, win);
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats still clear the level, like the legacy game. Best level only counts real progress.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats still clear the level, like the legacy game. Best level only counts real progress.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label]) =>
+            cheatToggle(key, label, this.scene.cheatEnabled(key), () => this.scene.toggleCheat(key)),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("point", "+1 point", () => this.scene.cheatPoint()),
+          cheatAction("win", "Win match", () => this.scene.cheatWin()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

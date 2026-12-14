@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { tokenColor, tokenValue } from "../../assets/tokens";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { COLS, ROWS, height, resolveDrop } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -133,10 +134,30 @@ export class NumberMergeScene extends Phaser.Scene {
   }
 
   showCheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: this.cheatsBody(),
-    });
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    const values = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+    this.shell.showCheats(() => ({
+      note: "Casual helpers for offline play. Using one marks the run and disables best-score saving.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("undo", "Undo last move", () => close(() => this.undoCheat())),
+          cheatAction("hint", "Hint: best column", () => close(() => this.doHint())),
+          cheatAction("erase", "Erase a block", () => close(() => this.enterErase())),
+        ]),
+        cheatSection(
+          "next",
+          "Set the next block",
+          values.map((value) =>
+            cheatAction(`next-${value}`, String(value), () => this.session.setNext(value), {
+              variant: this.session.currentBlock === value ? "primary" : undefined,
+            }),
+          ),
+        ),
+      ],
+    }));
   }
 
   setPaused(paused: boolean): void {
@@ -712,46 +733,6 @@ export class NumberMergeScene extends Phaser.Scene {
     this.refresh();
   }
 
-  private cheatsBody(): HTMLElement {
-    const button = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-
-    const values = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
-    return h(
-      "div",
-      {},
-      h("p", {
-        text: "Casual helpers for offline play. Using one marks the run and disables best-score saving.",
-      }),
-      h(
-        "div",
-        { class: "shell-overlay-actions" },
-        button("Undo last move", () => {
-          this.shell.hideDialog("cheats");
-          this.undoCheat();
-        }),
-        button("Hint: best column", () => {
-          this.shell.hideDialog("cheats");
-          this.doHint();
-        }),
-        button("Erase a block", () => {
-          this.shell.hideDialog("cheats");
-          this.enterErase();
-        }),
-      ),
-      h("h3", { text: "Set the next block" }),
-      h(
-        "div",
-        { class: "shell-overlay-actions" },
-        values.map((value) =>
-          button(String(value), () => {
-            this.session.setNext(value);
-            this.showCheats();
-          }),
-        ),
-      ),
-    );
-  }
 }
 
 function helpBody(): HTMLElement {

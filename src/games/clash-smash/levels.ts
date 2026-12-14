@@ -5,7 +5,7 @@
  */
 import { getLevel, staticLevels } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";
-import { type ClashLevel, clampLevel, generateLevel } from "./logic";
+import { type ClashLevel, type EnemyType, clampLevel, generateLevel } from "./logic";
 
 export const CAMPAIGN_LEVELS = 100;
 
@@ -113,13 +113,49 @@ const LEGACY_LEVELS: readonly ClashLevel[] = [
   { id: 100, name: "Finale 100", timeTarget: 165, gate: false, waves: [{ enemies: [{ type: "minion", x: 200, y: 300 }, { type: "minion", x: 520, y: 300 }, { type: "bee", x: 360, y: 480 }] }, { enemies: [{ type: "bee", x: 160, y: 380 }, { type: "bee", x: 560, y: 380 }, { type: "minion", x: 280, y: 460 }, { type: "minion", x: 440, y: 460 }] }, { enemies: [{ type: "boss", x: 360, y: 240 }] }], obstacles: [{ type: "wall", x: 160, y: 560, w: 36, h: 200 }, { type: "wall", x: 560, y: 560, w: 36, h: 200 }, { type: "block", x: 260, y: 420, w: 72, h: 72, hp: 2 }, { type: "block", x: 460, y: 420, w: 72, h: 72, hp: 2 }, { type: "bush", x: 360, y: 640, r: 56 }] },
 ];
 
+/**
+ * Campaign ramp: each 20-level tier introduces one archetype, then mixes it
+ * with what came before. Levels 101+ keep the legacy endless generator.
+ */
+const TIER_POOLS: readonly (readonly EnemyType[])[] = [
+  ["bee", "dummy"],
+  ["bee", "minion", "dummy"],
+  ["bee", "minion", "tank"],
+  ["minion", "tank", "spawner", "bee"],
+  ["tank", "spawner", "skill", "minion"],
+];
+
+function retuneLevel(level: ClashLevel): ClashLevel {
+  const tier = Math.min(TIER_POOLS.length - 1, Math.floor((level.id - 1) / 20));
+  const pool = TIER_POOLS[tier] ?? TIER_POOLS[0] ?? ["bee"];
+  let pick = level.id * 7;
+
+  const waves = level.waves.map((wave) => ({
+    enemies: wave.enemies.map((enemy) => {
+      if (enemy.type === "boss") return enemy;
+      const type = pool[pick % pool.length] ?? "bee";
+      pick += 3;
+      return { ...enemy, type };
+    }),
+  }));
+
+  const obstacles = [...level.obstacles];
+  if (level.id >= 31 && level.id % 6 === 0) {
+    obstacles.push({ type: "bumper", x: 360, y: 480 + (level.id % 3) * 70, w: 64, h: 64 });
+  }
+
+  return { ...level, waves, obstacles, timeTarget: Math.round(level.timeTarget + tier * 8) };
+}
+
+const RETUNED_LEVELS: readonly ClashLevel[] = LEGACY_LEVELS.map(retuneLevel);
+
 function difficultyFor(index: number): number {
   return Math.max(1, Math.min(10, 1 + Math.floor((index - 1) / 10)));
 }
 
 export const clashSmashCampaign: LevelCampaign<ClashLevel> = {
   gameId: "clash-smash",
-  levels: staticLevels("clash-smash", LEGACY_LEVELS, { difficulty: difficultyFor }),
+  levels: staticLevels("clash-smash", RETUNED_LEVELS, { difficulty: difficultyFor }),
   generate(index) {
     return {
       id: `clash-smash-${String(index).padStart(3, "0")}`,

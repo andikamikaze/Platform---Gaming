@@ -1,22 +1,76 @@
 /*
  * Phaser view for Reflex Race. Round generation, bot timing and match state
- * live in logic.ts/session.ts; this file draws the card, the object grid and
- * the round timer, and turns pointer, keyboard and touch-pad input into taps.
+ * live in logic.ts/session.ts; this file draws the prompt card, signal lamps,
+ * target grid, timing meter and status bar as a retro OS arcade cabinet, and
+ * turns pointer, keyboard and touch-pad input into taps.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { createAudioContext } from "../../core/audio/unlock";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
-  clamp,
-  colorOf,
-  objectLabel,
-  type CardSpec,
-} from "./logic";
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { clamp, objectLabel, type CardSpec } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type CheatKey, type MatchResult, type SfxName, ReflexRaceSession, levelLabel } from "./session";
 
-const FONT = "system-ui, sans-serif";
+const C = cartridge("reflex-race");
+
+/* Dark arena and silver chrome, all on the VGA palette. */
+const ARENA = MIX.night;
+const ARENA_DOT = MIX.deepNavy;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const WELL = MIX.deepNavy;
+const WELL_DOT = MIX.night;
+const LABEL = MIX.inkMuted;
+
+/*
+ * The Okabe-Ito attribute colours remapped onto the bright VGA set: five
+ * distinct hues that stay readable on the dark wells. Shape geometry carries
+ * the same information, so the remap never hides an answer.
+ */
+const TARGET_COLORS: readonly number[] = [VGA.cyan, VGA.yellow, VGA.lime, VGA.magenta, VGA.red];
+
+function targetColor(index: number): number {
+  const size = TARGET_COLORS.length;
+  return TARGET_COLORS[((index % size) + size) % size] ?? VGA.cyan;
+}
+
+/* Title-bar crosshair, stamped at 2x into a 16x16 pixel icon. */
+const TARGET_ICON = [
+  "..WWWW..",
+  ".W....W.",
+  "W..CC..W",
+  "W.CCCC.W",
+  "W.CCCC.W",
+  "W..CC..W",
+  ".W....W.",
+  "..WWWW..",
+] as const;
+
+const SIGNAL_LAMPS: ReadonlyArray<readonly [bright: number, dark: number]> = [
+  [VGA.red, MIX.deepMaroon],
+  [VGA.yellow, MIX.deepOlive],
+  [VGA.lime, MIX.deepGreen],
+];
 
 const DESIGN_W = 640;
 const DESIGN_H = 700;
@@ -29,29 +83,28 @@ const GRID_Y = 156;
 const GRID_W = 560;
 const GRID_H = 424;
 const TIMER_X = 40;
-const TIMER_Y = 616;
+const TIMER_Y = 596;
 const TIMER_W = 560;
-const TIMER_H = 14;
-const STATUS_Y = 654;
+const TIMER_H = 40;
+const TIMER_WELL_X = TIMER_X + 44;
+const TIMER_WELL_Y = TIMER_Y + 8;
+const TIMER_WELL_W = TIMER_W - 52;
+const TIMER_WELL_H = 24;
+const SEG_COUNT = 31;
+const SEG_X = TIMER_WELL_X + 6;
+const SEG_Y = TIMER_WELL_Y + 3;
+const SEG_PITCH = 16;
+const SEG_W = 12;
+const SEG_H = 18;
+const STATUS_Y = 644;
+const STATUS_TEXT_Y = 660;
 
-const BACKGROUND = 0x0f1218;
-const PANEL = 0x171b23;
-const PANEL_LINE = 0x2b3340;
-const OBJECT_FILL = 0x1d232d;
-const STROKE = 0x0b0d10;
-const GOOD = 0x22c55e;
-const BAD = 0xef4444;
-const WARN = 0xf59e0b;
-const ACCENT = 0x60a5fa;
-const TEXT = "#f4f6fa";
-const MUTED = "#9aa4b2";
-const GOOD_CSS = "#22c55e";
-const BAD_CSS = "#ef4444";
-const WARN_CSS = "#f59e0b";
+const BACKDROP_TEXTURE = "reflex-race-backdrop";
+const ARENA_TEXTURE = "reflex-race-arena";
 
 const SHAPE_PATHS = [
   '<circle cx="50" cy="50" r="34"/>',
-  '<rect x="17" y="17" width="66" height="66" rx="10"/>',
+  '<rect x="17" y="17" width="66" height="66"/>',
   '<path d="M50 13 87 84H13Z"/>',
   '<path d="M50 10 90 50 50 90 10 50Z"/>',
   '<path d="M50 8 61.8 38.4 94 40.2 69 60.6 77.4 92 50 73.8 22.6 92 31 60.6 6 40.2 38.2 38.4Z"/>',
@@ -62,13 +115,9 @@ export function shapeSvg(shape: number, colorHex: string): string {
   const index = clamp(Math.trunc(shape), 0, SHAPE_PATHS.length - 1);
   return (
     '<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true" focusable="false">' +
-    `<g fill="${colorHex}" stroke="#27272a" stroke-width="4" stroke-linejoin="round">${SHAPE_PATHS[index] ?? ""}</g>` +
+    `<g fill="${colorHex}" stroke="#000000" stroke-width="4" stroke-linejoin="round">${SHAPE_PATHS[index] ?? ""}</g>` +
     "</svg>"
   );
-}
-
-function hexColor(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16);
 }
 
 export interface ReflexRaceSceneHooks {
@@ -80,6 +129,7 @@ interface ObjectNode {
   index: number;
   container: Phaser.GameObjects.Container;
   bg: Phaser.GameObjects.Rectangle;
+  mark: Phaser.GameObjects.Graphics;
 }
 
 interface GridMetrics {
@@ -96,11 +146,13 @@ export class ReflexRaceScene extends Phaser.Scene {
   private readonly session: ReflexRaceSession;
 
   private world: Phaser.GameObjects.Container | null = null;
+  private backdropTile: Phaser.GameObjects.TileSprite | null = null;
+  private arenaTile: Phaser.GameObjects.TileSprite | null = null;
+  private chromeLayer: Phaser.GameObjects.Graphics | null = null;
   private cardLayer: Phaser.GameObjects.Container | null = null;
   private gridLayer: Phaser.GameObjects.Container | null = null;
   private selectionLayer: Phaser.GameObjects.Graphics | null = null;
-  private timerBg: Phaser.GameObjects.Rectangle | null = null;
-  private timerFill: Phaser.GameObjects.Rectangle | null = null;
+  private timerLayer: Phaser.GameObjects.Graphics | null = null;
   private statusLabel: Phaser.GameObjects.Text | null = null;
 
   private readonly objectNodes: ObjectNode[] = [];
@@ -127,28 +179,52 @@ export class ReflexRaceScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(ARENA);
+
+    this.backdropTile = this.add
+      .tileSprite(
+        0,
+        0,
+        DESIGN_W,
+        DESIGN_H,
+        patternTexture(this, BACKDROP_TEXTURE, ARENA, ARENA_DOT, DITHER.check25, 4),
+      )
+      .setOrigin(0, 0);
+    this.arenaTile = this.add
+      .tileSprite(
+        GRID_X,
+        GRID_Y,
+        GRID_W,
+        GRID_H,
+        patternTexture(this, ARENA_TEXTURE, WELL, WELL_DOT, DITHER.check25, 4),
+      )
+      .setOrigin(0, 0);
+
+    this.chromeLayer = this.add.graphics();
     this.cardLayer = this.add.container(0, 0);
     this.gridLayer = this.add.container(0, 0);
     this.selectionLayer = this.add.graphics();
-    this.timerBg = this.add.rectangle(TIMER_X, TIMER_Y, TIMER_W, TIMER_H, 0x2a323d).setOrigin(0, 0.5);
-    this.timerFill = this.add.rectangle(TIMER_X, TIMER_Y, TIMER_W, TIMER_H, GOOD).setOrigin(0, 0.5);
+    this.timerLayer = this.add.graphics();
     this.statusLabel = this.add
-      .text(DESIGN_W / 2, STATUS_Y, "", {
-        fontFamily: FONT,
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: TEXT,
-      })
+      .text(DESIGN_W / 2, STATUS_TEXT_Y, "", pixelTextStyle(14, hex(INK), { bold: true }))
       .setOrigin(0.5);
+    const timerLabel = this.add
+      .text(TIMER_X + 8, TIMER_Y + TIMER_H / 2, "TIME", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5);
+
     this.world = this.add.container(0, 0, [
+      this.backdropTile,
+      this.arenaTile,
+      this.chromeLayer,
       this.cardLayer,
       this.gridLayer,
       this.selectionLayer,
-      this.timerBg,
-      this.timerFill,
+      this.timerLayer,
+      timerLabel,
       this.statusLabel,
     ]);
+
+    this.drawChrome();
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -380,52 +456,191 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.updateStatus();
   }
 
+  private drawChrome(): void {
+    const g = this.chromeLayer;
+    if (!g) return;
+    g.clear();
+
+    // Target grid window: silver frame around a sunken dithered arena.
+    hardShadow(g, 34, 150, 576, 440, 3);
+    bevelRect(g, 32, 148, 576, 440, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, GRID_X, GRID_Y, GRID_W, GRID_H, {
+      raised: false,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Timing meter toolbar with its sunken segment well.
+    bevelRect(g, TIMER_X, TIMER_Y, TIMER_W, TIMER_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, TIMER_WELL_X, TIMER_WELL_Y, TIMER_WELL_W, TIMER_WELL_H, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Status readout.
+    bevelRect(g, TIMER_X, STATUS_Y, TIMER_W, 32, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, TIMER_X + 6, STATUS_Y + 6, TIMER_W - 12, 20, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+  }
+
   private renderCard(): void {
     const layer = this.cardLayer;
     if (!layer) return;
     layer.removeAll(true);
 
-    const panel = this.add.graphics();
-    panel.fillStyle(PANEL, 1);
-    panel.fillRoundedRect(CARD_X, CARD_Y, CARD_W, CARD_H, 18);
-    panel.lineStyle(1, PANEL_LINE, 1);
-    panel.strokeRoundedRect(CARD_X, CARD_Y, CARD_W, CARD_H, 18);
-    layer.add(panel);
-
     const card: CardSpec | null = this.session.card;
+    const isMatch = this.session.isMatch;
+    const g = this.add.graphics();
+
+    hardShadow(g, CARD_X + 2, CARD_Y + 2, CARD_W, CARD_H, 2);
+    bevelRect(g, CARD_X, CARD_Y, CARD_W, CARD_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, CARD_X + 4, CARD_Y + 4, CARD_W - 8, 22, VGA.navy);
+    stampSprite(g, TARGET_ICON, { W: VGA.white, C: VGA.cyan }, CARD_X + 16, CARD_Y + 15, 2);
+    wellRect(g, CARD_X + 12, CARD_Y + 30, 64, 64, WELL, {
+      light: VGA.gray,
+      dark: INK,
+      thickness: 2,
+    });
+    this.drawSignal(g, CARD_X + CARD_W - 116, CARD_Y + 30, isMatch ? "go" : "stop");
+
+    layer.add(g);
     if (!card) return;
 
+    const title = this.add
+      .text(
+        CARD_X + 30,
+        CARD_Y + 15,
+        `ROUND ${this.session.roundNo} \u00b7 ${isMatch ? "MATCH BOTH" : "AVOID BOTH"}`,
+        pixelTextStyle(12, hex(VGA.white), { bold: true }),
+      )
+      .setOrigin(0, 0.5);
+
     const shape = this.add.graphics();
-    this.drawShape(shape, card.shape, CARD_X + 64, CARD_Y + CARD_H / 2, 62, hexColor(colorOf(card.color).hex), STROKE);
-    const kicker = this.add.text(
-      CARD_X + 112,
-      CARD_Y + 22,
-      this.session.isMatch ? "MATCH BOTH" : "AVOID BOTH",
-      { fontFamily: FONT, fontSize: "13px", fontStyle: "bold", color: MUTED },
+    this.drawTarget(shape, card.shape, CARD_X + 44, CARD_Y + 62, 48, targetColor(card.color));
+
+    const label = this.add.text(
+      CARD_X + 88,
+      CARD_Y + 32,
+      objectLabel(card),
+      pixelTextStyle(16, hex(INK), { bold: true }),
     );
-    const label = this.add.text(CARD_X + 112, CARD_Y + 44, objectLabel(card), {
-      fontFamily: FONT,
-      fontSize: "24px",
-      fontStyle: "bold",
-      color: TEXT,
+    const hint = this.add.text(
+      CARD_X + 88,
+      CARD_Y + 56,
+      isMatch ? "Tap the object with both attributes" : "Tap the only object with neither",
+      pixelTextStyle(12, hex(LABEL)),
+    );
+    const caption = this.add
+      .text(
+        CARD_X + CARD_W - 64,
+        CARD_Y + 74,
+        isMatch ? "GO" : "STOP",
+        pixelTextStyle(24, hex(isMatch ? VGA.lime : VGA.red), { family: "display" }),
+      )
+      .setOrigin(0.5, 0);
+
+    layer.add([title, shape, label, hint, caption]);
+  }
+
+  private drawSignal(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    state: "go" | "stop" | "wait",
+  ): void {
+    bevelRect(g, x, y, 104, 40, {
+      fill: MIX.deepGray,
+      light: VGA.gray,
+      dark: INK,
+      thickness: 2,
     });
+    const lit = state === "stop" ? 0 : state === "wait" ? 1 : 2;
+    SIGNAL_LAMPS.forEach(([bright, dark], index) => {
+      const lx = x + 8 + index * 32;
+      pixelRect(g, lx - 2, y + 6, 28, 28, INK);
+      pixelRect(g, lx, y + 8, 24, 24, index === lit ? bright : dark);
+      if (index === lit) pixelRect(g, lx + 3, y + 11, 7, 4, VGA.white);
+    });
+  }
 
-    const tagColor = this.session.isMatch ? GOOD : WARN;
-    const tagBg = this.add.graphics();
-    tagBg.fillStyle(tagColor, 0.16);
-    tagBg.fillRoundedRect(CARD_X + CARD_W - 140, CARD_Y + 22, 116, 30, 15);
-    tagBg.lineStyle(1, tagColor, 0.5);
-    tagBg.strokeRoundedRect(CARD_X + CARD_W - 140, CARD_Y + 22, 116, 30, 15);
-    const tag = this.add
-      .text(CARD_X + CARD_W - 82, CARD_Y + 37, this.session.isMatch ? "MATCH" : "NO MATCH", {
-        fontFamily: FONT,
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: this.session.isMatch ? GOOD_CSS : WARN_CSS,
-      })
-      .setOrigin(0.5);
+  /** Chunky stamped target: black silhouette with the colour inset on top. */
+  private drawTarget(
+    g: Phaser.GameObjects.Graphics,
+    shape: number,
+    x: number,
+    y: number,
+    size: number,
+    color: number,
+  ): void {
+    const half = Math.max(6, Math.round(size / 2));
+    const kind = ((Math.trunc(shape) % 5) + 5) % 5;
+    const edge = Math.max(2, Math.round(size * 0.06));
 
-    layer.add([shape, kicker, label, tagBg, tag]);
+    if (kind === 0) {
+      pixelEllipse(g, x, y, half, half, INK);
+      pixelEllipse(g, x, y, half - edge, half - edge, color);
+      pixelRect(g, x - Math.round(half * 0.45), y - Math.round(half * 0.45), 3, 2, VGA.white);
+      return;
+    }
+    if (kind === 1) {
+      pixelRect(g, x - half, y - half, half * 2, half * 2, INK);
+      pixelRect(g, x - half + edge, y - half + edge, (half - edge) * 2, (half - edge) * 2, color);
+      pixelRect(g, x - half + edge, y - half + edge, Math.max(2, half - edge), 2, VGA.white);
+      return;
+    }
+    fillPolygon(g, this.targetPoints(kind, x, y, half), INK);
+    fillPolygon(g, this.targetPoints(kind, x, y, half - edge), color);
+    pixelRect(g, x - 1, y - Math.round(half * 0.5), 2, 2, VGA.white);
+  }
+
+  private targetPoints(kind: number, x: number, y: number, radius: number): Array<[number, number]> {
+    if (kind === 2) {
+      return [
+        [x, y - radius],
+        [x + radius, y + radius],
+        [x - radius, y + radius],
+      ];
+    }
+    if (kind === 3) {
+      return [
+        [x, y - radius],
+        [x + radius, y],
+        [x, y + radius],
+        [x - radius, y],
+      ];
+    }
+    const points: Array<[number, number]> = [];
+    for (let index = 0; index < 10; index += 1) {
+      const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+      const length = index % 2 === 0 ? radius : radius * 0.45;
+      points.push([x + Math.cos(angle) * length, y + Math.sin(angle) * length]);
+    }
+    return points;
   }
 
   private buildObjects(): void {
@@ -435,39 +650,76 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.objectNodes.length = 0;
 
     const size = this.session.objects.length;
-    if (size === 0) return;
+    if (size === 0) {
+      const empty = this.add
+        .text(
+          GRID_X + GRID_W / 2,
+          GRID_Y + GRID_H / 2,
+          "WAITING FOR ROUND",
+          pixelTextStyle(14, hex(VGA.silver), { bold: true }),
+        )
+        .setOrigin(0.5);
+      layer.add(empty);
+      return;
+    }
+
     const rows = Math.ceil(size / 3);
     const gap = 12;
-    const cellW = (GRID_W - gap * 2) / 3;
-    const cellH = Math.min(168, (GRID_H - gap * (rows - 1)) / rows);
+    const cellW = 2 * Math.floor((GRID_W - gap * 2) / 6);
+    const cellH = Math.min(168, 2 * Math.floor((GRID_H - gap * (rows - 1)) / (rows * 2)));
+    const totalW = cellW * 3 + gap * 2;
     const totalH = rows * cellH + (rows - 1) * gap;
-    this.metrics = { left: GRID_X, top: GRID_Y + (GRID_H - totalH) / 2, cellW, cellH, gap };
+    this.metrics = {
+      left: GRID_X + Math.floor((GRID_W - totalW) / 2),
+      top: GRID_Y + Math.floor((GRID_H - totalH) / 2),
+      cellW,
+      cellH,
+      gap,
+    };
+
+    const wellW = cellW - 8;
+    const wellH = cellH - 8;
 
     for (let index = 0; index < size; index += 1) {
       const center = this.cellCenter(index);
       const entry = this.session.objects[index];
-      const bg = this.add
-        .rectangle(0, 0, cellW - 8, cellH - 8, OBJECT_FILL)
-        .setStrokeStyle(1, PANEL_LINE, 1);
+
+      const well = this.add.graphics();
+      wellRect(well, -wellW / 2, -wellH / 2, wellW, wellH, WELL, {
+        light: VGA.gray,
+        dark: INK,
+        thickness: 2,
+      });
+
+      const bg = this.add.rectangle(0, 0, wellW, wellH, WELL, 0);
       bg.setInteractive({ useHandCursor: true });
       bg.on("pointerdown", () => this.tapIndex(index));
 
       const shape = this.add.graphics();
       if (entry) {
-        const radius = Math.min(cellW, cellH) * 0.26;
-        this.drawShape(shape, entry.shape, 0, -8, radius * 2, hexColor(colorOf(entry.color).hex), STROKE);
+        this.drawTarget(
+          shape,
+          entry.shape,
+          0,
+          -6,
+          Math.round(Math.min(wellW, wellH) * 0.42),
+          targetColor(entry.color),
+        );
       }
+
+      const mark = this.add.graphics();
+
       const key = this.add
-        .text(cellW / 2 - 18, cellH / 2 - 18, String(index + 1), {
-          fontFamily: FONT,
-          fontSize: "13px",
-          fontStyle: "bold",
-          color: MUTED,
+        .text(wellW / 2 - 6, wellH / 2 - 6, String(index + 1), {
+          ...pixelTextStyle(12, hex(VGA.silver)),
+          backgroundColor: hex(INK),
+          padding: { left: 3, right: 3, top: 1, bottom: 1 },
         })
-        .setOrigin(0.5);
-      const container = this.add.container(center.x, center.y, [bg, shape, key]);
+        .setOrigin(1, 1);
+
+      const container = this.add.container(center.x, center.y, [well, bg, shape, mark, key]);
       layer.add(container);
-      this.objectNodes.push({ index, container, bg });
+      this.objectNodes.push({ index, container, bg, mark });
     }
   }
 
@@ -485,7 +737,12 @@ export class ReflexRaceScene extends Phaser.Scene {
     const center = this.cellCenter(index);
     const w = this.metrics.cellW - 8;
     const h = this.metrics.cellH - 8;
-    return { x: center.x - w / 2, y: center.y - h / 2, w, h };
+    return {
+      x: Math.round(center.x - w / 2),
+      y: Math.round(center.y - h / 2),
+      w,
+      h,
+    };
   }
 
   private drawSelection(): void {
@@ -494,21 +751,53 @@ export class ReflexRaceScene extends Phaser.Scene {
     graphics.clear();
     if (this.objectNodes.length === 0) return;
     const rect = this.cellRect(this.selected);
-    graphics.lineStyle(3, ACCENT, 0.95);
-    graphics.strokeRoundedRect(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6, 14);
+    this.drawFrame(graphics, rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, C.accent, 3);
     if (this.session.cheatEnabled("reveal") && this.session.answerIndex >= 0) {
       const answer = this.cellRect(this.session.answerIndex);
-      graphics.lineStyle(3, WARN, 0.95);
-      graphics.strokeRoundedRect(answer.x - 6, answer.y - 6, answer.w + 12, answer.h + 12, 16);
+      this.drawFrame(graphics, answer.x - 8, answer.y - 8, answer.w + 16, answer.h + 16, C.reward, 2);
+      const corners: ReadonlyArray<readonly [number, number]> = [
+        [answer.x - 8, answer.y - 8],
+        [answer.x + answer.w + 8, answer.y - 8],
+        [answer.x - 8, answer.y + answer.h + 8],
+        [answer.x + answer.w + 8, answer.y + answer.h + 8],
+      ];
+      for (const [cx, cy] of corners) pixelRect(graphics, cx - 3, cy - 3, 6, 6, C.reward);
     }
   }
 
+  private drawFrame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    thickness: number,
+  ): void {
+    const t = Math.max(1, Math.round(thickness));
+    pixelRect(g, x, y, w, t, color);
+    pixelRect(g, x, y + h - t, w, t, color);
+    pixelRect(g, x, y, t, h, color);
+    pixelRect(g, x + w - t, y, t, h, color);
+  }
+
   private drawTimer(): void {
-    const fill = this.timerFill;
-    if (!fill) return;
-    const ratio = this.session.timerRatio;
-    fill.setSize(Math.max(0, TIMER_W * ratio), TIMER_H);
-    fill.setFillStyle(ratio < 0.28 ? BAD : ratio < 0.55 ? WARN : GOOD);
+    const g = this.timerLayer;
+    if (!g) return;
+    g.clear();
+    const ratio = this.session.roundActive ? this.session.timerRatio : 0;
+    const filled = Math.round(ratio * SEG_COUNT);
+    const color = ratio === 0 ? VGA.navy : ratio < 0.28 ? VGA.red : ratio < 0.55 ? VGA.olive : VGA.navy;
+    for (let segment = 0; segment < SEG_COUNT; segment += 1) {
+      pixelRect(
+        g,
+        SEG_X + segment * SEG_PITCH,
+        SEG_Y,
+        SEG_W,
+        SEG_H,
+        segment < filled ? color : MIX.silverLight,
+      );
+    }
   }
 
   private updateStatus(): void {
@@ -529,79 +818,34 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.shell.setChip("status", session.statusText());
   }
 
-  private drawShape(
-    graphics: Phaser.GameObjects.Graphics,
-    shape: number,
-    x: number,
-    y: number,
-    size: number,
-    fill: number,
-    stroke: number,
-  ): void {
-    const half = size / 2;
-    const line = Math.max(2, size * 0.06);
-    graphics.fillStyle(fill, 1);
-    graphics.lineStyle(line, stroke, 1);
-    switch (((shape % 5) + 5) % 5) {
-      case 0:
-        graphics.fillCircle(x, y, half);
-        graphics.strokeCircle(x, y, half);
-        break;
-      case 1:
-        graphics.fillRoundedRect(x - half, y - half, size, size, size * 0.14);
-        graphics.strokeRoundedRect(x - half, y - half, size, size, size * 0.14);
-        break;
-      case 2:
-        graphics.fillTriangle(x, y - half, x + half, y + half, x - half, y + half);
-        graphics.strokeTriangle(x, y - half, x + half, y + half, x - half, y + half);
-        break;
-      case 3: {
-        const points = [
-          new Phaser.Math.Vector2(x, y - half),
-          new Phaser.Math.Vector2(x + half, y),
-          new Phaser.Math.Vector2(x, y + half),
-          new Phaser.Math.Vector2(x - half, y),
-        ];
-        graphics.fillPoints(points, true);
-        graphics.strokePoints(points, true);
-        break;
-      }
-      default: {
-        const points: Phaser.Math.Vector2[] = [];
-        const inner = half * 0.45;
-        for (let index = 0; index < 10; index += 1) {
-          const angle = -Math.PI / 2 + (index * Math.PI) / 5;
-          const radius = index % 2 === 0 ? half : inner;
-          points.push(new Phaser.Math.Vector2(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius));
-        }
-        graphics.fillPoints(points, true);
-        graphics.strokePoints(points, true);
-        break;
-      }
-    }
-  }
-
   private showFeedback(seat: 0 | 1, index: number, correct: boolean): void {
     const node = this.objectNodes[index];
     if (!node) return;
-    node.bg.setStrokeStyle(3, correct ? GOOD : BAD, 1);
+    const color = correct ? (seat === 0 ? VGA.lime : VGA.yellow) : VGA.red;
+    this.drawMark(node, color);
     this.time.delayedCall(420, () => {
-      if (node.bg.active) node.bg.setStrokeStyle(1, PANEL_LINE, 1);
+      if (node.mark.active) node.mark.clear();
     });
     if (!correct) this.shake(node);
     const text = correct ? (seat === 0 ? "+1" : "BOT +1") : `-${this.session.level.mods.penalty}`;
-    const color = correct ? (seat === 0 ? GOOD_CSS : WARN_CSS) : BAD_CSS;
     this.floatText(index, text, color);
   }
 
-  private floatText(index: number, text: string, color: string): void {
+  private drawMark(node: ObjectNode, color: number): void {
+    const g = node.mark;
+    g.clear();
+    const w = this.metrics.cellW - 8;
+    const h = this.metrics.cellH - 8;
+    this.drawFrame(g, -w / 2 - 2, -h / 2 - 2, w + 4, h + 4, color, 4);
+  }
+
+  private floatText(index: number, text: string, color: number): void {
     const center = this.cellCenter(index);
     const label = this.add
       .text(center.x, center.y - 12, text, {
-        fontFamily: FONT,
-        fontSize: "22px",
-        fontStyle: "bold",
-        color,
+        ...pixelTextStyle(14, hex(color), { bold: true }),
+        backgroundColor: hex(INK),
+        padding: { left: 4, right: 4, top: 2, bottom: 2 },
       })
       .setOrigin(0.5);
     this.gridLayer?.add(label);
@@ -610,7 +854,7 @@ export class ReflexRaceScene extends Phaser.Scene {
       y: center.y - 58,
       alpha: 0,
       duration: 720,
-      ease: "Cubic.easeOut",
+      ease: (t: number) => Math.floor(t * 6) / 6,
       onComplete: () => label.destroy(),
     });
   }
@@ -623,6 +867,7 @@ export class ReflexRaceScene extends Phaser.Scene {
       duration: 45,
       yoyo: true,
       repeat: 3,
+      ease: (t: number) => Math.floor(t * 4) / 4,
       onComplete: () => node.container.setX(baseX),
     });
   }
@@ -708,11 +953,29 @@ export class ReflexRaceScene extends Phaser.Scene {
     });
   }
 
+  private scoreCell(label: string, value: number, highlight: boolean): HTMLElement {
+    return h(
+      "div",
+      {
+        style:
+          "flex:1;min-width:96px;padding:6px 10px;background:#c0c0c0;border:2px solid;" +
+          "border-color:#fff #404040 #404040 #fff;display:flex;align-items:baseline;" +
+          "justify-content:space-between;gap:12px",
+      },
+      h("span", {
+        style: "font-size:12px;font-weight:700;letter-spacing:.04em",
+        text: label,
+      }),
+      h("b", {
+        style: `font-size:24px;line-height:1;color:${highlight ? "#000080" : "#000000"}`,
+        text: String(value),
+      }),
+    );
+  }
+
   private showResult(result: MatchResult): void {
     const title = result.won ? "You win!" : result.draw ? "Draw" : "Bot wins";
-    const lines: string[] = [
-      `You ${result.scores[0]} : ${result.scores[1]} Bot - Level ${levelLabel(result.level)} (${result.name}).`,
-    ];
+    const lines: string[] = [`Level ${levelLabel(result.level)} - ${result.name}.`];
     if (result.won) {
       lines.push(
         result.campaignComplete
@@ -727,6 +990,14 @@ export class ReflexRaceScene extends Phaser.Scene {
     if (result.cheated) lines.push("Cheat match: progress was not saved.");
     if (result.best) lines.push("New best level!");
 
+    const scoreboard = h(
+      "div",
+      { style: "display:flex;gap:8px;margin:0 0 10px;flex-wrap:wrap" },
+      this.scoreCell("YOU", result.scores[0], result.won),
+      this.scoreCell("BOT", result.scores[1], !result.won && !result.draw),
+      this.scoreCell("TARGET", result.target, false),
+    );
+
     const actions: DialogAction[] = [];
     if (result.won) {
       actions.push({ label: "Next level", variant: "primary", onClick: () => this.nextLevel() });
@@ -738,7 +1009,7 @@ export class ReflexRaceScene extends Phaser.Scene {
 
     this.shell.showDialog("result", {
       title,
-      body: h("div", {}, ...lines.map((line) => h("p", { text: line }))),
+      body: h("div", {}, scoreboard, ...lines.map((line) => h("p", { text: line }))),
       actions,
     });
   }
@@ -755,17 +1026,39 @@ export class ReflexRaceScene extends Phaser.Scene {
 
   openLevels(): void {
     const session = this.session;
+    const row = (label: string, value: string): HTMLElement =>
+      h(
+        "div",
+        {
+          style:
+            "display:flex;justify-content:space-between;gap:12px;padding:3px 6px;" +
+            "border-bottom:1px solid #dfdfdf",
+        },
+        h("span", { style: "font-size:12px;color:#404040", text: label }),
+        h("b", { style: "font-size:12px", text: value }),
+      );
+    const panel = h(
+      "div",
+      {
+        style:
+          "background:#fff;border:2px solid;border-color:#404040 #fff #fff #404040;" +
+          "padding:4px;margin:0 0 10px",
+      },
+      row("LEVEL", `${session.levelIndex} - ${session.level.name}`),
+      row("TARGET", `${session.level.targetPoints} points`),
+      row("BOT", `~${Math.round(session.level.bot.reactionMs)} ms`),
+      row("BOARD", `${session.level.boardSize} objects`),
+      row("CLOCK", `${session.level.timeLimitSec}s per round`),
+      row("UNLOCKED", String(session.unlocked)),
+    );
     const body = h(
       "div",
       {},
-      h("p", { text: `Level ${session.levelIndex} - ${session.level.name}` }),
+      panel,
       h("p", {
-        text: `First to ${session.level.targetPoints} points - bot reacts in ~${Math.round(session.level.bot.reactionMs)}ms.`,
+        style: "margin:0 0 8px;font-size:12px",
+        text: `${CAMPAIGN_LEVELS} handcrafted levels, then a deterministic endless generator from 101.`,
       }),
-      h("p", {
-        text: `${session.level.boardSize} objects - ${session.level.timeLimitSec}s per round - ${session.level.attrSet.shapes} shapes x ${session.level.attrSet.colors} colors.`,
-      }),
-      h("p", { text: `Highest unlocked level: ${session.unlocked} (${CAMPAIGN_LEVELS} handcrafted, then endless).` }),
     );
     const actions: DialogAction[] = [
       {

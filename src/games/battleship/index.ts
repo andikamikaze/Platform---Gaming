@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { BattleshipState } from "./logic";
 import type { OnlineBattleAction } from "./online";
@@ -51,54 +52,35 @@ class BattleshipGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and do not save campaign progress or the best score.",
-      }),
-      actions: [
-        { label: "+ $500", onClick: () => scene.addCashCheat() },
-        {
-          label: `Reveal fleet: ${scene.revealEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleRevealCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Reveal mines: ${scene.minesEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleMinesCheat();
-            this.cheats();
-          },
-        },
-        {
-          label: `Freeze AI: ${scene.freezeEnabled ? "ON" : "OFF"}`,
-          close: false,
-          onClick: () => {
-            scene.toggleFreezeCheat();
-            this.cheats();
-          },
-        },
-        { label: "Guaranteed hit", onClick: () => scene.snipeCheat() },
-        { label: "Disable enemy", onClick: () => scene.stunCheat() },
-        {
-          label: "Sink all - win",
-          variant: "primary",
-          onClick: () => scene.winCheat(),
-        },
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are marked assisted and do not save campaign progress or the best score.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("reveal", "Reveal fleet", scene.revealEnabled, () => scene.toggleRevealCheat()),
+          cheatToggle("mines", "Reveal mines", scene.minesEnabled, () => scene.toggleMinesCheat()),
+          cheatToggle("freeze", "Freeze AI", scene.freezeEnabled, () => scene.toggleFreezeCheat()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("cash", "+ $500", () => scene.addCashCheat()),
+          cheatAction("snipe", "Guaranteed hit", () => scene.snipeCheat()),
+          cheatAction("stun", "Disable enemy", () => scene.stunCheat()),
+          cheatAction("win", "Sink all - win", () => {
+            this.shell.hideDialog("cheats");
+            scene.winCheat();
+          }, { variant: "primary" }),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

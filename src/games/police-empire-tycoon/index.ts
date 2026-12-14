@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PoliceEmpireScene } from "./scene";
 
@@ -38,16 +39,14 @@ class PoliceEmpireTycoonGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const scene = this.scene;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Using any cheat marks this level: campaign progress is not saved.",
-      }),
-      actions: [
-        { label: "+$1000", close: false, onClick: () => scene.cheat("money") },
-        { label: "+30 detik", close: false, onClick: () => scene.cheat("time") },
-        { label: "Menang instan", onClick: () => scene.cheat("win") },
+    this.shell.showCheats({
+      note: "Using any cheat marks this level: campaign progress is not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("money", "+$1000", () => scene.cheat("money")),
+          cheatAction("time", "+30 detik", () => scene.cheat("time")),
+          cheatAction("win", "Menang instan", () => scene.cheat("win"), { variant: "primary" }),
+        ]),
       ],
     });
   }

@@ -5,6 +5,7 @@
  */
 import Phaser from "phaser";
 import { tokenColor } from "../../assets/tokens";
+import type { GameMenuData } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BALL_COLORS,
@@ -49,6 +50,7 @@ type HeldKey = "rotL" | "rotR" | "powU" | "powD" | "fine";
 export interface PoolSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+  onMenu: () => void;
 }
 
 interface AimState {
@@ -115,7 +117,6 @@ export class PoolScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
-    if (!this.online) this.showStartDialog();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -132,6 +133,7 @@ export class PoolScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     const dt = Math.min(0.05, delta / 1000);
     this.pollPad(delta);
     if (!this.frozen()) {
@@ -273,7 +275,6 @@ export class PoolScene extends Phaser.Scene {
   }
 
   private begin(mode: PoolMode, level: number): void {
-    this.shell.hideDialog("start");
     this.clearAiTimer();
     this.session.start(mode, level);
     this.resetAim();
@@ -281,28 +282,41 @@ export class PoolScene extends Phaser.Scene {
     this.scheduleAi();
   }
 
-  private showStartDialog(): void {
+  menuData(): GameMenuData {
     const unlocked = this.session.levelIndex;
-    const actions: DialogAction[] = [];
+    const actions: GameMenuData["actions"] = [];
     if (unlocked > 1) {
       actions.push({
+        id: "continue",
         label: `Continue L${unlocked}`,
-        variant: "primary",
-        onClick: () => this.begin("solo", unlocked),
+        primary: true,
+        onSelect: () => this.begin("solo", unlocked),
       });
-      actions.push({ label: "Solo from L1", onClick: () => this.begin("solo", 1) });
+      actions.push({ id: "solo-1", label: "Solo from L1", onSelect: () => this.begin("solo", 1) });
     } else {
-      actions.push({ label: "Play solo", variant: "primary", onClick: () => this.begin("solo", 1) });
+      actions.push({
+        id: "solo",
+        label: "Play solo",
+        primary: true,
+        onSelect: () => this.begin("solo", 1),
+      });
     }
-    actions.push({ label: "Vs bot", onClick: () => this.begin("bot", unlocked) });
-    actions.push({ label: "How to play", close: false, onClick: () => this.hooks.onHelp() });
-    this.shell.showDialog("start", {
+    actions.push({ id: "bot", label: "Vs bot", onSelect: () => this.begin("bot", unlocked) });
+    actions.push({ id: "help", label: "How to play", keepOpen: true, onSelect: () => this.hooks.onHelp() });
+
+    return {
+      eyebrow: "Casual",
       title: "Pool - mini 8-ball",
-      wide: true,
-      body:
-        "100-level campaign plus endless from 101. Pot every ball in your group, then the 8-ball before the shot limit runs out. In solo, stripes are blockers; potting one or scratching is a foul.",
+      tagline:
+        "100-level campaign plus endless from 101. Pot every ball in your group, then the 8-ball before the shot limit runs out.",
+      badges: ["Solo", "Vs Bot", "Room"],
+      stats: [
+        { label: "LEVEL", value: String(unlocked) },
+        { label: "BEST", value: String(this.session.bestLevel ?? 0) },
+      ],
       actions,
-    });
+      note: "Solo: stripes jadi penghalang. Foul karena scratch atau memotong stripe.",
+    };
   }
 
   /* --------------------------------- layout --------------------------------- */

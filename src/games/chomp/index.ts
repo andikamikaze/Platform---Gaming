@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineChompAction, OnlineChompState } from "./online";
 import { ChompScene } from "./scene";
@@ -48,43 +49,32 @@ class ChompGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Practice tools. Assisted rounds do not advance the campaign or record a best level.",
-      }),
-      actions: [
-        { label: "Hint: show best bite", onClick: () => scene.hintCheat() },
-        { label: "Undo last bite", onClick: () => scene.undoCheat() },
-        { label: "Force AI move", onClick: () => scene.autoCheat() },
-        {
-          label: `Mode: ${scene.modeLabel}`,
-          close: false,
-          onClick: () => {
-            scene.toggleMode();
-            this.cheats();
-          },
-        },
-        {
-          label: `AI strength: ${scene.difficultyLabel}`,
-          close: false,
-          onClick: () => {
-            scene.toggleDifficulty();
-            this.cheats();
-          },
-        },
-        { label: "Previous level", onClick: () => scene.prevLevel() },
-        { label: "Next level", onClick: () => scene.nextLevel() },
+    this.shell.showCheats(() => ({
+      note: "Practice tools. Assisted rounds do not advance the campaign or record a best level.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint: show best bite", () => scene.hintCheat()),
+          cheatAction("undo", "Undo last bite", () => scene.undoCheat()),
+          cheatAction("auto", "Force AI move", () => scene.autoCheat()),
+          cheatAction("mode", `Mode: ${scene.modeLabel}`, () => scene.toggleMode()),
+          cheatAction("strength", `AI strength: ${scene.difficultyLabel}`, () =>
+            scene.toggleDifficulty(),
+          ),
+          cheatAction("previous", "Previous level", () => scene.prevLevel()),
+          cheatAction("next", "Next level", () => scene.nextLevel()),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

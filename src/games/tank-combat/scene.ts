@@ -1,11 +1,33 @@
 /*
  * Phaser view for Tank Combat. Rules, ballistics and bot AI live in
  * logic.ts/session.ts; this file draws the battlefield, tanks, bunkers, the
- * aim guide, flying shells and explosions, and turns keyboard, pointer and
- * touch-pad input into session calls.
+ * aim guide, flying shells and explosions in the retro OS 9x pixel style, and
+ * turns keyboard, pointer and touch-pad input into session calls.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { GameMenuData } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BARREL_Y,
@@ -18,9 +40,9 @@ import {
   VIEW_H,
   VIEW_W,
   WORLD_W,
-  type CheatKey,
   type EnemyState,
   type TankKey,
+  barrelLen,
   clamp,
   makeProjs,
   minRange,
@@ -33,36 +55,55 @@ import { MAX_LEVEL, TankCombatSession, type TankCombatResult } from "./session";
 const HUD_INTERVAL_MS = 120;
 const ROLLOUT_MS = 2450;
 
-const COL = {
-  skyTop: 0x0b0f14,
-  skyBottom: 0x0b0f14,
-  star: 0x223041,
-  hillFar: 0x10161f,
-  hillMid: 0x131b26,
-  building: 0x182230,
-  ground: 0x10161d,
-  groundLine: 0x2a3648,
-  base: 0x131b26,
-  baseLine: 0x2a3648,
-  shadow: 0x0d1319,
-  track: 0x1f2a37,
-  body: 0x151c26,
-  white: 0xffffff,
-  danger: 0xef4444,
-  green: 0x4ade80,
-  amber: 0xf59e0b,
-  elite: 0xfde047,
-} as const;
+const C = cartridge("tank-combat");
 
-const TANK_COLORS: Record<TankKey, number> = {
-  light: 0xfbbf24,
-  medium: 0xa3e635,
-  mortar: 0xf97316,
-  mbt: 0xf87171,
-  rocket: 0xc084fc,
-  artillery: 0x38bdf8,
-  bunker: 0x94a3b8,
+/* Night battlefield roles on top of the cartridge palette. */
+const SKY_TOP = MIX.night;
+const SKY_MID = C.fieldDeep;
+const SKY_LOW = C.field;
+const STAR_DIM = MIX.inkMuted;
+const STAR = VGA.gray;
+const MOON = VGA.silver;
+const HILL_FAR = MIX.deepNavy;
+const HILL_MID = MIX.deepGray;
+const HILL_EDGE = MIX.inkMuted;
+const RUIN = MIX.inkMuted;
+const RUIN_LIGHT = VGA.gray;
+const RUIN_DARK = MIX.deepGray;
+const GROUND_BASE = MIX.deepOlive;
+const GROUND_ALT = VGA.olive;
+const GROUND_DEEP = MIX.deepGreen;
+const GROUND_EDGE = VGA.olive;
+const GROUND_SPECK = MIX.brownLight;
+const BASE_FILL = MIX.deepGray;
+const BASE_LIGHT = VGA.gray;
+const BASE_DARK = VGA.black;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+
+interface TankSkin {
+  base: number;
+  light: number;
+  dark: number;
+}
+
+/** Vehicle identities snapped onto the VGA set: one skin per tank type. */
+const TANK_SKINS: Record<TankKey, TankSkin> = {
+  light: { base: VGA.yellow, light: VGA.white, dark: VGA.olive },
+  medium: { base: VGA.lime, light: VGA.white, dark: VGA.green },
+  mortar: { base: MIX.brown, light: VGA.yellow, dark: MIX.deepMaroon },
+  mbt: { base: VGA.red, light: VGA.yellow, dark: VGA.maroon },
+  rocket: { base: VGA.purple, light: VGA.magenta, dark: MIX.deepPurple },
+  artillery: { base: VGA.cyan, light: VGA.white, dark: VGA.teal },
+  bunker: { base: VGA.gray, light: VGA.silver, dark: MIX.deepGray },
 };
+
+/** Elite marker: a small stamped starburst. */
+const ELITE_STAR = ["..X..", "XXXXX", ".XXX.", "XXXXX", "..X.."] as const;
+
+/** Player marker: a chevron pointing at your tank. */
+const YOU_MARK = ["X.....X", "XX...XX", ".XX.XX.", "..XXX..", "...X..."] as const;
 
 type EffectKind = "muzzle" | "dirt" | "boom" | "kill";
 
@@ -81,6 +122,25 @@ interface Projection {
   oy: number;
 }
 
+interface BannerState {
+  visible: boolean;
+  alpha: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface ToastState {
+  visible: boolean;
+  alpha: number;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export class TankCombatScene extends Phaser.Scene {
   readonly session: TankCombatSession;
 
@@ -89,15 +149,19 @@ export class TankCombatScene extends Phaser.Scene {
   private bgG: Phaser.GameObjects.Graphics | null = null;
   private worldG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
+  private uiG: Phaser.GameObjects.Graphics | null = null;
   private bannerText: Phaser.GameObjects.Text | null = null;
   private bannerSub: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private hintText: Phaser.GameObjects.Text | null = null;
+  private readoutText: Phaser.GameObjects.Text | null = null;
 
   private projection: Projection = { s: 1, ox: 0, oy: 0 };
   private cam = 0;
   private padVisible = false;
   private hudAccumulator = 0;
   private clockMs = 0;
+  private bgKey = "";
 
   private readonly keys = new Set<string>();
   private dragging = false;
@@ -122,7 +186,7 @@ export class TankCombatScene extends Phaser.Scene {
   private dispEnemies: number[] = [];
   private dispEnemyAims: number[] = [];
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, private readonly openMenu?: () => void) {
     super("tank-combat");
     this.shell = shell;
     this.session = new TankCombatSession({
@@ -132,28 +196,30 @@ export class TankCombatScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.skyTop);
+    this.cameras.main.setBackgroundColor(SKY_TOP);
     this.bgG = this.add.graphics();
     this.worldG = this.add.graphics();
     this.fxG = this.add.graphics();
+    this.uiG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e5e7eb",
-    } as const;
     this.bannerText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "34px" })
+      .text(0, 0, "", pixelTextStyle(24, hex(VGA.white), { family: "display", bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
     this.bannerSub = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", color: "#8b98a9" })
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
     this.toastText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", color: "#e5e7eb" })
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0.5)
       .setAlpha(0);
+    this.hintText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(0, 0.5);
+    this.readoutText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(C.reward), { bold: true }))
+      .setOrigin(1, 0.5);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -164,7 +230,6 @@ export class TankCombatScene extends Phaser.Scene {
     this.lastMsgSeq = this.session.state.msg?.id ?? 0;
     this.syncDisplay(true);
     this.updateHud();
-    this.openPickDialog();
 
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -179,6 +244,7 @@ export class TankCombatScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.shell.isMainMenuOpen()) return;
     this.clockMs += delta;
     const dt = Math.min(0.05, delta / 1000);
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
@@ -215,7 +281,7 @@ export class TankCombatScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.restart();
     this.resetView();
-    if (this.session.state.phase === "pick") this.openPickDialog();
+    if (this.session.state.phase === "pick") this.openMenu?.();
   }
 
   help(): void {
@@ -507,7 +573,7 @@ export class TankCombatScene extends Phaser.Scene {
         x: im.x,
         y: im.y,
         kind: im.kind,
-        col: Number.parseInt(im.col.slice(1), 16),
+        col: snapToPalette(im.col),
         t: 0,
         life: im.kind === "kill" ? 0.8 : 0.5,
       });
@@ -524,7 +590,7 @@ export class TankCombatScene extends Phaser.Scene {
         x: p.x,
         y: p.y,
         kind: "muzzle",
-        col: shot.side === 0 ? 0xfde047 : 0xfb923c,
+        col: shot.side === 0 ? VGA.yellow : VGA.red,
         t: 0,
         life: 0.3,
       });
@@ -541,44 +607,43 @@ export class TankCombatScene extends Phaser.Scene {
     this.flightMs = 0;
     this.botTurnNo = -1;
     this.waveKey = "";
+    this.bgKey = "";
     this.syncDisplay(true);
     this.updateHud();
   }
 
   /* -------------------------------- dialogs ------------------------------- */
 
-  private openPickDialog(): void {
-    const grid = h("div", { class: "shell-cheats" });
+  menuData(): GameMenuData {
+    const actions: GameMenuData["actions"] = [];
     for (const key of PICKABLE) {
       const spec = TANKS[key];
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${spec.label} \u00b7 HP ${Math.round(spec.hp * P_HP)} \u00b7 DMG ${Math.round(spec.dmg * P_DMG)}${
-          spec.salvo > 1 ? "\u00d72" : ""
-        } \u00b7 range ${Math.round(minRange(key))}-${spec.rng}`,
-      );
-      button.addEventListener("click", () => this.startRun(key));
-      grid.append(button);
+      actions.push({
+        id: `tank-${key}`,
+        label: spec.label,
+        hint: `HP ${Math.round(spec.hp * P_HP)} · DMG ${Math.round(spec.dmg * P_DMG)}${
+          spec.salvo > 1 ? " ×2" : ""
+        } · range ${Math.round(minRange(key))}-${spec.rng}`,
+        onSelect: () => this.startRun(key),
+      });
     }
-    this.shell.showDialog("start", {
-      title: "Pick your tank",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: `Campaign level ${this.session.unlocked}${
-            this.session.unlocked > CAMPAIGN_LEVELS ? " (endless)" : ""
-          }. Choose a class to roll out.`,
-        }),
-        h("p", {
-          text: "Drive within the fuel budget, aim the barrel, fire one shell per turn. Cheats and level select live in the Cheats dialog.",
-        }),
-        grid,
-      ),
-      actions: [{ label: "Random tank", onClick: () => this.randomPick() }],
-    });
+    actions.push({ id: "random", label: "Random tank", primary: true, onSelect: () => this.randomPick() });
+    actions.push({ id: "help", label: "How to play", keepOpen: true, onSelect: () => this.help() });
+
+    const unlocked = this.session.unlocked;
+    return {
+      eyebrow: "Arcade",
+      title: "Tank Combat",
+      tagline:
+        "Artillery tank duel: pick a tank, arc shells across the battlefield and clear 100 curated campaign levels, then endless 101+.",
+      badges: ["Vs Bot"],
+      stats: [
+        { label: "LEVEL", value: String(unlocked) },
+        { label: "BEST", value: String(this.session.bestScore) },
+      ],
+      actions,
+      note: `Campaign level ${unlocked}${unlocked > CAMPAIGN_LEVELS ? " (endless)" : ""} · pilih tank untuk roll out.`,
+    };
   }
 
   private randomPick(): void {
@@ -587,71 +652,49 @@ export class TankCombatScene extends Phaser.Scene {
   }
 
   private startRun(veh: TankKey): void {
-    this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     this.session.begin(veh);
     this.resetView();
   }
 
   private showCheatsDialog(): void {
-    const cheats = this.session.state.cheats;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (key: CheatKey, label: string): HTMLElement =>
-      button(`${label}: ${cheats[key] ? "ON" : "OFF"}`, () => {
-        this.session.toggleCheat(key);
-        this.showCheatsDialog();
-      });
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Local only. Cheated runs do not unlock levels or save best scores.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("god", "God mode"),
-          toggle("onehit", "One-hit kill"),
-          toggle("aim", "Full aim guide"),
-          toggle("slow", "Slow shell"),
-          button("Repair hull", () => {
-            this.session.cheatHeal();
-            this.showCheatsDialog();
-          }),
-          button("+500 score", () => {
-            this.session.cheatScore();
-            this.showCheatsDialog();
-          }),
-          button("Skip level", () => {
-            this.shell.hideDialog("cheats");
-            this.session.cheatSkip();
-          }),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          button("Previous level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex - 1);
-          }),
-          button("Next level", () => {
-            this.shell.hideDialog("cheats");
-            this.loadLevel(this.session.levelIndex + 1);
-          }),
-          button("Pick level...", () => {
-            this.shell.hideDialog("cheats");
-            this.showLevelsDialog();
-          }),
-        ),
-      ),
+    this.shell.showCheats(() => {
+      const cheats = this.session.state.cheats;
+      return {
+        note: "Local only. Cheated runs do not unlock levels or save best scores.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "God mode", cheats.god, () => this.session.toggleCheat("god")),
+            cheatToggle("onehit", "One-hit kill", cheats.onehit, () =>
+              this.session.toggleCheat("onehit"),
+            ),
+            cheatToggle("aim", "Full aim guide", cheats.aim, () => this.session.toggleCheat("aim")),
+            cheatToggle("slow", "Slow shell", cheats.slow, () => this.session.toggleCheat("slow")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("heal", "Repair hull", () => this.session.cheatHeal()),
+            cheatAction("score", "+500 score", () => this.session.cheatScore()),
+            cheatAction("skip", "Skip level", () => {
+              this.shell.hideDialog("cheats");
+              this.session.cheatSkip();
+            }),
+          ]),
+          cheatSection("levels", "Levels", [
+            cheatAction("previous", "Previous level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(this.session.levelIndex - 1);
+            }),
+            cheatAction("next", "Next level", () => {
+              this.shell.hideDialog("cheats");
+              this.loadLevel(this.session.levelIndex + 1);
+            }),
+            cheatAction("pick", "Pick level...", () => {
+              this.shell.hideDialog("cheats");
+              this.showLevelsDialog();
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -713,7 +756,7 @@ export class TankCombatScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.newRun();
     this.resetView();
-    this.openPickDialog();
+    this.openMenu?.();
   }
 
   private closeDialogs(): void {
@@ -814,118 +857,284 @@ export class TankCombatScene extends Phaser.Scene {
     return this.projection.oy + y * this.projection.s;
   }
 
+  /** World-space pixel block: converts a world rect to integer screen runs. */
+  private tb(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const s = this.projection.s;
+    pixelRect(
+      g,
+      this.px(x),
+      this.py(y),
+      Math.max(1, Math.round(w * s)),
+      Math.max(1, Math.round(h * s)),
+      color,
+    );
+  }
+
   /* ------------------------------- rendering ------------------------------ */
 
   private render(): void {
+    const msg = this.session.state.msg;
+    if (msg && msg.id !== this.lastMsgSeq) {
+      this.lastMsgSeq = msg.id;
+      this.toastUntil = this.clockMs + 3000;
+    }
     this.drawBackground();
     this.drawWorld();
     this.drawEffects();
+    this.drawOverlay();
     this.drawTexts();
   }
 
   private drawBackground(): void {
     const g = this.bgG;
     if (!g) return;
-    g.clear();
     const { width, height } = this.scale;
     const s = this.projection.s;
     const ox = this.projection.ox;
     const oy = this.projection.oy;
-    g.fillGradientStyle(COL.skyTop, COL.skyTop, COL.skyBottom, COL.skyBottom, 1);
-    g.fillRect(0, 0, width, height);
+
+    // The backdrop only changes with the camera, scale or level scenery.
+    const key = `${Math.round(s * 100)}|${Math.round(this.projection.ox)}|${Math.round(oy)}|${width}|${height}|${this.session.state.scenery}|${Math.round(this.cam)}`;
+    if (key === this.bgKey) return;
+    this.bgKey = key;
+    g.clear();
+
+    const horizon = Math.round(this.py(GROUND));
+    const h1 = Math.round(oy + VIEW_H * 0.24 * s);
+    const h2 = Math.round(oy + VIEW_H * 0.58 * s);
+    const bottom = Math.max(horizon, height);
+
+    /* Sky: flat VGA bands joined by dithered seams, never a gradient. */
+    pixelRect(g, 0, 0, width, horizon, SKY_TOP);
+    if (h1 > 0 && h1 < horizon) {
+      ditherFill(g, 0, h1, width, 8, SKY_TOP, SKY_MID, DITHER.check50, 4);
+      pixelRect(g, 0, h1 + 8, width, Math.max(0, h2 - h1 - 8), SKY_MID);
+    }
+    if (h2 > 0 && h2 < horizon) {
+      ditherFill(g, 0, h2, width, 8, SKY_MID, SKY_LOW, DITHER.check50, 4);
+      pixelRect(g, 0, h2 + 8, width, Math.max(0, horizon - h2 - 8), SKY_LOW);
+    }
+    ditherFill(
+      g,
+      0,
+      Math.max(0, horizon - 12),
+      width,
+      12,
+      SKY_LOW,
+      HILL_FAR,
+      DITHER.check50,
+      4,
+    );
 
     const r = rng(this.session.state.scenery >>> 0);
     const farX = -this.cam * 0.35;
     const midX = -this.cam * 0.65;
 
-    /* far: stars, moon, distant ridge */
-    for (let i = 0; i < 26; i += 1) {
+    /* Stars: stamped square pixels, dim except for a bright few. */
+    for (let i = 0; i < 28; i += 1) {
       const cx = r() * 950;
-      const cy = 10 + r() * 150;
-      const radius = 0.7 + r() * 1.1;
-      g.fillStyle(COL.star, 0.9);
-      g.fillCircle(ox + (cx + farX) * s, oy + cy * s, Math.max(0.5, radius * s));
+      const cy = 8 + r() * 150;
+      const size = r() < 0.2 ? 2 : 1;
+      const sx = Math.round(ox + (cx + farX) * s);
+      if (sx < -2 || sx > width + 2) continue;
+      pixelRect(g, sx, Math.round(oy + cy * s), size, size, i % 4 === 0 ? STAR : STAR_DIM);
     }
-    g.lineStyle(Math.max(1, 2 * s), COL.star, 1);
-    g.strokeCircle(ox + (780 + farX) * s, oy + 64 * s, Math.max(2, 22 * s));
-    g.fillStyle(COL.hillFar, 1);
-    g.beginPath();
-    g.moveTo(ox + farX * s, oy + 310 * s);
-    for (let x = 0; x <= 960; x += 80) g.lineTo(ox + (x + farX) * s, oy + (175 + r() * 70) * s);
-    g.lineTo(ox + (960 + farX) * s, oy + 310 * s);
-    g.closePath();
-    g.fillPath();
 
-    /* mid: closer ridge and ruins */
-    g.fillStyle(COL.hillMid, 1);
-    g.beginPath();
-    g.moveTo(ox + midX * s, oy + 320 * s);
-    for (let x = 0; x <= 1140; x += 90) g.lineTo(ox + (x + midX) * s, oy + (252 + r() * 46) * s);
-    g.lineTo(ox + (1140 + midX) * s, oy + 320 * s);
-    g.closePath();
-    g.fillPath();
-    for (let i = 0; i < 14; i += 1) {
+    /* Moon: stepped disc with a cut crescent and a couple of craters. */
+    const moonX = Math.round(ox + (780 + farX) * s);
+    const moonY = Math.round(oy + 64 * s);
+    const moonR = Math.max(4, Math.round(20 * s));
+    pixelEllipse(g, moonX, moonY, moonR, moonR, MOON);
+    pixelEllipse(
+      g,
+      moonX + Math.max(2, Math.round(moonR * 0.5)),
+      moonY - Math.max(1, Math.round(moonR * 0.25)),
+      Math.max(2, Math.round(moonR * 0.8)),
+      Math.max(2, Math.round(moonR * 0.8)),
+      SKY_TOP,
+    );
+    pixelRect(g, moonX - Math.max(2, Math.round(moonR * 0.4)), moonY + 1, 2, 2, MIX.inkMuted);
+    pixelRect(g, moonX - Math.max(1, Math.round(moonR * 0.1)), moonY - Math.max(2, Math.round(moonR * 0.35)), 2, 2, MIX.inkMuted);
+
+    /* Distant ridges as filled polygons with a lit ridge line. */
+    const farPoints: Array<[number, number]> = [[ox + farX * s, horizon]];
+    for (let x = 0; x <= 960; x += 80) {
+      farPoints.push([ox + (x + farX) * s, oy + (178 + r() * 60) * s]);
+    }
+    farPoints.push([ox + (960 + farX) * s, horizon]);
+    fillPolygon(g, farPoints, HILL_FAR);
+    for (let i = 1; i < farPoints.length - 2; i += 1) {
+      const a = farPoints[i];
+      const b = farPoints[i + 1];
+      if (!a || !b) continue;
+      pixelLine(g, a[0], a[1], b[0], b[1], HILL_EDGE, 1);
+    }
+
+    const midPoints: Array<[number, number]> = [[ox + midX * s, horizon]];
+    for (let x = 0; x <= 1140; x += 90) {
+      midPoints.push([ox + (x + midX) * s, oy + (255 + r() * 45) * s]);
+    }
+    midPoints.push([ox + (1140 + midX) * s, horizon]);
+    fillPolygon(g, midPoints, HILL_MID);
+
+    /* Ruined skyline: beveled brick towers and stepped ziggurats. */
+    for (let i = 0; i < 12; i += 1) {
       const x = 30 + r() * 1100;
       const bh = 22 + r() * 42;
       const style = r();
-      g.fillStyle(COL.building, 1);
-      if (style < 0.5) {
-        g.fillRect(ox + (x + midX) * s, oy + (300 - bh) * s, Math.max(1, 7 * s), bh * s);
-      } else {
-        g.beginPath();
-        g.moveTo(ox + (x + midX) * s, oy + 300 * s);
-        g.lineTo(ox + (x + 7 + midX) * s, oy + (300 - bh) * s);
-        g.lineTo(ox + (x + 14 + midX) * s, oy + 300 * s);
-        g.closePath();
-        g.fillPath();
-      }
+      this.drawRuin(g, ox + (x + midX) * s, oy + 300 * s, Math.max(4, Math.round(bh * s)), style, s);
     }
 
-    /* ground and bases (world space) */
-    const groundY = oy + GROUND * s;
-    g.fillStyle(COL.ground, 1);
-    g.fillRect(0, groundY, width, Math.max(0, height - groundY));
-    g.lineStyle(Math.max(1, 2 * s), COL.groundLine, 1);
-    g.lineBetween(0, groundY, width, groundY);
-    g.lineStyle(Math.max(1, 1.5 * s), COL.groundLine, 0.8);
-    for (let x = 100; x < WORLD_W; x += 100) {
-      const sx = this.px(x);
-      if (sx < -10 || sx > width + 10) continue;
-      g.lineBetween(sx, groundY + 2 * s, sx, groundY + 7 * s);
+    /* Ground: VGA checker dither over the full battlefield floor. */
+    ditherFill(g, 0, horizon, width, bottom - horizon, GROUND_BASE, GROUND_ALT, DITHER.check50, 8);
+    const deepStart = horizon + Math.round((bottom - horizon) * 0.55);
+    ditherFill(g, 0, deepStart, width, bottom - deepStart, GROUND_BASE, GROUND_DEEP, DITHER.check25, 8);
+    pixelRect(g, 0, horizon, width, Math.max(1, Math.round(2 * s)), GROUND_EDGE);
+    for (let i = 0; i < 44; i += 1) {
+      const wx = r() * WORLD_W;
+      const wy = GROUND + 5 + r() * 52;
+      const size = r() < 0.3 ? 3 : 2;
+      const sx = Math.round(this.px(wx));
+      if (sx < -4 || sx > width + 4) continue;
+      pixelRect(g, sx, Math.round(this.py(wy)), size, 1, GROUND_SPECK);
     }
 
-    const base = (bx: number, doorX: number): void => {
-      const x = this.px(bx);
-      if (x < -140 || x > width + 40) return;
-      g.fillStyle(COL.base, 1);
-      g.fillRect(x, this.py(GROUND - 70), 104 * s, 70 * s);
-      g.lineStyle(Math.max(1, 2 * s), COL.baseLine, 1);
-      g.strokeRect(x, this.py(GROUND - 70), 104 * s, 70 * s);
-      g.beginPath();
-      g.moveTo(x - 4 * s, this.py(GROUND - 70));
-      g.lineTo(x + 52 * s, this.py(GROUND - 88));
-      g.lineTo(x + 108 * s, this.py(GROUND - 70));
-      g.strokePath();
-      g.fillStyle(0x0b0f14, 1);
-      g.fillRect(this.px(doorX), this.py(GROUND - 58), 36 * s, 58 * s);
-    };
-    base(30, 96);
-    base(1266, 1268);
-
-    /* scattered rocks between the bases */
-    g.fillStyle(0x151c26, 1);
+    /* Base hangars at both ends, then the mid-field rocks. */
+    this.drawBase(g, 30, 96);
+    this.drawBase(g, 1266, 1268);
     for (let i = 0; i < 6; i += 1) {
       const x = 620 + r() * 190;
       const w = 10 + r() * 12;
-      const sx = this.px(x);
+      const sx = Math.round(this.px(x));
       if (sx < -40 || sx > width + 40) continue;
-      g.fillRect(sx, this.py(GROUND - w), w * s, w * s);
-      g.lineStyle(Math.max(1, 1.5 * s), COL.star, 1);
-      g.strokeRect(sx, this.py(GROUND - w), w * s, w * s);
+      const size = Math.max(3, Math.round(w * s));
+      bevelRect(g, sx, Math.round(this.py(GROUND - w)), size, size, {
+        fill: RUIN,
+        light: RUIN_LIGHT,
+        dark: VGA.black,
+        thickness: 1,
+      });
+    }
+  }
+
+  private drawRuin(
+    g: Phaser.GameObjects.Graphics,
+    sx: number,
+    baseY: number,
+    height: number,
+    style: number,
+    s: number,
+  ): void {
+    const x = Math.round(sx);
+    const base = Math.round(baseY);
+    const h = Math.max(4, Math.round(height));
+    if (x < -80 || x > this.scale.width + 80) return;
+    const w = Math.max(5, Math.round((style < 0.5 ? 10 : 16) * s));
+
+    if (style < 0.5) {
+      const top = base - h;
+      bevelRect(g, x, top, w, h, {
+        fill: RUIN,
+        light: RUIN_LIGHT,
+        dark: VGA.black,
+        thickness: 1,
+      });
+      for (let yy = top + 4; yy < base - 2; yy += 5) {
+        pixelRect(g, x + 1, yy, w - 2, 1, RUIN_DARK);
+        const joint = ((yy - top) / 5) % 2 === 0 ? 3 : 5;
+        pixelRect(g, x + joint, yy - 5, 1, 5, RUIN_DARK);
+      }
+      if (h > 18) pixelRect(g, x + Math.max(1, w - 4), top + 6, 2, 3, VGA.yellow);
+    } else {
+      const rows = Math.max(3, Math.floor(h / 6));
+      const rowH = Math.max(2, Math.floor(h / rows));
+      for (let k = 0; k < rows; k += 1) {
+        const rw = Math.max(4, Math.round(w * (1 - k / rows)));
+        const ry = base - (k + 1) * rowH;
+        pixelRect(g, x + Math.round((w - rw) / 2), ry, rw, rowH, RUIN);
+        pixelRect(g, x + Math.round((w - rw) / 2), ry, rw, 1, RUIN_LIGHT);
+        pixelRect(g, x + Math.round((w - rw) / 2), ry + rowH - 1, rw, 1, VGA.black);
+      }
+    }
+  }
+
+  private drawBase(g: Phaser.GameObjects.Graphics, bx: number, doorX: number): void {
+    const s = this.projection.s;
+    const x = Math.round(this.px(bx));
+    const groundY = Math.round(this.py(GROUND));
+    const w = Math.max(8, Math.round(104 * s));
+    const hgt = Math.max(8, Math.round(70 * s));
+    if (x < -w - 60 || x > this.scale.width + 60) return;
+    const top = groundY - hgt;
+
+    hardShadow(g, x, top, w, hgt, Math.max(1, Math.round(2 * s)), VGA.black);
+    bevelRect(g, x, top, w, hgt, {
+      fill: BASE_FILL,
+      light: BASE_LIGHT,
+      dark: BASE_DARK,
+      thickness: 2,
+    });
+
+    const rowH = Math.max(4, Math.round(8 * s));
+    for (let yy = top + rowH; yy < groundY - 2; yy += rowH) {
+      pixelRect(g, x + 2, yy, w - 4, 1, MIX.deepGray);
+      const phase = (Math.floor((yy - top) / rowH) % 2) * rowH;
+      for (let xx = x + 2 + phase; xx < x + w - 2; xx += rowH * 2) {
+        pixelRect(g, xx, yy - rowH, 1, rowH, MIX.deepGray);
+      }
     }
 
-    g.lineStyle(Math.max(1, 1.5 * s), COL.groundLine, 0.9);
-    g.strokeRect(ox, oy, VIEW_W * s, VIEW_H * s);
+    /* Stepped roof parapet. */
+    for (let k = 0; k < 3; k += 1) {
+      const rw = Math.round(w * (1 - (k + 1) * 0.18));
+      const rh = Math.max(2, Math.round(5 * s));
+      bevelRect(g, x + Math.round((w - rw) / 2), top - (k + 1) * rh, rw, rh, {
+        fill: BASE_FILL,
+        light: BASE_LIGHT,
+        dark: BASE_DARK,
+        thickness: 1,
+      });
+    }
+
+    /* Sunken door well with a dither floor. */
+    const dx = Math.round(this.px(doorX));
+    const dw = Math.max(6, Math.round(36 * s));
+    const dh = Math.max(8, Math.round(58 * s));
+    wellRect(g, dx, groundY - dh, dw, dh, VGA.black, {
+      light: BASE_LIGHT,
+      dark: BASE_DARK,
+      thickness: 1,
+    });
+    ditherFill(
+      g,
+      dx + 2,
+      groundY - dh + 2,
+      Math.max(1, dw - 4),
+      Math.max(1, dh - 4),
+      VGA.black,
+      MIX.deepGray,
+      DITHER.check25,
+      Math.max(2, Math.round(4 * s)),
+    );
+
+    /* Lit slit windows. */
+    for (let k = 0; k < 2; k += 1) {
+      pixelRect(
+        g,
+        x + Math.round(8 * s),
+        top + Math.round((12 + k * 16) * s),
+        Math.max(2, Math.round(6 * s)),
+        Math.max(2, Math.round(4 * s)),
+        VGA.yellow,
+      );
+    }
   }
 
   private drawWorld(): void {
@@ -961,6 +1170,7 @@ export class TankCombatScene extends Phaser.Scene {
     });
   }
 
+  /** One side-view tank: treads, hull, turret and an aimed barrel. */
   private drawTank(
     g: Phaser.GameObjects.Graphics,
     x: number,
@@ -971,114 +1181,136 @@ export class TankCombatScene extends Phaser.Scene {
     opts: { elite?: boolean; active?: boolean; mine?: boolean },
   ): void {
     const s = this.projection.s;
-    const color = TANK_COLORS[veh];
-    const w = veh === "light" ? 46 : veh === "mbt" ? 62 : veh === "mortar" ? 50 : veh === "rocket" ? 56 : 54;
-    const sx = this.px(x);
+    const skin = TANK_SKINS[veh];
+    const big = veh === "mbt" ? 1.18 : veh === "light" ? 0.84 : veh === "mortar" ? 0.94 : 1;
+    const half = 22 * big;
+    const hullTop = GROUND - 22;
 
-    /* tracks */
-    g.fillStyle(COL.shadow, 1);
-    g.fillRoundedRect(sx - 30 * s, this.py(GROUND - 12), 60 * s, 12 * s, 5 * s);
-    g.fillStyle(COL.track, 1);
-    for (let i = -2; i <= 2; i += 1) g.fillCircle(sx + i * 11 * s, this.py(GROUND - 6), Math.max(1, 4 * s));
-    g.lineStyle(Math.max(1, 2 * s), COL.groundLine, 1);
-    g.lineBetween(sx - 28 * s, this.py(GROUND - 11), sx + 28 * s, this.py(GROUND - 11));
+    // Contact shadow and treads.
+    this.tb(g, x - half + 2, GROUND - 1, half * 2, 3, VGA.black);
+    this.tb(g, x - half, GROUND - 9, half * 2, 9, VGA.black);
+    this.tb(g, x - half + 1, GROUND - 7, half * 2 - 2, 5, MIX.inkMuted);
+    for (let k = -half + 4; k < half - 4; k += 6) this.tb(g, x + k, GROUND - 7, 2, 5, skin.dark);
+    for (let k = -half + 5; k <= half - 5; k += 9) {
+      this.tb(g, x + k - 2, GROUND - 6, 4, 4, VGA.gray);
+      this.tb(g, x + k - 1, GROUND - 5, 2, 2, MIX.deepGray);
+    }
 
-    /* hull */
-    g.fillStyle(COL.body, 1);
-    g.lineStyle(Math.max(1, 2 * s), color, 1);
-    g.beginPath();
-    g.moveTo(sx - (w / 2) * s, this.py(GROUND - 12));
-    g.lineTo(sx - (w / 2 - 6) * s, this.py(GROUND - 24));
-    g.lineTo(sx + (w / 2 - 6) * s, this.py(GROUND - 24));
-    g.lineTo(sx + (w / 2) * s, this.py(GROUND - 12));
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
+    // Hull slab with a lit top edge and dark skirt.
+    fillPolygon(
+      g,
+      [
+        [this.px(x - half), this.py(GROUND - 9)],
+        [this.px(x - half + 4), this.py(hullTop)],
+        [this.px(x + half - 4), this.py(hullTop)],
+        [this.px(x + half), this.py(GROUND - 9)],
+      ],
+      skin.base,
+    );
+    this.tb(g, x - half + 4, hullTop, half * 2 - 8, 2, skin.light);
+    this.tb(g, x - half + 1, GROUND - 11, half * 2 - 2, 2, skin.dark);
+    this.tb(g, x + face * (half - 4) - (face > 0 ? 2 : 0), GROUND - 20, 4, 10, skin.dark);
+    this.tb(g, x + face * (half - 4) - (face > 0 ? 1 : 0), GROUND - 19, 2, 8, skin.light);
 
-    const px = sx;
-    const py = this.py(BARREL_Y);
+    // Turret block.
+    const turretW = 16 * big;
+    const turretH = 16;
+    const turretX = x - turretW / 2 + face * 2;
+    const turretY = BARREL_Y - 4;
+    this.tb(g, turretX, turretY, turretW, turretH, VGA.black);
+    this.tb(g, turretX + 1, turretY + 1, turretW - 2, turretH - 2, skin.base);
+    this.tb(g, turretX + 1, turretY + 1, turretW - 2, 2, skin.light);
+    this.tb(g, turretX + 1, turretY + turretH - 3, turretW - 2, 2, skin.dark);
+    this.tb(g, turretX + turretW / 2 - 2, turretY + 3, 4, 3, skin.dark);
+
+    // Barrel(s) from the real projectile pivot, with a hard pixel edge.
+    const len = barrelLen(veh);
     const dx = face * Math.cos(aim);
     const dy = -Math.sin(aim);
-
+    const thick = Math.max(1, Math.round((veh === "mortar" ? 5 : veh === "artillery" ? 4 : 3) * s));
+    const barrel = (offX: number, offY: number): void => {
+      const x0 = x + face * 3 + offX;
+      const y0 = BARREL_Y + offY;
+      pixelLine(g, this.px(x0), this.py(y0), this.px(x0 + dx * len), this.py(y0 + dy * len), skin.dark, thick + 2);
+      pixelLine(g, this.px(x0), this.py(y0), this.px(x0 + dx * len), this.py(y0 + dy * len), skin.base, thick);
+      pixelLine(g, this.px(x0), this.py(y0), this.px(x0 + dx * len), this.py(y0 + dy * len), skin.light, 1);
+    };
     if (veh === "rocket") {
-      g.fillStyle(COL.body, 1);
-      g.lineStyle(Math.max(1, 2 * s), color, 1);
-      g.fillRoundedRect(sx - 12 * s, this.py(GROUND - 44), 24 * s, 12 * s, 3 * s);
-      g.strokeRoundedRect(sx - 12 * s, this.py(GROUND - 44), 24 * s, 12 * s, 3 * s);
-      for (const k of [-4, 0, 4]) {
-        const ox = Math.sin(aim) * k;
-        const oy = face * Math.cos(aim) * k;
-        g.lineStyle(Math.max(1, 3 * s), color, 1);
-        g.lineBetween(
-          px + (ox - dx * 4) * s,
-          py + (oy - dy * 4) * s,
-          px + (ox + dx * 26) * s,
-          py + (oy + dy * 26) * s,
-        );
-      }
-    } else if (veh === "mortar") {
-      g.fillStyle(COL.body, 1);
-      g.lineStyle(Math.max(1, 2 * s), color, 1);
-      g.fillRoundedRect(sx - 10 * s, this.py(GROUND - 30), 20 * s, 8 * s, 2 * s);
-      g.strokeRoundedRect(sx - 10 * s, this.py(GROUND - 30), 20 * s, 8 * s, 2 * s);
-      g.fillStyle(COL.body, 1);
-      g.fillCircle(px, this.py(GROUND - 30), Math.max(2, 5 * s));
-      g.lineStyle(Math.max(2, 8 * s), color, 1);
-      g.lineBetween(px, this.py(GROUND - 30), px + dx * 16 * s, this.py(GROUND - 30) + dy * 16 * s);
+      const ox = -dy * 3;
+      const oy = dx * 3;
+      barrel(ox, oy);
+      barrel(-ox, -oy);
     } else {
-      const tw = veh === "mbt" ? 32 : 26;
-      const th = veh === "mbt" ? 16 : 14;
-      g.fillStyle(COL.body, 1);
-      g.lineStyle(Math.max(1, 2 * s), color, 1);
-      g.fillRoundedRect(sx - (tw / 2 - face * 2) * s, this.py(GROUND - 34 - th + 2), tw * s, th * s, 3 * s);
-      g.strokeRoundedRect(sx - (tw / 2 - face * 2) * s, this.py(GROUND - 34 - th + 2), tw * s, th * s, 3 * s);
-      const len = veh === "artillery" ? 34 : 26;
-      g.lineStyle(Math.max(2, (veh === "mbt" ? 6 : 5) * s), color, 1);
-      g.lineBetween(px, py, px + dx * len * s, py + dy * len * s);
-      if (veh === "artillery") {
-        g.lineStyle(Math.max(2, 8 * s), color, 1);
-        g.lineBetween(px + dx * (len - 5) * s, py + dy * (len - 5) * s, px + dx * len * s, py + dy * len * s);
-        g.lineStyle(Math.max(1, 3 * s), color, 1);
-        g.lineBetween(sx - face * 26 * s, this.py(GROUND - 12), sx - face * 33 * s, this.py(GROUND - 2));
-      }
+      barrel(0, 0);
     }
+    const tipX = x + face * 3 + dx * len;
+    const tipY = BARREL_Y + dy * len;
+    this.tb(g, tipX - 1, tipY - 1, 2, 2, VGA.white);
+    if (veh === "artillery") {
+      this.tb(g, x + face * 3 + dx * (len - 7) - 2, BARREL_Y + dy * (len - 7) - 2, 4, 4, skin.light);
+    }
+    if (veh === "mortar") this.tb(g, x - 4, BARREL_Y + 2, 8, 4, skin.dark);
 
-    /* health bar */
-    g.fillStyle(0x1f2a37, 1);
-    g.fillRoundedRect(sx - 26 * s, this.py(GROUND - 56), 52 * s, Math.max(2, 4 * s), 2 * s);
-    g.fillStyle(opts.mine ? COL.green : color, 1);
-    g.fillRoundedRect(sx - 26 * s, this.py(GROUND - 56), Math.max(0, 52 * hpFrac) * s, Math.max(2, 4 * s), 2 * s);
+    // Sunken hull well.
+    this.drawHpWell(g, x, GROUND - 58, 52, hpFrac, opts.mine ? VGA.lime : skin.base);
 
     if (opts.elite) {
-      const ex = sx + 30 * s;
-      const ey = this.py(GROUND - 50);
-      g.fillStyle(COL.elite, 1);
-      g.beginPath();
-      g.moveTo(ex, ey - 4 * s);
-      g.lineTo(ex + 4 * s, ey);
-      g.lineTo(ex, ey + 4 * s);
-      g.lineTo(ex - 4 * s, ey);
-      g.closePath();
-      g.fillPath();
+      stampSprite(
+        g,
+        ELITE_STAR,
+        { X: VGA.yellow },
+        Math.round(this.px(x) + Math.max(12, 30 * s)),
+        Math.round(this.py(GROUND - 50)),
+        Math.max(1, Math.round(s * 1.5)),
+      );
     }
     if (opts.mine) {
-      g.fillStyle(COL.green, 0.9);
-      g.beginPath();
-      g.moveTo(sx - 5 * s, this.py(GROUND - 64));
-      g.lineTo(sx + 5 * s, this.py(GROUND - 64));
-      g.lineTo(sx, this.py(GROUND - 58));
-      g.closePath();
-      g.fillPath();
+      stampSprite(
+        g,
+        YOU_MARK,
+        { X: VGA.lime },
+        Math.round(this.px(x)),
+        Math.round(this.py(GROUND - 70)),
+        Math.max(1, Math.round(s * 1.2)),
+      );
     }
     if (opts.active) {
-      const by = this.py(GROUND - 78) + Math.sin(this.clockMs / 220) * 3 * s;
-      g.fillStyle(COL.amber, 1);
-      g.beginPath();
-      g.moveTo(sx - 6 * s, by);
-      g.lineTo(sx + 6 * s, by);
-      g.lineTo(sx, by + 8 * s);
-      g.closePath();
-      g.fillPath();
+      const step = Math.floor(this.clockMs / 220) % 3;
+      const bob = step === 1 ? 2 : 0;
+      const ay = GROUND - 80 - bob;
+      for (let row = 0; row < 4; row += 1) {
+        this.tb(g, x - 4 + row, ay + row, 8 - row * 2, 1, C.reward);
+      }
+    }
+  }
+
+  /** Segment HUD well used above every tank and bunker. */
+  private drawHpWell(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    worldWidth: number,
+    hpFrac: number,
+    color: number,
+  ): void {
+    const s = this.projection.s;
+    const w = Math.max(22, Math.round(worldWidth * s));
+    const hgt = Math.max(5, Math.round(7 * s));
+    const bx = Math.round(this.px(x) - w / 2);
+    const by = Math.round(this.py(y));
+    wellRect(g, bx, by, w, hgt, VGA.black, {
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 1,
+    });
+    const innerW = w - 4;
+    const innerH = Math.max(1, hgt - 4);
+    const segs = Math.max(1, Math.min(10, Math.floor((innerW + 1) / 3)));
+    const segW = Math.max(1, Math.floor((innerW - (segs - 1)) / segs));
+    const filled = Math.round(clamp(hpFrac, 0, 1) * segs);
+    const fill = hpFrac > 0.55 ? color : hpFrac > 0.28 ? VGA.yellow : VGA.red;
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(g, bx + 2 + i * (segW + 1), by + 2, segW, innerH, fill);
     }
   }
 
@@ -1090,46 +1322,76 @@ export class TankCombatScene extends Phaser.Scene {
     active: boolean,
   ): void {
     const s = this.projection.s;
-    const sx = this.px(x);
-    g.fillStyle(0x1a212b, 1);
-    g.fillRect(sx - 52 * s, this.py(GROUND - 58), 104 * s, 58 * s);
-    g.lineStyle(Math.max(1, 2.5 * s), 0x3a4656, 1);
-    g.strokeRect(sx - 52 * s, this.py(GROUND - 58), 104 * s, 58 * s);
-    g.fillStyle(0x10161d, 1);
-    g.fillRect(sx - 34 * s, this.py(GROUND - 40), 68 * s, 26 * s);
-    g.lineStyle(Math.max(1, 2 * s), COL.groundLine, 1);
-    g.strokeRect(sx - 34 * s, this.py(GROUND - 40), 68 * s, 26 * s);
-    g.fillStyle(0x0b0f14, 1);
-    g.fillRect(sx - 10 * s, this.py(GROUND - 30), 20 * s, 16 * s);
+    const left = x - 52;
+    const top = GROUND - 58;
 
+    this.tb(g, left + 3, GROUND - 1, 104, 2, VGA.black);
+
+    /* Concrete block with a lit top and dark base. */
+    bevelRect(
+      g,
+      Math.round(this.px(left)),
+      Math.round(this.py(top)),
+      Math.max(4, Math.round(104 * s)),
+      Math.max(4, Math.round(58 * s)),
+      { fill: MIX.inkMuted, light: VGA.silver, dark: VGA.black, thickness: 2 },
+    );
+
+    /* Brick courses. */
+    for (let wy = top + 8; wy < GROUND - 2; wy += 8) {
+      this.tb(g, left + 2, wy, 100, 1, MIX.deepGray);
+      const phase = (Math.floor((wy - top) / 8) % 2) * 8;
+      for (let wx = left + 6 + phase; wx < left + 100; wx += 16) {
+        this.tb(g, wx, wy - 8, 1, 8, MIX.deepGray);
+      }
+    }
+
+    /* Sunken embrasure and the bunker gun. */
+    const portW = 44;
+    const portH = 16;
+    wellRect(
+      g,
+      Math.round(this.px(x - portW / 2)),
+      Math.round(this.py(BARREL_Y - portH / 2)),
+      Math.max(2, Math.round(portW * s)),
+      Math.max(2, Math.round(portH * s)),
+      VGA.black,
+      { light: VGA.silver, dark: MIX.deepGray, thickness: 1 },
+    );
     const dx = -Math.cos(aim);
     const dy = -Math.sin(aim);
-    g.lineStyle(Math.max(2, 6 * s), 0x94a3b8, 1);
-    g.lineBetween(sx - 40 * s, this.py(GROUND - 40), sx - 40 * s + dx * 30 * s, this.py(GROUND - 40) + dy * 30 * s);
-    g.lineStyle(Math.max(1, 2.5 * s), 0x3a4656, 1);
-    g.lineBetween(sx, this.py(GROUND - 58), sx, this.py(GROUND - 78));
-    g.fillStyle(COL.danger, 1);
-    g.beginPath();
-    g.moveTo(sx, this.py(GROUND - 78));
-    g.lineTo(sx + 22 * s, this.py(GROUND - 72));
-    g.lineTo(sx, this.py(GROUND - 66));
-    g.closePath();
-    g.fillPath();
+    const len = barrelLen("bunker");
+    pixelLine(g, this.px(x), this.py(BARREL_Y), this.px(x + dx * len), this.py(BARREL_Y + dy * len), MIX.deepGray, Math.max(2, Math.round(6 * s)));
+    pixelLine(g, this.px(x), this.py(BARREL_Y), this.px(x + dx * len), this.py(BARREL_Y + dy * len), VGA.gray, Math.max(1, Math.round(3 * s)));
 
-    g.fillStyle(0x1f2a37, 1);
-    g.fillRoundedRect(sx - 52 * s, this.py(GROUND - 68), 104 * s, Math.max(2, 5 * s), 2 * s);
-    g.fillStyle(0x94a3b8, 1);
-    g.fillRoundedRect(sx - 52 * s, this.py(GROUND - 68), Math.max(0, 104 * hpFrac) * s, Math.max(2, 5 * s), 2 * s);
+    /* Parapet bricks. */
+    for (let wx = left; wx < left + 104; wx += 13) {
+      bevelRect(
+        g,
+        Math.round(this.px(wx)),
+        Math.round(this.py(top - 7)),
+        Math.max(3, Math.round(12 * s)),
+        Math.max(2, Math.round(8 * s)),
+        { fill: MIX.inkMuted, light: VGA.gray, dark: VGA.black, thickness: 1 },
+      );
+    }
+
+    /* Antenna, stepped flag and a blinking lamp. */
+    pixelLine(g, this.px(x), this.py(top - 7), this.px(x), this.py(top - 42), VGA.silver, Math.max(1, Math.round(2 * s)));
+    for (let row = 0; row < 5; row += 1) {
+      this.tb(g, x + 1, top - 42 + row, 12 - row * 2, 1, C.danger);
+    }
+    if (Math.floor(this.clockMs / 400) % 2 === 0) this.tb(g, x - 1, top - 45, 3, 3, C.reward);
+
+    this.drawHpWell(g, x, GROUND - 112, 104, hpFrac, VGA.gray);
 
     if (active) {
-      const by = this.py(GROUND - 92) + Math.sin(this.clockMs / 220) * 3 * s;
-      g.fillStyle(COL.amber, 1);
-      g.beginPath();
-      g.moveTo(sx - 6 * s, by);
-      g.lineTo(sx + 6 * s, by);
-      g.lineTo(sx, by + 8 * s);
-      g.closePath();
-      g.fillPath();
+      const step = Math.floor(this.clockMs / 220) % 3;
+      const bob = step === 1 ? 2 : 0;
+      const ay = GROUND - 132 - bob;
+      for (let row = 0; row < 4; row += 1) {
+        this.tb(g, x - 4 + row, ay + row, 8 - row * 2, 1, C.reward);
+      }
     }
   }
 
@@ -1156,13 +1418,21 @@ export class TankCombatScene extends Phaser.Scene {
         r: e.type === "bunker" ? 48 : 24,
       }));
     let hit: { x: number; y: number } | null = null;
+    const dot = Math.max(2, Math.round(2 * s));
     for (let i = 0; i < maxSteps; i += 1) {
       x += p.vx * dt;
       vy += gE * dt;
       y += vy * dt;
       if (i % 2 === 0) {
-        g.fillStyle(COL.elite, full ? 0.5 : 0.35);
-        g.fillCircle(this.px(x), this.py(y), Math.max(1, 1.4 * s));
+        const size = i % 8 === 0 ? dot + 1 : dot;
+        pixelRect(
+          g,
+          Math.round(this.px(x) - size / 2),
+          Math.round(this.py(y) - size / 2),
+          size,
+          size,
+          full ? C.reward : VGA.yellow,
+        );
       }
       if (y > GROUND - 2) {
         hit = { x, y: GROUND - 4 };
@@ -1185,9 +1455,11 @@ export class TankCombatScene extends Phaser.Scene {
       if (x < -40 || x > WORLD_W + 40) break;
     }
     if (full && hit) {
-      g.lineStyle(Math.max(1, 2 * s), COL.elite, 0.8);
-      g.lineBetween(this.px(hit.x - 5), this.py(hit.y - 5), this.px(hit.x + 5), this.py(hit.y + 5));
-      g.lineBetween(this.px(hit.x + 5), this.py(hit.y - 5), this.px(hit.x - 5), this.py(hit.y + 5));
+      const hx = Math.round(this.px(hit.x));
+      const hy = Math.round(this.py(hit.y));
+      const arm = Math.max(3, Math.round(5 * s));
+      pixelRect(g, hx - arm, hy - 1, arm * 2, 2, VGA.white);
+      pixelRect(g, hx - 1, hy - arm, 2, arm * 2, VGA.white);
     }
   }
 
@@ -1199,14 +1471,32 @@ export class TankCombatScene extends Phaser.Scene {
     const elapsed = this.flightMs / 1000 / (shot.slow ? 2.2 : 1);
     if (elapsed > shot.dur + 0.05) return;
     const t = Math.min(elapsed, shot.dur);
+    const color = shot.side === 0 ? VGA.yellow : VGA.red;
+    const dark = shot.side === 0 ? VGA.olive : VGA.maroon;
     for (const p of shot.projs) {
       const pos = shotPos(p, t);
-      const prev = shotPos(p, Math.max(0, t - 0.05));
-      const color = shot.side === 0 ? COL.elite : 0xfb923c;
-      g.lineStyle(Math.max(1, 2 * s), color, 0.4);
-      g.lineBetween(this.px(prev.x), this.py(prev.y), this.px(pos.x), this.py(pos.y));
-      g.fillStyle(color, 1);
-      g.fillCircle(this.px(pos.x), this.py(pos.y), Math.max(2, (p.g < 0.5 ? 4.5 : 3.5) * s));
+      const prev = shotPos(p, Math.max(0, t - 0.02));
+      pixelLine(
+        g,
+        this.px(prev.x),
+        this.py(prev.y),
+        this.px(pos.x),
+        this.py(pos.y),
+        dark,
+        Math.max(1, Math.round(2 * s)),
+      );
+      for (let k = 5; k >= 0; k -= 1) {
+        const q = shotPos(p, Math.max(0, t - k * 0.018));
+        const size = Math.max(1, Math.round((k === 0 ? 4 : k < 3 ? 3 : 2) * s));
+        pixelRect(
+          g,
+          Math.round(this.px(q.x) - size / 2),
+          Math.round(this.py(q.y) - size / 2),
+          size,
+          size,
+          k === 0 ? VGA.white : k < 3 ? color : dark,
+        );
+      }
     }
   }
 
@@ -1216,27 +1506,257 @@ export class TankCombatScene extends Phaser.Scene {
     g.clear();
     const s = this.projection.s;
     for (const effect of this.effects) {
-      const p = effect.t / effect.life;
-      const radius =
-        effect.kind === "muzzle"
-          ? 3 + 7 * p
-          : effect.kind === "dirt"
-            ? 5 + 10 * p
-            : effect.kind === "kill"
-              ? 10 + 40 * p
-              : 8 + 26 * p;
-      const alpha = Math.max(0, 1 - p);
-      g.lineStyle(Math.max(1, (effect.kind === "boom" || effect.kind === "kill" ? 3 : 2) * s), effect.col, alpha);
-      g.strokeCircle(this.px(effect.x), this.py(effect.y), Math.max(1, radius * s));
+      const p = clamp(effect.t / effect.life, 0, 1);
+      const frame = Math.min(3, Math.floor(p * 4));
+      const cx = Math.round(this.px(effect.x));
+      const cy = Math.round(this.py(effect.y));
+      const unit = Math.max(1, Math.round(2 * s));
+
+      if (effect.kind === "muzzle") {
+        const arm = Math.max(3, Math.round((3 + frame * 3) * s));
+        pixelRect(g, cx - arm, cy - unit, arm * 2, unit * 2, VGA.yellow);
+        pixelRect(g, cx - unit, cy - arm, unit * 2, arm * 2, VGA.yellow);
+        pixelRect(g, cx - unit, cy - unit, unit * 2, unit * 2, VGA.white);
+        continue;
+      }
+
+      if (effect.kind === "dirt") {
+        const radius = Math.max(2, Math.round((5 + frame * 5) * s));
+        ditherEllipse(
+          g,
+          cx,
+          cy,
+          radius,
+          Math.max(2, Math.round(radius * 0.6)),
+          GROUND_ALT,
+          { cellX: Math.max(2, Math.round(3 * s)), cellY: Math.max(2, Math.round(2 * s)) },
+        );
+        for (let i = 0; i < 5; i += 1) {
+          const dx = ((i % 3) - 1) * radius;
+          const dy = -Math.floor(i / 3) * radius - frame * unit;
+          pixelRect(g, cx + dx, cy + dy, unit + 1, unit + 1, i % 2 === 0 ? GROUND_SPECK : GROUND_ALT);
+        }
+        continue;
+      }
+
+      // boom / kill: a stepped pixel burst.
+      const scale = effect.kind === "kill" ? 1.45 : 1;
+      const radius = Math.max(2, Math.round((7 + frame * 8) * scale * s));
+      const ry = Math.max(2, Math.round(radius * 0.72));
+      const ring = frame === 0 ? VGA.white : frame === 1 ? VGA.yellow : frame === 2 ? VGA.red : VGA.maroon;
+      pixelEllipseOutline(g, cx, cy, radius, ry, ring, Math.max(1, Math.round(2 * s)));
+      if (frame >= 1) {
+        const inner = Math.max(1, radius - Math.round(6 * s));
+        pixelEllipseOutline(
+          g,
+          cx,
+          cy,
+          inner,
+          Math.max(1, Math.round(inner * 0.6)),
+          frame >= 2 ? VGA.yellow : VGA.white,
+          Math.max(1, Math.round(2 * s)),
+        );
+      }
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ] as const) {
+        const dist = radius + unit * 2;
+        pixelRect(
+          g,
+          cx + Math.round(dx * dist) - unit,
+          cy + Math.round(dy * dist * 0.7) - unit,
+          unit * 2,
+          unit * 2,
+          frame < 2 ? VGA.yellow : effect.col,
+        );
+      }
       if (effect.kind === "kill") {
-        g.lineStyle(Math.max(1, 2 * s), COL.elite, alpha);
-        g.strokeCircle(this.px(effect.x), this.py(effect.y), Math.max(1, radius * 0.55 * s));
+        pixelEllipse(
+          g,
+          cx,
+          cy,
+          Math.max(1, Math.round(4 * s)),
+          Math.max(1, Math.round(3 * s)),
+          frame < 2 ? VGA.white : VGA.yellow,
+        );
       }
     }
+
     if (this.flashMs > 0) {
-      g.lineStyle(Math.max(2, 6 * s), COL.danger, Math.max(0, this.flashMs / 350));
-      g.strokeRect(this.projection.ox, this.projection.oy, VIEW_W * s, VIEW_H * s);
+      const x = Math.round(this.projection.ox);
+      const y = Math.round(this.projection.oy);
+      const w = Math.round(VIEW_W * s);
+      const hgt = Math.round(VIEW_H * s);
+      const band = Math.max(2, Math.round(5 * s));
+      const col = Math.floor(this.flashMs / 90) % 2 === 0 ? VGA.red : VGA.maroon;
+      ditherFill(g, x, y, w, band, VGA.black, col, DITHER.check50, 2);
+      ditherFill(g, x, y + hgt - band, w, band, VGA.black, col, DITHER.check50, 2);
+      ditherFill(g, x, y, band, hgt, VGA.black, col, DITHER.check50, 2);
+      ditherFill(g, x + w - band, y, band, hgt, VGA.black, col, DITHER.check50, 2);
     }
+  }
+
+  /* -------------------------------- overlay ------------------------------- */
+
+  private drawOverlay(): void {
+    const g = this.uiG;
+    if (!g) return;
+    g.clear();
+    const s = this.projection.s;
+    const x = Math.round(this.projection.ox);
+    const y = Math.round(this.projection.oy);
+    const w = Math.round(VIEW_W * s);
+    const hgt = Math.round(VIEW_H * s);
+
+    /* Application-window frame around the battlefield. */
+    bevelRect(g, x - 2, y - 2, w + 4, hgt + 4, {
+      raised: true,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x, y, w, 1, MIX.deepGray);
+    pixelRect(g, x, y, 1, hgt, MIX.deepGray);
+
+    this.drawBannerPanel(g);
+    this.drawToast(g);
+    this.drawHudWells(g);
+  }
+
+  private bannerState(): BannerState {
+    const state = this.session.state;
+    const w = Math.min(320, Math.max(140, this.scale.width - 24));
+    const h = 58;
+    const x = Math.round((this.scale.width - w) / 2);
+    const y = Math.round(this.py(118));
+    if (state.phase === "pick") return { visible: true, alpha: 1, x, y, w, h };
+    if (state.phase !== "rollout") return { visible: false, alpha: 0, x, y, w, h };
+    const progress = clamp(this.rolloutMs / ROLLOUT_MS, 0, 1);
+    const wave = Math.sin(progress * Math.PI);
+    // Stepped alpha, never a smooth tween.
+    const alpha = Math.min(1, Math.floor(wave * 3) / 2);
+    return { visible: alpha > 0, alpha, x, y, w, h };
+  }
+
+  private drawBannerPanel(g: Phaser.GameObjects.Graphics): void {
+    const b = this.bannerState();
+    if (!b.visible) return;
+    hardShadow(g, b.x, b.y, b.w, b.h, 2, VGA.black);
+    bevelRect(g, b.x, b.y, b.w, b.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, b.x + 3, b.y + 3, b.w - 6, 22, VGA.navy);
+    pixelRect(g, b.x + 3, b.y + 24, b.w - 6, 1, MIX.deepNavy);
+    wellRect(g, b.x + 8, b.y + 30, b.w - 16, 20, C.paper, { thickness: 1 });
+    stampSprite(g, ELITE_STAR, { X: VGA.yellow }, b.x + 13, b.y + 14, 1);
+  }
+
+  private toastState(): ToastState {
+    const state = this.session.state;
+    const raw = state.msg?.text ?? "";
+    const remain = this.toastUntil - this.clockMs;
+    const hidden: ToastState = { visible: false, alpha: 0, label: "", x: 0, y: 0, w: 0, h: 0 };
+    if (!raw || remain <= 0) return hidden;
+    const w = Math.min(this.scale.width - 16, Math.max(120, Math.ceil(raw.length * 7.2) + 20));
+    const h = 26;
+    const x = Math.round((this.scale.width - w) / 2);
+    const y = Math.round(this.projection.oy + 8);
+    const maxChars = Math.max(8, Math.floor((w - 16) / 7.2));
+    const label = raw.length > maxChars ? `${raw.slice(0, Math.max(1, maxChars - 2))}..` : raw;
+    const alpha = remain < 400 ? Math.max(0.25, Math.floor((remain / 400) * 3) / 3) : 1;
+    return { visible: true, alpha, label, x, y, w, h };
+  }
+
+  private drawToast(g: Phaser.GameObjects.Graphics): void {
+    const t = this.toastState();
+    if (!t.visible) return;
+    hardShadow(g, t.x, t.y, t.w, t.h, 2, VGA.black);
+    bevelRect(g, t.x, t.y, t.w, t.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, t.x + 3, t.y + 3, t.w - 6, t.h - 6, C.paper, { thickness: 1 });
+  }
+
+  private hudMetrics(): {
+    x: number;
+    by: number;
+    w: number;
+    wellH: number;
+    hint: string;
+    readout: string;
+    hintW: number;
+    readW: number;
+  } {
+    const s = this.projection.s;
+    const x = Math.round(this.projection.ox);
+    const bottom = Math.round(this.projection.oy + VIEW_H * s);
+    const w = Math.round(VIEW_W * s);
+    // Shrink the wells on short arenas so they never cover the tank line.
+    const wellH = Math.max(16, Math.min(22, Math.round(VIEW_H * s * 0.12)));
+    const by = bottom - wellH - 6;
+    const hint = this.hintLabel();
+    const readout = this.readoutLabel();
+    const hintW = Math.min(Math.floor(w * 0.52), Math.ceil(hint.length * 7.2) + 14);
+    const readW = Math.min(Math.floor(w * 0.4), Math.ceil(readout.length * 7.2) + 14);
+    return { x, by, w, wellH, hint, readout, hintW, readW };
+  }
+
+  private fitLabel(text: string, wellWidth: number): string {
+    const max = Math.max(4, Math.floor((wellWidth - 12) / 7.2));
+    return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
+  }
+
+  private drawHudWells(g: Phaser.GameObjects.Graphics): void {
+    const hud = this.hudMetrics();
+    wellRect(g, hud.x + 6, hud.by, hud.hintW, hud.wellH, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    wellRect(g, hud.x + hud.w - 6 - hud.readW, hud.by, hud.readW, hud.wellH, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+  }
+
+  private hintLabel(): string {
+    const state = this.session.state;
+    if (state.phase === "pick") return "H HELP  C CHEATS";
+    if (state.phase === "rollout") return "A/D DRIVE  W/S AIM";
+    if (state.phase === "flight") return "SHELL IN FLIGHT";
+    if (state.phase === "clear") return "LEVEL CLEAR";
+    if (state.phase === "over") return "TANK DESTROYED";
+    if (state.turn === 1) return "ENEMY TURN - HOLD POSITION";
+    const wide = VIEW_W * this.projection.s >= 460;
+    if (this.padVisible) return wide ? "DRAG AIM  TAP FIRE  END PASSES" : "DRAG AIM  TAP FIRE";
+    return wide ? "A/D DRIVE  W/S AIM  SPACE FIRE  E END" : "A/D DRIVE  W/S AIM  FIRE";
+  }
+
+  private readoutLabel(): string {
+    const state = this.session.state;
+    const player = state.player;
+    if (state.phase === "pick" || !player) return "PICK A TANK";
+    if (state.phase === "rollout") return "ROLL OUT";
+    if (state.phase === "flight") return "IN FLIGHT";
+    if (state.phase === "clear") return "CLEAR";
+    if (state.phase === "over") return "DESTROYED";
+    if (state.turn === 1) return "ENEMY TURN";
+    const deg = Math.round((player.aim * 180) / Math.PI);
+    return `AIM ${deg}\u00b0  FUEL ${this.fuelText()}`;
   }
 
   private drawTexts(): void {
@@ -1244,33 +1764,47 @@ export class TankCombatScene extends Phaser.Scene {
     const banner = this.bannerText;
     const sub = this.bannerSub;
     const toast = this.toastText;
-    if (!banner || !sub || !toast) return;
-    const { width } = this.scale;
-    const s = this.projection.s;
-    const showBanner = state.phase === "rollout";
-    const progress = clamp(this.rolloutMs / ROLLOUT_MS, 0, 1);
-    const alpha = showBanner ? Math.sin(progress * Math.PI) : 0;
-    banner
-      .setText(state.endless ? `ENDLESS ${state.wave - CAMPAIGN_LEVELS}` : `LEVEL ${state.wave}`)
-      .setAlpha(alpha)
-      .setFontSize(34 * clamp(s, 0.6, 1.6))
-      .setPosition(width / 2, this.py(150));
-    sub
-      .setText("ROLL OUT\u2026")
-      .setAlpha(alpha)
-      .setFontSize(11 * clamp(s, 0.6, 1.6))
-      .setPosition(width / 2, this.py(176));
+    const hint = this.hintText;
+    const readout = this.readoutText;
+    if (!banner || !sub || !toast || !hint || !readout) return;
 
-    if (state.msg && state.msg.id !== this.lastMsgSeq) {
-      this.lastMsgSeq = state.msg.id;
-      this.toastUntil = this.clockMs + 3000;
+    const b = this.bannerState();
+    if (b.visible) {
+      const title =
+        state.phase === "pick"
+          ? "TANK COMBAT"
+          : state.endless
+            ? `ENDLESS ${state.wave - CAMPAIGN_LEVELS}`
+            : `LEVEL ${state.wave}`;
+      banner
+        .setText(title)
+        .setAlpha(b.alpha)
+        .setPosition(b.x + b.w / 2, b.y + 14);
+      sub
+        .setText(state.phase === "pick" ? "PICK A TANK TO ROLL OUT" : "ROLL OUT\u2026")
+        .setAlpha(b.alpha)
+        .setPosition(b.x + b.w / 2, b.y + 40);
+    } else {
+      banner.setAlpha(0);
+      sub.setAlpha(0);
     }
-    const toastVisible = this.clockMs < this.toastUntil && state.msg;
+
+    const t = this.toastState();
     toast
-      .setText(state.msg?.text ?? "")
-      .setAlpha(toastVisible ? 0.95 : 0)
-      .setFontSize(12 * clamp(s, 0.7, 1.4))
-      .setPosition(width / 2, this.projection.oy + 44 * s);
+      .setText(t.label)
+      .setAlpha(t.visible ? t.alpha : 0)
+      .setPosition(t.x + t.w / 2, t.y + t.h / 2);
+
+    const hud = this.hudMetrics();
+    const textY = hud.by + Math.floor(hud.wellH / 2);
+    hint
+      .setText(this.fitLabel(hud.hint, hud.hintW))
+      .setPosition(hud.x + 13, textY)
+      .setAlpha(1);
+    readout
+      .setText(this.fitLabel(hud.readout, hud.readW))
+      .setPosition(hud.x + hud.w - 13, textY)
+      .setAlpha(1);
   }
 
   /* ---------------------------------- HUD --------------------------------- */

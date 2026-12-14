@@ -2,6 +2,7 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import { TARGET24_ADAPTER, TARGET24_RACE, type T24RaceQuestion } from "./online";
@@ -60,49 +61,35 @@ class Target24Game implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const cheat = (label: string, action: () => void): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.shell.hideDialog("cheats");
-            action();
-          },
-        },
-        label,
-      );
+    const run = (action: () => void): void => {
+      this.shell.hideDialog("cheats");
+      action();
+    };
 
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Casual helpers: solved levels still count, but they are shortcuts past the puzzle.",
-        }),
-        h(
-          "div",
-          { class: "shell-overlay-actions" },
-          cheat("Hint", () => scene.doHint()),
-          cheat("Solve puzzle", () => scene.solveCheat()),
-          cheat("Reset timer", () => scene.resetTimerCheat()),
-          cheat("+1 level", () => scene.levelUpCheat()),
-          cheat("Reveal solution", () => scene.revealCheat()),
-          cheat("Go to level 100", () => scene.gotoLevelCheat(100)),
-        ),
-      ),
+    this.shell.showCheats({
+      note: "Casual helpers: solved levels still count, but they are shortcuts past the puzzle.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint", () => run(() => scene.doHint())),
+          cheatAction("solve", "Solve puzzle", () => run(() => scene.solveCheat())),
+          cheatAction("timer", "Reset timer", () => run(() => scene.resetTimerCheat())),
+          cheatAction("level", "+1 level", () => run(() => scene.levelUpCheat())),
+          cheatAction("reveal", "Reveal solution", () => run(() => scene.revealCheat())),
+          cheatAction("goto", "Go to level 100", () => run(() => scene.gotoLevelCheat(100))),
+        ]),
+      ],
     });
   }
 

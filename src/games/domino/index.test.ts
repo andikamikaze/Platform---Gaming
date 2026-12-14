@@ -28,8 +28,8 @@ describe("domino game wiring", () => {
 
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(8);
-    // Four d-pad keys plus Play, Draw, Pass, Hint and Mode.
-    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(9);
+    // Stick plus Play, Draw, Pass, Hint and Mode.
+    expect(shell.root.querySelectorAll(".shell-key")).toHaveLength(5);
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);

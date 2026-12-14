@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockShiftScene } from "./scene";
 
@@ -37,23 +38,25 @@ class BlockShiftGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests or campaign progress.",
-      }),
-      actions: [
-        { label: "Hint path (toggle)", close: false, onClick: () => this.scene.toggleHint() },
-        { label: "Target outline (toggle)", close: false, onClick: () => this.scene.toggleGhost() },
-        { label: "Run next best move", onClick: () => this.scene.autoStep() },
-        { label: "Undo last move", onClick: () => this.scene.undo() },
-        { label: "+20 move limit", close: false, onClick: () => this.scene.addLimit() },
-        { label: "Solve level", variant: "primary", onClick: () => this.scene.solveNow() },
-        { label: "Jump to Classic campaign", onClick: () => this.scene.jumpToMode("classic") },
-        { label: "Jump to Pro campaign", onClick: () => this.scene.jumpToMode("pro") },
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are not saved as personal bests or campaign progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("hint", "Hint path", this.scene.hintOn, () => this.scene.toggleHint()),
+          cheatToggle("ghost", "Target outline", this.scene.ghostOn, () => this.scene.toggleGhost()),
+        ]),
+        cheatSection("moves", "Moves", [
+          cheatAction("next", "Run next best move", () => this.scene.autoStep()),
+          cheatAction("undo", "Undo last move", () => this.scene.undo()),
+          cheatAction("limit", "+20 move limit", () => this.scene.addLimit()),
+          cheatAction("solve", "Solve level", () => this.scene.solveNow(), { variant: "primary" }),
+        ]),
+        cheatSection("campaign", "Campaign", [
+          cheatAction("classic", "Jump to Classic campaign", () => this.scene.jumpToMode("classic")),
+          cheatAction("pro", "Jump to Pro campaign", () => this.scene.jumpToMode("pro")),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {}

@@ -1,21 +1,27 @@
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MobControlScene } from "./scene";
-import { CHEAT_KEYS, CHEAT_LABELS, type CheatAction, type CheatKey } from "./session";
+import { CHEAT_KEYS, CHEAT_LABELS, type CheatKey } from "./session";
 
 class MobControlGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: MobControlScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
     this.shell = shell;
     this.scene = new MobControlScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
+      onMenu: () => mainMenu?.show(),
     });
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -38,53 +44,27 @@ class MobControlGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const key of CHEAT_KEYS) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key);
-        button.textContent = `${CHEAT_LABELS[key]}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-    const actions: Array<{ action: CheatAction; label: string }> = [
-      { action: "heal", label: "Heal my base" },
-      { action: "winmap", label: "Destroy enemy" },
-      { action: "reroll", label: "Reroll map" },
-    ];
-    for (const entry of actions) {
-      grid.append(
-        h(
-          "button",
-          {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              if (entry.action === "winmap") this.shell.hideDialog("cheats");
-              this.scene.applyCheatAction(entry.action);
-            },
-          },
-          entry.label,
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Assisted runs do not save best scores or unlock campaign levels.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], scene.cheatEnabled(key), () => scene.toggleCheat(key)),
+          ),
         ),
-      );
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Assisted runs do not save best scores or unlock campaign levels.",
-        }),
-        grid,
-      ),
-    });
+        cheatSection("actions", "Actions", [
+          cheatAction("heal", "Heal my base", () => scene.applyCheatAction("heal")),
+          cheatAction("winmap", "Destroy enemy", () => {
+            this.shell.hideDialog("cheats");
+            scene.applyCheatAction("winmap");
+          }),
+          cheatAction("reroll", "Reroll map", () => scene.applyCheatAction("reroll")),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -128,6 +108,7 @@ export const mobControlGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "score", label: "SCORE", initial: "0" },
@@ -148,8 +129,8 @@ export const mobControlGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new MobControlGame(shell);
+  create({ shell, mainMenu }) {
+    return new MobControlGame(shell, mainMenu);
   },
 };
 

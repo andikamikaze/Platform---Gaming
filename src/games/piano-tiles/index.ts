@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./logic";
 import { PianoTilesScene } from "./scene";
@@ -39,6 +40,7 @@ class PianoTilesGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
+    const scene = this.scene;
     const rows: Array<{ key: CheatKey; label: string }> = [
       { key: "auto", label: "Auto-play (perfect taps)" },
       { key: "slow", label: "Slow motion (x0.6)" },
@@ -47,58 +49,39 @@ class PianoTilesGame implements GameInstance {
       { key: "nerf", label: "Bot fumbles (50%)" },
       { key: "hint", label: "Highlight next tile" },
     ];
-    const grid = h("div", { class: "shell-cheats" });
-    for (const row of rows) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${row.label}: ${this.scene.cheatEnabled(row.key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(row.key);
-        button.textContent = `${row.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
 
-    const mode = h(
-      "button",
-      { class: "shell-button", type: "button" },
-      `Mode: ${this.scene.mode === "bot" ? "VS Bot" : "Solo"}`,
-    );
-    mode.addEventListener("click", () => {
-      this.shell.hideDialog("cheats");
-      this.scene.toggleMode();
-    });
-    const previous = h("button", { class: "shell-button", type: "button" }, "Previous level");
-    previous.addEventListener("click", () => {
-      this.shell.hideDialog("cheats");
-      this.scene.goLevel(-1);
-    });
-    const next = h("button", { class: "shell-button", type: "button" }, "Next level");
-    next.addEventListener("click", () => {
-      this.shell.hideDialog("cheats");
-      this.scene.goLevel(1);
-    });
-    const win = h("button", { class: "shell-button", type: "button" }, "Win instantly");
-    win.addEventListener("click", () => {
-      this.shell.hideDialog("cheats");
-      this.scene.cheatWin();
-    });
-    grid.append(mode, previous, next, win);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats only change your own screen. While one is on, the run is not saved as a best score or campaign progress.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats only change your own screen. While one is on, the run is not saved as a best score or campaign progress.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          rows.map((row) =>
+            cheatToggle(row.key, row.label, scene.cheatEnabled(row.key), () => {
+              scene.toggleCheat(row.key);
+            }),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("mode", `Mode: ${scene.mode === "bot" ? "VS Bot" : "Solo"}`, () => {
+            this.shell.hideDialog("cheats");
+            scene.toggleMode();
+          }),
+          cheatAction("previous", "Previous level", () => {
+            this.shell.hideDialog("cheats");
+            scene.goLevel(-1);
+          }),
+          cheatAction("next", "Next level", () => {
+            this.shell.hideDialog("cheats");
+            scene.goLevel(1);
+          }),
+          cheatAction("win", "Win instantly", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheatWin();
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}

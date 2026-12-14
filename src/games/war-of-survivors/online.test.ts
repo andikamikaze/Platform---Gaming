@@ -146,4 +146,45 @@ describe("war-of-survivors online rules", () => {
     ).toBe(false);
     expect(isOnlineWarAction(null)).toBe(false);
   });
+
+  it("carries bunker actions and state across the wire", () => {
+    const start = createOnlineWarState(1);
+    const pid = firstAliveId(start);
+    const result = applyOnlineWar(start, 0, {
+      type: "assign",
+      pid,
+      action: { type: "dig", zone: null, room: 0 },
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.state.war.party.find((member) => member.id === pid)?.action).toEqual({
+      type: "dig",
+      zone: null,
+      room: 0,
+    });
+    const roundTrip = deserializeOnlineWar(serializeOnlineWar(result.state));
+    expect(roundTrip.war.bunker.rooms).toHaveLength(6);
+    expect(roundTrip.war.bunker.scouted).toBe(false);
+
+    expect(
+      isOnlineWarAction({
+        type: "assign",
+        pid,
+        action: { type: "build", zone: null, facility: "farm", room: 2 },
+      }),
+    ).toBe(true);
+    expect(
+      isOnlineWarAction({
+        type: "assign",
+        pid,
+        action: { type: "build", zone: null, facility: "pool", room: 2 },
+      }),
+    ).toBe(false);
+    expect(
+      isOnlineWarAction({
+        type: "assign",
+        pid,
+        action: { type: "dig", zone: null, room: 99 },
+      }),
+    ).toBe(false);
+  });
 });

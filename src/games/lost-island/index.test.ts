@@ -29,6 +29,17 @@ function buttonByText(root: HTMLElement, text: string): HTMLButtonElement | unde
     | undefined;
 }
 
+function toggleButton(
+  root: HTMLElement,
+  key: string,
+  label: "On" | "Off",
+): HTMLButtonElement | undefined {
+  const row = root.querySelector(`[data-cheat-key="${key}"]`);
+  return [...(row?.querySelectorAll("button") ?? [])].find((button) => button.textContent === label) as
+    | HTMLButtonElement
+    | undefined;
+}
+
 describe("lost-island game wiring", () => {
   it("creates one scene and opens the help dialog", () => {
     const shell = createShell();
@@ -50,10 +61,12 @@ describe("lost-island game wiring", () => {
 
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
-    buttonByText(shell.root, "God mode (you): OFF")?.click();
-    expect(buttonByText(shell.root, "God mode (you): ON")).toBeDefined();
-    buttonByText(shell.root, "Freeze time: OFF")?.click();
-    expect(buttonByText(shell.root, "Freeze time: ON")).toBeDefined();
+    expect(toggleButton(shell.root, "toggles/god", "Off")).toBeDefined();
+    toggleButton(shell.root, "toggles/god", "On")?.click();
+    expect(toggleButton(shell.root, "toggles/god", "On")?.getAttribute("aria-pressed")).toBe("true");
+    expect(toggleButton(shell.root, "toggles/time", "Off")).toBeDefined();
+    toggleButton(shell.root, "toggles/time", "On")?.click();
+    expect(toggleButton(shell.root, "toggles/time", "On")?.getAttribute("aria-pressed")).toBe("true");
     buttonByText(shell.root, "+5 all resources")?.click();
     expect(buttonByText(shell.root, "+5 all resources")).toBeDefined();
 

@@ -1,16 +1,29 @@
 /*
  * Phaser view for Stickman Hack Slash. Rules, physics and combat live in
- * logic.ts/session.ts; this file draws the night side-scroller, the stickman
- * racers and effects, and turns keyboard, pointer and touch-pad input into
- * session input.
+ * logic.ts/session.ts; this file draws the midnight side-scroller in the
+ * shared pixel kit (VGA palette, stepped shapes, integer-grid primitives) and
+ * turns keyboard, pointer and touch-pad input into session input.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { createAudioContext } from "../../core/audio/unlock";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   PLAYER_HP,
-  SLOT_COLOR,
   SPEC,
   SWING,
   WORLD_H,
@@ -26,20 +39,55 @@ import { type HackResult, HackSession } from "./session";
 const HUD_INTERVAL_MS = 120;
 const MAX_PARTICLES = 240;
 
-const SKY_TOP = 0x0b0e1a;
-const SKY_BOTTOM = 0x151b38;
-const HILL_FAR = 0x131a36;
-const HILL_NEAR = 0x182148;
-const PLATFORM = 0x1d2547;
-const PLATFORM_EDGE = 0x5562b8;
-const SPIKE = 0x4c1024;
-const STAR = 0xcbd5e1;
-const MOON = 0xe2e8f0;
-const CHECKPOINT = 0x34d399;
-const CHECKPOINT_OFF = 0x64748b;
-const FLAG = 0xfde047;
-const HEART = 0xf472b6;
-const INK = 0x0b0e1a;
+const C = cartridge("stickman-hack-slash");
+
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  sky: C.field,
+  skyDeep: C.fieldDeep,
+  star: VGA.white,
+  starDim: VGA.silver,
+  moon: VGA.silver,
+  moonShade: VGA.gray,
+  hillFar: MIX.deepNavy,
+  hillNear: MIX.deepPurple,
+  platform: C.surface,
+  platformLip: VGA.silver,
+  platformDark: VGA.black,
+  spike: C.danger,
+  spikeDeep: MIX.deepMaroon,
+  hero: C.accent,
+  heroAlt: VGA.magenta,
+  enemy: C.rival,
+  enemyBrute: VGA.purple,
+  blade: VGA.white,
+  trail: VGA.yellow,
+  trailDim: VGA.olive,
+  heart: VGA.red,
+  heartLight: VGA.magenta,
+  checkpoint: C.reward,
+  checkpointOff: VGA.gray,
+  flag: VGA.yellow,
+  flagInk: VGA.olive,
+  pole: VGA.gray,
+  ink: VGA.black,
+  hudTrack: MIX.deepGray,
+  dust: VGA.gray,
+  hurt: VGA.red,
+  heal: VGA.lime,
+  magic: VGA.cyan,
+  white: VGA.white,
+} as const;
+
+/** Pixel heart, one character per cell. */
+const HEART_ROWS = [
+  "0110110",
+  "1111111",
+  "1111111",
+  "0111110",
+  "0011100",
+  "0001000",
+] as const;
 
 type ParticleKind = "dot" | "ring" | "confetti";
 
@@ -111,10 +159,6 @@ class Synth {
   }
 }
 
-function hexColor(css: string): number {
-  return Number.parseInt(css.replace("#", ""), 16) || 0xffffff;
-}
-
 /** Stickman Hack Slash Phaser scene; state lives in HackSession. */
 export class StickmanHackSlashScene extends Phaser.Scene {
   readonly session: HackSession;
@@ -165,16 +209,25 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(SKY_TOP);
+    this.cameras.main.setBackgroundColor(ART.sky);
     this.bgG = this.add.graphics();
     this.worldG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const style = { fontFamily: "system-ui, sans-serif", fontStyle: "bold", color: "#e2e8f0" } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...style, fontSize: "18px" }).setOrigin(0.5, 0.5).setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...style, fontSize: "11px", color: "#94a3b8" }).setAlpha(0.9);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(24, hex(ART.white), { family: "display" }))
+      .setOrigin(0.5, 0.5)
+      .setAlpha(0);
+    this.hintText = this.add
+      .text(0, 0, "", pixelTextStyle(14, hex(VGA.silver)))
+      .setAlpha(0.9);
     for (let i = 0; i < 16; i += 1) {
-      this.floaterTexts.push(this.add.text(0, 0, "", { ...style, fontSize: "13px" }).setOrigin(0.5, 1).setAlpha(0));
+      this.floaterTexts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(ART.white)))
+          .setOrigin(0.5, 1)
+          .setAlpha(0),
+      );
     }
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -536,24 +589,47 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const g = this.bgG;
     if (!g) return;
     g.clear();
-    g.fillGradientStyle(SKY_TOP, SKY_TOP, SKY_BOTTOM, SKY_BOTTOM, 1);
-    g.fillRect(0, 0, width, height);
+    const w = Math.max(1, Math.round(width));
+    const hgt = Math.max(1, Math.round(height));
 
+    pixelRect(g, 0, 0, w, hgt, ART.sky);
+
+    // Horizon dither: a coarse checker between the sky and the far hills.
+    const bandY = Math.round(360 * this.s);
+    const bandH = Math.max(8, Math.round(60 * this.s));
+    ditherFill(g, 0, bandY, w, bandH, ART.sky, ART.hillFar, DITHER.check25, 4);
+
+    // Stamp stars, twinkling by palette step instead of alpha.
     const span = this.viewW + 60;
     for (const star of this.stars) {
-      const sx = ((((star.x - this.camX * 0.12) % span) + span) % span) - 30;
-      const alpha = 0.35 + 0.35 * Math.sin(this.visualT * 1.5 + star.p);
-      g.fillStyle(STAR, alpha);
-      g.fillCircle(sx * this.s, star.y * this.s, Math.max(0.6, star.r * this.s));
+      const wx = ((((star.x - this.camX * 0.12) % span) + span) % span) - 30;
+      if (wx < -2 || wx > this.viewW + 2) continue;
+      const bright = Math.sin(this.visualT * 1.5 + star.p) > 0;
+      const size = star.r > 1.2 ? 2 : 1;
+      pixelRect(
+        g,
+        Math.round(wx * this.s),
+        Math.round(star.y * this.s),
+        size,
+        size,
+        bright ? ART.star : ART.starDim,
+      );
     }
 
-    g.fillStyle(MOON, 0.9);
-    g.fillCircle((this.viewW * 0.78 - this.camX * 0.03) * this.s, 86 * this.s, 22 * this.s);
+    // Moon: a pixel-stepped disc with stamped craters.
+    const mr = Math.max(4, Math.round(22 * this.s));
+    const mx = Math.round((this.viewW * 0.78 - this.camX * 0.03) * this.s);
+    const my = Math.round(86 * this.s);
+    pixelEllipse(g, mx, my, mr, mr, ART.moon);
+    pixelEllipse(g, mx + Math.round(mr * 0.4), my - Math.round(mr * 0.3), Math.max(1, Math.round(mr * 0.5)), Math.max(1, Math.round(mr * 0.5)), ART.moonShade);
+    pixelEllipse(g, mx - Math.round(mr * 0.45), my + Math.round(mr * 0.35), Math.max(1, Math.round(mr * 0.3)), Math.max(1, Math.round(mr * 0.3)), ART.moonShade);
+    pixelEllipse(g, mx - Math.round(mr * 0.05), my + Math.round(mr * 0.55), Math.max(1, Math.round(mr * 0.2)), Math.max(1, Math.round(mr * 0.2)), ART.moonShade);
 
-    this.drawHills(g, 0.25, 430, 60, HILL_FAR, 1.3, 4.1);
-    this.drawHills(g, 0.5, 480, 46, HILL_NEAR, 2.7, 0.6);
+    this.drawHills(g, 0.25, 430, 60, ART.hillFar, 1.3, 4.1);
+    this.drawHills(g, 0.5, 480, 46, ART.hillNear, 2.7, 0.6);
   }
 
+  /** Stepped ridge line: one column of flat colour per 8px strip. */
   private drawHills(
     g: Phaser.GameObjects.Graphics,
     par: number,
@@ -563,17 +639,15 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     s1: number,
     s2: number,
   ): void {
-    g.fillStyle(color, 1);
-    g.beginPath();
-    g.moveTo(0, WORLD_H * this.s);
-    for (let x = 0; x <= this.viewW + 24; x += 24) {
+    const step = 8;
+    const bottom = Math.round(WORLD_H * this.s);
+    for (let x = 0; x <= this.viewW + step; x += step) {
       const wx = x + this.camX * par;
       const y = base - (Math.sin(wx * 0.004 + s1) * amp + Math.sin(wx * 0.011 + s2) * amp * 0.5);
-      g.lineTo(x * this.s, y * this.s);
+      const left = Math.round(x * this.s);
+      const top = Math.round(y * this.s);
+      pixelRect(g, left, top, Math.ceil(step * this.s) + 1, bottom - top, color);
     }
-    g.lineTo(this.viewW * this.s, WORLD_H * this.s);
-    g.closePath();
-    g.fillPath();
   }
 
   private drawWorld(): void {
@@ -583,8 +657,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const level = this.session.sim.level;
     const t = this.visualT;
 
-    // Pit spikes (kept from the legacy art; below the visible band).
-    g.fillStyle(SPIKE, 1);
+    // Pit spikes between platforms, drawn as stepped triangles.
     for (let i = 0; i < level.plats.length - 1; i += 1) {
       const a = level.plats[i];
       const b = level.plats[i + 1];
@@ -593,52 +666,54 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       const g1 = b.x;
       if (g1 - g0 < 12 || g1 < this.camX - 40 || g0 > this.camX + this.viewW + 40) continue;
       for (let x = g0 + 4; x < g1 - 4; x += 14) {
-        g.fillTriangle(this.sx(x), this.sy(616), this.sx(x + 7), this.sy(598), this.sx(x + 14), this.sy(616));
+        this.drawSpike(g, x + 7);
       }
     }
 
-    // Platforms.
+    // Beveled platform slabs with a dithered underside.
     for (const pl of level.plats) {
       if (pl.x + pl.w < this.camX - 40 || pl.x > this.camX + this.viewW + 40) continue;
-      g.fillStyle(PLATFORM, 1);
-      g.fillRoundedRect(this.sx(pl.x), this.sy(pl.y), pl.w * this.s, 16 * this.s, 5 * this.s);
-      g.lineStyle(2.5 * this.s, PLATFORM_EDGE, 1);
-      g.lineBetween(this.sx(pl.x + 4), this.sy(pl.y + 1.5), this.sx(pl.x + pl.w - 4), this.sy(pl.y + 1.5));
+      const x = Math.round(this.sx(pl.x));
+      const y = Math.round(this.sy(pl.y));
+      const pw = Math.max(2, Math.round(pl.w * this.s));
+      const ph = Math.max(4, Math.round(16 * this.s));
+      bevelRect(g, x, y, pw, ph, {
+        fill: ART.platform,
+        light: ART.platformLip,
+        dark: ART.platformDark,
+        thickness: 2,
+      });
+      ditherFill(g, x + 2, y + ph - 6, Math.max(0, pw - 4), 4, ART.platform, ART.platformDark, DITHER.check25, 2);
+      pixelRect(g, x + 2, y + ph - 2, Math.max(0, pw - 4), 2, ART.platformDark);
     }
 
-    // Checkpoint.
+    // Checkpoint post.
     const me = this.session.sim.players[0];
-    const cpColor = me?.cpSet ? CHECKPOINT : CHECKPOINT_OFF;
-    g.lineStyle(3 * this.s, cpColor, 1);
-    g.lineBetween(this.sx(level.cpX), this.sy(level.cpY), this.sx(level.cpX), this.sy(level.cpY - 44));
-    g.fillStyle(cpColor, 1);
-    g.fillCircle(this.sx(level.cpX), this.sy(level.cpY - 48), (4.5 + (me?.cpSet ? Math.sin(t * 4) * 1.2 : 0)) * this.s);
+    const cpColor = me?.cpSet ? ART.checkpoint : ART.checkpointOff;
+    const cpx = Math.round(this.sx(level.cpX));
+    const cpy = Math.round(this.sy(level.cpY));
+    pixelLine(g, cpx, cpy, cpx, cpy - Math.round(44 * this.s), ART.pole, Math.max(1, Math.round(3 * this.s)));
+    const bulb = Math.max(2, Math.round((5 + (me?.cpSet && Math.sin(t * 4) > 0 ? 2 : 0)) * this.s));
+    pixelEllipse(g, cpx, cpy - Math.round(48 * this.s), bulb, bulb, cpColor);
+    pixelEllipseOutline(g, cpx, cpy - Math.round(48 * this.s), bulb, bulb, ART.ink, 1);
 
-    // Finish flag.
-    g.lineStyle(3.5 * this.s, 0x94a3b8, 1);
-    g.lineBetween(this.sx(level.flagX), this.sy(level.flagY), this.sx(level.flagX), this.sy(level.flagY - 92));
-    const wv = Math.sin(t * 5) * 3;
-    g.fillStyle(FLAG, 1);
-    g.fillTriangle(
-      this.sx(level.flagX),
-      this.sy(level.flagY - 92),
-      this.sx(level.flagX + 36 + wv),
-      this.sy(level.flagY - 82),
-      this.sx(level.flagX),
-      this.sy(level.flagY - 72),
-    );
-    g.fillStyle(FLAG, 0.25 + 0.15 * Math.sin(t * 3));
-    g.fillCircle(this.sx(level.flagX), this.sy(level.flagY - 4), 14 * this.s);
+    // Finish flag: stepped pennant on a pole.
+    const fx = Math.round(this.sx(level.flagX));
+    const fy = Math.round(this.sy(level.flagY));
+    const topY = fy - Math.round(92 * this.s);
+    pixelLine(g, fx, fy, fx, topY, ART.pole, Math.max(1, Math.round(3 * this.s)));
+    const wave = Math.sin(t * 5) > 0 ? 2 : 0;
+    for (let row = 0; row < 20; row += 2) {
+      const len = Math.max(2, Math.round((20 - row) * 1.9 * this.s) + wave);
+      pixelRect(g, fx, topY + row, len, 2, row % 4 === 0 ? ART.flag : ART.flagInk);
+    }
 
-    // Hearts.
+    // Healing hearts.
     for (const heart of this.session.sim.hearts) {
       if (heart.taken) continue;
-      const hy = this.sy(heart.y - 26 + Math.sin(t * 3 + heart.id) * 4);
-      const hx = this.sx(heart.x);
-      g.fillStyle(HEART, 1);
-      g.fillCircle(hx - 4 * this.s, hy - 2 * this.s, 5 * this.s);
-      g.fillCircle(hx + 4 * this.s, hy - 2 * this.s, 5 * this.s);
-      g.fillTriangle(hx - 8.5 * this.s, hy, hx + 8.5 * this.s, hy, hx, hy + 9 * this.s);
+      const hx = Math.round(this.sx(heart.x));
+      const hy = Math.round(this.sy(heart.y - 26 + Math.sin(t * 3 + heart.id) * 4));
+      this.drawHeart(g, hx, hy);
     }
 
     // Foes then racers.
@@ -648,7 +723,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       this.drawStickman(g, {
         x: enemy.x,
         y: enemy.y,
-        color: hexColor(SPEC[enemy.type].color),
+        color: enemy.type === "brute" ? ART.enemyBrute : ART.enemy,
         face: enemy.face,
         run: enemy.run,
         moving: true,
@@ -661,19 +736,16 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         t,
       });
       const sc = SPEC[enemy.type].scale;
-      const bw = 26;
-      const bx = this.sx(enemy.x - bw / 2);
-      const by = this.sy(enemy.y - 52 * sc);
-      g.fillStyle(0x1e2749, 1);
-      g.fillRoundedRect(bx, by, bw * this.s, 3.5 * this.s, 2 * this.s);
-      g.fillStyle(hexColor(SPEC[enemy.type].color), 1);
-      g.fillRoundedRect(bx, by, bw * this.s * clamp(enemy.hp / enemy.maxHp, 0, 1), 3.5 * this.s, 2 * this.s);
+      const bw = Math.round(26 * this.s);
+      const bx = Math.round(this.sx(enemy.x) - bw / 2);
+      const by = Math.round(this.sy(enemy.y - 52 * sc));
+      this.drawMeter(g, bx, by, bw, clamp(enemy.hp / enemy.maxHp, 0, 1), ART.enemy);
     }
     for (const player of this.session.sim.players) {
       this.drawStickman(g, {
         x: player.x,
         y: player.y,
-        color: hexColor(SLOT_COLOR[player.slot === 1 ? 1 : 0]),
+        color: player.slot === 1 ? ART.heroAlt : ART.hero,
         face: player.face,
         run: player.run,
         moving: Math.abs(player.vx) > 10 && player.onGround,
@@ -691,15 +763,52 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         t,
       });
       if (!player.dead) {
-        const bw = 30;
-        const bx = this.sx(player.x - bw / 2);
-        const by = this.sy(player.y - 64);
-        g.fillStyle(0x1e2749, 1);
-        g.fillRoundedRect(bx, by, bw * this.s, 3.5 * this.s, 2 * this.s);
-        g.fillStyle(hexColor(SLOT_COLOR[player.slot === 1 ? 1 : 0]), 1);
-        g.fillRoundedRect(bx, by, bw * this.s * clamp(player.hp / PLAYER_HP, 0, 1), 3.5 * this.s, 2 * this.s);
+        const bw = Math.round(30 * this.s);
+        const bx = Math.round(this.sx(player.x) - bw / 2);
+        const by = Math.round(this.sy(player.y - 64));
+        this.drawMeter(g, bx, by, bw, clamp(player.hp / PLAYER_HP, 0, 1), player.slot === 1 ? ART.heroAlt : ART.hero);
       }
     }
+  }
+
+  private drawSpike(g: Phaser.GameObjects.Graphics, worldX: number): void {
+    const cx = Math.round(this.sx(worldX));
+    const baseY = Math.round(this.sy(616));
+    const topY = Math.round(this.sy(598));
+    const height = Math.max(2, baseY - topY);
+    const half = Math.max(2, Math.round(7 * this.s));
+    for (let row = 0; row < height; row += 2) {
+      const span = Math.round(half * (1 - row / height));
+      pixelRect(g, cx - span, baseY - row - 2, span * 2 + 1, 2, row < height / 2 ? ART.spike : ART.spikeDeep);
+    }
+  }
+
+  private drawHeart(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const cell = Math.max(1, Math.round(this.s));
+    const ox = x - 3 * cell;
+    for (let row = 0; row < HEART_ROWS.length; row += 1) {
+      const line = HEART_ROWS[row] ?? "";
+      for (let col = 0; col < line.length; col += 1) {
+        if (line[col] !== "1") continue;
+        pixelRect(g, ox + col * cell, y + row * cell, cell, cell, ART.heart);
+      }
+    }
+    pixelRect(g, ox + cell, y + cell, cell, cell, ART.heartLight);
+  }
+
+  private drawMeter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    k: number,
+    color: number,
+  ): void {
+    const w = Math.max(2, Math.round(width));
+    const fill = Math.round(w * clamp(k, 0, 1));
+    pixelRect(g, x - 1, y - 1, w + 2, 5, ART.ink);
+    pixelRect(g, x, y, w, 3, ART.hudTrack);
+    if (fill > 0) pixelRect(g, x, y, fill, 3, color);
   }
 
   private drawStickman(
@@ -727,14 +836,14 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     },
   ): void {
     const sc = this.s * o.scale;
-    const ox = this.sx(o.x);
-    const oy = this.sy(o.y);
-    let alpha = 1;
-    if (o.dead) alpha = Math.max(0, (o.deadT ?? 0) / 1.2);
-    else if ((o.invuln ?? 0) > 0) alpha = 0.6 + 0.3 * Math.sin(o.t * 26);
-    if (alpha <= 0.01) return;
+    const ox = Math.round(this.sx(o.x));
+    const oy = Math.round(this.sy(o.y));
+    let fade = 1;
+    if (o.dead) fade = Math.max(0, (o.deadT ?? 0) / 1.2);
+    else if ((o.invuln ?? 0) > 0) fade = 0.6 + 0.3 * Math.sin(o.t * 26);
+    if (fade <= 0.34) return;
     const flash = (o.hurtT ?? 0) > 0 && Math.floor(o.t * 30) % 2 === 0;
-    const color = flash ? 0xffffff : o.color;
+    const color = flash ? ART.white : fade < 0.67 ? VGA.gray : o.color;
     const moving = o.isEnemy ? true : o.moving;
     const grounded = o.isEnemy ? true : o.grounded;
     const bob = grounded && !moving ? Math.sin(o.t * 2.6 + (o.slot ?? 0) * 2) * 1.3 : 0;
@@ -748,19 +857,18 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const P = (lx: number, ly: number): [number, number] => {
       const rx = lx * cos - (ly + bob) * sin;
       const ry = lx * sin + (ly + bob) * cos;
-      return [ox + rx * sc, oy + ry * sc];
+      return [Math.round(ox + rx * sc), Math.round(oy + ry * sc)];
     };
+    const limb = Math.max(1, Math.round((o.isEnemy ? 3 : 3.4) * this.s * o.scale));
     const line = (x1: number, y1: number, x2: number, y2: number): void => {
       const a = P(x1, y1);
       const b = P(x2, y2);
-      g.lineBetween(a[0], a[1], b[0], b[1]);
+      pixelLine(g, a[0], a[1], b[0], b[1], color, limb);
     };
-    const width = (o.isEnemy ? 3 : 3.4) * this.s;
-    g.lineStyle(width, color, alpha);
     const hip = o.isEnemy ? -20 : -24;
     const sh = o.isEnemy ? -32 : -38;
     const head = o.isEnemy ? -40 : -47;
-    const hr = o.isEnemy ? 5.6 : 6.6;
+    const hr = Math.max(3, Math.round((o.isEnemy ? 5.6 : 6.6) * sc));
 
     let a1: number;
     let a2: number;
@@ -782,10 +890,8 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     line(0, hip, 0, sh);
 
     const headPt = P(0, head);
-    g.fillStyle(INK, alpha);
-    g.fillCircle(headPt[0], headPt[1], hr * sc);
-    g.lineStyle(width, color, alpha);
-    g.strokeCircle(headPt[0], headPt[1], hr * sc);
+    pixelEllipse(g, headPt[0], headPt[1], hr, hr, ART.ink);
+    pixelEllipseOutline(g, headPt[0], headPt[1], hr, hr, color, Math.max(1, Math.round(2 * this.s)));
 
     if (o.isEnemy) {
       line(0, sh + 3, o.face * 10, sh + 7 + Math.sin(o.run) * 2);
@@ -799,33 +905,35 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
     // Back arm.
     line(0, sh, -o.face * 9, sh + 9 + (moving ? Math.sin(o.run) * 3 : 0));
-    // Sword arm + blade + swing trail.
+    // Sword arm + blade.
     const prog = (o.atkT ?? 0) > 0 ? 1 - (o.atkT ?? 0) / SWING.t : -1;
     const th = prog >= 0 ? -1.35 + prog * 2.35 : -0.45;
     const ang = o.face === 1 ? th : Math.PI - th;
     const hx = Math.cos(ang) * 13;
     const hy = sh + Math.sin(ang) * 13;
     line(0, sh, hx, hy);
-    g.lineStyle(4 * this.s, 0xe2e8f0, alpha);
-    const blade = P(hx + Math.cos(ang) * 24, hy + Math.sin(ang) * 24);
     const hand = P(hx, hy);
-    g.lineBetween(hand[0], hand[1], blade[0], blade[1]);
+    const blade = P(hx + Math.cos(ang) * 24, hy + Math.sin(ang) * 24);
+    pixelLine(g, hand[0], hand[1], blade[0], blade[1], ART.blade, Math.max(2, Math.round(3 * this.s * o.scale)));
     if (prog >= 0) {
       const a0 = o.face === 1 ? -1.35 : Math.PI + 1.35;
+      const lo = Math.min(a0, ang);
+      const hi = Math.max(a0, ang);
       const center = P(0, sh);
-      g.fillStyle(0xfde047, 0.32 * (1 - prog));
-      g.beginPath();
-      g.moveTo(center[0], center[1]);
-      g.arc(center[0], center[1], 38 * sc, Math.min(a0, ang), Math.max(a0, ang));
-      g.closePath();
-      g.fillPath();
+      for (let radius = 20; radius <= 38; radius += 6) {
+        for (let i = 0; i <= 10; i += 1) {
+          const a = lo + ((hi - lo) * i) / 10;
+          const px = Math.round(center[0] + Math.cos(a) * radius * sc);
+          const py = Math.round(center[1] + Math.sin(a) * radius * sc);
+          pixelRect(g, px, py, 2, 2, radius < 26 ? ART.trailDim : ART.trail);
+        }
+      }
     }
     if ((o.stun ?? 0) > 0) {
-      g.fillStyle(0xfde047, 1);
       for (let k = 0; k < 3; k += 1) {
         const a = o.t * 5 + k * 2.09;
         const pt = P(Math.cos(a) * 11, head - 11 + Math.sin(a) * 4);
-        g.fillCircle(pt[0], pt[1], 2 * this.s);
+        pixelRect(g, pt[0] - 1, pt[1] - 1, 3, 3, ART.trail);
       }
     }
   }
@@ -837,18 +945,18 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
     for (const p of this.particles) {
       const k = 1 - p.t / p.life;
-      const alpha = Math.max(0, k);
-      const x = this.sx(p.x);
-      const y = this.sy(p.y);
+      if (k <= 0) continue;
+      const x = Math.round(this.sx(p.x));
+      const y = Math.round(this.sy(p.y));
       if (p.kind === "ring") {
-        g.lineStyle(2.5 * this.s, p.color, alpha);
-        g.strokeCircle(x, y, (p.r + (1 - k) * 30) * this.s);
+        const radius = Math.max(2, Math.round((p.r + (1 - k) * 30) * this.s));
+        pixelEllipseOutline(g, x, y, radius, radius, p.color, 2);
       } else if (p.kind === "confetti") {
-        g.fillStyle(p.color, alpha);
-        g.fillRect(x - (p.r * this.s) / 2, y - (p.r * this.s) / 2, p.r * this.s, p.r * 1.6 * this.s);
+        const w = Math.max(1, Math.round((p.r * this.s) / 2));
+        pixelRect(g, x, y, w, Math.max(2, Math.round(w * 1.6)), p.color);
       } else {
-        g.fillStyle(p.color, alpha);
-        g.fillCircle(x, y, Math.max(0.4, p.r * k) * this.s);
+        const size = Math.max(1, Math.round(p.r * k * this.s));
+        pixelRect(g, x, y, size, size, p.color);
       }
     }
 
@@ -860,10 +968,9 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       text
         .setText(f.txt)
         .setColor(f.color)
-        .setPosition(this.sx(f.x), this.sy(f.y) - f.t * 34 * this.s)
+        .setPosition(Math.round(this.sx(f.x)), Math.round(this.sy(f.y) - f.t * 34 * this.s))
         .setAlpha(Math.max(0, 1 - f.t / 0.8))
-        .setVisible(true)
-        .setFontSize(Math.max(10, 13 * this.s));
+        .setVisible(true);
     }
     for (; node < this.floaterTexts.length; node += 1) {
       this.floaterTexts[node]?.setVisible(false);
@@ -871,10 +978,10 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   }
 
   private drawTexts(width: number, height: number): void {
-    this.bannerText?.setPosition(width / 2, height * 0.26);
+    this.bannerText?.setPosition(Math.round(width / 2), Math.round(height * 0.26));
     this.hintText
       ?.setText(this.session.hintOn ? hintLine(this.session.sim) : "")
-      .setPosition(10, height - 10)
+      .setPosition(10, Math.round(height - 10))
       .setOrigin(0, 1);
   }
 
@@ -910,7 +1017,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   }
 
   private confetti(x: number, y: number): void {
-    const colors = [0xfde047, 0x7dd3fc, 0xf472b6, 0x34d399, 0xfda4af];
+    const colors = [VGA.yellow, VGA.cyan, VGA.magenta, VGA.lime, VGA.red];
     for (let i = 0; i < 36; i += 1) {
       this.particles.push({
         x,
@@ -919,7 +1026,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         vy: -120 - Math.random() * 260,
         t: 0,
         life: 0.9 + Math.random() * 0.5,
-        color: colors[i % colors.length] ?? 0xffffff,
+        color: colors[i % colors.length] ?? VGA.white,
         r: 2 + Math.random() * 3,
         grav: 700,
         kind: "confetti",
@@ -948,49 +1055,49 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const mine = event.slot === 0;
     switch (event.k) {
       case "jump":
-        this.puff(event.x, event.y, 0x64748b, 5, 60, 300);
+        this.puff(event.x, event.y, ART.dust, 5, 60, 300);
         this.synth.play(300, 0.09, "square", 0.025, 160);
         break;
       case "land":
-        this.puff(event.x, event.y, 0x64748b, 6, 70, 300);
+        this.puff(event.x, event.y, ART.dust, 6, 70, 300);
         this.synth.play(140, 0.05, "square", 0.02);
         break;
       case "hit":
-        this.puff(event.x, event.y, 0xfde047, 7, 130, 400);
-        this.floater(event.x, event.y - 10, `-${event.n ?? 0}`, "#fde047");
+        this.puff(event.x, event.y, ART.trail, 7, 130, 400);
+        this.floater(event.x, event.y - 10, `-${event.n ?? 0}`, hex(ART.trail));
         this.shake(3);
         this.synth.play(200, 0.06, "sawtooth", 0.03, -80);
         break;
       case "die":
-        this.puff(event.x, event.y, hexColor(event.c ?? "#f87171"), 12, 160, 500);
-        this.ring(event.x, event.y, hexColor(event.c ?? "#f87171"));
+        this.puff(event.x, event.y, ART.enemy, 12, 160, 500);
+        this.ring(event.x, event.y, ART.enemy);
         this.shake(4);
         this.synth.play(520, 0.12, "triangle", 0.04, 200);
         break;
       case "hurt":
-        this.puff(event.x, event.y, 0xef4444, 8, 120, 400);
+        this.puff(event.x, event.y, ART.hurt, 8, 120, 400);
         this.shake(mine ? 7 : 2);
         if (mine) this.synth.play(110, 0.12, "square", 0.04);
         break;
       case "dead":
-        this.puff(event.x, event.y, 0x94a3b8, 16, 180, 500);
-        this.ring(event.x, event.y, 0x94a3b8);
+        this.puff(event.x, event.y, ART.dust, 16, 180, 500);
+        this.ring(event.x, event.y, ART.dust);
         this.shake(mine ? 9 : 3);
         break;
       case "heal":
-        this.floater(event.x, event.y - 20, "+25", "#34d399");
-        this.puff(event.x, event.y - 20, 0x34d399, 8, 80, -60);
+        this.floater(event.x, event.y - 20, "+25", hex(ART.heal));
+        this.puff(event.x, event.y - 20, ART.heal, 8, 80, -60);
         this.synth.play(660, 0.1, "triangle", 0.035, 120);
         break;
       case "cp":
-        this.ring(event.x, event.y - 20, 0x34d399);
+        this.ring(event.x, event.y - 20, ART.heal);
         if (mine) {
           this.showBanner("CHECKPOINT \u2713", 900);
           this.synth.play(587, 0.12, "triangle", 0.04);
         }
         break;
       case "spawn":
-        this.ring(event.x, event.y - 20, 0x7dd3fc);
+        this.ring(event.x, event.y - 20, ART.magic);
         break;
       case "win":
         this.confetti(event.x, event.y);

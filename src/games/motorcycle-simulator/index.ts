@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MotorcycleSimulatorScene } from "./scene";
-import { CHEAT_LIST, type CheatKey } from "./session";
+import { CHEAT_LIST } from "./session";
 
 class MotorcycleSimulatorGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,32 +39,21 @@ class MotorcycleSimulatorGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const grid = h("div", { class: "shell-cheats" });
-    for (const [key, label, description] of CHEAT_LIST) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button", title: description },
-        `${label}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(key as CheatKey);
-        button.textContent = `${label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat runs still ride, but they do not save best scores or unlock missions.",
-        }),
-        grid,
-      ),
-    });
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheat runs still ride, but they do not save best scores or unlock missions.",
+      sections: [
+        cheatSection(
+          "toggles",
+          "Toggles",
+          CHEAT_LIST.map(([key, label, description]) =>
+            cheatToggle(key, label, scene.cheatEnabled(key), () => scene.toggleCheat(key), {
+              hint: description,
+            }),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -77,7 +67,7 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Goal", [
-      "Ride down the road, dodge the orange traffic and collect yellow coins.",
+      "Ride down the road, dodge the traffic and collect yellow coins.",
       "Every mission has a score target and a time limit: reach the target before the clock runs out without crashing.",
       "Coins give +10 score; staying alive gives a steady trickle, and the bike gets faster as the score rises.",
       "Clearing a mission unlocks the next one. Level 100 opens the endless 101+ generator.",
@@ -111,6 +101,7 @@ export const motorcycleSimulatorGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

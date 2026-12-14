@@ -7,6 +7,10 @@ describe("parseRoute", () => {
     expect(parseRoute("#/")).toEqual({ name: "overview" });
   });
 
+  it("parses the bare desktop route", () => {
+    expect(parseRoute("#/desktop")).toEqual({ name: "desktop" });
+  });
+
   it("parses the workspace pages", () => {
     expect(parseRoute("#/library")).toEqual({ name: "library" });
     expect(parseRoute("#/play")).toEqual({ name: "play-hub" });

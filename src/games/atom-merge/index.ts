@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ELEMENTS } from "./logic";
 import { AtomMergeScene } from "./scene";
@@ -36,61 +37,37 @@ class AtomMergeGame implements GameInstance {
   }
 
   cheats(): void {
-    const state = this.scene.cheatState();
-    const action = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-
-    const elementButtons = ELEMENTS.map((spec, index) =>
-      h(
-        "button",
-        {
-          class: `shell-button${state.override === index ? " primary" : ""}`,
-          type: "button",
-          onclick: () => {
-            this.scene.setNextElement(index);
-            this.cheats();
-          },
-        },
-        spec.symbol,
-      ),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", { class: "shell-cheat-note", text: "Set next drop" }),
-        h("div", { class: "shell-cheats" }, ...elementButtons),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          action(`Low gravity: ${state.lowGrav ? "ON" : "OFF"}`, () => {
-            this.scene.toggleLowGravity();
-            this.cheats();
-          }),
-          action(`Overflow shield: ${state.shield ? "ON" : "OFF"}`, () => {
-            this.scene.toggleShield();
-            this.cheats();
-          }),
-          action("Clear above line", () => {
-            this.scene.clearAboveLine();
-            this.cheats();
-          }),
-          action("Clear arena", () => {
-            this.scene.clearArena();
-            this.cheats();
-          }),
-          action("Win now", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.winNow();
-          }),
-          action("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.showHint();
-          }),
-        ),
-      ),
+    this.shell.showCheats(() => {
+      const state = this.scene.cheatState();
+      return {
+        sections: [
+          cheatSection(
+            "elements",
+            "Set next drop",
+            ELEMENTS.map((spec, index) =>
+              cheatAction(`el-${index}`, spec.symbol, () => this.scene.setNextElement(index), {
+                variant: state.override === index ? "primary" : undefined,
+              }),
+            ),
+          ),
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("gravity", "Low gravity", state.lowGrav, () => this.scene.toggleLowGravity()),
+            cheatToggle("shield", "Overflow shield", state.shield, () => this.scene.toggleShield()),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("above", "Clear above line", () => this.scene.clearAboveLine()),
+            cheatAction("arena", "Clear arena", () => this.scene.clearArena()),
+            cheatAction("win", "Win now", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.winNow();
+            }),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.showHint();
+            }),
+          ]),
+        ],
+      };
     });
   }
 

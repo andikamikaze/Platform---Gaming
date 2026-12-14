@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CatVsDogScene } from "./scene";
 import { MAX_LEVEL, type CheatKey } from "./session";
@@ -45,44 +46,29 @@ class CatVsDogGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-    const cheat = (key: CheatKey, label: string): void => {
-      action(`${label}: ${onOff(session.cheats[key])}`, () => {
-        session.toggleCheat(key);
-      });
-    };
-
-    cheat("god", "God mode");
-    cheat("ohko", "One-hit KO");
-    cheat("noWind", "No wind");
-    cheat("fullAim", "Full trajectory");
-    cheat("ready", "Ability always ready");
-    cheat("botMiss", "Bot often misses");
-    action("Auto-aim now", () => this.scene.autoAim(), false);
-    action("Previous level", () => this.scene.previousLevel(), false);
-    action("Next level", () => this.scene.nextLevel(), false);
-    action("Pick level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Solo mode only. Like the legacy game, cheats still clear the level; progress and stats are kept in gamespace.v2.cat-vs-dog.",
-        }),
-        grid,
-      ),
+    this.shell.showCheats(() => {
+      const cheats = session.cheats;
+      const cheat = (key: CheatKey, label: string) =>
+        cheatToggle(key, label, cheats[key], () => session.toggleCheat(key));
+      return {
+        note: "Solo mode only. Like the legacy game, cheats still clear the level; progress and stats are kept in gamespace.v2.cat-vs-dog.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheat("god", "God mode"),
+            cheat("ohko", "One-hit KO"),
+            cheat("noWind", "No wind"),
+            cheat("fullAim", "Full trajectory"),
+            cheat("ready", "Ability always ready"),
+            cheat("botMiss", "Bot often misses"),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("auto", "Auto-aim now", () => this.scene.autoAim()),
+            cheatAction("prev", "Previous level", () => this.scene.previousLevel()),
+            cheatAction("next", "Next level", () => this.scene.nextLevel()),
+            cheatAction("pick", "Pick level...", () => this.openLevels()),
+          ]),
+        ],
+      };
     });
   }
 
@@ -180,6 +166,7 @@ export const catVsDogGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "mission", label: "MISSION", initial: "Win duel" },

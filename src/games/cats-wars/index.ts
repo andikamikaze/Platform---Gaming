@@ -1,11 +1,12 @@
 /*
- * Cats Wars Enhanced - turn-based cat artillery migrated from
+ * Cats Wars - turn-based cat artillery migrated from
  * Gaming/cats-wars.js. The campaign keeps the legacy 100 handcrafted battle
  * scenarios and the deterministic endless generator for 101+, with progress
  * stored under gamespace.v2.cats-wars.
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { CatsWarsScene } from "./scene";
@@ -46,50 +47,48 @@ class CatsWarsGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     const session = this.scene.session;
-    const cheats = session.state.cheats;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        this.scene.refreshHud();
-        if (keepOpen) this.cheats();
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-    const toggle = (key: BooleanCheatKey, label: string): void => {
-      action(`${label}: ${onOff(cheats[key])}`, () => session.toggleCheat(key));
-    };
-
-    action(`God mode: ${onOff(cheats.god >= 0)}`, () => session.toggleGod());
-    toggle("inf", "Infinite ammo");
-    toggle("freeze", "Freeze time");
-    toggle("noWind", "No wind");
-    toggle("max", "Max power");
-    toggle("big", "Big explosions");
-    toggle("tp", "Teleport click");
-    toggle("nuke", "Nuke mode");
-    action("Heal team", () => session.cheatAction("heal"));
-    action("Refill ammo", () => session.cheatAction("ammo"));
-    action("Drop crates", () => session.cheatAction("crates"));
-    action("Skip turn", () => session.cheatAction("skip"));
-    action("Defeat all enemies", () => session.cheatAction("kill"));
-    action("Previous level", () => this.scene.previousLevel(), false);
-    action("Next level", () => this.scene.nextLevel(), false);
-    action("Pick level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Solo mode only. Cheats still clear the level like the legacy game; progress is saved in gamespace.v2.cats-wars.",
-        }),
-        grid,
-      ),
+    this.shell.showCheats(() => {
+      const cheats = session.state.cheats;
+      const toggle = (key: BooleanCheatKey, label: string) =>
+        cheatToggle(key, label, cheats[key], () => {
+          session.toggleCheat(key);
+          this.scene.refreshHud();
+        });
+      const action = (id: string, label: string, run: () => void) =>
+        cheatAction(id, label, () => {
+          run();
+          this.scene.refreshHud();
+        });
+      return {
+        note: "Solo mode only. Cheats still clear the level like the legacy game; progress is saved in gamespace.v2.cats-wars.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "God mode", cheats.god >= 0, () => {
+              session.toggleGod();
+              this.scene.refreshHud();
+            }),
+            toggle("inf", "Infinite ammo"),
+            toggle("freeze", "Freeze time"),
+            toggle("noWind", "No wind"),
+            toggle("max", "Max power"),
+            toggle("big", "Big explosions"),
+            toggle("tp", "Teleport click"),
+            toggle("nuke", "Nuke mode"),
+          ]),
+          cheatSection("actions", "Actions", [
+            action("heal", "Heal team", () => session.cheatAction("heal")),
+            action("ammo", "Refill ammo", () => session.cheatAction("ammo")),
+            action("crates", "Drop crates", () => session.cheatAction("crates")),
+            action("skip", "Skip turn", () => session.cheatAction("skip")),
+            action("kill", "Defeat all enemies", () => session.cheatAction("kill")),
+          ]),
+          cheatSection("levels", "Levels", [
+            action("prev", "Previous level", () => this.scene.previousLevel()),
+            action("next", "Next level", () => this.scene.nextLevel()),
+            action("pick", "Pick level...", () => this.openLevels()),
+          ]),
+        ],
+      };
     });
   }
 
@@ -168,7 +167,7 @@ function helpBody(): HTMLElement {
 export const catsWarsGame: GameDefinition = {
   meta: {
     id: "cats-wars",
-    name: "Cats Wars Enhanced",
+    name: "Cats Wars",
     category: "arcade",
     catLabel: "Arcade",
     description:
@@ -177,6 +176,7 @@ export const catsWarsGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "hp", label: "HP", initial: "100 / 100" },

@@ -3,26 +3,26 @@ import { icon } from "./icon";
 import type { GameEntry } from "../../data/types";
 import { modeLabels } from "../game-modes";
 
-/** Dark cover gradients per category, tuned for the white line icons. */
+/** Retro cover palettes per category, tuned for the white pixel icons. */
 const CATEGORY_ART: Record<string, [string, string]> = {
-  puzzle: ["#312e81", "#6366f1"],
-  board: ["#3b0764", "#a855f7"],
-  arcade: ["#7c2d12", "#f97316"],
-  action: ["#7f1d1d", "#ef4444"],
-  strategy: ["#064e3b", "#10b981"],
-  cards: ["#1e3a8a", "#3b82f6"],
-  casino: ["#713f12", "#eab308"],
-  words: ["#164e63", "#06b6d4"],
-  trivia: ["#4c1d95", "#8b5cf6"],
-  educational: ["#14532d", "#22c55e"],
-  kids: ["#831843", "#ec4899"],
-  music: ["#581c87", "#c084fc"],
-  sports: ["#0c4a6e", "#0ea5e9"],
-  racing: ["#7c2d12", "#fb923c"],
-  simulation: ["#134e4a", "#14b8a6"],
-  adventure: ["#3f3f46", "#a1a1aa"],
-  rpg: ["#4a044e", "#d946ef"],
-  casual: ["#1e293b", "#64748b"],
+  puzzle: ["#000080", "#1084D0"],
+  board: ["#600060", "#A000A0"],
+  arcade: ["#A00000", "#E00000"],
+  action: ["#600000", "#A00000"],
+  strategy: ["#003000", "#006400"],
+  cards: ["#000060", "#0000A8"],
+  casino: ["#604000", "#A08000"],
+  words: ["#003030", "#006666"],
+  trivia: ["#300030", "#600060"],
+  educational: ["#003000", "#008000"],
+  kids: ["#600030", "#A00050"],
+  music: ["#300060", "#6000A0"],
+  sports: ["#003040", "#006080"],
+  racing: ["#601000", "#A03000"],
+  simulation: ["#003030", "#006060"],
+  adventure: ["#303030", "#606060"],
+  rpg: ["#400040", "#800080"],
+  casual: ["#102030", "#304050"],
 };
 
 export function artColors(game: GameEntry): [string, string] {
@@ -59,56 +59,53 @@ export function gameCard(options: GameCardOptions): HTMLElement {
   return h(
     "article",
     { class: "game-card", "data-game-card": game.id },
+    h(
+      "div",
+      { class: "game-card-title" },
+      h("span", { class: "game-card-title-icon" }, icon(game.icon)),
+      h("span", { class: "game-card-title-text", text: game.name }),
+      h(
+        "button",
+        {
+          class: "favorite-button",
+          type: "button",
+          "aria-pressed": String(options.favorite),
+          "aria-label": `${options.favorite ? "Remove" : "Add"} ${game.name} ${
+            options.favorite ? "from" : "to"
+          } favorites`,
+          onclick: options.onFavorite,
+        },
+        icon("heart"),
+      ),
+    ),
     gameArt(game, options.index),
     h(
       "div",
       { class: "game-body" },
-      h(
-        "div",
-        { class: "game-title-row" },
-        h("h3", { text: game.name }),
-        h(
-          "button",
-          {
-            class: "favorite-button",
-            type: "button",
-            "aria-pressed": String(options.favorite),
-            "aria-label": `${options.favorite ? "Remove" : "Add"} ${game.name} ${
-              options.favorite ? "from" : "to"
-            } favorites`,
-            onclick: options.onFavorite,
-          },
-          icon("heart"),
-        ),
-      ),
       h("p", { class: "game-description", text: game.description }),
       h(
         "div",
-        { class: "game-card-footer" },
+        { class: "game-tags" },
+        ...tags.map((tag, position) =>
+          h("span", {
+            class: `game-tag${position === tags.length - 1 && options.best > 0 ? " game-tag-best" : ""}`,
+            text: tag,
+          }),
+        ),
+      ),
+      h(
+        "div",
+        { class: "game-card-actions" },
         h(
-          "div",
-          { class: "game-tags" },
-          ...tags.map((tag, position) =>
-            h("span", {
-              class: `game-tag${position === tags.length - 1 && options.best > 0 ? " game-tag-best" : ""}`,
-              text: tag,
-            }),
-          ),
+          "button",
+          { class: "info-button", type: "button", "aria-label": `Detail ${game.name}`, onclick: options.onInfo },
+          icon("info"),
         ),
         h(
-          "div",
-          { class: "game-card-actions" },
-          h(
-            "button",
-            { class: "info-button", type: "button", "aria-label": `Detail ${game.name}`, onclick: options.onInfo },
-            icon("info"),
-          ),
-          h(
-            "button",
-            { class: "play-button", type: "button", onclick: options.onPlay },
-            "Play ",
-            icon("arrowUpRight"),
-          ),
+          "button",
+          { class: "play-button", type: "button", onclick: options.onPlay },
+          "View Game ",
+          icon("arrowRight"),
         ),
       ),
     ),

@@ -2,7 +2,8 @@ import { h } from "../../app/dom";
 import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatAction, CheatFlags, CheatKey } from "./logic";
 import { ZombieOnline } from "./online";
@@ -32,11 +33,12 @@ class ZombieSurvivalGame implements GameInstance {
   private readonly scene: ZombieSurvivalScene;
   private readonly online: ZombieOnline | null;
 
-  constructor(shell: GameShell, room?: RoomContext) {
+  constructor(shell: GameShell, room?: RoomContext, mainMenu?: MainMenuHost) {
     this.shell = shell;
     this.scene = new ZombieSurvivalScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
+      onMenu: () => mainMenu?.show(),
     });
     this.online = room
       ? new ZombieOnline(
@@ -55,6 +57,10 @@ class ZombieSurvivalGame implements GameInstance {
     this.online?.start();
     this.scene.startRoom();
     this.shell.hideRoomLobby();
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -78,30 +84,54 @@ class ZombieSurvivalGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const cheats: CheatFlags = this.scene.cheats;
-    const button = (label: string, run: () => void): HTMLElement => {
-      const node = h("button", { class: "shell-button", type: "button" }, label);
-      node.addEventListener("click", run);
-      return node;
-    };
-    const toggle = (key: CheatKey, label: string): HTMLElement =>
-      button(`${label}: ${cheats[key] ? "ON" : "OFF"}`, () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      });
-    const action = (id: CheatAction, label: string): HTMLElement =>
-      button(label, () => {
-        this.scene.runCheatAction(id);
-        this.cheats();
-      });
+    this.shell.showCheats(() => {
+      const cheats: CheatFlags = this.scene.cheats;
+      return {
+        note: "Using cheats marks the run - best score and campaign progress are not saved.",
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEAT_TOGGLES.map((entry) =>
+              cheatToggle(entry.key, entry.label, cheats[entry.key], () =>
+                this.scene.toggleCheat(entry.key),
+              ),
+            ),
+          ),
+          cheatSection(
+            "actions",
+            "Actions",
+            CHEAT_ACTIONS.map((entry) =>
+              cheatAction(entry.action, entry.label, () =>
+                this.scene.runCheatAction(entry.action),
+              ),
+            ),
+          ),
+          cheatSection("level", "Level", [
+            cheatCustom("jump", "Jump to level", this.levelJump()),
+            cheatAction("hint", "Hint", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.hint();
+            }),
+          ]),
+        ],
+      };
+    });
+  }
+
+  private levelJump(): HTMLElement {
     const levelInput = h("input", {
+      class: "cheat-input",
       type: "number",
       min: 1,
       max: 9999,
@@ -114,40 +144,12 @@ class ZombieSurvivalGame implements GameInstance {
       this.shell.hideDialog("cheats");
       this.scene.loadLevel(value);
     };
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Using cheats marks the run - best score and campaign progress are not saved.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          ...CHEAT_TOGGLES.map((entry) => toggle(entry.key, entry.label)),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          ...CHEAT_ACTIONS.map((entry) => action(entry.action, entry.label)),
-        ),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          levelInput,
-          button("Load level", jump),
-          button("Hint", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.hint();
-          }),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
+    return h(
+      "div",
+      { class: "cheat-text" },
+      levelInput,
+      h("button", { class: "shell-button", type: "button", onclick: jump }, "Load level"),
+    );
   }
 
   destroy(): void {
@@ -208,6 +210,7 @@ export const zombieSurvivalGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "wave", label: "WAVE", initial: "1/1" },
@@ -227,7 +230,7 @@ export const zombieSurvivalGame: GameDefinition = {
       ],
     },
   },
-  create({ shell, room }) {
-    return new ZombieSurvivalGame(shell, room);
+  create({ shell, room, mainMenu }) {
+    return new ZombieSurvivalGame(shell, room, mainMenu);
   },
 };

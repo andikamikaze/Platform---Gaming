@@ -10,20 +10,6 @@ export interface ResolvedGameInfo {
 }
 
 export const GAME_INFO: Record<string, ResolvedGameInfo> = {
-  "agriculture-empire": {
-    "overview": "Menanam, memanen, dan menjual hasil pertanian untuk membangun kerajaan pertanianmu!",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
-  },
   "airplane-combat": {
     "overview": "Side-scrolling air combat: weather themes, bullet-hell bosses, flares & power-ups.",
     "obstacles": [
@@ -50,19 +36,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
     "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
     "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
-  },
-  "airport-manager": {
-    "overview": "Atur lalu lintas bandara: arahkan pesawat untuk mendarat, kelola landasan dan gerbang, lalu selesaikan sepuluh penerbangan.",
-    "obstacles": [
-      "Sepuluh penerbangan",
-      "Landasan dan gerbang terbatas"
-    ],
-    "modes": [
-      "solo"
-    ],
-    "controls": "Klik atau tap pesawat untuk memilihnya, lalu pilih landasan atau gerbang yang kosong. Gunakan tombol aksi untuk mengatur antrean.",
-    "goal": "Arahkan pesawat mendarat dan kelola landasan/gerbang untuk 10 penerbangan.",
-    "win": "Sepuluh penerbangan selesai tanpa tabrakan; antrean yang gagal berarti kalah."
   },
   "alien-siege": {
     "overview": "Bangun markas, pasang turret, dan kerahkan pasukan darat, laut, udara, serta robot untuk menahan invasi. Setiap level dibuat acak tetapi selalu bisa diselesaikan.",
@@ -311,20 +284,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
   },
-  "boat-slalom": {
-    "overview": "Taklukkan 100 level slalom berkelok, lalu lanjut endless 101+. Penalti terkecil menang.",
-    "obstacles": [
-      "Rintangan lintasan dan lawan balapan",
-      "Penalti, waktu, atau batas kerusakan"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Gunakan panah/WASD atau tombol kemudi di layar untuk mengarahkan kendaraan.",
-    "goal": "Selesaikan lintasan secepat atau sebersih mungkin.",
-    "win": "Waktu dan penalti terbaik; lawan tiba duluan atau kerusakan maksimal berarti kalah."
-  },
   "border-desk": {
     "overview": "Periksa dokumen di gerbang perbatasan. Mainkan shift harian: periksa pelamar, bayar biaya hidup, dan bertahan hari demi hari.",
     "obstacles": [
@@ -378,20 +337,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Ikuti petunjuk di layar dan klik/tap elemen untuk mengambil keputusan atau melakukan aksi.",
     "goal": "Capai target skor atau selesaikan serangkaian aksi.",
     "win": "Target tercapai sebelum lawan atau sebelum percobaan habis."
-  },
-  "bunker-prepper": {
-    "overview": "Race a rival to dig, build and stock a secret bunker before the inspectors arrive.",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
   "car-driving-simulator": {
     "overview": "Mengemudikan mobil, hindari rintangan, dan raih skor tertinggi!",
@@ -633,21 +578,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kembangkan basis dan pasukan untuk menguasai peta.",
     "win": "Lawan dikalahkan atau misi tercapai; markas hancur berarti kalah."
   },
-  "coin-flip": {
-    "overview": "Call heads or tails and clear 100 curated coin-flip scenarios. Endless scenarios from level 101+.",
-    "obstacles": [
-      "Dealer atau lawan taruhan",
-      "Keberuntungan serta batas taruhan/koin"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Pilih taruhan atau aksi lewat tombol yang tersedia, lalu konfirmasi giliranmu.",
-    "goal": "Kumpulkan koin atau skor melalui taruhan dan kombinasi.",
-    "win": "Skor/koin target tercapai; kehabisan koin berarti kalah."
-  },
-  "color-block": {
+  "block-color": {
     "overview": "Place colorful blocks on a 9x9 grid. Clear 100 handcrafted campaign levels with score and line goals, then continue in endless mode from level 101+.",
     "obstacles": [
       "Tata letak atau urutan yang harus dipecahkan",
@@ -714,20 +645,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Pilih jawaban atau objek yang diminta.",
     "win": "Semua pilihan benar terkumpul; waktu habis atau salah pilih mengurangi kesempatan."
   },
-  "courier-company-empire": {
-    "overview": "Kelola perusahaan kurir Anda: capai target uang tiap level sebelum waktu habis. Campaign 100 level handcrafted + endless 101+.",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
-  },
   "courthouse-empire-tycoon": {
     "overview": "Bangun dan kelola gedung pengadilan yang efisien. Proses kasus, hasilkan uang, dan tingkatkan reputasi.",
     "obstacles": [
@@ -742,7 +659,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
     "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
-  "crossword-mini": {
+  "crossword": {
     "overview": "Isi teka-teki silang mini 5x5 yang dibuat acak. Setiap huruf yang benar terkunci, sampai semua kotak putih terisi.",
     "obstacles": [
       "Petunjuk Across dan Down",
@@ -754,20 +671,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik/tap sel lalu ketik huruf A–Z, atau pakai keyboard di layar. Panah berpindah sel, Enter mengganti arah kata, Tab berpindah kata.",
     "goal": "Susun kata atau jawab teka-teki kata.",
     "win": "Jumlah kata atau target tercapai lebih dulu dari lawan."
-  },
-  "detective-empire": {
-    "overview": "Bangun agensi detektif impianmu! Rekrut detektif, ambil kasus, dan kelola keuangan untuk menjadi agensi terbaik di kota.",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
   "dice-roller": {
     "overview": "Dice duel campaign: 100 handcrafted table scenarios, then endless generated scenarios from level 101+.",
@@ -892,7 +795,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kumpulkan koin atau skor melalui taruhan dan kombinasi.",
     "win": "Skor/koin target tercapai; kehabisan koin berarti kalah."
   },
-  "farming-mini": {
+  "farming": {
     "overview": "Jelajahi kebun open-world 2D secara singleplayer: olah tanah, tanam benih, siram, panen, lalu jual di bin sebelum musim berakhir.",
     "obstacles": [
       "Tanaman layu bila tanah kering terlalu lama",
@@ -971,7 +874,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Jawab atau cocokkan semua pertanyaan dengan tepat.",
     "win": "Jumlah jawaban benar memenuhi target; nyawa atau waktu habis berarti kalah."
   },
-  "golf-mini": {
+  "golf": {
     "overview": "Six holes of mini golf: aim, charge, avoid water and sand.",
     "obstacles": [
       "Lawan, baik bot maupun pemain lain",
@@ -1080,20 +983,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik, geser, atau seret elemen di layar untuk menyusun, menghubungkan, atau memindahkan bagian.",
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
-  },
-  "kelola-kos": {
-    "overview": "Dari satu kamar sampai gedung 4 lantai: tagih sewa, renovasi, upgrade fasilitas, dan jaga penghuni tetap senang.",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "soloBot",
-      "versusOnline"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
   "knife-throw": {
     "overview": "Lempar pisau bergantian ke balok yang berputar. Setiap pisau harus menancap tanpa saling bertabrakan.",
@@ -1283,7 +1172,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
   },
-  "mini-battle-royale": {
+  "battle-royale": {
     "overview": "Battle royale kilat 12 pemain! Joystick untuk gerak, serang auto-aim (tahan & geser untuk bidik manual), skill + ultimate, potion, loot & crate, zona neon menyusut. Terakhir bertahan = menang. Desktop: WASD, Spasi serang, J/K skill, L ult, Shift dodge, 1/2 potion, E emote, I info.",
     "obstacles": [
       "Gelombang musuh atau rintangan yang muncul berulang",
@@ -1297,7 +1186,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
     "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
   },
-  "mini-city-builder": {
+  "city-builder": {
     "overview": "Build a thriving city to 150 citizens. Place buildings beside roads, follow demand bars, and keep the treasury alive.",
     "obstacles": [
       "Sumber daya dan antrean yang terus bertambah",
@@ -1311,7 +1200,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
     "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
-  "mini-dungeon": {
+  "dungeon": {
     "overview": "Lorong bawah tanah bertema irama. Ambil kunci emas, menghindari makhluk yang tidak bisa disentuh, lalu keluar dari ruang bawah tanah.",
     "obstacles": [
       "Makhluk mati yang berkeliaran"
@@ -1323,7 +1212,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Ambil kunci emas dan keluar dari ruang bawah tanah.",
     "win": "Kunci didapat dan pintu tercapai; menyentuh makhluk berarti kalah."
   },
-  "mini-gta": {
+  "gta": {
     "overview": "Drive, shoot and finish jobs across the city. 100 handcrafted campaign levels plus endless jobs after 100.",
     "obstacles": [
       "Musuh atau proyektil yang datang",
@@ -1336,7 +1225,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Serang musuh dan hindari bahaya yang datang.",
     "win": "Musuh/bos dikalahkan atau skor target tercapai; nyawa habis berarti kalah."
   },
-  "mini-soccer": {
+  "soccer": {
     "overview": "Sepak bola arcade dengan hingga lima pemain per tim, termasuk kiper. Dribble, slide tackle, dan tendangan bertenaga melawan bot atau teman.",
     "obstacles": [
       "Lawan bot atau teman",
@@ -1901,19 +1790,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
     "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
   },
-  "rock-paper-scissors": {
-    "overview": "Campaign 100 level skenario AI terkurasi, lalu endless dari level 101+.",
-    "obstacles": [
-      "Jawaban yang salah",
-      "Waktu atau jumlah nyawa terbatas"
-    ],
-    "modes": [
-      "soloBot"
-    ],
-    "controls": "Pilih jawaban dengan klik/tap sebelum waktu habis.",
-    "goal": "Jawab pertanyaan dengan benar.",
-    "win": "Skor minimum tercapai; nyawa atau waktu habis berarti kalah."
-  },
   "roulette": {
     "overview": "Duel roulette melawan bot/pemain. Campaign 100 level target bankroll terkurasi, lalu endless dari level 101+.",
     "obstacles": [
@@ -1956,19 +1832,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik, geser, atau seret elemen di layar untuk menyusun, menghubungkan, atau memindahkan bagian.",
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
-  },
-  "selling-simulator": {
-    "overview": "Jalankan warung kampung: stok bahan, goreng tepat waktu, layani pelanggan, upgrade warung, dan kejar omzet harian.",
-    "obstacles": [
-      "Sumber daya dan antrean yang terus bertambah",
-      "Rival yang mengejar target yang sama"
-    ],
-    "modes": [
-      "solo"
-    ],
-    "controls": "Klik/tap objek untuk memilih, lalu gunakan panel atau tombol aksi untuk mengatur, membeli, atau memperbaiki.",
-    "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
-    "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
   "shape-sorter": {
     "overview": "Race a rival: solve each shape puzzle and tap the matching bin. First to 8 points wins — wrong picks cost hearts!",
@@ -2676,19 +2539,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
   },
   "word-guess": {
     "overview": "Guess hidden words letter by letter across 100 handcrafted campaign levels. Use the category and hint, avoid six misses, then tackle endless levels from 101+.",
-    "obstacles": [
-      "Lawan yang menyusun kata lebih cepat",
-      "Batas waktu atau jumlah kata"
-    ],
-    "modes": [
-      "solo"
-    ],
-    "controls": "Ketik atau klik huruf untuk menyusun kata, lalu kirimkan jawaban.",
-    "goal": "Susun kata atau jawab teka-teki kata.",
-    "win": "Jumlah kata atau target tercapai lebih dulu dari lawan."
-  },
-  "word-scramble": {
-    "overview": "Unscramble curated word puzzles across 100 handcrafted levels, then endless generated levels from 101+.",
     "obstacles": [
       "Lawan yang menyusun kata lebih cepat",
       "Batas waktu atau jumlah kata"

@@ -19,6 +19,7 @@ import {
   createRun,
   finishRun,
   stepRun,
+  useShockwave,
 } from "./logic";
 
 const STORAGE_KEY = "gamespace.v2.clash-smash";
@@ -204,6 +205,15 @@ export class ClashSession {
     this.events.onHud?.();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.godMode = false;
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   /**
    * Online room: adopt the host's authoritative run for rendering. Progress is
    * not tallied here - the room match does not award campaign stars or coins.
@@ -230,6 +240,10 @@ export class ClashSession {
 
   beginDash(dx: number, dy: number, power: number): boolean {
     return beginDash(this.run, dx, dy, power);
+  }
+
+  shockwave(): boolean {
+    return useShockwave(this.run);
   }
 
   toggleHint(): boolean {

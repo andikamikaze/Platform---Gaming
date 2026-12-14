@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PetdokuScene } from "./scene";
 
@@ -35,18 +36,37 @@ class PetdokuGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are marked assisted and are not saved as a best time.",
-      }),
-      actions: [
-        { label: "Hint a safe pet", onClick: () => this.scene.hintCheat() },
-        { label: "Place a safe pet", onClick: () => this.scene.safeCheat() },
-        { label: "Toggle x-ray", onClick: () => this.scene.xrayCheat() },
-        { label: "Undo last pet", onClick: () => this.scene.undoCheat() },
-        { label: "Solve level", variant: "primary", onClick: () => this.scene.solveCheat() },
+    const scene = this.scene;
+    this.shell.showCheats({
+      note: "Cheat runs are marked assisted and are not saved as a best time.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint a safe pet", () => {
+            this.shell.hideDialog("cheats");
+            scene.hintCheat();
+          }),
+          cheatAction("place", "Place a safe pet", () => {
+            this.shell.hideDialog("cheats");
+            scene.safeCheat();
+          }),
+          cheatAction("xray", "Toggle x-ray", () => {
+            this.shell.hideDialog("cheats");
+            scene.xrayCheat();
+          }),
+          cheatAction("undo", "Undo last pet", () => {
+            this.shell.hideDialog("cheats");
+            scene.undoCheat();
+          }),
+          cheatAction(
+            "solve",
+            "Solve level",
+            () => {
+              this.shell.hideDialog("cheats");
+              scene.solveCheat();
+            },
+            { variant: "primary" },
+          ),
+        ]),
       ],
     });
   }

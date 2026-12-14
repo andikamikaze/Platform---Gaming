@@ -2,12 +2,12 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, PAD_NOTES } from "./logic";
 import { MEMORY_ADAPTER, MEMORY_RACE, type MemoryQuestion } from "./online";
 import { MusicMemoryScene } from "./scene";
-import type { CheatName } from "./session";
 
 class MusicMemoryGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -62,57 +62,37 @@ class MusicMemoryGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    const toggle = (name: CheatName, label: string): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            scene.toggleCheat(name);
-            this.cheats();
-          },
-        },
-        `${label}: ${scene.isCheatOn(name) ? "ON" : "OFF"}`,
-      );
-    const action = (label: string, onClick: () => void): HTMLElement =>
-      h("button", { class: "shell-button", type: "button", onclick: onClick }, label);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats only change your own screen and are not saved as best progress.",
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          toggle("slow", "Slow tune"),
-          toggle("noFail", "Wrong notes don't end the run"),
-          toggle("hint", "Show next pad"),
-          action("Skip / clear level", () => {
+    this.shell.showCheats(() => ({
+      note: "Cheats only change your own screen and are not saved as best progress.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("slow", "Slow tune", scene.isCheatOn("slow"), () => scene.toggleCheat("slow")),
+          cheatToggle("noFail", "Wrong notes don't end the run", scene.isCheatOn("noFail"), () =>
+            scene.toggleCheat("noFail"),
+          ),
+          cheatToggle("hint", "Show next pad", scene.isCheatOn("hint"), () => scene.toggleCheat("hint")),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("skip", "Skip / clear level", () => {
             this.shell.hideDialog("cheats");
             scene.skipLevelCheat();
           }),
-          action("Reset campaign progress", () => {
-            scene.resetProgressCheat();
-            this.cheats();
-          }),
-        ),
-      ),
-    });
+          cheatAction("reset", "Reset campaign progress", () => scene.resetProgressCheat()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {

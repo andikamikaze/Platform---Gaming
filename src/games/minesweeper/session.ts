@@ -138,6 +138,68 @@ export class MinesweeperSession {
     this.start(this.levelIndex - 1);
   }
 
+  /** Checkpoint for the shared pause menu. */
+  saveState(): unknown {
+    return {
+      levelIndex: this.levelIndex,
+      state: {
+        cols: this.state.cols,
+        rows: this.state.rows,
+        mines: this.state.mines.map((row) => [...row]),
+        revealed: this.state.revealed.map((row) => [...row]),
+        flags: this.state.flags.map((row) => [...row]),
+      },
+      phase: this.phase,
+      flagMode: this.flagMode,
+      cheatXray: this.cheatXray,
+      cheatFreeze: this.cheatFreeze,
+      cheated: this.cheated,
+      deadX: this.deadX,
+      deadY: this.deadY,
+      elapsedMs: this.elapsedMs,
+    };
+  }
+
+  loadState(state: unknown): void {
+    if (!state || typeof state !== "object") return;
+    const saved = state as {
+      levelIndex?: number;
+      state?: MineState;
+      phase?: MinesweeperPhase;
+      flagMode?: boolean;
+      cheatXray?: boolean;
+      cheatFreeze?: boolean;
+      cheated?: boolean;
+      deadX?: number;
+      deadY?: number;
+      elapsedMs?: number;
+    };
+    if (!saved.state || !Array.isArray(saved.state.mines)) return;
+
+    this.levelIndex = Math.max(1, Math.floor(saved.levelIndex ?? this.levelIndex));
+    this.level = levelConfig(this.levelIndex);
+    this.state = {
+      cols: saved.state.cols,
+      rows: saved.state.rows,
+      mines: saved.state.mines.map((row) => [...row]),
+      revealed: saved.state.revealed.map((row) => [...row]),
+      flags: saved.state.flags.map((row) => [...row]),
+    };
+    this.phase = saved.phase ?? "ready";
+    this.flagMode = Boolean(saved.flagMode);
+    this.cheatXray = Boolean(saved.cheatXray);
+    this.cheatFreeze = Boolean(saved.cheatFreeze);
+    this.cheated = Boolean(saved.cheated);
+    this.deadX = saved.deadX ?? -1;
+    this.deadY = saved.deadY ?? -1;
+    this.elapsedMs = Math.max(0, saved.elapsedMs ?? 0);
+    this.startedAt = this.phase === "playing" ? this.now() - this.elapsedMs : null;
+    this.holdAt = null;
+    this.paused = false;
+    this.lastTimeSec = -1;
+    this.events.onHud?.();
+  }
+
   tick(): void {
     if (this.startedAt === null || this.phase !== "playing") return;
     if (this.paused || this.holdAt !== null) return;

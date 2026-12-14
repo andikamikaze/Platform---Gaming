@@ -289,6 +289,53 @@ export class TicTacToeSession {
     this.moves = snapshot.moves;
   }
 
+  /** Checkpoint for the shared pause menu. */
+  saveState(): unknown {
+    return {
+      ...this.snapshot(),
+      levelIndex: this.levelIndex,
+      humanMark: this.humanMark,
+      aiMark: this.aiMark,
+      difficulty: this.difficulty,
+      cheats: { ...this.cheats },
+      skipAi: this.skipAi,
+      practice: this.practice,
+      score: { ...this.score },
+      puzzlesSolved: this.puzzlesSolved,
+    };
+  }
+
+  loadState(state: unknown): void {
+    if (!state || typeof state !== "object") return;
+    const saved = state as Snapshot & {
+      levelIndex?: number;
+      humanMark?: Player;
+      aiMark?: Player;
+      difficulty?: TicTacToeAi;
+      cheats?: { hint: boolean };
+      skipAi?: boolean;
+      practice?: boolean;
+      score?: TicTacToeScore;
+      puzzlesSolved?: number;
+    };
+    if (!Array.isArray(saved.board) || typeof saved.moves !== "number") return;
+
+    this.levelIndex = Math.max(1, Math.floor(saved.levelIndex ?? this.levelIndex));
+    this.level = levelConfig(this.levelIndex);
+    this.restore(saved);
+    if (saved.humanMark) this.humanMark = saved.humanMark;
+    if (saved.aiMark) this.aiMark = saved.aiMark;
+    if (saved.difficulty) this.difficulty = saved.difficulty;
+    if (saved.cheats) this.cheats = { ...saved.cheats };
+    if (typeof saved.skipAi === "boolean") this.skipAi = saved.skipAi;
+    if (typeof saved.practice === "boolean") this.practice = saved.practice;
+    if (saved.score) this.score = { ...saved.score };
+    if (typeof saved.puzzlesSolved === "number") this.puzzlesSolved = saved.puzzlesSolved;
+    this.history = [];
+    this.hintCache = { key: -1, cell: null };
+    this.events.onHud?.();
+  }
+
   private finishRound(): void {
     if (this.tallied) return;
     this.tallied = true;

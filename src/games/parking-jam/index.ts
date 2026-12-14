@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ParkingJamScene } from "./scene";
 
@@ -35,20 +36,23 @@ class ParkingJamGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Assisted runs still unlock the next level but never record a best score.",
-      }),
-      actions: [
-        { label: "Hint: show the next slide", onClick: () => this.scene.hintCheat() },
-        { label: "Auto-slide one move", onClick: () => this.scene.autoCheat() },
-        { label: "Tow the selected car", onClick: () => this.scene.towCheat() },
-        { label: "Instant escape", onClick: () => this.scene.escapeCheat() },
-        { label: "Undo last slide", onClick: () => this.scene.undoCheat() },
-        { label: "Previous level", onClick: () => this.scene.prevLevel() },
-        { label: "Next level", onClick: () => this.scene.skipLevel() },
+    // Legacy dialog actions closed the menu before running, so keep that order.
+    const run = (action: () => void): (() => void) => () => {
+      this.shell.hideDialog("cheats");
+      action();
+    };
+    this.shell.showCheats({
+      note: "Assisted runs still unlock the next level but never record a best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint: show the next slide", run(() => this.scene.hintCheat())),
+          cheatAction("auto", "Auto-slide one move", run(() => this.scene.autoCheat())),
+          cheatAction("tow", "Tow the selected car", run(() => this.scene.towCheat())),
+          cheatAction("escape", "Instant escape", run(() => this.scene.escapeCheat())),
+          cheatAction("undo", "Undo last slide", run(() => this.scene.undoCheat())),
+          cheatAction("prev", "Previous level", run(() => this.scene.prevLevel())),
+          cheatAction("next", "Next level", run(() => this.scene.skipLevel())),
+        ]),
       ],
     });
   }

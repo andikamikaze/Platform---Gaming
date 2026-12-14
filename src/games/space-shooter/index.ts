@@ -1,4 +1,4 @@
-import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { SpaceShooterScene } from "./scene";
 
@@ -6,9 +6,13 @@ class SpaceShooterGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly scene: SpaceShooterScene;
 
-  constructor(shell: GameShell) {
-    this.scene = new SpaceShooterScene(shell);
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
+    this.scene = new SpaceShooterScene(shell, () => mainMenu?.show());
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -42,6 +46,7 @@ export const spaceShooterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },
@@ -57,7 +62,7 @@ export const spaceShooterGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new SpaceShooterGame(shell);
+  create({ shell, mainMenu }) {
+    return new SpaceShooterGame(shell, mainMenu);
   },
 };

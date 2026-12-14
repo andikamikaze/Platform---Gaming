@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { NonogramScene } from "./scene";
 
@@ -35,18 +36,23 @@ class NonogramGame implements GameInstance {
   }
 
   cheats(): void {
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Assists flag the run: it still unlocks the next level, but the best score is not saved.",
-      }),
-      actions: [
-        { label: "Hint: reveal one cell", onClick: () => this.scene.hint() },
-        { label: "Complete one row", onClick: () => this.scene.completeRowCheat() },
-        { label: "Solve the picture", variant: "primary", onClick: () => this.scene.solveCheat() },
-        { label: "Clear mistakes", onClick: () => this.scene.clearMistakesCheat() },
-        { label: "Reset the clock", onClick: () => this.scene.resetTimeCheat() },
+    const scene = this.scene;
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    this.shell.showCheats({
+      note: "Assists flag the run: it still unlocks the next level, but the best score is not saved.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("hint", "Hint: reveal one cell", () => close(() => scene.hint())),
+          cheatAction("row", "Complete one row", () => close(() => scene.completeRowCheat())),
+          cheatAction("solve", "Solve the picture", () => close(() => scene.solveCheat()), {
+            variant: "primary",
+          }),
+          cheatAction("mistakes", "Clear mistakes", () => close(() => scene.clearMistakesCheat())),
+          cheatAction("clock", "Reset the clock", () => close(() => scene.resetTimeCheat())),
+        ]),
       ],
     });
   }

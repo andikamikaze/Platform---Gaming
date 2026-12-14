@@ -3,6 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DICE_ADAPTER, DICE_RACE, type DiceQuestion, type Parity } from "./online";
 import { DiceRollerScene } from "./scene";
@@ -60,29 +61,51 @@ class DiceRollerGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.race) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const scene = this.scene;
     if (!scene) return;
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Solo practice tools. Assisted rounds do not advance the campaign or record a best score.",
-      }),
-      actions: [
-        { label: "+25 points", onClick: () => scene.cheat("points") },
-        { label: "+3 rolls", onClick: () => scene.cheat("rolls") },
-        { label: "Lucky roll", onClick: () => scene.cheat("lucky") },
-        { label: "Skip bot", onClick: () => scene.cheat("skip") },
-        { label: "Hint: best dice count", onClick: () => scene.showHint() },
-        { label: "Previous level", onClick: () => scene.prevLevel() },
-        { label: "Next level", onClick: () => scene.nextLevel() },
+    this.shell.showCheats({
+      note: "Solo practice tools. Assisted rounds do not advance the campaign or record a best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("points", "+25 points", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("points");
+          }),
+          cheatAction("rolls", "+3 rolls", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("rolls");
+          }),
+          cheatAction("lucky", "Lucky roll", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("lucky");
+          }),
+          cheatAction("skip", "Skip bot", () => {
+            this.shell.hideDialog("cheats");
+            scene.cheat("skip");
+          }),
+          cheatAction("hint", "Hint: best dice count", () => {
+            this.shell.hideDialog("cheats");
+            scene.showHint();
+          }),
+          cheatAction("prev", "Previous level", () => {
+            this.shell.hideDialog("cheats");
+            scene.prevLevel();
+          }),
+          cheatAction("next", "Next level", () => {
+            this.shell.hideDialog("cheats");
+            scene.nextLevel();
+          }),
+        ]),
       ],
     });
   }

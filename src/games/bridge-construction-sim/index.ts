@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BridgeConstructionScene } from "./scene";
 
@@ -37,15 +38,28 @@ class BridgeConstructionSimGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        text: "Testing helpers. Cheat runs do not save progress or a best score.",
-      }),
-      actions: [
-        { label: "+$500 budget", onClick: () => this.scene.cheatBudget() },
-        { label: "Build reference truss", variant: "primary", onClick: () => this.scene.cheatAutoBuild() },
-        { label: "Skip level", onClick: () => this.scene.cheatSkip() },
+    this.shell.showCheats({
+      note: "Testing helpers. Cheat runs do not save progress or a best score.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("budget", "+$500 budget", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.cheatBudget();
+          }),
+          cheatAction(
+            "truss",
+            "Build reference truss",
+            () => {
+              this.shell.hideDialog("cheats");
+              this.scene.cheatAutoBuild();
+            },
+            { variant: "primary" },
+          ),
+          cheatAction("skip", "Skip level", () => {
+            this.shell.hideDialog("cheats");
+            this.scene.cheatSkip();
+          }),
+        ]),
       ],
     });
   }

@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockPopScene } from "./scene";
 
@@ -37,17 +38,15 @@ class BlockPopGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs are not saved as personal bests or campaign progress.",
-      }),
-      actions: [
-        { label: "+5 moves", onClick: () => this.scene.cheatMoves() },
-        { label: "+500 score", onClick: () => this.scene.cheatScore() },
-        { label: "Spawn power-up", onClick: () => this.scene.cheatPower() },
-        { label: "Clear one color", variant: "primary", onClick: () => this.scene.cheatClear() },
+    this.shell.showCheats({
+      note: "Cheat runs are not saved as personal bests or campaign progress.",
+      sections: [
+        cheatSection("actions", "Actions", [
+          cheatAction("moves", "+5 moves", () => this.scene.cheatMoves()),
+          cheatAction("score", "+500 score", () => this.scene.cheatScore()),
+          cheatAction("power", "Spawn power-up", () => this.scene.cheatPower()),
+          cheatAction("clear", "Clear one color", () => this.scene.cheatClear(), { variant: "primary" }),
+        ]),
       ],
     });
   }

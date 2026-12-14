@@ -1,7 +1,8 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameShell } from "../../shell/GameShell";
 import type { MonopolyState } from "./logic";
 import type { OnlineMonopolyAction } from "./online";
 import { MonopolyOnline } from "./online-controller";
@@ -51,75 +52,75 @@ class MonopolyGame implements GameInstance {
     this.shell.hideDialog("help");
     const scene = this.scene;
     if (scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    const rigA = h(
-      "select",
-      { "aria-label": "First die" },
-      ...[1, 2, 3, 4, 5, 6].map((value) => h("option", { value: String(value) }, String(value))),
-    );
-    const rigB = h(
-      "select",
-      { "aria-label": "Second die" },
-      ...[1, 2, 3, 4, 5, 6].map((value) => h("option", { value: String(value) }, String(value))),
-    );
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Offline only. Assisted runs still unlock levels but do not save best net worth.",
-      }),
-      h(
-        "p",
-        {},
-        "Rig next roll: ",
-        rigA,
-        " + ",
-        rigB,
-        " ",
-        h(
-          "button",
+    const close = (run: () => void): void => {
+      this.shell.hideDialog("cheats");
+      run();
+    };
+    const dieOptions = [1, 2, 3, 4, 5, 6].map((value) => ({
+      value: String(value),
+      label: String(value),
+    }));
+    let rigA = 1;
+    let rigB = 1;
+    this.shell.showCheats(() => ({
+      note: "Offline only. Assisted runs still unlock levels but do not save best net worth.",
+      sections: [
+        cheatSection("rig", "Rig next roll", [
           {
-            class: "shell-button",
-            type: "button",
-            onclick: () => {
-              scene.applyCheat("rig", Number(rigA.value), Number(rigB.value));
-              this.cheats();
+            kind: "select",
+            id: "die-a",
+            label: "First die",
+            value: String(rigA),
+            options: dieOptions,
+            onChange: (value) => {
+              rigA = Number(value);
             },
           },
-          "Set",
-        ),
-        ` (now: ${scene.rigLabel})`,
-      ),
-    );
-    const toggle = (label: string, action: () => void): DialogAction => ({
-      label,
-      close: false,
-      onClick: () => {
-        action();
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheat console",
-      body,
-      actions: [
-        { label: "+ $500", onClick: () => scene.applyCheat("cash500") },
-        { label: "+ $2000", onClick: () => scene.applyCheat("cash2000") },
-        { label: "Own all properties", onClick: () => scene.applyCheat("ownall") },
-        toggle(`Free building: ${scene.freeBuilding ? "ON" : "OFF"}`, () => scene.applyCheat("free")),
-        { label: "Leave jail", onClick: () => scene.applyCheat("jail") },
-        { label: "Pot + $500", onClick: () => scene.applyCheat("pot") },
-        { label: "Bankrupt rivals (win)", variant: "primary", onClick: () => scene.applyCheat("win") },
-        { label: "Clear toggles", onClick: () => scene.applyCheat("clear") },
+          {
+            kind: "select",
+            id: "die-b",
+            label: "Second die",
+            value: String(rigB),
+            options: dieOptions,
+            onChange: (value) => {
+              rigB = Number(value);
+            },
+          },
+          cheatAction("rig-set", "Set", () => scene.applyCheat("rig", rigA, rigB), {
+            hint: `Now: ${scene.rigLabel}`,
+          }),
+        ]),
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("free", "Free building", scene.freeBuilding, () => scene.applyCheat("free")),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("cash500", "+ $500", () => close(() => scene.applyCheat("cash500"))),
+          cheatAction("cash2000", "+ $2000", () => close(() => scene.applyCheat("cash2000"))),
+          cheatAction("ownall", "Own all properties", () =>
+            close(() => scene.applyCheat("ownall")),
+          ),
+          cheatAction("jail", "Leave jail", () => close(() => scene.applyCheat("jail"))),
+          cheatAction("pot", "Pot + $500", () => close(() => scene.applyCheat("pot"))),
+          cheatAction(
+            "win",
+            "Bankrupt rivals (win)",
+            () => close(() => scene.applyCheat("win")),
+            { variant: "primary" },
+          ),
+          cheatAction("clear", "Clear toggles", () => close(() => scene.applyCheat("clear"))),
+        ]),
       ],
-    });
+    }));
   }
 
   destroy(): void {

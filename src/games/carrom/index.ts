@@ -1,8 +1,8 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CarromScene } from "./scene";
-import type { CheatKey } from "./session";
 
 class CarromGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,30 +38,34 @@ class CarromGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const cheats = this.scene.cheats;
-    const toggle = (key: CheatKey, label: string): { label: string; close: boolean; onClick: () => void } => ({
-      label: `${label}: ${cheats[key] ? "ON" : "OFF"}`,
-      close: false,
-      onClick: () => {
-        this.scene.toggleCheat(key);
-        this.cheats();
-      },
-    });
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Solo vs AI only. These mirror the legacy carrom cheat menu.",
-      }),
-      actions: [
-        toggle("assist", "Aim assist"),
-        toggle("magnet", "Magnet pockets"),
-        toggle("noFoul", "Ignore fouls"),
-        toggle("slow", "Slow motion"),
-        toggle("weakAI", "Weak AI"),
-        { label: "Skip AI turn", onClick: () => this.scene.skipAiCheat() },
-        { label: "Pocket a white", onClick: () => this.scene.pocketWhiteCheat() },
-      ],
+    this.shell.showCheats(() => {
+      const cheats = this.scene.cheats;
+      return {
+        note: "Solo vs AI only. These mirror the legacy carrom cheat menu.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("assist", "Aim assist", cheats.assist, () => this.scene.toggleCheat("assist")),
+            cheatToggle("magnet", "Magnet pockets", cheats.magnet, () =>
+              this.scene.toggleCheat("magnet"),
+            ),
+            cheatToggle("noFoul", "Ignore fouls", cheats.noFoul, () =>
+              this.scene.toggleCheat("noFoul"),
+            ),
+            cheatToggle("slow", "Slow motion", cheats.slow, () => this.scene.toggleCheat("slow")),
+            cheatToggle("weakAI", "Weak AI", cheats.weakAI, () => this.scene.toggleCheat("weakAI")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("skip", "Skip AI turn", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.skipAiCheat();
+            }),
+            cheatAction("white", "Pocket a white", () => {
+              this.shell.hideDialog("cheats");
+              this.scene.pocketWhiteCheat();
+            }),
+          ]),
+        ],
+      };
     });
   }
 

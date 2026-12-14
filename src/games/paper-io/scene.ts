@@ -1,14 +1,38 @@
 /*
  * Phaser view for Paper.io. Rules, bots and campaign state live in
- * logic.ts/session.ts; this file draws the 34x34 arena and turns keyboard,
- * pointer and touch-pad input into session actions.
+ * logic.ts/session.ts; this file draws the 34x34 arena as a sheet of graph
+ * paper on a teal desk and turns keyboard, pointer and touch-pad input into
+ * session actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { levelLabel } from "./levels";
-import { CELL_COUNT, type Dir, GRID_H, GRID_W, MODIFIERS } from "./logic";
+import {
+  CELL_COUNT,
+  type Dir,
+  GRID_H,
+  GRID_W,
+  MODIFIERS,
+  areaOf,
+  idx,
+  type PaperIoState,
+} from "./logic";
 import {
   type CheatKey,
   formatTime,
@@ -17,15 +41,64 @@ import {
   type PaperIoResult,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1220;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x0f172a;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const HINT = 0xfacc15;
+const C = cartridge("paper-io");
 
-const EMPTY_HEX = "#111a2e";
-const PLAYER_HEX = ["#38bdf8", "#f87171", "#fbbf24", "#a78bfa"] as const;
-const TRAIL_HEX = ["#7dd3fc", "#fca5a5", "#fde68a", "#c4b5fd"] as const;
-const PLAYER_FILL = [0x38bdf8, 0xf87171, 0xfbbf24, 0xa78bfa] as const;
+/* Paper sheet on a teal desk: the cartridge only carries identity colours. */
+const PAPER = VGA.white;
+const PAPER_GRID = MIX.silverLight;
+const PAPER_GRID_MAJOR = VGA.silver;
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const HINT = VGA.yellow;
+
+/* Identity hues snapped onto the VGA set; shades are their dark VGA pairs. */
+const PLAYER_COLORS: readonly number[] = [C.accent, C.rival, C.reward, VGA.red].map((color) =>
+  snapToPalette(color),
+);
+const PLAYER_SHADES: readonly number[] = [VGA.teal, VGA.purple, VGA.olive, VGA.maroon];
+const PLAYER_TAG_TEXT: readonly number[] = [VGA.black, VGA.black, VGA.black, VGA.white];
+
+/** Texture pixels per arena cell: room for a border and a hatched trail. */
+const CELL_PX = 4;
+
+const ARROW_RIGHT = [
+  "KK.....",
+  "KFK....",
+  "KFFK...",
+  "KFFFFK.",
+  "KFFK...",
+  "KFK....",
+  "KK.....",
+] as const;
+
+/** R D L U: the right-pointing head turned clockwise. */
+const ARROWS: readonly (readonly string[])[] = [0, 1, 2, 3].map((turns) =>
+  rotateRows(ARROW_RIGHT, turns),
+);
+
+function rotateRows(rows: readonly string[], turns: number): string[] {
+  let grid: string[][] = rows.map((row) => [...row]);
+  for (let t = 0; t < turns; t += 1) {
+    const height = grid.length;
+    const width = Math.max(0, ...grid.map((row) => row.length));
+    const next: string[][] = Array.from({ length: width }, () =>
+      new Array<string>(height).fill("."),
+    );
+    for (let y = 0; y < height; y += 1) {
+      const row = grid[y] ?? [];
+      for (let x = 0; x < width; x += 1) {
+        const target = next[x];
+        if (target) target[height - 1 - y] = row[x] ?? ".";
+      }
+    }
+    grid = next;
+  }
+  return grid.map((row) => row.join(""));
+}
 
 const PAD_DIRS: readonly (readonly [string, Dir])[] = [
   ["up", 3],
@@ -40,6 +113,20 @@ interface BoardMetrics {
   cell: number;
 }
 
+interface FooterMetrics {
+  x: number;
+  y: number;
+  w: number;
+  cellW: number;
+}
+
+interface BarMetrics {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface PaperIoSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
@@ -50,17 +137,26 @@ export class PaperIoScene extends Phaser.Scene {
   private readonly hooks: PaperIoSceneHooks;
   private readonly session: PaperIoSession;
 
-  private panel: Phaser.GameObjects.Rectangle | null = null;
+  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private boardG: Phaser.GameObjects.Graphics | null = null;
   private cellImage: Phaser.GameObjects.Image | null = null;
   private cellTexture: Phaser.Textures.CanvasTexture | null = null;
-  private headG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
+  private headG: Phaser.GameObjects.Graphics | null = null;
+  private footerG: Phaser.GameObjects.Graphics | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private captionText: Phaser.GameObjects.Text | null = null;
+  private readonly leaderTexts: (Phaser.GameObjects.Text | null)[] = [null, null, null, null];
   private readonly nameTexts: (Phaser.GameObjects.Text | null)[] = [null, null, null, null];
-  private readonly cellColors: string[] = new Array<string>(CELL_COUNT).fill("");
+  private readonly cellSignatures: string[] = new Array<string>(CELL_COUNT).fill("");
 
   private metrics: BoardMetrics = { left: 0, top: 0, cell: 16 };
+  private footer: FooterMetrics = { x: 0, y: 0, w: 0, cellW: 0 };
+  private bar: BarMetrics = { x: 0, y: 0, w: 0, h: 0 };
+  private captionY = 0;
+  private toastY = 0;
+
   private pointerStart: { x: number; y: number; id: number } | null = null;
   private hintTween: Phaser.Tweens.Tween | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
@@ -78,8 +174,19 @@ export class PaperIoScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.panel = this.add.rectangle(0, 0, 10, 10, PANEL).setStrokeStyle(1, EDGE);
+    this.cameras.main.setBackgroundColor(DESK);
+
+    const { width, height } = this.scale;
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        width,
+        height,
+        patternTexture(this, "paper-io-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0);
+    this.boardG = this.add.graphics();
     this.cellTexture = this.ensureGridTexture();
     this.cellImage =
       this.cellTexture !== null
@@ -87,21 +194,25 @@ export class PaperIoScene extends Phaser.Scene {
         : null;
     this.hintG = this.add.graphics();
     this.headG = this.add.graphics();
+    this.footerG = this.add.graphics();
+    this.toastBox = this.add.graphics();
     this.toastText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "13px", fontStyle: "bold", color: "#f8fafc" })
+      .text(0, 0, "", pixelTextStyle(14, hex(INK), { bold: true }))
       .setOrigin(0.5)
       .setAlpha(0);
     this.captionText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: "#94a3b8" })
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.white)))
       .setOrigin(0.5, 0);
 
     for (let id = 0; id < 4; id += 1) {
+      this.leaderTexts[id] = this.add
+        .text(0, 0, "", pixelTextStyle(12, hex(INK)))
+        .setOrigin(0, 0.5);
       this.nameTexts[id] = this.add
-        .text(0, 0, PLAYER_NAMES[id]?.[0] ?? "", {
-          fontFamily: "monospace",
-          fontStyle: "bold",
-          fontSize: "10px",
-          color: id === 0 ? "#e0f2fe" : "#94a3b8",
+        .text(0, 0, (PLAYER_NAMES[id] ?? "?").toUpperCase(), {
+          ...pixelTextStyle(12, hex(PLAYER_TAG_TEXT[id] ?? INK), { bold: id === 0 }),
+          backgroundColor: hex(PLAYER_COLORS[id] ?? VGA.gray),
+          padding: { left: 3, right: 3, top: 1, bottom: 1 },
         })
         .setOrigin(0.5, 1);
     }
@@ -194,11 +305,12 @@ export class PaperIoScene extends Phaser.Scene {
     if (!graphics) return;
     const { left, top, cell } = this.metrics;
     graphics.clear();
-    graphics.fillStyle(HINT, 0.9);
+    const size = Math.max(2, Math.round(cell * 0.28));
     for (const index of cells) {
-      const x = left + ((index % GRID_W) + 0.5) * cell;
-      const y = top + (((index / GRID_W) | 0) + 0.5) * cell;
-      graphics.fillCircle(x, y, Math.max(2, cell * 0.18));
+      const x = Math.round(left + ((index % GRID_W) + 0.5) * cell);
+      const y = Math.round(top + (((index / GRID_W) | 0) + 0.5) * cell);
+      pixelRect(graphics, x - size / 2 - 1, y - size / 2 - 1, size + 2, size + 2, INK);
+      pixelRect(graphics, x - size / 2, y - size / 2, size, size, HINT);
     }
     this.hintTween?.stop();
     graphics.setAlpha(1);
@@ -208,6 +320,7 @@ export class PaperIoScene extends Phaser.Scene {
       duration: 220,
       yoyo: true,
       repeat: 3,
+      ease: (t: number) => Math.floor(t * 4) / 4,
       onComplete: () => {
         graphics.clear();
         graphics.setAlpha(1);
@@ -219,7 +332,10 @@ export class PaperIoScene extends Phaser.Scene {
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.hintG?.clear();
-    this.cellColors.fill("");
+    this.toastTween?.stop();
+    this.toastBox?.clear();
+    this.toastText?.setAlpha(0);
+    this.cellSignatures.fill("");
     this.updateCells(true);
     this.drawHeads();
     this.updateHud();
@@ -377,23 +493,104 @@ export class PaperIoScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 14;
-    const padSpace = 64;
-    const board = Math.max(120, Math.min(width - margin * 2, height - margin * 2 - padSpace));
+    const margin = 10;
+    const reserve = 64;
+    const board = Math.max(120, Math.min(width - margin * 2 - 12, height - margin * 2 - reserve));
     const cell = board / GRID_W;
-    const left = (width - board) / 2;
-    const top = (height - padSpace - board) / 2;
+    const left = Math.round((width - board) / 2);
+    const top = Math.round((height - reserve - board) / 2);
 
     this.metrics = { left, top, cell };
-    this.panel?.setPosition(left + board / 2, top + board / 2).setSize(board + 12, board + 12);
+    this.desk?.setPosition(0, 0).setSize(width, height);
+
+    this.footer = {
+      x: left - 6,
+      y: top + board + 10,
+      w: board + 12,
+      cellW: (board + 12 - 20) / 4,
+    };
+    this.bar = { x: left - 2, y: this.footer.y + 24, w: board + 4, h: 12 };
+    this.captionY = this.footer.y + 44;
+    this.toastY = top + 10;
+
+    this.drawBoardFrame(board);
+    this.drawFooter();
+
     this.cellImage?.setPosition(left, top).setDisplaySize(board, board);
-    this.captionText?.setPosition(width / 2, top + board + 4);
-    this.toastText?.setPosition(width / 2, top + board + 24);
-    for (const text of this.nameTexts) text?.setFontSize(Math.max(8, Math.floor(cell * 0.55)));
+    this.captionText?.setPosition(Math.round(width / 2), this.captionY);
+    this.toastText?.setPosition(Math.round(width / 2), this.toastY + 13);
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      this.leaderTexts[id]?.setPosition(
+        Math.round(this.footer.x + 4 + id * (this.footer.cellW + 4) + 12),
+        this.footer.y + 12,
+      );
+    }
     this.drawHeads();
   }
 
   /* -------------------------------- rendering -------------------------------- */
+
+  private drawBoardFrame(board: number): void {
+    const graphics = this.boardG;
+    if (!graphics) return;
+    const { left, top } = this.metrics;
+    const x = left - 6;
+    const y = top - 6;
+    const size = board + 12;
+    graphics.clear();
+    hardShadow(graphics, x + 2, y + 2, size, size, 3);
+    bevelRect(graphics, x, y, size, size, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+    wellRect(graphics, left, top, board, board, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  private drawFooter(): void {
+    const graphics = this.footerG;
+    if (!graphics) return;
+    const { x, y, w, cellW } = this.footer;
+    const { x: bx, y: by, w: bw, h: bh } = this.bar;
+    graphics.clear();
+
+    bevelRect(graphics, x, y, w, 40, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    for (let id = 0; id < 4; id += 1) {
+      const wx = Math.round(x + 4 + id * (cellW + 4));
+      wellRect(graphics, wx, y + 4, Math.round(cellW), 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      pixelRect(graphics, wx + 3, y + 9, 6, 6, INK);
+      pixelRect(graphics, wx + 4, y + 10, 4, 4, PLAYER_COLORS[id] ?? VGA.gray);
+    }
+
+    wellRect(graphics, bx, by, bw, bh, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const target = Math.max(1, this.session.targetArea);
+    const fraction = Math.max(0, Math.min(1, this.session.landShare / target));
+    const segments = Math.max(1, Math.floor((bw - 4) / 4));
+    const filled = Math.round(fraction * segments);
+    const color = fraction >= 1 ? VGA.green : VGA.navy;
+    for (let segment = 0; segment < filled; segment += 1) {
+      pixelRect(graphics, bx + 2 + segment * 4, by + 2, 3, bh - 4, color);
+    }
+  }
 
   private ensureGridTexture(): Phaser.Textures.CanvasTexture | null {
     const key = "paper-io-grid";
@@ -404,19 +601,80 @@ export class PaperIoScene extends Phaser.Scene {
         return existing;
       }
     }
-    const created = this.textures.createCanvas(key, GRID_W, GRID_H);
+    const created = this.textures.createCanvas(key, GRID_W * CELL_PX, GRID_H * CELL_PX);
     created?.setFilter(Phaser.Textures.FilterMode.NEAREST);
     return created;
   }
 
-  private cellColor(k: number): string {
+  /** Visual signature of a cell: trail, owned land with edge mask, or blank. */
+  private cellSignature(k: number): string {
     const g = this.session.game;
-    if (!g) return EMPTY_HEX;
+    if (!g) return "";
     for (const p of g.players) {
-      if (p.alive && p.trailSet.has(k)) return TRAIL_HEX[p.id] ?? EMPTY_HEX;
+      if (p.alive && p.trailSet.has(k)) return `t${p.id}`;
     }
     const owner = g.grid[k] ?? -1;
-    return owner >= 0 ? PLAYER_HEX[owner] ?? EMPTY_HEX : EMPTY_HEX;
+    if (owner < 0) return "";
+    const x = k % GRID_W;
+    const y = (k / GRID_W) | 0;
+    let edge = 0;
+    if (this.foreignCell(g, x, y - 1, owner)) edge |= 1;
+    if (this.foreignCell(g, x, y + 1, owner)) edge |= 2;
+    if (this.foreignCell(g, x - 1, y, owner)) edge |= 4;
+    if (this.foreignCell(g, x + 1, y, owner)) edge |= 8;
+    return `o${owner}:${edge}`;
+  }
+
+  private foreignCell(g: PaperIoState, x: number, y: number, owner: number): boolean {
+    if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return true;
+    return (g.grid[idx(x, y)] ?? -1) !== owner;
+  }
+
+  private paintCell(ctx: CanvasRenderingContext2D, k: number, signature: string): void {
+    const px = (k % GRID_W) * CELL_PX;
+    const py = ((k / GRID_W) | 0) * CELL_PX;
+
+    if (signature.startsWith("t")) {
+      const id = Number(signature.slice(1));
+      ctx.fillStyle = hex(PAPER);
+      ctx.fillRect(px, py, CELL_PX, CELL_PX);
+      ctx.fillStyle = hex(PLAYER_SHADES[id] ?? VGA.gray);
+      for (let dy = 0; dy < CELL_PX; dy += 1) {
+        for (let dx = 0; dx < CELL_PX; dx += 1) {
+          if ((((dx >> 1) + (dy >> 1)) & 1) === 0) ctx.fillRect(px + dx, py + dy, 1, 1);
+        }
+      }
+      return;
+    }
+
+    if (signature.startsWith("o")) {
+      const [head, edges] = signature.split(":");
+      const owner = Number(head?.slice(1) ?? -1);
+      const edge = Number(edges ?? 0);
+      ctx.fillStyle = hex(PLAYER_COLORS[owner] ?? VGA.gray);
+      ctx.fillRect(px, py, CELL_PX, CELL_PX);
+      ctx.fillStyle = hex(PLAYER_SHADES[owner] ?? INK);
+      if (edge & 1) ctx.fillRect(px, py, CELL_PX, 1);
+      if (edge & 2) ctx.fillRect(px, py + CELL_PX - 1, CELL_PX, 1);
+      if (edge & 4) ctx.fillRect(px, py, 1, CELL_PX);
+      if (edge & 8) ctx.fillRect(px + CELL_PX - 1, py, 1, CELL_PX);
+      return;
+    }
+
+    const x = k % GRID_W;
+    const y = (k / GRID_W) | 0;
+    ctx.fillStyle = hex(PAPER);
+    ctx.fillRect(px, py, CELL_PX, CELL_PX);
+    if (x % 4 === 0) {
+      ctx.fillStyle = hex(PAPER_GRID_MAJOR);
+      ctx.fillRect(px, py, 1, CELL_PX);
+    }
+    if (y % 4 === 0) {
+      ctx.fillStyle = hex(PAPER_GRID_MAJOR);
+      ctx.fillRect(px, py, CELL_PX, 1);
+    }
+    ctx.fillStyle = hex(PAPER_GRID);
+    ctx.fillRect(px, py, 1, 1);
   }
 
   private updateCells(force = false): void {
@@ -425,11 +683,10 @@ export class PaperIoScene extends Phaser.Scene {
     const ctx = texture.getContext();
     let dirty = false;
     for (let k = 0; k < CELL_COUNT; k += 1) {
-      const color = this.cellColor(k);
-      if (!force && this.cellColors[k] === color) continue;
-      this.cellColors[k] = color;
-      ctx.fillStyle = color;
-      ctx.fillRect(k % GRID_W, (k / GRID_W) | 0, 1, 1);
+      const signature = this.cellSignature(k);
+      if (!force && this.cellSignatures[k] === signature) continue;
+      this.cellSignatures[k] = signature;
+      this.paintCell(ctx, k, signature);
       dirty = true;
     }
     if (dirty) texture.refresh();
@@ -440,6 +697,7 @@ export class PaperIoScene extends Phaser.Scene {
     const graphics = this.headG;
     if (!g || !graphics) return;
     const { left, top, cell } = this.metrics;
+    const scale = Math.max(1, Math.floor(cell / 6));
     graphics.clear();
     for (const p of g.players) {
       const label = this.nameTexts[p.id];
@@ -447,29 +705,44 @@ export class PaperIoScene extends Phaser.Scene {
         label?.setVisible(false);
         continue;
       }
-      const x = left + p.x * cell;
-      const y = top + p.y * cell;
-      const size = cell * 0.84;
-      const radius = Math.max(1, cell * 0.28);
-      graphics.fillStyle(PLAYER_FILL[p.id] ?? 0x38bdf8, 1);
-      graphics.fillRoundedRect(x - size / 2, y - size / 2, size, size, radius);
-      graphics.lineStyle(Math.max(1, cell * 0.14), p.id === 0 ? 0xffffff : 0x0b1220, 1);
-      graphics.strokeRoundedRect(x - size / 2, y - size / 2, size, size, radius);
-      label?.setVisible(true).setPosition(x, y - cell * 0.7);
+      const x = Math.round(left + p.x * cell);
+      const y = Math.round(top + p.y * cell);
+      stampSprite(
+        graphics,
+        ARROWS[p.dir] ?? ARROW_RIGHT,
+        { K: INK, F: PLAYER_COLORS[p.id] ?? VGA.gray },
+        x,
+        y,
+        scale,
+      );
+      label?.setVisible(true).setPosition(x, Math.round(y - cell * 0.7));
     }
   }
 
   private showToast(message: string): void {
     const text = this.toastText;
-    if (!text) return;
-    text.setText(message).setAlpha(1);
+    const box = this.toastBox;
+    if (!text || !box) return;
     this.toastTween?.stop();
+    const width = Math.max(160, message.length * 8 + 28);
+    const height = 26;
+    const x = Math.round(this.scale.width / 2 - width / 2);
+    const y = this.toastY;
+    box.clear();
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
+    text.setText(message).setPosition(Math.round(this.scale.width / 2), y + height / 2).setAlpha(1);
     this.toastTween = this.tweens.add({
       targets: text,
       alpha: 0,
       delay: 1200,
       duration: 400,
-      ease: "Power2",
+      ease: (t: number) => Math.floor(t * 3) / 3,
+      onComplete: () => box.clear(),
     });
   }
 
@@ -481,9 +754,29 @@ export class PaperIoScene extends Phaser.Scene {
     this.shell.setChip("land", `${this.session.landShare.toFixed(1)}%`);
     this.shell.setChip("kills", String(this.session.kills));
     this.shell.setChip("best", String(this.session.bestScore));
+
+    const game = this.session.game;
+    for (let id = 0; id < this.leaderTexts.length; id += 1) {
+      const text = this.leaderTexts[id];
+      if (!text) continue;
+      const player = game?.players[id];
+      const area = game && player ? areaOf(game, player.id) : 0;
+      const share = (area / CELL_COUNT) * 100;
+      const name = (PLAYER_NAMES[id] ?? "?").toUpperCase();
+      text.setText(
+        this.footer.cellW < 72 ? `${Math.round(share)}%` : `${name} ${share.toFixed(1)}%`,
+      );
+      text.setAlpha(player?.alive ? 1 : 0.45);
+    }
+    this.drawFooter();
+
     const level = this.session.level;
+    const label = levelLabel(this.session.levelIndex);
+    const goal = `Goal ${this.session.targetArea}%`;
     this.captionText?.setText(
-      `${levelLabel(this.session.levelIndex)} · ${level.name} · ${MODIFIERS[level.mod].label} · Goal ${this.session.targetArea}%`,
+      this.scale.width < 520
+        ? `${label} · ${goal}`
+        : `${label} · ${level.name} · ${MODIFIERS[level.mod].label} · ${goal}`,
     );
   }
 

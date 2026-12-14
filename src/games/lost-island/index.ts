@@ -1,8 +1,9 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LostIslandScene } from "./scene";
-import { CHEAT_ACTIONS, CHEAT_TOGGLES, type CheatAction, type CheatToggle } from "./session";
+import { CHEAT_ACTIONS, CHEAT_TOGGLES } from "./session";
 
 class LostIslandGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -38,54 +39,34 @@ class LostIslandGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const state = this.scene.cheatState;
-
-    const toggles = CHEAT_TOGGLES.map(([key, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.toggleCheat(key as CheatToggle);
-            this.cheats();
-          },
-        },
-        `${label}: ${state[key] ? "ON" : "OFF"}`,
-      ),
-    );
-
-    const actions = CHEAT_ACTIONS.map(([action, label]) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.applyCheatAction(action as CheatAction);
-            if (action !== "heal" && action !== "rich" && action !== "tools") {
-              this.shell.hideDialog("cheats");
-            } else {
-              this.cheats();
-            }
-          },
-        },
-        label,
-      ),
-    );
-
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text: "Cheats make the run easier but disable best-time and campaign progress for it.",
-      }),
-      h("div", { class: "shell-cheats" }, toggles),
-      h("div", { class: "shell-cheats" }, actions),
-    );
-
-    this.shell.showDialog("cheats", { title: "Cheats", wide: true, body });
+    const scene = this.scene;
+    this.shell.showCheats(() => {
+      const state = scene.cheatState;
+      return {
+        note: "Cheats make the run easier but disable best-time and campaign progress for it.",
+        sections: [
+          cheatSection(
+            "toggles",
+            "Toggles",
+            CHEAT_TOGGLES.map(([key, label]) =>
+              cheatToggle(key, label, state[key] ?? false, () => scene.toggleCheat(key)),
+            ),
+          ),
+          cheatSection(
+            "actions",
+            "Actions",
+            CHEAT_ACTIONS.map(([action, label]) =>
+              cheatAction(action, label, () => {
+                scene.applyCheatAction(action);
+                if (action !== "heal" && action !== "rich" && action !== "tools") {
+                  this.shell.hideDialog("cheats");
+                }
+              }),
+            ),
+          ),
+        ],
+      };
+    });
   }
 
   destroy(): void {}
@@ -144,6 +125,7 @@ export const lostIslandGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "status", label: "STATUS", initial: "Ready" },

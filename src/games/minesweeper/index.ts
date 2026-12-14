@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MinesweeperScene } from "./scene";
 
@@ -35,42 +36,30 @@ class MinesweeperGame implements GameInstance {
   }
 
   cheats(): void {
-    const refresh = (): void => this.cheats();
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h("p", {
-        class: "shell-cheat-note",
-        text: "Cheat runs still unlock the next level but are not saved as best times.",
-      }),
-      actions: [
-        {
-          label: `Show mines: ${this.scene.xrayOn ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleXray();
-            refresh();
-          },
-        },
-        {
-          label: `Freeze timer: ${this.scene.freezeOn ? "On" : "Off"}`,
-          close: false,
-          onClick: () => {
-            this.scene.toggleFreeze();
-            refresh();
-          },
-        },
-        {
-          label: "Flag every mine",
-          onClick: () => this.scene.flagAll(),
-        },
-        {
-          label: "Reveal every safe cell",
-          onClick: () => this.scene.revealAll(),
-        },
-        { label: "Previous level", onClick: () => this.scene.prevLevel() },
-        { label: "Next level", onClick: () => this.scene.nextLevel() },
+    const scene = this.scene;
+    this.shell.showCheats(() => ({
+      note: "Cheat runs still unlock the next level but are not saved as best times.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("xray", "Show mines", scene.xrayOn, () => scene.toggleXray()),
+          cheatToggle("freeze", "Freeze timer", scene.freezeOn, () => scene.toggleFreeze()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("flag", "Flag every mine", () => scene.flagAll()),
+          cheatAction("reveal", "Reveal every safe cell", () => scene.revealAll()),
+          cheatAction("prev", "Previous level", () => scene.prevLevel()),
+          cheatAction("next", "Next level", () => scene.nextLevel()),
+        ]),
       ],
-    });
+    }));
+  }
+
+  saveState(): unknown {
+    return this.scene.session.saveState();
+  }
+
+  loadState(state: unknown): void {
+    this.scene.session.loadState(state);
   }
 
   destroy(): void {}

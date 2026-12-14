@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SnakesIoScene } from "./scene";
 import { CHEAT_DESCRIPTIONS, CHEAT_KEYS, CHEAT_LABELS } from "./session";
@@ -38,80 +39,27 @@ class SnakesIoGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const toggles = CHEAT_KEYS.map((key) =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          "data-cheat": key,
-          onclick: () => {
-            this.scene.toggleCheat(key);
-            this.cheats();
-          },
-        },
-        `${CHEAT_LABELS[key]}: ${this.scene.cheatEnabled(key) ? "ON" : "OFF"}`,
-      ),
-    );
-
-    const actions = h(
-      "div",
-      { class: "shell-cheats" },
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.cheatAction("grow");
-            this.cheats();
-          },
-        },
-        "+10 length",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.cheatAction("wipe");
-            this.cheats();
-          },
-        },
-        "Wipe bots",
-      ),
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.scene.disableCheats();
-            this.cheats();
-          },
-        },
-        "Disable all",
-      ),
-    );
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: "Practice tools. Cheat runs do not save best scores or unlock levels.",
-        }),
-        h("div", { class: "shell-cheats" }, ...toggles),
-        actions,
-        h("p", {
-          class: "shell-cheat-note",
-          text: CHEAT_KEYS.map((key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`).join(" "),
-        }),
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: `Practice tools. Cheat runs do not save best scores or unlock levels. ${CHEAT_KEYS.map(
+        (key) => `${CHEAT_LABELS[key]}: ${CHEAT_DESCRIPTIONS[key]}`,
+      ).join(" ")}`,
+      sections: [
+        cheatSection(
+          "cheats",
+          "Cheats",
+          CHEAT_KEYS.map((key) =>
+            cheatToggle(key, CHEAT_LABELS[key], this.scene.cheatEnabled(key), () =>
+              this.scene.toggleCheat(key),
+            ),
+          ),
+        ),
+        cheatSection("actions", "Actions", [
+          cheatAction("grow", "+10 length", () => this.scene.cheatAction("grow")),
+          cheatAction("wipe", "Wipe bots", () => this.scene.cheatAction("wipe")),
+          cheatAction("disable", "Disable all", () => this.scene.disableCheats()),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {}
@@ -164,6 +112,7 @@ export const snakesIoGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },

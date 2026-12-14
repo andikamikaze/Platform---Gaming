@@ -4,6 +4,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   isRed,
@@ -187,38 +188,22 @@ export class FreeCellScene extends Phaser.Scene {
       this.flash("Cheats are only available while playing.");
       return;
     }
-    const button = (label: string, run: () => void): HTMLElement =>
-      h(
-        "button",
-        {
-          class: "shell-button",
-          type: "button",
-          onclick: () => {
-            this.shell.hideDialog("cheats");
-            run();
-          },
-        },
-        label,
-      );
-    const body = h(
-      "div",
-      { class: "fc-cheats" },
-      h("p", {
-        text: this.wildArmed
-          ? "Wild move is armed: the next placement ignores the rules."
-          : "Wild move lets the next placement ignore the rules.",
-      }),
-      h(
-        "div",
-        { class: "shell-overlay-actions" },
-        button(this.wildArmed ? "Wild move: on" : "Wild move: off", () => this.toggleWild()),
-        button("Auto home", () => this.runAuto()),
-        button("Pull next cards", () => this.runPull()),
-        button("Hint", () => this.doHint()),
-        button("Instant win", () => this.runWin()),
-      ),
-    );
-    this.shell.showDialog("cheats", { title: "Cheats", body });
+    this.shell.showCheats({
+      note: this.wildArmed
+        ? "Wild move is armed: the next placement ignores the rules."
+        : "Wild move lets the next placement ignore the rules.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("wild", "Wild move", this.wildArmed, () => this.toggleWild()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("home", "Auto home", () => this.runAuto()),
+          cheatAction("pull", "Pull next cards", () => this.runPull()),
+          cheatAction("hint", "Hint", () => this.doHint()),
+          cheatAction("win", "Instant win", () => this.runWin(), { variant: "primary" }),
+        ]),
+      ],
+    });
   }
 
   dispose(): void {

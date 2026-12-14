@@ -77,6 +77,7 @@ export const carDrivingSimulatorGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "Lv 1/100" },
       { key: "road", label: "ROAD", initial: "Mulai Menyetir" },

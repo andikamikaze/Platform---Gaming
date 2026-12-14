@@ -1,6 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { EdmPadOnline } from "./online-controller";
 import type { EdmPadOnlineAction, EdmPadOnlineState } from "./online";
@@ -61,32 +62,20 @@ class EdmPadGame implements GameInstance {
       { key: "reveal", label: "Reveal pattern on grid" },
       { key: "auto", label: "Auto-echo (plays for you)" },
     ];
-    const grid = h("div", { class: "shell-cheats" });
-    for (const row of rows) {
-      const button = h(
-        "button",
-        { class: "shell-button", type: "button" },
-        `${row.label}: ${this.scene.cheatEnabled(row.key) ? "ON" : "OFF"}`,
-      );
-      button.addEventListener("click", () => {
-        const on = this.scene.toggleCheat(row.key);
-        button.textContent = `${row.label}: ${on ? "ON" : "OFF"}`;
-      });
-      grid.append(button);
-    }
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheat runs are not saved as campaign progress or best scores.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheat runs are not saved as campaign progress or best scores.",
+      sections: [
+        cheatSection(
+          "cheats",
+          "Cheats",
+          rows.map((row) =>
+            cheatToggle(row.key, row.label, this.scene.cheatEnabled(row.key), () =>
+              this.scene.toggleCheat(row.key),
+            ),
+          ),
+        ),
+      ],
+    }));
   }
 
   destroy(): void {

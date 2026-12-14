@@ -36,7 +36,7 @@ describe("police-empire-tycoon game wiring", () => {
     ]);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(11);
-    expect(shell.root.querySelectorAll(".shell-key.dpad")).toHaveLength(0);
+    expect(shell.root.querySelectorAll(".shell-stick")).toHaveLength(0);
     expect(shell.root.querySelectorAll(".shell-key.action")).toHaveLength(4);
 
     game.help?.();

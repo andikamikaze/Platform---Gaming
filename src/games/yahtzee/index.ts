@@ -1,18 +1,18 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatCustom, cheatNumber, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CATS, type YahtzeeState } from "./logic";
 import type { OnlineYahtzeeAction } from "./online";
 import { YahtzeeOnline } from "./online-controller";
-import { YahtzeeScene } from "./scene";
+import { YahtzeeScene, type CheatView } from "./scene";
 
 class YahtzeeGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: YahtzeeScene;
   private readonly online: YahtzeeOnline | null;
-  private cheatBody: HTMLElement | null = null;
 
   constructor(shell: GameShell, room?: RoomContext) {
     this.shell = shell;
@@ -51,118 +51,84 @@ class YahtzeeGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.scene.session.onlineMode) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
-    this.cheatBody = h("div", { class: "shell-cheats" });
-    this.renderCheats();
-    this.shell.showDialog("cheats", { title: "Cheats", body: this.cheatBody });
+    this.shell.showCheats(() => {
+      const view = this.scene.cheatView();
+      return {
+        note: "Offline campaign only. While cheats are used, best scores and level progress are not recorded.",
+        sections: [
+          cheatSection("dice", "Dice", [
+            cheatNumber("loaded", "Loaded dice", view.loaded, (value) =>
+              this.scene.cheat("loaded", value), { min: 0, max: 6, suffix: "0 = off" }),
+            cheatCustom("editor", "Dice editor", this.diceEditor(view)),
+          ]),
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("infinite", "Unlimited rolls", view.infinite, () =>
+              this.scene.cheat("infinite"),
+            ),
+            cheatToggle("dumb", "Bot plays badly", view.dumb, () => this.scene.cheat("dumb")),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("yahtzee", "Instant Yahtzee (all 6)", () => this.scene.instantYahtzee(), {
+              disabled: !view.canEdit,
+            }),
+            cheatAction("off", "All cheats off", () => this.scene.cheat("off")),
+          ]),
+          cheatSection("level", "Level", [
+            cheatAction("previous", "Previous", () => this.scene.jumpLevel(-1)),
+            cheatAction("next", "Next", () => this.scene.jumpLevel(1)),
+          ]),
+        ],
+      };
+    });
   }
 
-  private renderCheats(): void {
-    const body = this.cheatBody;
-    if (!body) return;
-    const view = this.scene.cheatView();
-    const button = (
-      label: string,
-      options: { active?: boolean; disabled?: boolean; onClick: () => void },
-    ): HTMLButtonElement =>
-      h(
-        "button",
-        {
-          class: `shell-button${options.active ? " primary" : ""}`,
-          type: "button",
-          disabled: options.disabled ?? false,
-          onclick: options.onClick,
-        },
-        label,
-      );
-    const row = (label: string, ...children: HTMLElement[]): HTMLElement =>
-      h("div", {}, h("b", { text: `${label}: ` }), ...children);
-
-    const faces = [0, 1, 2, 3, 4, 5, 6].map((face) =>
-      button(face === 0 ? "Off" : String(face), {
-        active: view.loaded === face,
-        onClick: () => {
-          this.scene.cheat("loaded", face);
-          this.renderCheats();
-        },
-      }),
-    );
-    const steppers = [0, 1, 2, 3, 4].map((index) =>
-      h(
-        "span",
-        {},
-        ` D${index + 1} `,
-        button("\u2212", {
-          disabled: !view.canEdit,
-          onClick: () => {
-            this.scene.editDie(index, -1);
-            this.renderCheats();
-          },
-        }),
-        h("b", { text: view.dice[index] ? String(view.dice[index]) : "\u2013" }),
-        button("+", {
-          disabled: !view.canEdit,
-          onClick: () => {
-            this.scene.editDie(index, 1);
-            this.renderCheats();
-          },
-        }),
-      ),
-    );
-
-    body.replaceChildren(
-      h("p", {
-        class: "shell-cheat-note",
-        text: "Offline campaign only. While cheats are used, best scores and level progress are not recorded.",
-      }),
-      row("Loaded dice", ...faces),
-      row(
-        "Rolls",
-        button(view.infinite ? "Unlimited rolls: ON" : "Unlimited rolls: OFF", {
-          active: view.infinite,
-          onClick: () => {
-            this.scene.cheat("infinite");
-            this.renderCheats();
-          },
-        }),
-      ),
-      row(
-        "Bot",
-        button(view.dumb ? "Bot plays badly: ON" : "Bot plays badly: OFF", {
-          active: view.dumb,
-          onClick: () => {
-            this.scene.cheat("dumb");
-            this.renderCheats();
-          },
-        }),
-      ),
-      row("Dice editor", ...steppers),
-      row(
-        "",
-        button("Instant Yahtzee (all 6)", {
-          disabled: !view.canEdit,
-          onClick: () => {
-            this.scene.instantYahtzee();
-            this.renderCheats();
-          },
-        }),
-        button("All cheats off", {
-          onClick: () => {
-            this.scene.cheat("off");
-            this.renderCheats();
-          },
-        }),
-      ),
-      row(
-        "Level",
-        button("Previous", { onClick: () => this.scene.jumpLevel(-1) }),
-        button("Next", { onClick: () => this.scene.jumpLevel(1) }),
+  private diceEditor(view: CheatView): HTMLElement {
+    return h(
+      "div",
+      {},
+      ...[0, 1, 2, 3, 4].map((index) =>
+        h(
+          "span",
+          {},
+          ` D${index + 1} `,
+          h(
+            "button",
+            {
+              class: "shell-button",
+              type: "button",
+              disabled: !view.canEdit,
+              onclick: () => {
+                this.scene.editDie(index, -1);
+                this.shell.refreshCheats();
+              },
+            },
+            "\u2212",
+          ),
+          h("b", { text: view.dice[index] ? String(view.dice[index]) : "\u2013" }),
+          h(
+            "button",
+            {
+              class: "shell-button",
+              type: "button",
+              disabled: !view.canEdit,
+              onclick: () => {
+                this.scene.editDie(index, 1);
+                this.shell.refreshCheats();
+              },
+            },
+            "+",
+          ),
+        ),
       ),
     );
   }

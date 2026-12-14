@@ -6,6 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { StickmanHackSlashScene } from "./scene";
@@ -45,46 +46,46 @@ class StickmanHackSlashGame implements GameInstance {
 
   cheats(): void {
     this.shell.hideDialog("help");
-    const session = this.scene.session;
-    const cheats = session.cheats;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-    const onOff = (value: boolean): string => (value ? "ON" : "OFF");
-
-    action(`Mode kebal: ${onOff(cheats.god)}`, () => this.scene.toggleCheat("god"));
-    action(`Sekali pukul: ${onOff(cheats.onehit)}`, () => this.scene.toggleCheat("onehit"));
-    action(`Lari 1.5\u00d7: ${onOff(cheats.speed)}`, () => this.scene.toggleCheat("speed"));
-    action(`Terbang: ${onOff(cheats.fly)}`, () => this.scene.toggleCheat("fly"));
-    action(`Bekukan musuh: ${onOff(cheats.freeze)}`, () => this.scene.toggleCheat("freeze"));
-    action(`Slow-mo: ${onOff(cheats.slow)}`, () => this.scene.toggleCheat("slow"));
-    action("Full HP", () => this.scene.cheatAction("heal"));
-    action("Kill semua musuh", () => this.scene.cheatAction("kill"));
-    action("Skip level", () => this.scene.cheatAction("skip"), false);
-    action(`Hint: ${onOff(session.hintOn)}`, () => this.scene.toggleHint());
-    action("Level sebelumnya", () => this.scene.previousLevel(), false);
-    action("Level berikutnya", () => this.scene.nextLevel(), false);
-    action("Pilih level...", () => this.openLevels(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Biar santai. Seperti game lama, cheat tetap menyelesaikan level dan menyimpan progres.",
-        }),
-        grid,
-      ),
+    const scene = this.scene;
+    const session = scene.session;
+    this.shell.showCheats(() => {
+      const cheats = session.cheats;
+      return {
+        note: "Biar santai. Seperti game lama, cheat tetap menyelesaikan level dan menyimpan progres.",
+        sections: [
+          cheatSection("toggles", "Toggles", [
+            cheatToggle("god", "Mode kebal", cheats.god, () => scene.toggleCheat("god")),
+            cheatToggle("onehit", "Sekali pukul", cheats.onehit, () => scene.toggleCheat("onehit")),
+            cheatToggle("speed", "Lari 1.5\u00d7", cheats.speed, () => scene.toggleCheat("speed")),
+            cheatToggle("fly", "Terbang", cheats.fly, () => scene.toggleCheat("fly")),
+            cheatToggle("freeze", "Bekukan musuh", cheats.freeze, () => scene.toggleCheat("freeze")),
+            cheatToggle("slow", "Slow-mo", cheats.slow, () => scene.toggleCheat("slow")),
+            cheatToggle("hint", "Hint", session.hintOn, () => scene.toggleHint()),
+          ]),
+          cheatSection("actions", "Actions", [
+            cheatAction("heal", "Full HP", () => scene.cheatAction("heal")),
+            cheatAction("kill", "Kill semua musuh", () => scene.cheatAction("kill")),
+            cheatAction("skip", "Skip level", () => {
+              scene.cheatAction("skip");
+              this.shell.hideDialog("cheats");
+            }),
+          ]),
+          cheatSection("levels", "Levels", [
+            cheatAction("prev", "Level sebelumnya", () => {
+              scene.previousLevel();
+              this.shell.hideDialog("cheats");
+            }),
+            cheatAction("next", "Level berikutnya", () => {
+              scene.nextLevel();
+              this.shell.hideDialog("cheats");
+            }),
+            cheatAction("pick", "Pilih level...", () => {
+              this.openLevels();
+              this.shell.hideDialog("cheats");
+            }),
+          ]),
+        ],
+      };
     });
   }
 
@@ -175,6 +176,7 @@ export const stickmanHackSlashGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "hp", label: "HP", initial: "100" },

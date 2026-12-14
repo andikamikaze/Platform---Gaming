@@ -8,6 +8,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ClashSmashOnline } from "./online";
 import { ClashSmashScene } from "./scene";
@@ -52,6 +53,10 @@ class ClashSmashGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -65,42 +70,33 @@ class ClashSmashGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     if (this.online) {
-      this.shell.showDialog("cheats", {
-        title: "Cheats",
-        body: h("p", { class: "shell-cheat-note", text: "Cheats are disabled in online rooms." }),
-        actions: [{ label: "Close" }],
+      this.shell.showCheats({
+        note: "Cheats are disabled in online rooms.",
+        sections: [
+          cheatSection("online", "Online", [
+            cheatAction("close", "Close", () => this.shell.hideDialog("cheats")),
+          ]),
+        ],
       });
       return;
     }
     const session = this.scene.session;
-    const grid = h("div", { class: "shell-cheats" });
-    const action = (label: string, run: () => void, keepOpen = true): void => {
-      const button = h("button", { class: "shell-button", type: "button" }, label);
-      button.addEventListener("click", () => {
-        run();
-        if (keepOpen) this.cheats();
-        else this.shell.hideDialog("cheats");
-      });
-      grid.append(button);
-    };
-
-    action(`God mode: ${session.run.god ? "ON" : "OFF"}`, () => this.scene.session.toggleGod());
-    action("Full HP", () => this.scene.session.cheatHeal());
-    action("Kill all enemies", () => this.scene.session.cheatKillAll());
-    action("Skip stage", () => this.scene.skipStage(), false);
-
-    this.shell.showDialog("cheats", {
-      title: "Cheats",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: "Cheats disable star, coin and best-score rewards for this run.",
-        }),
-        grid,
-      ),
-    });
+    this.shell.showCheats(() => ({
+      note: "Cheats disable star, coin and best-score rewards for this run.",
+      sections: [
+        cheatSection("toggles", "Toggles", [
+          cheatToggle("god", "God mode", session.run.god, () => session.toggleGod()),
+        ]),
+        cheatSection("actions", "Actions", [
+          cheatAction("heal", "Full HP", () => session.cheatHeal()),
+          cheatAction("kill", "Kill all enemies", () => session.cheatKillAll()),
+          cheatAction("skip", "Skip stage", () => {
+            this.scene.skipStage();
+            this.shell.hideDialog("cheats");
+          }),
+        ]),
+      ],
+    }));
   }
 
   destroy(): void {
@@ -126,7 +122,7 @@ function helpBody(): HTMLElement {
       "Hit 3+ enemies in one dash for a combo bonus.",
       "Dashing gives a brief invulnerability window.",
       "Online room: both seats share one hero, and either player can dash; the host runs the arena.",
-      "Keyboard: H help, C cheats, P/Esc pause, R restart, I hint, B touch pad.",
+      "Keyboard: H help, C cheats, P/Esc pause, R restart, I hint, Space shockwave, B touch pad.",
     ]),
     section("Arena", [
       "Bushes give cover and hide you; dashing out of a bush gives bonus damage.",
@@ -140,7 +136,8 @@ function helpBody(): HTMLElement {
     ]),
     section("Touch pad", [
       "Drag anywhere on the arena to aim and release to dash.",
-      "The pad buttons provide Hint and Restart; the shell header has Pause, Help and Cheats.",
+      "The pad buttons provide Hint and Shockwave; the shell header has Pause, Help and Cheats.",
+      "Shockwave is also on Space (solo runs), with a short cooldown.",
     ]),
   );
 }
@@ -157,19 +154,21 @@ export const clashSmashGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },
       { key: "best", label: "BEST", initial: "0" },
       { key: "hp", label: "HP", initial: "100%" },
       { key: "combo", label: "COMBO", initial: "\u2014" },
+      { key: "shock", label: "SHOCK", initial: "Ready" },
       { key: "status", label: "STATUS", initial: "Ready" },
     ],
     pad: {
       dpad: false,
       actions: [
         { id: "hint", label: "Hint", variant: "ghost" },
-        { id: "restart", label: "Restart", variant: "ghost" },
+        { id: "ability", label: "Shock", variant: "primary" },
       ],
     },
   },

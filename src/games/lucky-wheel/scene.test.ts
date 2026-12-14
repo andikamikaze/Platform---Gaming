@@ -219,7 +219,7 @@ describe("lucky-wheel scene mounting", () => {
     expect(shell.isDialogOpen("cheats")).toBe(true);
     const spins = scene.session.player.spins;
     const cheatButtons = shell.root.querySelectorAll<HTMLElement>(
-      '[data-overlay="dialog-cheats"] .shell-dialog-body button',
+      '[data-overlay="dialog-cheats"] .cheat-action',
     );
     cheatButtons[1]?.click();
     expect(scene.session.player.spins).toBe(spins + 5);
@@ -246,7 +246,7 @@ describe("lucky-wheel scene mounting", () => {
     expect(scene.applyCheat("coins")).toBe("ended");
     drainTimers();
     expect(shell.isDialogOpen("result")).toBe(true);
-    const next = shell.root.querySelectorAll<HTMLElement>('[data-overlay="dialog-result"] .shell-overlay-actions button');
+    const next = shell.root.querySelectorAll<HTMLElement>('[data-overlay="dialog-result"] .result-actions button');
     next[1]?.click();
     expect(shell.isDialogOpen("result")).toBe(false);
     expect(scene.session.levelIndex).toBe(2);
