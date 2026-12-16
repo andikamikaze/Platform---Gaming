@@ -167,6 +167,10 @@ export const GAME_MODES: Record<string, string[]> = {
   "bubble-shooter": [
     "solo"
   ],
+  "candy-land": [
+    "soloBot",
+    "versusLocal"
+  ],
   "carrom": [
     "soloBot",
     "versusOnline"
@@ -177,6 +181,10 @@ export const GAME_MODES: Record<string, string[]> = {
   "cat-vs-dog": [
     "soloBot",
     "versusOnline"
+  ],
+  "catan": [
+    "soloBot",
+    "versusLocal"
   ],
   "cats-wars": [
     "soloBot",
@@ -209,6 +217,10 @@ export const GAME_MODES: Record<string, string[]> = {
   ],
   "clash-village": [
     "solo"
+  ],
+  "cluedo": [
+    "soloBot",
+    "versusLocal"
   ],
   "block-color": [
     "solo"
@@ -273,6 +285,10 @@ export const GAME_MODES: Record<string, string[]> = {
   ],
   "fruit-slice": [
     "solo"
+  ],
+  "game-of-life": [
+    "soloBot",
+    "versusLocal"
   ],
   "geography-quiz": [
     "solo"
@@ -477,6 +493,10 @@ export const GAME_MODES: Record<string, string[]> = {
     "soloBot",
     "versusOnline"
   ],
+  "risk": [
+    "soloBot",
+    "versusLocal"
+  ],
   "road-crossing": [
     "soloBot",
     "versusOnline"
@@ -484,6 +504,10 @@ export const GAME_MODES: Record<string, string[]> = {
   "roulette": [
     "soloBot",
     "versusOnline"
+  ],
+  "scrabble": [
+    "solo",
+    "soloBot"
   ],
   "screw-out": [
     "solo",
@@ -624,6 +648,10 @@ export const GAME_MODES: Record<string, string[]> = {
     "solo",
     "soloBot",
     "versusOnline"
+  ],
+  "ticket-to-ride": [
+    "soloBot",
+    "versusLocal"
   ],
   "tower-guard": [
     "soloBot",

@@ -338,6 +338,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Capai target skor atau selesaikan serangkaian aksi.",
     "win": "Target tercapai sebelum lawan atau sebelum percobaan habis."
   },
+  "candy-land": {
+    "overview": "Draw a card and hop to the matching colour along the rainbow path to Candy Castle. Shortcuts, sticky spaces and picture jumps - no reading needed.",
+    "obstacles": [
+      "Kartu gambar yang meloncat mundur",
+      "Ruang lengket yang melewatkan giliran berikutnya"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Ketuk dek kartu (atau tombol Draw) untuk membalik kartu; bidak bergerak otomatis mengikuti kartu.",
+    "goal": "Jadilah bidak pertama yang mencapai Candy Castle.",
+    "win": "Mencapai (atau melewati) Candy Castle lebih dulu dari lawan."
+  },
   "car-driving-simulator": {
     "overview": "Mengemudikan mobil, hindari rintangan, dan raih skor tertinggi!",
     "obstacles": [
@@ -392,6 +406,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Gunakan mouse, keyboard, atau tombol di layar untuk menggerakkan karakter dan melakukan aksi utama.",
     "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
     "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
+  },
+  "catan": {
+    "overview": "Settle a randomized hex island, trade resources, move the robber and race to 10 victory points with roads, settlements, cities and dev cards.",
+    "obstacles": [
+      "Perampok yang memblokir hex produktif",
+      "Sumber daya tidak seimbang dan aturan jarak pembangunan"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Ketuk titik terang untuk menempatkan pemukiman/jalan dan ubin untuk perampok; tombol panel menangani build, trade, dan kartu pengembangan.",
+    "goal": "Capai 10 poin kemenangan (pemukiman, kota, kartu VP, Longest Road, Largest Army) di giliranmu.",
+    "win": "Mencapai target VP pada giliran sendiri lebih dulu dari lawan."
   },
   "cats-wars": {
     "overview": "Kucing vs kucing dengan 60+ senjata, visual 3D, dan efek spektakuler!",
@@ -577,6 +605,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Pilih unit atau bangunan, lalu tentukan target/lokasi lewat klik atau tap. Gunakan panel aksi untuk perintah lanjutan.",
     "goal": "Kembangkan basis dan pasukan untuk menguasai peta.",
     "win": "Lawan dikalahkan atau misi tercapai; markas hancur berarti kalah."
+  },
+  "cluedo": {
+    "overview": "A murder in the mansion! Roll and move room to room, suggest suspects and weapons, watch who refutes you, and accuse the killer, weapon and room.",
+    "obstacles": [
+      "Informasi kartu tangan lawan yang tersembunyi",
+      "Satu tuduhan seumur permainan"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Lempar dadu lalu ketuk kotak yang disorot; saran dan tuduhan dipilih lewat panel tombol, notebook mencatat kartu yang terlihat.",
+    "goal": "Sebutkan tersangka, senjata, dan ruangan di case file dengan benar.",
+    "win": "Tuduhan lengkap yang benar lebih dulu; tuduhan salah mengeliminasi penuduh."
   },
   "block-color": {
     "overview": "Place colorful blocks on a 9x9 grid. Clear 100 handcrafted campaign levels with score and line goals, then continue in endless mode from level 101+.",
@@ -860,6 +902,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Geser atau gesek layar mengikuti arah datangnya buah. Lepaskan saat pisau melewati buah, dan menjauh dari bom.",
     "goal": "Iris buah sebanyak mungkin tanpa menyentuh bom.",
     "win": "Skor target tercapai sebelum nyawa habis; bom yang terkena mengakhiri sesi."
+  },
+  "game-of-life": {
+    "overview": "Spin a 1-10 wheel along the winding life path: career or college, marriage, houses, investments and surprise events. Richest retiree wins.",
+    "obstacles": [
+      "Tagihan mendadak dan kartu aksi yang merugikan",
+      "Pinjaman berbunga saat kas tidak cukup"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Ketuk SPIN untuk memutar roda; keputusan jalur, karier, rumah, investasi, dan stop sign dipilih lewat tombol panel.",
+    "goal": "Jelajahi hidup dari Start ke Retire! dengan kekayaan akhir terbesar.",
+    "win": "Skor akhir tertinggi (kas - pinjaman berbunga + nilai rumah + bonus keluarga) saat semua pemain pensiun."
   },
   "geography-quiz": {
     "overview": "100 curated geography levels, then endless expeditions - capitals, continents and flags.",
@@ -1776,6 +1832,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kembangkan basis dan pasukan untuk menguasai peta.",
     "win": "Lawan dikalahkan atau misi tercapai; markas hancur berarti kalah."
   },
+  "risk": {
+    "overview": "Command armies on the classic world map: reinforce continents, battle with dice, trade territory cards and eliminate every rival to rule the world.",
+    "obstacles": [
+      "Benua lawan yang memberi bonus tentara",
+      "Kartu teritori yang wajib ditukar saat tangan penuh"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Ketuk teritori untuk menempatkan tentara, memilih penyerang/target, dan fortify; panel bawah menangani dadu, blitz, move-in, dan trade kartu.",
+    "goal": "Eliminasi semua komandan rival dan kuasai dunia.",
+    "win": "Menjadi komandan terakhir yang bertahan (di 2 pemain: netral mengisi sisa peta)."
+  },
   "road-crossing": {
     "overview": "Race a rival across procedurally generated roads, rivers and rails. The camera never stops — keep hopping!",
     "obstacles": [
@@ -1817,6 +1887,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik, geser, atau seret elemen di layar untuk menyusun, menghubungkan, atau memindahkan bagian.",
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
+  },
+  "scrabble": {
+    "overview": "Build interlocking words on the 15x15 premium board. Solo practice for your best score, or a full match against the bot.",
+    "obstacles": [
+      "Kata yang tidak ada di kamus bawaan",
+      "Rak ubin yang sulit dibentuk kata"
+    ],
+    "modes": [
+      "solo",
+      "soloBot"
+    ],
+    "controls": "Ketuk ubin di rak lalu ketuk kotak papan untuk menempatkan; PLAY menilai gerakan, backend papan dan tombol aksi menangani exchange/pass.",
+    "goal": "Skor tertinggi dari kata-kata yang saling terkait dan bonus bingo.",
+    "win": "VS Bot: skor tertinggi setelah penyesuaian ubin akhir. Solo: kejar skor terbaik."
   },
   "screw-out": {
     "overview": "Unscrew stacked panels into a 3-color tray before time runs out. Solo, vs bot, or online duel.",
@@ -2329,6 +2413,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik/tap bidak atau kartu untuk memilih, lalu pilih langkah atau posisi tujuan yang tersedia.",
     "goal": "Gunakan giliranmu untuk mencapai kondisi kemenangan.",
     "win": "Aturan kemenangan game terpenuhi lebih dulu dari lawan."
+  },
+  "ticket-to-ride": {
+    "overview": "Claim colourful train routes across North America, complete secret destination tickets and build the longest path to win.",
+    "obstacles": [
+      "Rute perebutan dengan lawan di jalur ganda",
+      "Tiket destinasi rahasia yang gagal terhubung"
+    ],
+    "modes": [
+      "soloBot",
+      "versusLocal"
+    ],
+    "controls": "Satu aksi per giliran: ambil 2 kartu kereta, klaim satu rute dengan kartu yang cocok, atau ambil tiket destinasi lewat tombol panel.",
+    "goal": "Skor tertinggi dari rute, tiket yang selesai, dan Longest Continuous Path.",
+    "win": "Poin tertinggi setelah ronde final (seseorang turun ke 2 kereta atau kurang)."
   },
   "tower-guard": {
     "overview": "Duel tower defense: bangun Arrow, Frost & Cannon di map acak dan bertahan 8 wave.",
