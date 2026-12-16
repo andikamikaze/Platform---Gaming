@@ -114,7 +114,7 @@ function helpBody(): HTMLElement {
     section("Rules", [
       "Connect four of your discs horizontally, vertically or diagonally to win.",
       "The board is 7 columns x 6 rows; a full board with no winner is a draw.",
-      "You play Red and move first in this build; the AI plays Blue.",
+      "You play Red and move first in this build; the AI plays Yellow.",
       "Campaign: 100 handcrafted levels, then endless 101+ generated setups. Win to unlock the next level.",
       "Threat rings mark a forced win in 1-3 drops: amber = AI, green = you.",
     ]),
@@ -133,6 +133,7 @@ export const connectFourGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
       { key: "status", label: "STATUS", initial: "Your turn" },

@@ -58,10 +58,10 @@ class StickmanWarGame implements GameInstance {
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
-      title: "How to play \u2014 Stickman War",
+      title: "Cara Main \u2014 Stickman War",
       wide: true,
       body: helpBody(),
-      actions: [{ label: "Got it", variant: "primary" }],
+      actions: [{ label: "Mengerti", variant: "primary" }],
     });
   }
 
@@ -182,16 +182,16 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Langkah", [
-      "Emas mengalir otomatis. Bar kecil di HUD menunjukkan income berikutnya.",
+      "Emas mengalir otomatis tiap 1,2 detik; chip EMAS di HUD menunjukkan saldo saat ini.",
       "Rekrut pasukan: tombol unit / pad sentuh / tombol 1-4. Unit berjalan dan bertarung sendiri.",
       "Ratakan markas lawan sebelum markasmu hancur. Membunuh musuh memberi bonus emas.",
     ]),
     h("div", {}, h("h3", { text: "Unit" }), h("ul", {}, ...unitRows)),
     section("Desktop", [
-      `1-4 rekrut \u00b7 Space jeda \u00b7 F kamera auto \u00b7 A/D atau seret = geser \u00b7 scroll = geser \u00b7 H bantuan \u00b7 C cheat \u00b7 R ulang \u00b7 Enter mulai \u00b7 I hint \u00b7 T kecepatan`,
+      `1-4 rekrut \u00b7 Enter mulai \u00b7 Space atau P/Esc jeda \u00b7 A/D atau \u2190/\u2192 geser kamera \u00b7 seret atau scroll = geser \u00b7 F kamera auto \u00b7 T kecepatan \u00b7 I hint \u00b7 H bantuan \u00b7 C cheat \u00b7 R ulang`,
     ]),
     section("Mobile", [
-      "Ketuk tombol unit \u00b7 seret medan untuk geser \u00b7 tombol panah kamera \u00b7 ketuk minimap untuk lompat.",
+      "Pad sentuh: \u25c0 \u25b6 geser kamera, tombol unit untuk rekrut, 2x kecepatan, Hint. Ketuk medan untuk mulai \u00b7 seret medan untuk geser \u00b7 ketuk minimap untuk lompat.",
     ]),
     section("Tips", [
       `Maksimal ${CAP} unit di medan. Mulai dengan Shieldman di depan, Archer di belakang, lalu Medic. Sisi dan giliran pertama diacak tiap laga.`,
@@ -213,6 +213,7 @@ export const stickmanWarGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "gold", label: "EMAS", initial: "60" },

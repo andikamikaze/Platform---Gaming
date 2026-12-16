@@ -4,35 +4,39 @@
  * keyboard and touch-pad input.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { BLACK, WHITE, type Move, type Player, legalMoves, objectiveText } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ReversiSession, type ReversiResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
-
-const CELL_LIGHT = 0x3a8a5f;
-const CELL_DARK = 0x357f56;
-const DISC_BLACK = 0x0d1526;
-const DISC_BLACK_EDGE = 0x33415e;
-const DISC_WHITE = 0xf4f6fb;
-const DISC_WHITE_EDGE = 0xb9c2d4;
-const CURSOR = 0xfde047;
+const C = cartridge("reversi");
+const BACKGROUND = C.fieldDeep;
+const CELL_LIGHT = VGA.green;
+const CELL_DARK = MIX.deepGreen;
+const DISC_BLACK = VGA.black;
+const DISC_BLACK_EDGE = MIX.inkMuted;
+const DISC_WHITE = VGA.white;
+const DISC_WHITE_EDGE = VGA.silver;
+const CURSOR = VGA.yellow;
+const HINT = VGA.yellow;
 
 type Direction = "up" | "down" | "left" | "right";
 
 interface CellNode {
-  container: Phaser.GameObjects.Container;
+  /** Invisible interactive rectangle; all visuals live in the board graphics. */
   base: Phaser.GameObjects.Rectangle;
-  ring: Phaser.GameObjects.Arc;
-  hint: Phaser.GameObjects.Arc;
-  disc: Phaser.GameObjects.Arc;
-  marker: Phaser.GameObjects.Arc;
 }
 
 interface BoardOrigin {
@@ -53,7 +57,10 @@ export class ReversiScene extends Phaser.Scene {
   private readonly cells: CellNode[][] = [];
 
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
-  private cursorRect: Phaser.GameObjects.Rectangle | null = null;
+  private boardG: Phaser.GameObjects.Graphics | null = null;
+  private popCells = new Set<string>();
+  private popScale = 1;
+  private popEdge: number = DISC_BLACK_EDGE;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private aiTimer: Phaser.Time.TimerEvent | null = null;
@@ -79,24 +86,25 @@ export class ReversiScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
     this.boardFrame = this.add.graphics().setDepth(0);
+    this.boardG = this.add.graphics().setDepth(1);
     this.buildCells();
-    this.cursorRect = this.add
-      .rectangle(0, 0, 10, 10, 0x000000, 0)
-      .setStrokeStyle(3, CURSOR, 0.95)
-      .setDepth(3)
-      .setVisible(false);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: TEXT,
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.black),
         padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
       .setOrigin(0.5)
       .setDepth(20)
       .setVisible(false);
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
 
     this.layout();
     this.bindInput();
@@ -365,18 +373,11 @@ export class ReversiScene extends Phaser.Scene {
       const line: CellNode[] = [];
       for (let col = 0; col < 8; col += 1) {
         const base = this.add
-          .rectangle(0, 0, 10, 10, (row + col) % 2 === 0 ? CELL_LIGHT : CELL_DARK)
+          .rectangle(0, 0, 10, 10, VGA.black, 0)
+          .setDepth(2)
           .setInteractive({ useHandCursor: true });
         base.on("pointerdown", () => this.tapCell(row, col));
-        const ring = this.add.circle(0, 0, 4, 0xffffff, 0.9).setVisible(false);
-        const hint = this.add.circle(0, 0, 4, HINT, 0.95).setVisible(false);
-        const disc = this.add
-          .circle(0, 0, 10, DISC_BLACK)
-          .setStrokeStyle(2, DISC_BLACK_EDGE)
-          .setVisible(false);
-        const marker = this.add.circle(0, 0, 3, CURSOR, 1).setVisible(false);
-        const container = this.add.container(0, 0, [base, ring, hint, disc, marker]);
-        line.push({ container, base, ring, hint, disc, marker });
+        line.push({ base });
       }
       this.cells.push(line);
     }
@@ -393,20 +394,31 @@ export class ReversiScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const boardSize = Math.max(160, Math.min(width - 32, height - 32, 640));
-    const cell = boardSize / 8;
+    const available = Math.max(160, Math.min(width - 32, height - 56, 640));
+    const cell = Math.max(16, Math.floor(available / 8));
+    const size = cell * 8;
     this.origin = {
-      left: width / 2 - boardSize / 2,
-      top: height / 2 - boardSize / 2,
+      left: Math.floor((width - size) / 2),
+      top: Math.max(8, Math.floor((height - 32 - size) / 2)),
       cell,
     };
 
     this.boardFrame?.clear();
     if (this.boardFrame) {
-      this.boardFrame.fillStyle(PANEL, 0.9);
-      this.boardFrame.fillRoundedRect(this.origin.left - 12, this.origin.top - 12, boardSize + 24, boardSize + 24, 14);
-      this.boardFrame.lineStyle(1, BORDER, 0.9);
-      this.boardFrame.strokeRoundedRect(this.origin.left - 12, this.origin.top - 12, boardSize + 24, boardSize + 24, 14);
+      hardShadow(this.boardFrame, this.origin.left - 8, this.origin.top - 8, size + 16, size + 16, 2);
+      bevelRect(this.boardFrame, this.origin.left - 8, this.origin.top - 8, size + 16, size + 16, {
+        fill: VGA.silver,
+        light: VGA.white,
+        dark: MIX.inkMuted,
+        thickness: 2,
+      });
+      bevelRect(this.boardFrame, this.origin.left - 4, this.origin.top - 4, size + 8, size + 8, {
+        raised: false,
+        fill: VGA.black,
+        light: VGA.white,
+        dark: MIX.inkMuted,
+        thickness: 2,
+      });
     }
 
     for (let row = 0; row < 8; row += 1) {
@@ -414,26 +426,26 @@ export class ReversiScene extends Phaser.Scene {
         const node = this.cellAt(row, col);
         if (!node) continue;
         const center = this.cellCenter(row, col);
-        node.container.setPosition(center.x, center.y);
-        node.base.setSize(cell - 2, cell - 2);
+        node.base.setPosition(center.x, center.y);
+        node.base.setSize(cell, cell);
         // Shape.setSize does not resize the interactive hit area, so sync it.
         const input = node.base.input;
         if (input?.hitArea instanceof Phaser.Geom.Rectangle) {
-          input.hitArea.setSize(cell - 2, cell - 2);
+          input.hitArea.setSize(cell, cell);
         }
-        node.ring.setRadius(Math.max(3, cell * 0.11));
-        node.hint.setRadius(Math.max(3, cell * 0.1));
-        node.disc.setRadius(cell * 0.34);
-        node.marker.setRadius(Math.max(2, cell * 0.07));
       }
     }
 
-    this.cursorRect?.setSize(cell - 6, cell - 6);
     this.toastText?.setPosition(width / 2, height - 24);
     this.refreshBoard();
   }
 
   private refreshBoard(): void {
+    const g = this.boardG;
+    if (!g) return;
+    g.clear();
+
+    const { left, top, cell } = this.origin;
     const board = this.session.board;
     const playerTurn = this.session.awaiting === "player" && !this.session.over;
     const legal = new Set<string>();
@@ -445,56 +457,86 @@ export class ReversiScene extends Phaser.Scene {
 
     for (let row = 0; row < 8; row += 1) {
       for (let col = 0; col < 8; col += 1) {
-        const node = this.cellAt(row, col);
-        if (!node) continue;
+        const x = left + col * cell;
+        const y = top + row * cell;
+        const cx = x + Math.floor(cell / 2);
+        const cy = y + Math.floor(cell / 2);
+
+        // Felt cell with a 1px seam.
+        pixelRect(g, x, y, cell, cell, (row + col) % 2 === 0 ? CELL_LIGHT : CELL_DARK);
+        pixelRect(g, x, y, cell, 1, MIX.deepGreen);
+        pixelRect(g, x, y, 1, cell, MIX.deepGreen);
+
+        const key = `${row},${col}`;
         const disc = board[row]?.[col] ?? 0;
-        node.disc.setVisible(disc !== 0);
         if (disc !== 0) {
           const black = disc === BLACK;
-          node.disc
-            .setFillStyle(black ? DISC_BLACK : DISC_WHITE)
-            .setStrokeStyle(2, black ? DISC_BLACK_EDGE : DISC_WHITE_EDGE);
+          const pop = this.popCells.has(key) ? this.popScale : 1;
+          const rad = Math.max(3, Math.floor(cell * 0.34 * pop));
+          pixelEllipse(g, cx, cy, rad, rad, black ? DISC_BLACK : DISC_WHITE);
+          pixelEllipse(
+            g,
+            cx - 1,
+            cy - 1,
+            Math.max(1, rad - 3),
+            Math.max(1, rad - 3),
+            black ? MIX.deepGray : MIX.silverLight,
+          );
+          pixelEllipseOutline(g, cx, cy, rad, rad, black ? DISC_BLACK_EDGE : DISC_WHITE_EDGE, 2);
+          if (this.popCells.has(key)) {
+            pixelEllipseOutline(g, cx, cy, rad + 2, rad + 2, this.popEdge, 2);
+          }
         }
-        node.ring.setVisible(legal.has(`${row},${col}`));
-        node.hint.setVisible(hintKey === `${row},${col}`);
-        node.marker.setVisible(this.lastMove?.row === row && this.lastMove?.col === col);
+
+        if (legal.has(key)) pixelRect(g, cx - 2, cy - 2, 4, 4, CURSOR);
+        if (hintKey === key) {
+          const hr = Math.max(3, Math.floor(cell * 0.3));
+          pixelEllipseOutline(g, cx, cy, hr, hr, HINT, 2);
+        }
+        if (this.lastMove?.row === row && this.lastMove?.col === col) {
+          pixelRect(g, x + 2, y + 2, 5, 2, VGA.magenta);
+          pixelRect(g, x + 2, y + 2, 2, 5, VGA.magenta);
+        }
       }
     }
 
-    const showCursor = this.cursorVisible && !this.isFrozen();
-    this.cursorRect?.setVisible(showCursor);
-    if (showCursor) {
-      const center = this.cellCenter(this.cursor.row, this.cursor.col);
-      this.cursorRect?.setPosition(center.x, center.y);
+    if (this.cursorVisible && !this.isFrozen()) {
+      const x = left + this.cursor.col * cell;
+      const y = top + this.cursor.row * cell;
+      const t = 2;
+      const len = Math.max(4, Math.floor(cell * 0.25));
+      for (const [bx, by, bw, bh] of [
+        [x, y, len, t],
+        [x, y, t, len],
+        [x + cell - len, y, len, t],
+        [x + cell - t, y, t, len],
+        [x, y + cell - t, len, t],
+        [x, y + cell - len, t, len],
+        [x + cell - len, y + cell - t, len, t],
+        [x + cell - t, y + cell - len, t, len],
+      ] as const) {
+        pixelRect(g, bx, by, bw, bh, CURSOR);
+      }
     }
   }
 
   private animateMove(move: Move, player: Player): void {
-    const placed = this.cellAt(move.row, move.col);
-    if (placed) {
-      placed.disc.setScale(0.2);
-      this.tweens.add({
-        targets: placed.disc,
-        scaleX: 1,
-        scaleY: 1,
-        duration: 180,
-        ease: "Back.Out",
-      });
-    }
-    move.flips.forEach((flip, index) => {
-      const node = this.cellAt(flip.row, flip.col);
-      if (!node) return;
-      const black = player === BLACK;
-      node.disc.setFillStyle(black ? DISC_BLACK : DISC_WHITE);
-      this.tweens.add({
-        targets: node.disc,
-        scaleX: 1.35,
-        scaleY: 1.35,
-        duration: 110,
-        delay: index * 40,
-        yoyo: true,
-        onComplete: () => node.disc.setScale(1),
-      });
+    this.popCells.clear();
+    this.popCells.add(`${move.row},${move.col}`);
+    for (const flip of move.flips) this.popCells.add(`${flip.row},${flip.col}`);
+    this.popEdge = player === BLACK ? DISC_BLACK_EDGE : DISC_WHITE_EDGE;
+    this.popScale = 1.35;
+    this.tweens.add({
+      targets: this,
+      popScale: 1,
+      duration: 180,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onUpdate: () => this.refreshBoard(),
+      onComplete: () => {
+        this.popCells.clear();
+        this.popScale = 1;
+        this.refreshBoard();
+      },
     });
   }
 

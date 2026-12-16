@@ -1,10 +1,28 @@
 /*
  * Phaser view for Bubble Shooter. All rules live in logic.ts/session.ts; this
- * file draws the staggered board, the shooter and the aim trace, and turns
+ * file draws the staggered board as chunky VGA bubbles inside a retro OS 9x
+ * frame, the beveled cannon and its stepped aim line, and turns
  * pointer/keyboard/pad input into shots.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_H,
@@ -12,7 +30,6 @@ import {
   DANGER_ROW,
   MAX_ANGLE,
   MIN_ANGLE,
-  PALETTE,
   RADIUS,
   SHOOTER_Y,
   SHOT_SPEED,
@@ -29,17 +46,44 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { BubbleShooterSession, type BubbleResult, levelLabel, targetText } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const LINE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const INK = tokenColor("color-text", "dark") ?? 0xe2e8f0;
-const DANGER = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const C = cartridge("bubble-shooter");
 
-const BUBBLE_COLORS: number[] = PALETTE.map((hex) => {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : 0x94a3b8;
-});
+/* ------------------------------- VGA roles ------------------------------- */
+
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const WELL = C.fieldDeep;
+const WELL_DEEP = VGA.black;
+const AIM = C.accent;
+const SCORE = C.reward;
+const DANGER = C.danger;
+
+/**
+ * Bubble faces in logic's PALETTE order (red, blue, green, yellow, purple),
+ * snapped to hard VGA steps. The shade is the flat lower crescent; the gloss
+ * is a single white pixel block, never a gradient.
+ */
+const BUBBLE_COLORS: readonly number[] = [VGA.red, VGA.blue, VGA.green, VGA.yellow, VGA.purple];
+const BUBBLE_SHADE: readonly number[] = [
+  MIX.deepMaroon,
+  MIX.deepNavy,
+  MIX.deepGreen,
+  MIX.deepOlive,
+  MIX.deepPurple,
+];
+const WILD = -1;
+
+/* ------------------------------- HUD strip -------------------------------- */
+
+const HUD_BAR = { x: 4, y: 440, w: BOARD_W - 8, h: 24 } as const;
+const HUD_CELL_Y = 444;
+const HUD_CELL_H = 16;
+const NEXT_CELL = { x: 8, w: 74 } as const;
+const SCORE_CELL = { x: 86, w: 82 } as const;
+const LEVEL_CELL = { x: 172, w: 66 } as const;
+const TARGET_CELL = { x: 242, w: 70 } as const;
+const NEXT_BUBBLE = { x: 18, y: 452 } as const;
 
 const WHY: Record<string, string> = {
   clear: "Board cleared",
@@ -67,18 +111,25 @@ export class BubbleShooterScene extends Phaser.Scene {
   private readonly session: BubbleShooterSession;
 
   private board!: Phaser.GameObjects.Container;
+  private chromeGfx!: Phaser.GameObjects.Graphics;
+  private ceilingGfx!: Phaser.GameObjects.Graphics;
   private gridGfx!: Phaser.GameObjects.Graphics;
   private dangerGfx!: Phaser.GameObjects.Graphics;
   private aimGfx!: Phaser.GameObjects.Graphics;
   private traceGfx!: Phaser.GameObjects.Graphics;
   private baseGfx!: Phaser.GameObjects.Graphics;
+  private hudGfx!: Phaser.GameObjects.Graphics;
   private fxLayer!: Phaser.GameObjects.Container;
-  private ghost!: Phaser.GameObjects.Arc;
-  private projectile!: Phaser.GameObjects.Arc;
-  private loadedBubble!: Phaser.GameObjects.Arc;
+  private ghost!: Phaser.GameObjects.Graphics;
+  private projectile!: Phaser.GameObjects.Graphics;
+  private loadedBubble!: Phaser.GameObjects.Graphics;
   private loadedGlyph!: Phaser.GameObjects.Text;
-  private nextBubble!: Phaser.GameObjects.Arc;
+  private nextBubble!: Phaser.GameObjects.Graphics;
   private nextLabel!: Phaser.GameObjects.Text;
+  private scoreText!: Phaser.GameObjects.Text;
+  private levelText!: Phaser.GameObjects.Text;
+  private targetLabel!: Phaser.GameObjects.Text;
+  private messageBox!: Phaser.GameObjects.Graphics;
   private messageText!: Phaser.GameObjects.Text;
 
   private angle = -Math.PI / 2;
@@ -103,46 +154,56 @@ export class BubbleShooterScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(VGA.teal);
 
+    this.chromeGfx = this.add.graphics();
+    const field = this.add
+      .tileSprite(
+        6,
+        6,
+        BOARD_W - 12,
+        BOARD_H - 12,
+        patternTexture(this, "bs-field", WELL, C.field, DITHER.check25, 2),
+      )
+      .setOrigin(0, 0);
+    this.ceilingGfx = this.add.graphics();
     this.dangerGfx = this.add.graphics();
     this.gridGfx = this.add.graphics();
     this.traceGfx = this.add.graphics();
     this.aimGfx = this.add.graphics();
-    this.ghost = this.add.circle(0, 0, RADIUS).setStrokeStyle(1.5, INK, 0.75).setVisible(false);
+    this.ghost = this.add.graphics();
     this.fxLayer = this.add.container(0, 0);
-    this.projectile = this.add.circle(0, 0, RADIUS, 0xffffff).setVisible(false);
+    this.projectile = this.add.graphics();
     this.baseGfx = this.add.graphics();
-    this.loadedBubble = this.add.circle(BOARD_W / 2, SHOOTER_Y - 16, RADIUS, 0xe2e8f0);
+    this.hudGfx = this.add.graphics();
+    this.loadedBubble = this.add.graphics();
     this.loadedGlyph = this.add
-      .text(BOARD_W / 2, SHOOTER_Y - 16, "?", {
-        fontFamily: "monospace",
-        fontSize: "15px",
-        fontStyle: "bold",
-        color: "#334155",
-      })
+      .text(BOARD_W / 2, SHOOTER_Y - 16, "?", pixelTextStyle(14, hex(VGA.black), { bold: true }))
       .setOrigin(0.5)
       .setVisible(false);
-    this.nextBubble = this.add
-      .circle(BOARD_W / 2 + 52, SHOOTER_Y - 10, 8, 0xe2e8f0)
-      .setStrokeStyle(1, LINE, 0.9);
+    this.nextBubble = this.add.graphics();
     this.nextLabel = this.add
-      .text(BOARD_W / 2 + 52, SHOOTER_Y + 8, "NEXT", {
-        fontFamily: "monospace",
-        fontSize: "8px",
-        color: MUTED,
-      })
+      .text(52, 452, "NEXT", pixelTextStyle(12, hex(AIM), { bold: true }))
       .setOrigin(0.5);
+    this.scoreText = this.add
+      .text(127, 452, "SCORE 0", pixelTextStyle(12, hex(SCORE), { bold: true }))
+      .setOrigin(0.5);
+    this.levelText = this.add
+      .text(205, 452, "LV 1/100", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5);
+    this.targetLabel = this.add
+      .text(277, 452, "CLEAR", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5);
+    this.messageBox = this.add.graphics();
     this.messageText = this.add
-      .text(BOARD_W / 2, BOARD_H - 8, "", {
-        fontFamily: "monospace",
-        fontSize: "10px",
-        color: MUTED,
-        align: "center",
-      })
-      .setOrigin(0.5);
+      .text(BOARD_W / 2, 21, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5)
+      .setVisible(false);
 
     this.board = this.add.container(0, 0, [
+      this.chromeGfx,
+      field,
+      this.ceilingGfx,
       this.dangerGfx,
       this.gridGfx,
       this.traceGfx,
@@ -151,16 +212,24 @@ export class BubbleShooterScene extends Phaser.Scene {
       this.fxLayer,
       this.projectile,
       this.baseGfx,
+      this.hudGfx,
       this.loadedBubble,
       this.loadedGlyph,
       this.nextBubble,
       this.nextLabel,
+      this.scoreText,
+      this.levelText,
+      this.targetLabel,
+      this.messageBox,
       this.messageText,
     ]);
 
     this.layout();
+    this.drawChrome();
+    this.drawCeiling();
     this.drawDanger();
     this.drawBase();
+    this.drawHud();
     this.renderBoard();
     this.drawShooter();
     this.updateHud();
@@ -401,13 +470,11 @@ export class BubbleShooterScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const pad = 10;
-    const scale = Math.max(
-      0.2,
-      Math.min((width - pad * 2) / BOARD_W, (height - pad * 2) / BOARD_H),
-    );
+    const fit = Math.min((width - pad * 2) / BOARD_W, (height - pad * 2) / BOARD_H);
+    const scale = Math.max(0.2, integerScale(fit));
     this.viewScale = scale;
-    this.offsetX = (width - BOARD_W * scale) / 2;
-    this.offsetY = (height - BOARD_H * scale) / 2;
+    this.offsetX = Math.round((width - BOARD_W * scale) / 2);
+    this.offsetY = Math.round((height - BOARD_H * scale) / 2);
     this.board.setPosition(this.offsetX, this.offsetY).setScale(scale);
   }
 
@@ -464,23 +531,117 @@ export class BubbleShooterScene extends Phaser.Scene {
 
   /* -------------------------------- rendering -------------------------------- */
 
+  /** Chunky VGA bubble: hard rim, flat shade crescent and a gloss pixel. */
+  private drawBubble(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    value: number,
+    scale = 1,
+  ): void {
+    const wild = value < 0;
+    const base = wild ? VGA.white : (BUBBLE_COLORS[value] ?? VGA.silver);
+    const shade = wild ? VGA.silver : (BUBBLE_SHADE[value] ?? MIX.inkMuted);
+    const r = Math.max(3, Math.round(13 * scale));
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    const drop = Math.max(1, Math.round(2 * scale));
+
+    pixelEllipse(g, cx, cy, r + 1, r + 1, VGA.black);
+    pixelEllipse(g, cx, cy + drop, r, r, shade);
+    pixelEllipse(g, cx, cy, r, r, base);
+
+    const glint = Math.max(1, Math.round(2 * scale));
+    pixelRect(g, cx - Math.round(r * 0.45), cy - Math.round(r * 0.5), glint * 2, glint, VGA.white);
+    pixelRect(g, cx - Math.round(r * 0.55), cy - Math.round(r * 0.25), glint, glint, VGA.white);
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    g.clear();
+    // Raised silver frame around a sunken playfield well.
+    bevelRect(g, 0, 0, BOARD_W, BOARD_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 4,
+    });
+    bevelRect(g, 4, 4, BOARD_W - 8, BOARD_H - 8, {
+      raised: false,
+      fill: WELL_DEEP,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    // Corner rivets.
+    for (const [x, y] of [
+      [2, 2],
+      [BOARD_W - 4, 2],
+      [2, BOARD_H - 4],
+      [BOARD_W - 4, BOARD_H - 4],
+    ] as const) {
+      pixelRect(g, x, y, 2, 2, CHROME_DARK);
+    }
+  }
+
+  private drawCeiling(): void {
+    const g = this.ceilingGfx;
+    g.clear();
+    // Rail the bubble field hangs from, drawn above the field texture.
+    bevelRect(g, 6, 6, BOARD_W - 12, 7, {
+      fill: VGA.gray,
+      light: CHROME_LIGHT,
+      dark: MIX.deepGray,
+      thickness: 2,
+    });
+    pixelRect(g, 6, 13, BOARD_W - 12, 2, VGA.black);
+    for (let x = 14; x < BOARD_W - 12; x += 16) pixelRect(g, x, 8, 6, 2, MIX.inkMuted);
+  }
+
   private drawDanger(): void {
     const g = this.dangerGfx;
     g.clear();
-    const y = cellY(DANGER_ROW) + RADIUS + 3;
-    g.lineStyle(1.5, DANGER, 0.8);
-    for (let x = 8; x < BOARD_W - 8; x += 11) {
-      g.lineBetween(x, y, Math.min(BOARD_W - 8, x + 6), y);
-    }
+    const y = Math.round(cellY(DANGER_ROW) + RADIUS + 3);
+    for (let x = 10; x < BOARD_W - 10; x += 12) pixelRect(g, x, y, 6, 2, DANGER);
+    pixelRect(g, 10, y + 2, BOARD_W - 20, 1, MIX.deepMaroon);
   }
 
   private drawBase(): void {
     const g = this.baseGfx;
     g.clear();
-    g.fillStyle(SURFACE, 1);
-    g.lineStyle(1.5, LINE, 1);
-    g.fillRoundedRect(BOARD_W / 2 - 14, SHOOTER_Y - 4, 28, 22, 9);
-    g.strokeRoundedRect(BOARD_W / 2 - 14, SHOOTER_Y - 4, 28, 22, 9);
+    const cx = BOARD_W / 2;
+    const cy = SHOOTER_Y - 16;
+    // Muzzle collar behind the loaded bubble.
+    pixelEllipse(g, cx + 2, cy + 3, 21, 16, VGA.black);
+    pixelEllipse(g, cx, cy + 1, 21, 16, CHROME_DARK);
+    pixelEllipse(g, cx, cy, 20, 15, CHROME);
+    pixelEllipse(g, cx, cy, 16, 11, MIX.silverLight);
+    pixelEllipse(g, cx, cy, 13, 8, WELL_DEEP);
+    // Pedestal that seats the cannon on the HUD panel.
+    bevelRect(g, cx - 16, 434, 32, 6, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  private drawHud(): void {
+    const g = this.hudGfx;
+    g.clear();
+    bevelRect(g, HUD_BAR.x, HUD_BAR.y, HUD_BAR.w, HUD_BAR.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    for (const cell of [NEXT_CELL, SCORE_CELL, LEVEL_CELL, TARGET_CELL]) {
+      wellRect(g, cell.x, HUD_CELL_Y, cell.w, HUD_CELL_H, WELL_DEEP, {
+        light: CHROME,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
   }
 
   private renderBoard(): void {
@@ -493,14 +654,7 @@ export class BubbleShooterScene extends Phaser.Scene {
       for (let c = 0; c < colsIn(row); c += 1) {
         const value = row.cells[c];
         if (value === null || value === undefined) continue;
-        const x = cellX(row, c);
-        const y = cellY(r);
-        g.fillStyle(BUBBLE_COLORS[value] ?? 0x94a3b8, 1);
-        g.fillCircle(x, y, RADIUS);
-        g.lineStyle(1, 0x0b1020, 0.35);
-        g.strokeCircle(x, y, RADIUS);
-        g.fillStyle(0xffffff, 0.45);
-        g.fillCircle(x - 4, y - 4.5, 3.2);
+        this.drawBubble(g, cellX(row, c), cellY(r), value);
       }
     }
   }
@@ -508,10 +662,13 @@ export class BubbleShooterScene extends Phaser.Scene {
   private drawShooter(): void {
     const state = this.session.state;
     const wild = state.cheats.wild;
-    this.loadedBubble.setFillStyle(wild ? 0xffffff : BUBBLE_COLORS[state.loaded] ?? 0x94a3b8);
-    this.loadedBubble.setStrokeStyle(1, wild ? 0x94a3b8 : 0x0b1020, wild ? 1 : 0.35);
+    this.loadedBubble.clear();
+    this.drawBubble(this.loadedBubble, 0, 0, wild ? WILD : state.loaded);
+    this.loadedBubble.setPosition(BOARD_W / 2, SHOOTER_Y - 16);
     this.loadedGlyph.setVisible(wild);
-    this.nextBubble.setFillStyle(BUBBLE_COLORS[state.next] ?? 0xe2e8f0);
+    this.nextBubble.clear();
+    this.drawBubble(this.nextBubble, 0, 0, state.next, 0.5);
+    this.nextBubble.setPosition(NEXT_BUBBLE.x, NEXT_BUBBLE.y);
   }
 
   private drawAim(): void {
@@ -519,34 +676,64 @@ export class BubbleShooterScene extends Phaser.Scene {
     const trace = this.traceGfx;
     aim.clear();
     trace.clear();
-    this.ghost.setVisible(false);
+    this.ghost.clear().setVisible(false);
     if (this.isFrozen()) return;
 
     const shooterX = BOARD_W / 2;
     const shooterY = SHOOTER_Y - 16;
     const sim = simulateShot(this.session.state.rows, this.angle);
+    const dx = Math.cos(this.angle);
+    const dy = Math.sin(this.angle);
+    const nx = -dy;
+    const ny = dx;
+
+    const quad = (from: number, to: number, half: number, color: number): void => {
+      fillPolygon(
+        aim,
+        [
+          [shooterX + dx * from + nx * half, shooterY + dy * from + ny * half],
+          [shooterX + dx * to + nx * half, shooterY + dy * to + ny * half],
+          [shooterX + dx * to - nx * half, shooterY + dy * to - ny * half],
+          [shooterX + dx * from - nx * half, shooterY + dy * from - ny * half],
+        ],
+        color,
+      );
+    };
+    // Stepped barrel: hard shadow, chrome body, lit top edge.
+    quad(6, 36, 9, VGA.black);
+    quad(7, 35, 7, CHROME_DARK);
+    quad(8, 34, 5, CHROME);
+    quad(10, 32, 3, MIX.silverLight);
+    pixelLine(
+      aim,
+      shooterX + nx * 9,
+      shooterY + ny * 9,
+      shooterX + nx * 9 + dx * 26,
+      shooterY + ny * 9 + dy * 26,
+      VGA.black,
+      1,
+    );
 
     if (this.trace) {
-      if (sim.path.length > 1) {
-        trace.lineStyle(1.6, INK, 0.45);
-        trace.beginPath();
-        const first = sim.path[0];
-        if (first) trace.moveTo(first.x, first.y);
-        for (const point of sim.path.slice(1)) trace.lineTo(point.x, point.y);
-        trace.strokePath();
+      for (let i = 0; i < sim.path.length; i += 3) {
+        const point = sim.path[i];
+        if (!point) continue;
+        pixelRect(trace, Math.round(point.x), Math.round(point.y), 2, 2, i % 6 === 0 ? AIM : VGA.white);
       }
     } else {
-      aim.lineStyle(2, INK, 0.7);
-      aim.lineBetween(
-        shooterX + Math.cos(this.angle) * 22,
-        shooterY + Math.sin(this.angle) * 22,
-        shooterX + Math.cos(this.angle) * 110,
-        shooterY + Math.sin(this.angle) * 110,
-      );
+      let step = 0;
+      for (let d = 40; d < 118; d += 10 + step, step = Math.min(6, step + 1)) {
+        const x = Math.round(shooterX + dx * d);
+        const y = Math.round(shooterY + dy * d);
+        pixelRect(aim, x - 1, y - 1, 3, 3, step % 2 === 0 ? AIM : VGA.white);
+      }
     }
 
     if (sim.cell) {
       const row = rowAt(this.session.state.rows, sim.cell[0]);
+      pixelEllipseOutline(this.ghost, 0, 0, 14, 14, VGA.black, 3);
+      pixelEllipseOutline(this.ghost, 0, 0, 12, 12, VGA.white, 1);
+      pixelEllipseOutline(this.ghost, 0, 0, 6, 6, AIM, 1);
       this.ghost.setPosition(cellX(row, sim.cell[1]), cellY(sim.cell[0])).setVisible(true);
     }
   }
@@ -575,8 +762,9 @@ export class BubbleShooterScene extends Phaser.Scene {
     const duration = Math.max(160, (total / (SHOT_SPEED * 1.3)) * 1000);
 
     const first = path[0];
+    this.projectile.clear();
+    this.drawBubble(this.projectile, 0, 0, shot.color);
     this.projectile
-      .setFillStyle(BUBBLE_COLORS[shot.color] ?? 0x94a3b8)
       .setPosition(first?.x ?? BOARD_W / 2, first?.y ?? SHOOTER_Y - 16)
       .setVisible(true)
       .setAlpha(1);
@@ -623,19 +811,16 @@ export class BubbleShooterScene extends Phaser.Scene {
   private spawnPopMark(mark: BubbleMark, shift: number): void {
     const [r, c, color] = mark;
     const row = rowAt(this.session.state.rows, r + shift);
-    const bubble = this.add.circle(
-      cellX(row, c),
-      cellY(r + shift),
-      RADIUS,
-      BUBBLE_COLORS[color] ?? 0x94a3b8,
-    );
+    const bubble = this.add.graphics();
+    this.drawBubble(bubble, 0, 0, color);
+    bubble.setPosition(cellX(row, c), cellY(r + shift));
     this.fxLayer.add(bubble);
     this.tweens.add({
       targets: bubble,
-      scale: 1.7,
+      scale: 1.6,
       alpha: 0,
       duration: 340,
-      ease: "Quad.easeOut",
+      ease: (t: number) => Math.floor(t * 4) / 4,
       onComplete: () => bubble.destroy(),
     });
   }
@@ -644,10 +829,33 @@ export class BubbleShooterScene extends Phaser.Scene {
     this.messageTimer?.remove(false);
     this.messageTimer = null;
     this.messageText.setText(message);
-    if (!message) return;
+    const box = this.messageBox;
+    box.clear();
+    if (!message) {
+      this.messageText.setVisible(false);
+      return;
+    }
+    const width = Math.max(120, Math.min(BOARD_W - 24, message.length * 7 + 24));
+    const height = 22;
+    const x = Math.round((BOARD_W - width) / 2);
+    const y = 10;
+    hardShadow(box, x, y, width, height, 2);
+    bevelRect(box, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(box, x + 3, y + 3, width - 6, height - 6, VGA.navy, {
+      light: CHROME,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    this.messageText.setPosition(BOARD_W / 2, y + height / 2).setVisible(true);
     this.messageTimer = this.time.delayedCall(1800, () => {
       this.messageTimer = null;
-      this.messageText.setText("");
+      this.messageText.setVisible(false);
+      box.clear();
     });
   }
 
@@ -665,6 +873,10 @@ export class BubbleShooterScene extends Phaser.Scene {
     const moves = state.moveLimit !== null ? `Moves ${Math.max(0, state.moveLimit - state.movesUsed)}` : "";
     this.shell.setChip("left", moves ? `${moves} · ${rowInfo}` : rowInfo);
     this.shell.setChip("target", targetText(state));
+
+    this.scoreText.setText(`SCORE ${state.score}`);
+    this.levelText.setText(`LV ${levelLabel(session.levelIndex)}`);
+    this.targetLabel.setText(state.target.type === "score" ? `TGT ${state.target.value}` : "CLEAR");
     this.drawShooter();
   }
 

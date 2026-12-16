@@ -1,14 +1,30 @@
 /*
  * Phaser view for chess. Rules, AI and campaign state live in
- * logic.ts/levels.ts/session.ts; this file draws the board and wires pointer,
- * keyboard and touch-pad input.
+ * logic.ts/levels.ts/session.ts; this file draws the board and pieces with the
+ * shared pixel kit and wires pointer, keyboard and touch-pad input.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   FILES,
   type Color,
+  type Piece,
   type PieceType,
   inCheck,
   kingSquare,
@@ -17,31 +33,117 @@ import {
 } from "./logic";
 import { ChessSession, CLASS_LABELS, type ChessResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
+const C = cartridge("chess");
+const BACKGROUND = C.fieldDeep;
+const DESK_SHADE = MIX.night;
+const SQUARE_LIGHT = MIX.brownLight;
+const SQUARE_DARK = MIX.brown;
+const SQUARE_SEAM = MIX.deepMaroon;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const SELECTED = VGA.yellow;
+const LAST_MOVE = C.accent;
+const CHECK = C.danger;
+const HINT = VGA.lime;
+const CHEAT = VGA.magenta;
+const LEGAL_DOT = C.accent;
 
-/* Legacy chess palette. */
-const SQUARE_LIGHT = 0xeef0f3;
-const SQUARE_DARK = 0x9faab8;
-const PIECE_WHITE = "#fbfbf9";
-const PIECE_WHITE_EDGE = "#39404d";
-const PIECE_BLACK = "#39404d";
-const PIECE_BLACK_EDGE = "#e7e9ee";
-
-const GLYPHS: Record<PieceType, string> = {
-  p: "\u265f",
-  n: "\u265e",
-  b: "\u265d",
-  r: "\u265c",
-  q: "\u265b",
-  k: "\u265a",
+/*
+ * Piece art: compact 12x12 character grids. `o` is the contour, `w` the body,
+ * `s` the shadow side and `h` the highlight; two palettes recolour them.
+ */
+const PIECE_ROWS: Record<PieceType, readonly string[]> = {
+  p: [
+    "............",
+    "....oooo....",
+    "...owwwwo...",
+    "...owhhso...",
+    "...owwwso...",
+    "....oooo....",
+    ".....owo....",
+    "....owwwo...",
+    "...owwwwwo..",
+    "...owwwsso..",
+    "..oooooooo..",
+    "............",
+  ],
+  n: [
+    "............",
+    "......oooo..",
+    ".....owwwwo.",
+    "....owwwwwo.",
+    "....owwowwo.",
+    "...owwwwwwo.",
+    "...owwwwwwo.",
+    "..owwwwwwwo.",
+    "..owwwwwwwo.",
+    ".owwwwwwwwo.",
+    ".oooooooooo.",
+    "............",
+  ],
+  b: [
+    "............",
+    "......oo....",
+    ".....owwo...",
+    ".....owwo...",
+    "....owwwwo..",
+    "....owhwwo..",
+    "....owwwwo..",
+    ".....owwo...",
+    ".....owwo...",
+    "...owwwwwwo.",
+    "..oooooooo..",
+    "............",
+  ],
+  r: [
+    "............",
+    ".oo..oo..oo.",
+    ".owwowwowwo.",
+    ".owwwwwwwwo.",
+    "..owwwwwwo..",
+    "..owwwsswo..",
+    "..owwwsswo..",
+    "..owwwsswo..",
+    ".owwwwwwwwo.",
+    ".owwwwwwwwo.",
+    ".oooooooooo.",
+    "............",
+  ],
+  q: [
+    "............",
+    ".o..o..o..o.",
+    ".owwowwowwo.",
+    "..owwwwwwo..",
+    "..owwwwwwo..",
+    "...owwwwo...",
+    "...owwwso...",
+    "..owwwwwwo..",
+    "..owwwwwwo..",
+    ".owwwwwwwwo.",
+    ".oooooooooo.",
+    "............",
+  ],
+  k: [
+    "............",
+    ".....oo.....",
+    ".....oo.....",
+    "...oooooo...",
+    "..owwwwwwo..",
+    "..owwwwwwo..",
+    "...owwwwo...",
+    "...owwwso...",
+    "..owwwwwwo..",
+    ".owwwwwwwwo.",
+    ".oooooooooo.",
+    "............",
+  ],
 };
+
+const WHITE_PIECE = { o: VGA.black, w: VGA.white, s: VGA.silver, h: VGA.white };
+const BLACK_PIECE = { o: VGA.silver, w: VGA.black, s: MIX.inkMuted, h: VGA.gray };
 
 const AI_DELAY_MS = 420;
 const HINT_MS = 3200;
@@ -58,9 +160,30 @@ interface BoardMetrics {
   showSidebar: boolean;
 }
 
+interface SidebarFrame {
+  show: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  evalTop: number;
+  movesTop: number;
+  movesH: number;
+  trayWTop: number;
+  trayBTop: number;
+  trayH: number;
+  infoTop: number;
+  infoH: number;
+}
+
 export interface ChessSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+}
+
+/** Integer art scale for a piece grid inside a board cell. */
+function pieceScale(cell: number): number {
+  return Math.max(1, Math.floor((cell * 0.72) / 12));
 }
 
 export class ChessScene extends Phaser.Scene {
@@ -68,17 +191,27 @@ export class ChessScene extends Phaser.Scene {
   private readonly hooks: ChessSceneHooks;
   readonly session: ChessSession;
   private readonly squares: Phaser.GameObjects.Rectangle[] = [];
-  private readonly pieceTexts: Phaser.GameObjects.Text[] = [];
   private readonly rankTexts: Phaser.GameObjects.Text[] = [];
   private readonly fileTexts: Phaser.GameObjects.Text[] = [];
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
-  private onlineVersion = -1;
+  private boardG: Phaser.GameObjects.Graphics | null = null;
   private highlight: Phaser.GameObjects.Graphics | null = null;
-  private cursorRect: Phaser.GameObjects.Rectangle | null = null;
+  private pieceG: Phaser.GameObjects.Graphics | null = null;
+  private cursorG: Phaser.GameObjects.Graphics | null = null;
+  private sideG: Phaser.GameObjects.Graphics | null = null;
+
+  private onlineVersion = -1;
   private toastText: Phaser.GameObjects.Text | null = null;
   private movesText: Phaser.GameObjects.Text | null = null;
   private infoText: Phaser.GameObjects.Text | null = null;
+  private sideTitle: Phaser.GameObjects.Text | null = null;
+  private evalCaption: Phaser.GameObjects.Text | null = null;
+  private evalText: Phaser.GameObjects.Text | null = null;
+  private movesCaption: Phaser.GameObjects.Text | null = null;
+  private trayWText: Phaser.GameObjects.Text | null = null;
+  private trayBText: Phaser.GameObjects.Text | null = null;
 
   private metrics: BoardMetrics = {
     left: 0,
@@ -89,9 +222,25 @@ export class ChessScene extends Phaser.Scene {
     sidebarWidth: 0,
     showSidebar: false,
   };
+  private side: SidebarFrame = {
+    show: false,
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+    evalTop: 0,
+    movesTop: 0,
+    movesH: 0,
+    trayWTop: 0,
+    trayBTop: 0,
+    trayH: 44,
+    infoTop: 0,
+    infoH: 64,
+  };
   private cursor = 52;
   private cursorVisible = false;
   private flipped = false;
+  private piecePop = 1;
 
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -111,25 +260,30 @@ export class ChessScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "chess-desk", BACKGROUND, DESK_SHADE, DITHER.check50, 2),
+      )
+      .setOrigin(0)
+      .setDepth(-1);
     this.boardFrame = this.add.graphics().setDepth(0);
+    this.boardG = this.add.graphics().setDepth(1);
     this.highlight = this.add.graphics().setDepth(2);
+    this.pieceG = this.add.graphics().setDepth(3);
+    this.cursorG = this.add.graphics().setDepth(4);
+    this.sideG = this.add.graphics().setDepth(1);
     this.buildSquares();
-    this.buildPieces();
     this.buildCoordinates();
     this.buildSidebar();
 
-    this.cursorRect = this.add
-      .rectangle(0, 0, 10, 10, 0x000000, 0)
-      .setStrokeStyle(3, ACCENT, 0.95)
-      .setDepth(4)
-      .setVisible(false);
-
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: TEXT,
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.black),
         padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
@@ -176,6 +330,7 @@ export class ChessScene extends Phaser.Scene {
   restartLevel(): void {
     this.cancelTimers();
     this.tweens.killAll();
+    this.piecePop = 1;
     this.shell.hideDialog("result");
     this.session.restart();
     this.syncOrientation();
@@ -187,6 +342,7 @@ export class ChessScene extends Phaser.Scene {
   nextLevel(): void {
     this.cancelTimers();
     this.tweens.killAll();
+    this.piecePop = 1;
     this.shell.hideDialog("result");
     this.session.next();
     this.syncOrientation();
@@ -198,6 +354,7 @@ export class ChessScene extends Phaser.Scene {
   previousLevel(): void {
     this.cancelTimers();
     this.tweens.killAll();
+    this.piecePop = 1;
     this.shell.hideDialog("result");
     this.session.previousLevel();
     this.syncOrientation();
@@ -209,6 +366,7 @@ export class ChessScene extends Phaser.Scene {
   cycleMode(): void {
     this.cancelTimers();
     this.tweens.killAll();
+    this.piecePop = 1;
     this.shell.hideDialog("result");
     this.session.cycleMode();
     this.syncOrientation();
@@ -434,6 +592,22 @@ export class ChessScene extends Phaser.Scene {
   private afterMove(): void {
     this.updateHud();
     this.refresh();
+    this.animateMove();
+  }
+
+  private animateMove(): void {
+    this.piecePop = 1.25;
+    this.tweens.add({
+      targets: this,
+      piecePop: 1,
+      duration: 180,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onUpdate: () => this.drawPieces(),
+      onComplete: () => {
+        this.piecePop = 1;
+        this.drawPieces();
+      },
+    });
   }
 
   private isFrozen(): boolean {
@@ -457,6 +631,7 @@ export class ChessScene extends Phaser.Scene {
         this.session.applyMove(move.f, move.t, true);
         this.updateHud();
         this.refresh();
+        this.animateMove();
       }
     });
   }
@@ -480,29 +655,13 @@ export class ChessScene extends Phaser.Scene {
 
   private buildSquares(): void {
     for (let index = 0; index < 64; index += 1) {
-      const row = index >> 3;
-      const col = index & 7;
+      // Invisible hit area; every square pixel is drawn by the board graphics.
       const square = this.add
-        .rectangle(0, 0, 10, 10, (row + col) % 2 === 1 ? SQUARE_DARK : SQUARE_LIGHT)
-        .setDepth(0)
+        .rectangle(0, 0, 10, 10, VGA.black, 0)
+        .setDepth(5)
         .setInteractive({ useHandCursor: true });
       square.on("pointerdown", () => this.onSquare(index));
       this.squares.push(square);
-    }
-  }
-
-  private buildPieces(): void {
-    for (let index = 0; index < 64; index += 1) {
-      const text = this.add
-        .text(0, 0, "", {
-          fontFamily: '"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif',
-          fontSize: "40px",
-          color: PIECE_BLACK,
-        })
-        .setOrigin(0.5)
-        .setDepth(3)
-        .setVisible(false);
-      this.pieceTexts.push(text);
     }
   }
 
@@ -510,38 +669,45 @@ export class ChessScene extends Phaser.Scene {
     for (let index = 0; index < 8; index += 1) {
       this.rankTexts.push(
         this.add
-          .text(0, 0, "", { fontFamily: "monospace", fontSize: "11px", color: TEXT })
+          .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
           .setOrigin(0.5)
-          .setAlpha(0.75)
           .setDepth(1),
       );
       this.fileTexts.push(
         this.add
-          .text(0, 0, "", { fontFamily: "monospace", fontSize: "11px", color: TEXT })
+          .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
           .setOrigin(0.5)
-          .setAlpha(0.75)
           .setDepth(1),
       );
     }
   }
 
   private buildSidebar(): void {
+    this.sideTitle = this.add
+      .text(0, 0, "CHESS", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setDepth(2);
+    this.evalCaption = this.add
+      .text(0, 0, "EVAL", pixelTextStyle(12, hex(VGA.navy), { bold: true }))
+      .setDepth(2);
+    this.evalText = this.add
+      .text(0, 0, "", pixelTextStyle(16, hex(VGA.navy), { family: "display", bold: true }))
+      .setOrigin(1, 0)
+      .setDepth(2);
+    this.movesCaption = this.add
+      .text(0, 0, "MOVES", pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
+      .setDepth(2);
+    this.trayWText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
+      .setDepth(2);
+    this.trayBText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
+      .setDepth(2);
     this.movesText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: TEXT,
-        lineSpacing: 4,
-      })
-      .setDepth(1);
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(INK)), lineSpacing: 2 })
+      .setDepth(2);
     this.infoText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: TEXT,
-        lineSpacing: 4,
-      })
-      .setDepth(1);
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(INK)), lineSpacing: 2 })
+      .setDepth(2);
   }
 
   private displayIndex(index: number): number {
@@ -567,12 +733,13 @@ export class ChessScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
     const showSidebar = width >= 900;
-    const sidebarWidth = showSidebar ? Math.min(240, width * 0.24) : 0;
+    const sidebarWidth = showSidebar ? Math.floor(Math.min(240, width * 0.24)) : 0;
     const boardArea = width - sidebarWidth;
-    const size = Math.max(160, Math.min(boardArea - 64, height - 64, 640));
-    const cell = size / 8;
-    const left = boardArea / 2 - size / 2;
-    const top = height / 2 - size / 2;
+    const raw = Math.max(160, Math.min(boardArea - 64, height - 64, 640));
+    const cell = Math.max(16, Math.floor(raw / 8));
+    const size = cell * 8;
+    const left = Math.floor(boardArea / 2 - size / 2);
+    const top = Math.floor((height - size) / 2);
     this.metrics = {
       left,
       top,
@@ -583,12 +750,25 @@ export class ChessScene extends Phaser.Scene {
       showSidebar,
     };
 
-    this.boardFrame?.clear();
-    if (this.boardFrame) {
-      this.boardFrame.fillStyle(PANEL, 0.9);
-      this.boardFrame.fillRoundedRect(left - 12, top - 12, size + 24, size + 24, 14);
-      this.boardFrame.lineStyle(1, BORDER, 0.9);
-      this.boardFrame.strokeRoundedRect(left - 12, top - 12, size + 24, size + 24, 14);
+    this.desk?.setSize(width, height);
+
+    const frame = this.boardFrame;
+    if (frame) {
+      frame.clear();
+      hardShadow(frame, left - 14, top - 14, size + 28, size + 28, 3);
+      bevelRect(frame, left - 14, top - 14, size + 28, size + 28, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      bevelRect(frame, left - 10, top - 10, size + 20, size + 20, {
+        raised: false,
+        fill: INK,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
     }
 
     this.squares.forEach((square, index) => {
@@ -605,50 +785,110 @@ export class ChessScene extends Phaser.Scene {
     for (let dr = 0; dr < 8; dr += 1) {
       const rank = this.rankTexts[dr];
       rank?.setText(String(this.flipped ? dr + 1 : 8 - dr));
-      rank?.setPosition(left - 16, top + (dr + 0.5) * cell);
+      rank?.setPosition(left - 20, top + Math.floor((dr + 0.5) * cell));
     }
     for (let dc = 0; dc < 8; dc += 1) {
       const file = this.fileTexts[dc];
       file?.setText(FILES[this.flipped ? 7 - dc : dc] ?? "");
-      file?.setPosition(left + (dc + 0.5) * cell, top + size + 16);
+      file?.setPosition(left + Math.floor((dc + 0.5) * cell), top + size + 18);
     }
 
-    this.cursorRect?.setSize(cell - 6, cell - 6);
-    this.toastText?.setPosition(width / 2, height - 22);
+    this.toastText?.setPosition(Math.floor(width / 2), height - 20);
+
+    const side = this.side;
+    side.show = showSidebar;
+    side.x = this.metrics.sidebarX;
+    side.y = top;
+    side.w = this.metrics.sidebarWidth;
+    side.h = size;
+    side.evalTop = side.y + 20;
+    side.infoH = 64;
+    side.infoTop = side.y + side.h - side.infoH;
+    side.trayH = 44;
+    side.trayBTop = side.infoTop - 6 - side.trayH;
+    side.trayWTop = side.trayBTop - 6 - side.trayH;
+    side.movesTop = side.evalTop + 58;
+    side.movesH = Math.max(0, side.trayWTop - 6 - side.movesTop);
+
+    const visible = showSidebar;
+    const movesVisible = visible && side.movesH >= 40;
+    this.sideTitle?.setPosition(side.x + 20, side.y - 4).setVisible(visible);
+    this.evalCaption?.setPosition(side.x + 8, side.evalTop + 5).setVisible(visible);
+    this.evalText?.setPosition(side.x + side.w - 6, side.evalTop + 4).setVisible(visible);
+    this.movesCaption?.setPosition(side.x + 6, side.movesTop + 4).setVisible(movesVisible);
+    this.trayWText?.setPosition(side.x + 6, side.trayWTop + 3).setVisible(visible);
+    this.trayBText?.setPosition(side.x + 6, side.trayBTop + 3).setVisible(visible);
     this.movesText
-      ?.setPosition(this.metrics.sidebarX, top)
-      .setWordWrapWidth(Math.max(80, this.metrics.sidebarWidth))
-      .setVisible(showSidebar);
+      ?.setPosition(side.x + 6, side.movesTop + 22)
+      .setWordWrapWidth(Math.max(40, side.w - 12))
+      .setVisible(movesVisible);
     this.infoText
-      ?.setPosition(this.metrics.sidebarX, top + size - 120)
-      .setWordWrapWidth(Math.max(80, this.metrics.sidebarWidth))
-      .setVisible(showSidebar);
+      ?.setPosition(side.x + 6, side.infoTop + 6)
+      .setWordWrapWidth(Math.max(40, side.w - 12))
+      .setVisible(visible);
+
     this.refresh();
   }
 
   private refresh(): void {
-    const highlight = this.highlight;
-    if (!highlight) return;
-    highlight.clear();
+    this.drawBoard();
+    this.drawHighlights();
+    this.drawPieces();
+    this.drawCursor();
+    this.drawSidebar();
+
+    const session = this.session;
+    this.movesText?.setText(this.moveListText());
+    this.infoText?.setText(this.infoTextValue());
+    this.evalText?.setText(session.evalLabel());
+    this.trayWText?.setText(`W TOOK ${session.state.capW.length}`);
+    this.trayBText?.setText(`B TOOK ${session.state.capB.length}`);
+  }
+
+  /* ------------------------------- drawing ---------------------------------- */
+
+  private drawBoard(): void {
+    const g = this.boardG;
+    if (!g) return;
+    g.clear();
+    const { left, top, cell } = this.metrics;
+    for (let index = 0; index < 64; index += 1) {
+      const display = this.displayIndex(index);
+      const x = left + (display & 7) * cell;
+      const y = top + (display >> 3) * cell;
+      const light = (((index >> 3) + (index & 7)) & 1) === 0;
+      pixelRect(g, x, y, cell, cell, light ? SQUARE_LIGHT : SQUARE_DARK);
+      pixelRect(g, x, y, cell, 1, SQUARE_SEAM);
+      pixelRect(g, x, y, 1, cell, SQUARE_SEAM);
+    }
+  }
+
+  private drawHighlights(): void {
+    const g = this.highlight;
+    if (!g) return;
+    g.clear();
 
     const session = this.session;
     const state = session.state;
-    const cell = this.metrics.cell;
 
     if (state.last) {
-      this.outline(highlight, state.last.f, WARNING, 2.5, 3);
-      this.outline(highlight, state.last.t, WARNING, 2.5, 3);
+      this.squareBorder(g, state.last.f, LAST_MOVE, 2, 1);
+      this.squareBorder(g, state.last.t, LAST_MOVE, 2, 1);
+      this.cornerTicks(g, state.last.t, VGA.white, 2);
     }
     if (inCheck(state.b, state.turn)) {
-      this.outline(highlight, kingSquare(state.b, state.turn), DANGER, 3, 2);
+      this.squareBorder(g, kingSquare(state.b, state.turn), CHECK, 3, 1);
+      this.cornerTicks(g, kingSquare(state.b, state.turn), CHECK, 3);
     }
-    if (session.selected >= 0) this.outline(highlight, session.selected, ACCENT, 3, 2);
+    if (session.selected >= 0) {
+      this.squareBorder(g, session.selected, SELECTED, 3, 2);
+    }
 
     if (session.humanTurn && session.selected >= 0) {
       for (const move of session.legalNow()) {
         if (move.f !== session.selected) continue;
-        if (state.b[move.t] || move.flag === "ep") this.ring(highlight, move.t, DANGER, 3);
-        else this.dot(highlight, move.t);
+        if (state.b[move.t] || move.flag === "ep") this.captureRing(g, move.t);
+        else this.legalDot(g, move.t);
       }
     }
 
@@ -659,45 +899,229 @@ export class ChessScene extends Phaser.Scene {
         const enemy = pieceColor(piece) !== state.turn && pieceType(piece) !== "k";
         const pawn = pieceColor(piece) === state.turn && pieceType(piece) === "p";
         if ((session.pendingCheat === "remove" && enemy) || (session.pendingCheat === "promote" && pawn)) {
-          this.ring(highlight, index, DANGER, 2.5);
+          this.captureRing(g, index, CHEAT);
         }
       }
     }
 
     if (session.hint) {
-      this.outline(highlight, session.hint.f, SUCCESS, 3, 2);
-      this.outline(highlight, session.hint.t, SUCCESS, 3, 2);
-    }
-
-    for (let index = 0; index < 64; index += 1) {
-      const text = this.pieceTexts[index];
-      const piece = state.b[index];
-      if (!text) continue;
-      if (!piece) {
-        text.setVisible(false);
-        continue;
-      }
-      const center = this.cellCenter(index);
-      const white = pieceColor(piece) === "w";
-      text
-        .setText(GLYPHS[pieceType(piece)])
-        .setFontSize(Math.round(cell * 0.78))
-        .setColor(white ? PIECE_WHITE : PIECE_BLACK)
-        .setStroke(white ? PIECE_WHITE_EDGE : PIECE_BLACK_EDGE, 2)
-        .setPosition(center.x, center.y)
-        .setVisible(true);
-    }
-
-    this.movesText?.setText(this.moveListText());
-    this.infoText?.setText(this.infoTextValue());
-
-    const showCursor = this.cursorVisible && !this.isFrozen();
-    this.cursorRect?.setVisible(showCursor);
-    if (showCursor) {
-      const center = this.cellCenter(this.cursor);
-      this.cursorRect?.setPosition(center.x, center.y);
+      this.squareBorder(g, session.hint.f, HINT, 3, 2);
+      this.squareBorder(g, session.hint.t, HINT, 3, 2);
+      this.cornerTicks(g, session.hint.t, HINT, 2);
     }
   }
+
+  private squareOrigin(index: number): { x: number; y: number } {
+    const { left, top, cell } = this.metrics;
+    const display = this.displayIndex(index);
+    return { x: left + (display & 7) * cell, y: top + (display >> 3) * cell };
+  }
+
+  private squareBorder(
+    g: Phaser.GameObjects.Graphics,
+    index: number,
+    color: number,
+    thickness: number,
+    inset: number,
+  ): void {
+    const { cell } = this.metrics;
+    const { x, y } = this.squareOrigin(index);
+    const px = x + inset;
+    const py = y + inset;
+    const span = cell - inset * 2;
+    const t = Math.min(thickness, span);
+    pixelRect(g, px, py, span, t, color);
+    pixelRect(g, px, py + span - t, span, t, color);
+    pixelRect(g, px, py, t, span, color);
+    pixelRect(g, px + span - t, py, t, span, color);
+  }
+
+  private cornerTicks(
+    g: Phaser.GameObjects.Graphics,
+    index: number,
+    color: number,
+    thickness: number,
+  ): void {
+    const { cell } = this.metrics;
+    const { x, y } = this.squareOrigin(index);
+    const len = Math.max(5, Math.floor(cell * 0.22));
+    const t = thickness;
+    for (const [cx, cy, dx, dy] of [
+      [x + 3, y + 3, 1, 1],
+      [x + cell - 4, y + 3, -1, 1],
+      [x + 3, y + cell - 4, 1, -1],
+      [x + cell - 4, y + cell - 4, -1, -1],
+    ] as const) {
+      pixelRect(g, dx > 0 ? cx : cx - len + 1, cy, len, t, color);
+      pixelRect(g, cx, dy > 0 ? cy : cy - len + 1, t, len, color);
+    }
+  }
+
+  private legalDot(g: Phaser.GameObjects.Graphics, index: number): void {
+    const center = this.cellCenter(index);
+    const radius = Math.max(3, Math.floor(this.metrics.cell * 0.1));
+    pixelEllipse(g, center.x, center.y, radius, radius, LEGAL_DOT);
+    pixelRect(g, center.x - 1, center.y - radius, 2, 2, VGA.white);
+  }
+
+  private captureRing(g: Phaser.GameObjects.Graphics, index: number, color = CHECK): void {
+    const center = this.cellCenter(index);
+    const radius = Math.max(5, Math.floor(this.metrics.cell * 0.42));
+    pixelEllipseOutline(g, center.x, center.y, radius, radius, color, 3);
+  }
+
+  private drawPieces(): void {
+    const g = this.pieceG;
+    if (!g) return;
+    g.clear();
+    const state = this.session.state;
+    const base = pieceScale(this.metrics.cell);
+    const destination = state.last?.t ?? -1;
+    for (let index = 0; index < 64; index += 1) {
+      const piece = state.b[index];
+      if (!piece) continue;
+      const center = this.cellCenter(index);
+      const white = pieceColor(piece) === "w";
+      const scale =
+        index === destination ? Math.max(1, Math.round(base * this.piecePop)) : base;
+      stampSprite(
+        g,
+        PIECE_ROWS[pieceType(piece)],
+        white ? WHITE_PIECE : BLACK_PIECE,
+        center.x,
+        center.y,
+        scale,
+      );
+    }
+  }
+
+  private drawCursor(): void {
+    const g = this.cursorG;
+    if (!g) return;
+    g.clear();
+    if (!this.cursorVisible || this.isFrozen()) return;
+    const { cell } = this.metrics;
+    const { x, y } = this.squareOrigin(this.cursor);
+    const t = 3;
+    const len = Math.max(6, Math.floor(cell * 0.28));
+    for (const [bx, by, bw, bh] of [
+      [x, y, len, t],
+      [x, y, t, len],
+      [x + cell - len, y, len, t],
+      [x + cell - t, y, t, len],
+      [x, y + cell - t, len, t],
+      [x, y + cell - len, t, len],
+      [x + cell - len, y + cell - t, len, t],
+      [x + cell - t, y + cell - len, t, len],
+    ] as const) {
+      pixelRect(g, bx, by, bw, bh, SELECTED);
+    }
+  }
+
+  /* -------------------------------- sidebar --------------------------------- */
+
+  private drawSidebar(): void {
+    const g = this.sideG;
+    if (!g) return;
+    g.clear();
+    const s = this.side;
+    if (!s.show) return;
+
+    hardShadow(g, s.x - 8, s.y - 8, s.w + 16, s.h + 16, 2);
+    bevelRect(g, s.x - 8, s.y - 8, s.w + 16, s.h + 16, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Navy title strip with a stamped king icon.
+    pixelRect(g, s.x - 6, s.y - 6, s.w + 12, 20, VGA.navy);
+    pixelRect(g, s.x - 6, s.y + 12, s.w + 12, 2, MIX.deepNavy);
+    stampSprite(g, PIECE_ROWS.k, WHITE_PIECE, s.x + 4, s.y + 4, 1);
+
+    // Evaluation well: label chip, value text and a segmented bar.
+    wellRect(g, s.x, s.evalTop, s.w, 52, PAPER);
+    pixelRect(g, s.x + 4, s.evalTop + 4, Math.min(56, s.w - 8), 15, MIX.silverLight);
+    pixelRect(g, s.x + 4, s.evalTop + 19, Math.min(56, s.w - 8), 1, CHROME_DARK);
+    this.drawEvalBar(g, s.x + 6, s.evalTop + 34, s.w - 12, 10);
+
+    // Captured-piece wells.
+    this.drawTray(g, s.trayWTop, this.session.state.capW, false);
+    this.drawTray(g, s.trayBTop, this.session.state.capB, true);
+
+    // Move list and position readout wells.
+    if (s.movesH >= 40) {
+      wellRect(g, s.x, s.movesTop, s.w, s.movesH, PAPER);
+      pixelRect(g, s.x + 4, s.movesTop + 18, s.w - 8, 1, CHROME_DARK);
+    }
+    wellRect(g, s.x, s.infoTop, s.w, s.infoH, PAPER);
+  }
+
+  private drawEvalBar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+    if (w < 24) return;
+    bevelRect(g, x, y, w, h, {
+      raised: false,
+      fill: MIX.silverLight,
+      light: PAPER,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const inner = w - 4;
+    const segments = 20;
+    const gap = 1;
+    const segW = Math.max(1, Math.floor((inner - (segments - 1) * gap) / segments));
+    const total = segments * segW + (segments - 1) * gap;
+    const startX = x + 2 + Math.floor((inner - total) / 2);
+    const mid = segments / 2;
+    const value = Math.max(-10, Math.min(10, this.session.state.eval / 100));
+    const units = Math.abs(value);
+    for (let i = 0; i < segments; i += 1) {
+      const offset = i - mid + 0.5;
+      const filled = value >= 0 ? offset > 0 && offset <= units : offset < 0 && -offset <= units;
+      pixelRect(
+        g,
+        startX + i * (segW + gap),
+        y + 2,
+        segW,
+        h - 4,
+        filled ? (value >= 0 ? VGA.navy : VGA.maroon) : PAPER,
+      );
+    }
+    pixelRect(g, x + Math.floor(w / 2) - 1, y - 1, 2, h + 2, SELECTED);
+  }
+
+  private drawTray(
+    g: Phaser.GameObjects.Graphics,
+    top: number,
+    pieces: readonly Piece[],
+    whiteArt: boolean,
+  ): void {
+    const s = this.side;
+    wellRect(g, s.x, top, s.w, s.trayH, PAPER);
+    const pitch = 14;
+    const perRow = Math.max(1, Math.floor((s.w - 12) / pitch));
+    const rows = 2;
+    const max = perRow * rows;
+    pieces.forEach((piece, i) => {
+      if (i >= max) return;
+      const col = i % perRow;
+      const row = Math.floor(i / perRow);
+      stampSprite(
+        g,
+        PIECE_ROWS[pieceType(piece)],
+        whiteArt ? WHITE_PIECE : BLACK_PIECE,
+        s.x + 10 + col * pitch,
+        top + 23 + row * 12,
+        1,
+      );
+    });
+    if (pieces.length > max) {
+      pixelRect(g, s.x + s.w - 12, top + 34, 4, 4, MIX.inkMuted);
+    }
+  }
+
+  /* --------------------------------- text ----------------------------------- */
 
   private moveListText(): string {
     const moves = this.session.state.moves;
@@ -718,54 +1142,13 @@ export class ChessScene extends Phaser.Scene {
 
   private infoTextValue(): string {
     const session = this.session;
-    const whiteTray = session.state.capW.map((piece) => GLYPHS[pieceType(piece)]).join("") || "none";
-    const blackTray = session.state.capB.map((piece) => GLYPHS[pieceType(piece)]).join("") || "none";
     const lines = [
-      `Level ${session.levelIndex} \u00b7 ${session.level.name}`,
-      `Material ${session.materialLabel()}`,
+      `Lv ${session.levelIndex} \u00b7 ${session.materialLabel()} material`,
       `Captured ${session.capturedLabel()}`,
-      `W took ${whiteTray}`,
-      `B took ${blackTray}`,
       `Last ${session.lastMoveLabel()}`,
-      `Bot ${session.aiLabel}`,
+      session.cheats.freeze ? `Bot ${session.aiLabel} (frozen)` : `Bot ${session.aiLabel}`,
     ];
-    if (session.cheats.freeze) lines.push("Bot frozen");
     return lines.join("\n");
-  }
-
-  private outline(
-    graphics: Phaser.GameObjects.Graphics,
-    index: number,
-    color: number,
-    width: number,
-    inset: number,
-  ): void {
-    const { left, top, cell } = this.metrics;
-    const display = this.displayIndex(index);
-    graphics.lineStyle(width, color, 0.95);
-    graphics.strokeRect(
-      left + (display & 7) * cell + inset,
-      top + (display >> 3) * cell + inset,
-      cell - inset * 2,
-      cell - inset * 2,
-    );
-  }
-
-  private ring(
-    graphics: Phaser.GameObjects.Graphics,
-    index: number,
-    color: number,
-    width: number,
-  ): void {
-    const center = this.cellCenter(index);
-    graphics.lineStyle(width, color, 1);
-    graphics.strokeCircle(center.x, center.y, this.metrics.cell * 0.42);
-  }
-
-  private dot(graphics: Phaser.GameObjects.Graphics, index: number): void {
-    const center = this.cellCenter(index);
-    graphics.fillStyle(ACCENT, 0.8);
-    graphics.fillCircle(center.x, center.y, this.metrics.cell * 0.13);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */

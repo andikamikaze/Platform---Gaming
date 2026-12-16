@@ -1,5 +1,26 @@
+/*
+ * Phaser view for maze-escape. Rules, ghosts and campaign state live in
+ * logic.ts/session.ts; this file draws the OS 9x maze window - a silver frame
+ * around a sunken checker well, raised stone walls, a bracketed player marker,
+ * breadcrumb dots and HUD wells - and wires pointer, keyboard and touch input.
+ */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type Direction, DIRECTION_ORDER, type Point, shortestPath } from "./logic";
@@ -13,31 +34,131 @@ import {
   levelLabel,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const FLOOR = tokenColor("color-surface-muted", "dark") ?? 0x1a2230;
-const FLOOR_ALT = tokenColor("color-surface", "dark") ?? 0x151c27;
-const WALL = tokenColor("color-border", "dark") ?? 0x2b3340;
-const WALL_EDGE = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const GOLD = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const GEM = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
+const C = cartridge("maze-escape");
 
-const GHOST_COLORS = [0xe11d48, 0xf43f5e, 0xf97316, 0xfb7185, 0xdc2626, 0xef4444];
+/* OS 9x chrome plus maze material roles. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  floorA: MIX.deepNavy,
+  floorB: VGA.black,
+  wall: VGA.gray,
+  wallLight: VGA.silver,
+  wallDark: MIX.inkMuted,
+  wallShade: MIX.deepGray,
+  player: C.accent,
+  playerLight: VGA.white,
+  playerDark: MIX.deepNavy,
+  bracket: VGA.yellow,
+  ghostEye: VGA.white,
+  ghostPupil: VGA.black,
+  key: C.reward,
+  gem: VGA.lime,
+  gemLight: VGA.white,
+  exitOpen: VGA.green,
+  exitOpenLight: VGA.lime,
+  exitLocked: VGA.maroon,
+  exitLockedLight: VGA.red,
+  shield: VGA.lime,
+  pathCheat: C.accent,
+  pathHint: C.reward,
+} as const;
+
+const GHOST_COLORS = [VGA.red, VGA.magenta, VGA.maroon, VGA.purple, VGA.red, VGA.magenta];
 const TOAST_COLORS: Record<ToastTone, number> = {
-  info: 0x64748b,
-  danger: DANGER,
-  gold: GOLD,
-  gem: GEM,
-  cheat: 0x818cf8,
+  info: VGA.silver,
+  danger: VGA.red,
+  gold: VGA.yellow,
+  gem: VGA.lime,
+  cheat: VGA.cyan,
 };
+
+const DESKTOP_KEY = "maze-escape-desktop";
+const HUD_LABELS = ["MOVES", "TIME", "LIVES"] as const;
+const HUD_INITIAL = ["0", "0:00", "3"] as const;
+
+/** Chunky runner marker; o = eye highlight, x = shaded underside. */
+const PLAYER_SPRITE: readonly string[] = [
+  "..###..",
+  ".#####.",
+  "##o#o##",
+  "#######",
+  "#######",
+  ".#####.",
+  ".#.#.#.",
+];
+
+/** Classic sheet ghost; o = eye, x = pupil. */
+const GHOST_SPRITE: readonly string[] = [
+  "..####..",
+  ".######.",
+  "########",
+  "##o##o##",
+  "##x##x##",
+  "########",
+  "##.##.##",
+  "#..#..#.",
+];
+
+/** Golden key: ring, shaft and two teeth. */
+const KEY_SPRITE: readonly string[] = [
+  ".###......",
+  "#...#.....",
+  "#...######",
+  ".###..#.#.",
+  "......#.#.",
+];
+
+/** Gem: a stepped diamond with one bright facet. */
+const GEM_SPRITE: readonly string[] = ["..#..", ".###.", "##o##", ".###.", "..#.."];
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
 
 interface BoardOrigin {
   left: number;
   top: number;
   cell: number;
+}
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Corner-bracket selection frame drawn from square pixel runs. */
+function drawBracket(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: number,
+  thickness = 2,
+  arm = 6,
+): void {
+  const t = Math.max(1, Math.round(thickness));
+  const a = Math.max(1, Math.min(Math.round(arm), Math.floor(Math.min(width, height) / 2)));
+  const px = Math.round(x);
+  const py = Math.round(y);
+  const w = Math.round(width);
+  const h = Math.round(height);
+  pixelRect(g, px, py, a, t, color);
+  pixelRect(g, px, py, t, a, color);
+  pixelRect(g, px + w - a, py, a, t, color);
+  pixelRect(g, px + w - t, py, t, a, color);
+  pixelRect(g, px, py + h - t, a, t, color);
+  pixelRect(g, px, py + h - a, t, a, color);
+  pixelRect(g, px + w - a, py + h - t, a, t, color);
+  pixelRect(g, px + w - t, py + h - a, t, a, color);
 }
 
 export interface MazeSceneHooks {
@@ -51,20 +172,26 @@ export class MazeEscapeScene extends Phaser.Scene {
   private readonly hooks: MazeSceneHooks;
   private readonly session: MazeSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private floorLayer: Phaser.GameObjects.Graphics | null = null;
   private wallLayer: Phaser.GameObjects.Graphics | null = null;
-  private decorLayer: Phaser.GameObjects.Container | null = null;
+  private decorLayer: Phaser.GameObjects.Graphics | null = null;
   private ghostLayer: Phaser.GameObjects.Container | null = null;
   private fogLayer: Phaser.GameObjects.Graphics | null = null;
   private pathLayer: Phaser.GameObjects.Graphics | null = null;
   private playerLayer: Phaser.GameObjects.Container | null = null;
   private cursorLayer: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private playerNode: Phaser.GameObjects.Container | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
   private readonly ghostNodes = new Map<number, Phaser.GameObjects.Container>();
   private readonly ghostCells = new Map<number, Point>();
 
   private origin: BoardOrigin = { left: 0, top: 0, cell: 32 };
+  private hudWells: WellBox[] = [];
+  private moves = 0;
   private readonly held: Direction[] = [];
   private readonly clearHeld = (): void => {
     this.held.length = 0;
@@ -79,7 +206,7 @@ export class MazeEscapeScene extends Phaser.Scene {
   private lastFogKey = "";
   private lastPathKey = "";
   private lastSecond = -1;
-  private shieldRing: Phaser.GameObjects.Arc | null = null;
+  private shieldRing: Phaser.GameObjects.Graphics | null = null;
 
   constructor(shell: GameShell, hooks: MazeSceneHooks) {
     super("maze-escape");
@@ -94,27 +221,58 @@ export class MazeEscapeScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+
+    // Teal desktop wallpaper: a 2px checker baked once and stretched.
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
     this.floorLayer = this.add.graphics();
     this.wallLayer = this.add.graphics();
-    this.decorLayer = this.add.container(0, 0);
+    this.decorLayer = this.add.graphics();
     this.ghostLayer = this.add.container(0, 0);
     this.fogLayer = this.add.graphics();
     this.pathLayer = this.add.graphics();
     this.playerLayer = this.add.container(0, 0);
     this.cursorLayer = this.add.graphics();
+    this.hudGfx = this.add.graphics();
+
+    HUD_LABELS.forEach((label, index) => {
+      this.hudLabels.push(
+        this.add.text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true })).setOrigin(0, 0),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, HUD_INITIAL[index] ?? "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0),
+      );
+    });
+
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: "#ffffff",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.black),
+        padding: { left: 10, right: 10, top: 4, bottom: 4 },
         align: "center",
       })
-      .setOrigin(0.5)
+      .setOrigin(0.5, 0)
       .setAlpha(0);
 
     this.bindInput();
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
     window.addEventListener("blur", this.clearHeld);
     this.scale.on("resize", this.rebuild, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -229,8 +387,16 @@ export class MazeEscapeScene extends Phaser.Scene {
     if (this.session.maze.grid[cell.y]?.[cell.x] !== 0) return;
     if (!this.session.cheats.map && !this.session.explored[cell.y]?.[cell.x]) return;
     const { left, top, cell: size } = this.origin;
-    graphics.lineStyle(2, ACCENT, 0.5);
-    graphics.strokeRoundedRect(left + cell.x * size + 3, top + cell.y * size + 3, size - 6, size - 6, 6);
+    drawBracket(
+      graphics,
+      left + cell.x * size + 1,
+      top + cell.y * size + 1,
+      size - 2,
+      size - 2,
+      C.accent,
+      2,
+      Math.max(3, Math.floor(size * 0.22)),
+    );
   }
 
   private tryMove(direction: Direction): void {
@@ -261,18 +427,21 @@ export class MazeEscapeScene extends Phaser.Scene {
   restartLevel(): void {
     this.shell.hideDialog("result");
     this.session.restart();
+    this.moves = 0;
     this.rebuild();
   }
 
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
+    this.moves = 0;
     this.rebuild();
   }
 
   newRun(): void {
     this.shell.hideDialog("result");
     this.session.newRun();
+    this.moves = 0;
     this.rebuild();
   }
 
@@ -341,6 +510,7 @@ export class MazeEscapeScene extends Phaser.Scene {
       targets: layer,
       alpha: 0.3,
       duration: 240,
+      ease: steppedEase,
       yoyo: true,
       repeat: 4,
       onComplete: () => layer.setAlpha(1),
@@ -395,18 +565,73 @@ export class MazeEscapeScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const { cols, rows } = this.session.maze;
-    const margin = 16;
-    const cell = Math.max(
-      10,
-      Math.min((width - margin * 2) / cols, (height - margin * 2) / rows, 56),
-    );
+    const margin = Math.max(8, Math.min(14, Math.round(width * 0.015)));
+    const compact = height < 440;
+    const hudH = compact ? 30 : 38;
+    const hudGap = compact ? 6 : 8;
+    const framePad = 8;
+
+    const availW = Math.max(40, width - margin * 2 - framePad * 2);
+    const availH = Math.max(40, height - margin * 2 - framePad * 2 - hudH - hudGap);
+    const cell = Math.max(8, Math.floor(Math.min(availW / cols, availH / rows, 56)));
+    const boardW = cols * cell;
+    const boardH = rows * cell;
+    const contentH = hudH + hudGap + framePad * 2 + boardH;
+    const hudY = Math.max(margin, Math.floor((height - contentH) / 2));
+
     this.origin = {
-      left: Math.floor((width - cell * cols) / 2),
-      top: Math.floor((height - cell * rows) / 2),
+      left: Math.floor((width - boardW) / 2),
+      top: hudY + hudH + hudGap + framePad,
       cell,
     };
+
+    // HUD strip: one well per stat, dropping lives on narrow stages.
+    const innerW = Math.max(80, Math.min(width - margin * 2, boardW + framePad * 2));
+    const wellCount = innerW >= 380 ? 3 : 2;
+    const wellGap = 6;
+    const wellW = Math.floor((innerW - wellGap * (wellCount - 1)) / wellCount);
+    const wellX = Math.floor((width - innerW) / 2);
+    this.hudWells = Array.from({ length: wellCount }, (_, index) => ({
+      x: wellX + index * (wellW + wellGap),
+      y: hudY,
+      w: wellW,
+      h: hudH,
+    }));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = this.hudWells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + (compact ? 2 : 3));
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = this.hudWells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 34 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 34 ? 14 : 13));
+    });
+
+    this.desktop?.setPosition(0, 0).setSize(width, height);
+    this.drawHud();
+
     if (this.toastText) {
-      this.toastText.setPosition(width / 2, this.origin.top + rows * cell + 14);
+      const boardBottom = this.origin.top + boardH + framePad;
+      this.toastText.setPosition(width / 2, Math.min(height - 22, boardBottom + 4));
+    }
+  }
+
+  private drawHud(): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    for (const well of this.hudWells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+      // Corner tick: a tiny navy square keeps the well in the OS family.
+      pixelRect(g, well.x + well.w - 8, well.y + well.h - 8, 4, 4, VGA.navy);
     }
   }
 
@@ -416,7 +641,10 @@ export class MazeEscapeScene extends Phaser.Scene {
 
   private centerOf(point: Point): { x: number; y: number } {
     const { left, top, cell } = this.origin;
-    return { x: left + (point.x + 0.5) * cell, y: top + (point.y + 0.5) * cell };
+    return {
+      x: Math.round(left + (point.x + 0.5) * cell),
+      y: Math.round(top + (point.y + 0.5) * cell),
+    };
   }
 
   private cellFrom(px: number, py: number): Point | null {
@@ -435,26 +663,65 @@ export class MazeEscapeScene extends Phaser.Scene {
     if (!floor || !wall) return;
     const { left, top, cell } = this.origin;
     const { cols, rows, grid } = this.session.maze;
+    const boardW = cols * cell;
+    const boardH = rows * cell;
     floor.clear();
     wall.clear();
 
-    floor.fillStyle(PANEL, 1);
-    floor.fillRoundedRect(left - 6, top - 6, cols * cell + 12, rows * cell + 12, 12);
-    floor.lineStyle(1.5, EDGE, 0.9);
-    floor.strokeRoundedRect(left - 6, top - 6, cols * cell + 12, rows * cell + 12, 12);
+    // Silver application frame with a hard shadow, then the sunken maze well.
+    hardShadow(floor, left - 8, top - 8, boardW + 16, boardH + 16, 3);
+    bevelRect(floor, left - 8, top - 8, boardW + 16, boardH + 16, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    wellRect(floor, left - 4, top - 4, boardW + 8, boardH + 8, COL.ink, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
 
+    // Floor: a sunken two-tone checker.
     for (let y = 0; y < rows; y += 1) {
       for (let x = 0; x < cols; x += 1) {
+        if (grid[y]?.[x] === 1) continue;
+        pixelRect(
+          floor,
+          left + x * cell,
+          top + y * cell,
+          cell,
+          cell,
+          (x + y) % 2 === 0 ? COL.floorA : COL.floorB,
+        );
+      }
+    }
+
+    // Walls: raised stone blocks with a bevel seam and a sparse face dither.
+    const bevel = cell >= 20 ? 2 : 1;
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        if (grid[y]?.[x] !== 1) continue;
         const px = left + x * cell;
         const py = top + y * cell;
-        if (grid[y]?.[x] === 1) {
-          wall.fillStyle(WALL, 1);
-          wall.fillRect(px, py, cell, cell);
-          wall.lineStyle(1, WALL_EDGE, 0.55);
-          wall.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
-        } else {
-          floor.fillStyle((x + y) % 2 === 0 ? FLOOR : FLOOR_ALT, 1);
-          floor.fillRect(px, py, cell, cell);
+        bevelRect(wall, px, py, cell, cell, {
+          fill: COL.wall,
+          light: COL.wallLight,
+          dark: COL.wallDark,
+          thickness: bevel,
+        });
+        if (cell >= 24) {
+          ditherFill(
+            wall,
+            px + bevel,
+            py + bevel,
+            cell - bevel * 2,
+            cell - bevel * 2,
+            COL.wall,
+            COL.wallShade,
+            DITHER.check25,
+            2,
+          );
         }
       }
     }
@@ -462,39 +729,59 @@ export class MazeEscapeScene extends Phaser.Scene {
   }
 
   private buildDecor(): void {
-    const layer = this.decorLayer;
-    if (!layer) return;
-    layer.removeAll(true);
+    const g = this.decorLayer;
+    if (!g) return;
+    g.clear();
     const { cell } = this.origin;
     const maze = this.session.maze;
+    const iconScale = Math.max(1, Math.min(3, Math.floor(cell / 16)));
 
+    // Exit: a checkered goal well, maroon while locked, green once the key is in.
     const door = this.centerOf(maze.exit);
     const open = this.session.keyTaken;
-    const doorOuter = this.add
-      .rectangle(0, 0, cell * 0.52, cell * 0.62, open ? ACCENT : 0x334155)
-      .setStrokeStyle(Math.max(1.5, cell * 0.05), open ? ACCENT : EDGE);
-    const doorInner = this.add.rectangle(0, cell * 0.06, cell * 0.26, cell * 0.4, open ? PANEL : 0x0f172a);
-    const doorNode = this.add.container(door.x, door.y, [doorOuter, doorInner]);
-    layer.add(doorNode);
+    const inset = Math.max(2, Math.floor(cell * 0.14));
+    const x0 = door.x - Math.floor(cell / 2) + inset;
+    const y0 = door.y - Math.floor(cell / 2) + inset;
+    const size = cell - inset * 2;
+    wellRect(g, x0, y0, size, size, COL.ink, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+    ditherFill(
+      g,
+      x0 + 1,
+      y0 + 1,
+      size - 2,
+      size - 2,
+      open ? COL.exitOpen : COL.exitLocked,
+      open ? COL.exitOpenLight : COL.exitLockedLight,
+      DITHER.check50,
+      2,
+    );
+    if (open) {
+      // Up arrow: the way out.
+      pixelRect(g, door.x, door.y - 3, 1, 1, COL.paper);
+      pixelRect(g, door.x - 1, door.y - 2, 3, 1, COL.paper);
+      pixelRect(g, door.x - 2, door.y - 1, 5, 1, COL.paper);
+      pixelRect(g, door.x - 3, door.y, 7, 1, COL.paper);
+      pixelRect(g, door.x, door.y + 1, 1, 3, COL.paper);
+    } else {
+      // Keyhole: the door is still locked.
+      pixelRect(g, door.x - 1, door.y - 4, 3, 3, COL.ink);
+      pixelRect(g, door.x - 2, door.y - 1, 5, 4, COL.ink);
+    }
 
     if (!this.session.keyTaken) {
       const key = this.centerOf(maze.key);
-      const ring = this.add.circle(0, 0, cell * 0.13).setStrokeStyle(Math.max(1.5, cell * 0.05), GOLD);
-      const bar = this.add.rectangle(cell * 0.2, 0, cell * 0.26, Math.max(2, cell * 0.05), GOLD);
-      const toothA = this.add.rectangle(cell * 0.28, cell * 0.06, Math.max(2, cell * 0.04), cell * 0.12, GOLD);
-      const toothB = this.add.rectangle(cell * 0.2, cell * 0.05, Math.max(2, cell * 0.04), cell * 0.1, GOLD);
-      layer.add(this.add.container(key.x, key.y, [ring, bar, toothA, toothB]));
+      stampSprite(g, KEY_SPRITE, { "#": COL.key }, key.x, key.y, iconScale);
     }
 
-    this.session.gems.forEach((gem) => {
-      if (gem.taken) return;
+    for (const gem of this.session.gems) {
+      if (gem.taken) continue;
       const center = this.centerOf(gem);
-      const diamond = this.add.rectangle(0, 0, cell * 0.28, cell * 0.28, GEM).setAngle(45);
-      const facet = this.add
-        .rectangle(0, 0, cell * 0.13, cell * 0.13, 0xffffff, 0.35)
-        .setAngle(45);
-      layer.add(this.add.container(center.x, center.y, [diamond, facet]));
-    });
+      stampSprite(g, GEM_SPRITE, { "#": COL.gem, o: COL.gemLight }, center.x, center.y, iconScale);
+    }
   }
 
   private buildGhosts(): void {
@@ -515,14 +802,18 @@ export class MazeEscapeScene extends Phaser.Scene {
   }
 
   private createGhostNode(index: number, cell: number): Phaser.GameObjects.Container {
-    const color = GHOST_COLORS[index % GHOST_COLORS.length] ?? DANGER;
-    const body = this.add.circle(0, cell * 0.04, cell * 0.3, color);
-    const foot = this.add.rectangle(0, cell * 0.26, cell * 0.56, cell * 0.16, color);
-    const eyeL = this.add.circle(-cell * 0.1, -cell * 0.02, cell * 0.075, 0xffffff);
-    const eyeR = this.add.circle(cell * 0.1, -cell * 0.02, cell * 0.075, 0xffffff);
-    const pupilL = this.add.circle(-cell * 0.08, cell * 0.01, cell * 0.035, 0x1c1917);
-    const pupilR = this.add.circle(cell * 0.12, cell * 0.01, cell * 0.035, 0x1c1917);
-    const node = this.add.container(0, 0, [body, foot, eyeL, eyeR, pupilL, pupilR]);
+    const color = GHOST_COLORS[index % GHOST_COLORS.length] ?? VGA.red;
+    const g = this.add.graphics();
+    const scale = Math.max(1, Math.min(4, Math.floor(cell / 10)));
+    stampSprite(
+      g,
+      GHOST_SPRITE,
+      { "#": color, o: COL.ghostEye, x: COL.ghostPupil },
+      0,
+      0,
+      scale,
+    );
+    const node = this.add.container(0, 0, [g]);
     if (this.session.cheats.freezeghosts) node.setAlpha(0.45);
     return node;
   }
@@ -532,13 +823,35 @@ export class MazeEscapeScene extends Phaser.Scene {
     if (!layer) return;
     layer.removeAll(true);
     const { cell } = this.origin;
-    const ring = this.add.circle(0, 0, cell * 0.4).setStrokeStyle(Math.max(1.5, cell * 0.05), ACCENT);
-    ring.setVisible(this.session.cheats.shield);
-    this.shieldRing = ring;
-    const body = this.add.circle(0, 0, cell * 0.3, ACCENT);
-    const eyeL = this.add.circle(-cell * 0.1, -cell * 0.05, cell * 0.065, 0xffffff);
-    const eyeR = this.add.circle(cell * 0.1, -cell * 0.05, cell * 0.065, 0xffffff);
-    this.playerNode = this.add.container(0, 0, [ring, body, eyeL, eyeR]);
+    const half = Math.floor(cell / 2);
+
+    const shield = this.add.graphics();
+    pixelEllipseOutline(shield, 0, 0, half - 1, half - 1, COL.shield, 2);
+    shield.setVisible(this.session.cheats.shield);
+    this.shieldRing = shield;
+
+    const marker = this.add.graphics();
+    const scale = Math.max(1, Math.min(5, Math.floor(cell / 9)));
+    stampSprite(
+      marker,
+      PLAYER_SPRITE,
+      { "#": COL.player, o: COL.playerLight, x: COL.playerDark },
+      0,
+      0,
+      scale,
+    );
+    drawBracket(
+      marker,
+      -half + 1,
+      -half + 1,
+      cell - 2,
+      cell - 2,
+      COL.bracket,
+      2,
+      Math.max(4, Math.floor(cell * 0.26)),
+    );
+
+    this.playerNode = this.add.container(0, 0, [shield, marker]);
     layer.add(this.playerNode);
   }
 
@@ -547,13 +860,24 @@ export class MazeEscapeScene extends Phaser.Scene {
     if (!node) return;
     const key = `${this.session.player.x},${this.session.player.y}`;
     if (!force && key === this.lastPlayerCell) return;
+    const changed = this.lastPlayerCell !== "";
     this.lastPlayerCell = key;
     const center = this.centerOf(this.session.player);
     if (force) {
       node.setPosition(center.x, center.y);
       return;
     }
-    this.tweens.add({ targets: node, x: center.x, y: center.y, duration: 90, ease: "Linear" });
+    if (changed) {
+      this.moves += 1;
+      this.updateHud();
+    }
+    this.tweens.add({
+      targets: node,
+      x: center.x,
+      y: center.y,
+      duration: 90,
+      ease: steppedEase,
+    });
   }
 
   private syncGhosts(): void {
@@ -570,7 +894,7 @@ export class MazeEscapeScene extends Phaser.Scene {
         x: center.x,
         y: center.y,
         duration: Math.max(120, ghost.stepMs - 50),
-        ease: "Linear",
+        ease: steppedEase,
       });
     }
   }
@@ -603,8 +927,24 @@ export class MazeEscapeScene extends Phaser.Scene {
       for (let x = 0; x < cols; x += 1) {
         const opacity = this.session.fogOpacity(x, y);
         if (opacity <= 0) continue;
-        fog.fillStyle(BACKGROUND, opacity);
-        fog.fillRect(left + x * cell, top + y * cell, cell, cell);
+        const px = left + x * cell;
+        const py = top + y * cell;
+        if (opacity >= 1) {
+          pixelRect(fog, px, py, cell, cell, VGA.black);
+          continue;
+        }
+        // Explored but out of sight: a 50% ordered dither, never a blur.
+        fog.fillStyle(VGA.black, 1);
+        for (let ty = 0; ty < cell; ty += 4) {
+          for (let tx = 0; tx < cell; tx += 4) {
+            const w1 = Math.min(2, cell - tx);
+            const h1 = Math.min(2, cell - ty);
+            if (w1 > 0 && h1 > 0) fog.fillRect(px + tx, py + ty, w1, h1);
+            const w2 = Math.min(2, cell - tx - 2);
+            const h2 = Math.min(2, cell - ty - 2);
+            if (w2 > 0 && h2 > 0) fog.fillRect(px + tx + 2, py + ty + 2, w2, h2);
+          }
+        }
       }
     }
   }
@@ -622,30 +962,36 @@ export class MazeEscapeScene extends Phaser.Scene {
     graphics.clear();
     if (this.session.over) return;
 
+    // Breadcrumb trail: stepped square dots, bigger every fourth crumb.
     const draw = (path: readonly Point[], color: number, alpha: number): void => {
       if (path.length < 2) return;
-      graphics.lineStyle(2, color, alpha);
-      for (let index = 1; index < path.length; index += 1) {
-        const from = path[index - 1];
-        const to = path[index];
-        if (!from || !to) continue;
-        const a = this.centerOf(from);
-        const b = this.centerOf(to);
-        graphics.lineBetween(a.x, a.y, b.x, b.y);
+      for (let index = 0; index < path.length; index += 1) {
+        const point = path[index];
+        if (!point) continue;
+        const center = this.centerOf(point);
+        const step = index % 4;
+        const size = step === 0 ? 4 : step === 2 ? 3 : 2;
+        graphics.fillStyle(color, alpha);
+        graphics.fillRect(
+          Math.round(center.x - size / 2),
+          Math.round(center.y - size / 2),
+          size,
+          size,
+        );
       }
     };
 
     if (this.session.cheats.path) {
-      draw(this.session.hintPath(), ACCENT, 0.55);
+      draw(this.session.hintPath(), COL.pathCheat, 0.55);
       if (!this.session.keyTaken) {
         draw(
           shortestPath(this.session.maze.grid, this.session.maze.key, this.session.maze.exit) ?? [],
-          GOLD,
+          COL.key,
           0.5,
         );
       }
     }
-    if (this.hintPath.length > 1) draw(this.hintPath, GOLD, 0.9);
+    if (this.hintPath.length > 1) draw(this.hintPath, COL.pathHint, 0.9);
   }
 
   private syncTimer(): void {
@@ -664,12 +1010,18 @@ export class MazeEscapeScene extends Phaser.Scene {
     this.shell.setChip("lives", String(session.lives));
     this.shell.setChip("gems", `${session.gemsTaken}/${session.gemsTotal}`);
     this.shell.setChip("key", session.keyTaken ? "GOT" : "NO");
+
+    this.hudValues[0]?.setText(String(this.moves));
+    this.hudValues[1]?.setText(formatTime(session.timeSec));
+    this.hudValues[2]
+      ?.setText(String(session.lives))
+      .setColor(hex(session.lives <= 1 ? VGA.red : COL.ink));
   }
 
   private showToast(message: string, tone: ToastTone = "info"): void {
     const text = this.toastText;
     if (!text) return;
-    text.setText(message).setColor(`#${TOAST_COLORS[tone].toString(16).padStart(6, "0")}`);
+    text.setText(message).setColor(hex(TOAST_COLORS[tone]));
     text.setAlpha(1);
     this.toastTween?.stop();
     this.toastTween = this.tweens.add({
@@ -677,7 +1029,7 @@ export class MazeEscapeScene extends Phaser.Scene {
       alpha: 0,
       delay: 1500,
       duration: 400,
-      ease: "Power2",
+      ease: steppedEase,
     });
   }
 

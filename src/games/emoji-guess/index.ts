@@ -114,8 +114,9 @@ function helpBody(): HTMLElement {
     {},
     section("Desktop", [
       "Type the word with your keyboard, then press Enter (or click Go).",
-      "? reveals a letter \u00b7 Backspace deletes one character.",
-      "Help, Cheats, Pause and Restart live in the top bar; Esc closes dialogs or pauses.",
+      "? reveals a letter \u00b7 Backspace/Delete deletes one character.",
+      "P types the letter p while you are answering.",
+      "Help, Cheats and Pause live in the top bar (Restart is in the Pause menu); Esc closes dialogs or pauses.",
     ]),
     section("Mobile", [
       "Tap the on-screen keys, then Go.",
@@ -124,7 +125,7 @@ function helpBody(): HTMLElement {
     section("Rules", [
       "Each card shows two pictograms - combine them into one compound word.",
       "5 guesses and 2 hints per card. A hint reveals one hidden letter.",
-      "Run out of guesses and the answer is revealed: retry the card or move on.",
+      "Run out of guesses and the answer is revealed: retry the card.",
       "Clear a card to unlock the next one. Progress is saved in this browser.",
     ]),
     section("Campaign", [
@@ -149,6 +150,7 @@ export const emojiGuessGame: GameDefinition = {
       "Two pictograms, one word - solve as many as you can. 100 handcrafted levels, then endless 101+.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

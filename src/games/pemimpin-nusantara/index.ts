@@ -77,7 +77,9 @@ class PemimpinNusantaraGame implements GameInstance {
       min: "1",
       max: "9999",
       value: String(current),
-      style: "width:90px;padding:8px;border-radius:8px;border:1px solid currentColor;background:Canvas;color:CanvasText",
+      "aria-label": "Nomor level",
+      style:
+        "width:90px;padding:6px 8px;border-radius:0;border:2px solid currentColor;background:Canvas;color:CanvasText;font:inherit",
     });
     const jump = (level: number): void => this.scene.jumpToLevel(Math.min(9999, Math.max(1, Math.floor(level))));
     const quick = (delta: number): HTMLElement =>
@@ -140,8 +142,11 @@ function helpBody(): HTMLElement {
       "Progres dan skor terbaik disimpan otomatis di gamespace.v2.pemimpin-nusantara.",
     ]),
     section("Kontrol", [
-      "Desktop: klik, panah kiri/kanan atau 1-3 lalu Enter, S sidak, A aspirasi, T tim, Tab ganti tab, L pilih level, H bantuan, C cheat, P jeda, R ulang.",
-      "Mobile: ketuk opsi, atau pakai pad bawah (prev/next, Pilih, Sidak, Aspirasi, Tim, Hint, Level).",
+      "Desktop: klik kartu; panah kiri/atas sebelumnya, kanan/bawah berikutnya; angka 1-9 pilih langsung; Enter/Space konfirmasi. S sidak, A aspirasi, T tim, Tab ganti tab, L pilih level, H bantuan, C cheat, P atau Esc jeda, R ulang.",
+      "Mobile: ketuk kartu (termasuk janji kampanye), atau pakai pad bawah: stik arah untuk memilih di Meja Kerja/Musrenbang (kiri/atas sebelumnya, kanan/bawah berikutnya), Pilih (konfirmasi), Sidak, Aspirasi, Tim, Hint (sorot opsi terbaik), Level.",
+    ]),
+    section("HUD", [
+      "STATUS fase berjalan atau jeda · LEVEL level aktif · JABATAN tier karier · GILIRAN bulan ke-n dari masa jabatan · SKOR skor berjalan · MISI misi yang terpenuhi · TERBAIK skor terbaik tersimpan.",
     ]),
   );
 }
@@ -158,6 +163,7 @@ export const pemimpinNusantaraGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "SIAP" },
       { key: "level", label: "LEVEL", initial: "L1" },

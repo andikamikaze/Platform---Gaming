@@ -1,57 +1,196 @@
+/*
+ * Phaser view for number-merge. Rules, scoring and campaign state live in
+ * logic.ts/session.ts; this file draws the OS 9x puzzle window - a silver
+ * frame on a dithered teal desktop, a sunken block tray with cell wells,
+ * beveled VGA tile slabs, HUD wells and stepped merge effects - and wires
+ * pointer, keyboard and touch-pad input into the session.
+ */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { COLS, ROWS, height, resolveDrop } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type GameMode, NumberMergeSession } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const PRIMARY = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const MUTED = tokenValue("color-text-muted", "dark");
+const C = cartridge("number-merge");
 
-const TILE_COLORS: Record<number, number> = {
-  2: 0xeef2ff,
-  4: 0xe0e7ff,
-  8: 0xc7d2fe,
-  16: 0xa5b4fc,
-  32: 0x818cf8,
-  64: 0x6366f1,
-  128: 0x4f46e5,
-  256: 0x4338ca,
-  512: 0x3730a3,
-  1024: 0x312e81,
-  2048: 0xf59e0b,
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  tray: MIX.deepNavy,
+  trayDeep: MIX.night,
+  socket: VGA.black,
+  socketEdge: MIX.deepGray,
+  socketLight: MIX.inkMuted,
+  accent: C.accent,
+  reward: C.reward,
+  danger: VGA.red,
+  dangerDeep: VGA.maroon,
+  warn: VGA.yellow,
+  warnDeep: MIX.deepOlive,
+} as const;
+
+const TITLE_H = 22;
+const DESKTOP_KEY = "number-merge-desktop";
+const HUD_LABELS = ["SCORE", "BEST", "NEXT"] as const;
+
+/** Two block clusters joined by a diamond: the merge mark. */
+const TITLE_ICON: readonly string[] = [
+  "XX...XX",
+  "XXX.XXX",
+  ".XX.XX.",
+  "..XXX..",
+  ".XX.XX.",
+  "XXX.XXX",
+  "XX...XX",
+];
+
+/** Per-value VGA slab: face, bevel light, bevel shade and number ink. */
+interface TileSkin {
+  fill: number;
+  light: number;
+  dark: number;
+  ink: number;
+}
+
+/* A hue ramp from paper to purple, so tile value reads at a glance. */
+const TILE_SKINS: Record<number, TileSkin> = {
+  2: { fill: VGA.white, light: VGA.white, dark: VGA.silver, ink: VGA.black },
+  4: { fill: MIX.silverLight, light: VGA.white, dark: VGA.gray, ink: VGA.black },
+  8: { fill: VGA.yellow, light: VGA.white, dark: VGA.olive, ink: VGA.black },
+  16: { fill: MIX.brownLight, light: VGA.white, dark: MIX.brown, ink: VGA.black },
+  32: { fill: MIX.brown, light: MIX.brownLight, dark: MIX.deepMaroon, ink: VGA.white },
+  64: { fill: VGA.olive, light: VGA.yellow, dark: MIX.deepOlive, ink: VGA.white },
+  128: { fill: VGA.green, light: VGA.lime, dark: MIX.deepGreen, ink: VGA.white },
+  256: { fill: VGA.teal, light: VGA.cyan, dark: MIX.deepTeal, ink: VGA.white },
+  512: { fill: VGA.cyan, light: VGA.white, dark: VGA.teal, ink: VGA.black },
+  1024: { fill: VGA.blue, light: VGA.cyan, dark: VGA.navy, ink: VGA.white },
+  2048: { fill: VGA.magenta, light: VGA.white, dark: VGA.purple, ink: VGA.black },
 };
 
-function tileColor(value: number): number {
-  return TILE_COLORS[value] ?? 0x0f172a;
+const TILE_FALLBACK: TileSkin = {
+  fill: VGA.purple,
+  light: VGA.magenta,
+  dark: MIX.deepPurple,
+  ink: VGA.white,
+};
+
+function tileSkin(value: number): TileSkin {
+  return TILE_SKINS[value] ?? TILE_FALLBACK;
 }
 
-function tileInk(value: number): number {
-  return value <= 16 ? 0x312e81 : 0xffffff;
-}
+const TILE_TEXT_STEPS: readonly PixelTextSize[] = [32, 24, 16, 14, 12];
 
-function cssColor(value: number): string {
-  return `#${value.toString(16).padStart(6, "0")}`;
-}
-
-function tileFontSize(value: number, size: number): number {
+/** Largest tested pixel-font step that fits the tile at this cell size. */
+function tileTextSize(value: number, size: number): PixelTextSize {
   const digits = String(value).length;
-  const factor = digits >= 4 ? 0.26 : digits === 3 ? 0.32 : 0.4;
-  return Math.max(9, Math.floor(size * factor));
+  const factor = digits >= 5 ? 0.3 : digits === 4 ? 0.38 : digits === 3 ? 0.46 : 0.55;
+  const fit = Math.floor(size * factor);
+  for (const step of TILE_TEXT_STEPS) if (step <= fit) return step;
+  return 12;
+}
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 4) / 4;
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Layout {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  spawnY: number;
+  spawnSize: number;
+  trayX: number;
+  trayY: number;
+  trayW: number;
+  trayH: number;
+  statusY: number;
+  statusH: number;
   left: number;
   top: number;
   cell: number;
   gap: number;
+}
+
+function defaultLayout(): Layout {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 4,
+    titleY: 4,
+    titleW: 792,
+    innerX: 10,
+    innerY: 36,
+    innerW: 780,
+    innerH: 554,
+    hudY: 36,
+    hudH: 40,
+    wells: [],
+    spawnY: 100,
+    spawnSize: 32,
+    trayX: 0,
+    trayY: 120,
+    trayW: 400,
+    trayH: 400,
+    statusY: 570,
+    statusH: 20,
+    left: 100,
+    top: 140,
+    cell: 48,
+    gap: 6,
+  };
 }
 
 interface Cell {
@@ -63,16 +202,25 @@ interface Cell {
 export class NumberMergeScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly session: NumberMergeSession;
-  private bgLayer: Phaser.GameObjects.Container | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
+  private boardGfx: Phaser.GameObjects.Graphics | null = null;
+  private fxGfx: Phaser.GameObjects.Graphics | null = null;
   private tileLayer: Phaser.GameObjects.Container | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
-  private layoutInfo: Layout = { left: 0, top: 0, cell: 48, gap: 6 };
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
+  private layoutInfo: Layout = defaultLayout();
+  private padsVisible = false;
   private aim = 2;
   private eraseMode = false;
   private hoverCell: Cell | null = null;
   private hintColumn = -1;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
-  private toast: Phaser.GameObjects.Text | null = null;
+  private toast: Phaser.GameObjects.Container | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
   private fxTweens: Phaser.Tweens.Tween[] = [];
   private seenMove = -1;
@@ -87,10 +235,52 @@ export class NumberMergeScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.bgLayer = this.add.container(0, 0);
-    this.tileLayer = this.add.container(0, 0);
-    this.fxLayer = this.add.container(0, 0);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics().setDepth(0);
+    this.boardGfx = this.add.graphics().setDepth(1);
+    this.tileLayer = this.add.container(0, 0).setDepth(2);
+    this.fxGfx = this.add.graphics().setDepth(3);
+    this.fxLayer = this.add.container(0, 0).setDepth(4);
+
+    this.titleText = this.add
+      .text(0, 0, "NUMBER MERGE.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5)
+      .setDepth(5);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setDepth(5),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setDepth(5),
+      );
+    }
+
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(5);
 
     this.bindInput();
     this.scale.on("resize", this.handleResize, this);
@@ -168,6 +358,7 @@ export class NumberMergeScene extends Phaser.Scene {
     } else {
       this.scene.resume();
     }
+    this.updateStatus();
   }
 
   restartRun(): void {
@@ -204,6 +395,15 @@ export class NumberMergeScene extends Phaser.Scene {
     this.shell.setChip("best", String(Math.max(session.bestScore, session.score)));
     this.shell.setChip("goal", String(session.target));
     this.shell.setChip("next", String(session.currentBlock));
+
+    this.hudValues[0]?.setText(String(session.score));
+    this.hudValues[1]?.setText(String(Math.max(session.bestScore, session.score)));
+    this.hudValues[2]?.setText(String(session.currentBlock));
+    this.titleMeta?.setText(
+      session.mode === "campaign"
+        ? `LV ${session.level} \u00b7 GOAL ${session.target}`
+        : `ENDLESS \u00b7 GOAL ${session.target}`,
+    );
   }
 
   private updateResult(): void {
@@ -228,7 +428,7 @@ export class NumberMergeScene extends Phaser.Scene {
         ? "A block overflowed above the top row."
         : "The tower is completely full.";
     const suffix = session.cheated ? " Cheats were used this run." : "";
-    const body = `${reason} Score ${session.score} · Best tile ${session.bestTile}.${suffix}`;
+    const body = `${reason} Score ${session.score} \u00b7 Best tile ${session.bestTile}.${suffix}`;
 
     const actions: Array<{ label: string; variant?: "primary"; onClick: () => void }> = [];
     if (won) {
@@ -269,63 +469,302 @@ export class NumberMergeScene extends Phaser.Scene {
   }
 
   private renderBoard(animate: boolean): void {
-    const bg = this.bgLayer;
     const tiles = this.tileLayer;
     const fx = this.fxLayer;
-    if (!bg || !tiles || !fx) return;
+    const board = this.boardGfx;
+    const fxg = this.fxGfx;
+    if (!tiles || !fx || !board || !fxg) return;
 
-    bg.removeAll(true);
-    tiles.removeAll(true);
-    fx.removeAll(true);
     for (const tween of this.fxTweens) tween.stop();
     this.fxTweens = [];
+    tiles.removeAll(true);
+    fx.removeAll(true);
 
     const layout = this.computeLayout();
     this.layoutInfo = layout;
-    const { left, top, cell, gap } = layout;
+
+    this.drawChrome(layout);
+    this.drawBoard(layout);
+    fxg.clear();
+    this.drawSpawn(layout);
+    this.drawTiles(layout, animate);
+    this.drawGhost(layout);
+    this.drawEraseHover(layout);
+    if (animate) this.playOverflow(layout);
+    this.layoutTexts(layout);
+    this.updateStatus();
+  }
+
+  /* ----------------------------------------------------------------- layout */
+
+  private computeLayout(): Layout {
+    const width = this.scale.width;
+    const heightPx = this.scale.height;
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    if (this.padsVisible !== padVisible) {
+      this.padsVisible = padVisible;
+      this.shell.setPadsVisible(padVisible);
+    }
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(heightPx * 0.18))) : 8;
+
+    const margin = Math.max(4, Math.min(12, Math.round(width * 0.015)));
+    const availH = Math.max(180, heightPx - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 440));
+    const winH = Math.max(180, Math.min(availH, 700));
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 8;
+    const innerW = winW - 20;
+    const innerH = Math.max(80, winY + winH - 10 - innerY);
+
+    const compact = innerH < 340;
+    const hudH = compact ? 32 : 40;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(4, Math.min(8, Math.round(innerH * 0.018)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+
+    const wellGap = 6;
+    const wellW = Math.floor((innerW - wellGap * (HUD_LABELS.length - 1)) / HUD_LABELS.length);
+    const wells: WellBox[] = [];
+    for (let index = 0; index < HUD_LABELS.length; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+    }
+
+    const hudBottom = hudY + hudH;
+    const spawnZone = Math.max(24, Math.min(56, Math.round(innerH * 0.09)));
+    const spawnY = hudBottom + gap + Math.floor(spawnZone / 2);
+    const trayTop = hudBottom + gap + spawnZone;
+    const trayBottom = statusY - gap;
+    const trayAvailH = Math.max(60, trayBottom - trayTop);
+    const trayAvailW = innerW;
+    const trayPad = 8;
+
+    const fitCell = (cellGap: number): number =>
+      Math.floor(
+        Math.min(
+          (trayAvailW - trayPad * 2 - cellGap * (COLS - 1)) / COLS,
+          (trayAvailH - trayPad * 2 - cellGap * (ROWS - 1)) / ROWS,
+          88,
+        ),
+      );
+    let cellGap = 4;
+    let cell = Math.max(4, fitCell(cellGap));
+    cellGap = Math.max(3, Math.min(6, Math.round(cell * 0.1)));
+    cell = Math.max(4, fitCell(cellGap));
+
+    const gridW = COLS * cell + (COLS - 1) * cellGap;
+    const gridH = ROWS * cell + (ROWS - 1) * cellGap;
+    const left = Math.round(innerX + (innerW - gridW) / 2);
+    const top = Math.round(trayTop + (trayAvailH - gridH) / 2);
+    const spawnSize = Math.max(14, Math.min(Math.round(cell * 0.72), spawnZone - 6));
+
+    return {
+      width,
+      height: heightPx,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      spawnY,
+      spawnSize,
+      trayX: left - trayPad,
+      trayY: top - trayPad,
+      trayW: gridW + trayPad * 2,
+      trayH: gridH + trayPad * 2,
+      statusY,
+      statusH,
+      left,
+      top,
+      cell,
+      gap: cellGap,
+    };
+  }
+
+  private layoutTexts(layout: Layout): void {
+    this.titleText?.setPosition(layout.titleX + 18, layout.titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(layout.titleX + layout.titleW - 6, layout.titleY + Math.floor(TITLE_H / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = layout.wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 4);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = layout.wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(layout.hudH >= 38 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (layout.hudH >= 38 ? 15 : 13));
+    });
+
+    this.statusText?.setPosition(layout.innerX + 8, layout.statusY + Math.floor(layout.statusH / 2));
+  }
+
+  /* ----------------------------------------------------------------- chrome */
+
+  private drawChrome(layout: Layout): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(layout.width, layout.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, layout.winX, layout.winY, layout.winW, layout.winH, 3);
+    bevelRect(g, layout.winX, layout.winY, layout.winW, layout.winH, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    bevelRect(g, layout.winX + 2, layout.winY + 2, layout.winW - 4, layout.winH - 4, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped merge mark and a groove underneath.
+    pixelRect(g, layout.titleX, layout.titleY, layout.titleW, TITLE_H, COL.title);
+    pixelRect(g, layout.titleX, layout.titleY + TITLE_H - 1, layout.titleW, 1, COL.titleDeep);
+    pixelRect(g, layout.titleX, layout.titleY + TITLE_H, layout.titleW, 1, COL.chromeDark);
+    pixelRect(g, layout.titleX, layout.titleY + TITLE_H + 1, layout.titleW, 1, COL.chromeLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { X: COL.titleInk },
+      layout.titleX + 9,
+      layout.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Sunken HUD wells: score, best and next block.
+    for (const well of layout.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+    }
+
+    // Status line under the board.
+    wellRect(g, layout.innerX, layout.statusY, layout.innerW, layout.statusH, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+  }
+
+  private drawBoard(layout: Layout): void {
+    const g = this.boardGfx;
+    if (!g) return;
+    g.clear();
+
+    const { left, top, cell, gap, trayX, trayY, trayW, trayH } = layout;
     const board = this.session.board;
-    const boardHeight = ROWS * cell + (ROWS - 1) * gap;
     const playing = this.session.status === "playing";
     const aiming = this.canAim();
-    const last = animate ? this.session.lastMove : null;
+
+    // Raised silver bezel around a sunken, dithered screen tray.
+    bevelRect(g, trayX, trayY, trayW, trayH, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    wellRect(g, trayX + 4, trayY + 4, trayW - 8, trayH - 8, COL.tray, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    ditherFill(g, trayX + 6, trayY + 6, trayW - 12, trayH - 12, COL.tray, COL.trayDeep, DITHER.check25, 4);
 
     for (let c = 0; c < COLS; c += 1) {
       const stack = height(board, c);
-      let fill = SURFACE;
-      let alpha = 1;
-      let stroke = BORDER;
-      if (stack >= ROWS) {
-        fill = DANGER;
-        alpha = 0.22;
-        stroke = DANGER;
-      } else if (stack >= ROWS - 1) {
-        fill = WARNING;
-        alpha = 0.16;
-        stroke = WARNING;
-      } else if (playing && aiming && c === this.aim) {
-        fill = PRIMARY;
-        alpha = 0.16;
-        stroke = PRIMARY;
-      }
-      if (c === this.hintColumn) stroke = PRIMARY;
-
+      const full = stack >= ROWS;
+      const near = !full && stack >= ROWS - 1;
+      const aim = playing && aiming && c === this.aim;
+      const hint = c === this.hintColumn;
       const x = left + c * (cell + gap);
-      const graphic = this.add.graphics();
-      graphic.fillStyle(fill, alpha);
-      graphic.fillRoundedRect(x, top, cell, boardHeight, Math.max(6, cell * 0.14));
-      graphic.lineStyle(c === this.hintColumn ? 2.5 : 1.2, stroke, c === this.hintColumn ? 1 : 0.7);
-      graphic.strokeRoundedRect(x, top, cell, boardHeight, Math.max(6, cell * 0.14));
-      bg.add(graphic);
+
+      for (let r = 0; r < ROWS; r += 1) {
+        const y = top + (ROWS - 1 - r) * (cell + gap);
+        let frame: number = COL.socketEdge;
+        let fill: number = COL.socket;
+        let lip: number = COL.socketLight;
+        if (aim) {
+          frame = COL.accent;
+          fill = COL.title;
+          lip = COL.accent;
+        }
+        if (near) {
+          frame = COL.warn;
+          fill = COL.warnDeep;
+          lip = COL.warn;
+        }
+        if (full) {
+          frame = COL.danger;
+          fill = COL.dangerDeep;
+          lip = COL.danger;
+        }
+        if (hint) frame = COL.reward;
+
+        // Coloured 1px frame doubles as the column state stripe.
+        pixelRect(g, x, y, cell, cell, frame);
+        bevelRect(g, x + 1, y + 1, Math.max(1, cell - 2), Math.max(1, cell - 2), {
+          raised: false,
+          fill,
+          light: lip,
+          dark: VGA.black,
+          thickness: 1,
+        });
+      }
     }
 
-    if (playing && aiming) {
-      const guide = this.add.graphics();
-      const guideX = left + this.aim * (cell + gap) + cell / 2;
-      guide.lineStyle(1.5, PRIMARY, 0.28);
-      guide.lineBetween(guideX, top - cell * 0.1, guideX, top + boardHeight);
-      bg.add(guide);
+    // Aim caret riding the tray bezel; the hint overrides it in yellow.
+    const caretColor = this.hintColumn >= 0 ? COL.reward : COL.accent;
+    const caretCol = this.hintColumn >= 0 ? this.hintColumn : this.aim;
+    if (playing && (aiming || this.hintColumn >= 0)) {
+      const cx = left + caretCol * (cell + gap) + Math.floor(cell / 2);
+      fillPolygon(
+        g,
+        [
+          [cx - 4, trayY - 6],
+          [cx + 4, trayY - 6],
+          [cx, trayY - 1],
+        ],
+        caretColor,
+      );
     }
+  }
 
+  /* -------------------------------------------------------------- tile layer */
+
+  private drawTiles(layout: Layout, animate: boolean): void {
+    const tiles = this.tileLayer;
+    if (!tiles) return;
+    const board = this.session.board;
+    const last = animate ? this.session.lastMove : null;
     let fallNode: Phaser.GameObjects.Container | null = null;
     let popNode: Phaser.GameObjects.Container | null = null;
 
@@ -333,130 +772,43 @@ export class NumberMergeScene extends Phaser.Scene {
       for (let r = 0; r < ROWS; r += 1) {
         const value = board[c]?.[r] ?? 0;
         if (!value) continue;
-        const x = left + c * (cell + gap) + cell / 2;
-        const y = top + (ROWS - 1 - r) * (cell + gap) + cell / 2;
-        const node = this.addTile(tiles, x, y, cell, value);
-        if (last && !last.overflow) {
-          if (last.merges.length) {
-            const merge = last.merges[last.merges.length - 1];
-            if (merge && merge.c === c && merge.r === r) popNode = node;
-          } else if (last.c === c && last.r === r) {
-            fallNode = node;
-          }
+        const x = layout.left + c * (layout.cell + layout.gap) + Math.floor(layout.cell / 2);
+        const y = layout.top + (ROWS - 1 - r) * (layout.cell + layout.gap) + Math.floor(layout.cell / 2);
+        const node = this.addTile(tiles, x, y, layout.cell - 2, value);
+        if (!last || last.overflow) continue;
+        if (last.merges.length) {
+          const merge = last.merges[last.merges.length - 1];
+          if (merge && merge.c === c && merge.r === r) popNode = node;
+        } else if (last.c === c && last.r === r) {
+          fallNode = node;
         }
       }
     }
 
-    if (playing) {
-      const spawnX = left + this.aim * (cell + gap) + cell / 2;
-      const spawnY = top - cell * 0.55;
-      const spawnSize = cell * 0.8;
-      const full = height(board, this.aim) >= ROWS;
-      this.addTile(fx, spawnX, spawnY, spawnSize, this.session.currentBlock, full ? 0.55 : 1);
-      if (full) {
-        const ring = this.add.graphics();
-        ring.lineStyle(2, DANGER, 0.9);
-        ring.strokeRoundedRect(
-          spawnX - spawnSize / 2,
-          spawnY - spawnSize / 2,
-          spawnSize,
-          spawnSize,
-          Math.max(5, spawnSize * 0.16),
-        );
-        fx.add(ring);
-      }
-
-      const label = this.add
-        .text(spawnX, spawnY - spawnSize / 2 - 9, "NEXT", {
-          fontFamily: "monospace",
-          fontSize: "9px",
-          fontStyle: "bold",
-          color: MUTED,
-        })
-        .setOrigin(0.5);
-      fx.add(label);
-
-      if (aiming && !full) {
-        const result = resolveDrop(board, this.aim, this.session.currentBlock);
-        const preview = result.merges[0]?.v ?? this.session.currentBlock;
-        const ghostY = top + (ROWS - 1 - result.landing) * (cell + gap) + cell / 2;
-        const ghost = this.add.graphics();
-        ghost.fillStyle(tileColor(preview), 0.22);
-        ghost.fillRoundedRect(spawnX - cell / 2 + 3, ghostY - cell / 2 + 3, cell - 6, cell - 6, Math.max(6, cell * 0.14));
-        ghost.lineStyle(1.5, PRIMARY, 0.8);
-        ghost.strokeRoundedRect(spawnX - cell / 2 + 3, ghostY - cell / 2 + 3, cell - 6, cell - 6, Math.max(6, cell * 0.14));
-        fx.add(ghost);
-        const ghostLabel = this.add
-          .text(spawnX, ghostY, String(preview), {
-            fontFamily: "monospace",
-            fontSize: `${tileFontSize(preview, cell)}px`,
-            fontStyle: "bold",
-            color: cssColor(tileInk(preview)),
-          })
-          .setOrigin(0.5)
-          .setAlpha(0.75);
-        fx.add(ghostLabel);
-      }
-    }
-
-    if (this.eraseMode && this.hoverCell) {
-      const { c, r } = this.hoverCell;
-      if (board[c]?.[r]) {
-        const x = left + c * (cell + gap) + cell / 2;
-        const y = top + (ROWS - 1 - r) * (cell + gap) + cell / 2;
-        const highlight = this.add.graphics();
-        highlight.lineStyle(2.5, DANGER, 1);
-        highlight.strokeRoundedRect(x - cell / 2 + 1, y - cell / 2 + 1, cell - 2, cell - 2, Math.max(6, cell * 0.14));
-        fx.add(highlight);
-      }
-    }
-
-    if (last && !last.overflow && animate) {
-      if (popNode) {
-        const node: Phaser.GameObjects.Container = popNode;
-        node.setScale(0.5);
-        this.fxTweens.push(
-          this.tweens.add({ targets: node, scaleX: 1, scaleY: 1, duration: 260, ease: "Back.Out" }),
-        );
-      } else if (fallNode) {
-        const node: Phaser.GameObjects.Container = fallNode;
-        const finalY = node.y;
-        node.y = top - cell * 0.55;
-        this.fxTweens.push(this.tweens.add({ targets: node, y: finalY, duration: 180, ease: "Quad.Out" }));
-      }
-    }
-
-    if (last && last.overflow && animate) {
-      const x = left + last.c * (cell + gap) + cell / 2;
-      const bad = this.addTile(fx, x, top - cell * 0.55, cell * 0.8, last.v, 0.8);
-      const ring = this.add.graphics();
-      ring.lineStyle(2, DANGER, 1);
-      ring.strokeRoundedRect(x - cell * 0.4, top - cell * 0.95, cell * 0.8, cell * 0.8, Math.max(5, cell * 0.13));
-      fx.add(ring);
+    if (!last || last.overflow) return;
+    if (popNode) {
+      const node: Phaser.GameObjects.Container = popNode;
+      const popX = node.x;
+      const popY = node.y;
+      node.setScale(0.4);
       this.fxTweens.push(
-        this.tweens.add({ targets: [bad, ring], alpha: 0.3, duration: 300, yoyo: true, repeat: 3 }),
+        this.tweens.add({
+          targets: node,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 260,
+          ease: steppedEase,
+        }),
+      );
+      this.floatScore(popX, popY - Math.round(layout.cell * 0.35), last.gained, last.chain);
+    } else if (fallNode) {
+      const node: Phaser.GameObjects.Container = fallNode;
+      const finalY = node.y;
+      node.y = layout.spawnY;
+      this.fxTweens.push(
+        this.tweens.add({ targets: node, y: finalY, duration: 180, ease: steppedEase }),
       );
     }
-
-    if (last && last.gained > 0 && animate) {
-      this.showToast(`+${last.gained}${last.chain > 1 ? ` · chain x${last.chain}` : ""}`);
-    }
-  }
-
-  private computeLayout(): Layout {
-    const { width, height: viewHeight } = this.scale;
-    /* Keep the portrait board above the touch pad on phones. */
-    const bottomReserve = Math.min(150, viewHeight * 0.22);
-    const usableHeight = Math.max(160, viewHeight - bottomReserve);
-    const gap = Math.max(3, Math.min(7, width * 0.012));
-    const cellW = (width - 32 - gap * (COLS - 1)) / COLS;
-    const cellH = (usableHeight - 80 - gap * (ROWS - 1)) / (ROWS + 1.15);
-    const cell = Math.max(20, Math.min(cellW, cellH, 96));
-    const boardWidth = COLS * cell + (COLS - 1) * gap;
-    const boardHeight = ROWS * cell + (ROWS - 1) * gap;
-    const reservedTop = cell + 14;
-    const top = reservedTop + Math.max(0, (usableHeight - reservedTop - boardHeight - 10) / 2);
-    return { left: (width - boardWidth) / 2, top, cell, gap };
   }
 
   private addTile(
@@ -467,50 +819,235 @@ export class NumberMergeScene extends Phaser.Scene {
     value: number,
     alpha = 1,
   ): Phaser.GameObjects.Container {
+    const w = Math.max(8, Math.round(size));
+    const skin = tileSkin(value);
+    const thickness = w >= 28 ? 2 : 1;
+    const half = Math.floor(w / 2);
     const graphic = this.add.graphics();
-    graphic.fillStyle(tileColor(value), alpha);
-    const radius = Math.max(5, size * 0.16);
-    graphic.fillRoundedRect(-size / 2, -size / 2, size, size, radius);
-    if (value >= 128) {
-      graphic.lineStyle(1, 0xffffff, 0.18);
-      graphic.strokeRoundedRect(-size / 2, -size / 2, size, size, radius);
+    bevelRect(graphic, -half, -half, w, w, {
+      fill: skin.fill,
+      light: skin.light,
+      dark: skin.dark,
+      thickness,
+    });
+    if (w >= 34) {
+      // Single VGA glint on the face, like a stamped plastic slab.
+      pixelRect(graphic, -half + thickness + 2, -half + thickness + 2, 2, 2, skin.light);
     }
-    const label = this.add
-      .text(0, 0, String(value), {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: `${tileFontSize(value, size)}px`,
-        fontStyle: "bold",
-        color: cssColor(tileInk(value)),
-      })
-      .setOrigin(0.5);
-    const node = this.add.container(x, y, [graphic, label]);
+
+    const children: Phaser.GameObjects.GameObject[] = [graphic];
+    if (w >= 14) {
+      const label = this.add
+        .text(0, 0, String(value), pixelTextStyle(tileTextSize(value, w), hex(skin.ink), { family: "display" }))
+        .setOrigin(0.5);
+      children.push(label);
+    }
+
+    const node = this.add.container(x, y, children);
     node.setAlpha(alpha);
     parent.add(node);
     return node;
   }
 
+  private floatScore(x: number, y: number, gained: number, chain: number): void {
+    const fx = this.fxLayer;
+    if (!fx || gained <= 0) return;
+    const size: PixelTextSize = gained >= 1000 ? 24 : 16;
+    const label = this.add
+      .text(x, y, `+${gained}`, pixelTextStyle(size, hex(COL.reward), { family: "display" }))
+      .setOrigin(0.5);
+    fx.add(label);
+    this.fxTweens.push(
+      this.tweens.add({
+        targets: label,
+        y: y - 28,
+        alpha: 0,
+        duration: 620,
+        ease: steppedEase,
+        onComplete: () => label.destroy(),
+      }),
+    );
+    if (chain > 1) {
+      const chainLabel = this.add
+        .text(x, y + 12, `CHAIN x${chain}`, pixelTextStyle(12, hex(COL.accent), { bold: true }))
+        .setOrigin(0.5);
+      fx.add(chainLabel);
+      this.fxTweens.push(
+        this.tweens.add({
+          targets: chainLabel,
+          y: y - 12,
+          alpha: 0,
+          duration: 720,
+          ease: steppedEase,
+          onComplete: () => chainLabel.destroy(),
+        }),
+      );
+    }
+  }
+
+  private drawSpawn(layout: Layout): void {
+    if (this.session.status !== "playing") return;
+    const fx = this.fxLayer;
+    const g = this.fxGfx;
+    if (!fx || !g) return;
+
+    const size = layout.spawnSize;
+    const x = layout.left + this.aim * (layout.cell + layout.gap) + Math.floor(layout.cell / 2);
+    const y = layout.spawnY;
+    const full = height(this.session.board, this.aim) >= ROWS;
+    this.addTile(fx, x, y, size, this.session.currentBlock, full ? 0.55 : 1);
+
+    if (full) {
+      const half = Math.floor(size / 2);
+      bevelRect(g, x - half - 2, y - half - 2, size + 4, size + 4, {
+        raised: false,
+        light: COL.danger,
+        dark: COL.danger,
+        thickness: 2,
+      });
+    }
+  }
+
+  private drawGhost(layout: Layout): void {
+    const g = this.fxGfx;
+    if (!g || !this.canAim()) return;
+    if (height(this.session.board, this.aim) >= ROWS) return;
+
+    const result = resolveDrop(this.session.board, this.aim, this.session.currentBlock);
+    const preview = result.merges[0]?.v ?? this.session.currentBlock;
+    const skin = tileSkin(preview);
+    const x = layout.left + this.aim * (layout.cell + layout.gap);
+    const y = layout.top + (ROWS - 1 - result.landing) * (layout.cell + layout.gap);
+    const cell = layout.cell;
+
+    ditherFill(g, x + 2, y + 2, Math.max(1, cell - 4), Math.max(1, cell - 4), skin.fill, COL.tray, DITHER.check25, 2);
+    bevelRect(g, x + 1, y + 1, Math.max(1, cell - 2), Math.max(1, cell - 2), {
+      raised: false,
+      light: COL.accent,
+      dark: COL.accent,
+      thickness: 2,
+    });
+    if (cell >= 36 && this.fxLayer) {
+      const label = this.add
+        .text(x + Math.floor(cell / 2), y + Math.floor(cell / 2), String(preview), pixelTextStyle(14, hex(VGA.white), { family: "display" }))
+        .setOrigin(0.5);
+      this.fxLayer.add(label);
+    }
+  }
+
+  private drawEraseHover(layout: Layout): void {
+    const g = this.fxGfx;
+    if (!g || !this.eraseMode || !this.hoverCell) return;
+    const { c, r } = this.hoverCell;
+    if (!this.session.board[c]?.[r]) return;
+    const x = layout.left + c * (layout.cell + layout.gap);
+    const y = layout.top + (ROWS - 1 - r) * (layout.cell + layout.gap);
+    const cell = layout.cell;
+    bevelRect(g, x, y, cell, cell, {
+      raised: true,
+      light: COL.danger,
+      dark: MIX.deepMaroon,
+      thickness: 2,
+    });
+    pixelLine(g, x + 5, y + 5, x + cell - 6, y + cell - 6, COL.danger, 2);
+    pixelLine(g, x + cell - 6, y + 5, x + 5, y + cell - 6, COL.danger, 2);
+  }
+
+  private playOverflow(layout: Layout): void {
+    const last = this.session.lastMove;
+    const fx = this.fxLayer;
+    if (!last?.overflow || !fx) return;
+    const x = layout.left + last.c * (layout.cell + layout.gap) + Math.floor(layout.cell / 2);
+    const y = layout.spawnY;
+    const half = Math.floor(layout.spawnSize / 2);
+    this.addTile(fx, x, y, layout.spawnSize, last.v, 0.9);
+    const g = this.add.graphics();
+    bevelRect(g, x - half - 2, y - half - 2, layout.spawnSize + 4, layout.spawnSize + 4, {
+      raised: true,
+      light: COL.danger,
+      dark: MIX.deepMaroon,
+      thickness: 2,
+    });
+    pixelLine(g, x - 4, y - 4, x + 4, y + 4, COL.danger, 2);
+    pixelLine(g, x + 4, y - 4, x - 4, y + 4, COL.danger, 2);
+    fx.add(g);
+    this.fxTweens.push(
+      this.tweens.add({
+        targets: g,
+        alpha: 0.25,
+        duration: 140,
+        yoyo: true,
+        repeat: 3,
+        ease: steppedEase,
+      }),
+    );
+  }
+
+  private updateStatus(): void {
+    const text = this.statusText;
+    if (!text) return;
+    let message = this.padsVisible ? "TAP A COLUMN \u00b7 PAD DROPS" : "ARROWS AIM \u00b7 SPACE DROPS";
+    let color: number = COL.muted;
+    if (this.eraseMode) {
+      message = "ERASE: TAP A BLOCK \u00b7 ESC CANCELS";
+      color = COL.danger;
+    } else if (this.hintColumn >= 0) {
+      message = `HINT: COLUMN ${this.hintColumn + 1}`;
+      color = COL.warnDeep;
+    } else if (this.session.status === "over") {
+      message =
+        this.session.outcome === "target"
+          ? "TARGET REACHED"
+          : this.session.outcome === "overflow"
+            ? "COLUMN OVERFLOW"
+            : "TOWER FULL";
+      color = COL.danger;
+    } else if (this.shell.isPaused()) {
+      message = "PAUSED";
+    } else if (this.shell.isDialogOpen()) {
+      message = "DIALOG OPEN";
+    }
+    text.setText(message).setColor(hex(color));
+  }
+
+  /* ------------------------------------------------------------------ toast */
+
   private showToast(message: string): void {
     this.toastTween?.stop();
-    this.toast?.destroy();
-    const text = this.add
-      .text(this.scale.width / 2, this.scale.height - 22, message, {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: "#ffffff",
-        backgroundColor: "rgba(15,23,42,0.85)",
-        padding: { x: 10, y: 5 },
-      })
+    this.toast?.destroy(true);
+    this.toast = null;
+    this.toastTween = null;
+
+    const label = this.add
+      .text(0, 0, message, pixelTextStyle(12, hex(COL.ink), { bold: true }))
       .setOrigin(0.5);
-    this.toast = text;
+    const w = Math.max(40, Math.ceil(label.width) + 20);
+    const panelH = 22;
+    const g = this.add.graphics();
+    hardShadow(g, -Math.floor(w / 2) + 2, -Math.floor(panelH / 2) + 2, w, panelH, 2);
+    bevelRect(g, -Math.floor(w / 2), -Math.floor(panelH / 2), w, panelH, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+
+    const toast = this.add.container(
+      this.scale.width / 2,
+      this.layoutInfo.statusY - 10,
+      [g, label],
+    );
+    toast.setDepth(20);
+    this.toast = toast;
     this.toastTween = this.tweens.add({
-      targets: text,
+      targets: toast,
       alpha: 0,
       delay: 1400,
       duration: 400,
+      ease: steppedEase,
       onComplete: () => {
-        text.destroy();
-        if (this.toast === text) this.toast = null;
+        toast.destroy(true);
+        if (this.toast === toast) this.toast = null;
       },
     });
   }
@@ -732,7 +1269,6 @@ export class NumberMergeScene extends Phaser.Scene {
     else this.session.startEndless();
     this.refresh();
   }
-
 }
 
 function helpBody(): HTMLElement {

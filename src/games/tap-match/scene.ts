@@ -1,19 +1,172 @@
+/*
+ * Phaser view for tap-match. Rules, scoring and campaign progress live in
+ * logic.ts/session.ts/levels.ts; this file draws the OS 9x match table - a
+ * silver window on a dithered teal desktop, a navy board well, ivory beveled
+ * tiles with chunky VGA icons, navy selection brackets, stepped shard pops and
+ * sunken HUD wells - and wires pointer, keyboard and touch-pad input into the
+ * session.
+ */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { GROUP_MIN, SIZE, type Tile } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TapMatchSession, type MatchResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const BOARD_BG = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
+const C = cartridge("tap-match");
 
-/** Legacy tile palette: red, blue, green, amber, purple. */
-const TILE_COLORS = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0xa855f7] as const;
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  board: VGA.navy,
+  boardDeep: MIX.deepNavy,
+  ivory: MIX.silverLight,
+  reward: C.reward,
+  ok: VGA.green,
+} as const;
 
+const DESKTOP_KEY = "tap-match-desktop";
+const TITLE_H = 22;
+const WELL_LABELS = ["SCORE", "MOVES", "TURN", "TARGET"] as const;
 const HINT_MS = 2200;
+
+interface TileSkin {
+  main: number;
+  light: number;
+  dark: number;
+}
+
+const FALLBACK_SKIN: TileSkin = { main: VGA.gray, light: VGA.silver, dark: MIX.inkMuted };
+
+/** Five block hues in the VGA family: red, blue, green, amber, purple. */
+const TILE_SKINS: readonly TileSkin[] = [
+  { main: VGA.red, light: VGA.yellow, dark: VGA.maroon },
+  { main: VGA.blue, light: VGA.cyan, dark: VGA.navy },
+  { main: VGA.green, light: VGA.lime, dark: MIX.deepGreen },
+  { main: VGA.yellow, light: VGA.white, dark: VGA.olive },
+  { main: VGA.purple, light: VGA.magenta, dark: MIX.deepPurple },
+];
+
+/**
+ * 10x10 chunky icons, one per block hue. "M" is the hue, "L" its highlight and
+ * "D" the shade, so the same shape reads at every colour.
+ */
+const ICONS: readonly (readonly string[])[] = [
+  [
+    "....MM....",
+    "...MLMM...",
+    "..MLLLMM..",
+    ".MLLLLLMM.",
+    "MLLLLLLLMM",
+    "MLLLLLLLMM",
+    ".MLLLLLMM.",
+    "..MLLLMM..",
+    "...MLMM...",
+    "....MM....",
+  ],
+  [
+    "MMMMMMMMMM",
+    "MLLLLLLLLM",
+    "MLMMMMMMLM",
+    "MLM....MLM",
+    "MLM....MLM",
+    "MLM....MLM",
+    "MLM....MLM",
+    "MLMMMMMMLM",
+    "MLLLLLLLLM",
+    "MMMMMMMMMM",
+  ],
+  [
+    "....MM....",
+    "....MM....",
+    "...MMMM...",
+    "...MLLM...",
+    "..MMLLMM..",
+    "..MMLLMM..",
+    ".MMLLLLMM.",
+    ".MMLLLLMM.",
+    "MMLLLLLLMM",
+    "MMMMMMMMMM",
+  ],
+  [
+    "...MMMM...",
+    "...MMMM...",
+    "...MMMM...",
+    "MMMMMMMMMM",
+    "MLLLLLLLLM",
+    "MLLLLLLLLM",
+    "MMMMMMMMMM",
+    "...MMMM...",
+    "...MMMM...",
+    "...MMMM...",
+  ],
+  [
+    "..MMMMMM..",
+    ".MMLLLLMM.",
+    "MMLLLLLLMM",
+    "MMLLLLLLMM",
+    "MMLLLLLLMM",
+    "MMLLLLLLMM",
+    "MMLLLLLLMM",
+    "MMLLLLLLMM",
+    ".MMLLLLMM.",
+    "..MMMMMM..",
+  ],
+];
+
+function skinFor(k: number): TileSkin {
+  return TILE_SKINS[k % TILE_SKINS.length] ?? FALLBACK_SKIN;
+}
+
+function iconFor(k: number): readonly string[] {
+  return ICONS[k % ICONS.length] ?? [];
+}
+
+function iconPalette(skin: TileSkin): Record<string, number> {
+  return { M: skin.main, L: skin.light, D: skin.dark };
+}
+
+/** 8x8 title-bar mark: a mini board with two lit blocks. */
+const TITLE_ICON = [
+  "WWWWWWWW",
+  "WNNNNNNW",
+  "WNYYNNNW",
+  "WNYYNNNW",
+  "WNNNNCCW",
+  "WNNNNCCW",
+  "WNNNNNNW",
+  "WWWWWWWW",
+] as const;
+const TITLE_ICON_PALETTE = { W: VGA.white, N: VGA.navy, Y: VGA.yellow, C: VGA.cyan };
+
+/** Four-frame stepped ease; no curves in the OS 9x motion vocabulary. */
+function steppedEase(t: number): number {
+  return Math.floor(t * 4) / 4;
+}
 
 export interface TapMatchSceneCallbacks {
   onHelp?: () => void;
@@ -21,6 +174,7 @@ export interface TapMatchSceneCallbacks {
 }
 
 interface TileNode {
+  id: number;
   container: Phaser.GameObjects.Container;
   face: Phaser.GameObjects.Graphics;
   ring: Phaser.GameObjects.Graphics;
@@ -39,21 +193,92 @@ interface CellPoint {
   c: number;
 }
 
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  trayX: number;
+  trayY: number;
+  trayW: number;
+  trayH: number;
+  statusY: number;
+  statusH: number;
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudY: 0,
+    hudH: 44,
+    wells: [],
+    trayX: 0,
+    trayY: 0,
+    trayW: 800,
+    trayH: 400,
+    statusY: 0,
+    statusH: 22,
+  };
+}
+
 /** Phaser view for tap-match; all rules live in logic.ts/session.ts. */
 export class TapMatchScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly callbacks: TapMatchSceneCallbacks;
   private readonly session: TapMatchSession;
   private readonly tileNodes = new Map<number, TileNode>();
+  private readonly wellLabels: Phaser.GameObjects.Text[] = [];
+  private readonly wellValues: Phaser.GameObjects.Text[] = [];
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
   private boardBg: Phaser.GameObjects.Graphics | null = null;
+  private cover: Phaser.GameObjects.Graphics | null = null;
+  private hudChrome: Phaser.GameObjects.Graphics | null = null;
   private cursorRect: Phaser.GameObjects.Graphics | null = null;
-  private metrics: BoardMetrics = { left: 0, top: 0, cell: 48 };
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private metrics: Metrics = defaultMetrics();
+  private board: BoardMetrics = { left: 0, top: 0, cell: 48 };
   private cursor: CellPoint = { r: 3, c: 3 };
   private showCursor = false;
+  private hoverId: number | null = null;
   private hintNodes: TileNode[] = [];
   private hintTimer: Phaser.Time.TimerEvent | null = null;
   private botTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+  private statusHold: Phaser.Time.TimerEvent | null = null;
 
   constructor(shell: GameShell, callbacks: TapMatchSceneCallbacks = {}) {
     super("tap-match");
@@ -66,9 +291,54 @@ export class TapMatchScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardBg = this.add.graphics();
-    this.cursorRect = this.add.graphics();
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+    this.chrome = this.add.graphics().setDepth(0);
+    this.boardBg = this.add.graphics().setDepth(1);
+    this.cover = this.add.graphics().setDepth(3);
+    this.hudChrome = this.add.graphics().setDepth(4);
+    this.cursorRect = this.add.graphics().setDepth(5);
+
+    this.titleText = this.add
+      .text(0, 0, "TAP MATCH.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(8);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5)
+      .setDepth(8);
+
+    for (const label of WELL_LABELS) {
+      this.wellLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setDepth(8)
+          .setVisible(false),
+      );
+      this.wellValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setDepth(8)
+          .setVisible(false),
+      );
+    }
+
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(8);
+
     this.layout();
     this.syncBoard(true);
     this.bindInput();
@@ -78,6 +348,8 @@ export class TapMatchScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
       this.input.keyboard?.off("keydown", this.handleKey, this);
+      this.statusHold?.remove(false);
+      this.statusHold = null;
     });
   }
 
@@ -149,8 +421,16 @@ export class TapMatchScene extends Phaser.Scene {
       if (!node) continue;
       node.ring.setVisible(true);
       this.hintNodes.push(node);
-      this.tweens.add({ targets: node.ring, alpha: 0.25, duration: 260, yoyo: true, repeat: 3 });
+      this.tweens.add({
+        targets: node.ring,
+        alpha: 0.25,
+        duration: 260,
+        yoyo: true,
+        repeat: 3,
+        ease: steppedEase,
+      });
     }
+    this.flashStatus("HINT: BIGGEST GROUP", "info");
     this.hintTimer = this.time.delayedCall(HINT_MS, () => {
       this.hintTimer = null;
       this.clearHint();
@@ -267,11 +547,14 @@ export class TapMatchScene extends Phaser.Scene {
     this.drawCursor();
     if (this.isFrozen()) return;
     if (this.session.turn !== 0) {
-      this.floatText(r, c, "Wait", "#fbbf24");
+      this.floatText(r, c, "BOT TURN", VGA.yellow);
       return;
     }
     if (this.session.playerTap(r, c)) this.refreshAfterAction();
-    else this.floatText(r, c, `${GROUP_MIN}+ same color`, "#f87171");
+    else {
+      this.floatText(r, c, `${GROUP_MIN}+ SAME COLOR`, VGA.white, VGA.maroon);
+      this.flashStatus(`${GROUP_MIN}+ CONNECTED BLOCKS`, "bad");
+    }
   }
 
   private tapTileId(id: number): void {
@@ -294,10 +577,15 @@ export class TapMatchScene extends Phaser.Scene {
     this.updateHud();
     const event = this.session.lastEvent;
     if (event?.t === "clear") {
-      this.floatText(event.cy, event.cx, `+${event.pts}`, event.seat === 0 ? "#93c5fd" : "#fbbf24");
-      if (event.shuffled) this.floatText(SIZE / 2 - 1, SIZE / 2, "Shuffled", "#fbbf24");
+      this.floatText(event.cy, event.cx, `+${event.pts}`, event.seat === 0 ? VGA.cyan : VGA.yellow);
+      this.flashStatus(
+        event.shuffled ? `MATCH ${event.n} \u00b7 +${event.pts} \u00b7 SHUFFLED` : `MATCH ${event.n} \u00b7 +${event.pts}`,
+        "good",
+      );
     } else if (event?.t === "cheat") {
-      this.floatText(SIZE / 2 - 1, SIZE / 2, event.text, "#fbbf24");
+      const label = event.text.replace(/^Cheat:\s*/i, "").toUpperCase();
+      this.floatText(SIZE / 2 - 1, SIZE / 2, label, VGA.magenta);
+      this.flashStatus(event.text.toUpperCase(), "info");
     }
   }
 
@@ -328,6 +616,9 @@ export class TapMatchScene extends Phaser.Scene {
   private resetBoard(): void {
     this.clearHint();
     this.cancelBot();
+    this.statusHold?.remove(false);
+    this.statusHold = null;
+    this.hoverId = null;
     for (const node of this.tileNodes.values()) {
       this.tweens.killTweensOf(node.container);
       node.container.destroy();
@@ -340,31 +631,103 @@ export class TapMatchScene extends Phaser.Scene {
   }
 
   private layout(): void {
-    const { width, height } = this.scale;
-    const margin = 20;
-    const boardSize = Math.max(120, Math.min(width - margin * 2, height - margin * 2, 720));
-    const cell = boardSize / SIZE;
-    this.metrics = {
-      left: width / 2 - boardSize / 2,
-      top: height / 2 - boardSize / 2,
+    const width = this.scale.width;
+    const height = this.scale.height;
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
+
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const availH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(availH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(100, winY + winH - 10 - innerY);
+
+    const compact = innerH < 300;
+    const hudH = compact ? 36 : 44;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+    const trayY = hudY + hudH + gap;
+    const trayX = innerX;
+    const trayW = innerW;
+    const trayH = Math.max(60, statusY - gap - trayY);
+
+    const wellGap = 6;
+    const wellCount = innerW >= 380 ? 4 : innerW >= 280 ? 3 : 2;
+    const wellW = Math.floor((innerW - wellGap * (wellCount - 1)) / wellCount);
+    const wells: WellBox[] = [];
+    for (let index = 0; index < wellCount; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+    }
+
+    const pad = Math.max(6, Math.min(12, Math.round(Math.min(trayW, trayH) * 0.03)));
+    const cell = Math.max(8, Math.floor(Math.min((trayW - pad * 2) / SIZE, (trayH - pad * 2) / SIZE)));
+    const boardSize = cell * SIZE;
+    this.board = {
+      left: trayX + Math.round((trayW - boardSize) / 2),
+      top: trayY + Math.round((trayH - boardSize) / 2),
       cell,
     };
 
-    const bg = this.boardBg;
-    if (bg) {
-      bg.clear();
-      bg.fillStyle(BOARD_BG, 1);
-      bg.fillRoundedRect(this.metrics.left, this.metrics.top, boardSize, boardSize, 16);
-      bg.lineStyle(1, BORDER, 1);
-      bg.strokeRoundedRect(this.metrics.left, this.metrics.top, boardSize, boardSize, 16);
-      bg.lineStyle(1, BORDER, 0.35);
-      for (let i = 1; i < SIZE; i += 1) {
-        const x = this.metrics.left + i * cell;
-        const y = this.metrics.top + i * cell;
-        bg.lineBetween(x, this.metrics.top, x, this.metrics.top + boardSize);
-        bg.lineBetween(this.metrics.left, y, this.metrics.left + boardSize, y);
-      }
-    }
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      trayX,
+      trayY,
+      trayW,
+      trayH,
+      statusY,
+      statusH,
+    };
+
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setVisible(titleW >= 260);
+
+    this.wellLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 5);
+    });
+    this.wellValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 40 ? 17 : 15));
+    });
+    this.statusText?.setPosition(innerX + 8, statusY + Math.floor(statusH / 2));
 
     for (let r = 0; r < SIZE; r += 1) {
       for (let c = 0; c < SIZE; c += 1) {
@@ -379,13 +742,17 @@ export class TapMatchScene extends Phaser.Scene {
         this.drawRing(node);
       }
     }
-    if (this.cursorRect) this.children.bringToTop(this.cursorRect);
+
+    this.drawChrome();
     this.drawCursor();
   }
 
   private cellCenter(r: number, c: number): { x: number; y: number } {
-    const { left, top, cell } = this.metrics;
-    return { x: left + (c + 0.5) * cell, y: top + (r + 0.5) * cell };
+    const { left, top, cell } = this.board;
+    return {
+      x: Math.round(left + (c + 0.5) * cell),
+      y: Math.round(top + (r + 0.5) * cell),
+    };
   }
 
   private syncBoard(instant = false): void {
@@ -405,16 +772,19 @@ export class TapMatchScene extends Phaser.Scene {
     for (const [id, node] of [...this.tileNodes]) {
       if (desired.has(id)) continue;
       this.tileNodes.delete(id);
+      if (this.hoverId === id) this.hoverId = null;
       if (instant) {
         node.container.destroy();
         continue;
       }
+      this.spawnShards(node.container.x, node.container.y, node.k);
       this.tweens.add({
         targets: node.container,
-        scaleX: 1.35,
-        scaleY: 1.35,
+        scaleX: 1.3,
+        scaleY: 1.3,
         alpha: 0,
-        duration: 180,
+        duration: 160,
+        ease: steppedEase,
         onComplete: () => node.container.destroy(),
       });
     }
@@ -422,7 +792,8 @@ export class TapMatchScene extends Phaser.Scene {
     for (const [id, cell] of desired) {
       const existing = this.tileNodes.get(id);
       if (!existing) {
-        const spawnRow = cell.r - (newPerColumn[cell.c] ?? 0);
+        // Spawn just above the well; the chrome cover hides the entry row.
+        const spawnRow = Math.max(-1, cell.r - (newPerColumn[cell.c] ?? 0));
         this.createTile({ id, k: cell.k }, cell.r, cell.c, spawnRow, instant);
         continue;
       }
@@ -432,7 +803,14 @@ export class TapMatchScene extends Phaser.Scene {
       }
       const target = this.cellCenter(cell.r, cell.c);
       if (instant) existing.container.setPosition(target.x, target.y);
-      else this.tweens.add({ targets: existing.container, x: target.x, y: target.y, duration: 220, ease: "Cubic.easeOut" });
+      else
+        this.tweens.add({
+          targets: existing.container,
+          x: target.x,
+          y: target.y,
+          duration: 220,
+          ease: steppedEase,
+        });
     }
     this.drawCursor();
   }
@@ -444,50 +822,133 @@ export class TapMatchScene extends Phaser.Scene {
       .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
       .setInteractive({ useHandCursor: true });
     hit.on("pointerdown", () => this.tapTileId(tile.id));
-    const container = this.add.container(0, 0, [face, ring, hit]);
-    hit.setScale(this.metrics.cell / 10);
-    const node: TileNode = { container, face, ring, hit, k: tile.k };
+    hit.on("pointerover", () => {
+      this.hoverId = tile.id;
+      const hovered = this.tileNodes.get(tile.id);
+      if (hovered) this.drawFace(hovered);
+    });
+    hit.on("pointerout", () => {
+      if (this.hoverId !== tile.id) return;
+      this.hoverId = null;
+      const hovered = this.tileNodes.get(tile.id);
+      if (hovered) this.drawFace(hovered);
+    });
+    const container = this.add.container(0, 0, [face, ring, hit]).setDepth(2);
+    hit.setScale(this.board.cell / 10);
+    const node: TileNode = { id: tile.id, container, face, ring, hit, k: tile.k };
     this.tileNodes.set(tile.id, node);
 
     const spawn = this.cellCenter(spawnRow, c);
     const target = this.cellCenter(r, c);
     container.setPosition(instant ? target.x : spawn.x, instant ? target.y : spawn.y);
     if (!instant) {
-      this.tweens.add({ targets: container, x: target.x, y: target.y, duration: 260, delay: 90, ease: "Cubic.easeOut" });
+      this.tweens.add({
+        targets: container,
+        x: target.x,
+        y: target.y,
+        duration: 260,
+        delay: 90,
+        ease: steppedEase,
+      });
     }
     this.drawFace(node);
     this.drawRing(node);
   }
 
+  /** Ivory key cap with a paper face, a chunky VGA icon and a colour pip. */
   private drawFace(node: TileNode): void {
-    const size = Math.max(10, this.metrics.cell * 0.84);
-    const radius = size * 0.22;
-    const color = TILE_COLORS[node.k % TILE_COLORS.length] ?? 0x888888;
-    node.face.clear();
-    node.face.fillStyle(0x000000, 0.18);
-    node.face.fillRoundedRect(-size / 2, -size / 2 + size * 0.06, size, size, radius);
-    node.face.fillStyle(color, 1);
-    node.face.fillRoundedRect(-size / 2, -size / 2, size, size, radius);
-    node.face.fillStyle(0xffffff, 0.18);
-    node.face.fillRoundedRect(-size / 2 + size * 0.1, -size / 2 + size * 0.1, size * 0.8, size * 0.22, radius * 0.5);
+    const g = node.face;
+    g.clear();
+    const cell = this.board.cell;
+    const s = Math.max(8, Math.round(cell * 0.86));
+    const half = Math.floor(s / 2);
+    const skin = skinFor(node.k);
+    const drop = cell >= 32 ? 2 : 1;
+
+    pixelRect(g, -half + drop, -half + drop, s, s, VGA.black);
+    bevelRect(g, -half, -half, s, s, {
+      fill: COL.ivory,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    const inset = s >= 36 ? 4 : 3;
+    const inner = s - inset * 2;
+    if (inner >= 8) {
+      bevelRect(g, -half + inset, -half + inset, inner, inner, {
+        fill: COL.paper,
+        light: COL.ivory,
+        dark: VGA.gray,
+        thickness: 1,
+      });
+    }
+
+    if (inner >= 11) {
+      const iconScale = Math.max(1, Math.min(3, Math.floor(inner / 11)));
+      stampSprite(g, iconFor(node.k), iconPalette(skin), 0, 0, iconScale);
+      if (s >= 20) pixelRect(g, half - inset - 4, half - inset - 4, 3, 3, skin.main);
+    } else {
+      pixelRect(g, -2, -2, 4, 4, skin.main);
+    }
+
+    if (this.hoverId === node.id) {
+      const o = half - 1;
+      pixelRect(g, -o, -o, s - 2, 1, COL.title);
+      pixelRect(g, -o, o - 1, s - 2, 1, COL.title);
+      pixelRect(g, -o, -o, 1, s - 2, COL.title);
+      pixelRect(g, o - 1, -o, 1, s - 2, COL.title);
+    }
   }
 
+  /** Yellow corner brackets used by the hint, drawn around the tile edge. */
   private drawRing(node: TileNode): void {
-    const size = this.metrics.cell * 0.94;
-    node.ring.clear();
-    node.ring.lineStyle(Math.max(2, this.metrics.cell * 0.04), HINT, 1);
-    node.ring.strokeRoundedRect(-size / 2, -size / 2, size, size, size * 0.24);
+    const g = node.ring;
+    g.clear();
+    const s = Math.max(10, Math.round(this.board.cell * 0.94));
+    const half = Math.floor(s / 2);
+    const t = 2;
+    const len = Math.max(4, Math.floor(s * 0.24));
+    const x0 = -half;
+    const y0 = -half;
+    const x1 = half - 1;
+    const y1 = half - 1;
+    const color = COL.reward;
+    pixelRect(g, x0, y0, len, t, color);
+    pixelRect(g, x0, y0, t, len, color);
+    pixelRect(g, x1 - len + 1, y0, len, t, color);
+    pixelRect(g, x1 - t + 1, y0, t, len, color);
+    pixelRect(g, x0, y1 - t + 1, len, t, color);
+    pixelRect(g, x0, y1 - len + 1, t, len, color);
+    pixelRect(g, x1 - len + 1, y1 - t + 1, len, t, color);
+    pixelRect(g, x1 - t + 1, y1 - len + 1, t, len, color);
   }
 
+  /** Navy selection brackets on the active cell. */
   private drawCursor(): void {
     const graphics = this.cursorRect;
     if (!graphics) return;
     graphics.clear();
-    if (!this.showCursor) return;
-    const { cell } = this.metrics;
-    const center = this.cellCenter(this.cursor.r, this.cursor.c);
-    graphics.lineStyle(2, 0xffffff, 0.9);
-    graphics.strokeRoundedRect(center.x - cell / 2 + 3, center.y - cell / 2 + 3, cell - 6, cell - 6, cell * 0.24);
+    if (this.showCursor) {
+      const { cell } = this.board;
+      const center = this.cellCenter(this.cursor.r, this.cursor.c);
+      const s = Math.max(10, Math.round(cell * 0.86));
+      const half = Math.floor(s / 2) - 1;
+      const t = 2;
+      const len = Math.max(4, Math.min(10, Math.floor(s * 0.24)));
+      const x0 = center.x - half;
+      const y0 = center.y - half;
+      const x1 = center.x + half;
+      const y1 = center.y + half;
+      pixelRect(graphics, x0, y0, len, t, COL.title);
+      pixelRect(graphics, x0, y0, t, len, COL.title);
+      pixelRect(graphics, x1 - len + 1, y0, len, t, COL.title);
+      pixelRect(graphics, x1 - t + 1, y0, t, len, COL.title);
+      pixelRect(graphics, x0, y1 - t + 1, len, t, COL.title);
+      pixelRect(graphics, x0, y1 - len + 1, t, len, COL.title);
+      pixelRect(graphics, x1 - len + 1, y1 - t + 1, len, t, COL.title);
+      pixelRect(graphics, x1 - t + 1, y1 - len + 1, t, len, COL.title);
+    }
     this.children.bringToTop(graphics);
   }
 
@@ -501,23 +962,60 @@ export class TapMatchScene extends Phaser.Scene {
     this.hintNodes = [];
   }
 
-  private floatText(r: number, c: number, text: string, color: string): void {
+  /** Stepped four-way burst when a group clears. */
+  private spawnShards(x: number, y: number, k: number): void {
+    const g = this.add.graphics().setDepth(2);
+    g.setPosition(Math.round(x), Math.round(y));
+    const skin = skinFor(k);
+    const unit = Math.max(2, Math.floor(this.board.cell / 12));
+    const offsets: ReadonlyArray<readonly [number, number]> = [
+      [0, -2],
+      [2, -1],
+      [-2, -1],
+      [1, 1],
+      [-1, 1],
+      [2, 0],
+      [-2, 0],
+      [0, 2],
+    ];
+    offsets.forEach(([ox, oy], index) => {
+      const color = index % 3 === 0 ? VGA.white : index % 2 === 0 ? skin.light : skin.main;
+      pixelRect(g, ox * unit, oy * unit, unit * 2, unit * 2, color);
+    });
+    this.tweens.add({
+      targets: g,
+      scaleX: 2.4,
+      scaleY: 2.4,
+      alpha: 0,
+      duration: 240,
+      ease: steppedEase,
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  private floatText(
+    r: number,
+    c: number,
+    text: string,
+    color: number,
+    background: number = VGA.navy,
+  ): void {
     const center = this.cellCenter(r, c);
     const label = this.add
-      .text(center.x, center.y, text, {
-        fontFamily: "monospace",
-        fontSize: "15px",
-        fontStyle: "bold",
-        color,
+      .text(Math.round(center.x), Math.round(center.y), text, {
+        ...pixelTextStyle(14, hex(color), { bold: true }),
+        backgroundColor: hex(background),
+        padding: { left: 6, right: 6, top: 3, bottom: 3 },
+        align: "center",
       })
-      .setOrigin(0.5);
-    label.setStroke("#000000", 3);
+      .setOrigin(0.5)
+      .setDepth(7);
     this.tweens.add({
       targets: label,
-      y: center.y - 26,
+      y: Math.round(center.y) - 24,
       alpha: 0,
-      duration: 850,
-      ease: "Cubic.easeOut",
+      duration: 780,
+      ease: steppedEase,
       onComplete: () => label.destroy(),
     });
   }
@@ -531,9 +1029,146 @@ export class TapMatchScene extends Phaser.Scene {
     this.shell.setChip("turn", session.phase === "over" ? "OVER" : session.turn === 0 ? "YOU" : "BOT");
     this.shell.setChip("score", String(session.scores[0]));
     this.shell.setChip("moves", String(session.movesLeft[0]));
-    this.shell.setChip("bot", `${session.scores[1]} · ${session.movesLeft[1]}mv`);
+    this.shell.setChip("bot", `${session.scores[1]} \u00b7 ${session.movesLeft[1]}mv`);
     this.shell.setChip("target", String(session.target));
     this.shell.setChip("best", String(session.unlockedLevel));
+
+    const turn = session.phase === "over" ? "OVER" : session.turn === 0 ? "YOU" : "BOT";
+    const values = [
+      String(session.scores[0]),
+      String(session.movesLeft[0]),
+      turn,
+      String(session.target),
+    ];
+    this.wellValues.forEach((text, index) => {
+      text.setText(values[index] ?? "");
+    });
+    this.wellValues[1]?.setColor(hex(session.movesLeft[0] <= 0 ? VGA.red : COL.ink));
+    this.wellValues[2]?.setColor(
+      hex(session.phase === "over" ? VGA.maroon : session.turn === 0 ? COL.ok : COL.title),
+    );
+    this.titleMeta?.setText(`LV ${session.levelIndex} \u00b7 BOT ${session.scores[1]}`);
+    if (!this.statusHold) this.updateStatus();
+  }
+
+  private updateStatus(): void {
+    const session = this.session;
+    if (session.phase === "over") {
+      this.setStatusLine("ROUND OVER - REPLAY OR NEXT LEVEL", COL.muted);
+      return;
+    }
+    if (session.turn === 1) {
+      this.setStatusLine("BOT TURN - WATCH THE BOARD", COL.title);
+      return;
+    }
+    this.setStatusLine("YOUR TURN - TAP 2+ CONNECTED BLOCKS", COL.muted);
+  }
+
+  private setStatusLine(text: string, color: number): void {
+    this.statusText?.setText(text).setColor(hex(color));
+  }
+
+  /** Temporary status message; the turn line returns after 1.6s. */
+  private flashStatus(text: string, kind: "info" | "good" | "bad"): void {
+    const color = kind === "good" ? COL.ok : kind === "bad" ? VGA.maroon : COL.title;
+    this.setStatusLine(text, color);
+    this.statusHold?.remove(false);
+    this.statusHold = this.time.delayedCall(1600, () => {
+      this.statusHold = null;
+      this.updateStatus();
+    });
+  }
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped board mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      TITLE_ICON_PALETTE,
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // HUD wells: score, moves, turn and target, painted above the falling tiles.
+    const hud = this.hudChrome;
+    if (hud) {
+      hud.clear();
+      for (const well of m.wells) {
+        wellRect(hud, well.x, well.y, well.w, well.h, COL.paper, {
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+      }
+    }
+
+    // Silver cover over the chrome above the tray: new tiles slide in from
+    // behind it instead of crossing the HUD.
+    const cover = this.cover;
+    if (cover) {
+      cover.clear();
+      const coverTop = m.titleY + TITLE_H + 2;
+      const coverH = Math.max(0, m.trayY - coverTop);
+      if (coverH > 0) pixelRect(cover, m.innerX, coverTop, m.innerW, coverH, COL.frame);
+    }
+
+    // Status line under the board.
+    wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    this.drawBoardWell();
+  }
+
+  /** The board is a deep navy well with a dithered floor and grid seams. */
+  private drawBoardWell(): void {
+    const g = this.boardBg;
+    if (!g) return;
+    g.clear();
+    const { left, top, cell } = this.board;
+    const size = cell * SIZE;
+    if (size <= 0) return;
+
+    wellRect(g, left - 4, top - 4, size + 8, size + 8, COL.board, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(g, left - 2, top - 2, size + 4, size + 4, COL.board, COL.boardDeep, DITHER.check25, 4);
+    if (cell >= 20) {
+      for (let index = 1; index < SIZE; index += 1) {
+        pixelRect(g, left + index * cell, top, 1, size, COL.boardDeep);
+        pixelRect(g, left, top + index * cell, size, 1, COL.boardDeep);
+      }
+    }
   }
 
   private handleResult(result: MatchResult): void {

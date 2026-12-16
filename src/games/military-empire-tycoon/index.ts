@@ -68,17 +68,18 @@ function helpBody(): HTMLElement {
       "Winning unlocks the next level and saves your best haul.",
     ]),
     section("Base economy", [
-      "Mine: produces steel. Refinery: produces fuel (costs steel).",
-      "Barracks: produces troops. Training Camp: adds passive money (costs steel + fuel).",
+      "Mine: produces steel. Refinery: produces fuel (building it costs steel).",
+      "Barracks: produces troops. Training Camp: adds passive money (building it costs steel + fuel).",
       "HQ: multiplies every production line and the tax bonus. Expensive, but powerful.",
       "Collect Tax: instant money equal to 100 x HQ level x the level's tax modifier.",
     ]),
     section("Desktop", [
-      "1-5 build or upgrade a building · T collect tax · arrows move focus · Enter activates.",
+      "1 mine · 2 refinery · 3 barracks · 4 training camp · 5 HQ - a number builds or upgrades that building.",
+      "T collects tax · arrow keys move focus · Enter builds or collects the focused item.",
       "R restarts · H help · C cheats · P pause · Esc closes dialogs.",
     ]),
     section("Mobile", [
-      "Tap a building card to build it, or use the pad: arrows move focus, Build activates, Tax collects.",
+      "Tap a building card to build it, or use the pad: the d-pad moves focus, Build activates the focused card, Tax collects tax.",
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted scenarios from the original game.",
@@ -100,6 +101,7 @@ export const militaryEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "money", label: "MONEY", initial: "$900" },

@@ -175,4 +175,21 @@ describe("badminton scene", () => {
     expect(scene.session.levelIndex).toBe(2);
     shell.destroy();
   });
+
+  it("declares the pixel-art renderer", () => {
+    expect(badmintonGame.meta.pixelArt).toBe(true);
+  });
+
+  it("renders a live rally with the shuttle trail and landing marker", () => {
+    const { shell, scene } = mount();
+    scene.hint();
+    scene.session.state.server = 0;
+    scene.session.state.phase = "serve";
+    for (let step = 0; step < 5; step += 1) scene.update(0, 16);
+    scene.session.swing("auto");
+    expect(scene.session.state.phase).toBe("rally");
+    expect(scene.session.state.shuttle?.live).toBe(true);
+    for (let step = 0; step < 90; step += 1) scene.update(0, 16);
+    shell.destroy();
+  });
 });

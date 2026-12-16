@@ -110,6 +110,7 @@ export const tangramGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "pack", label: "PACK", initial: "Easy" },

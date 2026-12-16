@@ -56,10 +56,10 @@ function helpBody(): HTMLElement {
       "Levels 1-100 are the handcrafted campaign; level 101+ is the endless generated campaign.",
     ]),
     section("Buildings", [
-      "Runway: +2 passengers per second.",
-      "Terminal: +5 passengers per second and reputation.",
-      "Shop: +20% cash-in value for every shop.",
-      "Tower: +$10 per second passive income and reputation.",
+      "Runway: +2 passengers per second; +5 reputation when built.",
+      "Terminal: +5 passengers per second; +10 reputation when built.",
+      "Shop: +20% cash-in value for every shop; +2 reputation when built.",
+      "Tower: +$10 per second passive income; +20 reputation when built.",
     ]),
     section("How to play", [
       "Passengers pile up automatically. Press Collect to turn them into cash.",
@@ -91,6 +91,7 @@ export const airportEmpireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "money", label: "MONEY", initial: "$0" },

@@ -1,10 +1,34 @@
 /*
  * Phaser view for Mafia Empire. Rules and economy live in logic.ts, campaign
- * state in session.ts; this file draws the territory map, the action panel and
- * the HUD, and turns pointer, keyboard and touch-pad input into session actions.
+ * state in session.ts; this file draws the don's office - the ledger, the
+ * racket map and the action bar - and turns pointer, keyboard and touch-pad
+ * input into session actions.
+ *
+ * Visuals follow the shared pixel kit: an OS 9x office on a dithered teal
+ * desktop. The ledger is a raised silver window with progress meters in
+ * sunken wells, the racket map is a maroon board of stamped safehouses, and
+ * the action bar is a row of beveled buttons. Colours are VGA/MIX steps from
+ * the cartridge; no gradients, rounded chrome or transparency.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ACTION_LABELS,
@@ -28,30 +52,74 @@ import {
 } from "./logic";
 import { MafiaSession, type MafiaResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+/* Cartridge roles: maroon field, silver surface, yellow accent. */
+const C = cartridge("mafia-empire");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const TEXT = C.text;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const WARNING = tokenValue("color-warning", "dark") || "#f0b357";
-const DANGER = tokenValue("color-danger", "dark") || "#ff6b6b";
+/* OS 9x chrome. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const SILVER = VGA.silver;
 
-const SUCCESS_COLOR = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING_COLOR = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER_COLOR = tokenColor("color-danger", "dark") ?? 0xff6b6b;
+/* Cached dither tiles: the desktop and the racket board bake once. */
+const TEX_DESK = "mafia-empire-desk";
+const TEX_MAP = "mafia-empire-map";
 
-const TERR_OWNED = 0x4a0b0b;
-const TERR_OWNED_EDGE = 0xef4444;
-const TERR_NEUTRAL = 0x1d232d;
-const TERR_NEUTRAL_EDGE = 0x3a4352;
-const BUTTON_BG = 0x1b2433;
-const BUTTON_EDGE = 0x334155;
-const BUTTON_DISABLED = 0x141a23;
-const BAR_BG = 0x2a3342;
+/* Tested pixel-font steps and the approximate advance of the mono face. */
+const TEXT_STEPS: readonly PixelTextSize[] = [12, 14, 16, 24, 32, 40];
+const CHAR_RATIO = 0.62;
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  safehouse: [
+    "...###...",
+    "..#####..",
+    ".#######.",
+    "#########",
+    ".#.....#.",
+    ".#.#.#.#.",
+    ".#.#.#.#.",
+    ".#..#..#.",
+    ".#######.",
+  ],
+  business: [
+    "..#####..",
+    ".#.....#.",
+    "#########",
+    "#.#.#.#.#",
+    "#########",
+    "#.......#",
+    "#.##.##.#",
+    "#.##.##.#",
+    "#########",
+  ],
+  dice: [
+    "..#####..",
+    ".#.....#.",
+    "#.##....#",
+    "#.##....#",
+    "#.......#",
+    "#....##.#",
+    "#....##.#",
+    ".#.....#.",
+    "..#####..",
+  ],
+} as const;
+
+const DIGITS = ["1", "2", "3", "4", "5", "6"] as const;
 
 const PAD_ACTIONS: readonly MafiaActionType[] = ACTION_ORDER;
 
@@ -79,11 +147,30 @@ export interface MafiaSceneHooks {
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
+/** Largest tested pixel-font step no bigger than `size` (12 is the floor). */
+function step(size: number): PixelTextSize {
+  let best: PixelTextSize = 12;
+  for (const candidate of TEXT_STEPS) {
+    if (candidate <= size) best = candidate;
+  }
+  return best;
+}
+
+function textWidth(value: string, size: number): number {
+  return Math.ceil(value.length * size * CHAR_RATIO);
+}
+
+function fitText(value: string, size: number, maxPx: number): string {
+  const max = Math.max(3, Math.floor(maxPx / (size * CHAR_RATIO)));
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
 export class MafiaEmpireScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: MafiaSceneHooks;
   private readonly session: MafiaSession;
   private root: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private hintText = "";
   private hintTimer: Phaser.Time.TimerEvent | null = null;
   private padVisible = false;
@@ -104,7 +191,12 @@ export class MafiaEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    const deskKey = patternTexture(this, TEX_DESK, DESK, DESK_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, deskKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.root = this.add.container(0, 0);
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -220,6 +312,7 @@ export class MafiaEmpireScene extends Phaser.Scene {
   }
 
   private onResize(): void {
+    this.wall?.setSize(this.scale.width, this.scale.height);
     this.renderAll();
   }
 
@@ -300,19 +393,22 @@ export class MafiaEmpireScene extends Phaser.Scene {
     const height = this.scale.height;
     const margin = clamp(width * 0.015, 8, 14);
     const compact = width < 640 || height < 430;
-    const infoHeight = clamp(height * 0.17, 58, 92);
+    const infoHeight = clamp(height * 0.17, 72, 92);
     const actionCols = compact ? 2 : 3;
     const actionRows = Math.ceil(ACTION_ORDER.length / actionCols);
     const actionGap = 6;
-    const actionH = clamp((height * (compact ? 0.19 : 0.15)) / actionRows, 30, 48);
+    /* 44px keeps every action button a legal touch target. */
+    const actionH = clamp((height * (compact ? 0.19 : 0.15)) / actionRows, 44, 56);
     const actionsHeight = actionRows * actionH + (actionRows - 1) * actionGap;
     const padReserve = this.padVisible ? Math.min(84, height * 0.16) : 0;
     const actionTop = height - margin - actionsHeight - padReserve;
     const mapTop = margin + infoHeight + margin;
-    const mapHeight = Math.max(60, actionTop - 18 - mapTop);
+    const mapHeight = Math.max(44, actionTop - 18 - mapTop);
     const gap = 6;
     const cardW = (width - margin * 2 - gap * (TERRITORY_COLS - 1)) / TERRITORY_COLS;
-    const cardH = Math.min(cardW * 0.72, (mapHeight - gap) / 2);
+    const rows = Math.ceil(TERRITORY_SLOTS / TERRITORY_COLS);
+    const boardH = mapHeight - 26;
+    const cardH = Math.min(cardW * 0.72, Math.max(10, (boardH - gap * (rows - 1) - 8) / rows));
     const actionW = (width - margin * 2 - actionGap * (actionCols - 1)) / actionCols;
     return {
       width,
@@ -332,162 +428,325 @@ export class MafiaEmpireScene extends Phaser.Scene {
     };
   }
 
+  /* -------------------------------- the ledger ------------------------------- */
+
   private drawInfo(layout: Layout): void {
     const { margin, infoHeight, width } = layout;
-    const g = this.add.graphics();
-    this.root?.add(g);
-    g.fillStyle(PANEL, 0.96);
-    g.fillRoundedRect(margin, margin, width - margin * 2, infoHeight, 9);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(margin, margin, width - margin * 2, infoHeight, 9);
+    const x = margin;
+    const y = margin;
+    const w = width - margin * 2;
+    const g = this.graphics();
+    hardShadow(g, x, y, w, infoHeight, 2, INK);
+    bevelRect(g, x, y, w, infoHeight, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(g, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
 
-    const left = margin + 10;
-    const right = width - margin - 10;
-    const top = margin;
-    const titleSize = clamp(infoHeight * 0.16, 8, 13);
-    const smallSize = clamp(infoHeight * 0.12, 7, 10);
-    const timeSize = clamp(infoHeight * 0.26, 12, 22);
-    const { level, state } = this.session;
+    const { level } = this.session;
+    const compact = infoHeight < 88;
+    const timer = formatTime(this.session.remainingSec);
+    const urgent = this.session.remainingSec <= 10;
+    const timerW = textWidth(timer, 16) + 8;
+    if (urgent) pixelRect(g, x + w - timerW - 5, y + 3, timerW, 16, DANGER);
+    const title = compact
+      ? `LV ${this.session.levelIndex} · ${level.name}`
+      : `DON'S OFFICE · LV ${this.session.levelIndex}${this.session.endless ? "+" : ""}`;
+    this.label(x + 6, y + 3, fitText(title, 12, w - timerW - 20), 12, TEXT, 0, 0, true);
+    this.label(x + w - 5, y + 2, timer, 16, urgent ? TEXT : ACCENT, 1, 0, true);
 
-    this.label(
-      left,
-      top + infoHeight * 0.06,
-      `LEVEL ${this.session.levelIndex}${this.session.endless ? "+" : ""} · ${level.name}`,
-      titleSize,
-      TEXT,
-    );
-    this.label(
-      left,
-      top + infoHeight * 0.27,
-      `${state.rank} · ${state.territories}/${MAX_TERRITORIES} wilayah · Hari ${Math.floor(state.day)}`,
-      smallSize,
-      MUTED,
-    );
-    this.label(
-      right,
-      top + infoHeight * 0.04,
-      formatTime(this.session.remainingSec),
-      timeSize,
-      this.session.remainingSec <= 10 ? DANGER : TEXT,
-      1,
-      0,
-    );
-
-    const barW = right - left;
-    const targetY = top + infoHeight * 0.58;
-    this.label(
-      left,
-      targetY - smallSize - 2,
-      `${level.objective === "networth" ? "NET WORTH" : "KAS"} $${formatMoney(this.session.metric)} / $${formatMoney(level.targetMoney)}`,
-      smallSize,
-      MUTED,
-    );
-    this.bar(g, left, targetY, barW, 6, clamp(this.session.metric / Math.max(1, level.targetMoney), 0, 1), SUCCESS_COLOR);
-
-    const rivalY = top + infoHeight * 0.86;
+    const left = x + 6;
+    const right = x + w - 6;
+    const metricPct = clamp(this.session.metric / Math.max(1, level.targetMoney), 0, 1);
     const rivalPct = clamp(this.session.rival, 0, 1);
-    this.label(left, rivalY - smallSize - 2, `RIVAL ${aiTierName(level.ai.skill)}`, smallSize, MUTED);
-    this.label(right, rivalY - smallSize - 2, `${Math.floor(rivalPct * 100)}%`, smallSize, MUTED, 1, 0);
-    this.bar(
+    let rowY = y + 26;
+    let barH = 6;
+    if (!compact) {
+      this.label(left, y + 24, fitText(level.name, 14, w - 12), 14, INK, 0, 0, true);
+      rowY = y + 42;
+      barH = 8;
+    }
+    this.meter(
       g,
       left,
-      rivalY,
-      barW,
-      6,
+      rowY,
+      right,
+      level.objective === "networth" ? "NW" : "KAS",
+      `$${formatMoney(this.session.metric)} / $${formatMoney(level.targetMoney)}`,
+      metricPct,
+      barH,
+      VGA.green,
+    );
+    this.meter(
+      g,
+      left,
+      rowY + 20,
+      right,
+      "RIVAL",
+      `${aiTierName(level.ai.skill)} · ${Math.floor(rivalPct * 100)}%`,
       rivalPct,
-      rivalPct > 0.7 ? DANGER_COLOR : rivalPct > 0.4 ? WARNING_COLOR : SUCCESS_COLOR,
+      barH,
+      rivalPct > 0.7 ? VGA.maroon : rivalPct > 0.4 ? VGA.olive : VGA.green,
     );
   }
 
+  /** One ledger line: caption, sunken segmented track and the figure. */
+  private meter(
+    g: Phaser.GameObjects.Graphics,
+    left: number,
+    y: number,
+    right: number,
+    caption: string,
+    value: string,
+    pct: number,
+    height: number,
+    color: number,
+  ): void {
+    const captionW = textWidth(caption, 12) + 4;
+    const valueW = textWidth(value, 12) + 4;
+    this.label(left, y, caption, 12, MUTED, 0, 0, true);
+    this.label(right, y, value, 12, INK, 1, 0, true);
+    const barX = left + captionW;
+    const barW = Math.max(12, right - valueW - barX);
+    const barY = y + 12;
+    wellRect(g, barX - 1, barY - 1, barW + 2, height + 2, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segments(g, barX, barY, barW, height, pct, color);
+  }
+
+  /** Blocky meter: discrete segments on a 2px grid, never a smooth gradient. */
+  private segments(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = h >= 8 ? 6 : 4;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : SURFACE_DEEP);
+    }
+  }
+
+  /* ------------------------------ the racket map ----------------------------- */
+
   private drawMap(layout: Layout): void {
-    const { width, mapTop, mapHeight, cardW, cardH, gap } = layout;
+    const { margin, width, mapTop, mapHeight, cardW, cardH, gap } = layout;
+    const x = margin;
+    const y = mapTop;
+    const w = width - margin * 2;
+    const h = mapHeight;
+    const { state } = this.session;
+
+    const frame = this.graphics();
+    hardShadow(frame, x, y, w, h, 2, INK);
+    bevelRect(frame, x, y, w, h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(frame, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(frame, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
+
+    this.label(x + 6, y + 3, "WILAYAH · RACKETS", 12, TEXT, 0, 0, true);
+    const ledger = `${state.rank} · ${state.territories}/${MAX_TERRITORIES} · HARI ${Math.floor(state.day)}`;
+    this.label(
+      x + w - 6,
+      y + 3,
+      fitText(ledger, 12, w - textWidth("WILAYAH · RACKETS", 12) - 26),
+      12,
+      TEXT,
+      1,
+      0,
+      true,
+    );
+
+    const ix = x + 4;
+    const iy = y + 22;
+    const iw = w - 8;
+    const ih = h - 26;
+    if (iw <= 8 || ih <= 8) return;
+
+    const mapKey = patternTexture(this, TEX_MAP, FIELD, FIELD_DEEP, DITHER.check25, 4);
+    const board = this.add.tileSprite(ix, iy, iw, ih, mapKey).setOrigin(0, 0);
+    this.root?.add(board);
+
+    const g = this.graphics();
+    bevelRect(g, ix, iy, iw, ih, {
+      light: SURFACE_DEEP,
+      dark: CHROME_LIGHT,
+      thickness: 1,
+      raised: false,
+    });
+
     const cols = TERRITORY_COLS;
     const rows = Math.ceil(TERRITORY_SLOTS / cols);
     const totalW = cardW * cols + gap * (cols - 1);
     const totalH = cardH * rows + gap * (rows - 1);
-    const startX = (width - totalW) / 2;
-    const startY = mapTop + Math.max(0, (mapHeight - totalH - 16) / 2);
-    const g = this.add.graphics();
-    this.root?.add(g);
+    const startX = ix + (iw - totalW) / 2;
+    const startY = iy + Math.max(2, (ih - totalH - 16) / 2);
 
     for (let index = 0; index < TERRITORY_SLOTS; index += 1) {
       const col = index % cols;
       const row = Math.floor(index / cols);
-      const x = startX + col * (cardW + gap);
-      const y = startY + row * (cardH + gap);
-      const owned = index < this.session.state.territories;
-      g.fillStyle(owned ? TERR_OWNED : TERR_NEUTRAL, 1);
-      g.fillRoundedRect(x, y, cardW, cardH, 6);
-      g.lineStyle(owned ? 2 : 1, owned ? TERR_OWNED_EDGE : TERR_NEUTRAL_EDGE, 1);
-      g.strokeRoundedRect(x, y, cardW, cardH, 6);
-      const size = Math.max(6.5, Math.min(11, cardW * 0.11));
-      this.label(x + cardW / 2, y + cardH * 0.24, `W${index + 1}`, size, owned ? TEXT : MUTED, 0.5, 0);
-      this.label(
-        x + cardW / 2,
-        y + cardH * 0.56,
-        owned ? "DIKUASAI" : "NETRAL",
-        Math.max(5.5, size - 1.5),
-        owned ? "#fecaca" : MUTED,
-        0.5,
-        0,
+      this.drawRacket(
+        g,
+        startX + col * (cardW + gap),
+        startY + row * (cardH + gap),
+        cardW,
+        cardH,
+        index,
+        index < state.territories,
       );
     }
 
     const hqY = startY + totalH + 8;
-    if (hqY + 14 < mapTop + mapHeight) {
-      const cx = width / 2;
-      g.fillStyle(0xfbbf24, 1);
-      g.fillCircle(cx - 36, hqY + 6, 7);
-      g.lineStyle(2, 0xf59e0b, 1);
-      g.strokeCircle(cx - 36, hqY + 6, 7);
-      this.label(cx - 25, hqY, "MARKAS", 8, WARNING);
+    if (hqY + 14 < iy + ih) {
+      const cx = ix + iw / 2;
+      pixelEllipse(g, cx - 38, hqY + 6, 6, 6, ACCENT);
+      pixelEllipseOutline(g, cx - 38, hqY + 6, 6, 6, VGA.olive, 2);
+      this.label(cx - 28, hqY, "MARKAS", 12, ACCENT, 0, 0, true);
     }
   }
 
+  /** One racket slot: a stamped safehouse when owned, a dashed plot when not. */
+  private drawRacket(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    index: number,
+    owned: boolean,
+  ): void {
+    const cx = x + w / 2;
+    if (owned) {
+      bevelRect(g, x, y, w, h, {
+        fill: FIELD,
+        light: VGA.red,
+        dark: FIELD_DEEP,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + h - 4, w - 4, 2, ACCENT);
+      if (h >= 40 && w >= 48) {
+        const icon = index % 3 === 0 ? ICONS.safehouse : index % 3 === 1 ? ICONS.business : ICONS.dice;
+        stampSprite(g, icon, { "#": ACCENT }, cx, y + h * 0.42, w >= 110 ? 2 : 1);
+      }
+      this.label(cx, y + 3, `W${index + 1}`, 12, ACCENT, 0.5, 0, true);
+      if (h >= 34) this.label(cx, y + h - 16, "AMAN", 12, TEXT, 0.5, 0, true);
+    } else {
+      this.dashedFrame(g, x, y, w, h, SURFACE_DEEP);
+      this.label(cx, y + 3, `W${index + 1}`, 12, SILVER, 0.5, 0, true);
+      if (h >= 34) this.label(cx, y + h - 16, "KOSONG", 12, SILVER, 0.5, 0, true);
+    }
+  }
+
+  /** Dashed footprint for an unclaimed plot; no fill, so the board shows through. */
+  private dashedFrame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const dash = 3;
+    for (let dx = 0; dx < w; dx += dash * 2) {
+      const run = Math.min(dash, w - dx);
+      pixelRect(g, x + dx, y, run, 1, color);
+      pixelRect(g, x + dx, y + h - 1, run, 1, color);
+    }
+    for (let dy = 0; dy < h; dy += dash * 2) {
+      const run = Math.min(dash, h - dy);
+      pixelRect(g, x, y + dy, 1, run, color);
+      pixelRect(g, x + w - 1, y + dy, 1, run, color);
+    }
+  }
+
+  /* ------------------------------- action bar -------------------------------- */
+
   private drawActions(layout: Layout): void {
     const { margin, actionTop, actionCols, actionW, actionH, actionGap, width } = layout;
+
+    const hint = this.hintText || this.session.level.note;
+    const stripW = width - margin * 2;
+    const strip = this.graphics();
+    wellRect(strip, margin, actionTop - 18, stripW, 16, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(margin + 5, actionTop - 16, fitText(hint, 12, stripW - 10), 12, INK);
+
     ACTION_ORDER.forEach((action, index) => {
       const col = index % actionCols;
       const row = Math.floor(index / actionCols);
       const x = margin + col * (actionW + actionGap);
       const y = actionTop + row * (actionH + actionGap);
       const info = this.actionInfo(action);
-      const g = this.add.graphics();
-      this.root?.add(g);
-      g.fillStyle(info.enabled ? BUTTON_BG : BUTTON_DISABLED, 1);
-      g.fillRoundedRect(x, y, actionW, actionH, 6);
-      g.lineStyle(1, info.enabled ? BUTTON_EDGE : EDGE, info.enabled ? 1 : 0.4);
-      g.strokeRoundedRect(x, y, actionW, actionH, 6);
-      const labelSize = Math.max(6.5, Math.min(11, actionH * 0.3));
+      const primary = action === "extort";
+      const g = this.graphics();
+
+      hardShadow(g, x, y, actionW, actionH, 2, INK);
+      bevelRect(g, x, y, actionW, actionH, {
+        fill: primary ? FIELD : SURFACE,
+        light: primary ? VGA.red : CHROME_LIGHT,
+        dark: primary ? FIELD_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+      if (!info.enabled) {
+        ditherFill(g, x + 2, y + 2, actionW - 4, actionH - 4, SURFACE, SURFACE_DEEP, DITHER.check25, 2);
+      }
+
+      wellRect(g, x + 6, y + 6, 16, 14, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(x + 14, y + 7, DIGITS[index] ?? "", 12, INK, 0.5, 0, true);
+
+      const labelSize = step(actionH >= 40 ? 14 : 12);
+      const labelX = x + 28;
+      const labelW = actionW - 34;
       this.label(
-        x + actionW / 2,
-        y + actionH * 0.18,
-        info.label,
+        labelX,
+        y + 5,
+        fitText(info.label, labelSize, labelW),
         labelSize,
-        info.enabled ? TEXT : MUTED,
-        0.5,
+        info.enabled ? (primary ? TEXT : INK) : MUTED,
         0,
+        0,
+        true,
       );
       this.label(
-        x + actionW / 2,
-        y + actionH * 0.54,
-        info.detail,
-        Math.max(6, labelSize - 1.5),
-        info.enabled ? (action === "extort" ? SUCCESS : ACCENT) : MUTED,
-        0.5,
+        labelX,
+        y + 5 + labelSize + 3,
+        fitText(info.detail, 12, labelW),
+        12,
+        info.enabled ? (primary ? ACCENT : TITLE) : MUTED,
         0,
+        0,
+        true,
       );
+
       if (info.enabled) {
         const zone = this.add.zone(x, y, actionW, actionH).setOrigin(0).setInteractive({ useHandCursor: true });
         zone.on("pointerdown", () => this.perform(action));
         this.root?.add(zone);
       }
     });
-
-    const hint = this.hintText || this.session.level.note;
-    const maxChars = Math.max(16, Math.floor((width - margin * 2) / 5.2));
-    const shown = hint.length > maxChars ? `${hint.slice(0, maxChars - 1)}…` : hint;
-    this.label(margin, actionTop - 14, shown, 8, MUTED);
   }
 
   private actionInfo(action: MafiaActionType): { label: string; detail: string; enabled: boolean } {
@@ -533,38 +792,26 @@ export class MafiaEmpireScene extends Phaser.Scene {
     }
   }
 
-  private bar(
-    g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    pct: number,
-    color: number,
-  ): void {
-    g.fillStyle(BAR_BG, 1);
-    g.fillRoundedRect(x, y, width, height, height / 2);
-    if (pct <= 0) return;
-    g.fillStyle(color, 1);
-    g.fillRoundedRect(x, y, Math.max(height, width * pct), height, height / 2);
+  /* --------------------------------- helpers --------------------------------- */
+
+  private graphics(): Phaser.GameObjects.Graphics {
+    const g = this.add.graphics();
+    this.root?.add(g);
+    return g;
   }
 
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.root?.add(node);
     return node;

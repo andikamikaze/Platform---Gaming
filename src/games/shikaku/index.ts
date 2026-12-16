@@ -116,6 +116,7 @@ export const shikakuGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "size", label: "GRID", initial: "5\u00d75" },

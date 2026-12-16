@@ -1,31 +1,154 @@
+/*
+ * Phaser view for nonogram. Rules, the clock and campaign progress live in
+ * logic.ts/session.ts/levels.ts; this file draws the OS 9x puzzle window - a
+ * silver frame on a dithered teal desktop, sunken paper clue rails, beveled
+ * grid cells and HUD wells - and wires pointer, keyboard and touch-pad input
+ * into the session.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { matchesClue } from "./logic";
 import { MAX_MISTAKES, NonogramSession, formatTime, type MarkResult, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const BOARD_BG = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const FILL = tokenColor("color-text", "dark") ?? 0xe5e7eb;
-const ACCENT = tokenColor("color-warning", "dark") ?? 0xf59e0b;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x22c55e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
-const MUTED = tokenColor("color-text-muted", "dark") ?? 0x94a3b8;
-const TEXT = tokenValue("color-text", "dark");
+const C = cartridge("nonogram");
+
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  paperShade: MIX.silverLight,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  filled: VGA.navy,
+  filledLight: VGA.blue,
+  filledDark: MIX.deepNavy,
+  xInk: MIX.inkMuted,
+  accent: C.accent,
+  reward: C.reward,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  okDeep: MIX.deepGreen,
+  bad: VGA.maroon,
+  badLight: C.danger,
+  gray: VGA.gray,
+} as const;
+
+const DESKTOP_KEY = "nonogram-desktop";
+const TITLE_H = 22;
+const CLUE_PAD = 6;
+const CLUE_GUTTER = 6;
+const CLUE_STEP = 14;
+const HUD_LABELS = ["FILLED", "MISTAKES", "TIME", "BEST"] as const;
+
+/** Tiny heart picture stamped into the title bar. */
+const TITLE_ICON: readonly string[] = [".#.#.", "#####", "#####", ".###.", "..#.."];
+
+/** Checker emblem for the corner block where the two clue rails meet. */
+const CORNER_EMBLEM: readonly string[] = ["#o#o#", "o#o#o", "#o#o#", "o#o#o", "#o#o#"];
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface BoardMetrics {
-  left: number;
-  top: number;
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
   gridX: number;
   gridY: number;
   cell: number;
-  clueFont: number;
-  rowStep: number;
-  colStep: number;
-  boardW: number;
-  boardH: number;
+  clueW: number;
+  clueH: number;
+  statusY: number;
+  statusH: number;
+}
+
+function defaultMetrics(): BoardMetrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudY: 0,
+    hudH: 44,
+    wells: [],
+    boardX: 0,
+    boardY: 0,
+    boardW: 800,
+    boardH: 400,
+    gridX: 0,
+    gridY: 0,
+    cell: 24,
+    clueW: 0,
+    clueH: 0,
+    statusY: 0,
+    statusH: 22,
+  };
+}
+
+type StatusKind = "info" | "good" | "bad";
+
+interface FlashState {
+  x: number;
+  y: number;
+  kind: "wrong" | "hint";
+  step: number;
 }
 
 export interface NonogramSceneHooks {
@@ -39,30 +162,32 @@ export class NonogramScene extends Phaser.Scene {
   private readonly hooks: NonogramSceneHooks;
   private readonly session: NonogramSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
   private boardGfx: Phaser.GameObjects.Graphics | null = null;
   private cellGfx: Phaser.GameObjects.Graphics | null = null;
+  private fxGfx: Phaser.GameObjects.Graphics | null = null;
   private clueLayer: Phaser.GameObjects.Container | null = null;
   private hitLayer: Phaser.GameObjects.Container | null = null;
-  private fxLayer: Phaser.GameObjects.Container | null = null;
+
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
 
   private rowClueTexts: Phaser.GameObjects.Text[][] = [];
   private colClueTexts: Phaser.GameObjects.Text[][] = [];
   private cellRects: Phaser.GameObjects.Rectangle[] = [];
-  private metrics: BoardMetrics = {
-    left: 0,
-    top: 0,
-    gridX: 0,
-    gridY: 0,
-    cell: 24,
-    clueFont: 12,
-    rowStep: 15,
-    colStep: 16,
-    boardW: 0,
-    boardH: 0,
-  };
+  private metrics: BoardMetrics = defaultMetrics();
 
   private cursor = { x: 0, y: 0 };
   private showCursor = false;
+  private flash: FlashState | null = null;
+  private statusMessage = "";
+  private statusKind: StatusKind = "info";
+  private statusTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
 
   constructor(shell: GameShell, hooks: NonogramSceneHooks) {
@@ -77,13 +202,53 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
     this.input.mouse?.disableContextMenu();
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics();
     this.boardGfx = this.add.graphics();
+    this.hudGfx = this.add.graphics();
     this.cellGfx = this.add.graphics();
+    this.fxGfx = this.add.graphics().setDepth(10);
     this.clueLayer = this.add.container(0, 0);
     this.hitLayer = this.add.container(0, 0);
-    this.fxLayer = this.add.container(0, 0);
+
+    this.titleText = this.add
+      .text(0, 0, "NONOGRAM.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+    }
+
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5);
 
     this.buildLevel();
     this.bindInput();
@@ -92,6 +257,8 @@ export class NonogramScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
       this.cancelResult();
+      this.statusTimer?.remove(false);
+      this.statusTimer = null;
       this.input.keyboard?.off("keydown", this.handleKey, this);
     });
   }
@@ -131,18 +298,21 @@ export class NonogramScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.shell.hideDialog("help");
     this.shell.hideDialog("cheats");
+    this.clearStatus();
     this.session.restart();
     this.buildLevel();
   }
 
   nextLevel(): void {
     this.shell.hideDialog("result");
+    this.clearStatus();
     this.session.next();
     this.buildLevel();
   }
 
   toggleXMode(): void {
     this.session.toggleXMode();
+    this.setStatus(this.session.xMode ? "X MODE ON: CLICKS MARK CELLS EMPTY" : "X MODE OFF: CLICKS FILL CELLS");
     this.updateHud();
   }
 
@@ -154,13 +324,16 @@ export class NonogramScene extends Phaser.Scene {
     if (!point) return;
     this.render();
     this.flashHint(point.x, point.y);
+    this.setStatus("HINT: ONE CELL REVEALED", "good");
   }
 
   completeRowCheat(): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
-    if (this.session.completeRow() === null) return;
+    const row = this.session.completeRow();
+    if (row === null) return;
     this.render();
     this.updateHud();
+    this.setStatus(`ROW ${row + 1} COMPLETED`, "good");
   }
 
   solveCheat(): void {
@@ -168,18 +341,21 @@ export class NonogramScene extends Phaser.Scene {
     this.session.solvePicture();
     this.render();
     this.updateHud();
+    this.setStatus("PICTURE SOLVED", "good");
   }
 
   clearMistakesCheat(): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
     this.session.clearMistakes();
     this.updateHud();
+    this.setStatus("MISTAKES CLEARED", "good");
   }
 
   resetTimeCheat(): void {
     if (this.shell.isPaused()) return;
     this.session.resetTime();
     this.updateHud();
+    this.setStatus("CLOCK RESET");
   }
 
   /* ------------------------------ rendering ------------------------------ */
@@ -187,9 +363,10 @@ export class NonogramScene extends Phaser.Scene {
   private buildLevel(): void {
     this.cancelResult();
     this.tweens.killAll();
+    this.flash = null;
+    this.fxGfx?.clear();
     this.clueLayer?.removeAll(true);
     this.hitLayer?.removeAll(true);
-    this.fxLayer?.removeAll(true);
     this.rowClueTexts = [];
     this.colClueTexts = [];
     this.cellRects = [];
@@ -231,108 +408,264 @@ export class NonogramScene extends Phaser.Scene {
 
   private makeClueText(value: number): Phaser.GameObjects.Text {
     return this.add
-      .text(0, 0, String(value), {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: TEXT,
-      })
+      .text(0, 0, String(value), pixelTextStyle(12, hex(COL.ink), { bold: true }))
       .setOrigin(0.5);
   }
 
   private layout(): void {
-    const { width, height } = this.scale;
+    const width = this.scale.width;
+    const height = this.scale.height;
     const cols = this.session.width;
     const rows = this.session.height;
     if (cols < 1 || rows < 1) return;
 
-    const maxRow = Math.max(1, ...this.session.rowClues.map((clue) => clue.length));
-    const maxCol = Math.max(1, ...this.session.colClues.map((clue) => clue.length));
-    const margin = 14;
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
 
-    let clueFont = 12;
-    let cell = 24;
-    for (let pass = 0; pass < 3; pass += 1) {
-      const rowSpace = maxRow * (clueFont + 3) + 10;
-      const colSpace = maxCol * (clueFont + 4) + 8;
-      cell = Math.max(
-        10,
-        Math.min((width - margin * 2 - rowSpace) / cols, (height - margin * 2 - colSpace) / rows, 54),
-      );
-      clueFont = Math.max(8, Math.min(16, Math.floor(cell * 0.42)));
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const windowAvailH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(windowAvailH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (windowAvailH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(100, winY + winH - 10 - innerY);
+
+    const compact = innerH < 320;
+    const hudH = compact ? 36 : 44;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+    const boardX = innerX;
+    const boardY = hudY + hudH + gap;
+    const boardW = innerW;
+    const boardH = Math.max(60, statusY - gap - boardY);
+
+    const wellGap = 6;
+    const wellCount = innerW >= 380 ? 4 : 3;
+    const wellW = Math.floor((innerW - wellGap * (wellCount - 1)) / wellCount);
+    const wells: WellBox[] = [];
+    for (let index = 0; index < wellCount; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
     }
 
-    const rowStep = clueFont + 3;
-    const colStep = clueFont + 4;
-    const rowSpace = maxRow * rowStep + 10;
-    const colSpace = maxCol * colStep + 8;
-    const boardW = rowSpace + cols * cell;
-    const boardH = colSpace + rows * cell;
-    const left = (width - boardW) / 2;
-    const top = (height - boardH) / 2;
+    // Clue rails: fixed 12px numbers, one step per clue, plus a marker gutter.
+    const maxRow = Math.max(1, ...this.session.rowClues.map((clue) => clue.length));
+    const maxCol = Math.max(1, ...this.session.colClues.map((clue) => clue.length));
+    const clueW = maxRow * CLUE_STEP + CLUE_PAD * 2 + CLUE_GUTTER;
+    const clueH = maxCol * CLUE_STEP + CLUE_PAD * 2 + CLUE_GUTTER;
+
+    const inset = 8;
+    const boardAvailW = Math.max(40, boardW - inset * 2 - clueW);
+    const boardAvailH = Math.max(40, boardH - inset * 2 - clueH);
+    const cell = Math.max(8, Math.floor(Math.min(boardAvailW / cols, boardAvailH / rows, 44)));
+    const gridW = cell * cols;
+    const gridH = cell * rows;
+    const totalW = clueW + gridW;
+    const totalH = clueH + gridH;
+    const gridX = boardX + Math.round((boardW - totalW) / 2) + clueW;
+    const gridY = boardY + Math.round((boardH - totalH) / 2) + clueH;
 
     this.metrics = {
-      left,
-      top,
-      gridX: left + rowSpace,
-      gridY: top + colSpace,
-      cell,
-      clueFont,
-      rowStep,
-      colStep,
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      boardX,
+      boardY,
       boardW,
       boardH,
+      gridX,
+      gridY,
+      cell,
+      clueW,
+      clueH,
+      statusY,
+      statusH,
     };
 
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 5);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 40 ? 17 : 15));
+    });
+    this.statusText?.setPosition(innerX + 8, statusY + Math.floor(statusH / 2));
+
+    this.drawChrome();
     this.drawBoard();
     this.positionClues();
     this.positionCells();
     this.render();
+    this.drawHudContent();
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped heart and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(g, TITLE_ICON, { "#": COL.titleInk }, m.titleX + 9, m.titleY + Math.floor(TITLE_H / 2), 2);
+
+    // HUD wells: filled, mistakes, time and best.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+    }
+
+    // Status line under the board.
+    wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
   }
 
   private drawBoard(): void {
-    const gfx = this.boardGfx;
-    if (!gfx) return;
-    const { left, top, boardW, boardH, gridX, gridY, cell } = this.metrics;
-    const cols = this.session.width;
-    const rows = this.session.height;
+    const g = this.boardGfx;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const gridW = this.session.width * m.cell;
+    const gridH = this.session.height * m.cell;
 
-    gfx.clear();
-    gfx.fillStyle(BOARD_BG, 1);
-    gfx.fillRoundedRect(left - 10, top - 10, boardW + 20, boardH + 20, 14);
-    gfx.lineStyle(1, BORDER, 1);
-    gfx.strokeRoundedRect(left - 10, top - 10, boardW + 20, boardH + 20, 14);
+    // Silver board panel with a light dither weave.
+    bevelRect(g, m.boardX, m.boardY, m.boardW, m.boardH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.boardX + 2,
+      m.boardY + 2,
+      m.boardW - 4,
+      m.boardH - 4,
+      COL.frame,
+      COL.paperShade,
+      DITHER.check25,
+      8,
+    );
 
-    for (let index = 0; index <= cols; index += 1) {
-      const x = gridX + index * cell;
-      const major = index === 0 || index === cols || index % 5 === 0;
-      gfx.lineStyle(major ? 2 : 1, BORDER, major ? 1 : 0.4);
-      gfx.lineBetween(x, gridY, x, gridY + rows * cell);
-    }
-    for (let index = 0; index <= rows; index += 1) {
-      const y = gridY + index * cell;
-      const major = index === 0 || index === rows || index % 5 === 0;
-      gfx.lineStyle(major ? 2 : 1, BORDER, major ? 1 : 0.4);
-      gfx.lineBetween(gridX, y, gridX + cols * cell, y);
-    }
+    // Sunken paper clue rails.
+    wellRect(g, m.gridX - m.clueW, m.gridY, m.clueW, gridH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    wellRect(g, m.gridX, m.gridY - m.clueH, gridW, m.clueH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    // Corner block where the rails meet, with a checker emblem.
+    bevelRect(g, m.gridX - m.clueW, m.gridY - m.clueH, m.clueW, m.clueH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    const scale = Math.max(1, Math.min(4, Math.floor(Math.min(m.clueW, m.clueH) / 14)));
+    stampSprite(
+      g,
+      CORNER_EMBLEM,
+      { "#": COL.title, o: COL.reward },
+      m.gridX - m.clueW / 2,
+      m.gridY - m.clueH / 2,
+      scale,
+    );
+
+    // Paper grid bed inside a sunken frame.
+    pixelRect(g, m.gridX, m.gridY, gridW, gridH, COL.paper);
+    bevelRect(g, m.gridX - 2, m.gridY - 2, gridW + 4, gridH + 4, {
+      raised: false,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
   }
 
   private positionClues(): void {
-    const { gridX, gridY, cell, clueFont, rowStep, colStep } = this.metrics;
+    const { gridX, gridY, cell } = this.metrics;
 
     this.rowClueTexts.forEach((texts, y) => {
       const count = texts.length;
       texts.forEach((text, k) => {
-        text.setFontSize(clueFont);
-        text.setPosition(gridX - 10 - (count - k) * rowStep + rowStep / 2, gridY + y * cell + cell / 2);
+        text.setPosition(
+          Math.round(gridX - CLUE_GUTTER - (count - k) * CLUE_STEP + CLUE_STEP / 2),
+          Math.round(gridY + y * cell + cell / 2),
+        );
       });
     });
 
     this.colClueTexts.forEach((texts, x) => {
       const count = texts.length;
       texts.forEach((text, j) => {
-        text.setFontSize(clueFont);
-        text.setPosition(gridX + x * cell + cell / 2, gridY - 8 - (count - j) * colStep + colStep / 2);
+        text.setPosition(
+          Math.round(gridX + x * cell + cell / 2),
+          Math.round(gridY - CLUE_GUTTER - (count - j) * CLUE_STEP + CLUE_STEP / 2),
+        );
       });
     });
   }
@@ -354,50 +687,154 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   private renderCells(): void {
-    const gfx = this.cellGfx;
-    if (!gfx) return;
-    const { gridX, gridY, cell } = this.metrics;
+    const g = this.cellGfx;
+    if (!g) return;
+    const m = this.metrics;
     const cols = this.session.width;
     const rows = this.session.height;
     const phase = this.session.phase;
+    const t = m.cell >= 22 ? 2 : 1;
 
-    gfx.clear();
+    g.clear();
     for (let y = 0; y < rows; y += 1) {
       for (let x = 0; x < cols; x += 1) {
-        const px = gridX + x * cell;
-        const py = gridY + y * cell;
+        const px = m.gridX + x * m.cell;
+        const py = m.gridY + y * m.cell;
         const mark = this.session.markAt(x, y);
         const wanted = this.session.solution[y]?.[x] === 1;
 
         if (phase !== "playing") {
+          bevelRect(g, px, py, m.cell, m.cell, {
+            fill: COL.paper,
+            light: COL.frameLight,
+            dark: COL.frameDark,
+            thickness: 1,
+          });
           if (wanted) {
-            gfx.fillStyle(phase === "won" ? SUCCESS : ACCENT, phase === "won" ? 0.85 : 0.22);
-            gfx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+            if (phase === "won") {
+              bevelRect(g, px + 1, py + 1, m.cell - 2, m.cell - 2, {
+                fill: COL.ok,
+                light: COL.okLight,
+                dark: COL.okDeep,
+                thickness: t,
+              });
+            } else {
+              ditherFill(
+                g,
+                px + 2,
+                py + 2,
+                m.cell - 4,
+                m.cell - 4,
+                COL.paperShade,
+                COL.title,
+                DITHER.check50,
+                2,
+              );
+            }
           }
           continue;
         }
 
         if (mark === 1) {
-          gfx.fillStyle(FILL, 1);
-          gfx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+          // Filled cells press in: navy well with a bright lower lip.
+          bevelRect(g, px, py, m.cell, m.cell, {
+            raised: false,
+            fill: COL.filled,
+            light: COL.filledLight,
+            dark: COL.filledDark,
+            thickness: t,
+          });
+          if (m.cell >= 16) pixelRect(g, px + 3, py + 3, 2, 2, COL.filledLight);
         } else if (mark === 2) {
-          const inset = Math.max(2, cell * 0.26);
-          gfx.lineStyle(Math.max(1.5, cell * 0.06), MUTED, 0.9);
-          gfx.lineBetween(px + inset, py + inset, px + cell - inset, py + cell - inset);
-          gfx.lineBetween(px + cell - inset, py + inset, px + inset, py + cell - inset);
+          // X-marked cells are known-empty sockets.
+          bevelRect(g, px, py, m.cell, m.cell, {
+            raised: false,
+            fill: COL.paper,
+            light: COL.frameLight,
+            dark: COL.frameDark,
+            thickness: 1,
+          });
+          this.drawCross(g, px, py, m.cell, COL.xInk);
+        } else {
+          bevelRect(g, px, py, m.cell, m.cell, {
+            fill: COL.paper,
+            light: COL.frameLight,
+            dark: COL.gray,
+            thickness: t,
+          });
         }
       }
     }
 
-    if (this.showCursor && phase === "playing") {
-      gfx.lineStyle(2, ACCENT, 1);
-      gfx.strokeRect(
-        gridX + this.cursor.x * cell + 1.5,
-        gridY + this.cursor.y * cell + 1.5,
-        cell - 3,
-        cell - 3,
-      );
+    // Five-cell major seams: a dark groove with a light lip.
+    for (let index = 5; index < cols; index += 5) {
+      const x = m.gridX + index * m.cell;
+      pixelRect(g, x - 1, m.gridY, 2, rows * m.cell, COL.frameDark);
+      pixelRect(g, x + 1, m.gridY, 1, rows * m.cell, COL.frameLight);
     }
+    for (let index = 5; index < rows; index += 5) {
+      const y = m.gridY + index * m.cell;
+      pixelRect(g, m.gridX, y - 1, cols * m.cell, 2, COL.frameDark);
+      pixelRect(g, m.gridX, y + 1, cols * m.cell, 1, COL.frameLight);
+    }
+
+    this.drawLineMarkers(g);
+    this.drawCursor(g);
+  }
+
+  private drawCross(
+    g: Phaser.GameObjects.Graphics,
+    px: number,
+    py: number,
+    cell: number,
+    color: number,
+  ): void {
+    const inset = Math.max(3, Math.floor(cell * 0.28));
+    const size = cell >= 18 ? 2 : 1;
+    pixelLine(g, px + inset, py + inset, px + cell - inset - 1, py + cell - inset - 1, color, size);
+    pixelLine(g, px + cell - inset - 1, py + inset, px + inset, py + cell - inset - 1, color, size);
+  }
+
+  /** Green ticks in the rail gutters for rows and columns that match. */
+  private drawLineMarkers(g: Phaser.GameObjects.Graphics): void {
+    const m = this.metrics;
+    const cols = this.session.width;
+    const rows = this.session.height;
+
+    for (let y = 0; y < rows; y += 1) {
+      const clues = this.session.rowClues[y] ?? [];
+      if (clues.length === 0 || !matchesClue(this.session.marks[y] ?? [], clues)) continue;
+      pixelRect(g, m.gridX - CLUE_GUTTER + 1, m.gridY + y * m.cell + 2, 3, m.cell - 4, COL.ok);
+    }
+    for (let x = 0; x < cols; x += 1) {
+      const clues = this.session.colClues[x] ?? [];
+      if (clues.length === 0) continue;
+      const column: number[] = [];
+      for (let y = 0; y < rows; y += 1) column.push(this.session.markAt(x, y) === 1 ? 1 : 0);
+      if (!matchesClue(column, clues)) continue;
+      pixelRect(g, m.gridX + x * m.cell + 2, m.gridY - CLUE_GUTTER + 1, m.cell - 4, 3, COL.ok);
+    }
+  }
+
+  private drawCursor(g: Phaser.GameObjects.Graphics): void {
+    if (!this.showCursor || this.session.phase !== "playing") return;
+    const m = this.metrics;
+    const x = m.gridX + this.cursor.x * m.cell;
+    const y = m.gridY + this.cursor.y * m.cell;
+    const color = this.session.xMode ? VGA.magenta : VGA.yellow;
+    const t = 2;
+    const len = Math.max(4, Math.min(9, Math.floor(m.cell * 0.28)));
+    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
+      [x, y, len, t],
+      [x, y, t, len],
+      [x + m.cell - len, y, len, t],
+      [x + m.cell - t, y, t, len],
+      [x, y + m.cell - t, len, t],
+      [x, y + m.cell - len, t, len],
+      [x + m.cell - len, y + m.cell - t, len, t],
+      [x + m.cell - t, y + m.cell - len, t, len],
+    ];
+    for (const [bx, by, bw, bh] of corners) pixelRect(g, bx, by, bw, bh, color);
   }
 
   private renderClues(): void {
@@ -406,28 +843,116 @@ export class NonogramScene extends Phaser.Scene {
 
     for (let y = 0; y < rows; y += 1) {
       const clues = this.session.rowClues[y] ?? [];
-      const dim = matchesClue(this.session.marks[y] ?? [], clues);
-      for (const text of this.rowClueTexts[y] ?? []) text.setAlpha(dim ? 0.35 : 1);
+      const done = clues.length > 0 && matchesClue(this.session.marks[y] ?? [], clues);
+      const color = clues.length === 0 ? COL.muted : done ? COL.ok : COL.ink;
+      for (const text of this.rowClueTexts[y] ?? []) text.setColor(hex(color));
     }
     for (let x = 0; x < cols; x += 1) {
       const clues = this.session.colClues[x] ?? [];
       const column: number[] = [];
       for (let y = 0; y < rows; y += 1) column.push(this.session.markAt(x, y) === 1 ? 1 : 0);
-      const dim = matchesClue(column, clues);
-      for (const text of this.colClueTexts[x] ?? []) text.setAlpha(dim ? 0.35 : 1);
+      const done = clues.length > 0 && matchesClue(column, clues);
+      const color = clues.length === 0 ? COL.muted : done ? COL.ok : COL.ink;
+      for (const text of this.colClueTexts[x] ?? []) text.setColor(hex(color));
     }
+  }
+
+  private drawHudContent(): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const mistakesWell = m.wells[1];
+    if (!mistakesWell || mistakesWell.w < 140) return;
+
+    // Five mistake sockets; used ones stamp in maroon.
+    const size = m.hudH >= 40 ? 8 : 6;
+    const gap = 2;
+    const total = MAX_MISTAKES * size + (MAX_MISTAKES - 1) * gap;
+    const x0 = mistakesWell.x + mistakesWell.w - 6 - total;
+    const centerY = mistakesWell.y + (m.hudH >= 40 ? 28 : 21);
+    const y0 = Math.round(centerY - size / 2);
+
+    for (let index = 0; index < MAX_MISTAKES; index += 1) {
+      const x = x0 + index * (size + gap);
+      if (index < this.session.mistakes) {
+        bevelRect(g, x, y0, size, size, {
+          raised: false,
+          fill: COL.bad,
+          light: COL.badLight,
+          dark: MIX.deepMaroon,
+          thickness: 1,
+        });
+      } else {
+        bevelRect(g, x, y0, size, size, {
+          raised: false,
+          fill: COL.paper,
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 1,
+        });
+      }
+    }
+  }
+
+  /* --------------------------------- status -------------------------------- */
+
+  private setStatus(message: string, kind: StatusKind = "info", holdMs = 1600): void {
+    this.statusMessage = message;
+    this.statusKind = kind;
+    this.statusTimer?.remove(false);
+    this.statusTimer = this.time.delayedCall(holdMs, () => {
+      this.statusTimer = null;
+      this.statusMessage = "";
+      this.refreshStatus();
+    });
+    this.refreshStatus();
+  }
+
+  private clearStatus(): void {
+    this.statusTimer?.remove(false);
+    this.statusTimer = null;
+    this.statusMessage = "";
+    this.refreshStatus();
+  }
+
+  private refreshStatus(): void {
+    const text = this.statusMessage || this.defaultStatus();
+    const kind: StatusKind = this.statusMessage ? this.statusKind : "info";
+    const color = kind === "good" ? COL.ok : kind === "bad" ? COL.bad : COL.muted;
+    this.statusText?.setText(text).setColor(hex(color));
+  }
+
+  private defaultStatus(): string {
+    if (this.shell.isPaused()) return "PAUSED - P TO RESUME";
+    if (this.shell.isDialogOpen()) return "DIALOG OPEN";
+    if (this.session.phase === "won") return "PICTURE COMPLETE - N FOR NEXT LEVEL";
+    if (this.session.phase === "lost") return "TOO MANY MISTAKES - R TO TRY AGAIN";
+    if (this.session.xMode) return "X MODE - CLICK MARKS CELLS EMPTY";
+    return "CLICK TO FILL / RIGHT-CLICK TO X";
   }
 
   private updateHud(): void {
     const session = this.session;
     this.shell.setChip("level", session.levelLabel);
-    this.shell.setChip("size", `${session.width}×${session.height} · ${session.level.name}`);
+    this.shell.setChip("size", `${session.width}\u00d7${session.height} \u00b7 ${session.level.name}`);
     this.shell.setChip("filled", `${session.filledCount}/${session.width * session.height}`);
     this.shell.setChip("mistakes", `${session.mistakes}/${MAX_MISTAKES}`);
     this.shell.setChip("time", formatTime(session.timeSec));
     const best = session.best;
-    this.shell.setChip("best", best ? String(best.score) : "—");
+    this.shell.setChip("best", best ? String(best.score) : "\u2014");
     this.shell.setChip("status", this.statusLabel());
+
+    this.hudValues[0]?.setText(`${session.filledCount}/${session.width * session.height}`);
+    this.hudValues[1]
+      ?.setText(`${session.mistakes}/${MAX_MISTAKES}`)
+      .setColor(hex(session.mistakes > 0 ? COL.bad : COL.ink));
+    this.hudValues[2]?.setText(formatTime(session.timeSec));
+    this.hudValues[3]?.setText(best ? String(best.score) : "\u2014");
+    this.titleMeta?.setText(`LV ${session.levelIndex} \u00b7 ${session.width}\u00d7${session.height}`);
+
+    this.drawHudContent();
+    this.refreshStatus();
   }
 
   private statusLabel(): string {
@@ -542,7 +1067,14 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   private afterAction(result: MarkResult, x: number, y: number): void {
-    if (result === "wrong") this.flashCell(x, y);
+    if (result === "wrong") {
+      this.flashCell(x, y);
+      this.setStatus(`WRONG CELL - MISTAKE ${this.session.mistakes}/${MAX_MISTAKES}`, "bad");
+    } else if (this.session.phase === "playing") {
+      if (result === "filled") this.setStatus("CELL FILLED", "good");
+      else if (result === "marked") this.setStatus("MARKED EMPTY");
+      else if (result === "cleared") this.setStatus("MARK CLEARED");
+    }
     this.render();
     this.updateHud();
   }
@@ -568,40 +1100,67 @@ export class NonogramScene extends Phaser.Scene {
   /* -------------------------------- effects ------------------------------- */
 
   private flashCell(x: number, y: number): void {
-    const { gridX, gridY, cell } = this.metrics;
-    const rect = this.add
-      .rectangle(gridX + x * cell + 1, gridY + y * cell + 1, cell - 2, cell - 2, DANGER, 0.55)
-      .setOrigin(0, 0);
-    this.fxLayer?.add(rect);
-    this.tweens.add({
-      targets: rect,
-      alpha: 0,
-      duration: 550,
-      ease: "Quad.easeOut",
-      onComplete: () => rect.destroy(),
-    });
+    this.startFlash(x, y, "wrong");
   }
 
   private flashHint(x: number, y: number): void {
-    const { gridX, gridY, cell } = this.metrics;
-    const rect = this.add
-      .rectangle(gridX + x * cell + 1, gridY + y * cell + 1, cell - 2, cell - 2)
-      .setOrigin(0, 0)
-      .setStrokeStyle(3, ACCENT, 1);
-    this.fxLayer?.add(rect);
+    this.startFlash(x, y, "hint");
+  }
+
+  /** Stepped four-frame flash: dithered coverage drops, the frame stays. */
+  private startFlash(x: number, y: number, kind: "wrong" | "hint"): void {
+    const flash: FlashState = { x, y, kind, step: 0 };
+    this.flash = flash;
+    this.drawFlash();
     this.tweens.add({
-      targets: rect,
-      alpha: 0.15,
-      duration: 220,
-      yoyo: true,
-      repeat: 3,
-      onComplete: () => rect.destroy(),
+      targets: flash,
+      step: 3,
+      duration: kind === "hint" ? 640 : 420,
+      ease: steppedEase,
+      onUpdate: () => {
+        if (this.flash === flash) this.drawFlash();
+      },
+      onComplete: () => {
+        if (this.flash !== flash) return;
+        this.flash = null;
+        this.fxGfx?.clear();
+      },
+    });
+  }
+
+  private drawFlash(): void {
+    const g = this.fxGfx;
+    if (!g) return;
+    g.clear();
+    const flash = this.flash;
+    if (!flash) return;
+    const m = this.metrics;
+    const x = m.gridX + flash.x * m.cell;
+    const y = m.gridY + flash.y * m.cell;
+    const wrong = flash.kind === "wrong";
+    const color = wrong ? COL.bad : COL.reward;
+    const light = wrong ? COL.badLight : VGA.white;
+    const pattern =
+      flash.step <= 0
+        ? DITHER.check75
+        : flash.step === 1
+          ? DITHER.check50
+          : flash.step === 2
+            ? DITHER.check25
+            : null;
+    if (pattern) ditherFill(g, x + 1, y + 1, m.cell - 2, m.cell - 2, color, light, pattern, 2);
+    bevelRect(g, x, y, m.cell, m.cell, {
+      raised: true,
+      light,
+      dark: wrong ? MIX.deepMaroon : MIX.deepOlive,
+      thickness: 2,
     });
   }
 
   /* -------------------------------- result -------------------------------- */
 
   private handleWin(result: WinResult): void {
+    this.clearStatus();
     this.updateHud();
     this.cancelResult();
     this.resultTimer = this.time.delayedCall(450, () => {
@@ -633,6 +1192,7 @@ export class NonogramScene extends Phaser.Scene {
   }
 
   private handleLose(): void {
+    this.clearStatus();
     this.updateHud();
     this.cancelResult();
     this.resultTimer = this.time.delayedCall(900, () => {

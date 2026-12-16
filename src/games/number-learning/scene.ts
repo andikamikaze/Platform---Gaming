@@ -1,11 +1,30 @@
 /*
  * Phaser view for Number Learning. All rules and campaign state live in
- * logic.ts/session.ts; this file draws the lesson card, the visual question
- * (shapes, sequences, money, comparison), the answer options or the numeric
- * keypad, and turns pointer, keyboard and touch-pad input into answers.
+ * logic.ts/session.ts; this file draws an OS 9x lesson window - an ivory
+ * question card with a blocky progress meter, a sunken answer well for the
+ * visual question (stamped pixel counters, money, sequences), beveled answer
+ * keys with green/red states and the numeric keypad - and turns pointer,
+ * keyboard and touch-pad input into answers.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   QUESTIONS,
@@ -20,45 +39,158 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { NumberLearningSession } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("number-learning");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1020;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x8b5cf6;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf59e0b;
-const TEXT = tokenValue("color-text", "dark") || "#e2e8f0";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#f87171";
-const TEXT_HINT = tokenValue("color-warning", "dark") || "#f59e0b";
+/* OS 9x chrome: teal dithered desktop, silver window, navy title bar. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const IVORY_SHADE = MIX.silverLight;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const TITLE_INK = VGA.white;
+const SUCCESS = VGA.green;
+const SUCCESS_LIGHT = VGA.lime;
+const SUCCESS_DEEP = MIX.deepGreen;
+const DANGER = VGA.maroon;
+const DANGER_LIGHT = VGA.red;
+const DANGER_DEEP = MIX.deepMaroon;
+const HINT = C.reward;
+const HINT_DEEP = VGA.olive;
 
-const SUCCESS_SOFT = 0x12291f;
-const DANGER_SOFT = 0x2a1216;
-const HINT_SOFT = 0x2b2210;
-
+const TITLE_H = 22;
+const DESKTOP_KEY = "number-learning-desktop";
 const HINT_MS = 1800;
 const AUTO_MS = 700;
 const RESULT_DELAY_MS = 500;
+const PAD_CONTROLS = ["left", "right", "up", "down", "ok", "hint", "skip"] as const;
 
-/* Legacy palette for the counted shapes. */
-const SHAPE_COLORS: Readonly<Record<ShapeKind, number>> = {
-  star: 0xfbbf24,
-  circle: 0x8b5cf6,
-  triangle: 0x14b8a6,
-  square: 0x0ea5e9,
-  heart: 0xf43f5e,
+/** 9x9 title icon: a yellow star on a white-framed navy tile. */
+const TITLE_MARK = [
+  "WWWWWWWWW",
+  "WNNNNNNNW",
+  "WNNNYNNNW",
+  "WNNYYYNNW",
+  "WNYYYYYNW",
+  "WNNYYYNNW",
+  "WNNYNYNNW",
+  "WNNNNNNNW",
+  "WWWWWWWWW",
+] as const;
+
+/* Chunky 8x8 counters stamped for the counted shapes. */
+const SHAPE_ART: Readonly<Record<ShapeKind, readonly string[]>> = {
+  star: [
+    "...AA...",
+    "...AA...",
+    ".AAAAAA.",
+    "AAAAAAAA",
+    ".AAAAAA.",
+    "..AAAA..",
+    ".AA..AA.",
+  ],
+  circle: [
+    "..AAAA..",
+    ".AAAAAA.",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    ".AAAAAA.",
+    "..AAAA..",
+  ],
+  triangle: [
+    "...AA...",
+    "...AA...",
+    "..AAAA..",
+    "..AAAA..",
+    ".AAAAAA.",
+    ".AAAAAA.",
+    "AAAAAAAA",
+    "AAAAAAAA",
+  ],
+  square: [
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+  ],
+  heart: [
+    ".AA..AA.",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    "AAAAAAAA",
+    ".AAAAAA.",
+    "..AAAA..",
+    "...AA...",
+  ],
 };
 
-const COIN_COLORS: Readonly<Record<number, number>> = { 100: 0xe4e4e7, 200: 0xd4d4d8, 500: 0xfde68a, 1000: 0xfcd34d };
-const BILL_COLORS: Readonly<Record<number, number>> = { 2000: 0x9ca3af, 5000: 0xb45309, 10000: 0x7c3aed };
+const SHAPE_TINT: Readonly<Record<ShapeKind, { face: number; shade: number }>> = {
+  star: { face: VGA.yellow, shade: VGA.olive },
+  circle: { face: VGA.blue, shade: VGA.navy },
+  triangle: { face: VGA.teal, shade: MIX.deepTeal },
+  square: { face: VGA.magenta, shade: VGA.purple },
+  heart: { face: VGA.red, shade: VGA.maroon },
+};
+
+/* 3x5 pixel digits stamped on coins, notes and the title bar. */
+const DIGIT_ART: readonly (readonly string[])[] = [
+  ["AAA", "A.A", "A.A", "A.A", "AAA"],
+  [".A.", "AA.", ".A.", ".A.", "AAA"],
+  ["AAA", "..A", "AAA", "A..", "AAA"],
+  ["AAA", "..A", "AAA", "..A", "AAA"],
+  ["A.A", "A.A", "AAA", "..A", "..A"],
+  ["AAA", "A..", "AAA", "..A", "AAA"],
+  ["AAA", "A..", "AAA", "A.A", "AAA"],
+  ["AAA", "..A", "..A", "..A", "..A"],
+  ["AAA", "A.A", "AAA", "A.A", "AAA"],
+  ["AAA", "A.A", "AAA", "..A", "AAA"],
+];
+
+interface TokenTint {
+  face: number;
+  light: number;
+  shade: number;
+  ink: number;
+}
+
+const COIN_TINTS: Readonly<Record<number, TokenTint>> = {
+  100: { face: VGA.silver, light: VGA.white, shade: VGA.gray, ink: VGA.black },
+  200: { face: MIX.silverLight, light: VGA.white, shade: VGA.gray, ink: VGA.black },
+  500: { face: VGA.yellow, light: VGA.white, shade: VGA.olive, ink: VGA.black },
+  1000: { face: VGA.olive, light: VGA.yellow, shade: MIX.deepOlive, ink: VGA.yellow },
+};
+
+const BILL_TINTS: Readonly<Record<number, TokenTint>> = {
+  2000: { face: VGA.gray, light: MIX.silverLight, shade: MIX.inkMuted, ink: VGA.white },
+  5000: { face: MIX.brown, light: MIX.brownLight, shade: MIX.deepMaroon, ink: VGA.yellow },
+  10000: { face: VGA.purple, light: VGA.magenta, shade: MIX.deepPurple, ink: VGA.white },
+};
+
+const PLAIN_TOKEN: TokenTint = { face: VGA.silver, light: VGA.white, shade: VGA.gray, ink: VGA.black };
 
 interface BoardMetrics {
   width: number;
   height: number;
   compact: boolean;
+  tiny: boolean;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
   cardX: number;
   cardY: number;
   cardW: number;
@@ -72,36 +204,38 @@ interface BoardMetrics {
   optionsW: number;
   optionsH: number;
   optionGap: number;
+  feedbackX: number;
   feedbackY: number;
+  feedbackW: number;
+  feedbackH: number;
 }
 
 interface OptionNode {
-  bg: Phaser.GameObjects.Rectangle;
+  /** Invisible interactive rectangle; the beveled face is painted in `face`. */
+  hit: Phaser.GameObjects.Rectangle;
+  face: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   badge: Phaser.GameObjects.Text;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 interface KeyNode {
-  bg: Phaser.GameObjects.Rectangle;
+  hit: Phaser.GameObjects.Rectangle;
+  face: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   key: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 export interface NumberLearningSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
-}
-
-function starPoints(cx: number, cy: number, outer: number, inner: number, spikes: number): Phaser.Math.Vector2[] {
-  const points: Phaser.Math.Vector2[] = [];
-  let angle = -Math.PI / 2;
-  const step = Math.PI / spikes;
-  for (let index = 0; index < spikes * 2; index += 1) {
-    const radius = index % 2 === 0 ? outer : inner;
-    points.push(new Phaser.Math.Vector2(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius));
-    angle += step;
-  }
-  return points;
 }
 
 function optionLabel(question: NumberQuestion, option: QuestionOption): string {
@@ -115,6 +249,7 @@ export class NumberLearningScene extends Phaser.Scene {
   private readonly hooks: NumberLearningSceneHooks;
   private readonly session: NumberLearningSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardObjects: Phaser.GameObjects.GameObject[] = [];
   private optionNodes: OptionNode[] = [];
   private keyNodes: KeyNode[] = [];
@@ -135,7 +270,16 @@ export class NumberLearningScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     this.buildBoard(true);
     this.bindInput();
     this.scale.on("resize", this.handleResize, this);
@@ -185,9 +329,7 @@ export class NumberLearningScene extends Phaser.Scene {
       this.scene.pause();
       return;
     }
-    for (const control of ["left", "right", "up", "down", "ok", "hint", "skip"]) {
-      this.shell.consumePress(0, control);
-    }
+    for (const control of PAD_CONTROLS) this.shell.consumePress(0, control);
     this.scene.resume();
   }
 
@@ -298,47 +440,68 @@ export class NumberLearningScene extends Phaser.Scene {
   private measure(): BoardMetrics {
     const width = this.scale.width;
     const height = this.scale.height;
-    const margin = Math.max(10, Math.min(20, width * 0.03));
+    const margin = Math.max(6, Math.min(16, Math.round(width * 0.02)));
     // The shared touch pad overlays the bottom of the stage.
     const padBand = Math.min(150, Math.max(92, height * 0.18));
-    const usable = Math.max(220, height - padBand - 8);
-    const contentW = Math.max(210, Math.min(width - margin * 2, 720));
-    const compact = usable < 430;
-    const gap = compact ? 8 : 12;
+    const usable = Math.max(200, height - padBand - 8);
+    const winW = Math.max(200, Math.min(width - margin * 2, 720));
+    const winH = Math.max(160, Math.min(usable - margin, 680));
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(Math.max(margin, (usable - winH) / 2));
 
-    const cardX = width / 2 - contentW / 2;
-    const cardY = 6;
-    const cardH = Math.min(compact ? 74 : 88, usable * 0.24);
-    const feedbackY = usable - (compact ? 8 : 12);
-    const regionTop = cardY + cardH + gap;
-    const regionBottom = feedbackY - (compact ? 18 : 24);
-    const regionH = Math.max(120, regionBottom - regionTop);
+    const pad = winW < 360 ? 4 : 6;
+    const innerX = winX + pad;
+    const innerY = winY + TITLE_H + pad;
+    const innerW = winW - pad * 2;
+    const innerH = winH - TITLE_H - pad * 2;
+
+    const compact = innerH < 340;
+    const tiny = innerH < 250;
+    const gap = tiny ? 4 : compact ? 6 : 8;
+
+    const cardH = Math.max(38, Math.min(tiny ? 48 : compact ? 58 : 70, Math.floor(innerH * 0.24)));
+    const feedbackH = tiny ? 14 : 22;
+    const feedbackY = innerY + innerH - feedbackH;
+    const optionsBottom = feedbackY - gap;
+    const regionTop = innerY + cardH + gap;
+    const regionH = Math.max(80, optionsBottom - regionTop);
     const write = this.session.question.type === "write";
     const optionsH = write
-      ? Math.min(regionH * 0.56, compact ? 210 : 260)
-      : Math.min(regionH * 0.5, compact ? 168 : 210);
-    const optionsY = regionBottom - optionsH;
+      ? Math.min(regionH * 0.6, 280)
+      : Math.min(regionH * 0.52, 220);
+    const optionsY = optionsBottom - optionsH;
     const displayY = regionTop;
-    const displayH = Math.max(60, optionsY - gap - displayY);
+    const displayH = Math.max(40, optionsY - gap - displayY);
 
     return {
       width,
       height,
       compact,
-      cardX,
-      cardY,
-      cardW: contentW,
+      tiny,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX: winX + 3,
+      titleY: winY + 3,
+      titleW: winW - 6,
+      cardX: innerX,
+      cardY: innerY,
+      cardW: innerW,
       cardH,
-      displayX: cardX,
+      displayX: innerX,
       displayY,
-      displayW: contentW,
+      displayW: innerW,
       displayH,
-      optionsX: cardX,
+      optionsX: innerX,
       optionsY,
-      optionsW: contentW,
+      optionsW: innerW,
       optionsH,
       optionGap: gap,
+      feedbackX: innerX,
       feedbackY,
+      feedbackW: innerW,
+      feedbackH,
     };
   }
 
@@ -348,22 +511,12 @@ export class NumberLearningScene extends Phaser.Scene {
     this.hintRemaining = 0;
     const metrics = this.measure();
 
+    this.drawWindow(metrics);
     this.drawCard(metrics);
     this.drawDisplay(metrics);
     if (this.session.question.type === "write") this.buildKeypad(metrics);
     else this.buildOptions(metrics);
-
-    this.feedbackText = this.add
-      .text(metrics.width / 2, metrics.feedbackY, "", {
-        fontFamily: UI_FONT,
-        fontSize: metrics.compact ? "11px" : "13px",
-        fontStyle: "bold",
-        color: TEXT_MUTED,
-        align: "center",
-      })
-      .setOrigin(0.5);
-    this.feedbackText.setWordWrapWidth(metrics.cardW, true);
-    this.boardObjects.push(this.feedbackText);
+    this.buildFeedback(metrics);
 
     this.drawOptionStates();
     this.drawKeyStates();
@@ -383,85 +536,149 @@ export class NumberLearningScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0.5,
     originY = 0.5,
     bold = false,
+    family: "ui" | "display" = "ui",
+    align: "left" | "center" = "left",
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.round(size)}px`,
-        fontStyle: bold ? "bold" : "normal",
-        color,
-        align: "center",
+      .text(Math.round(x), Math.round(y), value, {
+        ...pixelTextStyle(size, hex(color), { bold, family }),
+        align,
       })
       .setOrigin(originX, originY);
     this.boardObjects.push(node);
     return node;
   }
 
-  private panel(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    fill: number,
-    stroke: number | null,
-    radius = 14,
-  ): Phaser.GameObjects.Graphics {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, 1);
-    graphics.fillRoundedRect(x, y, w, h, radius);
-    if (stroke !== null) {
-      graphics.lineStyle(1.5, stroke, 1);
-      graphics.strokeRoundedRect(x, y, w, h, radius);
-    }
-    this.boardObjects.push(graphics);
-    return graphics;
+  /* --------------------------------- window ---------------------------------- */
+
+  private drawWindow(m: BoardMetrics): void {
+    this.desktop?.setPosition(0, 0).setSize(this.scale.width, this.scale.height);
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Navy title bar with the stamped star mark.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, TITLE);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, TITLE_DEEP);
+    stampSprite(g, TITLE_MARK, { W: CHROME_LIGHT, N: TITLE, Y: HINT }, m.titleX + 12, m.titleY + Math.floor(TITLE_H / 2), 1);
+
+    this.text(m.titleX + 20, m.titleY + Math.floor(TITLE_H / 2), "ANGKA.EXE", 12, TITLE_INK, 0, 0.5, true);
+    const level =
+      this.session.levelIndex > CAMPAIGN_LEVELS
+        ? `E${this.session.levelIndex - CAMPAIGN_LEVELS}`
+        : `LV ${this.session.levelIndex}`;
+    this.text(m.titleX + m.titleW - 6, m.titleY + Math.floor(TITLE_H / 2), level, 12, TITLE_INK, 1, 0.5, true);
   }
 
-  private drawCard(metrics: BoardMetrics): void {
+  /* ---------------------------------- card ----------------------------------- */
+
+  private drawCard(m: BoardMetrics): void {
     const question = this.session.question;
-    this.panel(metrics.cardX, metrics.cardY, metrics.cardW, metrics.cardH, SURFACE, EDGE, 16);
-    const centerX = metrics.width / 2;
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+
+    // Ivory card: white with a 25% silver dither and a raised bevel.
+    ditherFill(g, m.cardX, m.cardY, m.cardW, m.cardH, PAPER, IVORY_SHADE, DITHER.check25, 2);
+    bevelRect(g, m.cardX, m.cardY, m.cardW, m.cardH, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
     const tag = TYPE_LABELS[question.type] ?? question.type;
-    this.text(
-      centerX,
-      metrics.cardY + 12,
-      `${tag.toUpperCase()} \u00b7 SOAL ${Math.min(this.session.qi + 1, QUESTIONS)}/${QUESTIONS}`,
-      metrics.compact ? 9 : 10,
-      TEXT_HINT,
-      0.5,
-      0,
-      true,
-    );
+    const counter = `SOAL ${Math.min(this.session.qi + 1, QUESTIONS)}/${QUESTIONS}`;
+    const eyebrow = m.cardW < 260 ? counter : `${tag.toUpperCase()} \u00b7 ${counter}`;
+    this.text(m.cardX + 7, m.cardY + 5, eyebrow, 12, TITLE, 0, 0, true);
+
     const prompt = this.text(
-      centerX,
-      metrics.cardY + (metrics.compact ? 28 : 32),
+      m.cardX + 7,
+      m.cardY + 19,
       question.prompt,
-      metrics.compact ? 13 : 15,
-      TEXT,
-      0.5,
+      m.tiny ? 12 : m.compact ? 14 : 16,
+      INK,
+      0,
       0,
       true,
     );
-    prompt.setWordWrapWidth(metrics.cardW - 24, true);
+    prompt.setWordWrapWidth(m.cardW - 14, true);
+
+    this.drawProgress(g, m);
+  }
+
+  /** Twelve pixel blocks: earned (green), missed (red), current (yellow), todo (silver). */
+  private drawProgress(g: Phaser.GameObjects.Graphics, m: BoardMetrics): void {
+    const height = m.tiny ? 4 : 5;
+    const x = m.cardX + 7;
+    const y = m.cardY + m.cardH - height - 5;
+    const width = m.cardW - 14;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const innerX = x + 1;
+    const innerY = y + 1;
+    const innerW = width - 2;
+    const innerH = height - 2;
+    if (innerW <= 0 || innerH <= 0) return;
+
+    const gap = 1;
+    const cell = Math.floor((innerW - (QUESTIONS - 1) * gap) / QUESTIONS);
+    if (cell <= 0) return;
+
+    const done = this.session.qi;
+    const correct = Math.min(this.session.score, done);
+    const answered = this.session.answered;
+    for (let index = 0; index < QUESTIONS; index += 1) {
+      let color: number = IVORY_SHADE;
+      if (index < done) {
+        color = index < correct ? SUCCESS : DANGER;
+      } else if (index === done) {
+        color = answered ? (answered.correct ? SUCCESS : DANGER) : HINT;
+      }
+      pixelRect(g, innerX + index * (cell + gap), innerY, cell, innerH, color);
+    }
   }
 
   /* --------------------------------- display --------------------------------- */
 
-  private drawDisplay(metrics: BoardMetrics): void {
+  private drawDisplay(m: BoardMetrics): void {
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    wellRect(g, m.displayX, m.displayY, m.displayW, m.displayH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
     const question = this.session.question;
-    const x = metrics.displayX;
-    const y = metrics.displayY;
-    const w = metrics.displayW;
-    const h = metrics.displayH;
+    const x = m.displayX + 6;
+    const y = m.displayY + 6;
+    const w = m.displayW - 12;
+    const h = m.displayH - 12;
 
     switch (question.type) {
       case "count":
-        this.drawShapes(question.shape ?? "star", question.n ?? 0, x, y, w, h, 46);
+        this.drawShapes(question.shape ?? "star", question.n ?? 0, x, y, w, h, 52);
         break;
       case "word":
         this.drawWord(question.n ?? 0, x, y, w, h);
@@ -474,7 +691,7 @@ export class NumberLearningScene extends Phaser.Scene {
         this.drawSequence(question, x, y, w, h);
         break;
       case "compare":
-        this.drawCompare(question, x, y, w, h, metrics.compact);
+        this.drawCompare(question, x, y, w, h);
         break;
       case "add":
         this.drawAddition(question, x, y, w, h);
@@ -483,43 +700,28 @@ export class NumberLearningScene extends Phaser.Scene {
         this.drawMoney(question, x, y, w, h);
         break;
       case "write":
-        this.drawWrite(question, x, y, w, h, metrics.compact);
+        this.drawWrite(question, x, y, w, h, m.compact);
         break;
     }
   }
 
-  private drawShape(kind: ShapeKind, cx: number, cy: number, size: number, colorOverride?: number): void {
-    const graphics = this.add.graphics();
-    const color = colorOverride ?? SHAPE_COLORS[kind];
-    const r = size / 2;
-    graphics.fillStyle(color, 1);
-    switch (kind) {
-      case "circle":
-        graphics.fillCircle(cx, cy, r);
-        break;
-      case "square":
-        graphics.fillRoundedRect(cx - r, cy - r, size, size, Math.max(2, size * 0.18));
-        break;
-      case "triangle":
-        graphics.fillTriangle(cx, cy - r, cx + r, cy + r * 0.8, cx - r, cy + r * 0.8);
-        break;
-      case "star":
-        graphics.fillPoints(starPoints(cx, cy, r, r * 0.45, 5), true);
-        break;
-      case "heart":
-        graphics.fillCircle(cx - size * 0.18, cy - size * 0.12, size * 0.26);
-        graphics.fillCircle(cx + size * 0.18, cy - size * 0.12, size * 0.26);
-        graphics.fillTriangle(
-          cx - size * 0.42,
-          cy + size * 0.02,
-          cx + size * 0.42,
-          cy + size * 0.02,
-          cx,
-          cy + size * 0.46,
-        );
-        break;
-    }
-    this.boardObjects.push(graphics);
+  /** Stamps one chunky counter with a one-pixel-art drop shadow. */
+  private stampShape(
+    g: Phaser.GameObjects.Graphics,
+    kind: ShapeKind,
+    cx: number,
+    cy: number,
+    scale: number,
+    colorOverride?: number,
+  ): void {
+    const rows = SHAPE_ART[kind];
+    const tint = SHAPE_TINT[kind];
+    const face = colorOverride ?? tint.face;
+    const shade = colorOverride !== undefined ? MIX.inkMuted : tint.shade;
+    const px = Math.round(cx);
+    const py = Math.round(cy);
+    stampSprite(g, rows, { A: shade }, px + scale, py + scale, scale);
+    stampSprite(g, rows, { A: face }, px, py, scale);
   }
 
   private drawShapes(
@@ -533,153 +735,192 @@ export class NumberLearningScene extends Phaser.Scene {
     colorOverride?: number,
   ): void {
     const total = Math.max(0, Math.min(30, Math.floor(count)));
-    if (total === 0) return;
+    if (total === 0 || w <= 0 || h <= 0) return;
     const cols = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(total))));
     const rows = Math.ceil(total / cols);
-    const cell = Math.max(5, Math.min(maxSize, w / cols, h / rows));
+    const cell = Math.max(8, Math.min(maxSize, w / cols, h / rows));
     const gridW = cols * cell;
     const gridH = rows * cell;
     const startX = x + (w - gridW) / 2 + cell / 2;
     const startY = y + (h - gridH) / 2 + cell / 2;
+    const scale = Math.max(1, Math.round((cell * 0.72) / 8));
+
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
     for (let index = 0; index < total; index += 1) {
       const cx = startX + (index % cols) * cell;
       const cy = startY + Math.floor(index / cols) * cell;
-      this.drawShape(kind, cx, cy, cell * 0.72, colorOverride);
+      this.stampShape(g, kind, cx, cy, scale, colorOverride);
     }
   }
 
-  private drawWord(n: number, x: number, y: number, w: number, h: number): void {
-    const size = Math.max(22, Math.min(46, Math.min(h * 0.4, w / 6)));
-    const node = this.text(x + w / 2, y + h / 2, `\u201c${wordFor(n)}\u201d`, size, "#c4b5fd", 0.5, 0.5, true);
-    node.setWordWrapWidth(w - 20, true);
+  /** Raised ivory card with 25% dither, used for the big display text. */
+  private drawNumberCard(x: number, y: number, w: number, h: number): { cx: number; cy: number } {
+    const pad = Math.max(2, Math.min(12, Math.floor(Math.min(w, h) * 0.12)));
+    const cardX = x + pad;
+    const cardY = y + pad;
+    const cardW = w - pad * 2;
+    const cardH = h - pad * 2;
+    if (cardW > 24 && cardH > 18) {
+      const g = this.add.graphics();
+      this.boardObjects.push(g);
+      ditherFill(g, cardX, cardY, cardW, cardH, PAPER, IVORY_SHADE, DITHER.check25, 2);
+      bevelRect(g, cardX, cardY, cardW, cardH, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+    return { cx: x + w / 2, cy: y + h / 2 };
   }
 
   private drawBigNumber(n: number, x: number, y: number, w: number, h: number): void {
-    this.text(x + w / 2, y + h / 2, String(n), Math.max(36, Math.min(84, h * 0.7)), TEXT, 0.5, 0.5, true);
+    const { cx, cy } = this.drawNumberCard(x, y, w, h);
+    this.text(cx, cy, String(n), h >= 64 ? 32 : 24, TITLE, 0.5, 0.5, true, "display");
+  }
+
+  private drawWord(n: number, x: number, y: number, w: number, h: number): void {
+    const { cx, cy } = this.drawNumberCard(x, y, w, h);
+    const node = this.text(cx, cy, `\u201c${wordFor(n)}\u201d`, h >= 60 ? 32 : 24, TITLE, 0.5, 0.5, true, "display", "center");
+    node.setWordWrapWidth(Math.max(40, w - 16), true);
   }
 
   private drawSequence(question: NumberQuestion, x: number, y: number, w: number, h: number): void {
     const seq = question.seq ?? [];
     const count = Math.max(1, seq.length);
-    const gap = 8;
-    const box = Math.max(28, Math.min(56, (w - gap * (count - 1)) / count, h * 0.5));
+    const gap = 6;
+    const box = Math.max(26, Math.min(56, (w - gap * (count - 1)) / count, h * 0.62));
     const totalW = count * box + gap * (count - 1);
     const startX = x + (w - totalW) / 2;
     const centerY = y + h / 2;
+
     seq.forEach((value, index) => {
-      const bx = startX + index * (box + gap);
+      const bx = Math.round(startX + index * (box + gap));
+      const by = Math.round(centerY - box / 2);
       const missing = value === null || value === undefined;
-      this.panel(
-        bx,
-        centerY - box / 2,
-        box,
-        box,
-        missing ? HINT_SOFT : SURFACE,
-        missing ? HINT : EDGE,
-        12,
-      );
-      this.text(
-        bx + box / 2,
-        centerY,
-        missing ? "?" : String(value),
-        box * 0.46,
-        missing ? TEXT_HINT : TEXT,
-        0.5,
-        0.5,
-        true,
-      );
+      const g = this.add.graphics();
+      this.boardObjects.push(g);
+      if (missing) {
+        wellRect(g, bx, by, box, box, PAPER, {
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      } else {
+        ditherFill(g, bx, by, box, box, PAPER, IVORY_SHADE, DITHER.check25, 2);
+        bevelRect(g, bx, by, box, box, {
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      const size: PixelTextSize = box >= 44 ? 24 : box >= 30 ? 16 : 12;
+      this.text(bx + box / 2, centerY, missing ? "?" : String(value), size, missing ? HINT_DEEP : INK, 0.5, 0.5, true, "display");
     });
   }
 
-  private drawCompare(
-    question: NumberQuestion,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    compact: boolean,
-  ): void {
-    const gap = compact ? 8 : 12;
-    const panelW = (w - gap) / 2;
+  private drawCompare(question: NumberQuestion, x: number, y: number, w: number, h: number): void {
+    const gap = 8;
+    const panelW = Math.floor((w - gap) / 2);
     const sides: Array<[string, number]> = [
       ["KIRI", question.left ?? 0],
       ["KANAN", question.right ?? 0],
     ];
     sides.forEach(([label, count], index) => {
-      const px = x + index * (panelW + gap);
-      this.panel(px, y, panelW, h, SURFACE, EDGE, 12);
-      this.text(px + panelW / 2, y + 10, label, compact ? 8 : 10, TEXT_MUTED, 0.5, 0, true);
-      this.drawShapes("circle", count, px + 6, y + 24, panelW - 12, h - 30, 30, 0x8b5cf6);
+      const px = Math.round(x + index * (panelW + gap));
+      const g = this.add.graphics();
+      this.boardObjects.push(g);
+      ditherFill(g, px, y, panelW, h, PAPER, IVORY_SHADE, DITHER.check25, 2);
+      bevelRect(g, px, y, panelW, h, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      this.text(px + panelW / 2, y + 4, label, 12, TITLE, 0.5, 0, true);
+      this.drawShapes("circle", count, px + 5, y + 18, panelW - 10, h - 24, 30, VGA.blue);
     });
   }
 
   private drawAddition(question: NumberQuestion, x: number, y: number, w: number, h: number): void {
     const a = question.a ?? 0;
     const b = question.b ?? 0;
-    this.text(
-      x + w / 2,
-      y + h * 0.32,
-      `${a} + ${b} = ?`,
-      Math.max(22, Math.min(40, h * 0.3)),
-      TEXT,
-      0.5,
-      0.5,
-      true,
-    );
-    const rowH = h * 0.36;
-    const rowY = y + h * 0.68;
+    this.text(x + w / 2, y + h * 0.28, `${a} + ${b} = ?`, h >= 60 ? 32 : 24, TITLE, 0.5, 0.5, true, "display");
+
+    const rowH = h * 0.4;
+    const rowY = y + h * 0.72;
     const plusW = 20;
     const groupW = Math.min((w - plusW) / 2, 220);
     const leftX = x + w / 2 - plusW / 2 - groupW;
     const rightX = x + w / 2 + plusW / 2;
-    this.drawShapes("circle", a, leftX, rowY - rowH / 2, groupW, rowH, 22, 0x14b8a6);
-    this.text(x + w / 2, rowY, "+", 20, TEXT_MUTED, 0.5, 0.5, true);
-    this.drawShapes("circle", b, rightX, rowY - rowH / 2, groupW, rowH, 22, 0x14b8a6);
+    this.drawShapes("circle", a, leftX, rowY - rowH / 2, groupW, rowH, 22, VGA.teal);
+    this.text(x + w / 2, rowY, "+", 24, INK_MUTED, 0.5, 0.5, true, "display");
+    this.drawShapes("circle", b, rightX, rowY - rowH / 2, groupW, rowH, 22, VGA.teal);
   }
 
   private drawMoney(question: NumberQuestion, x: number, y: number, w: number, h: number): void {
     const coins = question.coins ?? [];
     if (coins.length === 0) return;
-    const gap = 10;
-    const cols = Math.min(coins.length, Math.max(2, Math.floor(w / 72)));
+    const gap = 8;
+    const cols = Math.min(coins.length, Math.max(2, Math.floor(w / 64)));
     const rows = Math.ceil(coins.length / cols);
     const size = Math.max(26, Math.min(56, (w - gap * (cols - 1)) / cols, (h - gap * (rows - 1)) / rows));
     const gridW = cols * size + gap * (cols - 1);
     const gridH = rows * size + gap * (rows - 1);
-    const startX = x + (w - gridW) / 2;
-    const startY = y + (h - gridH) / 2;
+    const startX = Math.round(x + (w - gridW) / 2);
+    const startY = Math.round(y + (h - gridH) / 2);
+
     coins.forEach((value, index) => {
-      const cx = startX + (index % cols) * (size + gap) + size / 2;
-      const cy = startY + Math.floor(index / cols) * (size + gap) + size / 2;
-      this.drawCoin(value, cx, cy, size);
+      const cx = Math.round(startX + (index % cols) * (size + gap) + size / 2);
+      const cy = Math.round(startY + Math.floor(index / cols) * (size + gap) + size / 2);
+      this.drawMoneyToken(value, cx, cy, Math.floor(size));
     });
   }
 
-  private drawCoin(value: number, cx: number, cy: number, size: number): void {
+  private drawMoneyToken(value: number, cx: number, cy: number, size: number): void {
     const bill = value >= 2000;
-    const graphics = this.add.graphics();
+    const tint = (bill ? BILL_TINTS[value] : COIN_TINTS[value]) ?? PLAIN_TOKEN;
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+
     if (bill) {
-      graphics.fillStyle(BILL_COLORS[value] ?? 0x9ca3af, 1);
-      graphics.fillRoundedRect(cx - size / 2, cy - size * 0.3, size, size * 0.6, 4);
-      graphics.lineStyle(1.5, 0xffffff, 0.45);
-      graphics.strokeRoundedRect(cx - size / 2 + 4, cy - size * 0.3 + 4, size - 8, size * 0.6 - 8, 3);
+      const noteW = size;
+      const noteH = Math.max(16, Math.round(size * 0.56));
+      const left = cx - Math.floor(noteW / 2);
+      const top = cy - Math.floor(noteH / 2);
+      pixelRect(g, left, top, noteW, noteH, tint.face);
+      pixelRect(g, left, top, noteW, 2, tint.light);
+      pixelRect(g, left, top, 2, noteH, tint.light);
+      pixelRect(g, left, top + noteH - 2, noteW, 2, tint.shade);
+      pixelRect(g, left + noteW - 2, top, 2, noteH, tint.shade);
+      pixelRect(g, left + 4, top + 3, noteW - 8, 1, tint.shade);
     } else {
-      graphics.fillStyle(COIN_COLORS[value] ?? 0xe4e4e7, 1);
-      graphics.fillCircle(cx, cy, size / 2);
-      graphics.lineStyle(1.5, 0xffffff, 0.55);
-      graphics.strokeCircle(cx, cy, size * 0.36);
+      const radius = Math.floor(size / 2);
+      pixelEllipse(g, cx, cy, radius, radius, tint.face);
+      pixelEllipseOutline(g, cx, cy, radius, radius, tint.shade, 2);
+      pixelEllipseOutline(g, cx, cy, Math.max(1, radius - 4), Math.max(1, radius - 4), tint.light, 1);
     }
-    this.boardObjects.push(graphics);
-    this.text(
-      cx,
-      cy,
-      rupiah(value),
-      Math.max(7, Math.min(11, size * 0.2)),
-      bill ? "#ffffff" : "#3f3f46",
-      0.5,
-      0.5,
-      true,
-    );
+
+    this.stampNumber(g, value, cx, cy, size >= 44 ? 2 : 1, tint.ink);
+  }
+
+  /** Stamps a number with the 3x5 pixel digit set, centred on (cx, cy). */
+  private stampNumber(
+    g: Phaser.GameObjects.Graphics,
+    value: number,
+    cx: number,
+    cy: number,
+    scale: number,
+    color: number,
+  ): void {
+    const text = String(value);
+    const advance = 4 * scale;
+    const total = text.length * advance - scale;
+    let gx = Math.round(cx - total / 2);
+    for (const ch of text) {
+      const rows = DIGIT_ART[Number(ch)];
+      if (rows) stampSprite(g, rows, { A: color }, gx + Math.floor(scale * 1.5), Math.round(cy), scale);
+      gx += advance;
+    }
   }
 
   private drawWrite(
@@ -690,33 +931,34 @@ export class NumberLearningScene extends Phaser.Scene {
     h: number,
     compact: boolean,
   ): void {
-    const topH = h * 0.48;
+    const topH = Math.floor(h * 0.54);
     if (question.mode === "word") {
-      const size = Math.max(20, Math.min(40, Math.min(topH * 0.8, w / 6)));
-      this.text(x + w / 2, y + topH / 2, `\u201c${wordFor(question.n ?? 0)}\u201d`, size, "#c4b5fd", 0.5, 0.5, true);
+      this.drawWord(question.n ?? 0, x, y, w, topH);
     } else {
-      this.drawShapes("circle", question.n ?? 0, x, y, w, topH, 30, 0x8b5cf6);
+      this.drawShapes("circle", question.n ?? 0, x, y, w, topH, 34, VGA.magenta);
     }
 
-    const boxW = Math.min(w - 20, compact ? 180 : 220);
-    const boxH = Math.max(38, Math.min(52, h - topH - 8));
-    const boxX = x + (w - boxW) / 2;
-    const boxY = y + h - boxH;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(0x1c1530, 1);
-    graphics.fillRoundedRect(boxX, boxY, boxW, boxH, 12);
-    graphics.lineStyle(2, 0xa78bfa, 1);
-    graphics.strokeRoundedRect(boxX, boxY, boxW, boxH, 12);
-    this.boardObjects.push(graphics);
+    const boxW = Math.min(w - 8, compact ? 180 : 220);
+    const boxH = Math.max(30, Math.min(44, h - topH - 4));
+    const boxX = Math.round(x + (w - boxW) / 2);
+    const boxY = Math.round(y + h - boxH);
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    wellRect(g, boxX, boxY, boxW, boxH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
     this.bufferText = this.text(
       boxX + boxW / 2,
       boxY + boxH / 2,
       this.bufferLabel(),
-      Math.max(20, boxH * 0.5),
-      "#ddd6fe",
+      boxH >= 38 ? 32 : 24,
+      TITLE,
       0.5,
       0.5,
       true,
+      "display",
     );
   }
 
@@ -731,101 +973,148 @@ export class NumberLearningScene extends Phaser.Scene {
     this.drawKeyStates();
   }
 
-  /* -------------------------------- answers --------------------------------- */
+  /* --------------------------------- answers --------------------------------- */
 
-  private buildOptions(metrics: BoardMetrics): void {
+  private buildOptions(m: BoardMetrics): void {
     const question = this.session.question;
     const options = question.options ?? [];
     const count = Math.max(1, options.length);
     const rows = Math.ceil(count / 2);
-    const gap = metrics.optionGap;
-    const optionW = Math.min(metrics.compact ? 160 : 220, (metrics.optionsW - gap) / 2);
-    const optionH = Math.max(28, Math.min(metrics.compact ? 58 : 74, (metrics.optionsH - gap * (rows - 1)) / rows));
+    const gap = m.optionGap;
+    const optionW = Math.min(m.compact ? 160 : 220, (m.optionsW - gap) / 2);
+    const optionH = Math.max(28, Math.min(m.compact ? 58 : 74, (m.optionsH - gap * (rows - 1)) / rows));
 
     options.forEach((option, index) => {
       const column = index % 2;
       const row = Math.floor(index / 2);
       const gridW = Math.min(2, count) * optionW + (Math.min(2, count) - 1) * gap;
       const gridH = rows * optionH + (rows - 1) * gap;
-      const left = metrics.width / 2 - gridW / 2;
-      const top = metrics.optionsY + (metrics.optionsH - gridH) / 2;
-      const cx = left + column * (optionW + gap) + optionW / 2;
-      const cy = top + row * (optionH + gap) + optionH / 2;
+      const left = Math.round(m.width / 2 - gridW / 2);
+      const top = Math.round(m.optionsY + (m.optionsH - gridH) / 2);
+      const bx = Math.round(left + column * (optionW + gap));
+      const by = Math.round(top + row * (optionH + gap));
+      const width = Math.floor(optionW);
+      const height = Math.floor(optionH);
+      const cx = bx + Math.floor(width / 2);
+      const cy = by + Math.floor(height / 2);
 
-      const bg = this.add
-        .rectangle(cx, cy, optionW, optionH, SURFACE, 1)
-        .setStrokeStyle(2, EDGE, 1)
+      const hit = this.add
+        .rectangle(cx, cy, width, height, VGA.black, 0.001)
         .setInteractive({ useHandCursor: true });
-      this.boardObjects.push(bg);
-      bg.on("pointerdown", () => this.pick(index));
-      bg.on("pointerover", () => {
+      this.boardObjects.push(hit);
+      hit.on("pointerdown", () => this.pick(index));
+      hit.on("pointerover", () => {
         if (!this.canPlay()) return;
         this.focusIndex = index;
         this.drawOptionStates();
       });
 
-      const badge = this.text(cx - optionW / 2 + 10, cy - optionH / 2 + 8, String(index + 1), 9, TEXT_MUTED, 0, 0, true);
-      let label = "";
-      let labelSize = Math.max(14, Math.min(24, optionH * 0.36));
-      if (question.type === "group") {
-        this.drawOptionDots(cx, cy, optionW - 16, optionH - 12, Number(option));
-      } else {
-        label = optionLabel(question, option);
-        if (question.type === "spell") labelSize = Math.max(11, Math.min(16, optionH * 0.26));
-        else if (question.type === "money" || question.type === "compare") labelSize = Math.max(12, Math.min(18, optionH * 0.28));
-      }
-      const text = this.text(cx, cy, label, labelSize, TEXT, 0.5, 0.5, true);
-      text.setWordWrapWidth(optionW - 20, true);
-      this.optionNodes.push({ bg, label: text, badge });
+      const face = this.add.graphics();
+      this.boardObjects.push(face);
+
+      const showBadge = width >= 52 && height >= 30;
+      const badge = this.text(bx + 5, by + 3, String(index + 1), 12, INK_MUTED, 0, 0, true);
+      badge.setVisible(showBadge);
+
+      const label = question.type === "group" ? "" : optionLabel(question, option);
+      const node = this.text(cx, cy, label, this.optionSize(question, height), INK, 0.5, 0.5, true, "ui", "center");
+      node.setWordWrapWidth(Math.max(30, width - 18), true);
+
+      this.optionNodes.push({ hit, face, label: node, badge, left: bx, top: by, width, height });
     });
   }
 
-  private drawOptionDots(cx: number, cy: number, w: number, h: number, count: number): void {
-    const total = Math.max(0, Math.min(30, Math.floor(count)));
-    const cols = Math.min(6, Math.max(1, Math.ceil(Math.sqrt(total))));
-    const rows = Math.ceil(total / cols);
-    const cell = Math.max(3, Math.min(8, w / cols, h / rows));
-    const startX = cx - (cols * cell) / 2 + cell / 2;
-    const startY = cy - (rows * cell) / 2 + cell / 2;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(0x8b5cf6, 1);
-    for (let index = 0; index < total; index += 1) {
-      graphics.fillCircle(startX + (index % cols) * cell, startY + Math.floor(index / cols) * cell, cell * 0.32);
-    }
-    this.boardObjects.push(graphics);
+  private optionSize(question: NumberQuestion, optionH: number): PixelTextSize {
+    if (question.type === "spell") return optionH >= 48 ? 14 : 12;
+    if (question.type === "money" || question.type === "compare") return optionH >= 40 ? 14 : 12;
+    return optionH >= 52 ? 24 : optionH >= 34 ? 16 : 14;
   }
 
-  private buildKeypad(metrics: BoardMetrics): void {
+  /** Chunky pixel blocks for the group-count answer options. */
+  private drawOptionDots(
+    g: Phaser.GameObjects.Graphics,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    count: number,
+    color: number,
+  ): void {
+    const total = Math.max(0, Math.min(30, Math.floor(count)));
+    if (total === 0) return;
+    const cols = Math.min(6, Math.max(1, Math.ceil(Math.sqrt(total))));
+    const rows = Math.ceil(total / cols);
+    const cell = Math.max(2, Math.min(8, Math.floor(Math.min((width - 10) / cols, (height - 10) / rows))));
+    const dot = Math.max(2, Math.floor(cell * 0.72));
+    const startX = Math.round(left + width / 2 - (cols * cell) / 2 + (cell - dot) / 2);
+    const startY = Math.round(top + height / 2 - (rows * cell) / 2 + (cell - dot) / 2);
+    for (let index = 0; index < total; index += 1) {
+      pixelRect(
+        g,
+        startX + (index % cols) * cell,
+        startY + Math.floor(index / cols) * cell,
+        dot,
+        dot,
+        color,
+      );
+    }
+  }
+
+  private buildKeypad(m: BoardMetrics): void {
     const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "ok"];
     const cols = 3;
     const rows = 4;
-    const gap = metrics.optionGap;
-    const keyW = Math.min(96, (metrics.optionsW - gap * (cols - 1)) / cols);
-    const keyH = Math.max(20, Math.min(56, (metrics.optionsH - gap * (rows - 1)) / rows));
+    const gap = m.optionGap;
+    const keyW = Math.min(96, (m.optionsW - gap * (cols - 1)) / cols);
+    const keyH = Math.max(20, Math.min(56, (m.optionsH - gap * (rows - 1)) / rows));
     const gridW = cols * keyW + (cols - 1) * gap;
     const gridH = rows * keyH + (rows - 1) * gap;
-    const left = metrics.width / 2 - gridW / 2;
-    const top = metrics.optionsY + (metrics.optionsH - gridH) / 2;
+    const left = m.width / 2 - gridW / 2;
+    const top = m.optionsY + (m.optionsH - gridH) / 2;
 
     keys.forEach((key, index) => {
       const column = index % cols;
       const row = Math.floor(index / cols);
-      const cx = left + column * (keyW + gap) + keyW / 2;
-      const cy = top + row * (keyH + gap) + keyH / 2;
-      const bg = this.add
-        .rectangle(cx, cy, keyW, keyH, SURFACE, 1)
-        .setStrokeStyle(2, EDGE, 1)
+      const bx = Math.round(left + column * (keyW + gap));
+      const by = Math.round(top + row * (keyH + gap));
+      const width = Math.floor(keyW);
+      const height = Math.floor(keyH);
+      const cx = bx + Math.floor(width / 2);
+      const cy = by + Math.floor(height / 2);
+
+      const hit = this.add
+        .rectangle(cx, cy, width, height, VGA.black, 0.001)
         .setInteractive({ useHandCursor: true });
-      this.boardObjects.push(bg);
-      bg.on("pointerdown", () => this.pressKey(key));
-      bg.on("pointerover", () => {
+      this.boardObjects.push(hit);
+      hit.on("pointerdown", () => this.pressKey(key));
+      hit.on("pointerover", () => {
         if (!this.canPlay()) return;
         this.focusIndex = index;
         this.drawKeyStates();
       });
-      const label = key === "back" ? "\u232b" : key === "ok" ? "Jawab" : key;
-      const size = key === "ok" ? Math.max(10, keyH * 0.24) : Math.max(14, keyH * 0.36);
-      this.keyNodes.push({ bg, label: this.text(cx, cy, label, size, TEXT, 0.5, 0.5, true), key });
+
+      const face = this.add.graphics();
+      this.boardObjects.push(face);
+
+      const label = key === "back" ? "DEL" : key === "ok" ? "Jawab" : key;
+      const size: PixelTextSize =
+        key === "ok" || key === "back"
+          ? height >= 34 ? 14 : 12
+          : height >= 48
+            ? 24
+            : height >= 30
+              ? 16
+              : 14;
+      this.keyNodes.push({
+        hit,
+        face,
+        label: this.text(cx, cy, label, size, INK, 0.5, 0.5, true),
+        key,
+        left: bx,
+        top: by,
+        width,
+        height,
+      });
     });
   }
 
@@ -836,47 +1125,68 @@ export class NumberLearningScene extends Phaser.Scene {
     const reveal = playing && (this.hintRemaining > 0 || this.session.cheats.reveal);
 
     this.optionNodes.forEach((node, index) => {
-      let fill = SURFACE;
-      let stroke = EDGE;
-      let width = 2;
-      let color = TEXT;
-      let alpha = 1;
+      const g = node.face;
+      g.clear();
+
+      let fill: number = CHROME;
+      let light: number = CHROME_LIGHT;
+      let dark: number = CHROME_DARK;
+      let raised = true;
+      let ink: number = INK;
+      let dim = false;
 
       if (answered) {
         if (index === question.answerIndex) {
-          fill = SUCCESS_SOFT;
-          stroke = SUCCESS;
-          width = 3;
-          color = TEXT_SUCCESS;
+          fill = SUCCESS;
+          light = SUCCESS_LIGHT;
+          dark = SUCCESS_DEEP;
+          ink = VGA.white;
         } else if (answered.value === index && !answered.correct) {
-          fill = DANGER_SOFT;
-          stroke = DANGER;
-          width = 3;
-          color = TEXT_DANGER;
+          fill = DANGER;
+          light = DANGER_LIGHT;
+          dark = DANGER_DEEP;
+          raised = false;
+          ink = VGA.white;
         } else {
-          alpha = 0.45;
+          fill = MIX.silverLight;
+          light = CHROME;
+          dark = CHROME_DARK;
+          raised = false;
+          ink = INK_MUTED;
+          dim = true;
         }
       }
-      if (reveal && index === question.answerIndex) {
-        stroke = HINT;
-        width = 3;
-      }
-      if (playing && index === this.focusIndex) {
-        stroke = ACCENT;
-        width = 3;
+
+      bevelRect(g, node.left, node.top, node.width, node.height, {
+        fill,
+        light,
+        dark,
+        raised,
+        thickness: 2,
+      });
+
+      if (question.type === "group") {
+        const option = question.options?.[index];
+        const count = typeof option === "number" ? option : Number(option ?? 0);
+        this.drawOptionDots(g, node.left, node.top, node.width, node.height, count, ink);
       }
 
-      node.bg.setFillStyle(fill, 1).setStrokeStyle(width, stroke, 1).setAlpha(alpha);
-      node.label.setColor(color).setAlpha(alpha);
-      node.badge.setColor(color === TEXT ? TEXT_MUTED : color).setAlpha(alpha);
-      if (playing) node.bg.setInteractive({ useHandCursor: true });
-      else node.bg.disableInteractive();
+      if (reveal && index === question.answerIndex) this.ring(g, node.left, node.top, node.width, node.height, HINT);
+      if (playing && index === this.focusIndex) {
+        this.ring(g, node.left + 3, node.top + 3, node.width - 6, node.height - 6, TITLE);
+      }
+
+      node.label.setColor(hex(ink)).setAlpha(dim ? 0.6 : 1);
+      node.badge.setColor(hex(dim ? INK_MUTED : ink === INK ? INK_MUTED : ink)).setAlpha(dim ? 0.6 : 1);
+      if (playing) node.hit.setInteractive({ useHandCursor: true });
+      else node.hit.disableInteractive();
     });
   }
 
   private drawKeyStates(): void {
     const answered = this.session.answered !== null || this.session.phase !== "playing";
     const selecting = this.session.question.type === "write" && this.session.phase === "playing" && !answered;
+
     this.keyNodes.forEach((node, index) => {
       const enabled =
         selecting &&
@@ -886,14 +1196,84 @@ export class NumberLearningScene extends Phaser.Scene {
             ? this.session.buffer.length > 0
             : true);
       const focused = selecting && index === this.focusIndex;
-      node.bg
-        .setFillStyle(SURFACE, 1)
-        .setStrokeStyle(focused ? 3 : 2, focused ? ACCENT : EDGE, 1)
-        .setAlpha(enabled ? 1 : 0.4);
-      node.label.setAlpha(enabled ? 1 : 0.5).setColor(node.key === "ok" ? TEXT_HINT : TEXT);
-      if (enabled) node.bg.setInteractive({ useHandCursor: true });
-      else node.bg.disableInteractive();
+      const ok = node.key === "ok";
+      const g = node.face;
+      g.clear();
+
+      if (!enabled) {
+        bevelRect(g, node.left, node.top, node.width, node.height, {
+          fill: MIX.silverLight,
+          light: CHROME,
+          dark: CHROME_DARK,
+          raised: false,
+          thickness: 2,
+        });
+      } else if (ok) {
+        bevelRect(g, node.left, node.top, node.width, node.height, {
+          fill: SUCCESS,
+          light: SUCCESS_LIGHT,
+          dark: SUCCESS_DEEP,
+          thickness: 2,
+        });
+      } else {
+        bevelRect(g, node.left, node.top, node.width, node.height, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+
+      if (focused) {
+        this.ring(g, node.left + 3, node.top + 3, node.width - 6, node.height - 6, ok ? VGA.white : TITLE);
+      }
+
+      node.label
+        .setColor(hex(!enabled ? INK_MUTED : ok ? VGA.white : INK))
+        .setAlpha(enabled ? 1 : 0.6);
+      if (enabled) node.hit.setInteractive({ useHandCursor: true });
+      else node.hit.disableInteractive();
     });
+  }
+
+  /** Two-pixel inset ring used for focus and hint states. */
+  private ring(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const t = 2;
+    if (w <= t * 2 || h <= t * 2) return;
+    pixelRect(g, x, y, w, t, color);
+    pixelRect(g, x, y + h - t, w, t, color);
+    pixelRect(g, x, y + t, t, h - t * 2, color);
+    pixelRect(g, x + w - t, y + t, t, h - t * 2, color);
+  }
+
+  private buildFeedback(m: BoardMetrics): void {
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    wellRect(g, m.feedbackX, m.feedbackY, m.feedbackW, m.feedbackH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    this.feedbackText = this.text(
+      m.feedbackX + m.feedbackW / 2,
+      m.feedbackY + m.feedbackH / 2,
+      "",
+      12,
+      INK_MUTED,
+      0.5,
+      0.5,
+      true,
+      "ui",
+      "center",
+    );
+    this.feedbackText.setWordWrapWidth(m.feedbackW - 12, true);
   }
 
   private renderFeedback(): void {
@@ -902,7 +1282,7 @@ export class NumberLearningScene extends Phaser.Scene {
     const question = this.session.question;
     const answered = this.session.answered;
     let message: string;
-    let color = TEXT_MUTED;
+    let color: number = INK_MUTED;
 
     if (this.session.phase === "over") {
       message = this.session.winner === "win" ? "Level tuntas." : "Permainan selesai.";
@@ -911,23 +1291,23 @@ export class NumberLearningScene extends Phaser.Scene {
         message = "Soal dilewati (cheat).";
       } else if (answered.correct) {
         message = `Benar! ${answerText(question)}`;
-        color = TEXT_SUCCESS;
+        color = SUCCESS_DEEP;
       } else {
-        message = `Belum tepat${answered.protected ? " (nyawa dilindungi cheat)" : ""}. Jawaban: ${answerText(question)}`;
-        color = TEXT_DANGER;
+        message = `Belum tepat${answered.protected ? " (nyawa aman)" : ""}. Jawaban: ${answerText(question)}`;
+        color = DANGER;
       }
     } else if (this.session.cheats.reveal) {
       message = "Cheat: jawaban disorot.";
-      color = TEXT_HINT;
+      color = HINT_DEEP;
     } else if (this.hintRemaining > 0) {
       message = `Hint: ${question.hint}`;
-      color = TEXT_HINT;
+      color = HINT_DEEP;
     } else if (question.type === "write") {
       message = "Ketik angkanya, lalu tekan Jawab.";
     } else {
       message = "Pilih jawaban yang benar.";
     }
-    text.setText(message).setColor(color);
+    text.setText(message).setColor(hex(color));
   }
 
   /* -------------------------------- feedback -------------------------------- */

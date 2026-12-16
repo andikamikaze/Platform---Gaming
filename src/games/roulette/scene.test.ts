@@ -14,32 +14,14 @@ vi.mock("phaser", () => {
     add(): this {
       return this;
     }
-    beginPath(): this {
-      return this;
-    }
-    closePath(): this {
+    clear(): this {
       return this;
     }
     destroy(): void {}
-    fillCircle(): this {
-      return this;
-    }
-    fillPath(): this {
-      return this;
-    }
-    fillRoundedRect(): this {
+    fillRect(): this {
       return this;
     }
     fillStyle(): this {
-      return this;
-    }
-    fillTriangle(): this {
-      return this;
-    }
-    lineBetween(): this {
-      return this;
-    }
-    lineStyle(): this {
       return this;
     }
     on(): this {
@@ -66,7 +48,7 @@ vi.mock("phaser", () => {
     setPosition(): this {
       return this;
     }
-    setStrokeStyle(): this {
+    setSize(): this {
       return this;
     }
     setText(): this {
@@ -75,25 +57,17 @@ vi.mock("phaser", () => {
     setVisible(): this {
       return this;
     }
-    slice(): this {
-      return this;
-    }
-    strokeCircle(): this {
-      return this;
-    }
-    strokeRoundedRect(): this {
-      return this;
-    }
   }
 
   class Scene {
     add = {
-      circle: () => new Stub(),
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
       zone: () => new Stub(),
     };
+    textures = { exists: () => true };
     scale = {
       width: 960,
       height: 600,
@@ -182,6 +156,7 @@ describe("roulette scene rendering", () => {
     scene.setPaused(false);
     scene.restartLevel();
     expect(session.levelIndex).toBeGreaterThanOrEqual(1);
+    expect(rouletteGame.meta.pixelArt).toBe(true);
     shell.destroy();
   });
 

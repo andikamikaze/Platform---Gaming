@@ -67,7 +67,13 @@ vi.mock("phaser", () => {
   }
 
   class Scene {
-    add = { container: () => new Stub(), graphics: () => new Stub(), text: () => new Stub() };
+    add = {
+      container: () => new Stub(),
+      graphics: () => new Stub(),
+      text: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = { exists: () => true };
     scale = { width: 960, height: 720, on: () => undefined, off: () => undefined };
     input = {
       on: (event: string, handler: (pointer?: unknown) => void, context?: unknown) => {
@@ -210,6 +216,21 @@ describe("traffic-control game wiring", () => {
     scene.update(0, 16);
     // The hint toast is created on demand; reaching here without throwing is the assertion.
     expect(sessionOf(scene).hint().text.length).toBeGreaterThan(0);
+  });
+
+  it("renders every signal phase plus the jam and crash overlays", () => {
+    const { scene } = mount();
+    const session = sessionOf(scene);
+    // The intro dialog keeps the simulation frozen, so only the view runs.
+    session.state.green = "ew";
+    session.state.yellow = 400;
+    expect(() => scene.update(0, 16)).not.toThrow();
+    session.state.yellow = 0;
+    session.state.gridlock = true;
+    session.state.jamLane = "wb";
+    session.state.crash = true;
+    session.state.crashPos = { x: 480, y: 410 };
+    expect(() => scene.update(0, 16)).not.toThrow();
   });
 
   it("cleans up on scene shutdown", () => {

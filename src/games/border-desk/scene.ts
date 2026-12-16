@@ -1,10 +1,30 @@
 /*
- * Phaser view for Border Desk: the border gate desk with the applicant booth,
- * the document tray, a draggable paper table and the rule book. All rules and
- * campaign state live in logic.ts / levels.ts / session.ts.
+ * Phaser view for Border Desk: the border gate desk drawn as a retro OS 9x
+ * application - dithered teal desktop, silver chrome, navy title bars, ivory
+ * documents resting in sunken wells, green/maroon decision stamps and VT323
+ * counters. All rules and campaign state live in logic.ts / levels.ts /
+ * session.ts; this file only draws and wires input.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   DOC_ORDER,
@@ -19,28 +39,52 @@ import {
 } from "./logic";
 import { BorderDeskSession } from "./session";
 
-const FONT = "Segoe UI, system-ui, -apple-system, sans-serif";
+const C = cartridge("border-desk");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111a2e;
-const PANEL_ALT = tokenColor("color-surface-muted", "dark") ?? 0x16213a;
-const BORDER = tokenColor("color-border", "dark") ?? 0x243149;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x818cf8;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x34d399;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xfbbf24;
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  blotter: MIX.deepTeal,
+  blotterDeep: MIX.deepNavy,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  paper: C.paper,
+  paperShade: MIX.silverLight,
+  ink: C.ink,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  navy: VGA.navy,
+  green: VGA.green,
+  greenLight: VGA.lime,
+  greenDeep: MIX.deepGreen,
+  maroon: VGA.maroon,
+  maroonLight: VGA.red,
+  maroonDeep: MIX.deepMaroon,
+  olive: VGA.olive,
+  oliveDeep: MIX.deepOlive,
+  yellow: VGA.yellow,
+} as const;
 
-const TEXT_CSS = tokenValue("color-text", "dark") || "#e2e8f0";
-const MUTED_CSS = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT_CSS = tokenValue("color-primary", "dark") || "#818cf8";
-const SUCCESS_CSS = tokenValue("color-success", "dark") || "#34d399";
-const DANGER_CSS = tokenValue("color-danger", "dark") || "#f87171";
-const WARNING_CSS = tokenValue("color-warning", "dark") || "#fbbf24";
+const DESKTOP_KEY = "border-desk-desktop";
+const TITLE_H = 22;
 
-const PAPER = 0xf8fafc;
-const PAPER_LINE = 0xcbd5e1;
-const INK = "#0f172a";
-const INK_MUTED = "#64748b";
+/** Short tray labels so 12px text fits the narrowest card. */
+const DOC_SHORT: Record<DocKind, string> = { passport: "Paspor", permit: "Izin", workcard: "Kartu" };
+const DOC_TAB: Record<DocKind, number> = { passport: VGA.navy, permit: VGA.olive, workcard: VGA.maroon };
+
+/* Tiny stamped icons; character grids keep them crisp at any scale. */
+const BOOK_ICON: readonly string[] = ["#####", "#...#", "#.#.#", "#...#", "#####"];
+const DOC_ICON: readonly string[] = ["#####", "#...#", "#.#.#", "#...#", "#####"];
+const CHECK_ICON: readonly string[] = ["....#", "...#.", "..#..", "#.#..", ".#..."];
+const CROSS_ICON: readonly string[] = ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"];
+const INFO_ICON: readonly string[] = [".###.", "#...#", "..#..", ".....", "..#.."];
+
+/** Canvas text style plus the pixel kit's font-family role. */
+type LabelStyle = Phaser.Types.GameObjects.Text.TextStyle & { family?: "ui" | "display" };
 
 interface Rect {
   x: number;
@@ -90,8 +134,11 @@ export class BorderDeskScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: BorderDeskSceneHooks;
   private root: Phaser.GameObjects.Container | null = null;
-  private timerBar: Phaser.GameObjects.Rectangle | null = null;
-  private timerBarBg: Phaser.GameObjects.Rectangle | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private timerGfx: Phaser.GameObjects.Graphics | null = null;
+  private timerText: Phaser.GameObjects.Text | null = null;
+  private stripTimeText: Phaser.GameObjects.Text | null = null;
+  private timerRect: Rect | null = null;
 
   private readonly openDocs = new Map<DocKind, DocPlacement>();
   private readonly marks = new Set<string>();
@@ -103,6 +150,7 @@ export class BorderDeskScene extends Phaser.Scene {
   private rulesOpen = false;
   private focusIndex = 0;
   private lastApplicantKey = "";
+  private lastFeedbackText = "";
   private lastTimeSec = -1;
   private padsVisible = false;
   private busy = false;
@@ -115,10 +163,20 @@ export class BorderDeskScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
     this.input.mouse?.disableContextMenu();
     this.padsVisible = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     this.shell.setPadsVisible(this.padsVisible);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.bindInput();
     this.scale.on("resize", this.build, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -215,9 +273,12 @@ export class BorderDeskScene extends Phaser.Scene {
     this.busy = true;
     this.root?.destroy(true);
     this.root = this.add.container(0, 0);
+    this.desktop?.setPosition(0, 0).setSize(this.scale.width, this.scale.height);
     this.drag = null;
-    this.timerBar = null;
-    this.timerBarBg = null;
+    this.timerGfx = null;
+    this.timerText = null;
+    this.stripTimeText = null;
+    this.timerRect = null;
     this.docNodes.clear();
 
     const applicantKey = `${this.session.day}:${this.session.idx}`;
@@ -225,6 +286,7 @@ export class BorderDeskScene extends Phaser.Scene {
       this.openDocs.clear();
       this.marks.clear();
       this.focusIndex = 0;
+      this.lastFeedbackText = "";
     }
     this.lastApplicantKey = applicantKey;
 
@@ -243,14 +305,14 @@ export class BorderDeskScene extends Phaser.Scene {
     const padInset = this.padsVisible ? Math.min(150, height * 0.28) : 10;
     const bottom = height - padInset;
     const wide = width >= 720;
-    const rulesW = wide ? clamp(width * 0.24, 200, 260) : 0;
+    const rulesW = wide ? clamp(width * 0.25, 220, 280) : 0;
     const deskX = pad + (wide ? rulesW + 8 : 0);
     const deskW = width - deskX - pad;
     const deskH = Math.max(180, bottom - pad * 2);
-    const compact = deskH < 440;
-    const topH = compact ? 54 : 70;
-    const feedbackH = compact ? 28 : 34;
-    const actionsH = compact ? 40 : 48;
+    const compact = deskH < 460;
+    const topH = compact ? 56 : 72;
+    const feedbackH = compact ? 30 : 34;
+    const actionsH = compact ? 42 : 50;
     const gap = 4;
     const tableY = pad + topH + gap;
     const tableH = Math.max(70, deskH - topH - feedbackH - actionsH - gap * 3);
@@ -272,11 +334,12 @@ export class BorderDeskScene extends Phaser.Scene {
     const L = this.computeLayout();
     this.tableRect = L.table;
     if (L.rules) this.buildRulesPanel(L.rules);
-    else if (this.rulesOpen) this.buildRulesOverlay(L);
     this.buildTopStrip(L.top);
     this.buildTable(L.table);
     this.buildFeedback(L.feedback);
     this.buildDecisionButtons(L.actions);
+    // The overlay is drawn last so it actually sits above the table.
+    if (!L.rules && this.rulesOpen) this.buildRulesOverlay(L);
   }
 
   /* ------------------------------- top strip ------------------------------ */
@@ -284,25 +347,32 @@ export class BorderDeskScene extends Phaser.Scene {
   private buildTopStrip(rect: Rect): void {
     const app = this.session.current;
     if (!app) return;
-    const faceSize = Math.max(30, rect.h - 10);
-    const faceX = rect.x + 2;
+    const g = this.add.graphics();
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.root?.add(g);
+
+    const faceSize = Math.max(32, rect.h - 24);
+    const faceX = rect.x + 4;
     const faceY = rect.y + 4;
     this.drawFacePanel(faceX, faceY, faceSize, app.person.face, "person:face");
 
-    const label = this.label(
-      faceX + faceSize / 2,
-      faceY + faceSize + 2,
-      `Pelamar ${this.session.idx + 1}/${this.session.plan.apps.length}`,
-      8,
-      MUTED_CSS,
-    ).setOrigin(0.5, 0);
-    this.root?.add(label);
+    const tagText = faceSize >= 40 ? `PELAMAR ${this.session.idx + 1}/${this.session.plan.apps.length}` : `${this.session.idx + 1}/${this.session.plan.apps.length}`;
+    const tag = this.label(faceX + Math.floor(faceSize / 2), faceY + faceSize + 2, tagText, 12, COL.muted, {}, true).setOrigin(
+      0.5,
+      0,
+    );
+    this.root?.add(tag);
 
     const kinds = presentDocs(app.docs);
     const trayX = faceX + faceSize + 8;
-    const avail = rect.x + rect.w - trayX - 2;
+    const avail = rect.x + rect.w - trayX - 4;
     const gap = 4;
-    const cardW = clamp((avail - gap * (kinds.length - 1)) / Math.max(1, kinds.length), 56, 116);
+    const cardW = clamp(Math.floor((avail - gap * (kinds.length - 1)) / Math.max(1, kinds.length)), 64, 132);
     kinds.forEach((kind, index) => {
       const x = trayX + index * (cardW + gap);
       if (x + cardW > rect.x + rect.w) return;
@@ -310,6 +380,25 @@ export class BorderDeskScene extends Phaser.Scene {
       const focused = index === this.focusIndex % Math.max(1, kinds.length);
       this.buildTrayCard(kind, x, rect.y + 4, cardW, rect.h - 8, open, focused);
     });
+
+    // VT323 counter well in the spare right-hand chrome on wide strips.
+    const usedRight = trayX + kinds.length * (cardW + gap);
+    if (rect.x + rect.w - usedRight >= 124 && rect.h >= 44) {
+      const wellW = 108;
+      const well = { x: rect.x + rect.w - wellW - 4, y: rect.y + 4, w: wellW, h: rect.h - 8 };
+      const hg = this.add.graphics();
+      wellRect(hg, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      this.root?.add(hg);
+      this.root?.add(this.label(well.x + 6, well.y + 4, "WAKTU", 12, COL.muted, {}, true));
+      this.stripTimeText = this.label(well.x + 6, well.y + well.h - 27, `${this.session.timeSec}s`, 24, COL.ink, {
+        family: "display",
+      });
+      this.root?.add(this.stripTimeText);
+    }
   }
 
   private buildTrayCard(
@@ -322,15 +411,27 @@ export class BorderDeskScene extends Phaser.Scene {
     focused: boolean,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(open ? ACCENT : PANEL, open ? 0.28 : 1);
-    g.fillRoundedRect(x, y, w, h, 8);
-    g.lineStyle(1, focused ? ACCENT : BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 8);
+    if (open) {
+      wellRect(g, x, y, w, h, COL.paper, { light: COL.chromeLight, dark: COL.chromeDark, thickness: 2 });
+      ditherFill(g, x + 2, y + 2, w - 4, h - 4, COL.paper, COL.paperShade, DITHER.check25, 4);
+    } else {
+      bevelRect(g, x, y, w, h, {
+        fill: COL.chrome,
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+    }
+    pixelRect(g, x + 2, y + 2, 4, h - 4, DOC_TAB[kind]);
+    if (focused) this.dashedRect(g, x + 2, y + 2, w - 4, h - 4, COL.title, 3, 2, 1);
     this.root?.add(g);
 
-    const title = this.label(x + 7, y + 6, DOC_TYPES[kind].title, 10, TEXT_CSS, { fontStyle: "bold" });
-    const state = this.label(x + 7, y + 20, open ? "di meja" : "ketuk", 8, open ? ACCENT_CSS : MUTED_CSS);
+    const key = DOC_ORDER.indexOf(kind) + 1;
+    const title = this.label(x + 10, y + 6, DOC_SHORT[kind], 12, COL.ink, {}, true);
+    const keyTag = w >= 88 ? this.label(x + w - 5, y + 6, String(key), 12, COL.muted).setOrigin(1, 0) : null;
+    const state = this.label(x + 10, y + Math.max(22, h - 18), open ? "DI MEJA" : "BUKA", 12, open ? COL.green : COL.muted);
     this.root?.add(title);
+    if (keyTag) this.root?.add(keyTag);
     this.root?.add(state);
 
     const hit = this.add
@@ -345,21 +446,47 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private buildRulesPanel(rect: Rect): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-    g.lineStyle(1, BORDER, 1);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.paintTitleBar(g, rect.x + 3, rect.y + 3, rect.w - 6, BOOK_ICON);
     this.root?.add(g);
 
-    const header = this.label(rect.x + 12, rect.y + 10, "BUKU ATURAN", 9, MUTED_CSS);
-    header.setLetterSpacing(1);
+    const header = this.label(rect.x + 18, rect.y + 8, "BUKU ATURAN", 12, COL.titleInk, {}, true);
     this.root?.add(header);
-    const date = this.label(rect.x + 12, rect.y + 26, this.session.plan.today, 13, TEXT_CSS, { fontStyle: "bold" });
-    this.root?.add(date);
-    const sub = this.label(rect.x + 12, rect.y + 44, "Tanggal hari ini", 8, MUTED_CSS);
-    this.root?.add(sub);
 
-    this.layoutRules(rect.x + 12, rect.y + 64, rect.w - 24, rect.h - 74);
+    const dateWell = { x: rect.x + 8, y: rect.y + TITLE_H + 10, w: rect.w - 16, h: 30 };
+    const dateG = this.add.graphics();
+    wellRect(dateG, dateWell.x, dateWell.y, dateWell.w, dateWell.h, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.root?.add(dateG);
+    this.root?.add(
+      this.label(dateWell.x + 6, dateWell.y + 3, this.session.plan.today, 24, COL.ink, { family: "display" }),
+    );
+    this.root?.add(this.label(rect.x + 8, dateWell.y + dateWell.h + 4, "TANGGAL HARI INI", 12, COL.muted, {}, true));
+
+    const dayWell = { x: rect.x + 8, y: rect.y + rect.h - 34, w: rect.w - 16, h: 26 };
+    const dayG = this.add.graphics();
+    wellRect(dayG, dayWell.x, dayWell.y, dayWell.w, dayWell.h, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.root?.add(dayG);
+    this.root?.add(
+      this.label(dayWell.x + 6, dayWell.y + 3, `HARI ${this.session.day}`, 16, COL.ink, { family: "display" }),
+    );
+    this.root?.add(
+      this.label(dayWell.x + dayWell.w - 6, dayWell.y + 6, "SHIFT", 12, COL.muted, {}, true).setOrigin(1, 0),
+    );
+
+    this.layoutRules(rect.x + 10, dateWell.y + dateWell.h + 24, rect.w - 20, dayWell.y - (dateWell.y + dateWell.h + 28));
   }
 
   private buildRulesOverlay(L: DeskLayout): void {
@@ -370,16 +497,32 @@ export class BorderDeskScene extends Phaser.Scene {
       h: L.desk.y + L.desk.h - (L.top.y + L.top.h + 4),
     };
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 0.98);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-    g.lineStyle(1, ACCENT, 0.8);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    hardShadow(g, rect.x + 2, rect.y + 2, rect.w, rect.h, 3);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.paintTitleBar(g, rect.x + 3, rect.y + 3, rect.w - 6, BOOK_ICON);
     this.root?.add(g);
 
-    const title = this.label(rect.x + 12, rect.y + 10, `BUKU ATURAN · ${this.session.plan.today}`, 10, ACCENT_CSS);
-    this.root?.add(title);
-    this.layoutRules(rect.x + 12, rect.y + 30, rect.w - 24, rect.h - 44);
-    this.buildSmallButton(rect.x + rect.w - 64, rect.y + 6, 56, 22, "Tutup", () => {
+    // Click blocker: the overlay owns the desk area while it is open.
+    const blocker = this.add
+      .rectangle(rect.x, rect.y, rect.w, rect.h, 0xffffff, 0.001)
+      .setOrigin(0, 0)
+      .setInteractive();
+    this.root?.add(blocker);
+
+    this.root?.add(
+      this.label(rect.x + 18, rect.y + 8, `BUKU ATURAN · ${this.session.plan.today}`, 12, COL.titleInk, {}, true),
+    );
+
+    const top = rect.y + TITLE_H + 14;
+    const buttonY = rect.y + rect.h - 48;
+    this.layoutRules(rect.x + 12, top, rect.w - 24, buttonY - top - 4);
+
+    this.buildSmallButton(rect.x + 8, buttonY, rect.w - 16, 38, "TUTUP BUKU", () => {
       this.rulesOpen = false;
       this.build();
     });
@@ -387,51 +530,59 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private layoutRules(x: number, y: number, w: number, h: number): void {
     const rules = this.session.plan.rules;
-    if (rules.length === 0) return;
-    for (let size = 12; size >= 8; size -= 1) {
-      const texts = rules.map((rule) =>
-        this.add.text(0, 0, rule.text, {
-          fontFamily: FONT,
-          fontSize: `${size}px`,
-          color: TEXT_CSS,
-          wordWrap: { width: Math.max(60, w - 12) },
-        }),
-      );
-      const total = texts.reduce((sum, text) => sum + text.height + 6, 0);
-      if (total <= h || size === 8) {
-        let cursor = y;
-        texts.forEach((text) => {
-          if (cursor < y + h - 4) {
-            text.setPosition(x + 10, cursor);
-            this.root?.add(text);
-            cursor += text.height + 6;
-          } else {
-            text.destroy();
-          }
-        });
+    if (rules.length === 0 || h <= 0) return;
+    let cursor = y;
+    rules.forEach((rule, index) => {
+      const text = this.label(x + 10, cursor, rule.text, 12, COL.ink, {
+        wordWrap: { width: Math.max(60, w - 14) },
+      });
+      if (cursor + text.height > y + h - 2) {
+        text.destroy();
         return;
       }
-      for (const text of texts) text.destroy();
-    }
+      const bullet = this.add.rectangle(x + 3, cursor + 7, 4, 4, index % 2 === 0 ? COL.navy : COL.maroon);
+      this.root?.add(bullet);
+      this.root?.add(text);
+      cursor += text.height + 6;
+    });
   }
 
   /* --------------------------------- table -------------------------------- */
 
   private buildTable(rect: Rect): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL_ALT, 0.6);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-    g.lineStyle(1, BORDER, 1);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    wellRect(g, rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6, COL.blotter, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    ditherFill(g, rect.x + 5, rect.y + 5, rect.w - 10, rect.h - 10, COL.blotter, COL.blotterDeep, DITHER.check25, 8);
     this.root?.add(g);
 
+    let docTop = 8;
     if (this.session.phase === "work") {
-      const barW = rect.w - 20;
-      this.timerBarBg = this.add.rectangle(rect.x + 10, rect.y + 8, barW, 4, BORDER).setOrigin(0, 0.5);
-      this.timerBar = this.add.rectangle(rect.x + 10, rect.y + 8, barW, 4, ACCENT).setOrigin(0, 0.5);
-      this.root?.add(this.timerBarBg);
-      this.root?.add(this.timerBar);
+      const well = { x: rect.x + 8, y: rect.y + 6, w: rect.w - 16, h: 24 };
+      const tg = this.add.graphics();
+      wellRect(tg, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      this.root?.add(tg);
+      this.root?.add(this.label(well.x + 6, well.y + 4, "WAKTU", 12, COL.muted, {}, true));
+      this.timerText = this.label(well.x + well.w - 6, well.y + 1, "", 16, COL.ink, { family: "display" }).setOrigin(1, 0);
+      this.root?.add(this.timerText);
+      this.timerGfx = this.add.graphics();
+      this.root?.add(this.timerGfx);
+      this.timerRect = { x: well.x + 43, y: well.y + 15, w: Math.max(20, well.w - 95), h: 4 };
       this.drawTimer();
+      docTop = 36;
     }
 
     const app = this.session.current;
@@ -439,20 +590,24 @@ export class BorderDeskScene extends Phaser.Scene {
     const kinds = [...this.openDocs.keys()];
     if (kinds.length === 0) {
       const hint = this.label(
-        rect.x + rect.w / 2,
-        rect.y + rect.h / 2,
+        rect.x + Math.floor(rect.w / 2),
+        rect.y + Math.floor(rect.h / 2) + 8,
         "Ketuk dokumen di atas untuk membukanya",
-        11,
-        MUTED_CSS,
+        12,
+        COL.paperShade,
+        { wordWrap: { width: Math.max(80, rect.w - 40) }, align: "center" },
       ).setOrigin(0.5);
       this.root?.add(hint);
+      const icon = this.add.graphics();
+      stampSprite(icon, DOC_ICON, { "#": COL.paperShade }, rect.x + Math.floor(rect.w / 2), rect.y + Math.floor(rect.h / 2) - 14, 3);
+      this.root?.add(icon);
     } else {
-      this.docWidth = Math.min(rect.w - 16, Math.max(200, rect.w * 0.62));
+      this.docWidth = Math.min(rect.w - 16, Math.max(220, Math.floor(rect.w * 0.64)));
       kinds.forEach((kind, index) => {
         const place = this.openDocs.get(kind);
         if (!place) return;
         const x = clamp(place.x, 0, Math.max(0, rect.w - this.docWidth));
-        const y = clamp(place.y, 0, Math.max(0, rect.h - 96));
+        const y = clamp(place.y, docTop, Math.max(docTop, rect.h - 140));
         place.x = x;
         place.y = y;
         const node = this.buildDoc(kind, rect.x + x, rect.y + y, this.docWidth, index);
@@ -462,13 +617,30 @@ export class BorderDeskScene extends Phaser.Scene {
 
     if (this.session.advice && this.session.phase === "work") {
       const advice = this.add.graphics();
-      advice.fillStyle(WARNING, 0.22);
-      advice.fillRect(rect.x + 1, rect.y + rect.h - 22, rect.w - 2, 21);
+      const box = { x: rect.x + 6, y: rect.y + rect.h - 36, w: rect.w - 12, h: 30 };
+      wellRect(advice, box.x, box.y, box.w, box.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      pixelRect(advice, box.x + 2, box.y + 2, 4, box.h - 4, COL.olive);
       this.root?.add(advice);
-      const label = this.label(rect.x + 8, rect.y + rect.h - 19, this.adviceText(), 9, WARNING_CSS, {
-        wordWrap: { width: rect.w - 16 },
+      const label = this.label(box.x + 12, box.y + 2, this.adviceText(), 12, COL.ink, {
+        wordWrap: { width: box.w - 20 },
+        maxLines: 2,
       });
       this.root?.add(label);
+    }
+
+    if (this.session.freeze && this.session.phase === "work") {
+      const badge = this.add.graphics();
+      const text = "BEKU";
+      const bw = 58;
+      const bx = rect.x + rect.w - bw - 10;
+      const by = rect.y + 38;
+      bevelRect(badge, bx, by, bw, 22, { fill: COL.navy, light: VGA.blue, dark: COL.titleDeep, thickness: 2 });
+      this.root?.add(badge);
+      this.root?.add(this.label(bx + bw / 2, by + 4, text, 12, COL.titleInk, {}, true).setOrigin(0.5, 0));
     }
   }
 
@@ -477,67 +649,70 @@ export class BorderDeskScene extends Phaser.Scene {
     const meta = DOC_TYPES[kind];
     const doc = app?.docs[kind];
     const compact = this.scale.height < 560;
-    const headerH = compact ? 20 : 24;
-    const padding = 7;
-    const rowH = compact ? 14 : 17;
-    const photoSize = compact ? 38 : 46;
+    const headerH = 22;
+    const padding = 8;
+    const rowH = 18;
+    const photoSize = compact ? 40 : 46;
     const fields = doc ? docFields(kind, doc) : [];
     const bodyH = Math.max(meta.photo ? photoSize : 0, fields.length * rowH);
     const height = headerH + bodyH + padding * 2 + 2;
 
     const container = this.add.container(x, y).setDepth(depth);
     const g = this.add.graphics();
-    g.fillStyle(0x000000, 0.25);
-    g.fillRoundedRect(2, 3, width, height, 8);
-    g.fillStyle(PAPER, 1);
-    g.fillRoundedRect(0, 0, width, height, 8);
-    g.lineStyle(1, PAPER_LINE, 1);
-    g.strokeRoundedRect(0, 0, width, height, 8);
-
-    const accent = kind === "passport" ? 0x475569 : kind === "workcard" ? 0xa16207 : ACCENT;
-    g.fillStyle(accent, 1);
-    g.fillRoundedRect(0, 0, 4, headerH, { tl: 8, tr: 0, bl: 0, br: 0 });
-    g.lineStyle(1, PAPER_LINE, 1);
-    g.lineBetween(0, headerH, width, headerH);
+    hardShadow(g, 2, 3, width, height, 3);
+    bevelRect(g, 0, 0, width, height, {
+      fill: COL.paper,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    pixelRect(g, 2, 2, width - 4, headerH - 2, COL.title);
+    pixelRect(g, 2, headerH - 1, width - 4, 1, COL.titleDeep);
+    pixelRect(g, 2, headerH, width - 4, 1, COL.chromeDark);
+    pixelRect(g, 2, headerH + 1, width - 4, 1, COL.chromeLight);
+    pixelRect(g, 2, 2, 4, headerH - 2, DOC_TAB[kind]);
     container.add(g);
 
-    const title = this.add.text(10, compact ? 4 : 5, meta.title, {
-      fontFamily: FONT,
-      fontSize: compact ? "10px" : "11px",
-      fontStyle: "bold",
-      color: INK,
-    });
-    const issuer = this.add
-      .text(width - 8, compact ? 6 : 7, meta.issuer, {
-        fontFamily: FONT,
-        fontSize: "8px",
-        color: INK_MUTED,
-      })
-      .setOrigin(1, 0);
+    const title = this.label(10, 5, meta.title, 12, COL.titleInk, {}, true);
     container.add(title);
-    container.add(issuer);
+    if (width >= 280) {
+      const issuer = this.label(width - 28, 5, meta.issuer, 12, COL.paperShade).setOrigin(1, 0);
+      container.add(issuer);
+    }
 
-    const close = this.add
-      .text(width - 8, compact ? 3 : 4, "\u00d7", { fontFamily: FONT, fontSize: "13px", color: INK_MUTED })
-      .setOrigin(1, 0)
+    const closeX = width - 18;
+    const closeG = this.add.graphics();
+    bevelRect(closeG, closeX, 4, 14, 14, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
+    pixelLine(closeG, closeX + 4, 8, closeX + 9, 13, COL.ink, 1);
+    pixelLine(closeG, closeX + 9, 8, closeX + 4, 13, COL.ink, 1);
+    container.add(closeG);
+    const closeHit = this.add
+      .rectangle(closeX - 2, 2, 18, 18, 0xffffff, 0.001)
+      .setOrigin(0, 0)
       .setInteractive({ useHandCursor: true });
-    close.on("pointerdown", () => this.closeDoc(kind));
-    container.add(close);
+    closeHit.on("pointerdown", () => this.closeDoc(kind));
+    container.add(closeHit);
 
     const bodyY = headerH + padding;
     let fieldX = 10;
+    const refs = this.hintRefs();
     if (meta.photo) {
       const seed = doc && "face" in doc && typeof doc.face === "number" ? doc.face : (app?.person.face ?? 1);
-      this.drawFace(g, 10, bodyY, photoSize, seed, 4);
+      this.drawFace(g, 10, bodyY, photoSize, seed);
       const key = `${kind}:face`;
       if (this.marks.has(key)) {
-        g.lineStyle(2, WARNING, 0.95);
-        g.strokeRoundedRect(9, bodyY - 1, photoSize + 2, photoSize + 2, 4);
+        stampSprite(g, CROSS_ICON, { "#": COL.olive }, 10 + photoSize - 7, bodyY + 6, 2);
+        pixelRect(g, 8, bodyY - 2, photoSize + 4, 2, COL.olive);
+        pixelRect(g, 8, bodyY + photoSize, photoSize + 4, 2, COL.olive);
+        pixelRect(g, 8, bodyY - 2, 2, photoSize + 4, COL.olive);
+        pixelRect(g, 8 + photoSize + 2, bodyY - 2, 2, photoSize + 4, COL.olive);
       }
-      if (this.hintRefs().has(key)) {
-        g.lineStyle(2, DANGER, 1);
-        g.strokeRoundedRect(8, bodyY - 2, photoSize + 4, photoSize + 4, 4);
-      }
+      if (refs.has(key)) this.dashedRect(g, 7, bodyY - 3, photoSize + 6, photoSize + 6, COL.maroon, 3, 2, 2);
       const photoHit = this.add
         .rectangle(10, bodyY, photoSize, photoSize, 0xffffff, 0.001)
         .setOrigin(0, 0)
@@ -548,31 +723,18 @@ export class BorderDeskScene extends Phaser.Scene {
     }
 
     const fieldW = width - fieldX - 8;
-    const refs = this.hintRefs();
     fields.forEach((field, index) => {
       const rowY = bodyY + index * rowH;
       const key = `${kind}:${field.key}`;
-      if (this.marks.has(key)) {
-        g.fillStyle(WARNING, 0.24);
-        g.fillRoundedRect(fieldX - 2, rowY - 1, fieldW + 2, rowH - 1, 3);
+      const marked = this.marks.has(key);
+      const hinted = refs.has(key);
+      if (marked) {
+        ditherFill(g, fieldX - 2, rowY - 1, fieldW + 4, rowH - 1, COL.paper, VGA.lime, DITHER.check25, 2);
+        pixelRect(g, fieldX - 2, rowY - 1, 2, rowH - 1, COL.olive);
       }
-      if (refs.has(key)) {
-        g.lineStyle(1.5, DANGER, 1);
-        g.strokeRoundedRect(fieldX - 2, rowY - 1, fieldW + 2, rowH - 1, 3);
-      }
-      const label = this.add.text(fieldX, rowY + 1, field.label, {
-        fontFamily: FONT,
-        fontSize: compact ? "8px" : "9px",
-        color: INK_MUTED,
-      });
-      const value = this.add
-        .text(fieldX + fieldW, rowY + 1, field.value, {
-          fontFamily: FONT,
-          fontSize: compact ? "8px" : "9px",
-          fontStyle: "bold",
-          color: INK,
-        })
-        .setOrigin(1, 0);
+      if (hinted) this.dashedRect(g, fieldX - 3, rowY - 2, fieldW + 6, rowH, COL.maroon, 3, 2, 2);
+      const label = this.label(fieldX, rowY + 2, field.label, 12, COL.muted);
+      const value = this.label(fieldX + fieldW, rowY + 2, field.value, 12, COL.ink, {}, true).setOrigin(1, 0);
       container.add(label);
       container.add(value);
       const hit = this.add
@@ -583,16 +745,22 @@ export class BorderDeskScene extends Phaser.Scene {
       container.add(hit);
     });
 
+    const grip = this.add.graphics();
+    for (let row = 0; row < 3; row += 1) {
+      pixelRect(grip, width - 34, 9 + row * 3, 9, 1, COL.paperShade);
+    }
+    container.add(grip);
+
     const headerHit = this.add
-      .rectangle(0, 0, width - 18, headerH, 0xffffff, 0.001)
+      .rectangle(0, 0, width - 24, headerH, 0xffffff, 0.001)
       .setOrigin(0, 0)
       .setInteractive({ useHandCursor: true });
     headerHit.on("pointerdown", () => this.beginDrag(kind, container, width, height));
     container.add(headerHit);
 
-    const maxHeight = this.tableRect.h - 8;
-    if (maxHeight > 40 && height > maxHeight) {
-      container.setScale(Math.max(0.55, maxHeight / height));
+    const maxHeight = this.tableRect.h - (this.session.phase === "work" ? 44 : 8);
+    if (maxHeight > 30 && height > maxHeight) {
+      container.setScale(Math.max(0.3, maxHeight / height));
     }
 
     this.root?.add(container);
@@ -603,22 +771,45 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private buildFeedback(rect: Rect): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-    g.lineStyle(1, BORDER, 0.8);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
+    wellRect(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
+    const feedback = this.session.feedback;
+    const icon = feedback ? (feedback.ok ? CHECK_ICON : CROSS_ICON) : INFO_ICON;
+    const iconColor = feedback ? (feedback.ok ? COL.green : COL.maroon) : COL.muted;
+    stampSprite(g, icon, { "#": iconColor }, rect.x + 12, rect.y + Math.floor(rect.h / 2), 2);
     this.root?.add(g);
 
-    const feedback = this.session.feedback;
     const text = feedback?.text ?? "Periksa dokumen, cocokkan dengan aturan, lalu putuskan.";
-    const color = feedback ? (feedback.ok ? SUCCESS_CSS : DANGER_CSS) : MUTED_CSS;
-    const label = this.label(rect.x + 10, rect.y + 6, text, rect.h < 32 ? 9 : 10, color, {
-      wordWrap: { width: rect.w - 90 },
-    });
+    const color = feedback ? (feedback.ok ? COL.green : COL.maroon) : COL.muted;
+    const label = this.label(rect.x + 24, rect.y + Math.floor(rect.h / 2), text, 12, color, {
+      wordWrap: { width: rect.w - 106 },
+      maxLines: 2,
+    }).setOrigin(0, 0.5);
     this.root?.add(label);
+    if (feedback && feedback.text !== this.lastFeedbackText) {
+      // Fresh verdict: stamp it in with a stepped pop, never a smooth curve.
+      this.lastFeedbackText = feedback.text;
+      label.setScale(1.2);
+      this.tweens.add({
+        targets: label,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 180,
+        ease: (t: number) => Math.floor(t * 3) / 3,
+      });
+    }
 
     if (!this.computeLayout().rules) {
-      this.buildSmallButton(rect.x + rect.w - 72, rect.y + 5, 64, rect.h - 10, "Aturan", () => {
+      this.buildSmallButton(rect.x + rect.w - 78, rect.y + 4, 74, rect.h - 8, "ATURAN", () => {
         this.rulesOpen = !this.rulesOpen;
         this.build();
       });
@@ -635,21 +826,33 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private buildDecisionButtons(rect: Rect): void {
     const gap = 8;
-    const w = (rect.w - gap) / 2;
-    this.buildActionButton(rect.x, rect.y, w, rect.h, "Tolak  (D)", DANGER, () => this.decide("deny"));
-    this.buildActionButton(rect.x + w + gap, rect.y, w, rect.h, "Setujui  (A)", SUCCESS, () =>
+    const w = Math.floor((rect.w - gap) / 2);
+    this.buildActionButton(rect.x, rect.y, w, rect.h, "Tolak  (D)", "deny", () => this.decide("deny"));
+    this.buildActionButton(rect.x + w + gap, rect.y, w, rect.h, "Setujui  (A)", "approve", () =>
       this.decide("approve"),
     );
   }
 
   /* -------------------------------- buttons -------------------------------- */
 
-  private buildActionButton(x: number, y: number, w: number, h: number, text: string, color: number, onClick: () => void): void {
+  private buildActionButton(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    text: string,
+    kind: "approve" | "deny",
+    onClick: () => void,
+  ): void {
+    const fill = kind === "approve" ? COL.green : COL.maroon;
+    const light = kind === "approve" ? COL.greenLight : COL.maroonLight;
+    const dark = kind === "approve" ? COL.greenDeep : COL.maroonDeep;
     const g = this.add.graphics();
-    g.fillStyle(color, 0.9);
-    g.fillRoundedRect(x, y, w, h, 8);
+    hardShadow(g, x, y, w, h, 2);
+    bevelRect(g, x, y, w, h, { fill, light, dark, thickness: 2 });
+    stampSprite(g, kind === "approve" ? CHECK_ICON : CROSS_ICON, { "#": COL.titleInk }, x + 14, y + Math.floor(h / 2), 2);
     this.root?.add(g);
-    const label = this.label(x + w / 2, y + h / 2, text, h < 44 ? 11 : 13, "#ffffff", { fontStyle: "bold" }).setOrigin(0.5);
+    const label = this.label(x + Math.floor(w / 2) + 6, y + Math.floor(h / 2), text, h < 44 ? 12 : 14, COL.titleInk, {}, true).setOrigin(0.5);
     this.root?.add(label);
     const hit = this.add
       .rectangle(x, y, w, h, 0xffffff, 0.001)
@@ -661,12 +864,14 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private buildSmallButton(x: number, y: number, w: number, h: number, text: string, onClick: () => void): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(x, y, w, h, 6);
-    g.lineStyle(1, BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 6);
+    bevelRect(g, x, y, w, h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
     this.root?.add(g);
-    const label = this.label(x + w / 2, y + h / 2, text, Math.min(10, h - 8), TEXT_CSS).setOrigin(0.5);
+    const label = this.label(x + Math.floor(w / 2), y + Math.floor(h / 2), text, 12, COL.ink, {}, true).setOrigin(0.5);
     this.root?.add(label);
     const hit = this.add
       .rectangle(x, y, w, h, 0xffffff, 0.001)
@@ -682,44 +887,32 @@ export class BorderDeskScene extends Phaser.Scene {
     const L = this.computeLayout();
     const plan = this.session.plan;
     const day = this.session.day;
-    const cardW = Math.min(560, L.width - 24);
-    const x = (L.width - cardW) / 2;
+    const cardW = Math.min(560, Math.max(240, L.width - 24));
+    const x = Math.floor((L.width - cardW) / 2);
     const y = 16;
     const maxH = L.height - (this.padsVisible ? L.padInset : 12) - 24;
 
-    const container = this.add.container(0, 0);
-    const inner: Phaser.GameObjects.GameObject[] = [];
+    const container = this.add.container(x, y);
     const g = this.add.graphics();
-    g.fillStyle(PAPER, 1);
-    g.fillRoundedRect(0, 0, cardW, 420, 12);
-    g.lineStyle(1, PAPER_LINE, 1);
-    g.strokeRoundedRect(0, 0, cardW, 420, 12);
-    inner.push(g);
+    container.add(g);
+    container.add(this.label(18, 8, `HARI ${day} · SHIFT BARU`, 12, COL.titleInk, {}, true));
 
-    let cursor = 18;
-    inner.push(this.add.text(18, cursor, `Hari ${day}`, { fontFamily: FONT, fontSize: "22px", fontStyle: "bold", color: INK }));
-    cursor += 32;
-    inner.push(this.add.text(18, cursor, plan.today, { fontFamily: FONT, fontSize: "12px", color: INK_MUTED }));
-    cursor += 24;
-    inner.push(
-      this.add.text(18, cursor, "Aturan hari ini", { fontFamily: FONT, fontSize: "13px", fontStyle: "bold", color: INK }),
-    );
-    cursor += 20;
+    let cursor = 38;
+    container.add(this.label(16, cursor, `Hari ${day}`, 32, COL.ink, { family: "display" }));
+    cursor += 36;
+    container.add(this.label(16, cursor, plan.today, 14, COL.muted));
+    cursor += 22;
+    container.add(this.label(16, cursor, "ATURAN HARI INI", 12, COL.ink, {}, true));
+    cursor += 18;
 
-    const ruleFont = L.compact ? 9 : 11;
-    plan.rules.forEach((rule, index) => {
-      const text = this.add.text(24, cursor, `• ${rule.text}`, {
-        fontFamily: FONT,
-        fontSize: `${ruleFont}px`,
-        color: INK,
-        wordWrap: { width: cardW - 48 },
-      });
-      inner.push(text);
-      cursor += text.height + 3;
-      if (index === plan.rules.length - 1) cursor += 6;
-    });
+    for (const rule of plan.rules) {
+      container.add(this.add.rectangle(20, cursor + 7, 4, 4, COL.navy));
+      const text = this.label(28, cursor, rule.text, 12, COL.ink, { wordWrap: { width: cardW - 48 } });
+      container.add(text);
+      cursor += Math.max(14, text.height) + 5;
+    }
+    cursor += 6;
 
-    cursor += 4;
     const stats: [string, string][] = [
       ["Pelamar", String(plan.apps.length)],
       ["Waktu per pelamar", `${plan.timeLimit} detik`],
@@ -728,47 +921,48 @@ export class BorderDeskScene extends Phaser.Scene {
       ["Biaya hidup hari ini", String(plan.expenses)],
     ];
     for (const [key, value] of stats) {
-      inner.push(this.add.text(18, cursor, key, { fontFamily: FONT, fontSize: "10px", color: INK_MUTED }));
-      inner.push(
-        this.add
-          .text(cardW - 18, cursor, value, { fontFamily: FONT, fontSize: "10px", fontStyle: "bold", color: INK })
-          .setOrigin(1, 0),
-      );
-      cursor += 16;
+      container.add(this.label(16, cursor, key, 12, COL.muted));
+      container.add(this.label(cardW - 16, cursor, value, 16, COL.ink, { family: "display" }).setOrigin(1, 0));
+      cursor += 20;
     }
 
     cursor += 10;
-    const buttonW = cardW - 36;
-    const bg = this.add.graphics();
-    bg.fillStyle(ACCENT, 1);
-    bg.fillRoundedRect(18, cursor, buttonW, 40, 8);
-    inner.push(bg);
-    inner.push(
-      this.add
-        .text(18 + buttonW / 2, cursor + 20, "Mulai shift  (Spasi)", {
-          fontFamily: FONT,
-          fontSize: "13px",
-          fontStyle: "bold",
-          color: "#ffffff",
-        })
-        .setOrigin(0.5),
+    const buttonW = cardW - 32;
+    const button = this.add.graphics();
+    hardShadow(button, 16, cursor, buttonW, 40, 2);
+    bevelRect(button, 16, cursor, buttonW, 40, {
+      fill: COL.title,
+      light: VGA.blue,
+      dark: COL.titleDeep,
+      thickness: 2,
+    });
+    container.add(button);
+    container.add(
+      this.label(16 + Math.floor(buttonW / 2), cursor + 20, "MULAI SHIFT  (SPASI)", 14, COL.titleInk, {}, true).setOrigin(0.5),
     );
     const hit = this.add
-      .rectangle(18, cursor, buttonW, 40, 0xffffff, 0.001)
+      .rectangle(16, cursor, buttonW, 40, 0xffffff, 0.001)
       .setOrigin(0, 0)
       .setInteractive({ useHandCursor: true });
     hit.on("pointerdown", () => this.beginDay());
-    inner.push(hit);
-
+    container.add(hit);
     cursor += 54;
-    g.clear();
-    g.fillStyle(PAPER, 1);
-    g.fillRoundedRect(0, 0, cardW, cursor, 12);
-    g.lineStyle(1, PAPER_LINE, 1);
-    g.strokeRoundedRect(0, 0, cardW, cursor, 12);
 
-    container.add(inner);
-    container.setPosition(x, y);
+    g.clear();
+    hardShadow(g, 2, 2, cardW, cursor, 3);
+    bevelRect(g, 0, 0, cardW, cursor, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.paintTitleBar(g, 3, 3, cardW - 6, DOC_ICON);
+    wellRect(g, 5, TITLE_H + 8, cardW - 10, cursor - TITLE_H - 13, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+
     container.setScale(Math.min(1, maxH / cursor));
     this.root?.add(container);
   }
@@ -777,29 +971,31 @@ export class BorderDeskScene extends Phaser.Scene {
     const L = this.computeLayout();
     const over = this.session.phase === "over";
     const report = this.session.report;
-    const cardW = Math.min(520, L.width - 24);
+    const cardW = Math.min(540, Math.max(240, L.width - 24));
+    const x = Math.floor((L.width - cardW) / 2);
+    const y = 16;
     const maxH = L.height - (this.padsVisible ? L.padInset : 12) - 24;
-    const container = this.add.container(0, 0);
-    const inner: Phaser.GameObjects.GameObject[] = [];
-    const g = this.add.graphics();
-    inner.push(g);
 
-    let cursor = 18;
-    inner.push(
-      this.add.text(18, cursor, over ? "Kredit habis" : `Hari ${this.session.day} selesai`, {
-        fontFamily: FONT,
-        fontSize: "20px",
-        fontStyle: "bold",
-        color: INK,
+    const container = this.add.container(x, y);
+    const g = this.add.graphics();
+    container.add(g);
+    container.add(this.label(18, 8, over ? "KREDIT HABIS" : "LAPORAN SHIFT", 12, COL.titleInk, {}, true));
+
+    let cursor = 38;
+    container.add(
+      this.label(16, cursor, over ? "Kredit habis" : `Hari ${this.session.day} selesai`, 32, COL.ink, {
+        family: "display",
       }),
     );
-    cursor += 32;
-    inner.push(
-      this.add.text(18, cursor, over ? "Permainan berakhir. Mulai shift baru dari hari 1." : "Laporan shift", {
-        fontFamily: FONT,
-        fontSize: "11px",
-        color: INK_MUTED,
-      }),
+    cursor += 36;
+    container.add(
+      this.label(
+        16,
+        cursor,
+        over ? "Permainan berakhir. Mulai shift baru dari hari 1." : "Laporan shift",
+        14,
+        COL.muted,
+      ),
     );
     cursor += 24;
 
@@ -820,56 +1016,60 @@ export class BorderDeskScene extends Phaser.Scene {
     rows.push(["Skor terbaik", String(this.session.best)]);
 
     for (const [key, value] of rows) {
-      inner.push(this.add.text(18, cursor, key, { fontFamily: FONT, fontSize: "11px", color: INK_MUTED }));
-      inner.push(
-        this.add
-          .text(cardW - 18, cursor, value, { fontFamily: FONT, fontSize: "11px", fontStyle: "bold", color: INK })
-          .setOrigin(1, 0),
-      );
-      cursor += 18;
+      container.add(this.label(16, cursor, key, 12, COL.muted));
+      container.add(this.label(cardW - 16, cursor, value, 16, COL.ink, { family: "display" }).setOrigin(1, 0));
+      cursor += 20;
     }
     if (this.session.cheated) {
-      inner.push(
-        this.add.text(18, cursor, "Cheat aktif: skor terbaik tidak disimpan.", {
-          fontFamily: FONT,
-          fontSize: "9px",
-          color: "#b45309",
-        }),
-      );
-      cursor += 18;
+      container.add(this.label(16, cursor, "Cheat aktif: skor terbaik tidak disimpan.", 12, COL.olive));
+      cursor += 20;
     }
 
     cursor += 8;
-    const buttonW = cardW - 36;
-    const bg = this.add.graphics();
-    bg.fillStyle(ACCENT, 1);
-    bg.fillRoundedRect(18, cursor, buttonW, 40, 8);
-    inner.push(bg);
-    inner.push(
-      this.add
-        .text(18 + buttonW / 2, cursor + 20, over ? "Shift baru" : "Hari berikutnya  (Spasi)", {
-          fontFamily: FONT,
-          fontSize: "13px",
-          fontStyle: "bold",
-          color: "#ffffff",
-        })
-        .setOrigin(0.5),
+    const buttonW = cardW - 32;
+    const button = this.add.graphics();
+    hardShadow(button, 16, cursor, buttonW, 40, 2);
+    bevelRect(button, 16, cursor, buttonW, 40, {
+      fill: COL.title,
+      light: VGA.blue,
+      dark: COL.titleDeep,
+      thickness: 2,
+    });
+    container.add(button);
+    container.add(
+      this.label(
+        16 + Math.floor(buttonW / 2),
+        cursor + 20,
+        over ? "SHIFT BARU" : "HARI BERIKUTNYA  (SPASI)",
+        14,
+        COL.titleInk,
+        {},
+        true,
+      ).setOrigin(0.5),
     );
     const hit = this.add
-      .rectangle(18, cursor, buttonW, 40, 0xffffff, 0.001)
+      .rectangle(16, cursor, buttonW, 40, 0xffffff, 0.001)
       .setOrigin(0, 0)
       .setInteractive({ useHandCursor: true });
     hit.on("pointerdown", () => this.summaryPrimary());
-    inner.push(hit);
+    container.add(hit);
     cursor += 54;
 
-    g.fillStyle(PAPER, 1);
-    g.fillRoundedRect(0, 0, cardW, cursor, 12);
-    g.lineStyle(1, PAPER_LINE, 1);
-    g.strokeRoundedRect(0, 0, cardW, cursor, 12);
+    g.clear();
+    hardShadow(g, 2, 2, cardW, cursor, 3);
+    bevelRect(g, 0, 0, cardW, cursor, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    this.paintTitleBar(g, 3, 3, cardW - 6, DOC_ICON);
+    wellRect(g, 5, TITLE_H + 8, cardW - 10, cursor - TITLE_H - 13, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
 
-    container.add(inner);
-    container.setPosition((L.width - cardW) / 2, 16);
     container.setScale(Math.min(1, maxH / cursor));
     this.root?.add(container);
   }
@@ -878,14 +1078,16 @@ export class BorderDeskScene extends Phaser.Scene {
 
   private drawFacePanel(x: number, y: number, size: number, seed: number, key: string): void {
     const g = this.add.graphics();
-    this.drawFace(g, x, y, size, seed, 6);
+    this.drawFace(g, x, y, size, seed);
     if (this.marks.has(key)) {
-      g.lineStyle(2.5, WARNING, 0.95);
-      g.strokeRoundedRect(x - 1, y - 1, size + 2, size + 2, 6);
+      stampSprite(g, CROSS_ICON, { "#": COL.olive }, x + size - 6, y + 6, 2);
+      pixelRect(g, x - 1, y - 1, size + 2, 2, COL.olive);
+      pixelRect(g, x - 1, y + size - 1, size + 2, 2, COL.olive);
+      pixelRect(g, x - 1, y - 1, 2, size + 2, COL.olive);
+      pixelRect(g, x + size - 1, y - 1, 2, size + 2, COL.olive);
     }
     if (this.hintRefs().has(key)) {
-      g.lineStyle(2.5, DANGER, 1);
-      g.strokeRoundedRect(x - 2, y - 2, size + 4, size + 4, 6);
+      this.dashedRect(g, x - 3, y - 3, size + 6, size + 6, COL.maroon, 3, 2, 2);
     }
     this.root?.add(g);
     const hit = this.add
@@ -896,78 +1098,115 @@ export class BorderDeskScene extends Phaser.Scene {
     this.root?.add(hit);
   }
 
-  private drawFace(g: Phaser.GameObjects.Graphics, x: number, y: number, size: number, seed: number, radius: number): void {
+  private drawFace(g: Phaser.GameObjects.Graphics, x: number, y: number, size: number, seed: number): void {
     const face = makeFace(seed);
-    const cx = x + size / 2;
-    const skin = Phaser.Display.Color.HexStringToColor(face.skin).color;
-    const hair = Phaser.Display.Color.HexStringToColor(face.hair).color;
-    const eye = Phaser.Display.Color.HexStringToColor(face.eye).color;
+    const skin = snapToPalette(face.skin);
+    const hair = snapToPalette(face.hair);
+    const eye = snapToPalette(face.eye);
+    const s = Math.max(16, Math.round(size));
 
-    g.fillStyle(0xdbe4ea, 1);
-    g.fillRoundedRect(x, y, size, size, radius);
-    g.fillStyle(skin, 1);
-    g.fillEllipse(cx, y + size * 0.52, size * 0.56, size * 0.64);
+    wellRect(g, x, y, s, s, COL.paper, { light: COL.chromeLight, dark: COL.chromeDark, thickness: 2 });
 
-    g.fillStyle(hair, 1);
-    if (face.hairStyle === 0) {
-      g.fillEllipse(cx, y + size * 0.28, size * 0.6, size * 0.32);
-    } else if (face.hairStyle === 1) {
-      g.fillEllipse(cx, y + size * 0.3, size * 0.64, size * 0.38);
-      g.fillRect(cx - size * 0.32, y + size * 0.3, size * 0.08, size * 0.2);
-      g.fillRect(cx + size * 0.24, y + size * 0.3, size * 0.08, size * 0.2);
+    const cx = Math.round(x + s / 2);
+    const headY = Math.round(y + s * 0.54);
+    const rx = Math.max(4, Math.round(s * 0.28));
+    const ry = Math.max(5, Math.round(s * 0.32));
+    const shoulderY = y + s - Math.max(5, Math.round(s * 0.16));
+
+    // Gate uniform shoulders and neck.
+    pixelRect(g, x + 3, shoulderY, s - 6, Math.max(5, y + s - 2 - shoulderY), COL.navy);
+    pixelRect(g, cx - 4, shoulderY - 2, 8, 2, COL.olive);
+    pixelRect(g, cx - Math.max(2, Math.round(s * 0.08)), headY + ry - 2, Math.max(4, Math.round(s * 0.16)), Math.max(3, Math.round(s * 0.14)), skin);
+
+    // Ears then head.
+    pixelRect(g, cx - rx - 1, headY - 1, 2, Math.max(3, Math.round(s * 0.12)), skin);
+    pixelRect(g, cx + rx - 1, headY - 1, 2, Math.max(3, Math.round(s * 0.12)), skin);
+    pixelEllipse(g, cx, headY, rx, ry, skin);
+
+    // Hair: a cap plus one style accent per seed.
+    pixelEllipse(g, cx, headY - ry + Math.max(2, Math.round(ry * 0.3)), rx + 1, Math.max(3, Math.round(ry * 0.5)), hair);
+    if (face.hairStyle === 1) {
+      pixelRect(g, cx - rx, headY - ry + 2, 3, Math.max(4, Math.round(ry * 0.8)), hair);
+      pixelRect(g, cx + rx - 3, headY - ry + 2, 3, Math.max(4, Math.round(ry * 0.8)), hair);
     } else if (face.hairStyle === 2) {
-      g.lineStyle(Math.max(1, size * 0.04), hair, 1);
-      g.beginPath();
-      g.arc(cx, y + size * 0.34, size * 0.26, Math.PI * 1.1, Math.PI * 1.9, false);
-      g.strokePath();
-    } else {
-      g.fillEllipse(cx, y + size * 0.34, size * 0.64, size * 0.46);
-      g.fillStyle(skin, 1);
-      g.fillEllipse(cx, y + size * 0.56, size * 0.5, size * 0.46);
+      pixelRect(g, cx - rx, headY - ry + 1, 2, Math.max(5, Math.round(ry * 1.1)), hair);
+      pixelRect(g, cx + rx - 2, headY - ry + 1, 2, Math.max(5, Math.round(ry * 1.1)), hair);
+      pixelRect(g, cx + 1, headY - ry, 2, 4, skin);
+    } else if (face.hairStyle === 3) {
+      pixelRect(g, cx - rx + 1, headY - ry, rx * 2 - 2, 2, hair);
+      pixelRect(g, cx - 1, headY - ry - 1, 3, 3, hair);
     }
 
-    g.fillStyle(eye, 1);
-    g.fillCircle(cx - size * 0.1, y + size * 0.5, Math.max(1, size * 0.035));
-    g.fillCircle(cx + size * 0.1, y + size * 0.5, Math.max(1, size * 0.035));
+    // Brows, eyes, nose.
+    const eyeDx = Math.max(3, Math.round(s * 0.1));
+    const eyeY = headY - Math.round(ry * 0.12);
+    pixelRect(g, cx - eyeDx - 2, eyeY - 3, 4, 1, hair);
+    pixelRect(g, cx + eyeDx - 2, eyeY - 3, 4, 1, hair);
+    pixelRect(g, cx - eyeDx - 1, eyeY, 2, 2, eye);
+    pixelRect(g, cx + eyeDx - 1, eyeY, 2, 2, eye);
+    pixelRect(g, cx - 1, eyeY + 2, 3, 1, MIX.brown);
+    pixelRect(g, cx - 1, eyeY + 3, 2, 1, MIX.brownLight);
 
-    g.lineStyle(Math.max(1, size * 0.02), 0x8a5a3a, 1);
-    g.beginPath();
-    g.moveTo(cx, y + size * 0.52);
-    g.lineTo(cx - size * 0.03, y + size * 0.62);
-    g.lineTo(cx + size * 0.03, y + size * 0.62);
-    g.strokePath();
-
-    g.lineStyle(Math.max(1, size * 0.022), 0x7a3b2a, 1);
-    g.beginPath();
+    // Mouth.
+    const mouthY = headY + Math.round(ry * 0.45);
     if (face.mouth === 0) {
-      g.arc(cx, y + size * 0.72, size * 0.1, Math.PI * 0.15, Math.PI * 0.85, false);
+      pixelRect(g, cx - 3, mouthY, 6, 1, COL.maroon);
+      pixelRect(g, cx - 4, mouthY - 1, 1, 1, COL.maroon);
+      pixelRect(g, cx + 3, mouthY - 1, 1, 1, COL.maroon);
     } else if (face.mouth === 1) {
-      g.moveTo(cx - size * 0.1, y + size * 0.74);
-      g.lineTo(cx + size * 0.1, y + size * 0.74);
+      pixelRect(g, cx - 3, mouthY, 6, 1, COL.maroon);
     } else {
-      g.arc(cx, y + size * 0.8, size * 0.08, Math.PI * 1.15, Math.PI * 1.85, false);
+      pixelRect(g, cx - 3, mouthY, 2, 1, COL.maroon);
+      pixelRect(g, cx + 1, mouthY, 2, 1, COL.maroon);
+      pixelRect(g, cx - 1, mouthY + 1, 2, 1, COL.maroon);
     }
-    g.strokePath();
-
-    g.lineStyle(1, PAPER_LINE, 0.9);
-    g.strokeRoundedRect(x, y, size, size, radius);
   }
 
   /* --------------------------------- helpers -------------------------------- */
+
+  private paintTitleBar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, icon: readonly string[]): void {
+    pixelRect(g, x, y, w, TITLE_H, COL.title);
+    pixelRect(g, x, y + TITLE_H - 1, w, 1, COL.titleDeep);
+    stampSprite(g, icon, { "#": COL.titleInk }, x + 9, y + Math.floor(TITLE_H / 2), 2);
+  }
+
+  private dashedRect(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    dash = 3,
+    gap = 2,
+    thickness = 1,
+  ): void {
+    if (w <= 0 || h <= 0) return;
+    for (let dx = 0; dx < w; dx += dash + gap) {
+      const len = Math.min(dash, w - dx);
+      pixelRect(g, x + dx, y, len, thickness, color);
+      pixelRect(g, x + dx, y + h - thickness, len, thickness, color);
+    }
+    for (let dy = 0; dy < h; dy += dash + gap) {
+      const len = Math.min(dash, h - dy);
+      pixelRect(g, x, y + dy, thickness, len, color);
+      pixelRect(g, x + w - thickness, y + dy, thickness, len, color);
+    }
+  }
 
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
-    style: Phaser.Types.GameObjects.Text.TextStyle = {},
+    size: PixelTextSize,
+    color: number,
+    style: LabelStyle = {},
+    bold = false,
   ): Phaser.GameObjects.Text {
+    const { family, ...rest } = style;
     return this.add.text(x, y, value, {
-      fontFamily: FONT,
-      fontSize: `${size}px`,
-      color,
-      ...style,
+      ...pixelTextStyle(size, hex(color), { bold, family }),
+      ...rest,
     });
   }
 
@@ -978,11 +1217,22 @@ export class BorderDeskScene extends Phaser.Scene {
   }
 
   private drawTimer(): void {
-    if (!this.timerBar || !this.timerBarBg) return;
+    const g = this.timerGfx;
+    const rect = this.timerRect;
+    if (!g || !rect) return;
+    g.clear();
     const total = this.session.totalMs || 1;
     const ratio = clamp(this.session.remainingMs / total, 0, 1);
-    this.timerBar.setScale(ratio, 1);
-    this.timerBar.setFillStyle(ratio < 0.25 ? DANGER : ratio < 0.5 ? WARNING : ACCENT);
+    const color = ratio < 0.25 ? COL.maroon : ratio < 0.5 ? COL.olive : COL.navy;
+    const segments = Math.max(1, Math.floor(rect.w / 5));
+    const filled = Math.round(ratio * segments);
+    for (let index = 0; index < segments; index += 1) {
+      pixelRect(g, rect.x + index * 5, rect.y, 4, rect.h, index < filled ? color : COL.paperShade);
+    }
+    this.timerText?.setText(`${this.session.timeSec}s`);
+    this.timerText?.setColor(hex(ratio < 0.25 ? COL.maroon : COL.ink));
+    this.stripTimeText?.setText(`${this.session.timeSec}s`);
+    this.stripTimeText?.setColor(hex(ratio < 0.25 ? COL.maroon : COL.ink));
   }
 
   private updateHud(): void {
@@ -993,10 +1243,7 @@ export class BorderDeskScene extends Phaser.Scene {
     shell.setChip("score", String(s.score));
     shell.setChip("best", s.best > 0 ? String(s.best) : "—");
     shell.setChip("time", s.phase === "work" ? `${s.timeSec}s` : "—");
-    shell.setChip(
-      "apps",
-      s.phase === "work" ? `${s.idx + 1}/${s.plan.apps.length}` : `${s.idx}/${s.plan.apps.length}`,
-    );
+    shell.setChip("apps", s.phase === "work" ? `${s.idx + 1}/${s.plan.apps.length}` : `${s.idx}/${s.plan.apps.length}`);
     shell.setChip("status", this.statusLabel());
   }
 
@@ -1057,6 +1304,7 @@ export class BorderDeskScene extends Phaser.Scene {
     this.marks.clear();
     this.focusIndex = 0;
     this.lastApplicantKey = "";
+    this.lastFeedbackText = "";
   }
 
   private toggleDoc(kind: DocKind): void {
@@ -1068,7 +1316,7 @@ export class BorderDeskScene extends Phaser.Scene {
       const table = this.tableRect;
       this.openDocs.set(kind, {
         x: clamp(8 + count * 26, 0, Math.max(0, table.w - this.docWidth)),
-        y: clamp(14 + count * 24, 0, Math.max(0, table.h - 96)),
+        y: clamp(38 + count * 24, 36, Math.max(36, table.h - 140)),
       });
     }
     this.build();
@@ -1122,8 +1370,9 @@ export class BorderDeskScene extends Phaser.Scene {
     const place = this.openDocs.get(drag.kind);
     if (!place) return;
     const table = this.tableRect;
+    const docTop = this.session.phase === "work" ? 36 : 0;
     place.x = clamp(pointer.x - drag.offsetX - table.x, 0, Math.max(0, table.w - drag.width));
-    place.y = clamp(pointer.y - drag.offsetY - table.y, 0, Math.max(0, table.h - drag.height));
+    place.y = clamp(pointer.y - drag.offsetY - table.y, docTop, Math.max(docTop, table.h - drag.height));
     drag.node.setPosition(table.x + place.x, table.y + place.y);
   }
 
@@ -1142,16 +1391,12 @@ export class BorderDeskScene extends Phaser.Scene {
       `Kredit sekarang ${this.session.money}. Skor ${this.session.score}.`,
     ];
     if (this.session.cheated) parts.push("Cheat aktif: skor terbaik tidak disimpan.");
-    const actions: DialogAction[] = [
-      { label: "Hari berikutnya", variant: "primary", onClick: () => this.goNextDay() },
-    ];
+    const actions: DialogAction[] = [{ label: "Hari berikutnya", variant: "primary", onClick: () => this.goNextDay() }];
     this.shell.showDialog("result", { title: `Hari ${this.session.day} selesai`, body: parts.join(" "), actions });
   }
 
   private showGameOverDialog(): void {
-    const actions: DialogAction[] = [
-      { label: "Shift baru", variant: "primary", onClick: () => this.newShift() },
-    ];
+    const actions: DialogAction[] = [{ label: "Shift baru", variant: "primary", onClick: () => this.newShift() }];
     this.shell.showDialog("result", {
       title: "Kredit habis",
       body: `Bertahan ${this.session.day - 1} hari. Skor ${this.session.score}, terbaik ${this.session.best}.`,

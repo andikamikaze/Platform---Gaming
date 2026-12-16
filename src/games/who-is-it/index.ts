@@ -146,6 +146,7 @@ export const whoIsItGame: GameDefinition = {
     layouts: ["hotseat", "single"],
     maxPlayers: 2,
     hiddenInfo: true,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "Ready" },
       { key: "level", label: "LEVEL", initial: "\u2013" },

@@ -1,28 +1,76 @@
+/*
+ * Phaser view for word-search: a "papan cari kata" OS 9x window on a navy
+ * dithered desk. The 10x10 grid sits on a paper board well; the active
+ * selection is a thick navy frame with endpoint markers, the keyboard/pad
+ * cursor is a distinct set of outer corner ticks, found words are stamped
+ * with a green line on the grid and a tick in the word list, and hints get
+ * inner corner brackets plus a diamond marker. Rules and progress live in
+ * logic.ts/session.ts; this file renders a session snapshot and forwards
+ * pointer, keyboard and pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { SIZE, type Cell } from "./logic";
 import { WordSearchSession, formatTime, type SelectResult, type WinResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("word-search");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-/* No hex token for the soft accent; a muted blue that sits on the dark surface. */
-const ACCENT_SOFT = 0x22314d;
+/* Cartridge desk plus OS 9x chrome: silver window, navy title bar, paper. */
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
+const GOOD = C.accent;
+const REWARD = C.reward;
+const DANGER = C.danger;
+const PROP = C.prop;
+const SLOT_FACE = MIX.silverLight;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#f0b357";
+const TITLE_H = 22;
+const DESKTOP_KEY = "word-search-desktop";
+
+/** Magnifier stamped into the navy title bar. */
+const TITLE_ICON: readonly string[] = [
+  "..#####....",
+  ".#.....#...",
+  "#.......#..",
+  "#..###..#..",
+  "#..###..#..",
+  "#.......#..",
+  ".#.....#...",
+  "..#####....",
+  "....#####..",
+  ".....#####.",
+  "......####.",
+];
 
 const PAD_CONTROLS = ["up", "down", "left", "right", "ok", "cancel", "hint"] as const;
 
@@ -31,7 +79,29 @@ export interface WordSearchSceneHooks {
   onCheats: () => void;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface WordRect extends Rect {
+  wordX: number;
+  wordY: number;
+  wordW: number;
+}
+
 interface Metrics {
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  statusRect: Rect;
   gridLeft: number;
   gridTop: number;
   cell: number;
@@ -49,6 +119,155 @@ interface WordNode {
   word: Phaser.GameObjects.Text;
   clue: Phaser.GameObjects.Text;
   index: number;
+  rect: WordRect;
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/** Snap a layout coordinate down to the even pixel grid. */
+function snap2(value: number): number {
+  return Math.floor(value / 2) * 2;
+}
+
+/** Cell letter size is picked from the tested pixel steps only. */
+function letterSizeForCell(cell: number): PixelTextSize {
+  if (cell >= 40) return 24;
+  if (cell >= 32) return 16;
+  if (cell >= 24) return 14;
+  return 12;
+}
+
+function reducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches === true
+  );
+}
+
+/** Green check stamp drawn with square pixel runs. */
+function drawCheck(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  color: number,
+  scale = 1,
+): void {
+  const arm = 4 * scale;
+  const drop = 3 * scale;
+  pixelLine(g, cx - arm, cy, cx - 1, cy + drop, color, 2);
+  pixelLine(g, cx - 1, cy + drop, cx + arm, cy - drop, color, 2);
+}
+
+/** White cross stamped over a rejected (missed) line. */
+function drawCross(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  size: number,
+  color: number,
+): void {
+  pixelLine(g, x, y, x + size, y + size, color, 2);
+  pixelLine(g, x + size, y, x, y + size, color, 2);
+}
+
+/** Thick rectangular frame around a box. */
+function frameRect(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  t: number,
+): void {
+  pixelRect(g, x, y, w, t, color);
+  pixelRect(g, x, y + h - t, w, t, color);
+  pixelRect(g, x, y, t, h, color);
+  pixelRect(g, x + w - t, y, t, h, color);
+}
+
+/** Corner brackets hugging the inside edges of a box (hint marker). */
+function cornerBrackets(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+): void {
+  const t = 2;
+  const len = Math.max(4, Math.min(10, Math.floor(Math.min(w, h) * 0.3)));
+  const x1 = x + w - 1;
+  const y1 = y + h - 1;
+  pixelRect(g, x, y, len, t, color);
+  pixelRect(g, x, y, t, len, color);
+  pixelRect(g, x1 - len + 1, y, len, t, color);
+  pixelRect(g, x1 - t + 1, y, t, len, color);
+  pixelRect(g, x, y1 - t + 1, len, t, color);
+  pixelRect(g, x, y1 - len + 1, t, len, color);
+  pixelRect(g, x1 - len + 1, y1 - t + 1, len, t, color);
+  pixelRect(g, x1 - t + 1, y1 - len + 1, t, len, color);
+}
+
+/** Outer corner ticks sitting just outside a cell (pad cursor marker). */
+function outerCornerTicks(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  cell: number,
+  color: number,
+): void {
+  const t = 2;
+  const len = 7;
+  const o = 2;
+  pixelRect(g, x - o, y - o, len, t, color);
+  pixelRect(g, x - o, y - o, t, len, color);
+  pixelRect(g, x + cell + o - len, y - o, len, t, color);
+  pixelRect(g, x + cell + o - t, y - o, t, len, color);
+  pixelRect(g, x - o, y + cell + o - t, len, t, color);
+  pixelRect(g, x - o, y + cell + o - len, t, len, color);
+  pixelRect(g, x + cell + o - len, y + cell + o - t, len, t, color);
+  pixelRect(g, x + cell + o - t, y + cell + o - len, t, len, color);
+}
+
+/**
+ * Arrowhead at the far end of a selection, pointing along the pick direction:
+ * apex at the cell edge, base wings behind it.
+ */
+function drawEndArrow(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number,
+  cell: number,
+  color: number,
+): void {
+  const diag = dx !== 0 && dy !== 0;
+  const shrink = diag ? Math.SQRT1_2 : 1;
+  const ux = dx * shrink;
+  const uy = dy * shrink;
+  const px = -uy;
+  const py = ux;
+  const reach = Math.max(8, cell / 2 - 2);
+  const baseBack = Math.min(12, reach - 2);
+  const wing = 6;
+  const apexX = cx + ux * reach;
+  const apexY = cy + uy * reach;
+  const baseX = apexX - ux * baseBack;
+  const baseY = apexY - uy * baseBack;
+  fillPolygon(
+    g,
+    [
+      [apexX, apexY],
+      [baseX + px * wing, baseY + py * wing],
+      [baseX - px * wing, baseY - py * wing],
+    ],
+    color,
+  );
 }
 
 /** Phaser view for word-search; rules and progress live in logic.ts/session.ts. */
@@ -57,15 +276,30 @@ export class WordSearchScene extends Phaser.Scene {
   private readonly hooks: WordSearchSceneHooks;
   private readonly session: WordSearchSession;
 
-  private cellGfx: Phaser.GameObjects.Graphics | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private meterG: Phaser.GameObjects.Graphics | null = null;
+  private gridG: Phaser.GameObjects.Graphics | null = null;
+  private markG: Phaser.GameObjects.Graphics | null = null;
   private themeText: Phaser.GameObjects.Text | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
   private messageText: Phaser.GameObjects.Text | null = null;
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
   private readonly cellTexts: Phaser.GameObjects.Text[] = [];
-  private readonly hitRects: Phaser.GameObjects.Rectangle[] = [];
+  private readonly hitZones: Phaser.GameObjects.Zone[] = [];
   private wordNodes: WordNode[] = [];
 
   private metrics: Metrics = {
+    winX: 0,
+    winY: 0,
+    winW: 0,
+    winH: 0,
+    innerX: 0,
+    innerY: 0,
+    innerW: 0,
+    innerH: 0,
+    statusRect: { x: 0, y: 0, width: 0, height: 0 },
     gridLeft: 0,
     gridTop: 0,
     cell: 32,
@@ -97,20 +331,32 @@ export class WordSearchScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.cellGfx = this.add.graphics();
-    this.buildCells();
+    this.cameras.main.setBackgroundColor(FIELD);
 
-    this.themeText = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "13px", color: TEXT_ACCENT, fontStyle: "bold" })
-      .setOrigin(0, 0);
-    this.hintText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_WARNING })
-      .setOrigin(0, 0);
-    this.messageText = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "10px", color: TEXT_MUTED })
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, FIELD, FIELD_DEEP, DITHER.check50, 2),
+      )
       .setOrigin(0, 0)
-      .setMaxLines(1);
+      .setDepth(-10);
+
+    this.chromeG = this.add.graphics().setDepth(0);
+    this.meterG = this.add.graphics().setDepth(1);
+    this.gridG = this.add.graphics().setDepth(2);
+    this.markG = this.add.graphics().setDepth(3);
+
+    this.windowTitleText = this.makeText("WORDSEARCH.EXE", 12, TITLE_INK, { bold: true }).setDepth(4);
+    this.windowMetaText = this.makeText("", 12, TITLE_INK, { bold: true, originX: 1 }).setDepth(4);
+
+    this.themeText = this.makeText("", 14, TITLE, { bold: true }).setDepth(4);
+    this.hintText = this.makeText("", 12, DANGER, { bold: true }).setDepth(4);
+    this.messageText = this.makeText("", 12, INK, { bold: true }).setDepth(4).setMaxLines(1);
+
+    this.buildCells();
 
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -218,6 +464,42 @@ export class WordSearchScene extends Phaser.Scene {
     return this.session.revealed;
   }
 
+  /* ------------------------------ construction ---------------------------- */
+
+  private makeText(
+    content: string,
+    size: PixelTextSize,
+    color: number,
+    options: {
+      family?: "ui" | "display";
+      bold?: boolean;
+      originX?: number;
+      originY?: number;
+    } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      0,
+      0,
+      content,
+      pixelTextStyle(size, hex(color), { family: options.family, bold: options.bold }),
+    );
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
+  private buildCells(): void {
+    for (let index = 0; index < SIZE * SIZE; index += 1) {
+      const text = this.makeText("", 16, INK, { bold: true, originX: 0.5, originY: 0.5 }).setDepth(4);
+      this.cellTexts.push(text);
+
+      const row = Math.floor(index / SIZE);
+      const col = index % SIZE;
+      const zone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true }).setDepth(6);
+      zone.on("pointerdown", () => this.handleCellDown([row, col]));
+      this.hitZones.push(zone);
+    }
+  }
+
   /* ------------------------------ rendering ------------------------------ */
 
   private rebuildLevel(): void {
@@ -230,19 +512,20 @@ export class WordSearchScene extends Phaser.Scene {
     this.wordNodes = [];
 
     this.session.level.words.forEach((entry, index) => {
-      const word = this.add
-        .text(0, 0, entry.word, { fontFamily: MONO_FONT, fontSize: "13px", color: TEXT_INK, fontStyle: "bold" })
-        .setOrigin(0, 0);
-      const clue = this.add
-        .text(0, 0, entry.clue, { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED })
-        .setOrigin(0, 0);
-      this.wordNodes.push({ word, clue, index });
+      const word = this.makeText(entry.word, 14, INK, { bold: true }).setDepth(4);
+      const clue = this.makeText(entry.clue, 12, INK_MUTED, {}).setDepth(4);
+      this.wordNodes.push({
+        word,
+        clue,
+        index,
+        rect: { x: 0, y: 0, width: 0, height: 0, wordX: 0, wordY: 0, wordW: 0 },
+      });
     });
 
     if (this.themeText) {
       const index = this.session.levelIndex;
       this.themeText.setText(
-        index <= CAMPAIGN_LEVELS ? `Level ${index} · ${this.session.level.theme}` : `Endless ${index} · ${this.session.level.theme}`,
+        index <= CAMPAIGN_LEVELS ? `Level ${index} - ${this.session.level.theme}` : `Endless ${index} - ${this.session.level.theme}`,
       );
     }
 
@@ -255,49 +538,87 @@ export class WordSearchScene extends Phaser.Scene {
     const height = this.scale.height;
     if (width < 2 || height < 2) return;
 
-    const margin = Phaser.Math.Clamp(Math.round(width * 0.02), 10, 18);
+    const margin = width < 480 ? 8 : 16;
     /* The shared touch pad floats over the bottom of the stage. */
-    const padBand = Math.min(150, Math.max(84, height * 0.17));
-    const contentH = Math.max(200, height - padBand);
-    const sideBySide = width >= 600 && width / height >= 1.05;
+    const padBand = clampInt(height * 0.17, 84, 150);
+    const availH = Math.max(200, height - padBand - margin * 2);
+    const winW = snap2(Math.min(Math.max(240, width - margin * 2), 880));
+    const winH = snap2(Math.min(availH, 720));
+    const winX = snap2((width - winW) / 2);
+    const winY = snap2(margin + Math.max(0, (availH - winH) / 2));
 
-    let gridSize: number;
+    const innerX = winX + 8;
+    const innerY = winY + TITLE_H + 8;
+    const innerW = Math.max(160, winW - 16);
+    const innerH = Math.max(120, winH - TITLE_H - 16);
+    const innerBottom = innerY + innerH;
+    const gap = 6;
+    const statusH = 28;
+
+    const sideBySide = width >= 620 && width / Math.max(1, height) >= 1.05 && innerW >= 560;
+
     let gridLeft: number;
     let gridTop: number;
+    let cell: number;
+    let statusRect: Rect;
     let panelX: number;
     let panelY: number;
     let panelW: number;
     let panelH: number;
-    let messageX: number;
-    let messageY: number;
-    let messageWidth: number;
 
     if (sideBySide) {
-      gridSize = Math.max(160, Math.min(contentH - margin * 2, width * 0.52, 520));
-      gridLeft = margin;
-      gridTop = margin + Math.max(0, (contentH - margin * 2 - gridSize) / 2);
-      panelX = gridLeft + gridSize + margin * 2;
-      panelY = margin;
-      panelW = Math.max(140, width - panelX - margin);
-      panelH = contentH - margin * 2;
-      messageX = gridLeft;
-      messageY = gridTop + gridSize + 6;
-      messageWidth = gridSize;
+      const panelNeedW = clampInt(innerW * 0.34, 180, 340);
+      const gridAvailW = Math.max(160, innerW - panelNeedW - gap);
+      const gridAvailH = Math.max(120, innerH - statusH - gap);
+      cell = Math.max(16, Math.floor(Math.min(gridAvailW, gridAvailH, 520) / SIZE));
+      const gridSize = cell * SIZE;
+      gridLeft = innerX;
+      gridTop = innerY + snap2(Math.max(0, (gridAvailH - gridSize) / 2));
+      statusRect = {
+        x: gridLeft,
+        y: snap2(gridTop + gridSize + gap),
+        width: gridSize,
+        height: statusH,
+      };
+      panelX = snap2(gridLeft + gridSize + 12);
+      panelY = innerY;
+      panelW = Math.max(140, innerX + innerW - panelX);
+      panelH = innerH;
     } else {
-      gridSize = Math.max(150, Math.min(width - margin * 2, contentH * 0.56, 440));
-      gridLeft = (width - gridSize) / 2;
-      gridTop = margin;
-      messageX = margin;
-      messageY = gridTop + gridSize + 5;
-      messageWidth = width - margin * 2;
-      panelX = margin;
-      panelY = messageY + 18;
-      panelW = width - margin * 2;
-      panelH = Math.max(70, contentH - panelY - margin);
+      const count = Math.max(1, this.session.level.words.length);
+      const columns = innerW >= 300 && count > 3 ? 2 : 1;
+      const rows = Math.max(1, Math.ceil(count / columns));
+      /* Panel budget: header, one two-line row per word, hint lines, padding. */
+      const panelNeedH = 38 + rows * 32 + 28 + 8;
+      const gridByHeight = innerH - statusH - gap * 2 - panelNeedH;
+      const target = Math.min(innerW, innerH * 0.6, 440, gridByHeight);
+      cell = Math.max(15, Math.floor(target / SIZE));
+      const gridSize = cell * SIZE;
+      gridLeft = innerX + snap2((innerW - gridSize) / 2);
+      gridTop = innerY;
+      statusRect = {
+        x: innerX,
+        y: snap2(gridTop + gridSize + gap),
+        width: innerW,
+        height: statusH,
+      };
+      panelX = innerX;
+      panelY = snap2(statusRect.y + statusH + gap);
+      panelW = innerW;
+      panelH = Math.max(72, innerBottom - panelY);
     }
 
-    const cell = gridSize / SIZE;
+    const gridSize = cell * SIZE;
     this.metrics = {
+      winX,
+      winY,
+      winW,
+      winH,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      statusRect,
       gridLeft,
       gridTop,
       cell,
@@ -306,57 +627,237 @@ export class WordSearchScene extends Phaser.Scene {
       panelY,
       panelW,
       panelH,
-      messageX,
-      messageY,
-      messageWidth,
+      messageX: statusRect.x,
+      messageY: statusRect.y,
+      messageWidth: statusRect.width,
     };
+
+    this.desktop?.setSize(width, height);
+    this.windowTitleText?.setPosition(winX + 24, winY + 6);
+    this.windowMetaText?.setPosition(winX + winW - 9, winY + 6);
 
     this.positionCells();
     this.layoutPanel();
+    this.drawChrome();
+    this.drawMeter();
     this.render();
   }
 
   private layoutPanel(): void {
-    const { panelX, panelY, panelW, panelH, messageX, messageY, messageWidth } = this.metrics;
-    this.themeText?.setPosition(panelX, panelY).setFontSize(13);
+    const { panelX, panelY, panelW, panelH, statusRect } = this.metrics;
+    this.themeText?.setPosition(panelX + 8, panelY + 6).setFontSize(14);
 
     const count = this.wordNodes.length;
-    const columns = panelW >= 430 && count > 3 ? 2 : 1;
+    const columns = panelW >= 300 && count > 3 ? 2 : 1;
     const rows = Math.max(1, Math.ceil(count / columns));
-    const itemH = Math.max(24, Math.min(46, (panelH - 46) / rows));
+    const listTop = panelY + 30;
+    const hintReserve = 28;
+    const listH = Math.max(20, panelH - 30 - hintReserve - 8);
+    const availItemH = listH / rows;
+    const twoLine = availItemH >= 32;
+    const itemH = twoLine
+      ? clampInt(availItemH, 32, 44)
+      : clampInt(availItemH, 18, 28);
+    const colW = Math.floor((panelW - 16) / columns);
 
     this.wordNodes.forEach((node, position) => {
       const column = Math.floor(position / rows);
       const row = position % rows;
-      const x = panelX + column * (panelW / columns);
-      const y = panelY + 22 + row * itemH;
-      node.word.setPosition(x, y).setFontSize(13);
-      node.clue
-        .setPosition(x, y + 15)
-        .setFontSize(10)
-        .setWordWrapWidth(Math.max(60, panelW / columns - 12));
+      const x = panelX + 8 + column * colW;
+      const y = listTop + row * itemH;
+      const wordX = x + 20;
+      node.word.setPosition(wordX, y).setFontSize(14);
+      const wordW = node.word.width;
+      if (twoLine) {
+        node.clue
+          .setPosition(wordX, y + 16)
+          .setFontSize(12)
+          .setWordWrapWidth(Math.max(60, colW - 24))
+          .setLineSpacing(2)
+          .setMaxLines(2);
+      } else {
+        const clueX = wordX + wordW + 8;
+        node.clue
+          .setPosition(clueX, y + 1)
+          .setFontSize(12)
+          .setWordWrapWidth(Math.max(40, x + colW - clueX))
+          .setMaxLines(1);
+      }
+      node.rect = {
+        x,
+        y: twoLine ? y + 1 : y + 2,
+        width: colW,
+        height: itemH,
+        wordX,
+        wordY: y,
+        wordW,
+      };
     });
 
-    const listBottom = panelY + 22 + rows * itemH;
-    this.hintText?.setPosition(panelX, listBottom + 2).setFontSize(10).setWordWrapWidth(panelW);
-    this.messageText?.setPosition(messageX, messageY).setFontSize(10).setWordWrapWidth(messageWidth);
+    this.hintText
+      ?.setPosition(panelX + 8, panelY + panelH - 26)
+      .setFontSize(12)
+      .setWordWrapWidth(Math.max(60, panelW - 16))
+      .setLineSpacing(2)
+      .setMaxLines(2);
+    this.messageText
+      ?.setPosition(statusRect.x + 8, statusRect.y + 8)
+      .setFontSize(12)
+      .setWordWrapWidth(Math.max(60, statusRect.width - 16))
+      .setMaxLines(1);
   }
 
   private positionCells(): void {
     const { gridLeft, gridTop, cell } = this.metrics;
-    this.hitRects.forEach((rect, index) => {
+    const letterSize = letterSizeForCell(cell);
+    this.hitZones.forEach((zone, index) => {
       const row = Math.floor(index / SIZE);
       const col = index % SIZE;
-      rect.setPosition(gridLeft + (col + 0.5) * cell, gridTop + (row + 0.5) * cell);
-      rect.setSize(cell, cell);
+      zone.setPosition(gridLeft + (col + 0.5) * cell, gridTop + (row + 0.5) * cell);
+      this.syncZone(zone, cell, cell);
+    });
+    this.cellTexts.forEach((text, index) => {
+      const row = Math.floor(index / SIZE);
+      const col = index % SIZE;
+      text.setPosition(gridLeft + (col + 0.5) * cell, gridTop + (row + 0.5) * cell);
+      text.setFontSize(letterSize);
     });
   }
 
+  private syncZone(zone: Phaser.GameObjects.Zone, w: number, h: number): void {
+    zone.setSize(w, h);
+    const hitArea = zone.input?.hitArea;
+    if (hitArea instanceof Phaser.Geom.Rectangle) hitArea.setSize(w, h);
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    const m = this.metrics;
+    const width = this.scale.width;
+    const height = this.scale.height;
+    g.clear();
+
+    pixelEllipseOutline(g, 22, 22, 10, 10, FIELD_DEEP, 2);
+    pixelEllipse(g, 22, 22, 2, 2, FIELD_DEEP);
+    pixelEllipseOutline(g, Math.max(0, width - 22), 22, 10, 10, FIELD_DEEP, 2);
+    pixelEllipse(g, Math.max(0, width - 22), 22, 2, 2, FIELD_DEEP);
+    fillPolygon(
+      g,
+      [
+        [0, height],
+        [64, height],
+        [0, height - 64],
+      ],
+      FIELD_DEEP,
+    );
+    ditherPolygon(
+      g,
+      [
+        [width, 0],
+        [width - 72, 0],
+        [width, 72],
+      ],
+      FIELD_DEEP,
+      { rowStep: 4, period: 8, duty: 4 },
+    );
+
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3, INK);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    const titleX = m.winX + 3;
+    const titleY = m.winY + 3;
+    const titleW = m.winW - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 2, INK);
+    stampSprite(g, TITLE_ICON, { "#": TITLE_INK }, titleX + 11, titleY + Math.floor(TITLE_H / 2), 1);
+
+    wellRect(g, m.statusRect.x, m.statusRect.y, m.statusRect.width, m.statusRect.height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    wellRect(g, m.panelX, m.panelY, m.panelW, m.panelH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, m.panelX + 8, m.panelY + 26, Math.max(0, m.panelW - 16), 2, SLOT_FACE);
+    if (m.panelW > 48 && m.panelH > 48) {
+      ditherPolygon(
+        g,
+        [
+          [m.panelX + m.panelW - 4, m.panelY + m.panelH - 4],
+          [m.panelX + m.panelW - 36, m.panelY + m.panelH - 4],
+          [m.panelX + m.panelW - 4, m.panelY + m.panelH - 36],
+        ],
+        PROP,
+        { rowStep: 4, period: 8, duty: 2 },
+      );
+    }
+
+    wellRect(g, m.gridLeft - 6, m.gridTop - 6, m.gridSize + 12, m.gridSize + 12, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  /** Segmented found meter in the title bar: one block per word in the level. */
+  private drawMeter(): void {
+    const g = this.meterG;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const total = Math.max(1, this.session.total);
+    const found = this.session.foundCount;
+    const segW = 12;
+    const segH = 12;
+    const segGap = 2;
+    const totalW = total * segW + (total - 1) * segGap;
+    const endX = m.winX + m.winW - 9 - 44;
+    const startX = endX - totalW;
+    if (startX < m.winX + 140) return;
+    const y = m.winY + 5;
+    for (let i = 0; i < total; i += 1) {
+      const x = startX + i * (segW + segGap);
+      if (i < found) {
+        pixelRect(g, x, y, segW, segH, GOOD);
+        drawCheck(g, x + Math.floor(segW / 2), y + Math.floor(segH / 2), VGA.white);
+      } else {
+        pixelRect(g, x, y, segW, segH, VGA.white);
+        pixelRect(g, x + 2, y + 2, segW - 4, segH - 4, TITLE);
+      }
+    }
+  }
+
+  /**
+   * One board render. Shape-coding, never colour alone: the selection is a
+   * thick navy frame on a yellow face with a connecting line and endpoint
+   * markers, the pad cursor is a set of outer corner ticks, found words get
+   * a green strike line plus a bar in every cell, hints get inner corner
+   * brackets and a diamond, a revealed word gets a dithered face with corner
+   * dots, and a flash stamps a tick (found) or a cross (miss).
+   */
   private render(): void {
-    const gfx = this.cellGfx;
-    if (!gfx) return;
+    const gfx = this.gridG;
+    const marks = this.markG;
+    if (!gfx || !marks) return;
     const { gridLeft, gridTop, cell } = this.metrics;
     gfx.clear();
+    marks.clear();
+    if (cell < 4) return;
 
     const foundCells = new Set<string>();
     const revealCells = new Set<string>();
@@ -371,62 +872,157 @@ export class WordSearchScene extends Phaser.Scene {
       if (!this.session.isFound(hint.word)) hintCells.add(`${hint.row},${hint.col}`);
     }
 
+    const selectionList = this.session.selectionCells();
     const selection = new Set<string>();
-    for (const [row, col] of this.session.selectionCells()) selection.add(`${row},${col}`);
+    for (const [row, col] of selectionList) selection.add(`${row},${col}`);
 
     const flash = new Set<string>();
     for (const [row, col] of this.flashCells) flash.add(`${row},${col}`);
+
+    const centerOf = (row: number, col: number): [number, number] => [
+      gridLeft + (col + 0.5) * cell,
+      gridTop + (row + 0.5) * cell,
+    ];
 
     for (let row = 0; row < SIZE; row += 1) {
       for (let col = 0; col < SIZE; col += 1) {
         const key = `${row},${col}`;
         const x = gridLeft + col * cell;
         const y = gridTop + row * cell;
-        const inset = Math.max(1, cell * 0.05);
-        const size = cell - inset * 2;
-        const radius = Math.max(3, cell * 0.12);
+        const ix = x + 2;
+        const iy = y + 2;
+        const iw = cell - 4;
+        const ih = cell - 4;
+        const inFlash = flash.has(key);
+        const inFound = foundCells.has(key);
+        const inSelection = selection.has(key) && !inFound;
 
-        let fill = SURFACE;
-        let fillAlpha = 1;
-        let stroke = EDGE;
-        let strokeAlpha = 1;
-        let strokeWidth = 1;
-
-        if (foundCells.has(key)) {
-          fill = SUCCESS;
-          fillAlpha = 0.2;
-          stroke = SUCCESS;
+        if (inFlash && !this.flashOk) {
+          pixelRect(gfx, ix, iy, iw, ih, DANGER);
+          frameRect(gfx, ix, iy, iw, ih, VGA.red, 2);
+          const inset = Math.max(4, Math.floor(cell * 0.22));
+          drawCross(gfx, x + inset, y + inset, cell - inset * 2, VGA.white);
+        } else if (inFlash) {
+          pixelRect(gfx, ix, iy, iw, ih, GOOD);
+          frameRect(gfx, ix, iy, iw, ih, VGA.white, 2);
+          const [cx, cy] = centerOf(row, col);
+          drawCheck(gfx, cx, cy - 1, VGA.white, cell >= 36 ? 2 : 1);
+        } else if (inFound) {
+          wellRect(gfx, ix, iy, iw, ih, SLOT_FACE, {
+            light: CHROME_LIGHT,
+            dark: CHROME_DARK,
+            thickness: cell >= 36 ? 2 : 1,
+          });
+          const barH = cell >= 32 ? 4 : 2;
+          pixelRect(gfx, x + 4, y + cell - 4 - barH, cell - 8, barH, GOOD);
+        } else if (inSelection) {
+          pixelRect(gfx, ix, iy, iw, ih, REWARD);
+          frameRect(gfx, ix, iy, iw, ih, TITLE, cell >= 36 ? 4 : 2);
         } else if (revealCells.has(key)) {
-          fill = WARNING;
-          fillAlpha = 0.12;
-          stroke = WARNING;
-          strokeAlpha = 0.6;
+          ditherFill(gfx, ix, iy, iw, ih, PAPER, SLOT_FACE, DITHER.check25, 2);
+          frameRect(gfx, ix, iy, iw, ih, PROP, 2);
+          const dot = cell >= 32 ? 3 : 2;
+          const di = 4;
+          pixelRect(gfx, ix + di, iy + di, dot, dot, PROP);
+          pixelRect(gfx, ix + iw - di - dot, iy + di, dot, dot, PROP);
+          pixelRect(gfx, ix + di, iy + ih - di - dot, dot, dot, PROP);
+          pixelRect(gfx, ix + iw - di - dot, iy + ih - di - dot, dot, dot, PROP);
+        } else {
+          wellRect(gfx, ix, iy, iw, ih, PAPER, {
+            light: CHROME_LIGHT,
+            dark: CHROME_DARK,
+            thickness: cell >= 36 ? 2 : 1,
+          });
         }
-        if (selection.has(key) && !foundCells.has(key)) {
-          fill = ACCENT_SOFT;
-          fillAlpha = 1;
-          stroke = ACCENT;
-          strokeWidth = 1.5;
-        }
-        if (flash.has(key)) {
-          fill = this.flashOk ? SUCCESS : DANGER;
-          fillAlpha = 0.45;
-          stroke = this.flashOk ? SUCCESS : DANGER;
-        }
+      }
+    }
 
-        gfx.fillStyle(fill, fillAlpha);
-        gfx.fillRoundedRect(x + inset, y + inset, size, size, radius);
-        gfx.lineStyle(strokeWidth, stroke, strokeAlpha);
-        gfx.strokeRoundedRect(x + inset, y + inset, size, size, radius);
+    /* Green strike line through every found word, offset below the letters. */
+    this.session.level.placements.forEach((placement, index) => {
+      if (!this.session.found[index]) return;
+      const first = placement.cells[0];
+      const last = placement.cells[placement.cells.length - 1];
+      if (!first || !last) return;
+      const dr = Math.sign(last[0] - first[0]);
+      const dc = Math.sign(last[1] - first[1]);
+      const diag = dr !== 0 && dc !== 0;
+      const off = (cell * 0.26) / (diag ? Math.SQRT2 : 1);
+      let ox = -dr * off;
+      let oy = dc * off;
+      if (oy < 0) {
+        ox = -ox;
+        oy = -oy;
+      }
+      const [x0, y0] = centerOf(first[0], first[1]);
+      const [x1, y1] = centerOf(last[0], last[1]);
+      pixelLine(gfx, x0 + ox, y0 + oy, x1 + ox, y1 + oy, GOOD, cell >= 36 ? 4 : 2);
+    });
 
-        if (hintCells.has(key)) {
-          gfx.lineStyle(Math.max(2, cell * 0.06), WARNING, 1);
-          gfx.strokeRoundedRect(x + inset + 2, y + inset + 2, size - 4, size - 4, Math.max(2, radius - 2));
+    /* Connecting line along a straight in-progress selection. */
+    const selFirst = selectionList[0];
+    const selLast = selectionList[selectionList.length - 1];
+    let selStraight = false;
+    let selDx = 0;
+    let selDy = 0;
+    if (selFirst && selLast && selectionList.length > 1) {
+      const dr = selLast[0] - selFirst[0];
+      const dc = selLast[1] - selFirst[1];
+      selStraight = dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc);
+      selDx = Math.sign(dc);
+      selDy = Math.sign(dr);
+      if (selStraight) {
+        const [x0, y0] = centerOf(selFirst[0], selFirst[1]);
+        const [x1, y1] = centerOf(selLast[0], selLast[1]);
+        pixelLine(gfx, x0, y0, x1, y1, TITLE, cell >= 36 ? 4 : 2);
+      }
+    }
+
+    /* Hint brackets + diamond, then the pad cursor ticks outside the cell. */
+    for (let row = 0; row < SIZE; row += 1) {
+      for (let col = 0; col < SIZE; col += 1) {
+        const key = `${row},${col}`;
+        const x = gridLeft + col * cell;
+        const y = gridTop + row * cell;
+        if (hintCells.has(key) && !foundCells.has(key) && !flash.has(key)) {
+          const inSelection = selection.has(key);
+          if (!inSelection && !revealCells.has(key)) {
+            ditherFill(gfx, x + 4, y + 4, cell - 8, cell - 8, PAPER, REWARD, DITHER.check25, 2);
+          }
+          const inset = inSelection ? 6 : 2;
+          cornerBrackets(gfx, x + inset, y + inset, cell - inset * 2, cell - inset * 2, DANGER);
+          const cx = x + Math.floor(cell / 2);
+          const ty = y + (inSelection ? 8 : 4);
+          fillPolygon(
+            gfx,
+            [
+              [cx, ty],
+              [cx + 4, ty + 4],
+              [cx, ty + 8],
+              [cx - 4, ty + 4],
+            ],
+            DANGER,
+          );
         }
         if (this.session.cursor[0] === row && this.session.cursor[1] === col && !this.session.over) {
-          gfx.lineStyle(2, ACCENT, 1);
-          gfx.strokeRoundedRect(x + 1, y + 1, cell - 2, cell - 2, radius);
+          outerCornerTicks(gfx, x, y, cell, TITLE);
         }
+      }
+    }
+
+    /* Selection endpoint markers: start corner square, end arrow or square. */
+    if (selFirst) {
+      const sx = gridLeft + selFirst[1] * cell;
+      const sy = gridTop + selFirst[0] * cell;
+      pixelRect(gfx, sx + 3, sy + 3, 8, 8, TITLE);
+    }
+    if (selLast && selectionList.length > 1) {
+      const ex = gridLeft + selLast[1] * cell;
+      const ey = gridTop + selLast[0] * cell;
+      if (selStraight) {
+        const [cx, cy] = centerOf(selLast[0], selLast[1]);
+        drawEndArrow(gfx, cx, cy, selDx, selDy, cell, TITLE);
+      } else {
+        pixelRect(gfx, ex + cell - 11, ey + cell - 11, 8, 8, TITLE);
       }
     }
 
@@ -435,13 +1031,13 @@ export class WordSearchScene extends Phaser.Scene {
         const text = this.cellTexts[row * SIZE + col];
         if (!text) continue;
         const key = `${row},${col}`;
-        text.setPosition(gridLeft + (col + 0.5) * cell, gridTop + (row + 0.5) * cell);
-        text.setFontSize(Math.max(10, Math.floor(cell * 0.48)));
-        let color = TEXT_INK;
-        if (foundCells.has(key)) color = TEXT_SUCCESS;
-        else if (revealCells.has(key) || hintCells.has(key)) color = TEXT_WARNING;
-        else if (selection.has(key)) color = TEXT_ACCENT;
-        text.setColor(color);
+        let color = INK;
+        if (flash.has(key)) color = VGA.white;
+        else if (foundCells.has(key)) color = INK;
+        else if (revealCells.has(key)) color = INK_MUTED;
+        else if (hintCells.has(key)) color = DANGER;
+        else if (selection.has(key)) color = INK;
+        text.setColor(hex(color));
         text.setText(this.session.level.grid[row]?.[col] ?? "");
       }
     }
@@ -449,23 +1045,40 @@ export class WordSearchScene extends Phaser.Scene {
     for (const node of this.wordNodes) {
       const entry = this.session.level.words[node.index];
       const done = entry ? this.session.isFound(entry.word) : false;
-      node.word.setColor(done ? TEXT_SUCCESS : TEXT_INK).setAlpha(done ? 0.6 : 1);
-      node.clue.setAlpha(done ? 0.35 : 0.8);
+      node.word.setColor(hex(done ? INK_MUTED : INK));
+      node.clue.setColor(hex(INK_MUTED));
       const placement = this.session.level.placements[node.index];
       const first = placement?.cells[0];
       node.clue.setText(
         this.session.revealed && !done && first
-          ? `R${first[0] + 1}·C${first[1] + 1} · ${entry?.clue ?? ""}`
+          ? `R${first[0] + 1}-C${first[1] + 1} - ${entry?.clue ?? ""}`
           : entry?.clue ?? "",
       );
+
+      const rect = node.rect;
+      if (rect.width > 4) {
+        if (done) {
+          pixelRect(marks, rect.x, rect.y, 16, 16, GOOD);
+          drawCheck(marks, rect.x + 8, rect.y + 8, VGA.white);
+          const lineY = rect.wordY + 7;
+          pixelLine(marks, rect.wordX, lineY, rect.wordX + Math.max(12, rect.wordW), lineY, GOOD, 2);
+        } else {
+          wellRect(marks, rect.x, rect.y, 16, 16, SLOT_FACE, {
+            light: CHROME_LIGHT,
+            dark: PROP,
+            thickness: 2,
+          });
+        }
+      }
     }
 
     this.hintText?.setText(
       this.session.hints.length
-        ? this.session.hints.map((hint) => `${hint.word} starts at R${hint.row + 1}·C${hint.col + 1}`).join("\n")
+        ? this.session.hints.map((hint) => `${hint.word} starts at R${hint.row + 1}-C${hint.col + 1}`).join("\n")
         : "",
     );
     this.messageText?.setText(this.session.message);
+    this.drawMeter();
   }
 
   private updateHud(): void {
@@ -475,24 +1088,10 @@ export class WordSearchScene extends Phaser.Scene {
     this.shell.setChip("time", formatTime(session.timeSec));
     this.shell.setChip("best", session.bestLabel);
     this.shell.setChip("status", this.shell.isPaused() ? "Paused" : session.statusLabel);
+    this.windowMetaText?.setText(session.levelLabel);
   }
 
   /* -------------------------------- input -------------------------------- */
-
-  private buildCells(): void {
-    for (let index = 0; index < SIZE * SIZE; index += 1) {
-      const text = this.add
-        .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "18px", color: TEXT_INK, fontStyle: "bold" })
-        .setOrigin(0.5);
-      this.cellTexts.push(text);
-
-      const row = Math.floor(index / SIZE);
-      const col = index % SIZE;
-      const rect = this.add.rectangle(0, 0, 10, 10, 0xffffff, 0.001).setInteractive({ useHandCursor: true });
-      rect.on("pointerdown", () => this.handleCellDown([row, col]));
-      this.hitRects.push(rect);
-    }
-  }
 
   private bindInput(): void {
     this.input.keyboard?.on("keydown", this.handleKey, this);
@@ -661,6 +1260,7 @@ export class WordSearchScene extends Phaser.Scene {
 
   private flash(cells: Cell[], ok: boolean): void {
     if (!cells.length) return;
+    if (reducedMotion()) return;
     this.cancelFlash();
     this.flashCells = cells;
     this.flashOk = ok;

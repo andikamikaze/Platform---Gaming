@@ -135,6 +135,7 @@ export const battleshipGame: GameDefinition = {
     name: "Battleship",
     category: "board",
     catLabel: "Board",
+    pixelArt: true,
     description:
       "Place your fleet, hunt the enemy, spend credits on mines and special weapons and sink all five ships first. 100 handcrafted levels, endless 101+.",
     modes: ["soloBot", "local", "room"],

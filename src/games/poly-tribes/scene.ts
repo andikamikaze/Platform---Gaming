@@ -4,8 +4,34 @@
  * The shared GameShell owns the HUD chips, the touch pad and the
  * help/cheats/result dialogs, so this file only draws the board and
  * translates input into actions.
+ *
+ * Visuals follow the shared pixel kit: a teal desktop with a drafting-table
+ * board well, square map tiles as sunken wells, terrain in discrete VGA
+ * steps (fog is a solid dark step, never a tinted overlay), stamped cities
+ * and units, a raised resource toolbar and a sunken info panel. Cartridge
+ * colours come from `cartridge("poly-tribes")`.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
 import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
@@ -51,35 +77,167 @@ const PAD_RESERVE = 108;
 /** Seconds the bot waits between turns. */
 const BOT_DELAY = 0.55;
 const ZOOMS: readonly number[] = [1, 1.4, 1.9, 2.5];
-const BACKGROUND = 0x0b1220;
-const SLOT_COLORS: readonly number[] = [0x4f8df0, 0xef6a5e];
-const NEUTRAL_COLOR = 0xaeb6c2;
-const TEXT_COLOR = "#e2e8f0";
-const MUTED_COLOR = "#94a3b8";
-const HINT_COLOR = 0xf59e0b;
-const SELECT_COLOR = 0xf8fafc;
-const ATTACK_COLOR = 0xef4444;
-const MOVE_COLOR = 0xffffff;
-const FOG_FILL = 0x141a24;
-const FOG_LINE = 0x1f2937;
-const TERRAIN_FILL: Record<string, number> = {
-  ".": 0xe9efdb,
-  f: 0xd6e4c0,
-  m: 0xe2e5eb,
-  w: 0xb9d9ee,
-  F: 0xe9efdb,
-  R: 0xe9efdb,
+
+/* Board chrome metrics: header toolbar, board well, resource strip, info. */
+const HEADER_H = 64;
+const TOOLBAR_Y = 4;
+const TOOLBAR_H = 52;
+const RES_H = 22;
+const INFO_H = 34;
+const GAP = 4;
+
+const C = cartridge("poly-tribes");
+
+/* Drafting table: green desktop, brown table, paper map, yellow player. */
+const DESKTOP = C.field;
+const DESKTOP_DEEP = C.fieldDeep;
+const TABLE = C.surfaceDeep;
+const TABLE_LIGHT = C.surface;
+const PLAYER_COLOR = C.accent;
+const PLAYER_SPENT = VGA.olive;
+const RIVAL_COLOR = C.rival;
+const RIVAL_SPENT = MIX.deepPurple;
+const NEUTRAL_COLOR = C.prop;
+
+/* OS 9x chrome: silver machine, white paper, hard bevels. */
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+
+const HINT_COLOR = C.accent;
+const SELECT_COLOR = VGA.white;
+const ATTACK_COLOR = C.danger;
+const MOVE_COLOR = VGA.white;
+
+const FOG_FILL = MIX.deepGray;
+const FOG_STEP = VGA.black;
+const FOG_EDGE = MIX.inkMuted;
+
+interface TerrainSpec {
+  fill: number;
+  light: number;
+  dark: number;
+}
+
+const TERRAIN_PLAIN: TerrainSpec = { fill: PAPER, light: CHROME_LIGHT, dark: VGA.gray };
+
+const TERRAIN_WELL: Record<string, TerrainSpec> = {
+  ".": TERRAIN_PLAIN,
+  f: { fill: VGA.green, light: VGA.lime, dark: MIX.deepGreen },
+  m: { fill: VGA.gray, light: VGA.silver, dark: MIX.inkMuted },
+  w: { fill: VGA.blue, light: VGA.cyan, dark: MIX.deepNavy },
+  F: TERRAIN_PLAIN,
+  R: TERRAIN_PLAIN,
+};
+
+/* Stamped character-grid art: terrain markers, city, unit kinds. */
+const TREE_ART = [
+  "...L...",
+  "..LGL..",
+  ".LGGGL.",
+  ".GGGGG.",
+  "..GGG..",
+  "...B...",
+  "...B...",
+] as const;
+const TREE_PALETTE = { L: VGA.lime, G: MIX.deepGreen, B: MIX.brown };
+
+const MOUNTAIN_ART = [
+  "....W....",
+  "...WWW...",
+  "..WWLWW..",
+  ".WWWLLWW.",
+  ".WWLLLLW.",
+  "WWWLLLLWW",
+  "DDDDDDDDD",
+] as const;
+const MOUNTAIN_PALETTE = { W: VGA.white, L: VGA.silver, D: MIX.inkMuted };
+
+const FRUIT_ART = [
+  "...L...",
+  ".RR.RR.",
+  "RRRRRRR",
+  ".RRRRR.",
+  "RRRRRRR",
+  ".RR.RR.",
+] as const;
+const FRUIT_PALETTE = { L: VGA.lime, R: VGA.red };
+
+const RUINS_ART = [
+  "W.W.W.B",
+  "W.W.W.B",
+  "W.W.WBB",
+  "W.W.WBB",
+  "WWWWWBB",
+  "DDDDDDD",
+] as const;
+const RUINS_PALETTE = { W: VGA.silver, B: MIX.brown, D: MIX.inkMuted };
+
+const CITY_ART = [
+  "...RRRR...",
+  "..RRRRRR..",
+  ".RRRRRRRR.",
+  "RRRRRRRRRR",
+  "WWWWWWWWWW",
+  "WWDDWWDDWW",
+  "WWDDWWDDWW",
+  "WWWWWWWWWW",
+  "WWWWWWWWWW",
+] as const;
+const CITY_W = 10;
+const CITY_H = 9;
+
+const UNIT_GLYPH: Record<Unit["t"], readonly string[]> = {
+  warrior: [
+    "....##..",
+    "...####.",
+    "...####.",
+    "....##..",
+    "....##..",
+    "....##..",
+    "....##..",
+    "....##..",
+  ],
+  rider: [
+    "..##....",
+    ".####...",
+    ".####...",
+    ".###....",
+    ".###....",
+    ".##.....",
+    ".##.....",
+    ".#......",
+  ],
+  archer: [
+    "......##",
+    ".....##.",
+    "....##..",
+    "...##...",
+    "..##....",
+    ".##.....",
+    "##......",
+    "#.......",
+  ],
+  swordsman: [
+    "......##",
+    ".....##.",
+    "....##..",
+    "...##...",
+    "..##....",
+    ".##.....",
+    "####....",
+    ".##.....",
+  ],
 };
 
 type Selection = { kind: "unit"; id: number } | { kind: "city"; x: number; y: number };
 interface Point {
   x: number;
   y: number;
-}
-
-function glyphOf(kind: Unit["t"]): string {
-  const spec = UNITS[kind];
-  return spec.label.slice(0, 1).toUpperCase();
 }
 
 export class PolyTribesScene extends Phaser.Scene {
@@ -106,18 +264,20 @@ export class PolyTribesScene extends Phaser.Scene {
   private dragged = false;
   private padUnsubscribe: (() => void) | null = null;
 
+  private wallpaper: Phaser.GameObjects.TileSprite | null = null;
+  private chromeLayer!: Phaser.GameObjects.Graphics;
   private tileLayer!: Phaser.GameObjects.Graphics;
   private entityLayer!: Phaser.GameObjects.Graphics;
   private markLayer!: Phaser.GameObjects.Graphics;
-  private unitTexts: Phaser.GameObjects.Text[] = [];
   private headerText!: Phaser.GameObjects.Text;
-  private infoText!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
+  private infoText!: Phaser.GameObjects.Text;
+  private resTexts: Phaser.GameObjects.Text[] = [];
 
   private cellSize = 24;
   private baseCell = 24;
   private viewX = 0;
-  private viewY = 48;
+  private viewY = HEADER_H;
   private viewW = 0;
   private viewH = 0;
   private boardW = 0;
@@ -136,34 +296,33 @@ export class PolyTribesScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP_DEEP);
+    this.wallpaper = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "poly-tribes-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
+
+    this.chromeLayer = this.add.graphics();
     this.tileLayer = this.add.graphics();
     this.entityLayer = this.add.graphics();
     this.markLayer = this.add.graphics();
 
     this.headerText = this.add
-      .text(0, 0, "", {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: "14px",
-        fontStyle: "bold",
-        color: TEXT_COLOR,
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0.5, 0);
     this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: "12px",
-        color: MUTED_COLOR,
-        align: "center",
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(MUTED)))
       .setOrigin(0.5, 0);
-    this.infoText = this.add
-      .text(0, 0, "", {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: "12px",
-        color: TEXT_COLOR,
-      })
-      .setOrigin(0, 1);
+    this.infoText = this.add.text(0, 0, "", pixelTextStyle(12, hex(INK))).setOrigin(0, 0);
+    this.resTexts = Array.from({ length: 4 }, () =>
+      this.add.text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true })).setOrigin(0, 0),
+    );
 
     this.input.on("pointerdown", this.handlePointerDown);
     this.input.on("pointermove", this.handlePointerMove);
@@ -772,6 +931,7 @@ export class PolyTribesScene extends Phaser.Scene {
   private helpBody(): HTMLElement {
     const section = (title: string, items: string[]): HTMLElement =>
       h("div", {}, h("h3", { text: title }), h("ul", {}, items.map((item) => h("li", { text: item }))));
+
     return h(
       "div",
       {},
@@ -785,27 +945,34 @@ export class PolyTribesScene extends Phaser.Scene {
         "Units may move and then attack. Attacking ends that unit's action.",
         "Press End Turn when you are done.",
       ]),
+      section("Map", [
+        "Forest gives a x1.5 defence bonus. Mountains and water cannot be crossed.",
+        "Fruit (+2 stars) and ruins (+5 stars) are picked up by stepping on them.",
+        "Fog of war lifts around your units and cities; dark tiles are still unexplored.",
+      ]),
       section("Stars & cities", [
-        `Step on fruit (+${2} stars) or ruins (+${5} stars) - picked up automatically.`,
-        "Step on an empty village/city to capture it. Neutral villages have no guard.",
-        `Open City to train units (ready next turn) or build a Workshop (+1 level, max ${MAX_LEVEL}).`,
+        `Step on an empty village/city to capture it. Neutral villages have no guard.`,
+        `Open City to train units (ready next turn) or, with Farming, build a Workshop (+1 city level, max ${MAX_LEVEL}).`,
         "Open Tech to unlock new units and the Workshop.",
       ]),
       section("Combat", [
-        "Wounded units hit weaker. Forest gives a x1.5 defence bonus.",
+        "Wounded units hit weaker.",
         "Survivors counter-attack when the attacker is in range - Archers (range 2) can strike without being hit back.",
-        "Fog of war lifts around your units and cities.",
       ]),
       section("Desktop controls", [
-        "Click to select/act \u00b7 right click / Esc cancels (Esc also pauses)",
+        "Click a tile to select or act \u00b7 Esc closes dialogs \u00b7 P pauses",
         "WASD / Arrows move the cursor \u00b7 Enter / Space acts",
         "N next unit \u00b7 E end turn \u00b7 T tech \u00b7 K city \u00b7 I hint \u00b7 M levels",
-        "H help \u00b7 C cheats \u00b7 P pause \u00b7 R restart \u00b7 +/\u2212 zoom",
+        "H help \u00b7 C cheats \u00b7 R restart \u00b7 +/\u2212 zoom",
       ]),
       section("Mobile controls", [
         "Tap a unit, then a highlighted tile or ring.",
-        "Use the pad below the map: d-pad to move the cursor, NEXT, HINT, TECH, CITY and END.",
-        "The ZOOM pad action cycles the map scale; drag the map when zoomed in.",
+        "Use the pad below the map: d-pad moves the cursor; NEXT, HINT, TECH, CITY, ZOOM and END match the keyboard shortcuts.",
+        "ZOOM cycles the map scale; drag the map when zoomed in.",
+      ]),
+      section("HUD", [
+        "LEVEL: campaign level (101+ is endless) \u00b7 TURN: turn number \u00b7 STARS: your treasury \u00b7 INCOME: stars per turn.",
+        "CITIES / UNITS: what you own \u00b7 BEST: best score on this level \u00b7 STATUS: whose move, paused or result.",
       ]),
     );
   }
@@ -890,43 +1057,57 @@ export class PolyTribesScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const availW = Math.max(120, width - 16);
-    const availH = Math.max(120, height - PAD_RESERVE - 64);
+    this.viewX = 8;
+    this.viewY = HEADER_H;
+    this.viewW = Math.max(120, width - 16);
+    this.viewH = Math.max(
+      80,
+      height - PAD_RESERVE - HEADER_H - RES_H - INFO_H - GAP * 3,
+    );
     const w = this.state.w;
     const hgt = this.state.h;
-    this.baseCell = Math.max(8, Math.min(availW / w, availH / hgt));
-    this.cellSize = this.baseCell * (ZOOMS[this.zoomIdx] ?? 1);
+    this.baseCell = Math.max(8, Math.floor(Math.min(this.viewW / w, this.viewH / hgt)));
+    this.cellSize = Math.max(8, Math.round(this.baseCell * (ZOOMS[this.zoomIdx] ?? 1)));
     this.boardW = w * this.cellSize;
     this.boardH = hgt * this.cellSize;
-    this.viewW = availW;
-    this.viewH = availH;
-    this.viewX = (width - availW) / 2;
-    this.viewY = 48;
     this.clampPan();
+    if (this.wallpaper) this.wallpaper.setSize(width, height);
     if (this.headerText) {
-      this.headerText.setPosition(width / 2, 5);
-      this.headerText.setWordWrapWidth(Math.max(120, width - 24));
+      this.headerText.setPosition(width / 2, 8);
+      this.headerText.setWordWrapWidth(Math.max(120, width - 28));
     }
     if (this.toastText) {
-      this.toastText.setPosition(width / 2, 25);
-      this.toastText.setWordWrapWidth(Math.max(120, width - 24));
+      this.toastText.setPosition(width / 2, 40);
+      this.toastText.setWordWrapWidth(Math.max(120, width - 28));
     }
     if (this.infoText) {
-      this.infoText.setPosition(12, height - PAD_RESERVE - 6);
-      this.infoText.setWordWrapWidth(Math.max(120, width - 24));
+      this.infoText.setPosition(14, this.infoY() + 3);
+      this.infoText.setWordWrapWidth(Math.max(120, width - 28));
     }
+  }
+
+  private resY(): number {
+    return this.scale.height - PAD_RESERVE - INFO_H - GAP - RES_H;
+  }
+
+  private infoY(): number {
+    return this.scale.height - PAD_RESERVE - INFO_H;
+  }
+
+  private resCellWidth(): number {
+    return Math.floor((this.scale.width - 26) / 4);
   }
 
   private clampPan(): void {
     if (this.boardW <= this.viewW) {
-      this.panX = this.viewX + (this.viewW - this.boardW) / 2;
+      this.panX = Math.round(this.viewX + (this.viewW - this.boardW) / 2);
     } else {
-      this.panX = clamp(this.panX, this.viewX + this.viewW - this.boardW, this.viewX);
+      this.panX = Math.round(clamp(this.panX, this.viewX + this.viewW - this.boardW, this.viewX));
     }
     if (this.boardH <= this.viewH) {
-      this.panY = this.viewY + (this.viewH - this.boardH) / 2;
+      this.panY = Math.round(this.viewY + (this.viewH - this.boardH) / 2);
     } else {
-      this.panY = clamp(this.panY, this.viewY + this.viewH - this.boardH, this.viewY);
+      this.panY = Math.round(clamp(this.panY, this.viewY + this.viewH - this.boardH, this.viewY));
     }
   }
 
@@ -965,9 +1146,11 @@ export class PolyTribesScene extends Phaser.Scene {
 
   private renderFrame(): void {
     if (!this.tileLayer || !this.state) return;
+    this.renderChrome();
     this.renderTiles();
+    this.renderEntities();
     this.renderMarks();
-    this.syncUnitTexts();
+    this.renderResources();
     this.setText(this.headerText, this.headerLine());
     this.setText(this.toastText, this.state.log[0] ?? "");
     this.setText(this.infoText, this.infoLine());
@@ -978,75 +1161,225 @@ export class PolyTribesScene extends Phaser.Scene {
     if (node.text !== value) node.setText(value);
   }
 
-  private renderTiles(): void {
-    const g = this.tileLayer;
-    g.clear();
-    const me = 0;
-    for (let y = 0; y < this.state.h; y += 1) {
-      for (let x = 0; x < this.state.w; x += 1) {
-        const rect = this.tileRect(x, y);
-        const cx = rect.x + rect.w / 2;
-        const cy = rect.y + rect.h / 2;
-        if (!isExplored(this.state, me, x, y)) {
-          g.fillStyle(FOG_FILL, 1);
-          g.fillRoundedRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 4);
-          g.lineStyle(1, FOG_LINE, 1);
-          g.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
-          continue;
-        }
-        const ch = tileAt(this.state, x, y);
-        g.fillStyle(TERRAIN_FILL[ch] ?? 0xe9efdb, 1);
-        g.fillRoundedRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 4);
-        g.lineStyle(1, 0x000000, 0.08);
-        g.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
-        this.drawTerrainIcon(g, ch, cx, cy, this.cellSize);
+  /* ------------------------------- chrome ---------------------------------- */
 
-        const city = cityAt(this.state, x, y);
-        if (city) this.drawCity(g, city, cx, cy, this.cellSize);
-        const unit = unitAt(this.state, x, y);
-        if (unit) this.drawUnit(g, unit, cx, cy, this.cellSize);
-      }
+  private renderChrome(): void {
+    const g = this.chromeLayer;
+    g.clear();
+    const width = this.scale.width;
+
+    // Header toolbar: raised silver slab with the level line and last event.
+    bevelRect(g, 8, TOOLBAR_Y, width - 16, TOOLBAR_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, 10, TOOLBAR_Y + TOOLBAR_H - 4, width - 20, 2, TITLE);
+
+    // Drafting table: raised silver frame around a sunken board well.
+    hardShadow(g, this.viewX - 4, this.viewY - 4, this.viewW + 8, this.viewH + 8, 2, INK);
+    bevelRect(g, this.viewX - 4, this.viewY - 4, this.viewW + 8, this.viewH + 8, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, this.viewX, this.viewY, this.viewW, this.viewH, TABLE, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    this.drawTableMarks(g);
+
+    // Raised resource toolbar: four sunken readout cells.
+    const resY = this.resY();
+    bevelRect(g, 8, resY, width - 16, RES_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const cellW = this.resCellWidth();
+    for (let i = 0; i < 4; i += 1) {
+      const x = 10 + i * (cellW + 2);
+      wellRect(g, x, resY + 2, cellW, RES_H - 4, PAPER, { thickness: 1 });
+      pixelRect(g, x + 3, resY + 7, 8, 8, [VGA.yellow, VGA.lime, VGA.blue, VGA.navy][i] ?? VGA.gray);
+    }
+
+    // Sunken info panel for the selected unit/city or the control legend.
+    wellRect(g, 8, this.infoY(), width - 16, INFO_H, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  /** Registration crosses and ruler ticks on the empty drafting table. */
+  private drawTableMarks(g: Phaser.GameObjects.Graphics): void {
+    const inset = 10;
+    const mark = 5;
+    for (const [mx, my] of [
+      [this.viewX + inset, this.viewY + inset],
+      [this.viewX + this.viewW - inset, this.viewY + inset],
+      [this.viewX + inset, this.viewY + this.viewH - inset],
+      [this.viewX + this.viewW - inset, this.viewY + this.viewH - inset],
+    ] as const) {
+      pixelLine(g, mx - mark, my, mx + mark, my, TABLE_LIGHT, 1);
+      pixelLine(g, mx, my - mark, mx, my + mark, TABLE_LIGHT, 1);
+    }
+    for (let tick = 0; tick < this.viewW; tick += 16) {
+      pixelRect(g, this.viewX + tick + 4, this.viewY + 4, 1, tick % 64 === 0 ? 5 : 2, TABLE_LIGHT);
     }
   }
 
-  private drawTerrainIcon(
+  private renderResources(): void {
+    const st = this.state;
+    const values = [
+      `STARS ${starsOf(st, 0)}`,
+      `INCOME +${incomeOf(st, 0)}`,
+      `CITIES ${myCityCount(st, 0)}`,
+      `UNITS ${st.units.filter((u) => u.owner === 0).length}`,
+    ];
+    const cellW = this.resCellWidth();
+    this.resTexts.forEach((node, i) => {
+      node.setPosition(10 + i * (cellW + 2) + 14, this.resY() + 4);
+      this.setText(node, values[i] ?? "");
+    });
+  }
+
+  /* -------------------------------- tiles ---------------------------------- */
+
+  private renderTiles(): void {
+    const g = this.tileLayer;
+    g.clear();
+    for (let y = 0; y < this.state.h; y += 1) {
+      for (let x = 0; x < this.state.w; x += 1) this.drawTile(g, x, y);
+    }
+  }
+
+  private drawTile(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const rect = this.tileRect(x, y);
+    const px = Math.round(rect.x);
+    const py = Math.round(rect.y);
+    const s = Math.round(rect.w);
+    if (s <= 2) return;
+
+    if (!isExplored(this.state, 0, x, y)) {
+      wellRect(g, px + 1, py + 1, s - 2, s - 2, FOG_FILL, {
+        light: FOG_EDGE,
+        dark: FOG_STEP,
+        thickness: 1,
+      });
+      ditherFill(g, px + 2, py + 2, s - 4, s - 4, FOG_FILL, FOG_STEP, DITHER.check25, 4);
+      return;
+    }
+
+    const ch = tileAt(this.state, x, y);
+    const spec = TERRAIN_WELL[ch] ?? TERRAIN_PLAIN;
+    wellRect(g, px + 1, py + 1, s - 2, s - 2, spec.fill, {
+      light: spec.light,
+      dark: spec.dark,
+      thickness: 1,
+    });
+    this.drawTerrain(g, ch, px, py, s);
+    this.drawFogEdges(g, x, y, px, py, s);
+  }
+
+  private drawTerrain(
     g: Phaser.GameObjects.Graphics,
     ch: string,
-    cx: number,
-    cy: number,
-    size: number,
+    px: number,
+    py: number,
+    s: number,
   ): void {
-    const s = size;
+    const cx = px + s / 2;
+    const cy = py + s / 2;
     if (ch === "f") {
-      g.fillStyle(0x7ba368, 1);
-      g.fillTriangle(cx - s * 0.3, cy + s * 0.22, cx - s * 0.1, cy - s * 0.22, cx + s * 0.1, cy + s * 0.22);
-      g.fillStyle(0x6a9459, 1);
-      g.fillTriangle(cx - s * 0.02, cy + s * 0.24, cx + s * 0.16, cy - s * 0.14, cx + s * 0.34, cy + s * 0.24);
+      stampSprite(g, TREE_ART, TREE_PALETTE, cx, cy + 1, this.stampScale(s, 7, 3));
     } else if (ch === "m") {
-      g.fillStyle(0xa7b0bf, 1);
-      g.fillTriangle(cx - s * 0.34, cy + s * 0.22, cx, cy - s * 0.28, cx + s * 0.34, cy + s * 0.22);
-      g.fillStyle(0xf4f6f9, 1);
-      g.fillTriangle(cx - s * 0.1, cy - s * 0.02, cx, cy - s * 0.28, cx + s * 0.1, cy - s * 0.02);
+      ditherFill(
+        g,
+        Math.round(cx - s * 0.3),
+        Math.round(cy + s * 0.2),
+        Math.round(s * 0.6),
+        Math.max(2, Math.round(s * 0.1)),
+        VGA.gray,
+        MIX.inkMuted,
+        DITHER.check50,
+        2,
+      );
+      stampSprite(g, MOUNTAIN_ART, MOUNTAIN_PALETTE, cx, cy, this.stampScale(s, 9, 3));
     } else if (ch === "w") {
-      g.lineStyle(Math.max(1, s * 0.05), 0xffffff, 0.7);
-      for (const row of [-0.12, 0.1]) {
-        const yy = cy + s * row;
-        g.beginPath();
-        g.moveTo(cx - s * 0.3, yy);
-        g.lineTo(cx - s * 0.1, yy - s * 0.07);
-        g.lineTo(cx + s * 0.1, yy);
-        g.lineTo(cx + s * 0.3, yy - s * 0.07);
-        g.strokePath();
+      ditherPolygon(
+        g,
+        [
+          [px + 2, py + Math.round(s * 0.62)],
+          [px + s - 2, py + Math.round(s * 0.62)],
+          [px + s - 2, py + s - 2],
+          [px + 2, py + s - 2],
+        ],
+        MIX.deepNavy,
+        { rowStep: 3, period: 4, duty: 2 },
+      );
+      const waveW = Math.max(3, Math.round(s * 0.16));
+      for (let i = -1; i <= 1; i += 1) {
+        const wy = Math.round(cy + i * Math.max(3, s * 0.14));
+        const off = i % 2 === 0 ? 0 : Math.round(s * 0.08);
+        pixelRect(g, Math.round(cx - s * 0.28 + off), wy, waveW, 1, VGA.cyan);
+        pixelRect(g, Math.round(cx - s * 0.02 + off), wy, waveW, 1, VGA.cyan);
+        pixelRect(g, Math.round(cx + s * 0.24 + off), wy, waveW, 1, VGA.cyan);
       }
     } else if (ch === "F") {
-      g.fillStyle(0xe26d75, 1);
-      g.fillCircle(cx - s * 0.16, cy - s * 0.04, s * 0.11);
-      g.fillCircle(cx + s * 0.13, cy - s * 0.15, s * 0.11);
-      g.fillCircle(cx + s * 0.08, cy + s * 0.15, s * 0.11);
+      stampSprite(g, FRUIT_ART, FRUIT_PALETTE, cx, cy, this.stampScale(s, 7, 3));
     } else if (ch === "R") {
-      g.fillStyle(0xcfc19b, 1);
-      g.fillRect(cx - s * 0.32, cy - s * 0.2, s * 0.15, s * 0.45);
-      g.fillRect(cx + s * 0.12, cy - s * 0.08, s * 0.15, s * 0.33);
+      stampSprite(g, RUINS_ART, RUINS_PALETTE, cx, cy, this.stampScale(s, 7, 3));
+    }
+  }
+
+  /** Unexplored neighbours bleed a dithered shadow step onto explored tiles. */
+  private drawFogEdges(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    px: number,
+    py: number,
+    s: number,
+  ): void {
+    const depth = Math.max(3, Math.round(s * 0.14));
+    const options = { rowStep: 2, period: 4, duty: 2 } as const;
+    if (!isExplored(this.state, 0, x, y - 1)) {
+      ditherPolygon(g, [[px + 1, py + 1], [px + s - 1, py + 1], [px + s - 1, py + depth], [px + 1, py + depth]], FOG_EDGE, options);
+    }
+    if (!isExplored(this.state, 0, x, y + 1)) {
+      ditherPolygon(g, [[px + 1, py + s - depth], [px + s - 1, py + s - depth], [px + s - 1, py + s - 1], [px + 1, py + s - 1]], FOG_EDGE, options);
+    }
+    if (!isExplored(this.state, 0, x - 1, y)) {
+      ditherPolygon(g, [[px + 1, py + 1], [px + depth, py + 1], [px + depth, py + s - 1], [px + 1, py + s - 1]], FOG_EDGE, options);
+    }
+    if (!isExplored(this.state, 0, x + 1, y)) {
+      ditherPolygon(g, [[px + s - depth, py + 1], [px + s - 1, py + 1], [px + s - 1, py + s - 1], [px + s - depth, py + s - 1]], FOG_EDGE, options);
+    }
+  }
+
+  private stampScale(size: number, artWidth: number, cap: number): number {
+    return Math.max(1, Math.min(cap, Math.floor((size * 0.55) / artWidth)));
+  }
+
+  /* ------------------------------- entities -------------------------------- */
+
+  private renderEntities(): void {
+    const g = this.entityLayer;
+    g.clear();
+    for (const city of this.state.cities) {
+      if (!isExplored(this.state, 0, city.x, city.y)) continue;
+      const c = this.centerOf(city.x, city.y);
+      this.drawCity(g, city, c.x, c.y, this.cellSize);
+    }
+    for (const unit of this.state.units) {
+      if (!isExplored(this.state, 0, unit.x, unit.y)) continue;
+      const c = this.centerOf(unit.x, unit.y);
+      this.drawUnit(g, unit, c.x, c.y, this.cellSize);
     }
   }
 
@@ -1057,23 +1390,44 @@ export class PolyTribesScene extends Phaser.Scene {
     cy: number,
     size: number,
   ): void {
-    const s = size * 0.3;
-    const color = this.ownerColor(city.owner);
-    g.fillStyle(color, 1);
-    g.fillTriangle(cx - s, cy + s * 0.1, cx, cy - s * 1.1, cx + s, cy + s * 0.1);
-    g.fillStyle(0xd9b98c, 1);
-    g.fillRect(cx - s * 0.72, cy + s * 0.1, s * 1.44, s * 0.85);
-    g.fillStyle(0x6b4f33, 1);
-    g.fillRect(cx - s * 0.2, cy + s * 0.45, s * 0.4, s * 0.5);
+    const roof = this.ownerColor(city.owner);
+    if (size < 16) {
+      pixelRect(g, Math.round(cx - 3), Math.round(cy - 3), 7, 7, roof);
+      return;
+    }
+    const scale = Math.max(1, Math.min(3, Math.floor((size * 0.7) / CITY_W)));
+    pixelEllipse(
+      g,
+      cx,
+      cy + (CITY_H * scale) / 2,
+      Math.round(size * 0.22),
+      Math.max(1, Math.round(size * 0.05)),
+      MIX.deepOlive,
+    );
+    stampSprite(g, CITY_ART, { R: roof, W: PAPER, D: MIX.deepGray }, cx, cy, scale);
     if (city.cap) {
-      g.lineStyle(Math.max(1, s * 0.12), 0x22303c, 1);
-      g.lineBetween(cx, cy - s * 1.1, cx, cy - s * 1.9);
-      g.fillStyle(color, 1);
-      g.fillTriangle(cx, cy - s * 1.9, cx + s * 0.7, cy - s * 1.6, cx, cy - s * 1.3);
+      const top = Math.round(cy - (CITY_H * scale) / 2 - 1);
+      const poleX = Math.round(cx + 3 * scale);
+      pixelRect(g, poleX, top - 8, 1, 8, INK);
+      fillPolygon(
+        g,
+        [
+          [poleX + 1, top - 8],
+          [poleX + 7, top - 6],
+          [poleX + 1, top - 4],
+        ],
+        roof,
+      );
     }
     for (let i = 0; i < city.level; i += 1) {
-      g.fillStyle(0xffffff, 1);
-      g.fillCircle(cx - s * 0.5 + i * s * 0.5, cy + s * 1.15, Math.max(1.2, s * 0.14));
+      pixelRect(
+        g,
+        Math.round(cx - city.level * 2 + i * 4),
+        Math.round(cy + (CITY_H * scale) / 2 + 2),
+        3,
+        3,
+        roof,
+      );
     }
   }
 
@@ -1084,55 +1438,53 @@ export class PolyTribesScene extends Phaser.Scene {
     cy: number,
     size: number,
   ): void {
-    const r = size * 0.28;
-    const spent = unit.owner === 0 && unit.attacked;
-    g.fillStyle(this.ownerColor(unit.owner), spent ? 0.55 : 1);
-    g.fillCircle(cx, cy, r);
-    g.lineStyle(Math.max(1.5, size * 0.05), 0x101826, spent ? 0.55 : 1);
-    g.strokeCircle(cx, cy, r);
+    const owner = unit.owner;
+    const spent = owner === 0 && unit.attacked;
+    const color =
+      owner === 0 ? (spent ? PLAYER_SPENT : PLAYER_COLOR) : spent ? RIVAL_SPENT : RIVAL_COLOR;
+    if (size < 16) {
+      pixelRect(g, Math.round(cx - 2), Math.round(cy - 2), 5, 5, color);
+      return;
+    }
+    const r = Math.max(5, Math.round(size * 0.28));
+
+    if (owner === 0) {
+      // Player: square plate.
+      pixelRect(g, Math.round(cx - r - 1), Math.round(cy - r - 1), r * 2 + 3, r * 2 + 3, INK);
+      pixelRect(g, Math.round(cx - r), Math.round(cy - r), r * 2 + 1, r * 2 + 1, color);
+    } else {
+      // Rival: stepped round plate, so factions differ by shape as well as colour.
+      pixelEllipse(g, cx, cy, r + 1, r + 1, INK);
+      pixelEllipse(g, cx, cy, r, r, color);
+    }
+
+    const glyph = UNIT_GLYPH[unit.t];
+    const scale = Math.max(1, Math.min(3, Math.floor((size * 0.5) / 8)));
+    stampSprite(g, glyph, { "#": INK }, cx + 1, cy + 1, scale);
+    stampSprite(g, glyph, { "#": VGA.white }, cx, cy, scale);
+
+    if (spent) {
+      pixelLine(g, cx - r, cy - r, cx + r, cy + r, INK, 1);
+      pixelLine(g, cx - r, cy + r, cx + r, cy - r, INK, 1);
+    }
+
     const maxHp = UNITS[unit.t].hp;
     if (unit.hp < maxHp) {
       const frac = clamp(unit.hp / maxHp, 0, 1);
-      const barW = size * 0.6;
-      const barH = Math.max(2, size * 0.07);
-      const barY = cy - r - barH - 2;
-      g.fillStyle(0x0b1020, 0.7);
-      g.fillRect(cx - barW / 2, barY, barW, barH);
-      g.fillStyle(frac > 0.5 ? 0x3ecf8e : frac > 0.25 ? 0xf5b84f : 0xff5d52, 1);
-      g.fillRect(cx - barW / 2, barY, barW * frac, barH);
+      const barW = Math.max(10, Math.round(size * 0.62));
+      const barH = 3;
+      const bx = Math.round(cx - barW / 2);
+      const by = Math.round(cy - r - 7);
+      pixelRect(g, bx - 1, by - 1, barW + 2, barH + 2, INK);
+      const tone = frac > 0.5 ? VGA.lime : frac > 0.25 ? VGA.yellow : VGA.red;
+      const segments = Math.round((barW * frac) / 3);
+      for (let i = 0; i < segments; i += 1) {
+        pixelRect(g, bx + i * 3, by, 2, barH, tone);
+      }
     }
   }
 
-  private syncUnitTexts(): void {
-    const g = this.entityLayer;
-    g.clear();
-    let index = 0;
-    for (const unit of this.state.units) {
-      if (!isExplored(this.state, 0, unit.x, unit.y)) continue;
-      const center = this.centerOf(unit.x, unit.y);
-      let label = this.unitTexts[index];
-      if (!label) {
-        label = this.add
-          .text(0, 0, "", {
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-            fontSize: "10px",
-            fontStyle: "bold",
-            color: "#ffffff",
-          })
-          .setOrigin(0.5);
-        this.unitTexts.push(label);
-      }
-      const spent = unit.owner === 0 && unit.attacked;
-      label
-        .setVisible(true)
-        .setPosition(center.x, center.y)
-        .setFontSize(Math.max(8, Math.floor(this.cellSize * 0.34)))
-        .setAlpha(spent ? 0.55 : 1);
-      this.setText(label, glyphOf(unit.t));
-      index += 1;
-    }
-    for (let i = index; i < this.unitTexts.length; i += 1) this.unitTexts[i]?.setVisible(false);
-  }
+  /* --------------------------------- marks --------------------------------- */
 
   private renderMarks(): void {
     const g = this.markLayer;
@@ -1140,14 +1492,14 @@ export class PolyTribesScene extends Phaser.Scene {
     const su = this.selectedUnit();
     if (su && su.owner === 0) {
       const rect = this.tileRect(su.x, su.y);
-      g.lineStyle(2.5, SELECT_COLOR, 0.9);
-      g.strokeRect(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
+      this.frame(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, SELECT_COLOR, 2);
       if (this.myTurnNow() && !su.attacked) {
         if (!su.moved) {
           for (const p of reachableTiles(this.state, su)) {
             const c = this.centerOf(p.x, p.y);
-            g.fillStyle(MOVE_COLOR, 0.9);
-            g.fillCircle(c.x, c.y, Math.max(2.5, this.cellSize * 0.09));
+            const dot = Math.max(2, Math.round(this.cellSize * 0.08));
+            pixelEllipse(g, c.x, c.y, dot, dot, INK);
+            pixelEllipse(g, c.x, c.y, Math.max(1, dot - 1), Math.max(1, dot - 1), MOVE_COLOR);
           }
         }
         for (const target of this.state.units) {
@@ -1155,26 +1507,61 @@ export class PolyTribesScene extends Phaser.Scene {
           if (!isExplored(this.state, 0, target.x, target.y)) continue;
           if (dist(su.x, su.y, target.x, target.y) > UNITS[su.t].range) continue;
           const c = this.centerOf(target.x, target.y);
-          g.lineStyle(2.5, ATTACK_COLOR, 1);
-          g.strokeCircle(c.x, c.y, this.cellSize * 0.38);
+          pixelEllipseOutline(
+            g,
+            c.x,
+            c.y,
+            Math.round(this.cellSize * 0.38),
+            Math.round(this.cellSize * 0.38),
+            ATTACK_COLOR,
+            2,
+          );
         }
       }
     }
     if (this.selected?.kind === "city") {
       const rect = this.tileRect(this.selected.x, this.selected.y);
-      g.lineStyle(2.5, SELECT_COLOR, 0.9);
-      g.strokeRect(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
+      this.frame(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, SELECT_COLOR, 2);
     }
     if (this.hint) {
       const c = this.centerOf(this.hint.x, this.hint.y);
-      g.lineStyle(3, HINT_COLOR, 1);
-      g.strokeCircle(c.x, c.y, this.cellSize * 0.42);
+      const radius = Math.round(this.cellSize * 0.36);
+      pixelEllipseOutline(g, c.x, c.y, radius + 1, radius + 1, INK, 4);
+      pixelEllipseOutline(g, c.x, c.y, radius, radius, HINT_COLOR, 2);
     }
     if (this.showCursor) {
       const rect = this.tileRect(this.cursor.x, this.cursor.y);
-      g.lineStyle(2, HINT_COLOR, 0.9);
-      g.strokeRect(rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4);
+      this.frame(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, HINT_COLOR, 2);
+      const tick = 4;
+      for (const [tx, ty] of [
+        [rect.x + 2, rect.y + 2],
+        [rect.x + rect.w - 2 - tick, rect.y + 2],
+        [rect.x + 2, rect.y + rect.h - 2 - tick],
+        [rect.x + rect.w - 2 - tick, rect.y + rect.h - 2 - tick],
+      ] as const) {
+        pixelRect(g, tx, ty, tick, 2, INK);
+        pixelRect(g, tx, ty, 2, tick, INK);
+      }
     }
+  }
+
+  private frame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    thickness = 2,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(width);
+    const ht = Math.round(height);
+    pixelRect(g, px, py, w, thickness, color);
+    pixelRect(g, px, py + ht - thickness, w, thickness, color);
+    pixelRect(g, px, py, thickness, ht, color);
+    pixelRect(g, px + w - thickness, py, thickness, ht, color);
   }
 
   /* ------------------------------------------------------------------ */
@@ -1319,7 +1706,8 @@ export class PolyTribesScene extends Phaser.Scene {
   }
 
   private ownerColor(owner: number): number {
-    if (owner === 0 || owner === 1) return SLOT_COLORS[owner] ?? NEUTRAL_COLOR;
+    if (owner === 0) return PLAYER_COLOR;
+    if (owner === 1) return RIVAL_COLOR;
     return NEUTRAL_COLOR;
   }
 
@@ -1340,6 +1728,6 @@ export class PolyTribesScene extends Phaser.Scene {
     this.input.off("pointermove", this.handlePointerMove);
     this.input.off("pointerup", this.handlePointerUp);
     this.input.off("pointerupoutside", this.handlePointerUp);
-    this.unitTexts = [];
+    this.resTexts = [];
   };
 }

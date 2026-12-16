@@ -1,29 +1,155 @@
+/*
+ * Phaser view for pipe-connect. Rules, the shared turn budget and campaign
+ * progress live in logic.ts/session.ts/levels.ts; this file draws the OS 9x
+ * puzzle window - a dithered teal desktop, a silver frame with a navy title
+ * bar, HUD wells, a sunken board well with beveled pipe sockets and chunky
+ * metal pipe segments carrying a bright water channel - and wires pointer,
+ * keyboard and touch-pad input into the session.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
-import { DIRECTIONS, SIZE, cellAt, deltaFor, flowCells } from "./logic";
+import { DIRECTIONS, MOVE_LIMIT, SIZE, cellAt, deltaFor, flowCells } from "./logic";
 import { type PipeCheatKind, PipeConnectSession, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const PIPE = tokenColor("color-text-muted", "dark") ?? 0x9aa4b5;
-const WATER = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const START = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const FINISH = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WASTE = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const HINT = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const CURSOR = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const START_TEXT = tokenValue("color-primary", "dark");
-const FINISH_TEXT = tokenValue("color-success", "dark");
-const MUTED_TEXT = tokenValue("color-text-muted", "dark");
+const C = cartridge("pipe-connect");
+
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  paperShade: MIX.silverLight,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  well: MIX.deepNavy,
+  wellDeep: VGA.black,
+  socket: MIX.deepGray,
+  socketLight: VGA.gray,
+  metal: VGA.gray,
+  metalLight: VGA.silver,
+  metalDark: MIX.inkMuted,
+  slot: MIX.deepGray,
+  water: C.accent,
+  waterLight: VGA.white,
+  waterBody: VGA.blue,
+  waterDark: MIX.deepNavy,
+  start: VGA.cyan,
+  startDeep: VGA.navy,
+  finish: VGA.lime,
+  finishDeep: VGA.green,
+  waste: VGA.olive,
+  wasteDeep: MIX.deepOlive,
+  hazard: MIX.deepMaroon,
+  bad: C.danger,
+  cursor: VGA.yellow,
+  hint: VGA.yellow,
+} as const;
+
+const DESKTOP_KEY = "pipe-connect-desktop";
+const TITLE_H = 22;
+const HUD_LABELS = ["TURNS", "MOVES", "FLOW", "BEST"] as const;
+
+/** Small pipe coupling stamped into the title bar. */
+const TITLE_ICON: readonly string[] = [".###.", "##o##", "#o.o#", "##o##", ".###."];
+
+/** Three-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface BoardOrigin {
   left: number;
   top: number;
   cell: number;
   size: number;
+}
+
+interface BoardMetrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  gridX: number;
+  gridY: number;
+  gridSize: number;
+  cell: number;
+  statusY: number;
+  statusH: number;
+}
+
+function defaultMetrics(): BoardMetrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudY: 0,
+    hudH: 44,
+    wells: [],
+    boardX: 0,
+    boardY: 0,
+    boardW: 800,
+    boardH: 400,
+    gridX: 0,
+    gridY: 0,
+    gridSize: SIZE * 32,
+    cell: 32,
+    statusY: 0,
+    statusH: 22,
+  };
 }
 
 interface CellNode {
@@ -46,13 +172,26 @@ export class PipeConnectScene extends Phaser.Scene {
   private readonly hooks: PipeConnectSceneHooks;
   private readonly session: PipeConnectSession;
   private readonly cellNodes: CellNode[] = [];
-  private frame: Phaser.GameObjects.Graphics | null = null;
-  private cursor: Phaser.GameObjects.Graphics | null = null;
+
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
+  private boardGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
+  private cursorGfx: Phaser.GameObjects.Graphics | null = null;
+  private toastGfx: Phaser.GameObjects.Graphics | null = null;
+
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
   private startLabel: Phaser.GameObjects.Text | null = null;
   private finishLabel: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
+
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private botTimer: Phaser.Time.TimerEvent | null = null;
+  private metrics: BoardMetrics = defaultMetrics();
   private board: BoardOrigin = { left: 0, top: 0, cell: 64, size: SIZE * 64 };
   private selected = { r: 0, c: 0 };
   private hintOn = false;
@@ -70,19 +209,62 @@ export class PipeConnectScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.frame = this.add.graphics();
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.input.mouse?.disableContextMenu();
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics().setDepth(0);
+    this.boardGfx = this.add.graphics().setDepth(1);
+    this.hudGfx = this.add.graphics().setDepth(2);
+
+    this.buildCells();
+
+    this.cursorGfx = this.add.graphics().setDepth(4);
+    this.toastGfx = this.add.graphics().setDepth(50);
+
+    this.titleText = this.add
+      .text(0, 0, "PIPE CONNECT.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add.text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk))).setOrigin(1, 0.5);
     this.startLabel = this.add
-      .text(0, 0, "START", { fontFamily: "monospace", fontSize: "10px", fontStyle: "bold", color: START_TEXT })
+      .text(0, 0, "START", pixelTextStyle(12, hex(COL.ink), { bold: true }))
       .setDepth(5);
     this.finishLabel = this.add
-      .text(0, 0, "FINISH", { fontFamily: "monospace", fontSize: "10px", fontStyle: "bold", color: FINISH_TEXT })
+      .text(0, 0, "FINISH", pixelTextStyle(12, hex(COL.ink), { bold: true }))
       .setDepth(5);
-    this.buildCells();
-    this.cursor = this.add.graphics().setDepth(4);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add.text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true })).setOrigin(0, 0),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0),
+      );
+    }
+
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.toastText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(60)
+      .setVisible(false);
+
     this.layout();
     this.bindInput();
-    this.input.mouse?.disableContextMenu();
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -201,24 +383,199 @@ export class PipeConnectScene extends Phaser.Scene {
   }
 
   private layout(): void {
-    const { width, height } = this.scale;
-    const margin = 36;
-    const size = Math.max(120, Math.min(width - margin * 2, height - margin * 2, 620));
-    const cell = size / SIZE;
-    this.board = { left: width / 2 - size / 2, top: height / 2 - size / 2, cell, size };
+    const width = this.scale.width;
+    const height = this.scale.height;
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
+
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const windowAvailH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 720));
+    const winH = Math.min(windowAvailH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (windowAvailH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(100, winY + winH - 10 - innerY);
+
+    const compact = innerH < 320;
+    const hudH = compact ? 36 : 44;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+    const boardX = innerX;
+    const boardY = hudY + hudH + gap;
+    const boardW = innerW;
+    const boardH = Math.max(60, statusY - gap - boardY);
+
+    const wellGap = innerW >= 420 ? 6 : 4;
+    const wellW = Math.floor((innerW - wellGap * (HUD_LABELS.length - 1)) / HUD_LABELS.length);
+    const wells: WellBox[] = [];
+    for (let index = 0; index < HUD_LABELS.length; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+    }
+
+    // Room around the board well for the port sleeves and their 12px labels.
+    const minSide = Math.min(boardW, boardH);
+    const padOuter = Math.max(56, Math.min(64, Math.round(minSide * 0.12)));
+    const cell = Math.max(20, Math.floor((minSide - padOuter * 2) / SIZE / 2) * 2);
+    const gridSize = cell * SIZE;
+    const gridX = boardX + Math.round((boardW - gridSize) / 2);
+    const gridY = boardY + Math.round((boardH - gridSize) / 2);
+
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      gridX,
+      gridY,
+      gridSize,
+      cell,
+      statusY,
+      statusH,
+    };
+    this.board = { left: gridX, top: gridY, cell, size: gridSize };
+
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      if (well) text.setPosition(well.x + 6, well.y + 5);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      if (!well) return;
+      text.setFontSize(hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 40 ? 17 : 14));
+    });
+    this.statusText?.setPosition(innerX + 8, statusY + Math.floor(statusH / 2));
 
     for (let row = 0; row < SIZE; row += 1) {
       for (let col = 0; col < SIZE; col += 1) {
         const node = this.cellNodes[row * SIZE + col];
         if (!node) continue;
         node.container.setPosition(
-          this.board.left + (col + 0.5) * cell,
-          this.board.top + (row + 0.5) * cell,
+          gridX + (col + 0.5) * cell,
+          gridY + (row + 0.5) * cell,
         );
         node.hit.setSize(cell, cell);
       }
     }
+
+    this.drawChrome();
     this.redrawBoard();
+    this.updateHud();
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped coupling and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { "#": COL.titleInk, o: COL.start },
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      2,
+    );
+
+    // HUD wells: turns, moves, flow and best.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+    }
+
+    // Status line under the board.
+    wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+  }
+
+  private updateHudContent(): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const turnsWell = m.wells[0];
+    if (!turnsWell || turnsWell.w < 88) return;
+
+    // Five-segment move budget pip strip on the TURNS well's label row.
+    const segments = 5;
+    const size = 3;
+    const gap = 2;
+    const total = segments * size + (segments - 1) * gap;
+    const x0 = turnsWell.x + turnsWell.w - 6 - total;
+    const y0 = turnsWell.y + 6;
+    const ratio = this.session.unlimited
+      ? 1
+      : Math.max(0, Math.min(1, this.session.turns / MOVE_LIMIT));
+    const lit = this.session.unlimited ? segments : Math.ceil(ratio * segments);
+    const color = this.session.unlimited ? COL.water : ratio <= 0.2 ? COL.bad : COL.title;
+
+    for (let index = 0; index < segments; index += 1) {
+      const x = x0 + index * (size + gap);
+      pixelRect(g, x, y0, size, size, index < lit ? color : COL.paperShade);
+    }
   }
 
   private redrawBoard(): void {
@@ -237,229 +594,354 @@ export class PipeConnectScene extends Phaser.Scene {
 
   private drawCell(node: CellNode, row: number, col: number, wet: boolean): void {
     const level = this.session.level;
-    const size = this.board.cell;
-    const half = size / 2;
-    const inset = Math.max(1, size * 0.035);
-    const radius = Math.max(6, size * 0.16);
+    const s = this.board.cell;
+    const half = Math.round(s / 2);
     const raw = cellAt(level.grid, row, col);
+    const thick = Math.max(1, Math.round(s * 0.035));
 
     node.tile.clear();
     node.pipe.clear();
     node.marker.clear();
     node.hint.clear();
 
-    node.tile.fillStyle(SURFACE, 1);
-    node.tile.fillRoundedRect(-half + inset, -half + inset, size - inset * 2, size - inset * 2, radius);
-    node.tile.lineStyle(1, EDGE, 1);
-    node.tile.strokeRoundedRect(-half + inset, -half + inset, size - inset * 2, size - inset * 2, radius);
+    // Socket plate: sunken metal square with a dark seam gutter around it.
+    bevelRect(node.tile, -half + 1, -half + 1, s - 2, s - 2, {
+      raised: false,
+      fill: COL.socket,
+      light: COL.socketLight,
+      dark: COL.wellDeep,
+      thickness: thick,
+    });
+    pixelRect(
+      node.tile,
+      -half + 1 + thick,
+      -half + 1 + thick,
+      s - 2 - thick * 2,
+      s - 2 - thick * 2,
+      COL.well,
+    );
 
     if (raw < 0) {
-      this.drawWaste(node.tile, row, col, size);
+      this.drawWaste(node.tile, s);
       return;
     }
 
-    const isSrc = row === level.src[0] && col === level.src[1];
-    const isDst = row === level.dst[0] && col === level.dst[1];
     const mask = raw & 15;
-    const armWidth = Math.max(4, size * 0.15);
-    const pipeColor = wet ? WATER : PIPE;
+    if (mask === 0) {
+      pixelRect(node.tile, -1, -1, 2, 2, COL.wellDeep);
+      return;
+    }
+
+    const aw = Math.max(6, Math.round((s * 0.34) / 2) * 2);
+    const cw = Math.max(2, Math.round((aw * 0.42) / 2) * 2);
 
     for (const [bit] of DIRECTIONS) {
       if ((mask & bit) === 0) continue;
       const [rowDelta, colDelta] = deltaFor(bit);
-      node.pipe.lineStyle(armWidth, pipeColor, 1);
-      node.pipe.beginPath();
-      node.pipe.moveTo(0, 0);
-      node.pipe.lineTo(colDelta * half, rowDelta * half);
-      node.pipe.strokePath();
+      const w = colDelta !== 0 ? half : aw;
+      const h = rowDelta !== 0 ? half : aw;
+      const x = colDelta > 0 ? 0 : colDelta < 0 ? -half : -Math.round(aw / 2);
+      const y = rowDelta > 0 ? 0 : rowDelta < 0 ? -half : -Math.round(aw / 2);
+
+      // Chunky metal sleeve: raised bevel, blue when the water is inside.
+      bevelRect(node.pipe, x, y, w, h, {
+        raised: true,
+        fill: wet ? COL.waterBody : COL.metal,
+        light: wet ? COL.water : COL.metalLight,
+        dark: wet ? COL.waterDark : COL.metalDark,
+        thickness: thick,
+      });
+
+      // Bright channel down the middle of the arm.
+      const chX = colDelta !== 0 ? x : -Math.round(cw / 2);
+      const chY = rowDelta !== 0 ? y : -Math.round(cw / 2);
+      const chW = colDelta !== 0 ? w : cw;
+      const chH = rowDelta !== 0 ? h : cw;
+      if (wet) {
+        ditherFill(node.pipe, chX, chY, chW, chH, COL.water, COL.waterLight, DITHER.check25, 2);
+      } else {
+        pixelRect(node.pipe, chX, chY, chW, chH, COL.slot);
+      }
     }
 
-    const hub = Math.max(5, size * 0.16);
-    node.pipe.fillStyle(wet ? WATER : SURFACE, 1);
-    node.pipe.fillCircle(0, 0, hub);
-    node.pipe.lineStyle(Math.max(1.5, size * 0.03), pipeColor, 1);
-    node.pipe.strokeCircle(0, 0, hub);
+    // Coupling hub over the arm joints.
+    const hub = Math.max(6, Math.round((aw * 1.15) / 2) * 2);
+    bevelRect(node.pipe, -Math.round(hub / 2), -Math.round(hub / 2), hub, hub, {
+      raised: true,
+      fill: wet ? COL.waterBody : COL.metal,
+      light: wet ? COL.water : COL.metalLight,
+      dark: wet ? COL.waterDark : COL.metalDark,
+      thickness: thick,
+    });
+    const core = Math.max(2, cw);
     if (wet) {
-      node.pipe.fillStyle(BACKGROUND, 1);
-      node.pipe.fillCircle(0, 0, hub * 0.45);
+      ditherFill(
+        node.pipe,
+        -Math.round(core / 2),
+        -Math.round(core / 2),
+        core,
+        core,
+        COL.water,
+        COL.waterLight,
+        DITHER.check25,
+        1,
+      );
+    } else {
+      pixelRect(node.pipe, -Math.round(core / 2), -Math.round(core / 2), core, core, COL.slot);
     }
 
-    if (isSrc) this.drawStartMarker(node.marker, size);
-    else if (isDst) this.drawFinishMarker(node.marker, size, wet);
+    const isSrc = row === level.src[0] && col === level.src[1];
+    const isDst = row === level.dst[0] && col === level.dst[1];
+    if (isSrc) this.drawStartMarker(node.marker, s);
+    else if (isDst) this.drawFinishMarker(node.marker, s, wet);
 
     if (this.hintOn && !isSrc && !isDst) {
       const target = cellAt(level.sol, row, col);
       if (target > 0 && mask !== target) {
         for (const [bit] of DIRECTIONS) {
           if ((target & bit) === 0) continue;
-          this.drawDashedArm(node.hint, bit, half, Math.max(2, size * 0.045));
+          this.drawDashedArm(node.hint, bit, half, Math.max(2, Math.round(s * 0.05)));
         }
       }
     }
   }
 
-  private drawWaste(g: Phaser.GameObjects.Graphics, row: number, col: number, size: number): void {
-    const scale = size * 0.2;
-    g.fillStyle(WASTE, 0.1);
-    g.fillRoundedRect(-scale, -scale, scale * 2, scale * 2, scale * 0.3);
-    g.lineStyle(Math.max(1.5, size * 0.03), WASTE, 0.9);
-    const variant = (row * 31 + col * 17) % 2;
-    if (variant === 0) {
-      g.strokeRoundedRect(-scale * 0.55, -scale * 0.15, scale * 1.1, scale * 1.35, scale * 0.15);
-      g.beginPath();
-      g.moveTo(-scale * 0.75, -scale * 0.35);
-      g.lineTo(scale * 0.75, -scale * 0.35);
-      g.moveTo(-scale * 0.25, -scale * 0.55);
-      g.lineTo(scale * 0.25, -scale * 0.55);
-      g.strokePath();
-      g.beginPath();
-      g.moveTo(-scale * 0.2, scale * 0.15);
-      g.lineTo(-scale * 0.2, scale * 0.85);
-      g.moveTo(scale * 0.2, scale * 0.15);
-      g.lineTo(scale * 0.2, scale * 0.85);
-      g.strokePath();
+  private drawWaste(g: Phaser.GameObjects.Graphics, s: number): void {
+    const size = Math.max(10, Math.round((s * 0.62) / 2) * 2);
+    const thick = Math.max(1, Math.round(s * 0.035));
+    const x = -Math.round(size / 2);
+
+    bevelRect(g, x, x, size, size, {
+      raised: true,
+      fill: COL.waste,
+      light: VGA.yellow,
+      dark: COL.wasteDeep,
+      thickness: thick,
+    });
+    ditherFill(g, x + thick, x + thick, size - thick * 2, size - thick * 2, COL.waste, COL.wasteDeep, DITHER.check50, 2);
+
+    const inset = Math.max(2, Math.round(size * 0.22));
+    const stroke = Math.max(2, Math.round(s * 0.05));
+    pixelLine(g, x + inset, x + inset, x + size - inset - 1, x + size - inset - 1, COL.hazard, stroke);
+    pixelLine(g, x + size - inset - 1, x + inset, x + inset, x + size - inset - 1, COL.hazard, stroke);
+  }
+
+  private drawStartMarker(g: Phaser.GameObjects.Graphics, s: number): void {
+    const size = Math.max(10, Math.round((s * 0.46) / 2) * 2);
+    const thick = Math.max(1, Math.round(s * 0.035));
+    const half = Math.round(size / 2);
+
+    bevelRect(g, -half, -half, size, size, {
+      raised: false,
+      fill: COL.startDeep,
+      light: COL.start,
+      dark: COL.titleDeep,
+      thickness: thick,
+    });
+    const knob = Math.max(3, Math.round(size * 0.34));
+    // Valve spokes first, then the hub cap on top.
+    const spoke = Math.max(1, Math.round(size * 0.08));
+    pixelRect(g, -half + thick, -Math.round(spoke / 2), size - thick * 2, spoke, COL.start);
+    pixelRect(g, -Math.round(spoke / 2), -half + thick, spoke, size - thick * 2, COL.start);
+    pixelRect(g, -Math.round(knob / 2), -Math.round(knob / 2), knob, knob, COL.start);
+    pixelRect(g, -Math.round(knob / 2), -Math.round(knob / 2), 1, 1, COL.waterLight);
+  }
+
+  private drawFinishMarker(g: Phaser.GameObjects.Graphics, s: number, wet: boolean): void {
+    const size = Math.max(10, Math.round((s * 0.46) / 2) * 2);
+    const thick = Math.max(1, Math.round(s * 0.035));
+    const half = Math.round(size / 2);
+    const edge = wet ? COL.finish : COL.metal;
+
+    bevelRect(g, -half, -half, size, size, {
+      raised: false,
+      fill: COL.wellDeep,
+      light: edge,
+      dark: COL.frameDark,
+      thickness: thick,
+    });
+    if (wet) {
+      ditherFill(
+        g,
+        -half + thick,
+        -half + thick,
+        size - thick * 2,
+        size - thick * 2,
+        COL.finishDeep,
+        COL.finish,
+        DITHER.check50,
+        2,
+      );
     } else {
-      g.strokeRoundedRect(-scale * 0.6, -scale * 0.55, scale * 1.2, scale * 1.35, scale * 0.2);
-      g.beginPath();
-      g.moveTo(-scale * 0.6, -scale * 0.1);
-      g.lineTo(scale * 0.6, -scale * 0.1);
-      g.moveTo(-scale * 0.6, scale * 0.35);
-      g.lineTo(scale * 0.6, scale * 0.35);
-      g.strokePath();
+      pixelRect(g, -half + thick, -half + thick, size - thick * 2, size - thick * 2, COL.socket);
     }
+    const core = Math.max(2, Math.round(size * 0.16));
+    pixelRect(g, -core, -core, core * 2, core * 2, wet ? COL.waterLight : COL.metalLight);
   }
 
-  private drawStartMarker(g: Phaser.GameObjects.Graphics, size: number): void {
-    const radius = size * 0.21;
-    g.fillStyle(BACKGROUND, 1);
-    g.fillCircle(0, 0, radius);
-    g.lineStyle(Math.max(1.5, size * 0.032), START, 1);
-    g.strokeCircle(0, 0, radius);
-    g.beginPath();
-    g.moveTo(-radius * 0.55, 0);
-    g.lineTo(radius * 0.55, 0);
-    g.moveTo(0, -radius * 0.55);
-    g.lineTo(0, radius * 0.55);
-    g.strokePath();
-    g.fillStyle(START, 1);
-    g.fillCircle(0, 0, Math.max(2, size * 0.045));
-  }
-
-  private drawFinishMarker(g: Phaser.GameObjects.Graphics, size: number, wet: boolean): void {
-    const radius = size * 0.21;
-    const color = wet ? FINISH : PIPE;
-    g.fillStyle(BACKGROUND, 1);
-    g.fillCircle(0, 0, radius);
-    g.lineStyle(Math.max(1.5, size * 0.032), color, 1);
-    g.strokeCircle(0, 0, radius);
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(wet ? radius * 0.5 : -radius * 0.5, -radius * 0.5);
-    g.strokePath();
-    g.fillStyle(color, 1);
-    g.fillCircle(0, 0, Math.max(2, size * 0.045));
-  }
-
-  private drawDashedArm(g: Phaser.GameObjects.Graphics, bit: number, length: number, width: number): void {
+  private drawDashedArm(
+    g: Phaser.GameObjects.Graphics,
+    bit: number,
+    length: number,
+    width: number,
+  ): void {
     const [rowDelta, colDelta] = deltaFor(bit);
-    g.lineStyle(width, HINT, 0.9);
-    for (let start = 4; start < length; start += 8) {
-      const end = Math.min(length, start + 4);
-      g.beginPath();
-      g.moveTo(colDelta * start, rowDelta * start);
-      g.lineTo(colDelta * end, rowDelta * end);
-      g.strokePath();
+    const step = Math.max(6, width * 3);
+    const dash = Math.max(3, width * 2);
+    for (let start = Math.round(length * 0.25); start < length - 2; start += step) {
+      const end = Math.min(length - 1, start + dash);
+      if (colDelta !== 0) {
+        pixelRect(g, colDelta > 0 ? start : -end, -Math.round(width / 2), end - start, width, COL.hint);
+      } else {
+        pixelRect(g, -Math.round(width / 2), rowDelta > 0 ? start : -end, width, end - start, COL.hint);
+      }
     }
   }
 
   private drawFrame(dstWet: boolean): void {
-    const g = this.frame;
+    const g = this.boardGfx;
     if (!g) return;
-    const { left, top, size } = this.board;
+    const m = this.metrics;
     const level = this.session.level;
+
     g.clear();
-    g.fillStyle(SURFACE, 0.55);
-    g.fillRoundedRect(left - 6, top - 6, size + 12, size + 12, 14);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(left - 4, top - 4, size + 8, size + 8, 12);
 
-    this.drawConnector(g, level.srcSide, level.src[0], level.src[1], START);
-    this.drawConnector(g, level.dstSide, level.dst[0], level.dst[1], dstWet ? FINISH : PIPE);
+    // Silver machine panel with a light dither weave.
+    bevelRect(g, m.boardX, m.boardY, m.boardW, m.boardH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.boardX + 2,
+      m.boardY + 2,
+      m.boardW - 4,
+      m.boardH - 4,
+      COL.frame,
+      COL.paperShade,
+      DITHER.check25,
+      8,
+    );
 
-    this.finishLabel?.setColor(dstWet ? FINISH_TEXT : MUTED_TEXT);
-    this.placeLabel(this.startLabel, level.srcSide, level.src[0], level.src[1]);
-    this.placeLabel(this.finishLabel, level.dstSide, level.dst[0], level.dst[1]);
+    // Sunken board well: the pipe bay.
+    wellRect(g, m.gridX - 6, m.gridY - 6, m.gridSize + 12, m.gridSize + 12, COL.well, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    this.drawConnector(g, level.srcSide, level.src[0], level.src[1], COL.start, COL.start);
+    this.drawConnector(
+      g,
+      level.dstSide,
+      level.dst[0],
+      level.dst[1],
+      dstWet ? COL.finishDeep : COL.metalDark,
+      dstWet ? COL.finish : COL.muted,
+    );
+
+    // Port labels need a readable cell size; the coloured flanges carry the
+    // meaning on very small stages.
+    const showLabels = this.board.cell >= 28;
+    this.startLabel?.setVisible(showLabels);
+    this.finishLabel?.setVisible(showLabels);
+    if (showLabels) {
+      this.placeLabel(this.startLabel, level.srcSide, level.src[0], level.src[1]);
+      this.placeLabel(this.finishLabel, level.dstSide, level.dst[0], level.dst[1]);
+    }
   }
 
-  private connectorAnchor(side: string, row: number, col: number): { x: number; y: number; outerX: number; outerY: number } {
+  private connectorAnchor(
+    side: string,
+    row: number,
+    col: number,
+  ): { x: number; y: number; outerX: number; outerY: number } {
     const { left, top, cell, size } = this.board;
     const x = left + (col + 0.5) * cell;
     const y = top + (row + 0.5) * cell;
-    const reach = Math.max(14, cell * 0.34);
+    const reach = Math.max(14, Math.round(cell * 0.34));
     if (side === "L") return { x, y, outerX: left - reach, outerY: y };
     if (side === "R") return { x, y, outerX: left + size + reach, outerY: y };
     if (side === "T") return { x, y, outerX: x, outerY: top - reach };
     return { x, y, outerX: x, outerY: top + size + reach };
   }
 
-  private drawConnector(g: Phaser.GameObjects.Graphics, side: string, row: number, col: number, color: number): void {
+  private drawConnector(
+    g: Phaser.GameObjects.Graphics,
+    side: string,
+    row: number,
+    col: number,
+    color: number,
+    core: number,
+  ): void {
     const { x, y, outerX, outerY } = this.connectorAnchor(side, row, col);
-    const edgeX = side === "L" ? this.board.left : side === "R" ? this.board.left + this.board.size : x;
-    const edgeY = side === "T" ? this.board.top : side === "B" ? this.board.top + this.board.size : y;
-    g.lineStyle(Math.max(5, this.board.cell * 0.13), color, 1);
-    g.beginPath();
-    g.moveTo(edgeX, edgeY);
-    g.lineTo(outerX, outerY);
-    g.strokePath();
-    g.fillStyle(color, 1);
-    g.fillCircle(outerX, outerY, Math.max(3, this.board.cell * 0.07));
+    const { left, top, size, cell } = this.board;
+    const edgeX = side === "L" ? left : side === "R" ? left + size : x;
+    const edgeY = side === "T" ? top : side === "B" ? top + size : y;
+    const horizontal = side === "L" || side === "R";
+    const sleeve = Math.max(6, Math.round(cell * 0.16));
+
+    const run = (thickness: number, tone: number): void => {
+      const off = Math.floor(thickness / 2);
+      const sx = horizontal ? edgeX : edgeX - off;
+      const sy = horizontal ? edgeY - off : edgeY;
+      const ex = horizontal ? outerX : outerX - off;
+      const ey = horizontal ? outerY - off : outerY;
+      pixelLine(g, sx, sy, ex, ey, tone, thickness);
+    };
+    run(sleeve, COL.metalDark);
+    run(Math.max(2, sleeve - 2), COL.metal);
+    run(Math.max(2, sleeve - 6), color);
+
+    // Port well at the end of the sleeve.
+    const flange = Math.max(10, sleeve + 6);
+    const fx = outerX - Math.round(flange / 2);
+    const fy = outerY - Math.round(flange / 2);
+    wellRect(g, fx, fy, flange, flange, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+    const coreSize = Math.max(2, Math.round(flange * 0.3));
+    pixelRect(
+      g,
+      outerX - Math.round(coreSize / 2),
+      outerY - Math.round(coreSize / 2),
+      coreSize,
+      coreSize,
+      core,
+    );
   }
 
   private placeLabel(label: Phaser.GameObjects.Text | null, side: string, row: number, col: number): void {
     if (!label) return;
     const { outerX, outerY } = this.connectorAnchor(side, row, col);
-    const midX = (outerX + (side === "L" ? this.board.left : side === "R" ? this.board.left + this.board.size : outerX)) / 2;
-    if (side === "L" || side === "R") label.setOrigin(0.5, 1).setPosition(midX, outerY - 8);
-    else if (side === "T") label.setOrigin(0.5, 1).setPosition(outerX, outerY - 6);
-    else label.setOrigin(0.5, 0).setPosition(outerX, outerY + 6);
+    if (side === "B") label.setOrigin(0.5, 0).setPosition(outerX, outerY + 6);
+    else label.setOrigin(0.5, 1).setPosition(outerX, outerY - 6);
   }
 
   private drawCursor(): void {
-    const g = this.cursor;
+    const g = this.cursorGfx;
     if (!g) return;
     const { left, top, cell } = this.board;
+    const x = left + this.selected.c * cell;
+    const y = top + this.selected.r * cell;
+    const t = 2;
+    const len = Math.max(4, Math.round(cell * 0.28));
     g.clear();
-    g.lineStyle(2, CURSOR, 0.9);
-    this.drawDashedRect(g, left + this.selected.c * cell + 2, top + this.selected.r * cell + 2, cell - 4, cell - 4, 5);
-  }
-
-  private drawDashedRect(
-    g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    dash: number,
-  ): void {
-    const step = dash * 2;
-    for (let offset = 0; offset < width; offset += step) {
-      const end = Math.min(width, offset + dash);
-      g.beginPath();
-      g.moveTo(x + offset, y);
-      g.lineTo(x + end, y);
-      g.moveTo(x + offset, y + height);
-      g.lineTo(x + end, y + height);
-      g.strokePath();
-    }
-    for (let offset = 0; offset < height; offset += step) {
-      const end = Math.min(height, offset + dash);
-      g.beginPath();
-      g.moveTo(x, y + offset);
-      g.lineTo(x, y + end);
-      g.moveTo(x + width, y + offset);
-      g.lineTo(x + width, y + end);
-      g.strokePath();
-    }
+    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
+      [x, y, len, t],
+      [x, y, t, len],
+      [x + cell - len, y, len, t],
+      [x + cell - t, y, t, len],
+      [x, y + cell - t, len, t],
+      [x, y + cell - len, t, len],
+      [x + cell - len, y + cell - t, len, t],
+      [x + cell - t, y + cell - len, t, len],
+    ];
+    for (const [bx, by, bw, bh] of corners) pixelRect(g, bx, by, bw, bh, COL.cursor);
   }
 
   /* ------------------------------ interaction -------------------------------- */
@@ -577,7 +1059,7 @@ export class PipeConnectScene extends Phaser.Scene {
     if (!node) return;
     this.tweens.killTweensOf(node.pipe);
     node.pipe.setAngle(ccw ? 90 : -90);
-    this.tweens.add({ targets: node.pipe, angle: 0, duration: 150, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: node.pipe, angle: 0, duration: 180, ease: steppedEase });
   }
 
   private resetPipes(): void {
@@ -627,6 +1109,38 @@ export class PipeConnectScene extends Phaser.Scene {
     this.shell.setChip("moves", String(session.moves));
     this.shell.setChip("flow", String(flowCells(session.level).size));
     this.shell.setChip("best", session.best === null ? "\u2014" : `${session.best} mv`);
+
+    const low = !session.unlimited && session.turns <= 10;
+    this.hudValues[0]
+      ?.setText(session.unlimited ? "\u221e" : String(session.turns))
+      .setColor(hex(low ? COL.bad : COL.ink));
+    this.hudValues[1]?.setText(String(session.moves));
+    this.hudValues[2]?.setText(String(flowCells(session.level).size));
+    this.hudValues[3]?.setText(session.best === null ? "\u2014" : String(session.best));
+
+    const shortTitle = this.metrics.titleW < 420;
+    this.titleMeta?.setText(
+      `${shortTitle ? `LV ${session.levelIndex}` : `LV ${session.levelIndex}/${CAMPAIGN_LEVELS}`} \u00b7 ${SIZE}\u00d7${SIZE}`,
+    );
+
+    this.updateHudContent();
+    this.refreshStatus();
+  }
+
+  private refreshStatus(): void {
+    this.statusText?.setText(this.defaultStatus());
+  }
+
+  private defaultStatus(): string {
+    if (this.shell.isPaused()) return "PAUSED - P TO RESUME";
+    if (this.shell.isDialogOpen()) return "DIALOG OPEN";
+    if (this.session.phase === "won") {
+      return this.session.winner === this.session.youSeat ? "CONNECTED - YOU WIN" : "BOT CONNECTED FIRST";
+    }
+    if (this.session.phase === "lost") return "OUT OF MOVES - R TO REPLAY";
+    if (this.hintOn) return "HINT ON - DASHED ARMS SHOW THE ROUTE";
+    if (this.session.isBotTurn) return "BOT TURN - THINKING...";
+    return "YOUR TURN - CLICK A PIPE TO ROTATE";
   }
 
   private handleWin(result: WinResult): void {
@@ -672,23 +1186,30 @@ export class PipeConnectScene extends Phaser.Scene {
   private toast(message: string): void {
     this.toastTimer?.remove(false);
     this.toastTimer = null;
-    if (!this.toastText) {
-      this.toastText = this.add
-        .text(0, 0, "", {
-          fontFamily: "monospace",
-          fontSize: "12px",
-          color: "#ffffff",
-          backgroundColor: "#0f172a",
-          padding: { left: 12, right: 12, top: 6, bottom: 6 },
-        })
-        .setOrigin(0.5)
-        .setDepth(60);
-    }
-    this.toastText.setText(message).setVisible(true).setAlpha(1);
-    this.toastText.setPosition(this.scale.width / 2, this.scale.height - 18);
+    const text = this.toastText;
+    const box = this.toastGfx;
+    if (!text || !box) return;
+
+    text.setText(message);
+    const w = Math.round(text.width) + 16;
+    const h = 24;
+    const x = Math.round((this.scale.width - w) / 2);
+    const y = this.scale.height - h - 12;
+
+    box.clear();
+    hardShadow(box, x, y, w, h, 2);
+    bevelRect(box, x, y, w, h, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    text.setPosition(x + 8, y + h / 2).setVisible(true);
+
     this.toastTimer = this.time.delayedCall(2200, () => {
       this.toastTimer = null;
-      this.toastText?.setVisible(false);
+      text.setVisible(false);
+      box.clear();
     });
   }
 }

@@ -2,12 +2,34 @@
  * Phaser view for Ludo. Rules, AI and campaign state live in
  * logic.ts/session.ts; this file draws the board and wires pointer, keyboard
  * and touch-pad input.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, a silver
+ * board window, four team-coloured yard panels, beveled path cells, a sunken
+ * home triangle and chunky beveled pawns. All game rules stay in the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
-  BOARD_PX,
+  BOARD_CELLS,
   CELL,
   HOME_POS,
   HOME_SPOTS,
@@ -20,6 +42,7 @@ import {
   type CellCoord,
   type Point,
   type Seat,
+  homeCount,
   isSeat,
   objectiveText,
   pawnPoint,
@@ -29,78 +52,51 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { LudoSession, type LudoResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
+/* Ludo has no cartridge entry yet, so this is the neutral fallback set. */
+const C = cartridge("ludo");
 
-const BOARD_BG = 0x0d1526;
-const TRACK_FILL = 0x131d33;
-const SAFE_STROKE = 0x5b6b85;
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const SAFE_STAR = C.field;
 
-interface Palette {
-  color: number;
-  yard: number;
-  stretch: number;
-  start: number;
-  tri: number;
+interface TeamStyle {
+  main: number;
+  dark: number;
+  /** Readable text on the team colour. */
+  ink: number;
 }
 
-/* Legacy board palette, converted to Phaser hex numbers. */
-const RED_PALETTE: Palette = {
-  color: 0xef4444,
-  yard: 0x2a1418,
-  stretch: 0x4c1d24,
-  start: 0x7f1d1d,
-  tri: 0xdc2626,
-};
-const BLUE_PALETTE: Palette = {
-  color: 0x3b82f6,
-  yard: 0x111a30,
-  stretch: 0x1c2f55,
-  start: 0x1e40af,
-  tri: 0x2563eb,
-};
-const GREEN_PALETTE: Palette = {
-  color: 0x22c55e,
-  yard: 0x0f2016,
-  stretch: 0x16351f,
-  start: 0x166534,
-  tri: 0x16a34a,
-};
-const YELLOW_PALETTE: Palette = {
-  color: 0xeab308,
-  yard: 0x221c0c,
-  stretch: 0x3a2f10,
-  start: 0x713f12,
-  tri: 0xca8a04,
-};
+const RED_TEAM: TeamStyle = { main: VGA.red, dark: MIX.deepMaroon, ink: VGA.white };
+const BLUE_TEAM: TeamStyle = { main: VGA.blue, dark: MIX.deepNavy, ink: VGA.white };
+const GREEN_TEAM: TeamStyle = { main: VGA.green, dark: MIX.deepGreen, ink: VGA.white };
+const YELLOW_TEAM: TeamStyle = { main: VGA.yellow, dark: MIX.deepOlive, ink: VGA.black };
+const TEAMS = [RED_TEAM, BLUE_TEAM, GREEN_TEAM, YELLOW_TEAM] as const;
 
-const SEAT_PALETTES: readonly Palette[] = [
-  RED_PALETTE,
-  BLUE_PALETTE,
-  GREEN_PALETTE,
-  YELLOW_PALETTE,
-];
+/** Yard origin in board cells, one per seat (Red, Blue, Green, Yellow). */
+const YARD_COL = [0, 9, 9, 0] as const;
+const YARD_ROW = [0, 9, 0, 9] as const;
 
-function paletteFor(seat: Seat): Palette {
-  return SEAT_PALETTES[seat] ?? RED_PALETTE;
+function teamFor(seat: Seat): TeamStyle {
+  return TEAMS[seat] ?? RED_TEAM;
 }
 
-const STAR_SHAPE: readonly (readonly [number, number])[] = [
-  [0, -7.2],
-  [1.8, -2.5],
-  [6.9, -2.2],
-  [2.9, 0.9],
-  [4.2, 5.8],
-  [0, 3.1],
-  [-4.2, 5.8],
-  [-2.9, 0.9],
-  [-6.9, -2.2],
-  [-1.8, -2.5],
-];
+/* Safe-cell marker: an eight-point pixel sparkle. */
+const SPARKLE = [
+  "...#...",
+  "...#...",
+  ".#.#.#.",
+  "#######",
+  ".#.#.#.",
+  "...#...",
+  "...#...",
+] as const;
 
+/* Pip centres in the legacy 64px die space. */
 const PIPS: Record<number, readonly (readonly [number, number])[]> = {
   1: [[32, 32]],
   2: [[21, 21], [43, 43]],
@@ -120,7 +116,8 @@ export interface LudoSceneHooks {
 interface BoardMetrics {
   left: number;
   top: number;
-  scale: number;
+  cell: number;
+  size: number;
 }
 
 export class LudoScene extends Phaser.Scene {
@@ -128,15 +125,19 @@ export class LudoScene extends Phaser.Scene {
   private readonly hooks: LudoSceneHooks;
   readonly session: LudoSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
+  private turnGraphics: Phaser.GameObjects.Graphics | null = null;
   private pawnLayer: Phaser.GameObjects.Container | null = null;
   private onlineVersion = -1;
   private dieGraphics: Phaser.GameObjects.Graphics | null = null;
   private dieZone: Phaser.GameObjects.Rectangle | null = null;
   private forceLabel: Phaser.GameObjects.Text | null = null;
   private msgText: Phaser.GameObjects.Text | null = null;
+  private turnText: Phaser.GameObjects.Text | null = null;
+  private readonly yardTexts: Phaser.GameObjects.Text[] = [];
 
-  private metrics: BoardMetrics = { left: 0, top: 0, scale: 1 };
+  private metrics: BoardMetrics = { left: 0, top: 0, cell: 40, size: 600 };
   private dieX = 0;
   private dieY = 0;
 
@@ -157,35 +158,53 @@ export class LudoScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardGraphics = this.add.graphics().setDepth(0);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    const desktopKey = patternTexture(
+      this,
+      "ludo-desktop",
+      DESKTOP,
+      DESKTOP_DEEP,
+      DITHER.check50,
+      2,
+    );
+    this.desktop = this.add.tileSprite(0, 0, 2, 2, desktopKey).setOrigin(0, 0).setDepth(0);
+    this.boardGraphics = this.add.graphics().setDepth(1);
+    this.turnGraphics = this.add.graphics().setDepth(2);
     this.pawnLayer = this.add.container(0, 0).setDepth(3);
+    this.dieGraphics = this.add.graphics().setDepth(4);
 
-    this.dieGraphics = this.add.graphics().setDepth(5);
     this.dieZone = this.add
       .rectangle(0, 0, 56, 56, 0xffffff, 0.001)
       .setInteractive({ useHandCursor: true });
     this.dieZone.on("pointerdown", () => this.tryRoll());
 
     this.forceLabel = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "10px",
-        fontStyle: "bold",
-        color: MUTED,
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(CHROME_LIGHT), { bold: true }))
       .setOrigin(0.5)
-      .setDepth(6);
-
+      .setDepth(5);
     this.msgText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "11px",
-        color: MUTED,
-        lineSpacing: 3,
-      })
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(INK)), lineSpacing: 2 })
       .setOrigin(0, 0.5)
-      .setDepth(6);
+      .setDepth(5);
+    this.turnText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(5);
+    for (const team of TEAMS) {
+      this.yardTexts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(12, hex(team.ink), { bold: true }))
+          .setOrigin(0, 0.5)
+          .setDepth(2),
+      );
+    }
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
 
     this.layout();
     this.bindInput();
@@ -564,164 +583,236 @@ export class LudoScene extends Phaser.Scene {
     return state.phase === "choose" ? "Blue picking" : "Blue thinking";
   }
 
+  /** Short turn label for the in-board plaque; the seat name is added there. */
+  private plaqueStatus(): string {
+    const state = this.session.state;
+    if (this.session.over) {
+      if (this.session.onlineMode) return state.winner === this.session.onlineSeat ? "WIN" : "LOSS";
+      return state.winner === 0 ? "WIN" : "LOSS";
+    }
+    if (this.session.onlineMode) {
+      if (this.session.humanTurn) return state.phase === "choose" ? "PICK A PAWN" : "YOUR TURN";
+      return state.phase === "choose" ? "PICKING" : "THINKING";
+    }
+    if (state.turn === 0) return state.phase === "choose" ? "PICK A PAWN" : "YOUR TURN";
+    return state.phase === "choose" ? "PICKING" : "THINKING";
+  }
+
   /* --------------------------------- layout --------------------------------- */
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 16;
-    const reserveTop = 64;
-    const availableWidth = Math.max(160, width - margin * 2);
-    const availableHeight = Math.max(160, height - reserveTop - margin * 2);
-    const boardSize = Math.min(availableWidth, availableHeight, 640);
-    const scale = boardSize / BOARD_PX;
-    const left = (width - boardSize) / 2;
-    const top = reserveTop + (availableHeight - boardSize) / 2;
-    this.metrics = { left, top, scale };
+    const margin = 12;
+    const reserveTop = 68;
+    const pad = 8;
+    const availableWidth = Math.max(120, width - margin * 2 - pad * 2);
+    const availableHeight = Math.max(120, height - reserveTop - margin - pad * 2);
+    const cell = Math.max(
+      12,
+      Math.floor(Math.min(availableWidth, availableHeight, 660) / BOARD_CELLS),
+    );
+    const size = cell * BOARD_CELLS;
+    const left = Math.floor((width - size) / 2);
+    const top =
+      reserveTop + Math.max(0, Math.floor((height - reserveTop - margin - size) / 2));
+    this.metrics = { left, top, cell, size };
 
-    this.drawBoard();
+    this.desktop?.setSize(width, height);
 
-    this.dieX = Math.min(width - 44, left + boardSize - 30);
+    this.dieX = Math.min(width - 44, left + size - 30);
     this.dieY = 26;
     this.dieZone?.setPosition(this.dieX, this.dieY);
     this.forceLabel?.setPosition(this.dieX, this.dieY + 30);
-    this.msgText?.setPosition(left, 32).setWordWrapWidth(Math.max(110, boardSize - 92));
+
+    const msgWidth = Math.max(80, this.dieX - left - 76);
+    this.msgText?.setPosition(left + 6, 45).setWordWrapWidth(msgWidth - 12);
+    this.turnText?.setPosition(left + 22, 15);
+    this.yardTexts.forEach((text, index) => {
+      const col = YARD_COL[index] ?? 0;
+      const row = YARD_ROW[index] ?? 0;
+      text.setPosition(left + col * cell + 8, top + row * cell + 12);
+    });
+
+    this.drawBoard();
     this.refresh(false);
   }
 
+  /** Legacy 600px board space to screen pixels, snapped to whole pixels. */
   private toScreen(boardX: number, boardY: number): Point {
-    const { left, top, scale } = this.metrics;
-    return { x: left + boardX * scale, y: top + boardY * scale };
+    const { left, top, cell } = this.metrics;
+    return {
+      x: Math.round(left + (boardX / CELL) * cell),
+      y: Math.round(top + (boardY / CELL) * cell),
+    };
   }
 
   /* --------------------------------- board ---------------------------------- */
 
   private drawBoard(): void {
-    const graphics = this.boardGraphics;
-    if (!graphics) return;
-    const { left, top, scale } = this.metrics;
-    const px = (value: number): number => left + value * scale;
-    const py = (value: number): number => top + value * scale;
-    const span = BOARD_PX * scale;
-    graphics.clear();
+    const g = this.boardGraphics;
+    if (!g) return;
+    const { left, top, size } = this.metrics;
+    const pad = 8;
+    g.clear();
 
-    graphics.fillStyle(PANEL, 0.95);
-    graphics.fillRoundedRect(left - 8 * scale, top - 8 * scale, span + 16 * scale, span + 16 * scale, 14);
-    graphics.lineStyle(Math.max(1, 1.2 * scale), BORDER, 1);
-    graphics.strokeRoundedRect(left - 8 * scale, top - 8 * scale, span + 16 * scale, span + 16 * scale, 14);
-
-    graphics.fillStyle(BOARD_BG, 1);
-    graphics.fillRoundedRect(px(1), py(1), (BOARD_PX - 2) * scale, (BOARD_PX - 2) * scale, 16 * scale);
-    graphics.lineStyle(Math.max(1, 1.5 * scale), BORDER, 1);
-    graphics.strokeRoundedRect(px(1), py(1), (BOARD_PX - 2) * scale, (BOARD_PX - 2) * scale, 16 * scale);
-
-    this.drawYard(graphics, px, py, scale, 0, 0, RED_PALETTE);
-    this.drawYard(graphics, px, py, scale, 360, 0, GREEN_PALETTE);
-    this.drawYard(graphics, px, py, scale, 0, 360, YELLOW_PALETTE);
-    this.drawYard(graphics, px, py, scale, 360, 360, BLUE_PALETTE);
-
-    const trackFill = (trackIndex: number): number => {
-      const seat = SEAT_START.indexOf(trackIndex);
-      if (isSeat(seat)) return paletteFor(seat).start;
-      return TRACK_FILL;
-    };
-    TRACK.forEach((coord, index) => {
-      this.drawCell(graphics, px, py, scale, coord, trackFill(index));
+    // Silver application frame with a hard shadow, then a black sunken well.
+    hardShadow(g, left - pad, top - pad, size + pad * 2, size + pad * 2, 3);
+    bevelRect(g, left - pad, top - pad, size + pad * 2, size + pad * 2, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, left - pad + 2, top - pad + 2, size + pad * 2 - 4, size + pad * 2 - 4, {
+      raised: false,
+      fill: INK,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
     });
 
-    SEAT_STRETCH.forEach((cells, index) => {
-      const seat = isSeat(index) ? index : 0;
-      const palette = paletteFor(seat);
-      for (const coord of cells) this.drawCell(graphics, px, py, scale, coord, palette.stretch);
-    });
+    // Paper playing surface; every cell sits on the 15x15 board grid.
+    pixelRect(g, left, top, size, size, PAPER);
 
-    for (const trackIndex of SAFE_TRACK) {
-      const coord = TRACK[trackIndex];
-      if (!coord) continue;
-      const startSeat = SEAT_START.indexOf(trackIndex);
-      const color = isSeat(startSeat) ? paletteFor(startSeat).color : SAFE_STROKE;
-      this.drawStar(graphics, px(coord[0] * CELL + CELL / 2), py(coord[1] * CELL + CELL / 2), scale, color);
+    TEAMS.forEach((team, seat) => this.drawYard(g, team, seat));
+    this.drawTrack(g);
+    this.drawCenter(g);
+  }
+
+  private drawYard(g: Phaser.GameObjects.Graphics, team: TeamStyle, seat: number): void {
+    const { left, top, cell } = this.metrics;
+    const x = left + (YARD_COL[seat] ?? 0) * cell;
+    const y = top + (YARD_ROW[seat] ?? 0) * cell;
+    const w = 6 * cell;
+
+    // Team frame, navy title strip and a sunken, dithered field.
+    bevelRect(g, x + 2, y + 2, w - 4, w - 4, {
+      fill: team.dark,
+      light: team.main,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + 4, w - 8, 16, team.main);
+    pixelRect(g, x + 4, y + 19, w - 8, 1, INK);
+    wellRect(g, x + 4, y + 20, w - 8, w - 24, team.dark, {
+      light: INK,
+      dark: team.main,
+      thickness: 2,
+    });
+    ditherFill(g, x + 6, y + 22, w - 12, w - 28, team.dark, team.main, DITHER.check25, 4);
+
+    // Parking sockets: a raised team ring around a dark hole.
+    for (const point of YARD_SLOTS[seat] ?? []) {
+      const centre = this.toScreen(point.x, point.y);
+      const r = Math.max(7, Math.floor(cell * 0.55));
+      bevelRect(g, centre.x - r, centre.y - r, r * 2, r * 2, {
+        fill: team.main,
+        light: CHROME_LIGHT,
+        dark: team.dark,
+        thickness: 2,
+      });
+      wellRect(g, centre.x - r + 3, centre.y - r + 3, r * 2 - 6, r * 2 - 6, MIX.night, {
+        light: INK,
+        dark: team.main,
+        thickness: 2,
+      });
     }
+  }
 
-    graphics.fillStyle(RED_PALETTE.tri, 0.95);
-    graphics.fillTriangle(px(240), py(240), px(240), py(360), px(300), py(300));
-    graphics.fillStyle(GREEN_PALETTE.tri, 0.95);
-    graphics.fillTriangle(px(240), py(240), px(360), py(240), px(300), py(300));
-    graphics.fillStyle(BLUE_PALETTE.tri, 0.95);
-    graphics.fillTriangle(px(360), py(240), px(360), py(360), px(300), py(300));
-    graphics.fillStyle(YELLOW_PALETTE.tri, 0.95);
-    graphics.fillTriangle(px(240), py(360), px(360), py(360), px(300), py(300));
-
-    YARD_SLOTS.forEach((slots, index) => {
-      const seat = isSeat(index) ? index : 0;
-      const palette = paletteFor(seat);
-      for (const point of slots) {
-        graphics.fillStyle(0x0b1220, 1);
-        graphics.fillCircle(px(point.x), py(point.y), 17 * scale);
-        graphics.lineStyle(Math.max(1, 2 * scale), palette.start, 1);
-        graphics.strokeCircle(px(point.x), py(point.y), 17 * scale);
-      }
+  private drawTrack(g: Phaser.GameObjects.Graphics): void {
+    TRACK.forEach((coord, index) => {
+      const startSeat = SEAT_START.indexOf(index);
+      const team = isSeat(startSeat) ? teamFor(startSeat) : null;
+      const safe = SAFE_TRACK.includes(index);
+      this.drawPathCell(g, coord, team, safe ? (team ? CHROME_LIGHT : SAFE_STAR) : null);
     });
-
-    HOME_SPOTS.forEach((spots, index) => {
-      const seat = isSeat(index) ? index : 0;
-      const palette = paletteFor(seat);
-      for (const point of spots) {
-        graphics.fillStyle(0x0b1220, 0.9);
-        graphics.fillCircle(px(point.x), py(point.y), 7.5 * scale);
-        graphics.lineStyle(Math.max(1, 1.2 * scale), palette.color, 0.8);
-        graphics.strokeCircle(px(point.x), py(point.y), 7.5 * scale);
-      }
+    SEAT_STRETCH.forEach((cells, index) => {
+      const team = teamFor(isSeat(index) ? index : 0);
+      for (const coord of cells) this.drawPathCell(g, coord, team, null, true);
     });
   }
 
-  private drawYard(
-    graphics: Phaser.GameObjects.Graphics,
-    px: (value: number) => number,
-    py: (value: number) => number,
-    scale: number,
-    x: number,
-    y: number,
-    palette: Palette,
-  ): void {
-    graphics.fillStyle(palette.yard, 1);
-    graphics.fillRoundedRect(px(x + 8), py(y + 8), 224 * scale, 224 * scale, 16 * scale);
-    graphics.fillStyle(0x0e1830, 1);
-    graphics.fillRoundedRect(px(x + 36), py(y + 36), 168 * scale, 168 * scale, 12 * scale);
-    graphics.lineStyle(Math.max(1, 1.5 * scale), palette.stretch, 1);
-    graphics.strokeRoundedRect(px(x + 36), py(y + 36), 168 * scale, 168 * scale, 12 * scale);
-  }
-
-  private drawCell(
-    graphics: Phaser.GameObjects.Graphics,
-    px: (value: number) => number,
-    py: (value: number) => number,
-    scale: number,
+  private drawPathCell(
+    g: Phaser.GameObjects.Graphics,
     coord: CellCoord,
-    fill: number,
+    team: TeamStyle | null,
+    star: number | null,
+    stretch = false,
   ): void {
-    const x = px(coord[0] * CELL);
-    const y = py(coord[1] * CELL);
-    const size = CELL * scale;
-    graphics.fillStyle(fill, 1);
-    graphics.fillRect(x, y, size, size);
-    graphics.lineStyle(Math.max(1, scale), BORDER, 0.9);
-    graphics.strokeRect(x, y, size, size);
+    const { left, top, cell } = this.metrics;
+    const x = left + coord[0] * cell;
+    const y = top + coord[1] * cell;
+    const inset = 1;
+    const span = cell - inset * 2;
+    bevelRect(g, x + inset, y + inset, span, span, {
+      fill: team ? team.main : CHROME,
+      light: CHROME_LIGHT,
+      dark: team ? team.dark : CHROME_DARK,
+      thickness: 2,
+    });
+    if (stretch) {
+      const mid = Math.floor(cell / 2);
+      pixelRect(g, x + mid - 1, y + 6, 2, Math.max(2, cell - 12), team ? team.dark : CHROME_DARK);
+    }
+    if (star !== null) {
+      stampSprite(
+        g,
+        SPARKLE,
+        { "#": star },
+        x + Math.floor(cell / 2),
+        y + Math.floor(cell / 2),
+        cell >= 32 ? 2 : 1,
+      );
+    }
   }
 
-  private drawStar(
-    graphics: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    scale: number,
-    color: number,
-  ): void {
-    const points = STAR_SHAPE.map(
-      ([sx, sy]) => new Phaser.Math.Vector2(x + sx * scale, y + sy * scale),
+  private drawCenter(g: Phaser.GameObjects.Graphics): void {
+    const { left, top, cell } = this.metrics;
+    const x = left + 6 * cell;
+    const y = top + 6 * cell;
+    const w = 3 * cell;
+    const mx = x + Math.floor(w / 2);
+    const my = y + Math.floor(w / 2);
+
+    wellRect(g, x, y, w, w, INK, { light: INK, dark: CHROME, thickness: 2 });
+
+    const tri = (points: readonly (readonly [number, number])[], seat: Seat): void => {
+      const team = teamFor(seat);
+      fillPolygon(g, points, team.main);
+      const [a, b] = points;
+      if (!a || !b) return;
+      pixelLine(g, a[0], a[1], mx, my, team.dark, 2);
+      pixelLine(g, b[0], b[1], mx, my, team.dark, 2);
+      pixelLine(g, a[0], a[1], b[0], b[1], CHROME_LIGHT, 2);
+    };
+    tri([[x, y], [x, y + w], [mx, my]], 0);
+    tri([[x, y], [x + w, y], [mx, my]], 2);
+    tri([[x + w, y], [x + w, y + w], [mx, my]], 1);
+    tri([[x, y + w], [x + w, y + w], [mx, my]], 3);
+
+    // Home sockets inside each triangle.
+    HOME_SPOTS.forEach((spots, index) => {
+      const team = teamFor(isSeat(index) ? index : 0);
+      for (const point of spots) {
+        const centre = this.toScreen(point.x, point.y);
+        const r = Math.max(3, Math.floor(cell * 0.14));
+        pixelEllipse(g, centre.x, centre.y, r, r, team.dark);
+        pixelEllipseOutline(g, centre.x, centre.y, r, r, CHROME_LIGHT, 1);
+      }
+    });
+
+    // Centre hub, a small beveled diamond.
+    const hub = Math.max(7, Math.floor(cell * 0.28));
+    fillPolygon(
+      g,
+      [[mx, my - hub], [mx + hub, my], [mx, my + hub], [mx - hub, my]],
+      CHROME,
     );
-    graphics.fillStyle(BOARD_BG, 1);
-    graphics.fillPoints(points, true);
-    graphics.lineStyle(Math.max(1, 1.4 * scale), color, 1);
-    graphics.strokePoints(points, true);
+    pixelLine(g, mx, my - hub, mx + hub, my, CHROME_LIGHT, 2);
+    pixelLine(g, mx, my - hub, mx - hub, my, CHROME_LIGHT, 2);
+    pixelLine(g, mx, my + hub, mx + hub, my, CHROME_DARK, 2);
+    pixelLine(g, mx, my + hub, mx - hub, my, CHROME_DARK, 2);
+    pixelRect(g, mx - 2, my - 2, 4, 4, VGA.yellow);
   }
 
   /* -------------------------------- rendering ------------------------------- */
@@ -764,15 +855,17 @@ export class LudoScene extends Phaser.Scene {
             targets: container,
             x: target.x,
             y: target.y,
-            duration: 220,
-            ease: "Cubic.easeOut",
+            duration: 240,
+            ease: (t: number) => Math.floor(t * 4) / 4,
           });
         }
       });
     }
 
-    this.msgText?.setText(state.msg);
+    this.msgText?.setText(state.msg || "Roll the die to move.");
     this.drawDie();
+    this.drawTurn();
+    this.updateLabels();
   }
 
   private locationKey(seat: Seat, pawn: number): string {
@@ -788,8 +881,11 @@ export class LudoScene extends Phaser.Scene {
     x: number,
     y: number,
   ): Phaser.GameObjects.Container {
-    const scale = this.metrics.scale;
-    const palette = paletteFor(seat);
+    const cell = this.metrics.cell;
+    const team = teamFor(seat);
+    const position = this.session.state.pawns[seat][pawn] ?? -1;
+    const homed = position >= HOME_POS;
+    const r = Math.max(homed ? 4 : 5, Math.floor(cell * (homed ? 0.16 : 0.3)));
     const canPick =
       !this.isFrozen() &&
       this.session.canHumanChoose &&
@@ -797,34 +893,37 @@ export class LudoScene extends Phaser.Scene {
       this.session.state.movable.includes(pawn);
     const hinted = seat === this.session.onlineSeat && this.session.hintPawnIndex === pawn;
 
-    const ring = this.add.circle(0, 0, 15.5 * scale);
-    ring.setStrokeStyle(Math.max(1, 3 * scale), hinted ? ACCENT : palette.color, 1);
-    ring.setVisible(canPick || hinted);
+    // Chunky beveled token: hard shadow, dark rim, bright face, gloss, pip.
+    // Drawn around the container origin so the container carries the position.
+    const body = this.add.graphics();
+    pixelEllipse(body, 1, 2, r, Math.max(1, r - 1), INK);
+    pixelEllipse(body, 0, 0, r, r, team.dark);
+    pixelEllipse(body, -1, -1, Math.max(1, r - 1), Math.max(1, r - 1), team.main);
+    pixelEllipse(body, 1, 1, Math.max(1, r - 2), Math.max(1, r - 2), team.dark);
+    pixelEllipse(body, 0, 0, Math.max(1, r - 2), Math.max(1, r - 2), team.main);
+    if (r >= 5) {
+      const gloss = Math.max(2, r - 3);
+      pixelRect(body, -gloss, -Math.max(2, r - 2), gloss, 1, CHROME_LIGHT);
+      pixelRect(body, -Math.max(2, r - 2), -gloss, 1, gloss, CHROME_LIGHT);
+      pixelRect(body, -1, -1, 2, 2, team.dark);
+    }
+
+    const ring = this.add.graphics();
     if (canPick || hinted) {
+      pixelEllipseOutline(ring, 0, 0, r + 3, r + 3, hinted ? VGA.lime : VGA.yellow, 2);
       this.tweens.add({
         targets: ring,
         alpha: { from: 1, to: 0.35 },
-        duration: 700,
+        duration: 640,
+        ease: (t: number) => Math.floor(t * 3) / 3,
         yoyo: true,
         repeat: -1,
       });
     }
 
-    const body = this.add.circle(0, 0, 11.5 * scale, palette.color);
-    body.setStrokeStyle(Math.max(1, 2 * scale), 0xf1f5f9, 1);
-    const inner = this.add.circle(0, 0, 3.6 * scale, 0xffffff, 0.95);
-    const label = this.add
-      .text(0, 3.8 * scale, String(pawn + 1), {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(7, 10.5 * scale)}px`,
-        fontStyle: "bold",
-        color: "#ffffff",
-      })
-      .setOrigin(0.5);
-
-    const container = this.add.container(x, y, [ring, body, inner, label]);
+    const container = this.add.container(x, y, [ring, body]);
     container.setInteractive(
-      new Phaser.Geom.Circle(0, 0, Math.max(10, 19 * scale)),
+      new Phaser.Geom.Circle(0, 0, Math.max(12, r + 8)),
       Phaser.Geom.Circle.Contains,
     );
     container.on("pointerdown", () => this.tryChoose(pawn));
@@ -832,27 +931,107 @@ export class LudoScene extends Phaser.Scene {
   }
 
   private drawDie(): void {
-    const graphics = this.dieGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.dieGraphics;
+    if (!g) return;
+    g.clear();
     const size = 44;
-    const x = this.dieX - size / 2;
-    const y = this.dieY - size / 2;
+    const x = Math.round(this.dieX - size / 2);
+    const y = Math.round(this.dieY - size / 2);
     const armed = this.canRoll;
-    graphics.fillStyle(0xe2e8f0, 1);
-    graphics.fillRoundedRect(x, y, size, size, 10);
-    graphics.lineStyle(Math.max(1, armed ? 2.5 : 1), armed ? ACCENT : BORDER, 1);
-    graphics.strokeRoundedRect(x, y, size, size, 10);
+
+    hardShadow(g, x, y, size, size, 2);
+    bevelRect(g, x, y, size, size, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, x + 4, y + 4, size - 8, size - 8, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME,
+      thickness: 1,
+    });
+    if (armed) {
+      const t = 2;
+      pixelRect(g, x - 2, y - 2, size + 4, t, VGA.yellow);
+      pixelRect(g, x - 2, y + size, size + 4, t, VGA.yellow);
+      pixelRect(g, x - 2, y - 2, t, size + 4, VGA.yellow);
+      pixelRect(g, x + size, y - 2, t, size + 4, VGA.yellow);
+    }
 
     const pips = PIPS[this.session.state.dice] ?? PIPS[6] ?? [];
     const ratio = size / 64;
-    graphics.fillStyle(0x0f172a, 1);
+    const pip = Math.max(3, Math.round(size / 8));
+    const half = Math.floor(pip / 2);
     for (const [pipX, pipY] of pips) {
-      graphics.fillCircle(x + pipX * ratio, y + pipY * ratio, 4.4 * ratio);
+      const cx = Math.round(x + pipX * ratio);
+      const cy = Math.round(y + pipY * ratio);
+      pixelRect(g, cx - half + 1, cy - half + 1, pip, pip, CHROME);
+      pixelRect(g, cx - half, cy - half, pip, pip, INK);
     }
 
-    this.forceLabel?.setText(
-      this.session.forceDice ? `next \u00b7 ${this.session.forceDice}` : "",
-    );
+    const forced = this.session.forceDice;
+    this.forceLabel?.setText(forced ? `NEXT \u00b7 ${forced}` : armed ? "ROLL" : "");
+    this.forceLabel?.setColor(hex(forced ? VGA.yellow : armed ? CHROME_LIGHT : CHROME));
+  }
+
+  private drawTurn(): void {
+    const g = this.turnGraphics;
+    if (!g) return;
+    g.clear();
+    const { left, top, cell } = this.metrics;
+    const state = this.session.state;
+    const seat = this.session.over ? (state.winner ?? state.turn) : state.turn;
+    const team = teamFor(seat);
+
+    // Turn plaque and message well in the strip above the board.
+    const plaqueW = Math.max(96, Math.min(220, this.dieX - 30 - left - 8));
+    bevelRect(g, left, 4, plaqueW, 22, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, left + 6, 10, 10, 10, team.main);
+    pixelRect(g, left + 6, 19, 10, 1, team.dark);
+    pixelRect(g, left + 15, 10, 1, 10, team.dark);
+
+    const msgWidth = Math.max(80, this.dieX - left - 76);
+    wellRect(g, left, 30, msgWidth, 30, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    if (this.session.over) return;
+
+    // Active yard: a yellow frame around the field plus a title-bar lamp.
+    const x = left + (YARD_COL[seat] ?? 0) * cell;
+    const y = top + (YARD_ROW[seat] ?? 0) * cell;
+    const w = 6 * cell;
+    const t = 2;
+    pixelRect(g, x + 4, y + 20, w - 8, t, VGA.yellow);
+    pixelRect(g, x + 4, y + w - 6, w - 8, t, VGA.yellow);
+    pixelRect(g, x + 4, y + 20, t, w - 24, VGA.yellow);
+    pixelRect(g, x + w - 6, y + 20, t, w - 24, VGA.yellow);
+    pixelRect(g, x + w - 16, y + 9, 6, 6, VGA.yellow);
+  }
+
+  private updateLabels(): void {
+    const state = this.session.state;
+    const { left } = this.metrics;
+    const seat = this.session.over ? (state.winner ?? state.turn) : state.turn;
+
+    this.yardTexts.forEach((text, index) => {
+      const name = SEAT_LABELS[index]?.toUpperCase() ?? "?";
+      const active = index < state.activeSeats;
+      const home = homeCount(state.pawns[index as Seat] ?? []);
+      text.setText(active ? `${name} ${home}/4` : name);
+    });
+
+    const plaqueW = Math.max(96, Math.min(220, this.dieX - 30 - left - 8));
+    const status = this.plaqueStatus();
+    const name = SEAT_LABELS[seat]?.toUpperCase() ?? "";
+    this.turnText?.setText(plaqueW < 160 ? status : `${name} \u00b7 ${status}`);
   }
 }

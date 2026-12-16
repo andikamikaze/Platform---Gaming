@@ -1053,3 +1053,88 @@ Game Platform harus terasa seperti **membuka komputer jadul untuk bermain game**
 Pengalaman solo tetap lokal dan tidak bergantung pada Firebase. Multiplayer dibatasi pada private room dua pemain dengan autentikasi tamu, presence, action relay, sinkronisasi revision, serta Security Rules yang ketat. Efek CRT bersifat opsional dan tidak boleh mengorbankan keterbacaan, aksesibilitas, atau performa.
 
 Prioritas desain adalah kejelasan, kecepatan, kompatibilitas desktop/mobile, dan kemudahan menambah game baru. Nostalgia visual datang dari konsistensi chrome dan detail pixel, bukan dari mengorbankan kegunaan.
+
+---
+
+## 23. Lampiran — Spesifikasi Implementasi (eks `DESIGN-SYSTEM.md` & `PRODUCT.md`)
+
+> Lampiran ini menggabungkan spesifikasi implementasi yang sebelumnya hidup di `DESIGN-SYSTEM.md` dan `PRODUCT.md` (keduanya sudah dihapus) agar dokumen ini menjadi satu-satunya acuan desain/produk. Ketidakcocokan kecil dengan §5 (mis. daftar ukuran teks) disengaja dipertahankan: versi lampiran ini adalah yang terimplementasi dan teruji.
+
+### 23.1 Token (frontmatter)
+
+```yaml
+name: Game Space
+description: Retro OS 9x browser-game hub
+colors:
+  desktop: "#008080"
+  desktop-deep: "#006666"
+  window: "#C0C0C0"
+  window-light: "#DFDFDF"
+  surface: "#FFFFFF"
+  ink: "#000000"
+  ink-muted: "#404040"
+  border: "#808080"
+  bevel-light: "#FFFFFF"
+  bevel-dark: "#404040"
+  title: "#000080"
+  title-active: "#1084D0"
+  primary: "#000080"
+  primary-hover: "#0000A0"
+  on-primary: "#FFFFFF"
+  success: "#006400"
+  warning: "#806000"
+  danger: "#C00000"
+  selection: "#000080"
+  tooltip: "#FFFFE1"
+typography:
+  display: { fontFamily: "VT323, Departure Mono, monospace", fontSize: "40px", fontWeight: 400, lineHeight: 1.05 }
+  headline: { fontFamily: "VT323, Departure Mono, monospace", fontSize: "24px", fontWeight: 400, lineHeight: 1.1 }
+  body: { fontFamily: "Departure Mono, IBM Plex Mono, Consolas, monospace", fontSize: "16px", fontWeight: 400, lineHeight: 1.5 }
+  label: { fontFamily: "Departure Mono, IBM Plex Mono, Consolas, monospace", fontSize: "12px", fontWeight: 700, lineHeight: 1.2 }
+rounded: { none: "0px" }
+spacing: { xs: "4px", sm: "8px", md: "12px", lg: "16px", xl: "24px", xxl: "32px" }
+components:
+  button: { backgroundColor: "{colors.window}", textColor: "{colors.ink}", rounded: "{rounded.none}", padding: "2px 12px", height: "32px" }
+  button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", rounded: "{rounded.none}", padding: "2px 12px", height: "32px" }
+  button-danger: { backgroundColor: "{colors.danger}", textColor: "{colors.on-primary}", rounded: "{rounded.none}" }
+  field: { backgroundColor: "{colors.surface}", textColor: "{colors.ink}", rounded: "{rounded.none}", height: "30px" }
+  window: { backgroundColor: "{colors.window}", textColor: "{colors.ink}", rounded: "{rounded.none}" }
+  title-bar: { backgroundColor: "{colors.title}", textColor: "{colors.on-primary}", height: "22px" }
+```
+
+### 23.2 Aturan bernama & tema
+
+- **The Silver Rule.** Teks di atas silver berwarna hitam atau `#404040`; warna status tidak pernah menjadi teks di atas silver. Success/warning/danger tampil sebagai ikon terisi atau teks di atas putih.
+- **The No-Tint Rule.** State lembut memakai langkah palet diskrit (`#D8D8E8`, `#C8E0C8`, `#E8C0C0`), bukan warna ber-alpha.
+- **Midnight:** desktop `#0A0A12`, chrome `#A0A0A0`, title bar tetap navy; target kontras identik dengan Classic.
+
+### 23.3 Implementasi teruji
+
+- Font pixel hanya dipakai pada ukuran teruji **12/14/16/24/32/40**; keduanya self-hosted WOFF2 dengan `font-display: swap`, hanya font UI yang di-preload.
+- Jendela aplikasi dibatasi 1200px dan terpusat; badannya scroll internal sehingga taskbar dan status bar menetap. Breakpoint: ≥1100px ikon desktop tampil + katalog 4 kolom; 900–1099px ikon sembunyi + 3–4 kolom; 640–899px 2 kolom + taskbar 44px; <640px jendela edge-to-edge + taskbar 48px + safe area, katalog 2 kolom (minimum 1 kolom di layar sangat sempit), filter scroll horizontal.
+- Elevation mengambang: `2px 2px 0 #000000` (jendela memakai `3px 3px 0`); tanpa blur/spread/transparansi. Dialog muncul dengan stepped scale 0.96 → 1 (160ms, `steps(3)`); tombol membalik bevel secara instan saat ditekan.
+- Progress: bar segmented/blocky di track putih sunken, isi navy, hijau saat earned. Toast: kotak silver raised dengan hard shadow, background bertint per kind.
+- CRT terimplementasi: Off secara default; Scanlines adalah pola garis berulang 1px/3px; Full menambah aperture mask + vignette (layar lebar saja) dengan flicker ≤3%.
+
+### 23.4 Boot splash, lock screen, dan avatar
+
+- **Boot splash:** dither teal layar penuh, ilustrasi monitor pixel, wordmark VT323, progress bar 20 segmen dalam panel silver raised. Tombol Skip atau tombol keyboard apa pun mengakhirinya; reduced-motion memperpendeknya menjadi seperempat detik.
+- **Lock/login:** jendela OS silver di atas desktop yang diredupkan dengan taskbar inert di belakangnya. Memuat avatar pixel 96px dalam frame sunken, "Welcome Back!", strip pemilih delapan avatar, field nama, tombol Login selebar penuh, dan "Play as Guest". Tanpa password: ini memilih profil lokal, bukan autentikasi.
+- **Auto-lock:** aktif secara default setelah lima menit idle; dapat dinonaktifkan di Settings dengan timeout dapat disesuaikan 1–99 menit.
+- **Pixel avatar:** wajah multi-warna 16×16 dari palet VGA tetap, dirender sebagai SVG rect-run pada 32px (picker) atau 96px (potret).
+
+### 23.5 Layout kata kunci aplikasi (implementasi)
+
+Desktop adalah grid viewport penuh: kolom ikon 104px, kolom jendela fleksibel, dan baris taskbar melintasi keduanya. Jendela aplikasi: frame silver, title bar navy dengan ikon pixel 16px, **tanpa** tombol minimize/maximize dekoratif yang tidak berfungsi, body putih inset, dan status bar sel sunken (versi, jumlah game, tagline, About/Privacy). Taskbar: strip silver raised dengan tombol Start, task button per jendela terbuka, dan tray (kotak koneksi, jam, avatar). Start menu: panel silver dengan banner navy vertikal, entri tergrup, separator, dan roving focus keyboard; hover/focus terinversi ke navy.
+
+### 23.6 Do / Don't (ringkas)
+
+**Do:** gunakan arah bevel untuk status (raised = bisa diklik, sunken = bisa diedit/terpilih); snap semua border/ikon/spacing ke grid 2px/4px; jadikan katalog game sebagai pusat visual; pasangkan setiap warna status dengan teks atau ikon; uji di 360/768/1366/1440px pada Classic & Midnight dengan CRT mati/nyala; hormati `prefers-reduced-motion`.
+
+**Don't:** jangan radius membulat/gradient/kaca/blur/soft shadow pada chrome; jangan glyph Unicode atau emoji sebagai ikon (pakai set pixel 16×16); jangan window control dekoratif yang tidak berfungsi; jangan teks abu `#808080` di atas silver (pakai `#404040` atau lebih gelap); jangan teks di bawah 12px; jangan affordance hover-only; jangan scroll halaman horizontal di breakpoint mana pun.
+
+### 23.7 Produk (eks `PRODUCT.md`)
+
+- Nama UI saat ini: **Game Space** (`game space PLAYGROUND`). Dokumen desain/mockup memakai nama generik **Game Platform**; judul jendela boleh memakai salah satunya tanpa mengubah kebenaran produk.
+- Positioning: portal game local-first dengan shell OS 9x; multiplayer terbatas pada private two-player room, bukan public matchmaking. Tanpa akun permanen, chat publik, matchmaking global, leaderboard, atau pembayaran dalam scope saat ini.
+- Prinsip produk: game first, retro OS, pixel-perfect, responsive by default, local-first.

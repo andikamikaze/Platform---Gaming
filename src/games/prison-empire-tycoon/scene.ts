@@ -1,12 +1,36 @@
 /*
  * Phaser view for Prison Empire. Rules live in logic.ts and the campaign state
- * in session.ts; this file draws the cell block, the guard detail, the daily
- * message and progress meters, and turns pointer, keyboard and touch-pad input
+ * in session.ts; this file draws the cell block, the warden's ledger, the daily
+ * report and the action bar, and turns pointer, keyboard and touch-pad input
  * into session actions.
+ *
+ * Visuals follow the shared pixel kit: a warden's office on a dithered teal
+ * desktop. Ledger panels are raised silver with counters in sunken wells, the
+ * cell block is a floor plan where every occupied slot is a stamped barred
+ * window and every guard a stamped cap, and the action bar is a row of
+ * beveled buttons. Colours are VGA/MIX steps from the cartridge; no alpha,
+ * no gradients, no rounded chrome.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   GRID_COLS,
@@ -20,25 +44,45 @@ import {
 } from "./logic";
 import { PrisonSession, type PrisonLevelResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+/* Fixed world space: the office is authored once and fitted to the stage. */
+const VIEW_W = 960;
+const VIEW_H = 540;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f172a;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x1e293b;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+/* Cartridge roles: muted field office, silver surface, yellow accent. */
+const C = cartridge("prison-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
-const BLOCK_BG = 0x1e293b;
-const GRID_LINE = 0x334155;
-const SLOT_FILL = 0x334155;
-const CELL_FILL = 0x3b82f6;
-const CELL_BAR = 0x1e293b;
-const GUARD = 0xf97316;
-const OK = 0x22c55e;
-const DANGER = 0xef4444;
-const WARN = 0xf59e0b;
-const BUTTON_ON = 0x16233c;
-const BUTTON_OFF = 0x1a2233;
+/* OS 9x chrome. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+
+/* Cached dither tiles: the desktop and the cell-block floor are baked once. */
+const TEX_DESK = "prison-empire-desk";
+const TEX_FLOOR = "prison-empire-floor";
+
+/* Cell block geometry: 12 x 6 cells of 50px inside the plan panel. */
+const CELL = 50;
+const BOARD = { x: 22, y: 38, w: GRID_COLS * CELL, h: GRID_ROWS * CELL } as const;
+const PANEL_BLOCK = { x: 8, y: 8, w: 628, h: 348 } as const;
+const PANEL_LEDGER = { x: 644, y: 8, w: 308, h: 170 } as const;
+const PANEL_ROSTER = { x: 644, y: 186, w: 308, h: 170 } as const;
+const PANEL_REPORT = { x: 8, y: 364, w: 944, h: 96 } as const;
+const BUTTON_ROW = { x: 8, y: 468, w: 944, h: 56 } as const;
 
 type PadControl = PrisonAction | "next-day";
 
@@ -51,26 +95,34 @@ const CONTROL_SHORT: Record<PadControl, string> = {
   "next-day": "Hari +",
 };
 
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  /* Barred cell window: frame, pane, four bars. */
+  window: [
+    "###########",
+    "#.........#",
+    "#.#.#.#.#.#",
+    "#.#.#.#.#.#",
+    "#.#.#.#.#.#",
+    "#.#.#.#.#.#",
+    "#.#.#.#.#.#",
+    "#.........#",
+    "###########",
+  ],
+  /* Guard cap: crown, wide brim, badge body. */
+  guard: [
+    "...#...",
+    "..###..",
+    ".#####.",
+    "#######",
+    "..###..",
+    "..###..",
+    "..#.#..",
+  ],
+} as const;
 
-interface ControlSlot {
-  control: PadControl;
-  rect: Rect;
-}
-
-interface Layout {
-  width: number;
-  height: number;
-  pad: number;
-  controls: ControlSlot[];
-  board: Rect;
-  cell: number;
-  bottom: Rect;
+function ellipsize(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
 export interface PrisonSceneHooks {
@@ -82,6 +134,7 @@ export class PrisonEmpireScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PrisonSceneHooks;
   private readonly session: PrisonSession;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private root: Phaser.GameObjects.Container | null = null;
   private ready = false;
 
@@ -98,7 +151,12 @@ export class PrisonEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    const deskKey = patternTexture(this, TEX_DESK, DESK, DESK_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, deskKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.root = this.add.container(0, 0);
     this.bindKeyboard();
     this.scale.on("resize", this.onResize, this);
@@ -107,7 +165,7 @@ export class PrisonEmpireScene extends Phaser.Scene {
       this.input.keyboard?.removeAllListeners();
     });
     this.ready = true;
-    this.renderAll();
+    this.onResize();
     this.updateHud();
   }
 
@@ -201,6 +259,11 @@ export class PrisonEmpireScene extends Phaser.Scene {
   }
 
   private onResize(): void {
+    const width = this.scale.width;
+    const height = this.scale.height;
+    this.wall?.setSize(width, height);
+    const fit = integerScale(Math.min(width / VIEW_W, height / VIEW_H));
+    this.root?.setScale(fit).setPosition((width - VIEW_W * fit) / 2, (height - VIEW_H * fit) / 2);
     this.renderAll();
   }
 
@@ -266,98 +329,331 @@ export class PrisonEmpireScene extends Phaser.Scene {
   private renderAll(): void {
     if (!this.root) return;
     this.root.removeAll(true);
-    const layout = this.computeLayout();
-    this.drawBackground(layout);
-    this.drawControls(layout);
-    this.drawBoard(layout);
-    this.drawBottom(layout);
+    this.drawControls();
+    this.drawBlock();
+    this.drawLedger();
+    this.drawRoster();
+    this.drawReport();
   }
 
-  private computeLayout(): Layout {
-    const width = this.scale.width;
-    const height = this.scale.height;
-    const pad = clamp(Math.min(width, height) * 0.02, 6, 16);
-    const gap = 6;
-    const buttonH = clamp(height * 0.07, 26, 42);
-    const cols = width >= 560 ? 4 : 2;
-    const rows = Math.ceil(PAD_CONTROLS.length / cols);
-    const buttonW = (width - pad * 2 - gap * (cols - 1)) / cols;
-    const controls: ControlSlot[] = PAD_CONTROLS.map((control, index) => {
-      const col = index % cols;
-      const row = Math.floor(index / cols);
-      return {
-        control,
-        rect: { x: pad + col * (buttonW + gap), y: pad + row * (buttonH + gap), w: buttonW, h: buttonH },
-      };
+  /** Raised silver window with a navy title bar, like the OS chrome. */
+  private panel(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    title: string,
+  ): void {
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
     });
-
-    const controlsBottom = pad + rows * buttonH + (rows - 1) * gap;
-    const bottomH = clamp(height * 0.2, 86, 132);
-    const bottomTop = height - bottomH - pad;
-    const boardTop = controlsBottom + gap;
-    const boardSpace = Math.max(60, bottomTop - gap - boardTop);
-    const boardSpaceW = width - pad * 2;
-    const cell = clamp(Math.min(boardSpaceW / GRID_COLS, boardSpace / GRID_ROWS), 8, 96);
-    const board: Rect = {
-      x: (width - cell * GRID_COLS) / 2,
-      y: boardTop + Math.max(0, (boardSpace - cell * GRID_ROWS) / 2),
-      w: cell * GRID_COLS,
-      h: cell * GRID_ROWS,
-    };
-    return {
-      width,
-      height,
-      pad,
-      controls,
-      board,
-      cell,
-      bottom: { x: pad, y: bottomTop, w: width - pad * 2, h: bottomH },
-    };
+    pixelRect(g, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(g, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
+    this.label(x + 8, y + 3, title, 12, TEXT, 0, 0, true);
   }
 
-  private drawBackground(layout: Layout): void {
+  /* ------------------------------- cell block -------------------------------- */
+
+  private drawBlock(): void {
+    const state = this.session.state;
+
     const g = this.add.graphics();
     this.root?.add(g);
-    g.fillStyle(BLOCK_BG, 1);
-    g.fillRect(0, 0, layout.width, layout.height);
-    g.lineStyle(1, GRID_LINE, 0.5);
-    for (let x = 0; x <= layout.width; x += 48) g.lineBetween(x, 0, x, layout.height);
-    for (let y = 0; y <= layout.height; y += 48) g.lineBetween(0, y, layout.width, y);
+    this.panel(g, PANEL_BLOCK.x, PANEL_BLOCK.y, PANEL_BLOCK.w, PANEL_BLOCK.h, "BLOK SEL · PETA PENJARA");
+
+    bevelRect(g, BOARD.x - 2, BOARD.y - 2, BOARD.w + 4, BOARD.h + 4, {
+      raised: false,
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
+
+    /* Cached floor tile sits between the sunken frame and the grid overlay. */
+    const floorKey = patternTexture(this, TEX_FLOOR, FIELD, FIELD_DEEP, DITHER.check25, 4);
+    this.root?.add(this.add.tileSprite(BOARD.x, BOARD.y, BOARD.w, BOARD.h, floorKey).setOrigin(0, 0));
+
+    const fg = this.add.graphics();
+    this.root?.add(fg);
+
+    for (let col = 1; col < GRID_COLS; col += 1) {
+      pixelLine(fg, BOARD.x + col * CELL, BOARD.y, BOARD.x + col * CELL, BOARD.y + BOARD.h, PROP, 1);
+    }
+    for (let row = 1; row < GRID_ROWS; row += 1) {
+      pixelLine(fg, BOARD.x, BOARD.y + row * CELL, BOARD.x + BOARD.w, BOARD.y + row * CELL, PROP, 1);
+    }
+
+    const guardCount = Math.min(state.guards, MAX_CELLS);
+    for (let row = 0; row < GRID_ROWS; row += 1) {
+      for (let col = 0; col < GRID_COLS; col += 1) {
+        const index = row * GRID_COLS + col;
+        const x = BOARD.x + col * CELL;
+        const y = BOARD.y + row * CELL;
+        if (index < state.cells) this.drawCell(fg, x, y);
+        else pixelRect(fg, x + CELL / 2 - 2, y + CELL / 2 - 2, 4, 4, PROP);
+        if (index < guardCount) {
+          stampSprite(fg, ICONS.guard, { "#": ACCENT }, x + CELL - 12, y + CELL - 12, 2);
+        }
+      }
+    }
+
+    const footer = `LEVEL ${this.session.levelIndex} · ${state.name}`;
+    this.label(BOARD.x, BOARD.y + BOARD.h + 6, ellipsize(footer, 64), 12, INK, 0, 0, true);
   }
 
-  private drawControls(layout: Layout): void {
+  /** One occupied slot: a paper window pane behind stamped bars and a sill. */
+  private drawCell(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    pixelRect(g, x + 7, y + 7, CELL - 14, CELL - 22, PAPER);
+    stampSprite(g, ICONS.window, { "#": INK }, x + CELL / 2, y + 20, 3);
+    pixelRect(g, x + 7, y + CELL - 15, CELL - 14, 3, ACCENT);
+  }
+
+  /* --------------------------------- ledger ---------------------------------- */
+
+  private drawLedger(): void {
+    const state = this.session.state;
+    const g = this.add.graphics();
+    this.root?.add(g);
+    const { x, y, w } = PANEL_LEDGER;
+    this.panel(g, x, y, w, PANEL_LEDGER.h, "BUKU HARIAN");
+
+    const rows: ReadonlyArray<readonly [string, string]> = [
+      ["HARI", `${Math.min(state.day, state.dayLimit)}/${state.dayLimit}`],
+      ["UANG", `$${state.money}`],
+      ["TARGET", `$${state.targetMoney}`],
+      ["REKOR", `$${this.session.best}`],
+    ];
+    rows.forEach(([name, value], index) => {
+      const rowY = y + 28 + index * 28;
+      this.label(x + 8, rowY + 4, name, 12, MUTED);
+      wellRect(g, x + 96, rowY, w - 104, 20, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(x + w - 12, rowY + 4, value, 14, INK, 1, 0, true);
+    });
+
+    const pct = clamp(state.money / Math.max(1, state.targetMoney), 0, 1);
+    this.label(x + 8, y + 146, "PROGRES", 12, MUTED);
+    wellRect(g, x + 96, y + 142, w - 104, 16, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, x + 100, y + 146, w - 112, 8, pct, pct >= 1 ? REWARD : ACCENT);
+  }
+
+  /* --------------------------------- roster ---------------------------------- */
+
+  private drawRoster(): void {
+    const state = this.session.state;
+    const g = this.add.graphics();
+    this.root?.add(g);
+    const { x, y, w, h } = PANEL_ROSTER;
+    this.panel(g, x, y, w, h, "REGISTRI & KEAMANAN");
+
+    this.meterRow(g, x, y + 28, "SEL", `${state.cells}/${MAX_CELLS}`, state.cells / MAX_CELLS, ACCENT);
+    const required = Math.max(1, Math.ceil(state.cells / 3));
+    this.meterRow(g, x, y + 54, "PENJAGA", String(state.guards), state.guards / required, REWARD);
+    this.meterRow(g, x, y + 80, "KEPUASAN", `${state.happiness}%`, state.happiness / 100, REWARD);
+    this.meterRow(
+      g,
+      x,
+      y + 106,
+      "KEAMANAN",
+      `${state.security}%`,
+      state.security / 100,
+      state.security < 35 ? DANGER : ACCENT,
+    );
+
+    this.label(x + 8, y + 136, "AI INSPEKTUR", 12, MUTED);
+    wellRect(g, x + 96, y + 132, w - 104, 20, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(
+      x + w - 12,
+      y + 136,
+      `S${Math.round(state.ai.skill * 100)} A${Math.round(state.ai.aggression * 100)}`,
+      12,
+      INK,
+      1,
+      0,
+      true,
+    );
+  }
+
+  /** Label, sunken well with a segmented meter, and the readable value. */
+  private meterRow(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    name: string,
+    value: string,
+    ratio: number,
+    color: number,
+  ): void {
+    this.label(x + 8, y + 4, name, 12, MUTED);
+    wellRect(g, x + 96, y, 204, 20, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, x + 100, y + 6, 108, 8, ratio, color);
+    this.label(x + 294, y + 4, value, 12, PAPER, 1, 0, true);
+  }
+
+  /** Blocky meter: discrete segments on a 2px grid, never a smooth gradient. */
+  private segmentedBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = 6;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : MUTED);
+    }
+  }
+
+  /* --------------------------------- report ---------------------------------- */
+
+  private drawReport(): void {
+    const state = this.session.state;
+    const g = this.add.graphics();
+    this.root?.add(g);
+    const { x, y, w, h } = PANEL_REPORT;
+    this.panel(g, x, y, w, h, "LAPORAN HARIAN");
+    this.label(
+      x + w - 8,
+      y + 3,
+      `HARI ${Math.min(state.day, state.dayLimit)}/${state.dayLimit}`,
+      12,
+      TEXT,
+      1,
+      0,
+      true,
+    );
+
+    this.label(x + 8, y + 26, ellipsize(state.message, 118), 12, INK);
+
+    const pct = clamp(state.money / Math.max(1, state.targetMoney), 0, 1);
+    this.label(x + 8, y + 46, `UANG $${state.money} / TARGET $${state.targetMoney}`, 12, INK);
+    wellRect(g, x + 250, y + 46, w - 258, 12, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, x + 254, y + 49, w - 266, 6, pct, pct >= 1 ? REWARD : ACCENT);
+
+    this.label(x + 8, y + 66, `KEPUASAN ${state.happiness}%`, 12, INK);
+    wellRect(g, x + 120, y + 68, 320, 10, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, x + 124, y + 70, 312, 6, state.happiness / 100, REWARD);
+
+    this.label(x + 480, y + 66, `KEAMANAN ${state.security}%`, 12, INK);
+    wellRect(g, x + 600, y + 68, 336, 10, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(
+      g,
+      x + 604,
+      y + 70,
+      328,
+      6,
+      state.security / 100,
+      state.security < 35 ? DANGER : ACCENT,
+    );
+  }
+
+  /* --------------------------------- actions --------------------------------- */
+
+  private drawControls(): void {
     const state = this.session.state;
     const costs = levelCosts(state);
     const g = this.add.graphics();
     this.root?.add(g);
-    for (const slot of layout.controls) {
-      const { x, y, w, h } = slot.rect;
-      const enabled = this.controlEnabled(slot.control, state, costs);
-      g.fillStyle(enabled ? BUTTON_ON : BUTTON_OFF, 1);
-      g.fillRoundedRect(x, y, w, h, 6);
-      g.lineStyle(1, enabled ? EDGE : 0x2a3446, 1);
-      g.strokeRoundedRect(x, y, w, h, 6);
+    const gap = 8;
+    const width = (BUTTON_ROW.w - gap * (PAD_CONTROLS.length - 1)) / PAD_CONTROLS.length;
 
-      const label =
-        slot.control === "build-cell"
-          ? `${CONTROL_SHORT[slot.control]} ($${costs.cell})`
-          : slot.control === "hire-guard"
-            ? `${CONTROL_SHORT[slot.control]} ($${costs.guard})`
-            : slot.control === "upgrade-food"
-              ? `${CONTROL_SHORT[slot.control]} ($${costs.food})`
-              : CONTROL_SHORT[slot.control];
-      const fontSize = clamp(Math.min(h * 0.38, w * 0.1), 8, 13);
-      this.label(x + w / 2, y + h / 2, label, fontSize, enabled ? TEXT : "#64748b", 0.5, 0.5);
+    PAD_CONTROLS.forEach((control, index) => {
+      const x = BUTTON_ROW.x + index * (width + gap);
+      const y = BUTTON_ROW.y;
+      const height = BUTTON_ROW.h;
+      const enabled = this.controlEnabled(control, state, costs);
+      const primary = control === "next-day";
+
+      hardShadow(g, x, y, width, height, 2, INK);
+      bevelRect(g, x, y, width, height, {
+        fill: primary ? TITLE : SURFACE,
+        light: primary ? ACCENT : CHROME_LIGHT,
+        dark: primary ? TITLE_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+      if (!enabled) {
+        ditherFill(
+          g,
+          x + 2,
+          y + 2,
+          width - 4,
+          height - 4,
+          primary ? TITLE : SURFACE,
+          primary ? TITLE_DEEP : SURFACE_DEEP,
+          DITHER.check25,
+          2,
+        );
+      }
+
+      const titleColor = primary ? TEXT : enabled ? INK : MUTED;
+      const detailColor = primary ? ACCENT : enabled ? TITLE : MUTED;
+      const detail =
+        control === "build-cell"
+          ? `$${costs.cell}`
+          : control === "hire-guard"
+            ? `$${costs.guard}`
+            : control === "upgrade-food"
+              ? `$${costs.food}`
+              : "Proses hari";
+      this.label(x + 10, y + 9, CONTROL_SHORT[control], 14, titleColor, 0, 0, true);
+      this.label(x + 10, y + 32, detail, 12, detailColor, 0, 0, true);
+
+      wellRect(g, x + width - 30, y + 8, 20, 18, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(x + width - 20, y + 11, String(index + 1), 12, INK, 0.5, 0, true);
 
       if (enabled) {
-        const zone = this.add.zone(x, y, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
-        zone.on("pointerdown", () => this.runControl(slot.control));
+        const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
+        zone.on("pointerdown", () => this.runControl(control));
         this.root?.add(zone);
       }
-    }
+    });
   }
 
-  private controlEnabled(control: PadControl, state: PrisonState, costs: ReturnType<typeof levelCosts>): boolean {
+  private controlEnabled(
+    control: PadControl,
+    state: PrisonState,
+    costs: ReturnType<typeof levelCosts>,
+  ): boolean {
     if (state.result) return false;
     if (control === "build-cell") return state.cells < MAX_CELLS && state.money >= costs.cell;
     if (control === "hire-guard") return state.money >= costs.guard;
@@ -365,144 +661,20 @@ export class PrisonEmpireScene extends Phaser.Scene {
     return true;
   }
 
-  private drawBoard(layout: Layout): void {
-    const state = this.session.state;
-    const { board, cell } = layout;
-    const g = this.add.graphics();
-    this.root?.add(g);
-
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(board.x - 5, board.y - 5, board.w + 10, board.h + 10, 10);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(board.x - 5, board.y - 5, board.w + 10, board.h + 10, 10);
-
-    for (let row = 0; row < GRID_ROWS; row += 1) {
-      for (let col = 0; col < GRID_COLS; col += 1) {
-        const index = row * GRID_COLS + col;
-        const x = board.x + col * cell;
-        const y = board.y + row * cell;
-        if (index < state.cells) {
-          g.fillStyle(CELL_FILL, 1);
-          g.fillRect(x + 2, y + 2, cell - 4, cell - 4);
-          g.fillStyle(CELL_BAR, 1);
-          g.fillRect(x + cell * 0.25, y + 2, Math.max(1, cell * 0.07), cell - 4);
-          g.fillRect(x + cell * 0.5, y + 2, Math.max(1, cell * 0.07), cell - 4);
-          g.fillRect(x + cell * 0.75, y + 2, Math.max(1, cell * 0.07), cell - 4);
-        } else {
-          g.fillStyle(SLOT_FILL, 1);
-          g.fillRect(x + 2, y + 2, cell - 4, cell - 4);
-        }
-      }
-    }
-
-    const guardCount = Math.min(state.guards, MAX_CELLS);
-    for (let index = 0; index < guardCount; index += 1) {
-      const col = index % GRID_COLS;
-      const row = Math.floor(index / GRID_COLS);
-      const x = board.x + col * cell + cell / 2;
-      const y = board.y + row * cell + cell / 2;
-      g.fillStyle(GUARD, 1);
-      g.fillCircle(x, y, Math.max(3, cell * 0.22));
-      g.fillStyle(0xffffff, 0.85);
-      g.fillCircle(x, y, Math.max(1.5, cell * 0.08));
-    }
-  }
-
-  private drawBottom(layout: Layout): void {
-    const { x, y, w, h } = layout.bottom;
-    const state = this.session.state;
-    const g = this.add.graphics();
-    this.root?.add(g);
-    g.fillStyle(PANEL, 0.94);
-    g.fillRoundedRect(x, y, w, h, 8);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(x, y, w, h, 8);
-
-    const pad = 8;
-    const innerW = w - pad * 2;
-    const titleSize = clamp(h * 0.1, 8, 11);
-    const title =
-      `HARI ${Math.min(state.day, state.dayLimit)}/${state.dayLimit}` +
-      ` · SEL ${state.cells}` +
-      ` · PENJAGA ${state.guards}` +
-      ` · KEPUASAN ${state.happiness}%` +
-      ` · KEAMANAN ${state.security}%`;
-    this.label(x + pad, y + pad, title, titleSize, TEXT);
-
-    const maxChars = Math.max(16, Math.floor(innerW / (titleSize * 0.62)));
-    const message = state.message.length > maxChars ? `${state.message.slice(0, maxChars - 1)}…` : state.message;
-    this.label(x + pad, y + pad + titleSize + 3, message, Math.max(7, titleSize - 0.5), MUTED);
-
-    const barTop = y + pad + titleSize * 2 + 8;
-    const barH = clamp(h * 0.13, 8, 14);
-    const pct = clamp(state.money / Math.max(1, state.targetMoney), 0, 1);
-    g.fillStyle(0x0b1220, 1);
-    g.fillRoundedRect(x + pad, barTop, innerW, barH, 4);
-    g.fillStyle(pct >= 1 ? OK : 0x3b82f6, 1);
-    g.fillRoundedRect(x + pad, barTop, Math.max(2, innerW * pct), barH, 4);
-    g.lineStyle(1, 0x64748b, 1);
-    g.strokeRoundedRect(x + pad, barTop, innerW, barH, 4);
-    this.label(
-      x + pad + 5,
-      barTop + barH / 2,
-      `UANG $${state.money} / TARGET $${state.targetMoney}`,
-      clamp(barH * 0.55, 6.5, 10),
-      TEXT,
-      0,
-      0.5,
-    );
-
-    const rowY = barTop + barH + 6;
-    const meterW = (innerW - 8) / 2;
-    const meterH = clamp(h * 0.1, 5, 10);
-    if (rowY + meterH <= y + h - 4) {
-      this.drawMeter(g, x + pad, rowY, meterW, meterH, state.happiness / 100, OK, `KEPUASAN ${state.happiness}%`);
-      this.drawMeter(
-        g,
-        x + pad + meterW + 8,
-        rowY,
-        meterW,
-        meterH,
-        state.security / 100,
-        state.security < 35 ? DANGER : WARN,
-        `KEAMANAN ${state.security}%`,
-      );
-    }
-  }
-
-  private drawMeter(
-    g: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    ratio: number,
-    color: number,
-    text: string,
-  ): void {
-    g.fillStyle(0x0b1220, 1);
-    g.fillRoundedRect(x, y, w, h, 3);
-    g.fillStyle(color, 0.9);
-    g.fillRoundedRect(x, y, Math.max(1, w * clamp(ratio, 0, 1)), h, 3);
-    this.label(x + 4, y + h / 2, text, clamp(h * 0.8, 6, 8.5), TEXT, 0, 0.5);
-  }
+  /* --------------------------------- helpers --------------------------------- */
 
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.root?.add(node);
     return node;

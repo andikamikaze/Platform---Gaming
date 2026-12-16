@@ -1,3 +1,8 @@
+/*
+ * Clash Quest - merge-lane strategy migrated from Gaming/clash-quest.js.
+ * The campaign keeps the legacy 100 handcrafted levels and the endless
+ * generator for 101+, with progress stored under gamespace.v2.clash-quest.
+ */
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
@@ -108,19 +113,32 @@ function helpBody(): HTMLElement {
     section("Deploy", [
       "Tap a troop, then tap the same troop type and tier to merge into the next tier (max T4).",
       "Tap another cell to move or swap instead.",
-      "Recruit adds random tier-1 troops to empty slots; the grid is 20 slots.",
+      "Recruit adds up to 3 random tier-1 troops to empty slots; the grid is 20 slots.",
       "Merging within 3 seconds builds combo: +20% army attack per combo, up to x5.",
     ]),
     section("Battle", [
       "Battles are automatic: every troop attacks the first living enemy, splash hits the second for 55%.",
       "Higher tiers multiply HP and ATK by 2 per tier.",
-      "Stars: win = 1, keep more than half the army alive = 2, reach combo 3+ = 3.",
+      "Stars: winning earns 1; finishing with more than half the army alive earns 2; a max combo of 3+ earns 3.",
+    ]),
+    section("Map", [
+      "The campaign map lists 10 worlds of 10 levels. Locked outposts are dark, cleared ones show star pips and bosses are framed in gold.",
+      "Clear a level to unlock the next. Clearing level 100 opens the endless levels from 101+, one after another.",
+      "Endless levels are deterministic: the same level number always generates the same battle.",
     ]),
     section("Controls", [
-      "Pointer / touch: tap cells and the Recruit, Battle, Map and Hint buttons.",
-      "Keyboard: arrows move the cursor, Enter selects, E recruit, B battle, M map, I hint, R restart.",
+      "Pointer / touch: tap a cell to select, merge or move, and tap the Recruit, Battle, Map and Hint buttons.",
+      "Keyboard: arrows move the cursor, Enter or Space taps the cell under it, E recruit, B battle, M map, I hint, R restart.",
       "H help, C cheats, P or Esc pause.",
       "The touch pad mirrors Recruit, Battle, Map and Hint.",
+    ]),
+    section("HUD", [
+      "LEVEL is the current level (Map on the campaign screen, (E) when endless); PHASE is DEPLOY, BATTLE, WIN, LOSE or Map.",
+      "COINS is your wallet, ARMY is the power of the troops on the grid, BEST is your best score, COMBO is the merge multiplier.",
+    ]),
+    section("Room", [
+      "In a private room both seats race the same level on one shared clock; the host runs the battle simulation.",
+      "Cheats are disabled in rooms. The map button asks you to finish the room match first.",
     ]),
     section("Troops", [
       "Each troop multiplies its base stats by 2 per tier. Wizard attacks splash; Giant tanks; Archer is fast; Barbarian is balanced.",
@@ -150,6 +168,7 @@ export const clashQuestGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "Map" },
       { key: "coins", label: "COINS", initial: "0" },

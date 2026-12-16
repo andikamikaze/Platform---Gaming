@@ -1,30 +1,167 @@
 /*
  * Phaser view for Block Paint. All rules live in logic.ts/session.ts; this
- * file draws the board and turns pointer, keyboard and pad input into slides.
+ * file draws the paint-by-number board and turns pointer, keyboard and pad
+ * input into slides.
+ *
+ * OS 9x skin: a silver application window on a dithered teal desktop, the
+ * grid in a sunken paper well, painted cells as solid VGA blocks with a 1px
+ * shade edge, and a strip of beveled palette keys with remaining counts (the
+ * active colour is bracketed in yellow). Win celebration is stepped confetti.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { type Direction, type RouteStep } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { BlockPaintSession, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x6366f1;
-const HINT = tokenColor("color-warning", "dark") ?? 0xfbbf24;
-const TEXT = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const C = cartridge("block-paint");
 
-const WALL_FILL = 0x232838;
-const CELL_FILL = 0x1a2030;
-const ROUTE_INK = 0x0f172a;
-const PUCK_INK = 0xffffff;
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  paperShade: MIX.silverLight,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  accent: C.accent,
+  reward: C.reward,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  bad: VGA.maroon,
+  badLight: C.danger,
+  yellow: VGA.yellow,
+  silverLight: MIX.silverLight,
+  gray: VGA.gray,
+  wall: MIX.inkMuted,
+  wallLight: VGA.gray,
+  wallDark: MIX.deepGray,
+} as const;
 
-interface BoardMetrics {
+const DESKTOP_KEY = "block-paint-desktop";
+const TITLE_H = 22;
+
+/** Paint-by-number colours in palette order; cell numbers are 1-based. */
+const PAINT_COLORS = [VGA.red, VGA.yellow, VGA.green, VGA.cyan, VGA.magenta] as const;
+
+/** 3x5 pixel digits for the cell numbers and palette indexes. */
+const DIGITS: Record<string, readonly string[]> = {
+  "1": [".#.", "##.", ".#.", ".#.", "###"],
+  "2": ["###", "..#", "###", "#..", "###"],
+  "3": ["###", "..#", "###", "..#", "###"],
+  "4": ["#.#", "#.#", "###", "..#", "..#"],
+  "5": ["###", "#..", "###", "..#", "###"],
+};
+
+/** 12x12 paintbrush mark for the window title bar. */
+const BRUSH_ICON: readonly string[] = [
+  "..........YY",
+  ".........YYY",
+  "........YYY.",
+  ".......YYY..",
+  "......YYY...",
+  ".....YYY....",
+  "....YYY.....",
+  "...YYY......",
+  "..WWW.......",
+  ".WWWW.......",
+  "WWWW........",
+  "WWW.........",
+];
+
+interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  trayX: number;
+  trayY: number;
+  trayW: number;
+  trayH: number;
   left: number;
   top: number;
   cell: number;
+  paletteX: number;
+  paletteY: number;
+  paletteW: number;
+  paletteH: number;
+  statusX: number;
+  statusY: number;
+  statusW: number;
+  statusH: number;
+}
+
+interface Swatch {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    trayX: 0,
+    trayY: 0,
+    trayW: 800,
+    trayH: 400,
+    left: 0,
+    top: 0,
+    cell: 48,
+    paletteX: 0,
+    paletteY: 0,
+    paletteW: 800,
+    paletteH: 52,
+    statusX: 0,
+    statusY: 0,
+    statusW: 800,
+    statusH: 22,
+  };
 }
 
 export interface BlockPaintSceneHooks {
@@ -32,25 +169,105 @@ export interface BlockPaintSceneHooks {
   onCheats: () => void;
 }
 
+/** Seven discrete frames, no easing curve. */
+function steppedEase(t: number): number {
+  return Math.floor(t * 5) / 5;
+}
+
+/** Nearest palette step to a darkened/lightened colour (never an alpha blend). */
+function shade(color: number, factor: number): number {
+  const channel = (value: number): number => Math.max(0, Math.min(255, Math.round(value * factor)));
+  return snapToPalette(
+    (channel((color >> 16) & 0xff) << 16) | (channel((color >> 8) & 0xff) << 8) | channel(color & 0xff),
+  );
+}
+
+/** Corner brackets around a box; the OS 9x way of marking a selection. */
+function bracket(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: number,
+  thickness = 2,
+  length = 6,
+): void {
+  const t = Math.max(1, Math.round(thickness));
+  const w = Math.max(t * 2, Math.round(width));
+  const h = Math.max(t * 2, Math.round(height));
+  const len = Math.max(t + 2, Math.min(Math.round(length), Math.floor(Math.min(w, h) / 2)));
+  const x0 = Math.round(x);
+  const y0 = Math.round(y);
+  const x1 = x0 + w;
+  const y1 = y0 + h;
+  pixelRect(g, x0, y0, len, t, color);
+  pixelRect(g, x0, y0, t, len, color);
+  pixelRect(g, x1 - len, y0, len, t, color);
+  pixelRect(g, x1 - t, y0, t, len, color);
+  pixelRect(g, x0, y1 - t, len, t, color);
+  pixelRect(g, x0, y1 - len, t, len, color);
+  pixelRect(g, x1 - len, y1 - t, len, t, color);
+  pixelRect(g, x1 - t, y1 - len, t, len, color);
+}
+
+/** Draws a small integer number in the 3x5 pixel font, top-left anchored. */
+function stampNumber(
+  g: Phaser.GameObjects.Graphics,
+  value: number,
+  x: number,
+  y: number,
+  color: number,
+  scale = 1,
+  shadow?: number,
+): void {
+  const label = String(Math.max(0, Math.floor(value)));
+  const s = Math.max(1, Math.round(scale));
+  let cursor = Math.round(x);
+  const top = Math.round(y);
+  for (const ch of label) {
+    const rows = DIGITS[ch];
+    if (rows) {
+      if (shadow !== undefined) {
+        stampSprite(g, rows, { "#": shadow }, Math.round(cursor + 1.5 * s) + 1, Math.round(top + 2.5 * s) + 1, s);
+      }
+      stampSprite(g, rows, { "#": color }, Math.round(cursor + 1.5 * s), Math.round(top + 2.5 * s), s);
+    }
+    cursor += 4 * s;
+  }
+}
+
 export class BlockPaintScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: BlockPaintSceneHooks;
   private readonly session: BlockPaintSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
   private boardGfx: Phaser.GameObjects.Graphics | null = null;
   private paintGfx: Phaser.GameObjects.Graphics | null = null;
+  private paletteGfx: Phaser.GameObjects.Graphics | null = null;
   private routeGfx: Phaser.GameObjects.Graphics | null = null;
+  private routePulse: Phaser.GameObjects.Graphics | null = null;
   private hintGfx: Phaser.GameObjects.Graphics | null = null;
   private puck: Phaser.GameObjects.Container | null = null;
-  private puckDot: Phaser.GameObjects.Arc | null = null;
-  private routeNext: Phaser.GameObjects.Arc | null = null;
+  private puckGfx: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly paletteCounts: Phaser.GameObjects.Text[] = [];
+  private toastText: Phaser.GameObjects.Text | null = null;
+
   private routeTween: Phaser.Tweens.Tween | null = null;
   private hintTween: Phaser.Tweens.Tween | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
-  private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
 
-  private metrics: BoardMetrics = { left: 0, top: 0, cell: 48 };
+  private metrics: Metrics = defaultMetrics();
+  /** Per-cell paint colour index (-1 for walls), and remaining cells per colour. */
+  private colorMap: number[] = [];
+  private colorKey = "";
+  private remaining: number[] = [];
   private routeShown = false;
   private routeSteps: RouteStep[] | null = null;
   private swipeStart: { x: number; y: number } | null = null;
@@ -67,15 +284,49 @@ export class BlockPaintScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardGfx = this.add.graphics().setDepth(0);
-    this.paintGfx = this.add.graphics().setDepth(1);
-    this.routeGfx = this.add.graphics().setDepth(2);
-    this.hintGfx = this.add.graphics().setDepth(4);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-2);
+    this.chromeGfx = this.add.graphics().setDepth(0);
+    this.boardGfx = this.add.graphics().setDepth(1);
+    this.paintGfx = this.add.graphics().setDepth(2);
+    this.paletteGfx = this.add.graphics().setDepth(3);
+    this.routeGfx = this.add.graphics().setDepth(4);
+    this.routePulse = this.add.graphics().setDepth(5);
+    this.hintGfx = this.add.graphics().setDepth(6);
 
-    this.puckDot = this.add.circle(0, 0, 12, ACCENT).setStrokeStyle(2.5, PUCK_INK, 0.9);
-    this.puck = this.add.container(0, 0, [this.puckDot]).setDepth(3);
-    this.routeNext = this.add.circle(0, 0, 10, ACCENT).setDepth(5).setVisible(false);
+    this.puckGfx = this.add.graphics();
+    this.puck = this.add.container(0, 0, [this.puckGfx]).setDepth(7);
+
+    this.titleText = this.add
+      .text(0, 0, "BLOCKPAINT.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(10);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5)
+      .setDepth(10);
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(10);
+    for (let index = 0; index < PAINT_COLORS.length; index += 1) {
+      this.paletteCounts.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+          .setOrigin(0.5, 0.5)
+          .setDepth(10)
+          .setVisible(false),
+      );
+    }
 
     this.layout();
     this.bindInput();
@@ -199,22 +450,98 @@ export class BlockPaintScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 18;
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
+
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const availH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(availH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(80, winY + winH - 10 - innerY);
+
+    const compact = innerH < 320;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(4, Math.min(8, Math.round(innerH * 0.015)));
+    const paletteH = compact ? 44 : Math.min(60, Math.max(48, Math.round(innerH * 0.12)));
+    const trayH = Math.max(48, innerH - statusH - paletteH - gap * 2);
+    const trayW = innerW;
+    const paletteY = innerY + trayH + gap;
+    const statusY = innerY + innerH - statusH;
+
     const level = this.session.level;
+    const pad = compact ? 4 : 6;
+    const areaH = Math.max(40, trayH);
     const cell = Math.max(
-      16,
-      Math.min((width - margin * 2) / level.width, (height - margin * 2) / level.height, 84),
+      10,
+      Math.floor(Math.min((trayW - pad * 2) / level.width, (areaH - pad * 2) / level.height, 84)),
     );
+    const boardW = cell * level.width;
+    const boardH = cell * level.height;
+    const trayPaperW = boardW + pad * 2;
+    const trayPaperH = boardH + pad * 2;
+    const paperX = innerX + Math.round((trayW - trayPaperW) / 2);
+    const paperY = innerY + Math.round((areaH - trayPaperH) / 2);
+    const left = paperX + pad;
+    const top = paperY + pad;
+
     this.metrics = {
-      left: Math.floor((width - cell * level.width) / 2),
-      top: Math.floor((height - cell * level.height) / 2),
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      trayX: paperX,
+      trayY: paperY,
+      trayW: trayPaperW,
+      trayH: trayPaperH,
+      left,
+      top,
       cell,
+      paletteX: innerX,
+      paletteY,
+      paletteW: innerW,
+      paletteH,
+      statusX: innerX,
+      statusY,
+      statusW: innerW,
+      statusH,
     };
 
-    const radius = Math.max(6, cell * 0.28);
-    this.puckDot?.setRadius(radius);
+    this.titleText?.setPosition(titleX + 20, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+    this.statusText?.setPosition(innerX + 6, statusY + Math.floor(statusH / 2));
+    this.refreshStatus();
+
+    // Colour indexes feed the board digits and painted blocks; resolve them
+    // before anything is drawn (a level change rebuilds the map).
+    this.refreshPaletteModel();
+    this.drawChrome();
     this.drawBoard();
     this.drawPaint();
+    this.drawPalette();
     this.drawRoute();
     this.placePuck(false);
     this.positionToast();
@@ -227,39 +554,109 @@ export class BlockPaintScene extends Phaser.Scene {
 
   private cellCenter(x: number, y: number): { x: number; y: number } {
     const { left, top, cell } = this.metrics;
-    return { x: left + (x + 0.5) * cell, y: top + (y + 0.5) * cell };
+    return { x: Math.round(left + (x + 0.5) * cell), y: Math.round(top + (y + 0.5) * cell) };
   }
+
+  /* --------------------------------- chrome ---------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped brush mark and a 2px groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      BRUSH_ICON,
+      { Y: VGA.yellow, W: VGA.white },
+      m.titleX + 11,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Sunken white status cell under the palette.
+    wellRect(g, m.statusX, m.statusY, m.statusW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+  }
+
+  /* ---------------------------------- board ---------------------------------- */
 
   private drawBoard(): void {
     const g = this.boardGfx;
     if (!g) return;
     g.clear();
-    const { left, top, cell } = this.metrics;
+    const m = this.metrics;
     const level = this.session.level;
-    const boardWidth = cell * level.width;
-    const boardHeight = cell * level.height;
+    const { left, top, cell } = m;
+    if (cell <= 0) return;
 
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(left - 10, top - 10, boardWidth + 20, boardHeight + 20, 16);
-    g.lineStyle(1.5, EDGE, 0.9);
-    g.strokeRoundedRect(left - 10, top - 10, boardWidth + 20, boardHeight + 20, 16);
+    // Sunken paper well with a light dither weave showing around the grid.
+    wellRect(g, m.trayX, m.trayY, m.trayW, m.trayH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(g, m.trayX + 2, m.trayY + 2, m.trayW - 4, m.trayH - 4, COL.paper, COL.paperShade, DITHER.check25, 4);
 
     const walls = new Set(level.walls);
-    const pad = Math.max(1.5, cell * 0.05);
-    const radius = Math.max(3, cell * 0.16);
     for (let y = 0; y < level.height; y += 1) {
       for (let x = 0; x < level.width; x += 1) {
         const px = left + x * cell;
         const py = top + y * cell;
-        if (walls.has(y * level.width + x)) {
-          g.fillStyle(WALL_FILL, 1);
-          g.fillRoundedRect(px + pad, py + pad, cell - pad * 2, cell - pad * 2, radius);
-        } else {
-          g.fillStyle(CELL_FILL, 1);
-          g.fillRoundedRect(px + pad, py + pad, cell - pad * 2, cell - pad * 2, radius);
-          g.lineStyle(1, EDGE, 0.7);
-          g.strokeRoundedRect(px + pad, py + pad, cell - pad * 2, cell - pad * 2, radius);
+        const index = y * level.width + x;
+        if (walls.has(index)) {
+          pixelRect(g, px, py, cell, cell, COL.wall);
+          pixelRect(g, px, py, cell, 2, COL.wallLight);
+          pixelRect(g, px, py, 2, cell, COL.wallLight);
+          pixelRect(g, px, py + cell - 2, cell, 2, COL.wallDark);
+          pixelRect(g, px + cell - 2, py, 2, cell, COL.wallDark);
+          if (cell >= 12) {
+            ditherFill(g, px + 2, py + 2, cell - 4, cell - 4, COL.wall, COL.wallDark, DITHER.check25, 4);
+          }
+          continue;
         }
+        pixelRect(g, px, py, cell, cell, COL.paper);
+        pixelRect(g, px + cell - 1, py, 1, cell, COL.paperShade);
+        pixelRect(g, px, py + cell - 1, cell, 1, COL.paperShade);
+      }
+    }
+
+    // Paint-by-number digits in the lower-right corner of every open cell.
+    if (cell >= 18) {
+      const scale = Math.max(1, Math.min(3, Math.floor(cell / 22)));
+      const colour = this.colorMap;
+      for (let index = 0; index < level.width * level.height; index += 1) {
+        const value = colour[index] ?? -1;
+        if (value < 0) continue;
+        const x = index % level.width;
+        const y = Math.floor(index / level.width);
+        const dx = left + x * cell + cell - 3 * scale - 3;
+        const dy = top + y * cell + cell - 5 * scale - 3;
+        stampNumber(g, value + 1, dx, dy, COL.muted, scale);
       }
     }
   }
@@ -268,17 +665,51 @@ export class BlockPaintScene extends Phaser.Scene {
     const g = this.paintGfx;
     if (!g) return;
     g.clear();
-    const { left, top, cell } = this.metrics;
+    const m = this.metrics;
     const level = this.session.level;
-    const pad = Math.max(1.5, cell * 0.05);
-    const radius = Math.max(3, cell * 0.16);
+    const { left, top, cell } = m;
+    if (cell <= 0) return;
+
     for (let index = 0; index < this.session.painted.length; index += 1) {
       if (this.session.painted[index] !== 1) continue;
+      const colourIndex = this.colorMap[index] ?? -1;
+      if (colourIndex < 0) continue;
+      const colour = PAINT_COLORS[colourIndex] ?? COL.accent;
       const x = index % level.width;
       const y = Math.floor(index / level.width);
-      g.fillStyle(ACCENT, 0.4);
-      g.fillRoundedRect(left + x * cell + pad, top + y * cell + pad, cell - pad * 2, cell - pad * 2, radius);
+      const px = left + x * cell + 1;
+      const py = top + y * cell + 1;
+      const size = cell - 2;
+      pixelRect(g, px, py, size, size, colour);
+      pixelRect(g, px, py + size - 1, size, 1, shade(colour, 0.55));
+      pixelRect(g, px + size - 1, py, 1, size, shade(colour, 0.55));
     }
+
+    // Yellow selection brackets on the puck cell tie the board to the palette.
+    if (this.session.puck && this.metrics.cell > 0) {
+      bracket(
+        g,
+        left + this.session.puck.x * cell + 1,
+        top + this.session.puck.y * cell + 1,
+        cell - 2,
+        cell - 2,
+        COL.reward,
+        2,
+        Math.max(4, Math.floor(cell * 0.28)),
+      );
+    }
+  }
+
+  private drawPuck(): void {
+    const g = this.puckGfx;
+    if (!g) return;
+    g.clear();
+    const r = Math.max(4, Math.min(13, Math.round(this.metrics.cell * 0.22)));
+    const colour = PAINT_COLORS[this.activeColor()] ?? COL.accent;
+    pixelEllipse(g, 0, 0, r + 1, r + 1, VGA.black);
+    pixelEllipse(g, 0, 0, r, r, VGA.white);
+    pixelEllipse(g, 0, 0, Math.max(1, r - 2), Math.max(1, r - 2), colour);
+    pixelRect(g, -Math.max(1, r - 4), -Math.max(1, r - 4), 2, 2, VGA.white);
   }
 
   private placePuck(animate: boolean): void {
@@ -287,10 +718,134 @@ export class BlockPaintScene extends Phaser.Scene {
     const center = this.cellCenter(this.session.puck.x, this.session.puck.y);
     this.tweens.killTweensOf(puck);
     if (animate) {
-      this.tweens.add({ targets: puck, x: center.x, y: center.y, duration: 180, ease: "Cubic.Out" });
+      this.tweens.add({
+        targets: puck,
+        x: center.x,
+        y: center.y,
+        duration: 160,
+        ease: steppedEase,
+      });
     } else {
       puck.setPosition(center.x, center.y);
     }
+    this.drawPuck();
+    this.drawPalette();
+  }
+
+  /* --------------------------------- palette --------------------------------- */
+
+  private rebuildColorMap(): void {
+    const level = this.session.level;
+    const count = PAINT_COLORS.length;
+    const walls = new Set(level.walls);
+    const open: number[] = [];
+    for (let index = 0; index < level.width * level.height; index += 1) {
+      if (!walls.has(index)) open.push(index);
+    }
+
+    // Deterministic shuffle, then deal round-robin: every colour gets a fair
+    // share of the canvas so the palette never opens with an empty swatch.
+    let seed = (this.session.levelIndex * 1597334677 + 0x5a17) >>> 0;
+    const next = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let index = open.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(next() * (index + 1));
+      const value = open[index] ?? 0;
+      open[index] = open[swap] ?? 0;
+      open[swap] = value;
+    }
+
+    const map = new Array<number>(level.width * level.height).fill(-1);
+    open.forEach((index, order) => {
+      map[index] = order % count;
+    });
+    this.colorMap = map;
+  }
+
+  private refreshPaletteModel(): void {
+    const key = `${this.session.levelIndex}:${this.session.level.width}x${this.session.level.height}`;
+    if (key !== this.colorKey) {
+      this.colorKey = key;
+      this.rebuildColorMap();
+    }
+    const remaining = new Array<number>(PAINT_COLORS.length).fill(0);
+    for (let index = 0; index < this.colorMap.length; index += 1) {
+      const colourIndex = this.colorMap[index] ?? -1;
+      if (colourIndex < 0 || this.session.painted[index] === 1) continue;
+      remaining[colourIndex] = (remaining[colourIndex] ?? 0) + 1;
+    }
+    this.remaining = remaining;
+  }
+
+  private activeColor(): number {
+    const level = this.session.level;
+    const index = this.session.puck.y * level.width + this.session.puck.x;
+    return this.colorMap[index] ?? 0;
+  }
+
+  private paletteSlots(): Swatch[] {
+    const m = this.metrics;
+    const count = PAINT_COLORS.length;
+    const gap = count > 4 ? 4 : 6;
+    const width = Math.max(20, Math.min(64, Math.floor((m.paletteW - gap * (count - 1)) / count)));
+    const rowW = width * count + gap * (count - 1);
+    const startX = m.paletteX + Math.floor((m.paletteW - rowW) / 2);
+    const slots: Swatch[] = [];
+    for (let index = 0; index < count; index += 1) {
+      slots.push({ x: startX + index * (width + gap), y: m.paletteY, w: width, h: m.paletteH });
+    }
+    return slots;
+  }
+
+  private drawPalette(): void {
+    const g = this.paletteGfx;
+    if (!g) return;
+    g.clear();
+    this.refreshPaletteModel();
+    const active = this.activeColor();
+    const slots = this.paletteSlots();
+    slots.forEach((slot, index) => {
+      const colour = PAINT_COLORS[index] ?? VGA.white;
+      const left = this.remaining[index] ?? 0;
+      bevelRect(g, slot.x, slot.y, slot.w, slot.h, {
+        fill: COL.frame,
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+
+      const wellX = slot.x + 4;
+      const wellY = slot.y + 4;
+      const wellW = slot.w - 8;
+      const wellH = slot.h - 18;
+      if (wellW > 4 && wellH > 4) {
+        wellRect(g, wellX, wellY, wellW, wellH, colour, {
+          light: COL.frameLight,
+          dark: shade(colour, 0.5),
+          thickness: 1,
+        });
+        if (left === 0) {
+          ditherFill(g, wellX + 1, wellY + 1, wellW - 2, wellH - 2, colour, COL.silverLight, DITHER.check75, 4);
+        }
+        const scale = wellH >= 18 ? 2 : 1;
+        stampNumber(g, index + 1, wellX + 2, wellY + 2, VGA.white, scale, VGA.black);
+      }
+
+      if (index === active) bracket(g, slot.x - 2, slot.y - 2, slot.w + 4, slot.h + 4, COL.reward, 2, 6);
+
+      const text = this.paletteCounts[index];
+      if (text) {
+        text
+          .setVisible(true)
+          .setPosition(Math.round(slot.x + slot.w / 2), Math.round(slot.y + slot.h - 8))
+          .setText(String(left))
+          .setColor(hex(left === 0 ? COL.muted : COL.ink));
+      }
+    });
   }
 
   /* ---------------------------------- route ---------------------------------- */
@@ -334,40 +889,46 @@ export class BlockPaintScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     this.stopRouteTween();
-    this.routeNext?.setVisible(false);
+    const pulse = this.routePulse;
+    pulse?.clear().setAlpha(1);
     if (!this.routeShown || !this.routeSteps || this.routeSteps.length === 0) return;
 
-    const radius = Math.max(6, this.metrics.cell * 0.24);
+    const cell = this.metrics.cell;
+    const size = Math.max(10, Math.min(24, Math.floor(cell * 0.48)));
     this.routeSteps.forEach((step, index) => {
       const center = this.cellCenter(step.x, step.y);
       const next = index === 0;
-      g.fillStyle(next ? ACCENT : ROUTE_INK, next ? 1 : 0.72);
-      g.fillCircle(center.x, center.y, radius);
-      const [a, b, c] = this.arrow(center.x, center.y, radius * 0.5, step.dir);
-      g.fillStyle(PUCK_INK, next ? 1 : 0.85);
-      g.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
+      const keyX = Math.round(center.x - size / 2);
+      const keyY = Math.round(center.y - size / 2);
+      bevelRect(g, keyX, keyY, size, size, {
+        fill: next ? COL.reward : COL.title,
+        light: next ? VGA.white : VGA.blue,
+        dark: next ? MIX.deepOlive : MIX.deepNavy,
+        thickness: 1,
+      });
+      const [a, b, c] = this.arrow(center.x, center.y, size * 0.28, step.dir);
+      fillPolygon(
+        g,
+        [
+          [a.x, a.y],
+          [b.x, b.y],
+          [c.x, c.y],
+        ],
+        next ? COL.ink : COL.titleInk,
+      );
     });
 
     const first = this.routeSteps[0];
-    const marker = this.routeNext;
-    if (first && marker) {
+    if (first && pulse) {
       const center = this.cellCenter(first.x, first.y);
-      const base = radius / 10;
-      marker
-        .setPosition(center.x, center.y)
-        .setScale(base)
-        .setAlpha(0.9)
-        .setVisible(true)
-        .setFillStyle(ACCENT, 0.35)
-        .setStrokeStyle(2, ACCENT, 0.9);
+      bracket(pulse, center.x - size / 2 - 2, center.y - size / 2 - 2, size + 4, size + 4, COL.reward, 2, 5);
       this.routeTween = this.tweens.add({
-        targets: marker,
-        scale: base * 1.45,
-        alpha: 0.15,
-        duration: 620,
+        targets: pulse,
+        alpha: 0.25,
+        duration: 360,
         yoyo: true,
         repeat: -1,
-        ease: "Sine.InOut",
+        ease: steppedEase,
       });
     }
   }
@@ -410,28 +971,43 @@ export class BlockPaintScene extends Phaser.Scene {
     this.clearHint();
     const g = this.hintGfx;
     if (!g) return;
-    const delta = dir === "up" ? { x: 0, y: -1 } : dir === "down" ? { x: 0, y: 1 } : dir === "left" ? { x: -1, y: 0 } : { x: 1, y: 0 };
+    const delta =
+      dir === "up"
+        ? { x: 0, y: -1 }
+        : dir === "down"
+          ? { x: 0, y: 1 }
+          : dir === "left"
+            ? { x: -1, y: 0 }
+            : { x: 1, y: 0 };
     const level = this.session.level;
     const target = {
       x: Math.max(0, Math.min(level.width - 1, this.session.puck.x + delta.x)),
       y: Math.max(0, Math.min(level.height - 1, this.session.puck.y + delta.y)),
     };
+    const { left, top, cell } = this.metrics;
+    const x = left + target.x * cell;
+    const y = top + target.y * cell;
+    bracket(g, x + 3, y + 3, cell - 6, cell - 6, COL.reward, 2, Math.max(4, Math.floor(cell * 0.24)));
+
     const center = this.cellCenter(target.x, target.y);
-    const radius = Math.max(8, this.metrics.cell * 0.26);
-    g.fillStyle(HINT, 0.28);
-    g.fillCircle(center.x, center.y, radius);
-    g.lineStyle(2, HINT, 0.95);
-    g.strokeCircle(center.x, center.y, radius);
-    const [a, b, c] = this.arrow(center.x, center.y, radius * 0.52, dir);
-    g.fillStyle(HINT, 1);
-    g.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
+    const [a, b, c] = this.arrow(center.x, center.y, Math.max(4, cell * 0.16), dir);
+    fillPolygon(
+      g,
+      [
+        [a.x, a.y],
+        [b.x, b.y],
+        [c.x, c.y],
+      ],
+      COL.reward,
+    );
 
     this.hintTween = this.tweens.add({
       targets: g,
-      alpha: 0.25,
-      duration: 320,
+      alpha: 0.3,
+      duration: 260,
       yoyo: true,
       repeat: 3,
+      ease: steppedEase,
       onComplete: () => {
         this.hintTween = null;
       },
@@ -511,6 +1087,7 @@ export class BlockPaintScene extends Phaser.Scene {
 
   private cellAt(x: number, y: number): { x: number; y: number } | null {
     const { left, top, cell } = this.metrics;
+    if (cell <= 0) return null;
     const level = this.session.level;
     const col = Math.floor((x - left) / cell);
     const row = Math.floor((y - top) / cell);
@@ -567,6 +1144,32 @@ export class BlockPaintScene extends Phaser.Scene {
       "status",
       session.phase === "won" ? "CLEARED" : session.phase === "stuck" ? "STUCK" : "PAINT",
     );
+
+    this.titleMeta?.setText(`LV ${session.levelIndex} \u00b7 ${session.level.width}x${session.level.height}`);
+    this.refreshStatus();
+  }
+
+  private refreshStatus(): void {
+    const session = this.session;
+    const narrow = this.metrics.innerW < 560;
+    if (session.phase === "won") {
+      this.statusText?.setText("LEVEL CLEARED - NICE PAINTING!").setColor(hex(COL.ok));
+      return;
+    }
+    if (session.phase === "stuck") {
+      this.statusText
+        ?.setText(narrow ? "STUCK - RESTART OR SKIP." : "STUCK - NO UNPAINTED CELL IS REACHABLE. RESTART OR SKIP.")
+        .setColor(hex(COL.bad));
+      return;
+    }
+    const left = session.level.free - session.paintedTotal;
+    this.statusText
+      ?.setText(
+        narrow
+          ? `${session.paintedTotal}/${session.level.free} PAINTED \u00b7 ${left} LEFT`
+          : `${session.paintedTotal}/${session.level.free} PAINTED \u00b7 ${left} LEFT \u00b7 ARROWS, WASD OR TAP A CELL`,
+      )
+      .setColor(hex(COL.muted));
   }
 
   private toast(message: string): void {
@@ -575,11 +1178,9 @@ export class BlockPaintScene extends Phaser.Scene {
     if (!this.toastText) {
       this.toastText = this.add
         .text(0, 0, "", {
-          fontFamily: "monospace",
-          fontSize: "12px",
-          color: TEXT,
-          backgroundColor: "#0f172a",
-          padding: { left: 12, right: 12, top: 6, bottom: 6 },
+          ...pixelTextStyle(12, hex(COL.ink), { bold: true }),
+          backgroundColor: hex(COL.reward),
+          padding: { left: 10, right: 10, top: 5, bottom: 5 },
         })
         .setOrigin(0.5)
         .setDepth(30);
@@ -593,7 +1194,7 @@ export class BlockPaintScene extends Phaser.Scene {
   }
 
   private positionToast(): void {
-    this.toastText?.setPosition(this.scale.width / 2, this.scale.height - 16);
+    this.toastText?.setPosition(Math.round(this.scale.width / 2), Math.round(this.scale.height - 18));
   }
 
   /* --------------------------------- result ---------------------------------- */
@@ -605,8 +1206,36 @@ export class BlockPaintScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Stepped pixel confetti: square pieces, discrete frames, no easing curve. */
+  private burstConfetti(): void {
+    const { left, top, cell } = this.metrics;
+    const level = this.session.level;
+    const cx = Math.round(left + (level.width * cell) / 2);
+    const cy = Math.round(top + (level.height * cell) / 2);
+    const colors = [VGA.yellow, VGA.magenta, VGA.lime, VGA.cyan, VGA.red, VGA.white];
+    for (let index = 0; index < 24; index += 1) {
+      const size = 4 + (index % 3) * 2;
+      const piece = this.add
+        .rectangle(cx, cy, size, size, colors[index % colors.length] ?? VGA.yellow)
+        .setOrigin(0.5);
+      const angle = (Math.PI * 2 * index) / 24 + 0.2;
+      const distance = 42 + (index % 5) * 20;
+      this.tweens.add({
+        targets: piece,
+        x: Math.round(cx + Math.cos(angle) * distance),
+        y: Math.round(cy + Math.sin(angle) * distance + 34),
+        alpha: 0,
+        duration: 640 + (index % 4) * 120,
+        ease: steppedEase,
+        onComplete: () => piece.destroy(),
+      });
+    }
+  }
+
   private handleWin(result: WinResult): void {
     this.updateHud();
+    this.drawPaint();
+    if (result.won) this.burstConfetti();
     this.time.delayedCall(380, () => {
       if (this.session.phase === "playing" || this.session.levelIndex !== result.level) return;
       const title = result.cheated

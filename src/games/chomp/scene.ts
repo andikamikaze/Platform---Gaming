@@ -2,36 +2,102 @@
  * Phaser view for Chomp. Rules, AI and campaign state live in logic.ts and
  * session.ts; this file draws the chocolate tray and turns pointer, keyboard
  * and touch-pad input into bites.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, a silver
+ * window with a navy title bar, a beveled chocolate slab in a sunken well and
+ * a pixel skull stamped on the poison square. All game rules stay in the
+ * session; this file only reads them.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { type ChompMove, biteSize, isLegalMove } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ChompSession, levelLabel, type ChompResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x24140b;
-const EDGE = tokenColor("color-border", "dark") ?? 0x3c1e0c;
-const WARN = tokenColor("color-warning", "dark") ?? 0xfbbf24;
+/* Chomp has no cartridge entry yet, so the neutral fallback set is used. */
+const C = cartridge("chomp");
 
-const CHOCO = 0x8b5a2b;
-const CHOCO_LIGHT = 0xc68642;
-const CHOCO_DARK = 0x5c3317;
-const CHOCO_EDGE = 0x3c1e0c;
-const POISON = 0x34d399;
-const POISON_LIGHT = 0x86efac;
-const POISON_DARK = 0x0f766e;
-const POISON_EDGE = 0x134e4a;
-const PREVIEW_TINT = 0xfff8dc;
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = C.field;
+const TITLE_INK = VGA.white;
+
+/* Chocolate: warm brown face, lighter moulded lip, near-black groove. */
+const CHOCO = MIX.brown;
+const CHOCO_LIGHT = MIX.brownLight;
+const CHOCO_DARK = MIX.deepMaroon;
+
+/* Poison square: a toxic green tile under a bone skull. */
+const POISON = VGA.green;
+const POISON_LIGHT = VGA.lime;
+const POISON_DARK = MIX.deepGreen;
+const BONE = VGA.white;
+const BONE_SHADE = VGA.silver;
+
+const PREVIEW_TINT = C.paper;
+const WARN = C.danger;
+const HINT_TICK = C.accent;
+const CURSOR_TICK = VGA.yellow;
 
 const AI_DELAY_MS = 520;
 const HINT_MS = 2800;
+
+const TITLE_H = 20;
+const STATUS_H = 26;
+const FRAME_PAD = 8;
+const FRAME_GAP = 6;
+
+/* 11x10 skull: X is bone, s the jaw shade, dots stay transparent. */
+const SKULL_MAP = [
+  "...#####...",
+  "..#######..",
+  ".#########.",
+  "###########",
+  "##..###..##",
+  "##..###..##",
+  ".####.####.",
+  ".#########.",
+  "..#######..",
+  "..#.#.#.#..",
+] as const;
+const SKULL_PALETTE: Record<string, number> = { X: BONE, s: BONE_SHADE };
 
 interface BoardMetrics {
   left: number;
   top: number;
   cell: number;
   gap: number;
+  gridW: number;
+  gridH: number;
+  slabPad: number;
+  frameX: number;
+  frameY: number;
+  frameW: number;
+  frameH: number;
+  titleY: number;
+  statusX: number;
+  statusY: number;
+  statusCell: number;
+  statusRightX: number;
+  statusRightW: number;
 }
 
 export interface ChompSceneHooks {
@@ -44,11 +110,34 @@ export class ChompScene extends Phaser.Scene {
   private readonly hooks: ChompSceneHooks;
   readonly session: ChompSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private trayGraphics: Phaser.GameObjects.Graphics | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private overlayLayer: Phaser.GameObjects.Container | null = null;
   private crumbLayer: Phaser.GameObjects.Container | null = null;
-  private metrics: BoardMetrics = { left: 0, top: 0, cell: 40, gap: 4 };
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleLevelText: Phaser.GameObjects.Text | null = null;
+  private chipTurnText: Phaser.GameObjects.Text | null = null;
+  private chipScoreText: Phaser.GameObjects.Text | null = null;
+  private metrics: BoardMetrics = {
+    left: 0,
+    top: 0,
+    cell: 40,
+    gap: 4,
+    gridW: 0,
+    gridH: 0,
+    slabPad: 6,
+    frameX: 0,
+    frameY: 0,
+    frameW: 0,
+    frameH: 0,
+    titleY: 0,
+    statusX: 0,
+    statusY: 0,
+    statusCell: 0,
+    statusRightX: 0,
+    statusRightW: 0,
+  };
 
   private preview: ChompMove | null = null;
   private cursor: ChompMove = { r: 0, c: 1 };
@@ -73,11 +162,23 @@ export class ChompScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.trayGraphics = this.add.graphics();
-    this.boardLayer = this.add.container(0, 0);
-    this.overlayLayer = this.add.container(0, 0);
-    this.crumbLayer = this.add.container(0, 0);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+
+    const desktopKey = patternTexture(
+      this,
+      "chomp-desktop",
+      DESKTOP,
+      DESKTOP_DEEP,
+      DITHER.check50,
+      2,
+    );
+    this.desktop = this.add.tileSprite(0, 0, 2, 2, desktopKey).setOrigin(0, 0).setDepth(-1);
+    this.trayGraphics = this.add.graphics().setDepth(0);
+    this.boardLayer = this.add.container(0, 0).setDepth(1);
+    this.overlayLayer = this.add.container(0, 0).setDepth(2);
+    this.crumbLayer = this.add.container(0, 0).setDepth(3);
+    this.buildTexts();
+
     this.layout();
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -416,41 +517,64 @@ export class ChompScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const rows = this.session.rows;
     const cols = this.session.cols;
-    const margin = 16;
-    const gap = Math.max(3, Math.min(6, Math.round(Math.min(width, height) / 140)));
-    const cell = Math.max(
-      18,
-      Math.min(
-        (width - margin * 2 - gap * (cols - 1)) / cols,
-        (height - margin * 2 - gap * (rows - 1)) / rows,
-        76,
-      ),
-    );
-    const boardWidth = cell * cols + gap * (cols - 1);
-    const boardHeight = cell * rows + gap * (rows - 1);
+    const margin = 12;
+    const gap = Math.max(2, Math.min(4, Math.round(Math.min(width, height) / 220)));
+    const slabPad = gap + 2;
+
+    const availW = width - margin * 2 - (FRAME_PAD + slabPad) * 2 - gap * (cols - 1);
+    const availH =
+      height -
+      margin * 2 -
+      FRAME_PAD * 2 -
+      TITLE_H -
+      STATUS_H -
+      FRAME_GAP * 2 -
+      slabPad * 2 -
+      gap * (rows - 1);
+    const rawCell = Math.min(availW / cols, availH / rows, 72);
+    const cell = Math.max(16, Math.floor(rawCell));
+
+    const gridW = cell * cols + gap * (cols - 1);
+    const gridH = cell * rows + gap * (rows - 1);
+    const innerW = gridW + slabPad * 2;
+    const frameW = innerW + FRAME_PAD * 2;
+    const frameH =
+      FRAME_PAD * 2 + TITLE_H + FRAME_GAP + gridH + slabPad * 2 + FRAME_GAP + STATUS_H;
+    const frameX = Math.floor((width - frameW) / 2);
+    const frameY = Math.max(4, Math.floor((height - frameH) / 2));
+    const left = frameX + FRAME_PAD + slabPad;
+    const top = frameY + FRAME_PAD + TITLE_H + FRAME_GAP + slabPad;
+    const statusX = left - slabPad;
+    const statusCell = Math.floor((innerW - FRAME_GAP) / 2);
+    const statusRightX = statusX + statusCell + FRAME_GAP;
+    const statusRightW = innerW - statusCell - FRAME_GAP;
+
     this.metrics = {
-      left: (width - boardWidth) / 2,
-      top: (height - boardHeight) / 2,
+      left,
+      top,
       cell,
       gap,
+      gridW,
+      gridH,
+      slabPad,
+      frameX,
+      frameY,
+      frameW,
+      frameH,
+      titleY: frameY + FRAME_PAD,
+      statusX,
+      statusY: top + gridH + slabPad + FRAME_GAP,
+      statusCell,
+      statusRightX,
+      statusRightW,
     };
-    this.drawTray();
+
+    this.desktop?.setSize(width, height);
+    this.drawChrome();
+    this.placeTexts();
     this.renderBoard();
     this.drawOverlays();
     this.updateHud();
-  }
-
-  private drawTray(): void {
-    const graphics = this.trayGraphics;
-    if (!graphics) return;
-    const { left, top, cell, gap } = this.metrics;
-    const width = cell * this.session.cols + gap * (this.session.cols - 1);
-    const height = cell * this.session.rows + gap * (this.session.rows - 1);
-    graphics.clear();
-    graphics.fillStyle(0x000000, 0.24);
-    graphics.fillRoundedRect(left - 8, top - 8, width + 16, height + 16, 16);
-    graphics.lineStyle(1, EDGE, 0.9);
-    graphics.strokeRoundedRect(left - 8, top - 8, width + 16, height + 16, 16);
   }
 
   private cellOrigin(r: number, c: number): { x: number; y: number } {
@@ -476,52 +600,76 @@ export class ChompScene extends Phaser.Scene {
     const layer = this.boardLayer;
     if (!layer) return;
     layer.removeAll(true);
-    const { cell } = this.metrics;
-    const radius = Math.max(5, Math.min(10, cell * 0.22));
+
+    // Eaten squares are sunken wells in the slab.
+    const wells = this.add.graphics();
+    for (let r = 0; r < this.session.rows; r += 1) {
+      for (let c = 0; c < this.session.cols; c += 1) {
+        if (c < (this.session.widths[r] ?? 0)) continue;
+        const { x, y } = this.cellOrigin(r, c);
+        this.drawWell(wells, x, y, this.metrics.cell, r, c);
+      }
+    }
+    layer.add(wells);
+
+    // Remaining segments are raised chocolate tiles.
     for (let r = 0; r < this.session.rows; r += 1) {
       for (let c = 0; c < (this.session.widths[r] ?? 0); c += 1) {
         const { x, y } = this.cellOrigin(r, c);
         const poison = r === 0 && c === 0;
         const graphics = this.add.graphics();
-        this.drawCell(graphics, cell, radius, poison);
+        this.drawChocolate(graphics, this.metrics.cell, poison);
         graphics.setPosition(x, y);
         layer.add(graphics);
       }
     }
   }
 
-  private drawCell(
-    graphics: Phaser.GameObjects.Graphics,
-    cell: number,
-    radius: number,
-    poison: boolean,
-  ): void {
-    graphics.fillStyle(0x000000, 0.25);
-    graphics.fillRoundedRect(1.5, 2.5, cell, cell, radius);
-    graphics.fillStyle(poison ? POISON_DARK : CHOCO_DARK, 1);
-    graphics.fillRoundedRect(0, 0, cell, cell, radius);
-    graphics.fillStyle(poison ? POISON : CHOCO, 1);
-    graphics.fillRoundedRect(0, 0, cell, cell * 0.85, radius);
-    graphics.fillStyle(poison ? POISON_LIGHT : CHOCO_LIGHT, 1);
-    graphics.fillRoundedRect(0, 0, cell, cell * 0.45, radius);
-    graphics.fillStyle(0xffffff, poison ? 0.16 : 0.1);
-    graphics.fillRoundedRect(cell * 0.08, cell * 0.06, cell * 0.84, cell * 0.18, radius * 0.6);
-    graphics.lineStyle(1, poison ? POISON_EDGE : CHOCO_EDGE, 0.95);
-    graphics.strokeRoundedRect(0.5, 0.5, cell - 1, cell - 1, radius);
+  private drawChocolate(graphics: Phaser.GameObjects.Graphics, cell: number, poison: boolean): void {
+    const face = poison ? POISON : CHOCO;
+    const light = poison ? POISON_LIGHT : CHOCO_LIGHT;
+    const dark = poison ? POISON_DARK : CHOCO_DARK;
+
+    bevelRect(graphics, 0, 0, cell, cell, { fill: face, light, dark, thickness: 2 });
+
+    // Moulded groove plus a gloss chip: a chocolate square, not a flat slab.
+    const inset = 4;
+    const span = cell - inset * 2;
+    if (span > 6) {
+      pixelRect(graphics, inset, inset, span, 1, dark);
+      pixelRect(graphics, inset, inset, 1, span, dark);
+      pixelRect(graphics, inset + 2, inset + 2, 2, 2, light);
+    }
     if (poison) this.drawSkull(graphics, cell);
   }
 
   private drawSkull(graphics: Phaser.GameObjects.Graphics, cell: number): void {
-    graphics.fillStyle(0xdcfce7, 0.95);
-    graphics.fillCircle(cell * 0.5, cell * 0.42, cell * 0.2);
-    graphics.fillRoundedRect(cell * 0.37, cell * 0.52, cell * 0.26, cell * 0.16, cell * 0.05);
-    graphics.fillStyle(POISON_EDGE, 1);
-    graphics.fillCircle(cell * 0.42, cell * 0.4, cell * 0.05);
-    graphics.fillCircle(cell * 0.58, cell * 0.4, cell * 0.05);
-    graphics.lineStyle(Math.max(1, cell * 0.02), POISON_EDGE, 1);
-    graphics.lineBetween(cell * 0.44, cell * 0.56, cell * 0.44, cell * 0.64);
-    graphics.lineBetween(cell * 0.5, cell * 0.56, cell * 0.5, cell * 0.64);
-    graphics.lineBetween(cell * 0.56, cell * 0.56, cell * 0.56, cell * 0.64);
+    const width = SKULL_MAP[0]?.length ?? 11;
+    const scale = Math.max(1, Math.floor((cell * 0.72) / width));
+    const cx = Math.floor(cell / 2);
+    const cy = Math.floor(cell / 2);
+    stampSprite(graphics, SKULL_MAP, { X: POISON_DARK }, cx + 1, cy + 2, scale);
+    stampSprite(graphics, SKULL_MAP, SKULL_PALETTE, cx, cy, scale);
+  }
+
+  private drawWell(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    r: number,
+    c: number,
+  ): void {
+    wellRect(graphics, x, y, cell, cell, CHOCO_DARK, {
+      light: CHOCO,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    if (cell <= 10) return;
+    ditherFill(graphics, x + 2, y + 2, cell - 4, cell - 4, CHOCO_DARK, VGA.black, DITHER.check25, 2);
+    if ((r + c) % 3 === 0) {
+      pixelRect(graphics, x + cell - 6, y + cell - 6, 3, 2, CHOCO);
+    }
   }
 
   private drawOverlays(): void {
@@ -529,7 +677,6 @@ export class ChompScene extends Phaser.Scene {
     if (!layer) return;
     layer.removeAll(true);
     const { cell } = this.metrics;
-    const radius = Math.max(5, Math.min(10, cell * 0.22));
 
     if (this.preview) {
       const { r: pr, c: pc } = this.preview;
@@ -538,10 +685,13 @@ export class ChompScene extends Phaser.Scene {
           const { x, y } = this.cellOrigin(r, c);
           const poison = r === 0 && c === 0;
           const graphics = this.add.graphics();
-          graphics.fillStyle(PREVIEW_TINT, 0.2);
-          graphics.fillRoundedRect(x, y, cell, cell, radius);
-          graphics.lineStyle(2, poison ? WARN : PREVIEW_TINT, 0.85);
-          graphics.strokeRoundedRect(x + 1, y + 1, cell - 2, cell - 2, radius);
+          if (poison) {
+            this.cellBorder(graphics, x, y, cell, WARN, 2, 1);
+            this.cornerTicks(graphics, x, y, cell, WARN, 2, 2);
+          } else {
+            ditherFill(graphics, x + 2, y + 2, cell - 4, cell - 4, CHOCO, PREVIEW_TINT, DITHER.check25, 2);
+            this.cellBorder(graphics, x, y, cell, PREVIEW_TINT, 2, 1);
+          }
           layer.add(graphics);
         }
       }
@@ -552,8 +702,8 @@ export class ChompScene extends Phaser.Scene {
       if (c < (this.session.widths[r] ?? 0)) {
         const { x, y } = this.cellOrigin(r, c);
         const graphics = this.add.graphics();
-        graphics.lineStyle(3, WARN, 0.95);
-        graphics.strokeRoundedRect(x + 2, y + 2, cell - 4, cell - 4, radius);
+        this.cornerTicks(graphics, x, y, cell, HINT_TICK, 3, 2);
+        this.cellBorder(graphics, x, y, cell, HINT_TICK, 1, 3);
         layer.add(graphics);
       }
     }
@@ -563,10 +713,52 @@ export class ChompScene extends Phaser.Scene {
       if (c < (this.session.widths[r] ?? 0)) {
         const { x, y } = this.cellOrigin(r, c);
         const graphics = this.add.graphics();
-        graphics.lineStyle(2.5, WARN, 0.95);
-        graphics.strokeRoundedRect(x + 2, y + 2, cell - 4, cell - 4, radius);
+        this.cornerTicks(graphics, x, y, cell, CURSOR_TICK, 3, 2);
         layer.add(graphics);
       }
+    }
+  }
+
+  private cellBorder(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    color: number,
+    thickness = 2,
+    inset = 0,
+  ): void {
+    const px = x + inset;
+    const py = y + inset;
+    const span = cell - inset * 2;
+    const t = Math.min(thickness, span);
+    if (span <= 0 || t <= 0) return;
+    pixelRect(graphics, px, py, span, t, color);
+    pixelRect(graphics, px, py + span - t, span, t, color);
+    pixelRect(graphics, px, py, t, span, color);
+    pixelRect(graphics, px + span - t, py, t, span, color);
+  }
+
+  private cornerTicks(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    color: number,
+    thickness = 2,
+    inset = 2,
+  ): void {
+    const t = Math.max(1, Math.min(thickness, 4));
+    const len = Math.max(4, Math.floor(cell * 0.24));
+    const i = Math.max(0, Math.min(inset, Math.floor(cell / 4)));
+    for (const [cx, cy, dx, dy] of [
+      [x + i, y + i, 1, 1],
+      [x + cell - i - t, y + i, -1, 1],
+      [x + i, y + cell - i - t, 1, -1],
+      [x + cell - i - t, y + cell - i - t, -1, -1],
+    ] as const) {
+      pixelRect(graphics, dx > 0 ? cx : cx - len + t, cy, len, t, color);
+      pixelRect(graphics, cx, dy > 0 ? cy : cy - len + t, t, len, color);
     }
   }
 
@@ -574,30 +766,118 @@ export class ChompScene extends Phaser.Scene {
     const layer = this.crumbLayer;
     if (!layer) return;
     const { cell } = this.metrics;
-    const radius = Math.max(4, Math.min(9, cell * 0.2));
+    const size = Math.max(3, Math.floor(cell / 4));
     for (let row = r; row < oldWidths.length; row += 1) {
       for (let col = c; col < (oldWidths[row] ?? 0); col += 1) {
         const { x, y } = this.cellOrigin(row, col);
         const poison = row === 0 && col === 0;
         const graphics = this.add.graphics();
-        graphics.fillStyle(poison ? POISON_LIGHT : CHOCO_LIGHT, 0.95);
-        graphics.fillRoundedRect(-cell / 2, -cell / 2, cell, cell, radius);
-        graphics.lineStyle(1, poison ? POISON_EDGE : CHOCO_EDGE, 0.8);
-        graphics.strokeRoundedRect(-cell / 2 + 0.5, -cell / 2 + 0.5, cell - 1, cell - 1, radius);
-        graphics.setPosition(x + cell / 2, y + cell / 2);
+        const face = poison ? POISON_LIGHT : CHOCO_LIGHT;
+        const shade = poison ? POISON_DARK : CHOCO_DARK;
+        pixelRect(graphics, -size, -size, size, size, face);
+        pixelRect(graphics, -size, 0, size, Math.max(1, Math.floor(size / 2)), shade);
+        pixelRect(graphics, 0, -size, Math.max(1, Math.floor(size / 2)), size, shade);
+        graphics.setPosition(x + Math.floor(cell / 2), y + Math.floor(cell / 2));
         layer.add(graphics);
         this.tweens.add({
           targets: graphics,
           alpha: 0,
-          scaleX: 0.35,
-          scaleY: 0.35,
-          y: graphics.y + cell * 0.5,
+          scaleX: 0.4,
+          scaleY: 0.4,
+          y: Math.floor(y + cell * 1.1),
           duration: 260,
-          ease: "Cubic.easeIn",
+          delay: (row + col) * 8,
+          ease: (t: number) => Math.floor(t * 3) / 3,
           onComplete: () => graphics.destroy(),
         });
       }
     }
+  }
+
+  /* --------------------------------- chrome --------------------------------- */
+
+  private buildTexts(): void {
+    this.titleText = this.add
+      .text(0, 0, "CHOMP", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(4);
+    this.titleLevelText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setDepth(4);
+    this.chipTurnText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(4);
+    this.chipScoreText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setDepth(4);
+  }
+
+  private drawChrome(): void {
+    const g = this.trayGraphics;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+
+    hardShadow(g, m.frameX, m.frameY, m.frameW, m.frameH, 3);
+    bevelRect(g, m.frameX, m.frameY, m.frameW, m.frameH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Navy title strip with a stamped chocolate-bar icon.
+    pixelRect(g, m.frameX + 2, m.titleY, m.frameW - 4, TITLE_H, TITLE);
+    pixelRect(g, m.frameX + 2, m.titleY + TITLE_H - 1, m.frameW - 4, 1, VGA.black);
+    const iconX = m.frameX + 9;
+    const iconY = m.titleY + Math.floor((TITLE_H - 8) / 2);
+    pixelRect(g, iconX, iconY, 8, 8, CHOCO);
+    pixelRect(g, iconX, iconY, 8, 1, CHOCO_LIGHT);
+    pixelRect(g, iconX, iconY, 1, 8, CHOCO_LIGHT);
+    pixelRect(g, iconX, iconY + 3, 8, 1, VGA.black);
+    pixelRect(g, iconX + 3, iconY, 1, 8, VGA.black);
+
+    // Sunken well around the slab.
+    wellRect(g, m.left - m.slabPad - 2, m.top - m.slabPad - 2, m.gridW + m.slabPad * 2 + 4, m.gridH + m.slabPad * 2 + 4, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Beveled chocolate slab under the segment grid.
+    bevelRect(g, m.left - m.slabPad, m.top - m.slabPad, m.gridW + m.slabPad * 2, m.gridH + m.slabPad * 2, {
+      fill: CHOCO_DARK,
+      light: CHOCO_LIGHT,
+      dark: VGA.black,
+      thickness: Math.max(2, Math.min(4, m.slabPad)),
+    });
+
+    // Two sunken HUD cells: turn on the left, score on the right.
+    wellRect(g, m.statusX, m.statusY, m.statusCell, STATUS_H, CHROME, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, m.statusRightX, m.statusY, m.statusRightW, STATUS_H, CHROME, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  private placeTexts(): void {
+    const m = this.metrics;
+    const titleMid = m.titleY + Math.floor(TITLE_H / 2);
+    const statusMid = m.statusY + Math.floor(STATUS_H / 2);
+    this.titleText?.setPosition(m.frameX + 24, titleMid).setVisible(m.frameW >= 220);
+    this.titleLevelText?.setPosition(m.frameX + m.frameW - 10, titleMid);
+    this.chipTurnText?.setPosition(m.statusX + 8, statusMid).setVisible(m.statusCell >= 80);
+    this.chipScoreText
+      ?.setPosition(m.statusRightX + m.statusRightW - 8, statusMid)
+      .setVisible(m.statusRightW >= 80);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -640,6 +920,19 @@ export class ChompScene extends Phaser.Scene {
       online ? "Online" : session.mode === "soloBot" ? `Vs Bot \u00b7 ${session.difficulty}` : "2 Players",
     );
     this.shell.setActiveSeat((online ? session.onlineSeat : session.mode === "versusLocal" ? session.turn : 0) as 0 | 1 | 2 | 3);
+
+    const turn = session.over
+      ? "OVER"
+      : online
+        ? session.turnIsHuman
+          ? "YOU"
+          : "THEM"
+        : session.playerLabel(session.turn).toUpperCase();
+    this.titleLevelText?.setText(online ? "ONLINE" : levelLabel(session.levelIndex));
+    this.chipTurnText?.setText(`TURN ${turn}`);
+    this.chipScoreText?.setText(
+      online ? `ROOM ${session.online?.code ?? ""}` : `${session.score.wins}W \u00b7 ${session.score.losses}L`,
+    );
   }
 
   /* --------------------------------- dialogs -------------------------------- */

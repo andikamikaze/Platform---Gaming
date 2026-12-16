@@ -2,12 +2,30 @@
  * Tower Guard - Phaser map view and input. All rules live in `logic.ts`,
  * campaign data in `levels.ts` and progress in `session.ts`. The shared
  * GameShell owns the HUD chips, the touch pad, pause and the help/cheats/result
- * dialogs; this scene draws the 16x10 arena, the towers/enemies/shots and a
- * small in-canvas toolbar, and translates pointer, keyboard and pad input into
- * game actions.
+ * dialogs; this scene paints the 16x10 defence post through the shared pixel
+ * kit (road, towers, waves, gate HP), draws the build toolbar in sunken wells
+ * and translates pointer, keyboard and pad input into game actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -16,7 +34,6 @@ import {
   CELL,
   COLS,
   ROWS,
-  SEAT_COLORS,
   TOWERS,
   TOWER_KEYS,
   WAVES,
@@ -25,25 +42,159 @@ import {
   geometryFor,
   inBounds,
   posAt,
+  type EnemyKind,
   type Shot,
   type TowerType,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TowerGuardSession, towerCost } from "./session";
 
-const BACKGROUND = 0x0b1220;
-const BOARD_BG = 0x0b1220;
-const FREE_CELL = 0x101a30;
-const PATH_CELL = 0x22304a;
-const PATH_LINE = 0x3b4a63;
-const TEXT_COLOR = "#e2e8f0";
-const START_COLOR = 0x34d399;
-const EXIT_COLOR = 0xf87171;
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const C = cartridge("tower-guard");
+
+/* OS 9x chrome plus the defence post's VGA colour roles. */
+const DESK = C.field;
+const DESK_DEEP = C.fieldDeep;
+const CHROME = C.surface;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const PAPER = VGA.white;
+const ROAD = MIX.inkMuted;
+const ROAD_LIGHT = VGA.gray;
+const ROAD_EDGE = VGA.silver;
+const GOLD = C.reward;
+const LIFE = VGA.lime;
+const LIFE_LOST = MIX.deepMaroon;
+const START_GATE = VGA.lime;
+const START_DEEP = MIX.deepGreen;
+const EXIT_GATE = VGA.red;
+const EXIT_DEEP = MIX.deepMaroon;
+const SLOW = VGA.cyan;
+const SEAT_INK = [C.accent, C.rival] as const;
+
+/* Tower silhouettes stay shape-coded: arrow head, snow crystal, cannon. */
+const TOWER_INK: Record<TowerType, number> = {
+  arrow: VGA.yellow,
+  frost: VGA.cyan,
+  cannon: MIX.brown,
+};
+
+/** Darker VGA partner for a snapped colour; used as the sprite shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.white]: VGA.silver,
+  [VGA.silver]: VGA.gray,
+  [VGA.gray]: MIX.inkMuted,
+  [VGA.black]: MIX.deepGray,
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.lime]: VGA.green,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.magenta]: VGA.purple,
+  [VGA.purple]: MIX.deepPurple,
+  [MIX.brown]: MIX.deepMaroon,
+  [MIX.brownLight]: MIX.brown,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/* ------------------------------ pixel sprites ------------------------------ */
+
+/**
+ * Tower stamps: K outline, A body, L light, D shade, W highlight. Each type
+ * keeps a distinct silhouette so towers read without relying on colour.
+ */
+const TOWER_SPRITES: Record<TowerType, readonly string[]> = {
+  arrow: [
+    ".....K.....",
+    "....KWK....",
+    "....KWK....",
+    "...KWWWK...",
+    "...KWWWK...",
+    "..KWWWWWK..",
+    "..KWWKWWK..",
+    ".KWWKKKWWK.",
+    ".KWK...KWK.",
+    "KWK.....KWK",
+    "KK.......KK",
+  ],
+  frost: [
+    "....A....",
+    "..A.A.A..",
+    "...AAA...",
+    "AAAAAAAAA",
+    "AAAALAAAA",
+    "AAAAAAAAA",
+    "...AAA...",
+    "..A.A.A..",
+    "....A....",
+  ],
+  cannon: [
+    "...KKKKK...",
+    "...KLLAK...",
+    "...KAAAK...",
+    "...KKKKK...",
+    "..KKKKKKK..",
+    ".KAAAAAAAK.",
+    ".KAAAAAAAK.",
+    ".KDDDDDDDK.",
+    "..KKKKKKK..",
+  ],
+};
+
+/**
+ * Wave enemies as shape-coded critters: a round grunt, a fast diamond runner
+ * and a heavy plated tank. K outline, B body, L light, D shade, W eye.
+ */
+const ENEMY_SPRITES: Record<EnemyKind, readonly string[]> = {
+  grunt: [
+    "...KKKKK...",
+    "..KBBBBBK..",
+    ".KBBBBBBBK.",
+    "KBBWBBBWBBK",
+    "KBBBBBBBBBK",
+    "KBBBBBBBBDK",
+    ".KBBBBBBDK.",
+    "..KBBBBBK..",
+    "...KKKKK...",
+  ],
+  runner: [
+    "....KK...",
+    "...KBBK..",
+    "..KBBBBK.",
+    ".KBBBBBBK",
+    "..KBBBBK.",
+    "...KBBK..",
+    "....KK...",
+  ],
+  tank: [
+    ".KKKKKKKKK.",
+    "KBBBBBBBBBK",
+    "KBLLLLLLLBK",
+    "KBBBBBBBBBK",
+    "KBBBBBBBBDK",
+    "KBBBBBBBBDK",
+    "KKBBBBBBBDK",
+    ".KKKKKKKKK.",
+  ],
+};
+
+const ENEMY_INK: Record<EnemyKind, number> = {
+  grunt: C.danger,
+  runner: C.reward,
+  tank: VGA.purple,
+};
 
 /** Bottom strip kept clear for the shared touch pad. */
 const PAD_RESERVE = 150;
-const TOOLBAR_H = 34;
+const TOOLBAR_H = 44;
 const MARGIN = 8;
 const BOT_DELAY_MS = 650;
 
@@ -74,8 +225,6 @@ interface ViewBox {
   width: number;
   height: number;
 }
-
-const hexColor = (hex: string): number => Number.parseInt(hex.replace("#", ""), 16) || 0x94a3b8;
 
 export class TowerGuardScene extends Phaser.Scene {
   private readonly shell: GameShell;
@@ -132,7 +281,7 @@ export class TowerGuardScene extends Phaser.Scene {
   /* ------------------------------- lifecycle ------------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK);
     this.gridLayer = this.add.graphics();
     this.towerLayer = this.add.graphics();
     this.enemyLayer = this.add.graphics();
@@ -142,11 +291,9 @@ export class TowerGuardScene extends Phaser.Scene {
 
     this.toastNode = this.add
       .text(0, 0, "", {
-        fontFamily: UI_FONT,
-        fontSize: "11px",
-        color: TEXT_COLOR,
-        backgroundColor: "#0b1220cc",
-        padding: { x: 6, y: 3 },
+        ...pixelTextStyle(12, hex(C.text), { bold: true }),
+        backgroundColor: hex(MIX.night),
+        padding: { x: 8, y: 4 },
         align: "center",
       })
       .setOrigin(0.5, 1)
@@ -541,77 +688,127 @@ export class TowerGuardScene extends Phaser.Scene {
     const geometry = geometryFor(state.waypoints);
     const g = this.gridLayer;
     const scale = this.view.scale;
+    const { x, y, boardW, boardH, width, height } = this.view;
     g.clear();
-    g.fillStyle(BOARD_BG, 1);
-    g.fillRect(this.view.x, this.view.y, this.view.boardW, this.view.boardH);
+
+    /* Desktop wallpaper: navy checker behind the post window. */
+    ditherFill(g, 0, 0, width, height, DESK, DESK_DEEP, DITHER.check50, 4);
+
+    /* Defence post window: raised silver frame around a sunken field. */
+    hardShadow(g, x - 8, y - 8, boardW + 16, boardH + 16, 3, INK);
+    bevelRect(g, x - 8, y - 8, boardW + 16, boardH + 16, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, x - 4, y - 4, boardW + 8, boardH + 8, DESK_DEEP, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* Ground grid: open cells on a 1px seam, road cells as dithered gravel. */
     for (let r = 0; r < ROWS; r += 1) {
       for (let c = 0; c < COLS; c += 1) {
-        const onPath = geometry.set.has(`${c},${r}`);
-        g.fillStyle(onPath ? PATH_CELL : FREE_CELL, 1);
-        g.fillRoundedRect(
-          this.px(c * CELL + 1.5),
-          this.py(r * CELL + 1.5),
-          (CELL - 3) * scale,
-          (CELL - 3) * scale,
-          Math.max(1, 5 * scale),
-        );
+        const x0 = Math.round(this.px(c * CELL));
+        const y0 = Math.round(this.py(r * CELL));
+        const x1 = Math.round(this.px((c + 1) * CELL));
+        const y1 = Math.round(this.py((r + 1) * CELL));
+        const w = x1 - x0;
+        const cellH = y1 - y0;
+        if (geometry.set.has(`${c},${r}`)) {
+          ditherFill(g, x0, y0, w, cellH, ROAD, ROAD_LIGHT, DITHER.check25, 4);
+        } else {
+          const tone = (c + r) % 2 === 0 ? DESK : DESK_DEEP;
+          pixelRect(g, x0 + 1, y0 + 1, w - 2, cellH - 2, tone);
+        }
       }
     }
-    g.lineStyle(Math.max(1.5, 3 * scale), PATH_LINE, 0.7);
-    const first = geometry.wp[0];
-    if (first) {
-      g.beginPath();
-      g.moveTo(this.px(first[0]), this.py(first[1]));
-      for (let i = 1; i < geometry.wp.length; i += 1) {
-        const point = geometry.wp[i]!;
-        g.lineTo(this.px(point[0]), this.py(point[1]));
-      }
-      g.strokePath();
+
+    /* Enemy route: a guard-rail line through the waypoint centres. */
+    const lineSize = Math.max(1, Math.round(2 * scale));
+    for (let i = 0; i < geometry.wp.length - 1; i += 1) {
+      const a = geometry.wp[i]!;
+      const b = geometry.wp[i + 1]!;
+      pixelLine(g, this.px(a[0]), this.py(a[1]), this.px(b[0]), this.py(b[1]), ROAD_EDGE, lineSize);
     }
+
+    /* Gates: the wave enters at START, the shared base sits at EXIT. */
     const start = geometry.wp[0];
     const end = geometry.wp[geometry.wp.length - 1];
     if (start) {
-      g.fillStyle(START_COLOR, 1);
-      g.fillTriangle(
-        this.px(start[0] - 14),
-        this.py(start[1] - 7),
-        this.px(start[0] - 2),
-        this.py(start[1]),
-        this.px(start[0] - 14),
-        this.py(start[1] + 7),
-      );
-      this.mapTexts.push(
-        this.add
-          .text(this.px(start[0] + 2), this.py(start[1] - 14), "START", {
-            fontFamily: UI_FONT,
-            fontSize: "10px",
-            fontStyle: "bold",
-            color: "#34d399",
-          })
-          .setDepth(6),
-      );
+      const sx = Math.round(this.px(start[0]));
+      const sy = Math.round(this.py(start[1]));
+      this.drawGate(g, sx, sy, START_GATE, START_DEEP);
+      this.mapTexts.push(this.mapLabel(sx + 10, sy - 30, "START", START_GATE, 0));
     }
     if (end) {
-      g.fillStyle(EXIT_COLOR, 1);
-      g.fillTriangle(
-        this.px(end[0] + 16),
-        this.py(end[1] - 7),
-        this.px(end[0] + 4),
-        this.py(end[1]),
-        this.px(end[0] + 16),
-        this.py(end[1] + 7),
-      );
-      this.mapTexts.push(
-        this.add
-          .text(this.px(end[0] - 2), this.py(end[1] - 14), "EXIT", {
-            fontFamily: UI_FONT,
-            fontSize: "10px",
-            fontStyle: "bold",
-            color: "#f87171",
-          })
-          .setOrigin(1, 0)
-          .setDepth(6),
-      );
+      const ex = Math.round(this.px(end[0]));
+      const ey = Math.round(this.py(end[1]));
+      this.drawGate(g, ex, ey, EXIT_GATE, EXIT_DEEP);
+      this.drawLives(g, ex, ey + 18);
+      this.mapTexts.push(this.mapLabel(ex - 10, ey - 30, "EXIT", EXIT_GATE, 1));
+    }
+  }
+
+  private mapLabel(
+    x: number,
+    y: number,
+    text: string,
+    color: number,
+    originX: number,
+  ): Phaser.GameObjects.Text {
+    const node = this.add.text(
+      Math.round(clamp(x, this.view.x + 2, this.view.x + this.view.boardW - 2)),
+      Math.round(clamp(y, this.view.y + 2, this.view.y + this.view.boardH - 16)),
+      text,
+      {
+        ...pixelTextStyle(12, hex(color), { bold: true }),
+        backgroundColor: hex(MIX.night),
+        padding: { x: 3, y: 1 },
+      },
+    );
+    node.setOrigin(originX, 0).setDepth(6);
+    return node;
+  }
+
+  /** Battlemented gate block with a dark doorway. */
+  private drawGate(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    wall: number,
+    deep: number,
+  ): void {
+    const u = Math.max(2, Math.round(3 * this.view.scale));
+    const x = Math.round(cx - u * 3);
+    const y = Math.round(cy - u);
+    pixelRect(g, x, y, u * 6, u * 4, wall);
+    pixelRect(g, x, y + u * 3, u * 6, u, deep);
+    pixelRect(g, x, y - u, u, u, wall);
+    pixelRect(g, x + u, y - u, u, u, MIX.night);
+    pixelRect(g, x + u * 2, y - u, u * 2, u, wall);
+    pixelRect(g, x + u * 4, y - u, u, u, MIX.night);
+    pixelRect(g, x + u * 5, y - u, u, u, wall);
+    pixelRect(g, x + u * 2, y + u, u * 2, u * 2, MIX.night);
+  }
+
+  /** Shared base integrity as a segmented pip strip under the EXIT gate. */
+  private drawLives(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+    const state = this.session.state;
+    const u = Math.max(2, Math.round(2 * this.view.scale));
+    const perRow = 6;
+    const rows = Math.max(1, Math.ceil(state.maxLives / perRow));
+    const w = perRow * (u + 1) - 1;
+    const x = Math.round(cx - w / 2);
+    const y = Math.round(
+      Math.min(cy, this.view.y + this.view.boardH - (rows * (u + 1) + 2)),
+    );
+    for (let i = 0; i < state.maxLives; i += 1) {
+      const col = i % perRow;
+      const row = Math.floor(i / perRow);
+      pixelRect(g, x + col * (u + 1), y + row * (u + 1), u, u, i < state.lives ? LIFE : LIFE_LOST);
     }
   }
 
@@ -628,48 +825,39 @@ export class TowerGuardScene extends Phaser.Scene {
     const scale = this.view.scale;
     g.clear();
     for (const tower of this.session.state.towers) {
-      const x = this.px(tower.c * CELL + CELL / 2);
-      const y = this.py(tower.r * CELL + CELL / 2);
-      const radius = 15 * scale;
-      g.fillStyle(0x0f172a, 1);
-      g.fillCircle(x, y, radius);
-      g.lineStyle(Math.max(1.2, 2 * scale), hexColor(SEAT_COLORS[tower.owner] ?? "#818cf8"), 1);
-      g.strokeCircle(x, y, radius);
-      this.drawTowerIcon(g, tower.type, x, y, radius);
+      const x = Math.round(this.px(tower.c * CELL + CELL / 2));
+      const y = Math.round(this.py(tower.r * CELL + CELL / 2));
+      const radius = Math.max(6, Math.round(13 * scale));
+      pixelEllipse(g, x, y, radius, radius, MIX.night);
+      pixelEllipseOutline(
+        g,
+        x,
+        y,
+        radius,
+        radius,
+        SEAT_INK[tower.owner] ?? C.accent,
+        Math.max(1, Math.round(2 * scale)),
+      );
+      this.stampTower(g, tower.type, x, y, Math.max(1, Math.round(radius / 5.5)));
     }
   }
 
-  private drawTowerIcon(
+  private stampTower(
     g: Phaser.GameObjects.Graphics,
     type: TowerType,
     x: number,
     y: number,
-    radius: number,
+    scale: number,
   ): void {
-    const size = radius;
-    const color = hexColor(TOWERS[type].color);
-    if (type === "cannon") {
-      g.fillStyle(color, 1);
-      g.fillRect(x - size * 0.42, y - size * 0.42, size * 0.84, size * 0.84);
-      return;
-    }
-    g.lineStyle(Math.max(1.1, size * 0.16), color, 1);
-    if (type === "arrow") {
-      g.lineBetween(x, y + size * 0.55, x, y - size * 0.55);
-      g.lineBetween(x, y - size * 0.55, x - size * 0.4, y - size * 0.15);
-      g.lineBetween(x, y - size * 0.55, x + size * 0.4, y - size * 0.15);
-    } else {
-      for (const [dx, dy] of [
-        [0, 1],
-        [0.87, 0.5],
-        [0.87, -0.5],
-        [0, -1],
-        [-0.87, -0.5],
-        [-0.87, 0.5],
-      ] as const) {
-        g.lineBetween(x, y, x + dx * size * 0.62, y + dy * size * 0.62);
-      }
-    }
+    const base = TOWER_INK[type];
+    stampSprite(
+      g,
+      TOWER_SPRITES[type],
+      { K: INK, A: base, F: base, W: PAPER, L: PAPER, D: shadeOf(base) },
+      x,
+      y,
+      scale,
+    );
   }
 
   private drawEnemies(): void {
@@ -677,22 +865,64 @@ export class TowerGuardScene extends Phaser.Scene {
     const scale = this.view.scale;
     g.clear();
     const geometry = geometryFor(this.session.state.waypoints);
+    const spriteScale = Math.max(1, Math.round(scale * 1.2));
     for (const enemy of this.session.state.enemies) {
       const point = posAt(geometry, enemy.d);
-      const x = this.px(point.x);
-      const y = this.py(point.y);
-      const color = enemy.kind === "runner" ? 0xf59e0b : enemy.kind === "tank" ? 0x8b5cf6 : 0xef4444;
-      const radius = (enemy.kind === "runner" ? 7 : enemy.kind === "tank" ? 12 : 9) * scale;
-      g.fillStyle(color, 1);
-      g.fillCircle(x, y, radius);
-      g.lineStyle(Math.max(1, 1.5 * scale), enemy.slowT > 0 ? 0x67e8f9 : 0x0b1220, 1);
-      g.strokeCircle(x, y, radius);
-      const pct = Math.max(0, Math.min(1, enemy.hp / Math.max(1, enemy.maxHp)));
-      const barW = 18 * scale;
-      g.fillStyle(0x0b1220, 0.85);
-      g.fillRect(x - barW / 2, y - radius - 8 * scale, barW, 3.5 * scale);
-      g.fillStyle(pct > 0.5 ? 0x34d399 : pct > 0.25 ? 0xf59e0b : 0xef4444, 1);
-      g.fillRect(x - barW / 2, y - radius - 8 * scale, barW * pct, 3.5 * scale);
+      const x = Math.round(this.px(point.x));
+      const y = Math.round(this.py(point.y));
+      const radius = Math.max(
+        4,
+        Math.round((enemy.kind === "runner" ? 7 : enemy.kind === "tank" ? 12 : 9) * scale),
+      );
+      pixelEllipse(
+        g,
+        x,
+        y + radius,
+        Math.max(2, Math.round(radius * 0.8)),
+        Math.max(1, Math.round(radius * 0.25)),
+        MIX.night,
+      );
+      const base = ENEMY_INK[enemy.kind];
+      stampSprite(
+        g,
+        ENEMY_SPRITES[enemy.kind],
+        { K: INK, B: base, L: PAPER, D: shadeOf(base), W: PAPER },
+        x,
+        y,
+        spriteScale,
+      );
+      if (enemy.slowT > 0) {
+        for (const [dx, dy] of [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ] as const) {
+          pixelRect(g, x + dx * radius - 1, y + dy * radius - 1, 2, 2, SLOW);
+        }
+      }
+      this.drawEnemyHp(g, x, y - radius - Math.max(6, Math.round(10 * scale)), enemy.hp / Math.max(1, enemy.maxHp));
+    }
+  }
+
+  private drawEnemyHp(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    fraction: number,
+  ): void {
+    const pct = clamp(fraction, 0, 1);
+    const segs = 4;
+    const gap = 1;
+    const segW = Math.max(2, Math.round(18 * this.view.scale / segs) - gap);
+    const barW = segW * segs + gap * (segs - 1);
+    const barX = Math.round(x - barW / 2);
+    const barY = Math.round(y);
+    const filled = Math.ceil(pct * segs);
+    const color = pct > 0.5 ? LIFE : pct > 0.25 ? GOLD : C.danger;
+    pixelRect(g, barX - 1, barY - 1, barW + 2, 5, INK);
+    for (let i = 0; i < segs; i += 1) {
+      pixelRect(g, barX + i * (segW + gap), barY, segW, 3, i < filled ? color : MIX.deepGray);
     }
   }
 
@@ -700,15 +930,17 @@ export class TowerGuardScene extends Phaser.Scene {
     const g = this.shotLayer;
     const scale = this.view.scale;
     g.clear();
+    const size = Math.max(1, Math.round(2 * scale));
     for (const fx of this.shots) {
-      const alpha = Math.max(0, Math.min(1, fx.ttl / 280));
-      g.lineStyle(Math.max(1.5, 3 * scale), hexColor(fx.shot.color), alpha);
-      g.lineBetween(
-        this.px(fx.shot.x1),
-        this.py(fx.shot.y1),
-        this.px(fx.shot.x2),
-        this.py(fx.shot.y2),
-      );
+      const k = clamp(fx.ttl / 280, 0, 1);
+      const x1 = this.px(fx.shot.x1);
+      const y1 = this.py(fx.shot.y1);
+      const x2 = this.px(fx.shot.x2);
+      const y2 = this.py(fx.shot.y2);
+      const sx = x1 + (x2 - x1) * (1 - k);
+      const sy = y1 + (y2 - y1) * (1 - k);
+      pixelLine(g, sx, sy, x2, y2, snapToPalette(fx.shot.color), size);
+      pixelRect(g, Math.round(x2) - 1, Math.round(y2) - 1, 2, 2, PAPER);
     }
   }
 
@@ -718,37 +950,36 @@ export class TowerGuardScene extends Phaser.Scene {
     g.clear();
     const state = this.session.state;
     if (!this.cursorOn || state.over) return;
-    const cx = this.px(this.cursor.c * CELL + CELL / 2);
-    const cy = this.py(this.cursor.r * CELL + CELL / 2);
+    const cx = Math.round(this.px(this.cursor.c * CELL + CELL / 2));
+    const cy = Math.round(this.py(this.cursor.r * CELL + CELL / 2));
 
     if (this.hint) {
-      const pulse = 0.35 + 0.35 * Math.sin(this.nowMs / 120);
-      g.lineStyle(Math.max(2, 2.5 * scale), 0xf59e0b, pulse);
-      g.strokeCircle(this.px(this.hint.c * CELL + CELL / 2), this.py(this.hint.r * CELL + CELL / 2), 18 * scale);
+      const hx = Math.round(this.px(this.hint.c * CELL + CELL / 2));
+      const hy = Math.round(this.py(this.hint.r * CELL + CELL / 2));
+      const hr = Math.max(6, Math.round(18 * scale));
+      pixelEllipseOutline(g, hx, hy, hr, hr, GOLD, 3);
     }
 
     const seat = this.session.online?.seat ?? 0;
     const tower = state.towers.find((entry) => entry.c === this.cursor.c && entry.r === this.cursor.r);
     if (this.tool === "sell") {
       if (tower && tower.owner === seat) {
-        g.lineStyle(Math.max(1.5, 2.5 * scale), 0xf87171, 1);
-        g.strokeCircle(cx, cy, 18 * scale);
+        const sr = Math.max(6, Math.round(18 * scale));
+        pixelEllipseOutline(g, cx, cy, sr, sr, C.danger, 2);
       }
       return;
     }
     const spec = TOWERS[this.tool];
     const affordable = state.gold[seat] >= towerCost(state, this.tool);
     const ok = canBuild(state, this.cursor.c, this.cursor.r) && affordable;
-    g.fillStyle(hexColor(spec.color), 0.07);
-    g.fillCircle(cx, cy, spec.range * scale);
-    g.lineStyle(Math.max(1, 1.2 * scale), hexColor(spec.color), 0.35);
-    g.strokeCircle(cx, cy, spec.range * scale);
-    this.drawTowerIcon(g, this.tool, cx, cy, 15 * scale);
+    const range = Math.max(4, Math.round(spec.range * scale));
+    pixelEllipseOutline(g, cx, cy, range, range, TOWER_INK[this.tool], 1);
+    this.stampTower(g, this.tool, cx, cy, Math.max(1, Math.round((13 * scale) / 5.5)));
     if (!ok) {
-      g.lineStyle(Math.max(1.5, 2 * scale), 0xef4444, 0.9);
-      const half = (CELL / 2 - 2) * scale;
-      g.lineBetween(cx - half, cy - half, cx + half, cy + half);
-      g.lineBetween(cx - half, cy + half, cx + half, cy - half);
+      const half = Math.max(4, Math.round((CELL / 2 - 2) * scale));
+      const size = Math.max(1, Math.round(2 * scale));
+      pixelLine(g, cx - half, cy - half, cx + half, cy + half, C.danger, size);
+      pixelLine(g, cx - half, cy + half, cx + half, cy - half, C.danger, size);
     }
   }
 
@@ -778,35 +1009,38 @@ export class TowerGuardScene extends Phaser.Scene {
     const seat = this.session.online?.seat ?? 0;
     const width = this.view.boardW;
     const x0 = this.view.x;
-    const y0 = this.view.y + this.view.boardH + 6;
+    const y0 = this.view.y + this.view.boardH + 8;
     const gap = 4;
-    const entries: readonly { id: string; label: string; enabled: boolean; active: boolean }[] = [
+    const entries: readonly {
+      id: string;
+      label: string;
+      sub: string;
+      enabled: boolean;
+      active: boolean;
+    }[] = [
       ...TOWER_KEYS.map((type) => ({
         id: type,
-        label: `${TOWERS[type].name} ${towerCost(state, type)}`,
+        label: TOWERS[type].name,
+        sub: `${towerCost(state, type)}g`,
         enabled: state.gold[seat] >= towerCost(state, type) && !state.over,
         active: this.tool === type,
       })),
-      {
-        id: "sell",
-        label: "Sell",
-        enabled: !state.over,
-        active: this.tool === "sell",
-      },
+      { id: "sell", label: "Sell", sub: "", enabled: !state.over, active: this.tool === "sell" },
       {
         id: "ready",
-        label:
-          state.phase === "wave" ? `Wave ${state.wave}` : state.ready[seat] ? "Ready!" : "Ready",
+        label: state.phase === "wave" ? `Wave ${state.wave}` : state.ready[seat] ? "Ready!" : "Ready",
+        sub: "",
         enabled: state.phase === "build" && !state.ready[seat] && !state.over,
         active: state.ready[seat],
       },
       {
         id: "speed",
         label: `${this.session.speed}x`,
+        sub: "",
         enabled: !state.over,
         active: this.session.speed === 2,
       },
-      { id: "hint", label: "Hint", enabled: !state.over, active: false },
+      { id: "hint", label: "Hint", sub: "", enabled: !state.over, active: false },
     ];
     const signature = [
       this.view.x,
@@ -830,27 +1064,58 @@ export class TowerGuardScene extends Phaser.Scene {
     const buttonW = (width - gap * (entries.length - 1)) / entries.length;
     const g = this.uiLayer;
     g.clear();
+
+    /* Tool tray: raised silver strip, buttons bevelled inside it. */
+    bevelRect(g, x0 - 6, y0 - 6, width + 12, TOOLBAR_H + 12, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
     entries.forEach((entry, index) => {
-      const x = x0 + index * (buttonW + gap);
+      const x = Math.round(x0 + index * (buttonW + gap));
       const y = y0;
-      const w = buttonW;
+      const w = Math.round(buttonW);
       const h = TOOLBAR_H;
-      this.buttons.push({ id: entry.id, x, y, w, h, label: entry.label, enabled: entry.enabled, active: entry.active });
-      const fill = entry.active ? 0x1e3a5f : entry.enabled ? 0x16233c : 0x101725;
-      g.fillStyle(fill, entry.enabled || entry.active ? 1 : 0.55);
-      g.fillRoundedRect(x, y, w, h, 5);
-      g.lineStyle(1, entry.active ? 0x818cf8 : 0x334155, entry.enabled || entry.active ? 1 : 0.4);
-      g.strokeRoundedRect(x, y, w, h, 5);
-      const fontSize = Math.max(8, Math.min(12, Math.round(h * 0.32)));
-      const text = this.add
-        .text(x + w / 2, y + h / 2, entry.label, {
-          fontFamily: UI_FONT,
-          fontSize: `${fontSize}px`,
-          fontStyle: "bold",
-          color: entry.enabled || entry.active ? TEXT_COLOR : "#64748b",
-        })
-        .setOrigin(0.5);
-      this.uiTexts.push(text);
+      this.buttons.push({
+        id: entry.id,
+        x,
+        y,
+        w,
+        h,
+        label: entry.label,
+        enabled: entry.enabled,
+        active: entry.active,
+      });
+      if (entry.active) {
+        wellRect(g, x, y, w, h, MIX.silverLight, { thickness: 2 });
+        pixelRect(g, x + 3, y + h - 5, w - 6, 2, C.accent);
+      } else if (entry.enabled) {
+        bevelRect(g, x, y, w, h, { fill: CHROME, thickness: 2 });
+      } else {
+        wellRect(g, x, y, w, h, MIX.silverLight, { thickness: 2 });
+      }
+      const color = entry.enabled || entry.active ? INK : MIX.inkMuted;
+      const centerX = Math.round(x + w / 2);
+      if (entry.sub) {
+        this.uiTexts.push(
+          this.add
+            .text(centerX, y + 7, entry.label, pixelTextStyle(12, hex(color), { bold: true }))
+            .setOrigin(0.5, 0),
+        );
+        this.uiTexts.push(
+          this.add
+            .text(centerX, y + 23, entry.sub, pixelTextStyle(12, hex(color)))
+            .setOrigin(0.5, 0),
+        );
+      } else {
+        this.uiTexts.push(
+          this.add
+            .text(centerX, y + 16, entry.label, pixelTextStyle(12, hex(color), { bold: true }))
+            .setOrigin(0.5, 0),
+        );
+      }
     });
   }
 
@@ -1127,13 +1392,13 @@ function helpBody(): HTMLElement {
     ]),
     section("Desktop", [
       "1 2 3 select tower, X sell, WASD / arrows move the cursor.",
-      "Space build, Enter / E Ready, F speed 1x/2x.",
+      "Space build, Enter / E Ready, F speed 1x/2x, I hint.",
       "H help, C cheats, P pause, R new match, Esc close panel.",
       "Mouse: hover for range preview, click to build, right-click your own tower to sell.",
     ]),
     section("Mobile", [
       "Tap a free cell to build. The toolbar under the map picks towers, Sell, Ready, Speed and Hint.",
-      "Use the D-pad to move the cursor and BUILD to place a tower; TOOL cycles the selected tower.",
+      "Use the D-pad to move the cursor and BUILD to place a tower; TOOL cycles the selected tower, READY starts the wave, HINT marks a good spot.",
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted legacy campaign, in their original order.",

@@ -18,6 +18,9 @@ vi.mock("phaser", () => {
     fillCircle(): this {
       return this;
     }
+    fillRect(): this {
+      return this;
+    }
     fillRoundedRect(): this {
       return this;
     }
@@ -48,6 +51,9 @@ vi.mock("phaser", () => {
     setPosition(): this {
       return this;
     }
+    setSize(): this {
+      return this;
+    }
     setText(): this {
       return this;
     }
@@ -67,8 +73,10 @@ vi.mock("phaser", () => {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
       zone: () => new Stub(),
     };
+    textures = { exists: () => false, createCanvas: () => null };
     scale = {
       width: 960,
       height: 600,

@@ -2,9 +2,30 @@
  * Phaser view for Pemimpin Nusantara: the leader's desk, citizen reports,
  * staff cabinet and the campaign flow. All rules and state live in logic.ts,
  * levels.ts and session.ts.
+ *
+ * Visuals follow the shared pixel kit as an "archipelago council table": a
+ * brown council desktop, an OS 9x document well for the working paper, island
+ * and faction stamps, influence/treasury wells for the five indicators, and
+ * decision cards raised with key caps. Cartridge colours come from
+ * `cartridge("pemimpin-nusantara")`.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   JANJI,
@@ -20,23 +41,72 @@ import {
 } from "./logic";
 import { PemimpinSession } from "./session";
 
-const FONT = "Segoe UI, system-ui, -apple-system, sans-serif";
+const C = cartridge("pemimpin-nusantara");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111a2e;
-const PANEL_ALT = tokenColor("color-surface-muted", "dark") ?? 0x16213a;
-const BORDER = tokenColor("color-border", "dark") ?? 0x243149;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x818cf8;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x34d399;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xfbbf24;
+/* Council table: brown desktop, white paper, navy chrome, yellow seal. */
+const DESKTOP = C.field;
+const DESKTOP_DEEP = C.fieldDeep;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = C.paper;
+const INK = C.ink;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const DANGER_BRIGHT = VGA.red;
+const REWARD = C.reward;
+const WARNING = VGA.yellow;
+const WATER_LIGHT = VGA.cyan;
 
-const TEXT_CSS = tokenValue("color-text", "dark") || "#e2e8f0";
-const MUTED_CSS = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT_CSS = tokenValue("color-primary", "dark") || "#818cf8";
-const SUCCESS_CSS = tokenValue("color-success", "dark") || "#34d399";
-const DANGER_CSS = tokenValue("color-danger", "dark") || "#f87171";
-const WARNING_CSS = tokenValue("color-warning", "dark") || "#fbbf24";
+/* ------------------------------ stamped art ------------------------------- */
+
+const ISLAND_ART = [
+  "....G...",
+  "...GGG..",
+  "..GGGGG.",
+  "WWWWWWWW",
+  ".WWWWWW.",
+] as const;
+const ISLAND_PALETTE = { G: VGA.green, W: WATER_LIGHT };
+
+const CROWN_ART = [
+  "Y..Y..Y",
+  "YY.Y.YY",
+  "YYYYYYY",
+  "YYYYYYY",
+] as const;
+const CROSS_ART = [
+  "KK.KK",
+  "KK.KK",
+  ".KKK.",
+  "..K..",
+  ".KKK.",
+  "KK.KK",
+] as const;
+
+const STAFF_STAMP: Record<string, readonly string[]> = {
+  Teknokrat: ["G.G.G", ".GGG.", "GGGGG", ".GGG.", "G.G.G"],
+  Penjilat: ["MMMMM", "M.M.M", "MMMMM", ".MMM.", "..M.."],
+  Populis: ["...PP", "..PPP", ".PPPP", "..PPP", "...PP"],
+};
+
+/** One shared letter palette so every stamp reads as the same ink set. */
+const STAMP_PALETTE: Record<string, number> = {
+  G: VGA.green,
+  g: MIX.deepGreen,
+  M: VGA.maroon,
+  m: MIX.deepMaroon,
+  P: VGA.purple,
+  p: MIX.deepPurple,
+  Y: VGA.yellow,
+  y: VGA.olive,
+  W: VGA.white,
+  K: VGA.black,
+};
+
+/* --------------------------------- types ---------------------------------- */
 
 interface Rect {
   x: number;
@@ -49,8 +119,19 @@ interface CardOptions {
   active?: boolean;
   hint?: boolean;
   disabled?: boolean;
-  accent?: number;
+  keycap?: string;
+  stamp?: readonly string[];
+  note?: string;
   onClick?: () => void;
+}
+
+interface LabelOptions {
+  bold?: boolean;
+  display?: boolean;
+  wrap?: number;
+  maxLines?: number;
+  originX?: number;
+  originY?: number;
 }
 
 export interface PemimpinSceneHooks {
@@ -67,6 +148,7 @@ export class PemimpinScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PemimpinSceneHooks;
   private root: Phaser.GameObjects.Container | null = null;
+  private wallpaper: Phaser.GameObjects.TileSprite | null = null;
 
   private tab: Tab = "desk";
   private sel = 0;
@@ -87,7 +169,17 @@ export class PemimpinScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP_DEEP);
+    this.wallpaper = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "pemimpin-nusantara-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
     this.padsVisible = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     this.shell.setPadsVisible(this.padsVisible);
     this.bindInput();
@@ -209,15 +301,16 @@ export class PemimpinScene extends Phaser.Scene {
 
     const width = this.scale.width;
     const height = this.scale.height;
+    this.wallpaper?.setSize(width, height);
     const padInset = this.padsVisible ? Math.min(160, height * 0.26) : 8;
     const margin = 8;
     const availH = height - padInset - margin;
     const compact = height < 430;
 
-    const headerH = compact ? 38 : 46;
-    const statsH = compact ? 28 : 34;
-    const tabsH = state.phase === "play" && !state.over ? (compact ? 24 : 30) : compact ? 20 : 24;
-    const footerH = compact ? 20 : 30;
+    const headerH = compact ? 44 : 60;
+    const statsH = compact ? 30 : 38;
+    const tabsH = state.phase === "play" && !state.over ? (compact ? 24 : 30) : compact ? 18 : 24;
+    const footerH = compact ? 18 : 36;
     const contentY = margin + headerH + statsH + tabsH + 6;
     const contentH = Math.max(120, availH - contentY - footerH - 4);
 
@@ -237,30 +330,52 @@ export class PemimpinScene extends Phaser.Scene {
     const lv = s.level;
     const endless = s.levelNum > 100;
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(x, y, w, h, 8);
-    g.lineStyle(1, BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 8);
     this.root?.add(g);
 
-    const meta = `L${s.levelNum}${endless ? " · Endless" : "/100"} · ${lv.tierName} · ${lv.reg}`;
-    this.label(this.root!, x + 8, y + 4, meta, 10, ACCENT_CSS, { fontStyle: "bold" });
-    const title = this.label(this.root!, x + 8, y + (h < 42 ? 15 : 19), lv.title, 11, TEXT_CSS, {
-      fontStyle: "bold",
-      wordWrap: { width: w - 16 },
+    // Raised silver console with a navy document title bar.
+    hardShadow(g, x, y, w, h, 2, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
     });
-    title.setMaxLines(1);
-    const objective = lv.objective && lv.objective !== lv.title ? ` · ${lv.objective}` : "";
-    const missions = lv.missions.map((m) => `${ST[m.i]?.short ?? ""} ≥ ${m.v}`).join(" · ");
-    this.label(
-      this.root!,
-      x + 8,
-      y + (h < 42 ? 27 : 33),
-      `${missions} · ${lv.paths} jalur${objective}`,
-      8,
-      MUTED_CSS,
-      { wordWrap: { width: w - 16 } },
-    ).setMaxLines(1);
+
+    const barH = 16;
+    const barX = x + 2;
+    const barY = y + 2;
+    const barW = w - 4;
+    pixelRect(g, barX, barY, barW, barH, TITLE);
+    pixelRect(g, barX, barY + barH, barW, 2, ACCENT);
+    stampSprite(g, ISLAND_ART, ISLAND_PALETTE, barX + 8, barY + 8, 1);
+    this.label(this.root!, barX + 18, barY, lv.tierName, 12, PAPER, {
+      maxLines: 1,
+      wrap: barW - 92,
+    });
+    this.label(this.root!, barX + barW - 4, barY, `L${s.levelNum}${endless ? "+" : "/100"}`, 12, PAPER, {
+      originX: 1,
+      maxLines: 1,
+    });
+
+    const titleY = barY + barH + 4;
+    this.label(this.root!, x + 8, titleY, lv.title, 16, INK, {
+      bold: true,
+      wrap: w - 16,
+      maxLines: 1,
+    });
+    if (h >= 52) {
+      const objective = lv.objective && lv.objective !== lv.title ? ` · ${lv.objective}` : "";
+      const missions = lv.missions.map((m) => `${ST[m.i]?.short ?? ""} ≥ ${m.v}`).join(" · ");
+      this.label(
+        this.root!,
+        x + 8,
+        titleY + 21,
+        `${lv.reg} · ${missions} · ${lv.paths} jalur${objective}`,
+        12,
+        MUTED,
+        { wrap: w - 16, maxLines: 1 },
+      );
+    }
   }
 
   private buildStats(x: number, y: number, w: number, h: number): void {
@@ -271,26 +386,34 @@ export class PemimpinScene extends Phaser.Scene {
       const value = p.s[i] ?? 0;
       const cx = x + i * (chipW + gap);
       const g = this.add.graphics();
-      g.fillStyle(PANEL, 1);
-      g.fillRoundedRect(cx, y, chipW, h, 6);
-      g.lineStyle(1, BORDER, 0.9);
-      g.strokeRoundedRect(cx, y, chipW, h, 6);
-      const color = value < 25 ? DANGER : value < 50 ? WARNING : SUCCESS;
-      g.fillStyle(BORDER, 1);
-      g.fillRoundedRect(cx + 5, y + h - 9, chipW - 10, 4, 2);
-      g.fillStyle(color, 1);
-      g.fillRoundedRect(cx + 5, y + h - 9, Math.max(2, ((chipW - 10) * clamp(value, 0, 100)) / 100), 4, 2);
       this.root?.add(g);
-      this.label(this.root!, cx + 5, y + 4, stat.short, 8, MUTED_CSS);
-      this.label(this.root!, cx + chipW - 5, y + 4, String(value), 9, value < 25 ? DANGER_CSS : TEXT_CSS, {
-        fontStyle: "bold",
-      }).setOrigin(1, 0);
+      // Influence / treasury well: sunken paper readout with a segmented meter.
+      wellRect(g, cx, y, chipW, h, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      const tone = value < 25 ? DANGER_BRIGHT : value < 50 ? WARNING : REWARD;
+      pixelRect(g, cx + 4, y + 5, 6, 6, tone);
+      this.label(this.root!, cx + 13, y + 1, chipW >= 120 ? stat.n : stat.short, 12, INK, {
+        maxLines: 1,
+      });
+      this.label(this.root!, cx + chipW - 4, y + 1, String(value), 12, INK, {
+        bold: true,
+        originX: 1,
+        maxLines: 1,
+      });
+      this.meter(g, cx + 4, y + h - 9, chipW - 8, 5, value, tone);
     });
   }
 
   private buildTabs(x: number, y: number, w: number, h: number): void {
     const state = this.session.state;
     if (state.over || state.phase !== "play") {
+      const g = this.add.graphics();
+      this.root?.add(g);
+      wellRect(g, x, y, w, h, PAPER, { thickness: 2 });
+      pixelRect(g, x + 5, y + Math.round(h / 2) - 3, 6, 6, ACCENT);
       const label =
         state.phase === "staff"
           ? "AWAL JABATAN · PILIH TIM"
@@ -303,7 +426,10 @@ export class PemimpinScene extends Phaser.Scene {
                 : state.sub === "instr"
                   ? "INSTRUKSI ATASAN"
                   : "MEJA KERJA";
-      this.label(this.root!, x, y + 4, label, 9, MUTED_CSS).setLetterSpacing(1);
+      this.label(this.root!, x + 15, y + Math.round((h - 15) / 2), label, 12, MUTED, {
+        maxLines: 1,
+        wrap: w - 24,
+      });
       return;
     }
     const tabs: [Tab, string][] = [
@@ -317,42 +443,69 @@ export class PemimpinScene extends Phaser.Scene {
       const tx = x + i * (tabW + gap);
       const active = this.tab === id;
       const g = this.add.graphics();
-      g.fillStyle(active ? ACCENT : PANEL, active ? 0.22 : 1);
-      g.fillRoundedRect(tx, y, tabW, h, 6);
-      g.lineStyle(1, active ? ACCENT : BORDER, 1);
-      g.strokeRoundedRect(tx, y, tabW, h, 6);
       this.root?.add(g);
-      this.label(this.root!, tx + tabW / 2, y + h / 2, text, 9, active ? TEXT_CSS : MUTED_CSS, {
-        fontStyle: active ? "bold" : "normal",
-      }).setOrigin(0.5);
-      const hit = this.add
-        .rectangle(tx, y, tabW, h, 0xffffff, 0.001)
-        .setOrigin(0, 0)
-        .setInteractive({ useHandCursor: true });
-      hit.on("pointerdown", () => {
+      if (active) {
+        wellRect(g, tx, y, tabW, h, TITLE, { thickness: 2 });
+        pixelRect(g, tx + 3, y + h - 5, tabW - 6, 3, ACCENT);
+      } else {
+        bevelRect(g, tx, y, tabW, h, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      this.label(
+        this.root!,
+        tx + tabW / 2,
+        y + Math.round((h - 15) / 2),
+        text,
+        12,
+        active ? PAPER : INK,
+        { originX: 0.5, bold: active, maxLines: 1 },
+      );
+      this.hit(this.root!, tx, y, tabW, h, () => {
         this.tab = id;
         this.sel = 0;
         this.build();
       });
-      this.root?.add(hit);
     });
   }
 
   private buildContentPanel(rect: Rect): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL_ALT, 0.45);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-    g.lineStyle(1, BORDER, 0.9);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
     this.root?.add(g);
+    // OS 9x document: raised silver frame, sunken paper page, corner ticks.
+    hardShadow(g, rect.x, rect.y, rect.w, rect.h, 2, INK);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, rect.x + 4, rect.y + 4, rect.w - 8, rect.h - 8, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const tick = 4;
+    for (const [cx, cy] of [
+      [rect.x + 10, rect.y + 10],
+      [rect.x + rect.w - 10 - tick, rect.y + 10],
+      [rect.x + 10, rect.y + rect.h - 10 - tick],
+      [rect.x + rect.w - 10 - tick, rect.y + rect.h - 10 - tick],
+    ] as const) {
+      pixelRect(g, cx, cy, tick, 1, CHROME_DARK);
+      pixelRect(g, cx, cy, 1, tick, CHROME_DARK);
+    }
 
-    const content = this.add.container(rect.x, rect.y);
+    const content = this.add.container(rect.x + 6, rect.y + 6);
     this.root?.add(content);
-    const innerW = rect.w - 16;
+    const innerW = rect.w - 28;
     const cursor = this.buildContent(content, 8, 8, innerW);
     const bounds = content.getBounds();
     const naturalH = Math.max(bounds.height, cursor, 12);
-    const maxH = rect.h - 10;
+    const maxH = rect.h - 20;
     if (naturalH > maxH && naturalH > 0) {
       content.setScale(Math.max(0.45, maxH / naturalH));
     }
@@ -372,19 +525,18 @@ export class PemimpinScene extends Phaser.Scene {
   private buildFooter(x: number, y: number, w: number, h: number): void {
     const log = this.session.state.log.slice(-2);
     const lines = log.length ? log : ["Pilih opsi di meja kerja untuk memulai."];
+    const g = this.add.graphics();
+    this.root?.add(g);
+    wellRect(g, x, y, w, h, PAPER, { thickness: 2 });
+    const lineH = 15;
+    const top = y + Math.max(1, Math.round((h - lines.length * lineH) / 2));
     lines.forEach((line, i) => {
-      this.label(this.root!, x, y + i * 10, line, 8, MUTED_CSS, { wordWrap: { width: w } }).setMaxLines(1);
+      pixelRect(g, x + 5, top + i * lineH + 6, 3, 3, i === 0 ? ACCENT : MUTED);
+      this.label(this.root!, x + 13, top + i * lineH, line, 12, i === 0 ? INK : MUTED, {
+        wrap: w - 20,
+        maxLines: 1,
+      });
     });
-    if (h > 24 && this.scale.width > 520) {
-      this.label(
-        this.root!,
-        x,
-        y + 21,
-        "← → pilih · Enter konfirmasi · Tab ganti tab · S sidak · A aspirasi · T tim · H bantuan · C cheat · R ulang",
-        8,
-        MUTED_CSS,
-      ).setAlpha(0.8);
-    }
   }
 
   /* -------------------------------- content -------------------------------- */
@@ -394,19 +546,28 @@ export class PemimpinScene extends Phaser.Scene {
     const need = TIER_CFG[state.lv.tier]?.staff ?? 0;
     const used = new Set(state.p.staff.map((g) => g.n));
     const options = state.staffOpts.filter((g) => !used.has(g.n));
-    this.label(parent, x, y, state.p.staff.length >= need ? "Tim sudah lengkap." : `Awal jabatan · pilih ${need - state.p.staff.length} bawahan lagi`, 9, MUTED_CSS);
-    this.label(parent, x, y + 16, "Siapa yang kamu angkat?", 13, TEXT_CSS, { fontStyle: "bold" });
-    let cursor = y + 38;
-    const cardH = 50;
+    let cursor = this.docHead(
+      parent,
+      x,
+      y,
+      w,
+      state.p.staff.length >= need
+        ? "KABINET LENGKAP"
+        : `AWAL JABATAN · PILIH ${need - state.p.staff.length} BAWAHAN LAGI`,
+      "Siapa yang kamu angkat?",
+    );
+    const cardH = 58;
     options.forEach((g, i) => {
       const fx = g.d
         .map((v, j) => (j === 4 ? (g.int <= 3 ? -3 : 0) : v))
         .map((v, j) => (v ? `${ST[j]?.short ?? ""} ${v > 0 ? "+" : ""}${v}` : ""))
         .filter(Boolean)
         .join(" · ");
-      this.card(parent, x, cursor, w, cardH, `${g.n} · ${g.ty} · ${g.pos}`, `Kom ${g.kom} · Loy ${g.loy} · Itg ${g.int} · ${g.info}`, fx, {
+      this.card(parent, x, cursor, w, cardH, `${g.n} · ${g.ty} · ${g.pos}`, `Kom ${g.kom} · Loy ${g.loy} · Itg ${g.int}`, fx, {
         active: this.sel === i,
-        accent: ACCENT,
+        keycap: String(i + 1),
+        stamp: STAFF_STAMP[g.ty],
+        note: g.info,
         onClick: () => {
           this.session.appointStaff(state.staffOpts.indexOf(g));
           this.build();
@@ -421,94 +582,118 @@ export class PemimpinScene extends Phaser.Scene {
     const state = this.session.state;
     const done = state.p.janji != null;
     const picks = done ? state.p.janji ?? [] : this.janjiPick;
-    this.label(parent, x, y, done ? "Janji sudah diumumkan." : "Pilih 3 janji kampanye, ditagih di akhir masa jabatan", 9, MUTED_CSS);
-    this.label(parent, x, y + 16, "Janji kampanye", 13, TEXT_CSS, { fontStyle: "bold" });
+    let cursor = this.docHead(
+      parent,
+      x,
+      y,
+      w,
+      done ? "JANJI SUDAH DIUMUMKAN" : "PILIH 3 JANJI · DITAGIH DI AKHIR MASA JABATAN",
+      "Janji kampanye",
+    );
     const gap = 4;
     const cardW = (w - gap) / 2;
-    const cardH = 30;
+    const cardH = 52;
     JANJI.forEach((j, i) => {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const cx = x + col * (cardW + gap);
-      const cy = y + 38 + row * (cardH + 4);
+      const cy = cursor + row * (cardH + 4);
       const active = picks.includes(i);
       const g = this.add.graphics();
-      g.fillStyle(active ? ACCENT : PANEL, active ? 0.24 : 1);
-      g.fillRoundedRect(cx, cy, cardW, cardH, 6);
-      g.lineStyle(1, active ? ACCENT : BORDER, 1);
-      g.strokeRoundedRect(cx, cy, cardW, cardH, 6);
       parent.add(g);
-      this.label(parent, cx + 6, cy + 3, `${i + 1}. ${j.l}`, 9, TEXT_CSS, {
-        fontStyle: active ? "bold" : "normal",
-        wordWrap: { width: cardW - 12 },
-      }).setMaxLines(1);
-      this.label(parent, cx + 6, cy + 17, `${ST[j.i]?.n ?? ""} ≥ ${state.lv.jn[i] ?? 50}`, 8, MUTED_CSS);
-      this.label(parent, cx + cardW - 6, cy + 17, `+${j.g}/${-j.b}`, 8, active ? SUCCESS_CSS : MUTED_CSS).setOrigin(1, 0);
-      if (!done) {
-        const hit = this.add
-          .rectangle(cx, cy, cardW, cardH, 0xffffff, 0.001)
-          .setOrigin(0, 0)
-          .setInteractive({ useHandCursor: true });
-        hit.on("pointerdown", () => this.togglePromise(i));
-        parent.add(hit);
+      if (active) {
+        wellRect(g, cx, cy, cardW, cardH, PAPER, { thickness: 2 });
+        this.frameRect(g, cx, cy, cardW, cardH, ACCENT, 2);
+      } else {
+        bevelRect(g, cx, cy, cardW, cardH, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
       }
+      pixelRect(g, cx + 6, cy + 5, 14, 14, active ? TITLE : MIX.deepNavy);
+      this.label(parent, cx + 13, cy + 5, String(i + 1), 12, PAPER, { originX: 0.5, bold: true });
+      this.label(parent, cx + 24, cy + 4, j.l, 12, INK, { wrap: cardW - 30, maxLines: 2 });
+      this.label(parent, cx + 6, cy + 34, `${ST[j.i]?.short ?? ""} ≥ ${state.lv.jn[i] ?? 50}`, 12, MUTED, {
+        maxLines: 1,
+      });
+      this.label(parent, cx + cardW - 6, cy + 34, `+${j.g} / -${j.b}`, 12, active ? INK : MUTED, {
+        originX: 1,
+        maxLines: 1,
+      });
+      if (!done) this.hit(parent, cx, cy, cardW, cardH, () => this.togglePromise(i));
     });
     const rows = Math.ceil(JANJI.length / 2);
-    let cursor = y + 38 + rows * (cardH + 4) + 4;
+    let next = cursor + rows * (cardH + 4) + 4;
     if (!done) {
-      this.primaryButton(parent, x, cursor, w, 34, `Umumkan janji (${picks.length}/3)`, picks.length === 3, () => {
+      this.primaryButton(parent, x, next, w, 32, `Umumkan janji (${picks.length}/3)`, picks.length === 3, () => {
         this.session.announcePromises([...this.janjiPick]);
         this.build();
       });
-      cursor += 38;
+      next += 36;
     }
-    return cursor - y;
+    return next - y;
   }
 
   private buildBudget(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
     const state = this.session.state;
     const done = state.bd;
-    this.label(parent, x, y, done ? "Anggaran sudah ditetapkan." : "Musrenbang · bagi 100% anggaran antar sektor", 9, MUTED_CSS);
-    this.label(parent, x, y + 16, "Alokasi anggaran", 13, TEXT_CSS, { fontStyle: "bold" });
-    let cursor = y + 38;
+    let cursor = this.docHead(
+      parent,
+      x,
+      y,
+      w,
+      done ? "ANGGARAN SUDAH DITETAPKAN" : "MUSRENBANG · BAGI 100% ANGGARAN ANTAR SEKTOR",
+      "Alokasi anggaran",
+    );
     const rowH = 32;
     SECT.forEach((name, i) => {
       const value = this.budget[i] ?? 0;
       const active = this.sel === i;
       const g = this.add.graphics();
-      g.fillStyle(active ? ACCENT : PANEL, active ? 0.2 : 1);
-      g.fillRoundedRect(x, cursor, w, rowH - 4, 6);
-      g.lineStyle(1, active ? ACCENT : BORDER, 1);
-      g.strokeRoundedRect(x, cursor, w, rowH - 4, 6);
-      g.fillStyle(BORDER, 1);
-      g.fillRoundedRect(x + 92, cursor + 12, w - 168, 5, 2);
-      g.fillStyle(ACCENT, 1);
-      g.fillRoundedRect(x + 92, cursor + 12, Math.max(2, ((w - 168) * value) / 100), 5, 2);
       parent.add(g);
-      this.label(parent, x + 8, cursor + 5, name, 9, TEXT_CSS);
-      this.label(parent, x + w - 72, cursor + 5, `${value}%`, 9, TEXT_CSS, { fontStyle: "bold" }).setOrigin(1, 0);
-      this.smallButton(parent, x + w - 66, cursor + 4, 28, 20, "\u2212", done ? undefined : () => this.budgetStep(i, -5));
-      this.smallButton(parent, x + w - 34, cursor + 4, 28, 20, "+", done ? undefined : () => this.budgetStep(i, 5));
+      if (active) {
+        wellRect(g, x, cursor, w, rowH - 4, PAPER, { thickness: 2 });
+        this.frameRect(g, x, cursor, w, rowH - 4, ACCENT, 2);
+      } else {
+        bevelRect(g, x, cursor, w, rowH - 4, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      this.label(parent, x + 8, cursor + 3, name, 12, INK, { maxLines: 1 });
+      this.meter(g, x + 8, cursor + rowH - 12, w - 96, 5, value, ACCENT);
+      this.label(parent, x + w - 64, cursor + 3, `${value}%`, 12, INK, {
+        bold: true,
+        originX: 1,
+        maxLines: 1,
+      });
+      this.smallButton(parent, x + w - 60, cursor + 3, 26, 20, "\u2212", done ? undefined : () => this.budgetStep(i, -5));
+      this.smallButton(parent, x + w - 30, cursor + 3, 26, 20, "+", done ? undefined : () => this.budgetStep(i, 5));
       cursor += rowH;
     });
     const effect = vecText(allocVec(this.budget)) || "netral";
-    this.label(parent, x, cursor + 2, `Efek per giliran: ${effect}`, 9, ACCENT_CSS);
-    cursor += 16;
+    this.label(parent, x, cursor + 2, `Efek per giliran: ${effect}`, 12, INK, { maxLines: 1, wrap: w });
+    cursor += 18;
     this.label(
       parent,
       x,
       cursor,
       `Loyalitas bawahan: ${state.p.loyal}% · efek tim: ${vecText(teamVec(state.p)) || "netral"}`,
-      8,
-      MUTED_CSS,
+      12,
+      MUTED,
+      { maxLines: 1, wrap: w },
     );
-    cursor += 18;
+    cursor += 20;
     if (!done) {
-      this.primaryButton(parent, x, cursor, w, 34, "Tetapkan anggaran", true, () => {
+      this.primaryButton(parent, x, cursor, w, 32, "Tetapkan anggaran", true, () => {
         this.session.setBudget([...this.budget]);
         this.build();
       });
-      cursor += 38;
+      cursor += 36;
     }
     return cursor - y;
   }
@@ -520,26 +705,24 @@ export class PemimpinScene extends Phaser.Scene {
       ? state.instr?.o.map((o) => ({ l: o.l, e: o.e })) ?? []
       : state.lv.deck[state.round]?.o ?? [];
     const head = isInstr ? state.instr?.h ?? "" : state.lv.deck[state.round]?.h ?? "";
-    this.label(
+    let cursor = this.docHead(
       parent,
       x,
       y,
-      isInstr
-        ? "Instruksi atasan"
-        : `Giliran ${state.round + 1}/${state.lv.term} · Inisiatif +2 Kepercayaan`,
-      9,
-      isInstr ? WARNING_CSS : MUTED_CSS,
+      w,
+      isInstr ? "INSTRUKSI ATASAN" : `GILIRAN ${state.round + 1}/${state.lv.term} · INISIATIF +2 KEPERCAYAAN`,
+      head,
+      2,
     );
-    this.label(parent, x, y + 16, head, 13, TEXT_CSS, { fontStyle: "bold", wordWrap: { width: w } });
-    let cursor = y + 44;
     const hint = this.hintOn ? this.session.hintIndex() : -1;
     options.forEach((option, i) => {
       const inc = isInstr ? (state.instr?.o[i]?.sup ?? 0) : 0;
       const sub = isInstr ? `Dukungan Pusat ${inc > 0 ? "+" : ""}${inc}` : undefined;
-      const cardH = sub ? 46 : 44;
+      const cardH = 56;
       this.card(parent, x, cursor, w, cardH, option.l, sub, this.fx(option.e), {
         active: this.sel === i,
         hint: hint === i,
+        keycap: String(i + 1),
         onClick: () => {
           this.session.chooseOption(i);
           this.afterAction();
@@ -570,62 +753,85 @@ export class PemimpinScene extends Phaser.Scene {
 
   private buildReports(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
     const state = this.session.state;
-    this.label(parent, x, y, "Keluhan masuk, urgensi & bola salju viral", 9, MUTED_CSS);
-    this.label(parent, x, y + 16, "Aspirasi & Medsos", 13, TEXT_CSS, { fontStyle: "bold" });
-    let cursor = y + 38;
+    let cursor = this.docHead(parent, x, y, w, "KELUHAN MASUK · URGENSI & BOLA SALJU VIRAL", "Aspirasi & Medsos");
     if (!state.reports.length) {
-      this.label(parent, x, cursor, "Belum ada laporan warga masuk.", 10, MUTED_CSS);
-      cursor += 20;
+      this.emptyNote(parent, x, cursor, w, "Belum ada laporan warga masuk.");
+      cursor += 28;
     }
     const staff = state.p.staff;
-    state.reports.forEach((report, i) => {
+    state.reports.forEach((report) => {
       const open = report.p == null;
-      const cardH = open ? 92 : 62;
+      const cardH = open ? (staff.length ? 112 : 88) : 64;
       const g = this.add.graphics();
-      g.fillStyle(report.viral ? DANGER : PANEL, report.viral ? 0.15 : 1);
-      g.fillRoundedRect(x, cursor, w, cardH, 8);
-      g.lineStyle(1, report.viral ? DANGER : this.sel === i ? ACCENT : BORDER, 1);
-      g.strokeRoundedRect(x, cursor, w, cardH, 8);
       parent.add(g);
-      this.label(parent, x + 8, cursor + 5, report.h, 10, TEXT_CSS, {
-        fontStyle: "bold",
-        wordWrap: { width: w - 80 },
-      }).setMaxLines(1);
-      const tag = report.viral ? "#VIRAL" : `\u23f3${report.timer}`;
-      this.label(parent, x + w - 8, cursor + 5, tag, 9, report.viral ? DANGER_CSS : MUTED_CSS, {
-        fontStyle: "bold",
-      }).setOrigin(1, 0);
-      this.label(parent, x + 8, cursor + 20, report.b, 8, MUTED_CSS, { wordWrap: { width: w - 16 } }).setMaxLines(2);
+      bevelRect(g, x, cursor, w, cardH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      if (report.viral) this.frameRect(g, x, cursor, w, cardH, DANGER_BRIGHT, 2);
+      this.label(parent, x + 8, cursor + 4, report.h, 14, INK, {
+        bold: true,
+        wrap: w - 74,
+        maxLines: 1,
+      });
+      if (report.viral) {
+        pixelRect(g, x + w - 56, cursor + 4, 48, 16, DANGER);
+        this.label(parent, x + w - 32, cursor + 5, "VIRAL", 12, PAPER, {
+          originX: 0.5,
+          bold: true,
+          maxLines: 1,
+        });
+      } else {
+        wellRect(g, x + w - 32, cursor + 4, 24, 16, PAPER, { thickness: 1 });
+        this.label(parent, x + w - 20, cursor + 5, String(report.timer), 12, INK, {
+          originX: 0.5,
+          bold: true,
+          maxLines: 1,
+        });
+      }
+      this.label(parent, x + 8, cursor + 22, report.b, 12, MUTED, { wrap: w - 16, maxLines: 1 });
       this.label(
         parent,
         x + 8,
-        cursor + 46,
+        cursor + 38,
         `Urgensi ${"\u25b2".repeat(report.u)} · Butuh: ${report.need}${open && !report.viral ? ` · sisa ${report.timer} giliran` : ""}`,
-        8,
-        MUTED_CSS,
+        12,
+        INK,
+        { wrap: w - 16, maxLines: 1 },
       );
       if (open) {
         const canQuick = state.p.sidak > 0 && (state.p.s[1] ?? 0) > 5;
-        const by = cursor + 62;
-        this.smallButton(parent, x + 8, by, 96, 22, "Respon Cepat", canQuick ? () => {
-          this.session.respond(report.id, 0);
-          this.afterAction();
-        } : undefined);
+        const rowY = cursor + 56;
+        const half = Math.floor((w - 20) / 2);
+        this.smallButton(parent, x + 8, rowY, half, 22, "Respon Cepat", canQuick
+          ? () => {
+              this.session.respond(report.id, 0);
+              this.afterAction();
+            }
+          : undefined);
         if (staff.length) {
           const member = staff[this.assignIndex % staff.length];
-          this.smallButton(parent, x + 110, by, 110, 22, `Disposisi: ${member?.n ?? ""}`, () => {
+          this.smallButton(parent, x + 16 + half, rowY, half, 22, `Disposisi: ${member?.n ?? ""}`, () => {
             this.session.respond(report.id, 1, this.assignIndex % staff.length);
             this.afterAction();
           });
-          this.smallButton(parent, x + 226, by, 54, 22, "Ganti", () => {
+          const third = Math.floor((w - 20) / 3);
+          this.smallButton(parent, x + 8, rowY + 26, third, 22, "Ganti", () => {
             this.assignIndex = (this.assignIndex + 1) % Math.max(1, staff.length);
             this.build();
           });
+          this.smallButton(parent, x + 16 + third, rowY + 26, third, 22, "Abaikan", () => {
+            this.session.respond(report.id, 2);
+            this.afterAction();
+          });
+        } else {
+          this.smallButton(parent, x + 16 + half, rowY, half, 22, "Abaikan", () => {
+            this.session.respond(report.id, 2);
+            this.afterAction();
+          });
         }
-        this.smallButton(parent, x + w - 74, by, 66, 22, "Abaikan", () => {
-          this.session.respond(report.id, 2);
-          this.afterAction();
-        });
       } else {
         const status =
           report.p === 0
@@ -633,7 +839,7 @@ export class PemimpinScene extends Phaser.Scene {
             : report.p === 1
               ? `disposisi (${report.eta && report.eta > 0 ? `${report.eta} giliran lagi` : "selesai"})`
               : "diabaikan";
-        this.label(parent, x + 8, cursor + 62, `Status: ${status}.`, 8, ACCENT_CSS);
+        this.label(parent, x + 8, cursor + 44, `Status: ${status}.`, 12, INK, { maxLines: 1 });
       }
       cursor += cardH + 6;
     });
@@ -642,41 +848,58 @@ export class PemimpinScene extends Phaser.Scene {
       x,
       cursor + 2,
       "Respon Cepat: Per +4, Stb −3, Kas −2. Disposisi: selesai 2–4 giliran; cocokkan pos & kompetensi staf.",
-      8,
-      MUTED_CSS,
-      { wordWrap: { width: w } },
+      12,
+      MUTED,
+      { wrap: w, maxLines: 2 },
     );
-    return cursor + 20 - y;
+    return cursor + 38 - y;
   }
 
   private buildTeam(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
     const state = this.session.state;
     const staff = state.p.staff;
-    this.label(parent, x, y, "Manajemen bawahan", 9, MUTED_CSS);
-    this.label(parent, x, y + 16, "Jajaran Bawahan", 13, TEXT_CSS, { fontStyle: "bold" });
+    let cursor = this.docHead(parent, x, y, w, "MANAJEMEN BAWAHAN", "Jajaran Bawahan");
     const avg = staff.length ? Math.round(staff.reduce((a, g) => a + g.int, 0) / staff.length) : 0;
-    this.label(parent, x, y + 36, `Loyalitas: ${state.p.loyal}% · Integritas rata-rata: ${staff.length ? avg : "—"}`, 9, ACCENT_CSS);
-    let cursor = y + 54;
+    this.label(parent, x, cursor, `Loyalitas ${state.p.loyal}% · Integritas rata-rata ${staff.length ? avg : "—"}`, 12, INK, {
+      maxLines: 1,
+      wrap: w,
+    });
+    cursor += 20;
     if (!staff.length) {
-      this.label(parent, x, cursor, "Jabatan ini tidak punya bawahan. Kelola lingkungan sendiri.", 10, MUTED_CSS, {
-        wordWrap: { width: w },
-      });
-      cursor += 20;
+      this.emptyNote(parent, x, cursor, w, "Jabatan ini tidak punya bawahan. Kelola lingkungan sendiri.");
+      cursor += 28;
     }
     staff.forEach((member, i) => {
-      const cardH = 44;
+      const cardH = 48;
       const g = this.add.graphics();
-      g.fillStyle(PANEL, 1);
-      g.fillRoundedRect(x, cursor, w, cardH, 8);
-      g.lineStyle(1, this.sel === i ? ACCENT : BORDER, 1);
-      g.strokeRoundedRect(x, cursor, w, cardH, 8);
       parent.add(g);
-      this.label(parent, x + 8, cursor + 5, `${member.n} · ${member.ty}`, 10, TEXT_CSS, { fontStyle: "bold" });
-      this.label(parent, x + 8, cursor + 20, `${member.pos} · Kom ${member.kom} · Loy ${member.loy} · Itg ${member.int}`, 8, MUTED_CSS);
-      this.smallButton(parent, x + w - 72, cursor + 8, 64, 26, "Mutasi", staff.length > 1 ? () => {
-        this.session.mutateStaff(i);
-        this.afterAction();
-      } : undefined);
+      if (this.sel === i) {
+        wellRect(g, x, cursor, w, cardH, PAPER, { thickness: 2 });
+        this.frameRect(g, x, cursor, w, cardH, ACCENT, 2);
+      } else {
+        bevelRect(g, x, cursor, w, cardH, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      stampSprite(g, STAFF_STAMP[member.ty] ?? STAFF_STAMP.Teknokrat ?? [], STAMP_PALETTE, x + 16, cursor + 14, 2);
+      this.label(parent, x + 30, cursor + 4, `${member.n} · ${member.ty}`, 14, INK, {
+        bold: true,
+        wrap: w - 110,
+        maxLines: 1,
+      });
+      this.label(parent, x + 30, cursor + 22, `${member.pos} · Kom ${member.kom} · Loy ${member.loy} · Itg ${member.int}`, 12, MUTED, {
+        wrap: w - 110,
+        maxLines: 1,
+      });
+      this.smallButton(parent, x + w - 72, cursor + 8, 64, 26, "Mutasi", staff.length > 1
+        ? () => {
+            this.session.mutateStaff(i);
+            this.afterAction();
+          }
+        : undefined);
       cursor += cardH + 5;
     });
     this.label(
@@ -684,11 +907,11 @@ export class PemimpinScene extends Phaser.Scene {
       x,
       cursor + 2,
       "Loyalitas dipengaruhi porsi Gaji pegawai. Di bawah 35% pelayanan melambat dan efek tim melemah.",
-      8,
-      MUTED_CSS,
-      { wordWrap: { width: w } },
+      12,
+      MUTED,
+      { wrap: w, maxLines: 2 },
     );
-    return cursor + 20 - y;
+    return cursor + 36 - y;
   }
 
   private buildEnd(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
@@ -696,27 +919,59 @@ export class PemimpinScene extends Phaser.Scene {
     const over = s.state.over;
     if (!over) return 0;
     const p = s.state.p;
-    this.label(parent, x, y, over.win ? "Masa jabatan berhasil" : "Masa jabatan berakhir", 15, over.win ? SUCCESS_CSS : DANGER_CSS, {
-      fontStyle: "bold",
-    });
-    this.label(parent, x, y + 22, `Level ${over.levelNum}${over.levelNum > 100 ? " (Endless)" : " / 100"} · ${s.level.title}`, 9, MUTED_CSS, {
-      wordWrap: { width: w },
-    });
-    this.label(parent, x, y + 38, over.why, 9, TEXT_CSS, { wordWrap: { width: w } });
-    this.label(parent, x, y + 58, `Skor: ${over.sc} · Peringkat: ${s.rank} · Terbaik: ${Math.max(s.best, over.sc)}`, 10, ACCENT_CSS);
-    this.label(parent, x, y + 74, `Janji: ${s.promiseText || "—"} (${s.promisePoints >= 0 ? "+" : ""}${s.promisePoints} poin)`, 8, MUTED_CSS, {
-      wordWrap: { width: w },
+    const g = this.add.graphics();
+    parent.add(g);
+
+    // Ruler seal: crown for a successful term, a struck cross otherwise.
+    pixelRect(g, x, y + 4, 20, 20, over.win ? REWARD : DANGER);
+    stampSprite(g, over.win ? CROWN_ART : CROSS_ART, over.win ? { Y: INK } : { K: INK }, x + 10, y + 14, 2);
+    this.label(parent, x + 28, y, over.win ? "Masa jabatan berhasil" : "Masa jabatan berakhir", 24, INK, {
+      display: true,
+      maxLines: 1,
     });
     this.label(
       parent,
       x,
-      y + 88,
-      `Modal: Sosial ${p.assets.sosial} · Jaringan ${p.assets.jaringan.length} · Logistik ${p.assets.logistik} · Prestasi ${p.assets.prestasi.length} · Skandal ${p.assets.skandal.length}`,
-      8,
-      MUTED_CSS,
-      { wordWrap: { width: w } },
+      y + 30,
+      `Level ${over.levelNum}${over.levelNum > 100 ? " (Endless)" : " / 100"} · ${s.level.title}`,
+      12,
+      MUTED,
+      { wrap: w, maxLines: 1 },
     );
-    let cursor = y + 106;
+    this.label(parent, x, y + 48, over.why, 12, INK, { wrap: w, maxLines: 2 });
+
+    const scoreY = y + 84;
+    wellRect(g, x, scoreY, w, 36, PAPER, { thickness: 2 });
+    this.label(parent, x + 8, scoreY + 2, "SKOR", 12, MUTED);
+    this.label(parent, x + 8, scoreY + 17, String(over.sc), 16, INK, { bold: true });
+    this.label(parent, x + w / 2, scoreY + 2, "PERINGKAT", 12, MUTED, { originX: 0.5 });
+    this.label(parent, x + w / 2, scoreY + 17, String(s.rank), 16, INK, { bold: true, originX: 0.5 });
+    this.label(parent, x + w - 8, scoreY + 2, "TERBAIK", 12, MUTED, { originX: 1 });
+    this.label(parent, x + w - 8, scoreY + 17, String(Math.max(s.best, over.sc)), 16, INK, {
+      bold: true,
+      originX: 1,
+    });
+
+    this.label(
+      parent,
+      x,
+      scoreY + 42,
+      `Janji: ${s.promiseText || "—"} (${s.promisePoints >= 0 ? "+" : ""}${s.promisePoints} poin)`,
+      12,
+      MUTED,
+      { wrap: w, maxLines: 2 },
+    );
+    this.label(
+      parent,
+      x,
+      scoreY + 58,
+      `Modal: Sosial ${p.assets.sosial} · Jaringan ${p.assets.jaringan.length} · Logistik ${p.assets.logistik} · Prestasi ${p.assets.prestasi.length} · Skandal ${p.assets.skandal.length}`,
+      12,
+      MUTED,
+      { wrap: w, maxLines: 2 },
+    );
+
+    let cursor = scoreY + 80;
     this.primaryButton(parent, x, cursor, w, 32, over.win ? `Lanjut Level ${over.nextLevel}` : `Coba Lagi Level ${over.levelNum}`, true, () => {
       this.nextLevel();
     });
@@ -741,6 +996,45 @@ export class PemimpinScene extends Phaser.Scene {
       .join(" · ");
   }
 
+  /** Page head: eyebrow, title and a groove rule. Returns the next content y. */
+  private docHead(
+    parent: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    eyebrow: string,
+    title: string,
+    titleLines = 1,
+  ): number {
+    this.label(parent, x, y, eyebrow, 12, MUTED, { maxLines: 1, wrap: w });
+    this.label(parent, x, y + 15, title, 16, INK, { bold: true, wrap: w, maxLines: titleLines });
+    const gy = y + 15 + titleLines * 19 + 5;
+    const g = this.add.graphics();
+    parent.add(g);
+    this.groove(g, x, gy, w);
+    return gy + 8;
+  }
+
+  private groove(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number): void {
+    pixelRect(g, x, y, w, 1, CHROME_DARK);
+    pixelRect(g, x, y + 1, w, 1, CHROME_LIGHT);
+  }
+
+  private frameRect(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    thickness = 2,
+  ): void {
+    pixelRect(g, x, y, w, thickness, color);
+    pixelRect(g, x, y + h - thickness, w, thickness, color);
+    pixelRect(g, x, y, thickness, h, color);
+    pixelRect(g, x + w - thickness, y, thickness, h, color);
+  }
+
   private card(
     parent: Phaser.GameObjects.Container,
     x: number,
@@ -753,31 +1047,53 @@ export class PemimpinScene extends Phaser.Scene {
     options: CardOptions,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(options.active ? ACCENT : PANEL, options.active ? 0.22 : 1);
-    g.fillRoundedRect(x, y, w, h, 7);
-    g.lineStyle(1, options.active ? ACCENT : BORDER, 1);
-    g.strokeRoundedRect(x, y, w, h, 7);
-    if (options.hint) {
-      g.fillStyle(WARNING, 1);
-      g.fillRoundedRect(x, y + 6, 3, h - 12, 1.5);
-    }
     parent.add(g);
-    this.label(parent, x + 9, y + 5, title, 10, TEXT_CSS, {
-      fontStyle: "bold",
-      wordWrap: { width: w - (fx ? 108 : 18) },
-    }).setMaxLines(1);
-    if (sub) this.label(parent, x + 9, y + 20, sub, 8, MUTED_CSS, { wordWrap: { width: w - 18 } }).setMaxLines(1);
+    if (options.active) {
+      wellRect(g, x, y, w, h, PAPER, { thickness: 2 });
+      this.frameRect(g, x, y, w, h, ACCENT, 2);
+    } else {
+      bevelRect(g, x, y, w, h, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+    if (options.hint) {
+      pixelRect(g, x + w - 12, y + 4, 8, 8, WARNING);
+    }
+    const left = x + (options.keycap ? 30 : 9);
+    if (options.keycap) {
+      pixelRect(g, x + 8, y + 6, 16, 16, options.hint ? WARNING : options.active ? TITLE : MIX.deepNavy);
+      this.label(parent, x + 16, y + 7, options.keycap, 12, options.hint ? INK : PAPER, { originX: 0.5, bold: true });
+    }
+    if (options.stamp) stampSprite(g, options.stamp, STAMP_PALETTE, x + w - 14, y + 13, 2);
+    const hasNote = Boolean(options.note);
+    const fxY = hasNote ? y + 22 : y + h - 17;
+    this.label(parent, left, y + 5, title, 14, INK, {
+      bold: true,
+      wrap: w - (left - x) - (options.stamp ? 30 : 10),
+      maxLines: hasNote ? 1 : 2,
+    });
+    if (sub) {
+      this.label(parent, left, hasNote ? y + 22 : y + h - 17, sub, 12, MUTED, {
+        wrap: w - (left - x) - (fx ? 110 : 10),
+        maxLines: 1,
+      });
+    }
     if (fx) {
-      this.label(parent, x + w - 8, y + h - 15, fx, 8, options.hint ? WARNING_CSS : MUTED_CSS).setOrigin(1, 0);
+      this.label(parent, x + w - 8, fxY, fx, 12, INK, {
+        originX: 1,
+        maxLines: 1,
+      });
     }
-    if (options.onClick && !options.disabled) {
-      const hit = this.add
-        .rectangle(x, y, w, h, 0xffffff, 0.001)
-        .setOrigin(0, 0)
-        .setInteractive({ useHandCursor: true });
-      hit.on("pointerdown", options.onClick);
-      parent.add(hit);
+    if (options.note) {
+      this.label(parent, left, y + 39, options.note, 12, MUTED, {
+        wrap: w - (left - x) - 10,
+        maxLines: 1,
+      });
     }
+    if (options.onClick && !options.disabled) this.hit(parent, x, y, w, h, options.onClick);
   }
 
   private primaryButton(
@@ -791,17 +1107,26 @@ export class PemimpinScene extends Phaser.Scene {
     onClick: () => void,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(ACCENT, enabled ? 1 : 0.35);
-    g.fillRoundedRect(x, y, w, h, 7);
     parent.add(g);
-    this.label(parent, x + w / 2, y + h / 2, text, 10, "#ffffff", { fontStyle: "bold" }).setOrigin(0.5);
+    if (enabled) {
+      bevelRect(g, x, y, w, h, {
+        fill: TITLE,
+        light: WATER_LIGHT,
+        dark: MIX.deepNavy,
+        thickness: 2,
+      });
+    } else {
+      wellRect(g, x, y, w, h, PAPER, { thickness: 2 });
+      ditherFill(g, x + 2, y + 2, w - 4, h - 4, PAPER, VGA.silver, DITHER.check25, 2);
+    }
+    this.label(parent, x + w / 2, y + Math.round((h - 17) / 2), text, 14, enabled ? PAPER : MUTED, {
+      originX: 0.5,
+      bold: true,
+      wrap: w - 12,
+      maxLines: 1,
+    });
     if (!enabled) return;
-    const hit = this.add
-      .rectangle(x, y, w, h, 0xffffff, 0.001)
-      .setOrigin(0, 0)
-      .setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", onClick);
-    parent.add(hit);
+    this.hit(parent, x, y, w, h, onClick);
   }
 
   private secondaryButton(
@@ -815,19 +1140,25 @@ export class PemimpinScene extends Phaser.Scene {
     onClick: () => void,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(x, y, w, h, 7);
-    g.lineStyle(1, enabled ? BORDER : PANEL_ALT, 1);
-    g.strokeRoundedRect(x, y, w, h, 7);
     parent.add(g);
-    this.label(parent, x + w / 2, y + h / 2, text, 9, enabled ? TEXT_CSS : MUTED_CSS).setOrigin(0.5);
+    if (enabled) {
+      bevelRect(g, x, y, w, h, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    } else {
+      wellRect(g, x, y, w, h, PAPER, { thickness: 1 });
+      ditherFill(g, x + 1, y + 1, w - 2, h - 2, PAPER, VGA.silver, DITHER.check25, 2);
+    }
+    this.label(parent, x + w / 2, y + Math.round((h - 15) / 2), text, 12, enabled ? INK : MUTED, {
+      originX: 0.5,
+      wrap: w - 10,
+      maxLines: 1,
+    });
     if (!enabled) return;
-    const hit = this.add
-      .rectangle(x, y, w, h, 0xffffff, 0.001)
-      .setOrigin(0, 0)
-      .setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", onClick);
-    parent.add(hit);
+    this.hit(parent, x, y, w, h, onClick);
   }
 
   private smallButton(
@@ -840,19 +1171,73 @@ export class PemimpinScene extends Phaser.Scene {
     onClick?: () => void,
   ): void {
     const g = this.add.graphics();
-    g.fillStyle(PANEL, 1);
-    g.fillRoundedRect(x, y, w, h, 5);
-    g.lineStyle(1, onClick ? BORDER : PANEL_ALT, 1);
-    g.strokeRoundedRect(x, y, w, h, 5);
     parent.add(g);
-    this.label(parent, x + w / 2, y + h / 2, text, 8, onClick ? TEXT_CSS : MUTED_CSS).setOrigin(0.5);
+    if (onClick) {
+      bevelRect(g, x, y, w, h, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    } else {
+      wellRect(g, x, y, w, h, PAPER, { thickness: 1 });
+      ditherFill(g, x + 1, y + 1, w - 2, h - 2, PAPER, VGA.silver, DITHER.check25, 2);
+    }
+    this.label(parent, x + w / 2, y + Math.round((h - 15) / 2), text, 12, onClick ? INK : MUTED, {
+      originX: 0.5,
+      wrap: w - 8,
+      maxLines: 1,
+    });
     if (!onClick) return;
-    const hit = this.add
-      .rectangle(x, y, w, h, 0xffffff, 0.001)
-      .setOrigin(0, 0)
-      .setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", onClick);
-    parent.add(hit);
+    this.hit(parent, x, y, w, h, onClick);
+  }
+
+  private emptyNote(
+    parent: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    text: string,
+  ): void {
+    const g = this.add.graphics();
+    parent.add(g);
+    wellRect(g, x, y, w, 24, PAPER, { thickness: 1 });
+    this.label(parent, x + 8, y + 4, text, 12, MUTED, { maxLines: 1, wrap: w - 16 });
+  }
+
+  private hit(
+    parent: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    onClick: () => void,
+  ): void {
+    const zone = this.add.zone(x + w / 2, y + h / 2, w, h).setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", onClick);
+    parent.add(zone);
+  }
+
+  /** Segmented meter in a sunken track: whole 2px on/off blocks, no tint. */
+  private meter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    value: number,
+    color: number,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.max(8, Math.round(w));
+    const ph = Math.max(4, Math.round(h));
+    wellRect(g, px, py, pw, ph, MIX.deepNavy, { thickness: 1 });
+    const inner = pw - 4;
+    const filled = Math.round((inner * clamp(value, 0, 100)) / 100);
+    for (let sx = 0; sx < filled; sx += 4) {
+      pixelRect(g, px + 2 + sx, py + 1, Math.min(2, filled - sx), ph - 2, color);
+    }
   }
 
   private label(
@@ -860,18 +1245,21 @@ export class PemimpinScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
-    style: Phaser.Types.GameObjects.Text.TextStyle = {},
+    size: PixelTextSize,
+    color: number,
+    options: LabelOptions = {},
   ): Phaser.GameObjects.Text {
-    const text = this.add.text(x, y, value, {
-      fontFamily: FONT,
-      fontSize: `${size}px`,
-      color,
-      ...style,
+    const style = pixelTextStyle(size, hex(color), {
+      bold: options.bold ?? false,
+      family: options.display ? "display" : "ui",
     });
-    parent.add(text);
-    return text;
+    if (options.wrap) style.wordWrap = { width: Math.max(8, Math.round(options.wrap)) };
+    const node = this.add
+      .text(x, y, value, style)
+      .setOrigin(options.originX ?? 0, options.originY ?? 0);
+    if (options.maxLines) node.setMaxLines(options.maxLines);
+    parent.add(node);
+    return node;
   }
 
   /* --------------------------------- actions -------------------------------- */

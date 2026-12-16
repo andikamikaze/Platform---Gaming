@@ -79,7 +79,7 @@ function helpBody(): HTMLElement {
     section("Goal", [
       `Reach the money target before the day limit runs out. Levels 1-${CAMPAIGN_MAX} are handcrafted scenarios; 101+ is the endless seeded generator.`,
       "Your starting money counts towards the target. Buying, feeding and selling all happen on the same day.",
-      "Each day has a limited number of sales (usually one species). The SALES chip shows the remaining quota.",
+      "Each day has a limited number of sales (usually one species). The SALES chip shows today's sales used against the daily quota.",
       "Next Day charges feed for the animals still in the barn. Starving animals lose maturity.",
     ]),
     section("Livestock & economy", [
@@ -89,10 +89,10 @@ function helpBody(): HTMLElement {
       "Buy and sell prices change per level (see the level note on the board).",
     ]),
     section("Controls", [
-      "Click a button on the board, or click an animal card to select that species.",
-      "1-3 or Left/Right select a species · B buys the maximum · S sells · F feeds 10 · G buys feed · N next day.",
-      "R restarts the level · H help · C cheats · P/Esc pause.",
-      "Touch pad: Select cycles species; Buy, Sell, Feed and Next Day act on the barn.",
+      "Click a management button on the board, or press 1-3 / Left-Right to select a species.",
+      "1-3 or Left/Right select a species · B (or Space/Enter) buys the maximum · S sells · F feeds 10 · G buys feed · N next day.",
+      "R restarts the level · H help · C cheats · P/Esc pause. On the result dialog: R replays, Enter/N/Space continues.",
+      "Touch pad: Select cycles species; Buy, Sell, Feed and Next Day act on the barn. Buy Feed is on the board or the G key.",
     ]),
     section("Campaign", [
       `Levels 1-${CAMPAIGN_MAX} are the handcrafted scenarios from the original game.`,
@@ -119,6 +119,7 @@ export const livestockEmpireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "day", label: "DAY", initial: "1/2" },

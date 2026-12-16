@@ -1,11 +1,31 @@
 /*
  * Phaser view for Domino. Rules, AI and campaign state live in
- * logic.ts/levels.ts/session.ts; this file draws the board and turns pointer,
+ * logic.ts/levels.ts/session.ts; this file draws the table and turns pointer,
  * keyboard and touch-pad input into moves.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, a silver
+ * chain window around a green felt well, beveled ivory tiles with pixel pips,
+ * a silver hand rack and sunken score cells. Game rules stay in the session.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   type DominoMove,
@@ -16,25 +36,35 @@ import {
 } from "./logic";
 import { DominoSession, MODE_NAMES, type DominoResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
+/* Domino has no cartridge entry yet: the fallback set supplies the accents. */
+const C = cartridge("domino");
 
-const TILE_FACE = 0xf8fafc;
-const TILE_EDGE = 0xcbd5e1;
-const TILE_DOT = 0x18181b;
-const TILE_SHADOW = 0x0b1220;
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const NAVY = VGA.navy;
+const DEEP_NAVY = MIX.deepNavy;
+const ACCENT = C.accent;
+const REWARD = C.reward;
+const DANGER = C.danger;
+const HINT = VGA.lime;
+const SELECTED = VGA.yellow;
+/* OS tooltip cream reads as old ivory at tile size. */
+const IVORY = 0xffffe1;
+const IVORY_SHADE = MIX.silverLight;
 
 const TILE_W = 52;
 const TILE_H = 34;
 const TILE_VERT_W = 34;
 const TILE_VERT_H = 52;
-const MINI_W = 34;
-const MINI_H = 22;
+const MINI_W = 28;
+const MINI_H = 14;
 const CHAIN_GAP = 3;
 const END_RADIUS = 20;
 const END_LEFT_X = END_RADIUS + 12;
@@ -83,13 +113,28 @@ const PIPS: Readonly<Record<number, readonly Pip[]>> = {
   ],
 };
 
+/* Small domino mark stamped on tile backs and the opponent plaque. */
+const DOMINO_MARK = [
+  ".####.",
+  ".#..#.",
+  ".#.#.#.",
+  ".####.",
+  ".#.#.#.",
+  ".#..#.",
+  ".####.",
+] as const;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 interface TileStyle {
   width?: number;
   height?: number;
   vertical?: boolean;
-  edge?: number;
-  edgeWidth?: number;
-  alpha?: number;
+  dim?: boolean;
+  selected?: boolean;
+  hint?: boolean;
 }
 
 export interface DominoSceneHooks {
@@ -107,12 +152,17 @@ export class DominoScene extends Phaser.Scene {
   private readonly hooks: DominoSceneHooks;
   readonly session: DominoSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private felt: Phaser.GameObjects.TileSprite | null = null;
   private oppLayer: Phaser.GameObjects.Container | null = null;
   private chainLayer: Phaser.GameObjects.Container | null = null;
   private handLayer: Phaser.GameObjects.Container | null = null;
   private boardBg: Phaser.GameObjects.Graphics | null = null;
+  private statusG: Phaser.GameObjects.Graphics | null = null;
   private oppLabel: Phaser.GameObjects.Text | null = null;
   private statusText: Phaser.GameObjects.Text | null = null;
+  private stateTag: Phaser.GameObjects.Text | null = null;
+  private scoreCells: Phaser.GameObjects.Text[] = [];
   private chainZone: Phaser.GameObjects.Zone | null = null;
 
   private selected: number | null = null;
@@ -120,6 +170,7 @@ export class DominoScene extends Phaser.Scene {
   private chainPan = 0;
   private chainDrag: ChainDrag | null = null;
   private chainOverflow = false;
+  private chainPop = 1;
   private flashMessage = "";
 
   private aiTimer: Phaser.Time.TimerEvent | null = null;
@@ -140,22 +191,59 @@ export class DominoScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        2,
+        2,
+        patternTexture(this, "domino-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0)
+      .setDepth(-3);
+    this.felt = this.add
+      .tileSprite(0, 0, 2, 2, patternTexture(this, "domino-felt", FELT, FELT_DEEP, DITHER.check25, 2))
+      .setOrigin(0)
+      .setDepth(1);
     this.boardBg = this.add.graphics().setDepth(0);
-    this.oppLayer = this.add.container(0, 0).setDepth(1);
-    this.chainLayer = this.add.container(0, 0).setDepth(2);
-    this.handLayer = this.add.container(0, 0).setDepth(3);
+    this.oppLayer = this.add.container(0, 0).setDepth(2);
+    this.chainLayer = this.add.container(0, 0).setDepth(3);
+    this.handLayer = this.add.container(0, 0).setDepth(4);
+    this.statusG = this.add.graphics().setDepth(9);
     this.oppLabel = this.add
-      .text(14, 10, "", { fontFamily: "monospace", fontSize: "11px", fontStyle: "bold", color: MUTED })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(10);
+    this.scoreCells = [0, 1, 2].map(() =>
+      this.add
+        .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+        .setOrigin(0.5)
+        .setDepth(10),
+    );
+    this.stateTag = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(CHROME_LIGHT), { bold: true }),
+        backgroundColor: hex(NAVY),
+        padding: { left: 4, right: 4, top: 1, bottom: 1 },
+      })
+      .setOrigin(1, 0.5)
       .setDepth(10);
     this.statusText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: TEXT, align: "center" })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK)))
       .setOrigin(0.5)
       .setDepth(10);
     this.chainZone = this.add.zone(0, 0, 10, 10).setOrigin(0).setInteractive();
     this.chainZone.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       this.chainDrag = { startX: pointer.x, startPan: this.chainPan };
     });
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
 
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -184,7 +272,9 @@ export class DominoScene extends Phaser.Scene {
 
   private syncOnline(): void {
     const state = this.session.state;
-    const key = this.session.onlineMode ? `${state.round}|${state.turn}|${state.chain.length}|${state.hands[0].length}|${state.hands[1].length}|${this.session.hand.length}` : "";
+    const key = this.session.onlineMode
+      ? `${state.round}|${state.turn}|${state.chain.length}|${state.hands[0].length}|${state.hands[1].length}|${this.session.hand.length}`
+      : "";
     if (key === "" || key === this.onlineKey) return;
     this.onlineKey = key;
     this.renderAll();
@@ -209,6 +299,7 @@ export class DominoScene extends Phaser.Scene {
     this.selected = null;
     this.oneShotHint = null;
     this.chainPan = 0;
+    this.chainPop = 1;
     this.renderAll();
     this.updateHud();
   }
@@ -221,6 +312,7 @@ export class DominoScene extends Phaser.Scene {
     this.selected = null;
     this.oneShotHint = null;
     this.chainPan = 0;
+    this.chainPop = 1;
     this.renderAll();
     this.updateHud();
   }
@@ -520,8 +612,26 @@ export class DominoScene extends Phaser.Scene {
   }
 
   private afterChange(): void {
+    if (this.session.state.last?.kind === "play") this.popChain();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Stepped pop on the newest chain tile, never a smooth curve. */
+  private popChain(): void {
+    this.chainPop = 1.3;
+    this.tweens.killTweensOf(this);
+    this.tweens.add({
+      targets: this,
+      chainPop: 1,
+      duration: 180,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onUpdate: () => this.renderChain(),
+      onComplete: () => {
+        this.chainPop = 1;
+        this.renderChain();
+      },
+    });
   }
 
   private flash(message: string): void {
@@ -600,17 +710,72 @@ export class DominoScene extends Phaser.Scene {
 
   private layout(): void {
     const { width } = this.scale;
-    const chainTop = 74;
-    const chainBottom = Math.max(chainTop + 80, this.scale.height - 150);
-    this.boardBg?.clear();
-    if (this.boardBg) {
-      this.boardBg.fillStyle(PANEL, 0.5);
-      this.boardBg.fillRoundedRect(8, chainTop - 6, width - 16, chainBottom - chainTop + 12, 14);
-      this.boardBg.lineStyle(1, BORDER, 0.7);
-      this.boardBg.strokeRoundedRect(8, chainTop - 6, width - 16, chainBottom - chainTop + 12, 14);
+    this.desktop?.setSize(width, this.scale.height);
+
+    const chainTop = this.chainTop;
+    const chainBottom = this.chainBottom;
+    const frameX = 6;
+    const frameY = chainTop - 4;
+    const frameW = width - 12;
+    const frameH = chainBottom - chainTop + 8;
+    this.felt
+      ?.setPosition(frameX + 4, frameY + 4)
+      .setSize(Math.max(8, frameW - 8), Math.max(8, frameH - 8));
+
+    const g = this.boardBg;
+    if (g) {
+      g.clear();
+
+      // Silver chain window with a black sunken well; felt fills the well.
+      hardShadow(g, frameX, frameY, frameW, frameH, 3);
+      bevelRect(g, frameX, frameY, frameW, frameH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      wellRect(g, frameX + 2, frameY + 2, frameW - 4, frameH - 4, INK, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+
+      // Top strip: opponent plaque on the left, three sunken score cells right.
+      const compact = width < 480;
+      const cellW = compact ? 56 : 72;
+      const cellH = 22;
+      const gap = 4;
+      const total = cellW * 3 + gap * 2;
+      const startX = width - 10 - total;
+      const top = 7;
+      for (let i = 0; i < 3; i += 1) {
+        wellRect(g, startX + i * (cellW + gap), top, cellW, cellH, PAPER, {
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      const plaqueW = Math.max(88, startX - 20);
+      bevelRect(g, 10, top, plaqueW, cellH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      stampSprite(g, DOMINO_MARK, { "#": INK }, 22, top + 11, 1);
+
+      this.oppLabel?.setPosition(32, top + Math.floor(cellH / 2));
+      this.scoreCells.forEach((text, index) => {
+        text.setPosition(
+          startX + index * (cellW + gap) + Math.floor(cellW / 2),
+          top + Math.floor(cellH / 2),
+        );
+      });
     }
+
     this.chainZone?.setPosition(CHAIN_VIEW_LEFT, chainTop);
     this.chainZone?.setSize(Math.max(40, width - CHAIN_VIEW_LEFT * 2), chainBottom - chainTop);
+
     this.renderAll();
   }
 
@@ -642,24 +807,36 @@ export class DominoScene extends Phaser.Scene {
     layer.removeAll(true);
     const oppSeat = otherSeat(this.session.mySeat);
     const hand = this.session.state.hands[oppSeat];
-    const name = this.seatName(oppSeat);
-    this.oppLabel?.setText(`${name} - ${hand.length} tiles`);
+    const name = this.seatName(oppSeat).toUpperCase().slice(0, 8);
+    this.oppLabel?.setText(`${name} \u00b7 ${hand.length}`);
 
     const reveal = this.session.cheats.reveal && !this.session.twoPlayer;
-    const gap = 4;
-    const perRow = Math.max(4, Math.floor((this.scale.width - 28 + gap) / (MINI_W + gap)));
+    const gap = 3;
+    const perRow = Math.max(4, Math.floor((this.scale.width - 24 + gap) / (MINI_W + gap)));
     const shown = hand.slice(0, perRow * 2);
     shown.forEach((tile, index) => {
       const row = Math.floor(index / perRow);
       const inRow = Math.min(perRow, shown.length - row * perRow);
       const rowWidth = inRow * MINI_W + (inRow - 1) * gap;
-      const x = (this.scale.width - rowWidth) / 2 + (index % perRow) * (MINI_W + gap);
-      const y = 32 + row * (MINI_H + gap);
+      const x = Math.floor((this.scale.width - rowWidth) / 2 + (index % perRow) * (MINI_W + gap));
+      const y = 34 + row * (MINI_H + gap);
       const graphics = this.add.graphics();
       if (reveal) this.drawTile(graphics, x, y, tile, { width: MINI_W, height: MINI_H });
       else this.drawBack(graphics, x, y, MINI_W, MINI_H);
       layer.add(graphics);
     });
+
+    if (hand.length > shown.length) {
+      const more = this.add
+        .text(
+          this.scale.width - 14,
+          34 + Math.floor(MINI_H / 2),
+          `+${hand.length - shown.length}`,
+          pixelTextStyle(12, hex(CHROME_LIGHT), { bold: true }),
+        )
+        .setOrigin(1, 0.5);
+      layer.add(more);
+    }
   }
 
   private renderChain(): void {
@@ -680,34 +857,46 @@ export class DominoScene extends Phaser.Scene {
     const contentWidth = total * scale;
     const overflow = Math.max(0, contentWidth - viewportWidth);
     this.chainOverflow = overflow > 0;
-    this.chainPan = Phaser.Math.Clamp(this.chainPan, -overflow / 2, overflow / 2);
+    this.chainPan = clamp(this.chainPan, -overflow / 2, overflow / 2);
 
     if (!entries.length) {
+      const plaqueW = Math.min(viewportWidth, 260);
+      const plaqueX = Math.floor(width / 2 - plaqueW / 2);
+      const plaqueY = Math.floor(midY - 12);
+      const graphics = this.add.graphics();
+      bevelRect(graphics, plaqueX, plaqueY, plaqueW, 24, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      layer.add(graphics);
       const empty = this.add
-        .text(width / 2, midY, "Play any tile to open the chain", {
-          fontFamily: "monospace",
-          fontSize: "13px",
-          color: MUTED,
-        })
+        .text(width / 2, midY, "PLAY ANY TILE TO START", pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
         .setOrigin(0.5);
       layer.add(empty);
     } else {
       let x = viewportLeft + (viewportWidth - contentWidth) / 2 + this.chainPan;
-      for (const entry of entries) {
+      entries.forEach((entry, index) => {
         const vertical = entry.L === entry.R;
         const baseW = vertical ? TILE_VERT_W : TILE_W;
         const baseH = vertical ? TILE_VERT_H : TILE_H;
         const w = baseW * scale;
         const tileH = baseH * scale;
+        const pop = index === entries.length - 1 ? this.chainPop : 1;
+        const drawW = w * pop;
+        const drawH = tileH * pop;
         const graphics = this.add.graphics();
-        this.drawTile(graphics, x, midY - tileH / 2, { a: entry.L, b: entry.R }, {
-          width: w,
-          height: tileH,
-          vertical,
-        });
+        this.drawTile(
+          graphics,
+          x + (w - drawW) / 2,
+          midY - drawH / 2,
+          { a: entry.L, b: entry.R },
+          { width: drawW, height: drawH, vertical },
+        );
         layer.add(graphics);
         x += w + CHAIN_GAP * scale;
-      }
+      });
     }
 
     const sides = this.selected === null ? [] : this.session.legalSides(this.selected);
@@ -715,32 +904,83 @@ export class DominoScene extends Phaser.Scene {
       sides.length === 2 && this.session.state.leftEnd !== this.session.state.rightEnd;
     this.drawEnd("L", END_LEFT_X, midY, this.session.state.leftEnd, ambiguous && sides.includes("L"));
     this.drawEnd("R", width - END_LEFT_X, midY, this.session.state.rightEnd, ambiguous && sides.includes("R"));
+
+    const stamp = this.chainStamp();
+    if (stamp) {
+      const tag = this.add
+        .text(width / 2, this.chainTop + 14, stamp.label, {
+          ...pixelTextStyle(12, hex(stamp.ink), { bold: true }),
+          backgroundColor: hex(stamp.bg),
+          padding: { left: 6, right: 6, top: 2, bottom: 2 },
+        })
+        .setOrigin(0.5);
+      layer.add(tag);
+    }
+  }
+
+  private chainStamp(): { label: string; ink: number; bg: number } | null {
+    const state = this.session.state;
+    if (state.over) {
+      const kind = state.endInfo?.kind;
+      if (kind === "locked") return { label: "BOARD LOCKED", ink: VGA.white, bg: DANGER };
+      if (kind === "target") return { label: "TARGET REACHED", ink: INK, bg: REWARD };
+      return { label: "DOMINO!", ink: VGA.white, bg: VGA.green };
+    }
+    if (state.passes > 0) return { label: `PASS ${state.passes}/2`, ink: INK, bg: SELECTED };
+    if (this.session.turnIsHuman && !this.session.legalTileIndexes().length) {
+      return this.session.canDraw
+        ? { label: "NO MATCH \u00b7 DRAW", ink: VGA.white, bg: DANGER }
+        : { label: "NO MATCH \u00b7 PASS", ink: VGA.white, bg: DANGER };
+    }
+    return null;
   }
 
   private drawEnd(side: Side, cx: number, cy: number, value: number | null, live: boolean): void {
     const layer = this.chainLayer;
     if (!layer) return;
+    const r = END_RADIUS;
     const graphics = this.add.graphics();
-    graphics.fillStyle(live ? ACCENT : PANEL, live ? 0.24 : 1);
-    graphics.fillCircle(cx, cy, END_RADIUS);
-    graphics.lineStyle(live ? 2.4 : 1, live ? ACCENT : BORDER, 1);
-    graphics.strokeCircle(cx, cy, END_RADIUS);
+
+    hardShadow(graphics, cx - r - 2, cy - r - 1, r * 2 + 4, r * 2 + 2, 2);
+    bevelRect(graphics, cx - r - 2, cy - r - 2, r * 2 + 4, r * 2 + 4, {
+      fill: live ? SELECTED : CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(graphics, cx - r + 2, cy - r + 2, r * 2 - 4, r * 2 - 4, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    if (live) {
+      const dir = side === "L" ? 1 : -1;
+      fillPolygon(
+        graphics,
+        [
+          [cx + dir * (r + 4), cy - 7],
+          [cx + dir * (r + 4), cy + 7],
+          [cx + dir * (r + 13), cy],
+        ],
+        SELECTED,
+      );
+    }
     layer.add(graphics);
 
     const label = this.add
-      .text(cx, cy, value === null ? "\u2013" : String(value), {
-        fontFamily: "monospace",
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: live ? TEXT : MUTED,
-      })
+      .text(cx, cy, value === null ? "\u2013" : String(value), pixelTextStyle(24, hex(value === null ? MIX.inkMuted : INK), { family: "display" }))
       .setOrigin(0.5);
     layer.add(label);
 
+    const caption = this.add
+      .text(cx, cy + r + 10, side === "L" ? "LEFT" : "RIGHT", pixelTextStyle(12, hex(CHROME_LIGHT), { bold: true }))
+      .setOrigin(0.5);
+    layer.add(caption);
+
     if (live) {
       const zone = this.add
-        .zone(cx, cy, END_RADIUS * 2, END_RADIUS * 2)
-        .setInteractive(new Phaser.Geom.Circle(END_RADIUS, END_RADIUS, END_RADIUS), Phaser.Geom.Circle.Contains);
+        .zone(cx, cy, r * 2, r * 2)
+        .setInteractive(new Phaser.Geom.Circle(r, r, r), Phaser.Geom.Circle.Contains);
       zone.on("pointerdown", () => this.chooseSide(side));
       layer.add(zone);
     }
@@ -748,10 +988,93 @@ export class DominoScene extends Phaser.Scene {
 
   private renderStatus(): void {
     const text = this.statusText;
+    const g = this.statusG;
+    const width = this.scale.width;
+    const height = this.scale.height;
+    const wellW = Math.min(width - 24, 620);
+    const wellX = Math.round((width - wellW) / 2);
+    const wellY = height - 144;
+    const wellH = 24;
+    const tag = this.statusTag();
+
+    if (g) {
+      g.clear();
+      hardShadow(g, wellX, wellY, wellW, wellH, 2);
+      wellRect(g, wellX, wellY, wellW, wellH, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      const tone = this.statusTone();
+      pixelRect(g, wellX + 2, wellY + 2, 5, wellH - 4, tone);
+      pixelRect(g, wellX + 9, wellY + 8, 8, 8, tone);
+      pixelRect(g, wellX + 9, wellY + 15, 8, 1, INK);
+      pixelRect(g, wellX + 16, wellY + 8, 1, 8, INK);
+    }
+
+    if (tag) {
+      this.stateTag?.setText(tag).setVisible(true).setPosition(wellX + wellW - 8, wellY + wellH / 2);
+    } else {
+      this.stateTag?.setVisible(false);
+    }
+
+    const [cellA, cellB, cellC] = this.scoreCellText();
+    this.scoreCells[0]?.setText(cellA);
+    this.scoreCells[1]?.setText(cellB);
+    this.scoreCells[2]?.setText(cellC);
+
     if (!text) return;
-    text.setPosition(this.scale.width / 2, this.scale.height - 132);
-    text.setWordWrapWidth(Math.max(120, this.scale.width - 28));
+    text.setPosition(Math.floor(width / 2), wellY + wellH / 2);
+    text.setWordWrapWidth(Math.max(120, wellW - (tag ? 72 : 28)));
     text.setText(this.statusMessage());
+  }
+
+  private statusTone(): number {
+    if (this.flashMessage) return DANGER;
+    if (this.session.state.over) return VGA.green;
+    if (this.session.handoffPending) return ACCENT;
+    if (this.session.turnIsHuman) {
+      if (!this.session.legalTileIndexes().length) return this.session.canDraw ? REWARD : DANGER;
+      return SELECTED;
+    }
+    return ACCENT;
+  }
+
+  private statusTag(): string {
+    const state = this.session.state;
+    if (state.over) return "OVER";
+    if (this.session.handoffPending) return "PASS";
+    if (this.session.turnIsHuman) {
+      if (!this.session.legalTileIndexes().length) return this.session.canDraw ? "DRAW" : "PASS";
+      return "PLAY";
+    }
+    if (this.session.onlineMode || this.session.twoPlayer) return `P${state.turn + 1}`;
+    return "BOT";
+  }
+
+  private scoreCellText(): [string, string, string] {
+    const state = this.session.state;
+    const fives = state.mode === "fives" || this.session.onlineMode;
+    if (fives) {
+      return [
+        `${this.seatShort(0)} ${state.score[0]}`,
+        `${this.seatShort(1)} ${state.score[1]}`,
+        `YARD ${state.boneyard.length}`,
+      ];
+    }
+    return [
+      `${this.seatShort(0)} ${state.hands[0].length}`,
+      `${this.seatShort(1)} ${state.hands[1].length}`,
+      `YARD ${state.boneyard.length}`,
+    ];
+  }
+
+  private seatShort(seat: 0 | 1): string {
+    if (this.session.onlineMode) {
+      return (this.session.online?.names[seat] ?? `P${seat + 1}`).slice(0, 4).toUpperCase();
+    }
+    if (this.session.twoPlayer) return `P${seat + 1}`;
+    return seat === 0 ? "YOU" : "BOT";
   }
 
   private statusMessage(): string {
@@ -809,52 +1132,69 @@ export class DominoScene extends Phaser.Scene {
     layer.removeAll(true);
     if (this.session.handoffPending) return;
     const hand = this.session.hand;
-    if (!hand.length) return;
-
     const width = this.scale.width;
+    const height = this.scale.height;
     const margin = 14;
+
+    if (!hand.length) {
+      const rackH = 46;
+      const rackY = height - 12 - rackH;
+      const graphics = this.add.graphics();
+      this.drawRack(graphics, margin, rackY, width - margin * 2, rackH);
+      layer.add(graphics);
+      const empty = this.add
+        .text(width / 2, rackY + rackH / 2, "HAND EMPTY", pixelTextStyle(12, hex(CHROME), { bold: true }))
+        .setOrigin(0.5);
+      layer.add(empty);
+      return;
+    }
+
     const gap = 5;
     const available = width - margin * 2;
     const minW = 30;
     const maxPerRow = Math.max(1, Math.floor((available + gap) / (minW + gap)));
     const rows = Math.max(1, Math.ceil(hand.length / maxPerRow));
     const perRow = Math.ceil(hand.length / rows);
-    const tileW = Math.min(64, (available - gap * (perRow - 1)) / perRow);
-    const tileH = tileW * 0.68;
+    const tileW = Math.max(
+      20,
+      Math.floor(Math.min(64, (available - gap * (perRow - 1)) / perRow)),
+    );
+    const tileH = Math.floor(tileW * 0.68);
     const rowGap = 4;
     const totalH = rows * tileH + (rows - 1) * rowGap;
-    const baseY = this.scale.height - 12 - totalH;
+    const baseY = height - 12 - totalH;
     const legal = new Set(this.session.legalTileIndexes());
     const hint = this.currentHint();
+
+    const rack = this.add.graphics();
+    this.drawRack(rack, margin - 8, baseY - 10, width - (margin - 8) * 2, totalH + 14);
+    layer.add(rack);
 
     hand.forEach((tile, index) => {
       const row = Math.floor(index / perRow);
       const inRow = Math.min(perRow, hand.length - row * perRow);
       const rowWidth = inRow * tileW + (inRow - 1) * gap;
-      const x = (width - rowWidth) / 2 + (index % perRow) * (tileW + gap);
+      const x = Math.floor((width - rowWidth) / 2 + (index % perRow) * (tileW + gap));
       const y = baseY + row * (tileH + rowGap);
       const isLegal = legal.has(index);
       const isSelected = this.selected === index;
       const isHint = hint?.tileIdx === index;
       const graphics = this.add.graphics();
-      this.drawTile(graphics, x, isSelected ? y - 3 : y, tile, {
+      this.drawTile(graphics, x, isSelected ? y - 4 : y, tile, {
         width: tileW,
         height: tileH,
-        edge: isHint ? HINT : isSelected ? ACCENT : isLegal ? 0x94a3b8 : TILE_EDGE,
-        edgeWidth: isHint || isSelected ? 2.6 : isLegal ? 1.8 : 1,
-        alpha: isLegal ? 1 : 0.42,
+        dim: !isLegal,
+        selected: isSelected,
+        hint: isHint,
       });
       layer.add(graphics);
 
       if (isHint && hint) {
         const badge = this.add
-          .text(x + tileW - 3, y - 6, hint.side, {
-            fontFamily: "monospace",
-            fontSize: "9px",
-            fontStyle: "bold",
-            color: TEXT,
-            backgroundColor: "#B7791F",
-            padding: { left: 3, right: 3, top: 1, bottom: 1 },
+          .text(x + tileW - 2, y - 10, hint.side, {
+            ...pixelTextStyle(12, hex(INK), { bold: true }),
+            backgroundColor: hex(HINT),
+            padding: { left: 3, right: 3, top: 0, bottom: 0 },
           })
           .setOrigin(1, 0);
         layer.add(badge);
@@ -901,39 +1241,81 @@ export class DominoScene extends Phaser.Scene {
     style: TileStyle = {},
   ): void {
     const vertical = Boolean(style.vertical);
-    const width = style.width ?? (vertical ? TILE_VERT_W : TILE_W);
-    const height = style.height ?? (vertical ? TILE_VERT_H : TILE_H);
-    graphics.setAlpha(style.alpha ?? 1);
-    graphics.fillStyle(TILE_SHADOW, 0.8);
-    graphics.fillRoundedRect(x + 2, y + 3, width, height, 5);
-    graphics.fillStyle(TILE_FACE, 1);
-    graphics.fillRoundedRect(x, y, width, height, 5);
-    graphics.lineStyle(style.edgeWidth ?? 1, style.edge ?? TILE_EDGE, 1);
-    graphics.strokeRoundedRect(x, y, width, height, 5);
+    const width = Math.round(style.width ?? (vertical ? TILE_VERT_W : TILE_W));
+    const height = Math.round(style.height ?? (vertical ? TILE_VERT_H : TILE_H));
+    const px = Math.round(x);
+    const py = Math.round(y);
+    if (width < 8 || height < 8) return;
 
-    const radius = Math.max(1.1, Math.min(width, height) * 0.08);
-    graphics.fillStyle(TILE_DOT, 1);
+    const dim = Boolean(style.dim);
+    const face = dim ? MIX.silverLight : IVORY;
+    const shade = dim ? VGA.gray : CHROME_DARK;
+    const pip = dim ? VGA.gray : INK;
+
+    // Raised ivory slab: hard shadow, white bevel light, ink bevel dark.
+    hardShadow(graphics, px, py, width, height, 2);
+    bevelRect(graphics, px, py, width, height, {
+      fill: face,
+      light: CHROME_LIGHT,
+      dark: shade,
+      thickness: 2,
+    });
+    if (!dim) pixelRect(graphics, px + 2, py + height - 3, width - 4, 1, IVORY_SHADE);
+
     if (vertical) {
-      const halfH = height / 2;
-      graphics.lineStyle(1.2, TILE_EDGE, 1);
-      graphics.lineBetween(x + 4, y + halfH, x + width - 4, y + halfH);
-      for (const [px, py] of PIPS[tile.a] ?? []) {
-        graphics.fillCircle(x + px * width, y + py * halfH, radius);
-      }
-      for (const [px, py] of PIPS[tile.b] ?? []) {
-        graphics.fillCircle(x + px * width, y + halfH + py * halfH, radius);
-      }
+      const half = Math.floor(height / 2);
+      const inset = Math.max(2, Math.min(4, Math.floor(width * 0.12)));
+      pixelRect(graphics, px + inset, py + half - 1, width - inset * 2, 2, pip);
+      this.drawPips(graphics, tile.a, px, py, width, half, pip);
+      this.drawPips(graphics, tile.b, px, py + half, width, half, pip);
     } else {
-      const halfW = width / 2;
-      graphics.lineStyle(1.2, TILE_EDGE, 1);
-      graphics.lineBetween(x + halfW, y + 4, x + halfW, y + height - 4);
-      for (const [px, py] of PIPS[tile.a] ?? []) {
-        graphics.fillCircle(x + px * halfW, y + py * height, radius);
-      }
-      for (const [px, py] of PIPS[tile.b] ?? []) {
-        graphics.fillCircle(x + halfW + px * halfW, y + py * height, radius);
-      }
+      const half = Math.floor(width / 2);
+      const inset = Math.max(2, Math.min(4, Math.floor(height * 0.12)));
+      pixelRect(graphics, px + half - 1, py + inset, 2, height - inset * 2, pip);
+      this.drawPips(graphics, tile.a, px, py, half, height, pip);
+      this.drawPips(graphics, tile.b, px + half, py, half, height, pip);
     }
+
+    if (style.hint) this.frame(graphics, px - 2, py - 2, width + 4, height + 4, HINT, 2);
+    else if (style.selected) this.frame(graphics, px - 2, py - 2, width + 4, height + 4, SELECTED, 2);
+  }
+
+  private drawPips(
+    g: Phaser.GameObjects.Graphics,
+    value: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const pips = PIPS[value] ?? [];
+    const radius = Math.max(1, Math.min(3, Math.floor(Math.min(w, h) * 0.1)));
+    for (const [nx, ny] of pips) {
+      const cx = Math.round(x + nx * w);
+      const cy = Math.round(y + ny * h);
+      if (radius <= 1) pixelRect(g, cx - 1, cy - 1, 2, 2, color);
+      else pixelEllipse(g, cx, cy, radius, radius, color);
+    }
+  }
+
+  private frame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    t = 2,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.round(w);
+    const ph = Math.round(h);
+    pixelRect(g, px, py, pw, t, color);
+    pixelRect(g, px, py + ph - t, pw, t, color);
+    pixelRect(g, px, py, t, ph, color);
+    pixelRect(g, px + pw - t, py, t, ph, color);
   }
 
   private drawBack(
@@ -943,26 +1325,68 @@ export class DominoScene extends Phaser.Scene {
     width: number,
     height: number,
   ): void {
-    graphics.fillStyle(TILE_SHADOW, 0.8);
-    graphics.fillRoundedRect(x + 2, y + 2, width, height, 4);
-    graphics.fillStyle(0x334155, 1);
-    graphics.fillRoundedRect(x, y, width, height, 4);
-    graphics.lineStyle(1, 0x64748b, 1);
-    graphics.strokeRoundedRect(x, y, width, height, 4);
-    graphics.lineStyle(1, 0x475569, 1);
-    graphics.strokeRoundedRect(x + 3, y + 3, width - 6, height - 6, 3);
-    graphics.lineStyle(1.4, 0x64748b, 0.8);
-    const innerX = x + 4;
-    const innerY = y + 4;
-    const innerW = Math.max(1, width - 8);
-    const innerH = Math.max(1, height - 8);
-    for (let offset = -innerH; offset < innerW; offset += 7) {
-      const x1 = innerX + Math.max(0, offset);
-      const y1 = innerY + Math.max(0, -offset);
-      const x2 = innerX + Math.min(innerW, offset + innerH);
-      const y2 = innerY + Math.min(innerH, innerW - offset);
-      if (x1 < x2) graphics.lineBetween(x1, y1, x2, y2);
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(width);
+    const h = Math.round(height);
+    if (w < 8 || h < 8) return;
+
+    hardShadow(graphics, px, py, w, h, 2);
+    bevelRect(graphics, px, py, w, h, {
+      fill: NAVY,
+      light: VGA.blue,
+      dark: INK,
+      thickness: 2,
+    });
+    wellRect(graphics, px + 3, py + 3, w - 6, h - 6, DEEP_NAVY, {
+      light: INK,
+      dark: VGA.blue,
+      thickness: 1,
+    });
+
+    const innerX = px + 4;
+    const innerY = py + 4;
+    const innerW = w - 8;
+    const innerH = h - 8;
+    if (innerW >= 8 && innerH >= 6) {
+      for (let offset = -innerH; offset < innerW; offset += 6) {
+        const x1 = innerX + Math.max(0, offset);
+        const y1 = innerY + Math.max(0, -offset);
+        const x2 = innerX + Math.min(innerW, offset + innerH);
+        const y2 = innerY + Math.min(innerH, innerW - offset);
+        if (x1 < x2) pixelLine(graphics, x1, y1, x2, y2, NAVY, 1);
+      }
     }
+    if (w >= 20 && h >= 12) {
+      stampSprite(graphics, DOMINO_MARK, { "#": CHROME_LIGHT }, px + Math.floor(w / 2), py + Math.floor(h / 2), 1);
+    }
+  }
+
+  private drawRack(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.round(w);
+    const ph = Math.round(h);
+    if (pw < 16 || ph < 16) return;
+    hardShadow(g, px, py, pw, ph, 3);
+    bevelRect(g, px, py, pw, ph, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, px + 4, py + 4, pw - 8, ph - 8, DEEP_NAVY, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, px + 6, py + 6, pw - 12, 1, NAVY);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -1116,6 +1540,7 @@ export class DominoScene extends Phaser.Scene {
     this.selected = null;
     this.oneShotHint = null;
     this.chainPan = 0;
+    this.chainPop = 1;
     this.renderAll();
     this.updateHud();
   }
@@ -1178,6 +1603,7 @@ export class DominoScene extends Phaser.Scene {
     this.selected = null;
     this.oneShotHint = null;
     this.chainPan = 0;
+    this.chainPop = 1;
     this.lastHandoffKey = "";
     this.renderAll();
     this.updateHud();

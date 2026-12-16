@@ -72,13 +72,13 @@ function helpBody(): HTMLElement {
       "Knock down as many pins as you can - a strike (all 10 on the first ball) scores 10 plus your next two rolls, a spare scores 10 plus your next roll.",
     ]),
     section("Desktop", [
-      "Move the mouse over the lane to aim. Hold the mouse button (or Space) to charge power, release to bowl. The bright band on the meter is the sweet spot.",
-      "Left/Right aim, A/S/D hook left / straight / right. While the ball rolls, move the mouse or press Left/Right to steer it.",
+      "Move the mouse over the lane to aim. Hold the mouse button (or Space) to charge power, release to bowl. The bracket over the segmented meter marks the sweet spot.",
+      "Left/Right aim, A/S/D hook left / straight / right - the L / C / R cells show the current hook. While the ball rolls, move the mouse or press Left/Right to steer it.",
       "I hint, H help, C cheats, M sound, P pause, R restart, Esc closes dialogs.",
     ]),
     section("Mobile", [
       "Drag on the lane to aim, then hold and release the Bowl pad button to charge.",
-      "After release, use the pad's left/right keys to steer the ball. Up/down cycles the hook.",
+      "Pad: left/right aims (and steers while the ball rolls), up/down cycles the hook, Hint picks a line.",
     ]),
     section("Rules", [
       "Ten frames; two rolls per frame (three in the tenth after a strike or spare).",
@@ -104,6 +104,7 @@ export const bowlingGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "target", label: "TARGET", initial: "40" },

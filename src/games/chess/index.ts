@@ -137,6 +137,7 @@ export const chessGame: GameDefinition = {
     layouts: ["single", "hotseat"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "WHITE" },
       { key: "status", label: "STATUS", initial: "White to move" },

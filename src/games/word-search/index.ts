@@ -127,11 +127,12 @@ function helpBody(): HTMLElement {
     ]),
     section("Selecting a word", [
       "Drag from the first letter to the last, or tap the first letter and then the last.",
-      "Only straight lines count. A correct line marks the word as found.",
+      "The start cell gets a navy corner square and the far end an arrow marker; the pad cursor is marked by corner ticks outside its cell.",
+      "Only straight lines count. A correct line marks the word as found, stamped with a tick in the list and a green line on the grid.",
       "A wrong line counts as a miss; a non-straight line is rejected without a miss.",
     ]),
     section("Hints", [
-      "After two misses in a row a hint reveals where one hidden word starts; the first cell pulses amber.",
+      "After two misses in a row a hint reveals where one hidden word starts; that cell gets corner brackets and a diamond marker.",
       "Finding a word resets your misses. Hints also appear in the side list.",
     ]),
     section("Desktop", [
@@ -161,6 +162,7 @@ export const wordSearchGame: GameDefinition = {
       "Find hidden words in a 10x10 grid across 100 handcrafted levels, then endless generated levels from 101+. Drag, tap or use the keyboard.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

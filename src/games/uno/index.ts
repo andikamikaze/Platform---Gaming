@@ -136,7 +136,7 @@ function helpBody(): HTMLElement {
       "Campaign: 100 handcrafted levels, then endless from level 101+. Every deal is seeded and validated so you start with a playable opening. Win to advance; lose and the same scenario is retried with the same deal.",
     ]),
     section("Controls", [
-      "Left/Right select - Enter play - D draw - 1-4 pick a wild color.",
+      "Left/Right select - Enter play - D draw - 1-4 pick a wild color (Esc or a tap outside cancels).",
       "H help - C cheats - P pause - R restart.",
       "Mobile: tap cards or use the pad below the board (Prev, Play, Next, Draw, Hint, Mode).",
     ]),
@@ -160,6 +160,7 @@ export const unoGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: true,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "status", label: "STATUS", initial: "Ready" },

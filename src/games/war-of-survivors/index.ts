@@ -132,14 +132,15 @@ function helpBody(): HTMLElement {
       "Boosted zones (marked with a star) give +1 to their first loot roll.",
     ]),
     section("Keys", [
-      "1-5 Rest / Scavenge / Guard / Board / Heal.",
-      "G Dig - B Build - T Scout.",
-      "Z X V Ruins / Market / Clinic - arrows cycle survivor (left/right) and zone (up/down).",
-      "Enter End Day - I hint - R restart - N next level.",
+      "1-5 assign Rest / Scavenge / Guard / Board / Heal to the selected survivor.",
+      "G Dig - B Build - T Scout (all three use the selected bunker room).",
+      "Z X V scavenge Ruins / Market / Clinic - arrows cycle survivor (left/right) and zone (up/down).",
+      "Enter or Space End Day - I hint - R restart - N next level.",
       "H help - C cheats - P pause - Esc close overlays.",
     ]),
     section("Touch pad", [
       "D-pad cycles survivor and zone. Action buttons assign the same five house actions, plus Dig, Build, Scout, End Day and Hint.",
+      "Scav uses the zone you picked last; the zone buttons set it.",
     ]),
     section("Campaign", [
       "Progress and the best score are stored in the gamespace.v2.war-of-survivors namespace.",
@@ -165,6 +166,7 @@ export const warOfSurvivorsGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "Ready" },
       { key: "level", label: "LEVEL", initial: "1/100" },

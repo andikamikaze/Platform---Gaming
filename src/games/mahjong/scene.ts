@@ -1,10 +1,25 @@
 /*
  * Phaser view for Mahjong Solitaire. Rules, dealing and campaign state live
- * in logic.ts/session.ts; this file draws the stacked tile board and turns
- * pointer, keyboard and pad input into session actions.
+ * in logic.ts/session.ts; this file draws the OS 9x table - a silver window on
+ * a dithered teal desktop, sunken HUD wells, a green felt well and ivory
+ * beveled tiles with stamped VGA suit marks - and turns pointer, keyboard and
+ * pad input into session actions.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   allPairs,
@@ -17,10 +32,6 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { MahjongSession, formatTime, levelLabel, type PickOutcome, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-
 const TILE_W = 46;
 const TILE_H = 56;
 const HALF_W = 23;
@@ -28,17 +39,65 @@ const HALF_H = 28;
 const LAYER_X = 5;
 const LAYER_Y = 6;
 
-const FACE = 0xf8fafc;
-const FACE_SHADOW = 0x0b1220;
-const FACE_EDGE = 0xcbd5e1;
-const SELECT_EDGE = 0x0f172a;
-const REVEAL_EDGE = 0xa5b4fc;
-const HINT_EDGE = 0x059669;
-const CURSOR_EDGE = 0x64748b;
-const DOT_COLOR = 0x4f46e5;
-const BAMBOO_COLOR = 0x059669;
-const DOT_TEXT = "#4f46e5";
-const BAMBOO_TEXT = "#059669";
+const DESKTOP_KEY = "mahjong-desktop";
+const TITLE_H = 22;
+const WELL_LABELS = ["TILES", "TIME", "SHUFFLE"] as const;
+
+/* OS 9x chrome plus the mahjong table roles. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  silverLight: MIX.silverLight,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  felt: VGA.green,
+  feltDeep: MIX.deepGreen,
+  ivory: VGA.white,
+  ivoryShade: MIX.silverLight,
+  tileEdge: VGA.gray,
+  tileDim: VGA.silver,
+  tileDimLight: MIX.silverLight,
+  select: VGA.yellow,
+  hint: VGA.lime,
+  reveal: VGA.green,
+  cursor: VGA.navy,
+  dot: VGA.navy,
+  bamboo: VGA.green,
+} as const;
+
+/* Chunky stamped marks: a 3x5 digit, a dot pip and a bamboo stalk. */
+const DIGITS: Readonly<Record<number, readonly string[]>> = {
+  1: ["..#", ".##", "..#", "..#", "###"],
+  2: ["###", "..#", "###", "#..", "###"],
+  3: ["###", "..#", "###", "..#", "###"],
+  4: ["#.#", "#.#", "###", "..#", "..#"],
+  5: ["###", "#..", "###", "..#", "###"],
+  6: ["###", "#..", "###", "#.#", "###"],
+  7: ["###", "..#", "..#", "..#", "..#"],
+  8: ["###", "#.#", "###", "#.#", "###"],
+  9: ["###", "#.#", "###", "..#", "###"],
+};
+
+const DOT_PIP = [".#.", "###", ".#."] as const;
+const DOT_SINGLE = [".###.", "#...#", "#...#", "#...#", ".###."] as const;
+const BAMBOO_PIP = [".#.", ".#.", "###", ".#.", "###", ".#."] as const;
+
+const TITLE_ICON = [
+  ".#####.",
+  "#.....#",
+  "#..Y..#",
+  "#.YYY.#",
+  "#..Y..#",
+  "#.....#",
+  ".#####.",
+] as const;
 
 type Pip = readonly [number, number];
 
@@ -72,13 +131,13 @@ interface TileFlags {
   hint: boolean;
   reveal: boolean;
   cursor: boolean;
+  matched: boolean;
 }
 
 interface TileNode {
   root: Phaser.GameObjects.Container;
   fx: Phaser.GameObjects.Container;
   graphics: Phaser.GameObjects.Graphics;
-  label: Phaser.GameObjects.Text;
 }
 
 interface BoardTransform {
@@ -91,6 +150,63 @@ interface BoardTransform {
   maxY: number;
 }
 
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  tableX: number;
+  tableY: number;
+  tableW: number;
+  tableH: number;
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 4,
+    titleY: 4,
+    titleW: 792,
+    hudY: 34,
+    hudH: 46,
+    wells: [],
+    tableX: 8,
+    tableY: 90,
+    tableW: 784,
+    tableH: 500,
+  };
+}
+
+/** Four-frame stepped ease; no curves, just discrete pixel-era steps. */
+function steppedEase(t: number): number {
+  return Math.floor(t * 4) / 4;
+}
+
+/** Pulls the classic pip grid in and down so the rank stamp owns the corner. */
+function pipPoint(x: number, y: number): [number, number] {
+  return [Math.round(23 + (x - 23) * 0.8), Math.round(28 + (y - 28) * 0.8 + 4)];
+}
+
 export interface MahjongSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
@@ -101,9 +217,15 @@ export class MahjongScene extends Phaser.Scene {
   private readonly hooks: MahjongSceneHooks;
   private readonly session: MahjongSession;
 
-  private boardBg: Phaser.GameObjects.Graphics | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private readonly wellLabels: Phaser.GameObjects.Text[] = [];
+  private readonly wellValues: Phaser.GameObjects.Text[] = [];
   private readonly tileNodes = new Map<string, TileNode>();
+  private metrics: Metrics = defaultMetrics();
   private transform: BoardTransform = {
     scale: 1,
     offsetX: 0,
@@ -132,16 +254,47 @@ export class MahjongScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardBg = this.add.graphics().setDepth(0);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+    this.chrome = this.add.graphics().setDepth(0);
     this.boardLayer = this.add.container(0, 0).setDepth(1);
+
+    this.titleText = this.add
+      .text(0, 0, "MAHJONG.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5);
+
+    for (const label of WELL_LABELS) {
+      this.wellLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+      this.wellValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+    }
+
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 12, right: 12, top: 6, bottom: 6 },
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(COL.title),
+        padding: { left: 10, right: 10, top: 5, bottom: 5 },
         align: "center",
       })
       .setOrigin(0.5)
@@ -279,7 +432,7 @@ export class MahjongScene extends Phaser.Scene {
     this.hooks.onCheats();
   }
 
-  /* --------------------------------- board ---------------------------------- */
+  /* --------------------------------- layout ---------------------------------- */
 
   private baseTopLeft(position: MahjongPosition): { x: number; y: number } {
     return {
@@ -288,8 +441,60 @@ export class MahjongScene extends Phaser.Scene {
     };
   }
 
+  private computeMetrics(): void {
+    const width = this.scale.width;
+    const height = this.scale.height;
+    const margin = Math.max(6, Math.min(14, Math.round(Math.min(width, height) * 0.02)));
+    const winX = margin;
+    const winY = margin;
+    const winW = Math.max(240, width - margin * 2);
+    const winH = Math.max(200, height - margin * 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+
+    const innerX = winX + 8;
+    const innerW = winW - 16;
+    const compact = winH < 380;
+    const hudH = compact ? 36 : 46;
+    const hudY = titleY + TITLE_H + 8;
+    const gap = 6;
+
+    const tableX = innerX;
+    const tableY = hudY + hudH + gap;
+    const tableW = innerW;
+    const tableH = Math.max(80, winY + winH - 8 - tableY);
+
+    const wellGap = 6;
+    const wellW = Math.max(40, Math.floor((innerW - wellGap * 2) / 3));
+    const wells: WellBox[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+    }
+
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      hudY,
+      hudH,
+      wells,
+      tableX,
+      tableY,
+      tableW,
+      tableH,
+    };
+  }
+
   private computeTransform(): void {
-    const { width, height } = this.scale;
+    const m = this.metrics;
     const positions = [...this.session.level.layout, ...this.session.tiles];
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
@@ -310,15 +515,13 @@ export class MahjongScene extends Phaser.Scene {
     }
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
-    const margin = 20;
-    const scale = Math.max(
-      0.25,
-      Math.min((width - margin * 2) / spanX, (height - margin * 2) / spanY, 2.4),
-    );
+    const availW = Math.max(80, m.tableW - 24);
+    const availH = Math.max(80, m.tableH - 24);
+    const scale = Math.max(0.2, Math.min(availW / spanX, availH / spanY, 2.4));
     this.transform = {
       scale,
-      offsetX: (width - spanX * scale) / 2 - minX * scale,
-      offsetY: (height - spanY * scale) / 2 - minY * scale,
+      offsetX: m.tableX + (m.tableW - spanX * scale) / 2 - minX * scale,
+      offsetY: m.tableY + (m.tableH - spanY * scale) / 2 - minY * scale,
       minX,
       minY,
       maxX,
@@ -326,61 +529,57 @@ export class MahjongScene extends Phaser.Scene {
     };
   }
 
-  private drawBoardBackground(): void {
-    const graphics = this.boardBg;
-    if (!graphics) return;
-    const { scale, offsetX, offsetY, minX, minY, maxX, maxY } = this.transform;
-    const left = minX * scale + offsetX - 12;
-    const top = minY * scale + offsetY - 12;
-    const width = (maxX - minX) * scale + 24;
-    const height = (maxY - minY) * scale + 24;
-    graphics.clear();
-    graphics.fillStyle(PANEL, 0.72);
-    graphics.fillRoundedRect(left, top, width, height, 14);
-    graphics.lineStyle(1, EDGE, 0.9);
-    graphics.strokeRoundedRect(left, top, width, height, 14);
-  }
-
   private layout(): void {
+    this.computeMetrics();
     this.computeTransform();
-    this.drawBoardBackground();
+    this.paintBoard();
     const { scale, offsetX, offsetY } = this.transform;
     for (const [id, node] of this.tileNodes) {
       const tile = this.session.tiles.find((entry) => entry.id === id);
       if (!tile) continue;
       const topLeft = this.baseTopLeft(tile);
-      node.root.setPosition(topLeft.x * scale + offsetX, topLeft.y * scale + offsetY);
+      node.root.setPosition(
+        Math.round(topLeft.x * scale + offsetX),
+        Math.round(topLeft.y * scale + offsetY),
+      );
       node.root.setScale(scale);
     }
+  }
+
+  private paintBoard(): void {
+    this.drawChrome();
+    this.positionText();
     this.positionToast();
   }
+
+  /* --------------------------------- board ---------------------------------- */
 
   private rebuildBoard(): void {
     this.clearHint();
     for (const node of this.tileNodes.values()) node.root.destroy(true);
     this.tileNodes.clear();
+    this.computeMetrics();
     this.computeTransform();
-    this.drawBoardBackground();
 
     const ordered = [...this.session.tiles].sort(
       (a, b) => a.layer - b.layer || a.row - b.row || a.col - b.col,
     );
     for (const tile of ordered) this.createTile(tile);
     this.refreshStates();
-    this.positionToast();
+    this.paintBoard();
   }
 
   private createTile(tile: MahjongTile): void {
     const graphics = this.add.graphics();
-    const label = this.add
-      .text(4, 5, "", { fontFamily: "monospace", fontSize: "8px", fontStyle: "bold", color: DOT_TEXT })
-      .setOrigin(0, 0);
-    const fx = this.add.container(0, 0, [graphics, label]);
+    const fx = this.add.container(0, 0, [graphics]);
     const root = this.add.container(0, 0, [fx]);
 
     const { scale, offsetX, offsetY } = this.transform;
     const topLeft = this.baseTopLeft(tile);
-    root.setPosition(topLeft.x * scale + offsetX, topLeft.y * scale + offsetY);
+    root.setPosition(
+      Math.round(topLeft.x * scale + offsetX),
+      Math.round(topLeft.y * scale + offsetY),
+    );
     root.setScale(scale);
 
     graphics.setInteractive(
@@ -390,51 +589,103 @@ export class MahjongScene extends Phaser.Scene {
     graphics.on("pointerdown", () => this.onTileTap(tile.id));
 
     this.boardLayer?.add(root);
-    this.tileNodes.set(tile.id, { root, fx, graphics, label });
+    this.tileNodes.set(tile.id, { root, fx, graphics });
   }
 
-  private drawTile(graphics: Phaser.GameObjects.Graphics, tile: MahjongTile, flags: TileFlags): void {
+  private drawTile(
+    graphics: Phaser.GameObjects.Graphics,
+    tile: MahjongTile,
+    flags: TileFlags,
+  ): void {
     graphics.clear();
-    graphics.fillStyle(FACE_SHADOW, 0.85);
-    graphics.fillRoundedRect(3, 4, TILE_W, TILE_H, 6);
-    graphics.fillStyle(FACE, 1);
-    graphics.fillRoundedRect(0, 0, TILE_W, TILE_H, 6);
+    const dim = !flags.free && !flags.matched;
+    const face = dim ? COL.tileDim : COL.ivory;
+    const light = dim ? COL.tileDimLight : COL.frameLight;
+    const dark = dim ? VGA.gray : COL.tileEdge;
+    const ink = dim ? COL.muted : COL.ink;
+    const dotInk = dim ? VGA.gray : COL.dot;
+    const bambooInk = dim ? VGA.gray : COL.bamboo;
 
-    const edge = flags.hint
-      ? HINT_EDGE
-      : flags.selected
-        ? SELECT_EDGE
-        : flags.reveal
-          ? REVEAL_EDGE
-          : flags.cursor
-            ? CURSOR_EDGE
-            : FACE_EDGE;
-    graphics.lineStyle(flags.selected || flags.hint ? 2.4 : 1.4, edge, 1);
-    graphics.strokeRoundedRect(0, 0, TILE_W, TILE_H, 6);
-    if (flags.cursor && !flags.selected) {
-      graphics.lineStyle(1.2, CURSOR_EDGE, 0.9);
-      graphics.strokeRoundedRect(3.5, 3.5, TILE_W - 7, TILE_H - 7, 4);
-    }
+    // Hard offset shadow: depth without blur.
+    pixelRect(graphics, 2, 3, TILE_W, TILE_H, COL.feltDeep);
+
+    bevelRect(graphics, 0, 0, TILE_W, TILE_H, { fill: face, light, dark, thickness: 2 });
+
+    // Recessed face keyline.
+    const keyline = dim ? VGA.gray : COL.ivoryShade;
+    pixelRect(graphics, 3, 3, TILE_W - 6, 1, keyline);
+    pixelRect(graphics, 3, 3, 1, TILE_H - 6, keyline);
+    pixelRect(graphics, 3, TILE_H - 4, TILE_W - 6, 1, keyline);
+    pixelRect(graphics, TILE_W - 4, 3, 1, TILE_H - 6, keyline);
 
     const number = symbolNumber(tile.sym);
     const dot = symbolKind(tile.sym) === "dot";
-    const color = dot ? DOT_COLOR : BAMBOO_COLOR;
-    graphics.fillStyle(color, 1);
+
+    const rank = DIGITS[number];
+    if (rank) stampSprite(graphics, rank, { "#": ink }, 8, 10, 2);
+
     if (dot) {
-      const radius = number === 1 ? 8 : number >= 8 ? 3.6 : 4.2;
-      for (const [x, y] of DOT_PIPS[number] ?? []) graphics.fillCircle(x, y, radius);
-    } else {
-      const height = number === 1 ? 20 : number <= 4 ? 13 : number === 6 ? 13 : number >= 8 ? 9 : number === 5 ? 12 : 10;
-      const width = number === 1 ? 6 : 5;
-      for (const [x, y] of BAMBOO_PIPS[number] ?? []) {
-        graphics.fillRoundedRect(x - width / 2, y - height / 2, width, height, 2);
+      for (const [x, y] of DOT_PIPS[number] ?? []) {
+        const [px, py] = pipPoint(x, y);
+        stampSprite(graphics, number === 1 ? DOT_SINGLE : DOT_PIP, { "#": dotInk }, px, py, 2);
       }
+    } else {
+      const pipScale = number === 1 ? 3 : 2;
+      for (const [x, y] of BAMBOO_PIPS[number] ?? []) {
+        const [px, py] = pipPoint(x, y);
+        stampSprite(graphics, BAMBOO_PIP, { "#": bambooInk }, px, py, pipScale);
+      }
+    }
+
+    if (flags.reveal) this.drawBrackets(graphics, COL.reveal, 4, 1);
+    if (flags.hint) this.drawBrackets(graphics, COL.hint, 2, 2);
+    if (flags.matched) this.drawBrackets(graphics, COL.hint, 1, 2);
+    if (flags.selected) this.drawBrackets(graphics, COL.select, 1, 2);
+    if (flags.cursor && !flags.selected) this.drawFocusRing(graphics, COL.cursor);
+  }
+
+  private drawBrackets(
+    graphics: Phaser.GameObjects.Graphics,
+    color: number,
+    inset = 2,
+    thickness = 2,
+  ): void {
+    const t = Math.max(1, thickness);
+    const len = 8;
+    const x0 = inset;
+    const y0 = inset;
+    const x1 = TILE_W - inset - t;
+    const y1 = TILE_H - inset - t;
+    pixelRect(graphics, x0, y0, len, t, color);
+    pixelRect(graphics, x0, y0, t, len, color);
+    pixelRect(graphics, x1 - len + t, y0, len, t, color);
+    pixelRect(graphics, x1, y0, t, len, color);
+    pixelRect(graphics, x0, y1, len, t, color);
+    pixelRect(graphics, x0, y1 - len + t, t, len, color);
+    pixelRect(graphics, x1 - len + t, y1, len, t, color);
+    pixelRect(graphics, x1, y1 - len + t, t, len, color);
+  }
+
+  /** Dotted focus ring for the keyboard cursor, in the OS 9x selection style. */
+  private drawFocusRing(graphics: Phaser.GameObjects.Graphics, color: number): void {
+    const inset = 4;
+    const step = 4;
+    for (let x = inset; x < TILE_W - inset; x += step) {
+      pixelRect(graphics, x, inset, 2, 1, color);
+      pixelRect(graphics, x, TILE_H - inset - 1, 2, 1, color);
+    }
+    for (let y = inset; y < TILE_H - inset; y += step) {
+      pixelRect(graphics, inset, y, 1, 2, color);
+      pixelRect(graphics, TILE_W - inset - 1, y, 1, 2, color);
     }
   }
 
   private refreshStates(): void {
     const free = new Set(freeIndexes(this.session.tiles));
-    if (this.cursorId === null || !this.session.tiles.some((tile, index) => tile.id === this.cursorId && free.has(index))) {
+    if (
+      this.cursorId === null ||
+      !this.session.tiles.some((tile, index) => tile.id === this.cursorId && free.has(index))
+    ) {
       const first = [...free][0];
       this.cursorId = first === undefined ? null : (this.session.tiles[first]?.id ?? null);
     }
@@ -461,12 +712,11 @@ export class MahjongScene extends Phaser.Scene {
         hint: this.hintIds.includes(tile.id),
         reveal: reveal.has(index) && index !== selectedIndex,
         cursor: this.cursorId === tile.id && isFree && index !== selectedIndex,
+        matched: false,
       };
       this.drawTile(node.graphics, tile, flags);
-      node.label.setText(String(symbolNumber(tile.sym)));
-      node.label.setColor(symbolKind(tile.sym) === "dot" ? DOT_TEXT : BAMBOO_TEXT);
       node.fx.setY(flags.selected ? -3 : 0);
-      node.root.setAlpha(isFree ? 1 : 0.42);
+      node.root.setAlpha(1);
     });
   }
 
@@ -518,6 +768,7 @@ export class MahjongScene extends Phaser.Scene {
       hint: false,
       reveal: false,
       cursor: false,
+      matched: true,
     });
     const fx = this.add.container(0, 0, [graphics]);
     const root = this.add.container(node.root.x, node.root.y, [fx]);
@@ -526,9 +777,9 @@ export class MahjongScene extends Phaser.Scene {
     this.tweens.add({
       targets: fx,
       alpha: 0,
-      y: -8,
-      duration: 300,
-      ease: "Power2",
+      y: -10,
+      duration: 320,
+      ease: steppedEase,
       onComplete: () => root.destroy(true),
     });
   }
@@ -545,6 +796,7 @@ export class MahjongScene extends Phaser.Scene {
         duration: 60,
         yoyo: true,
         repeat: 3,
+        ease: steppedEase,
         onComplete: () => node.fx.setX(0),
       });
     }
@@ -629,6 +881,7 @@ export class MahjongScene extends Phaser.Scene {
           duration: 220,
           yoyo: true,
           repeat: 3,
+          ease: steppedEase,
           onComplete: () => node.fx.setAlpha(1),
         }),
       );
@@ -661,10 +914,131 @@ export class MahjongScene extends Phaser.Scene {
   }
 
   private positionToast(): void {
-    this.toastText?.setPosition(this.scale.width / 2, this.scale.height - 18);
+    const m = this.metrics;
+    this.toastText?.setPosition(m.tableX + Math.floor(m.tableW / 2), m.tableY + m.tableH - 16);
   }
 
-  /* ---------------------------------- HUD ------------------------------------ */
+  /* ----------------------------------- HUD ----------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped tile mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { "#": COL.titleInk, Y: VGA.yellow },
+      m.titleX + 10,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // HUD wells: tiles left, timer and shuffles.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+    }
+
+    // The table: raised silver lip around a sunken green felt well.
+    bevelRect(g, m.tableX - 4, m.tableY - 4, m.tableW + 8, m.tableH + 8, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    wellRect(g, m.tableX, m.tableY, m.tableW, m.tableH, COL.felt, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    // Dithered felt shading: four border bands instead of a gradient.
+    const band = 10;
+    ditherFill(g, m.tableX + 2, m.tableY + 2, m.tableW - 4, band, COL.felt, COL.feltDeep, DITHER.check25, 4);
+    ditherFill(
+      g,
+      m.tableX + 2,
+      m.tableY + m.tableH - band - 2,
+      m.tableW - 4,
+      band,
+      COL.felt,
+      COL.feltDeep,
+      DITHER.check25,
+      4,
+    );
+    ditherFill(
+      g,
+      m.tableX + 2,
+      m.tableY + band + 2,
+      band,
+      m.tableH - band * 2 - 4,
+      COL.felt,
+      COL.feltDeep,
+      DITHER.check25,
+      4,
+    );
+    ditherFill(
+      g,
+      m.tableX + m.tableW - band - 2,
+      m.tableY + band + 2,
+      band,
+      m.tableH - band * 2 - 4,
+      COL.felt,
+      COL.feltDeep,
+      DITHER.check25,
+      4,
+    );
+  }
+
+  private positionText(): void {
+    const m = this.metrics;
+    this.titleText?.setPosition(m.titleX + 18, m.titleY + Math.floor(TITLE_H / 2));
+    const meta = this.titleMeta;
+    if (meta) {
+      meta.setPosition(m.titleX + m.titleW - 6, m.titleY + Math.floor(TITLE_H / 2));
+      meta.setVisible(m.titleW >= 420);
+    }
+    this.wellLabels.forEach((text, index) => {
+      const well = m.wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setText(index === 2 && well.w < 96 ? "SHUF" : (WELL_LABELS[index] ?? ""));
+      text.setPosition(well.x + 6, well.y + (m.hudH >= 40 ? 5 : 4));
+    });
+    this.wellValues.forEach((text, index) => {
+      const well = m.wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(m.hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (m.hudH >= 40 ? 17 : 14));
+    });
+  }
 
   private updateHud(): void {
     const session = this.session;
@@ -677,6 +1051,11 @@ export class MahjongScene extends Phaser.Scene {
     this.shell.setChip("time", formatTime(session.timeSec));
     this.shell.setChip("hints", session.cheats.infinite ? "\u221e" : String(session.hintsLeft));
     this.shell.setChip("shuffles", session.cheats.infinite ? "\u221e" : String(session.shufflesLeft));
+
+    this.wellValues[0]?.setText(String(session.tiles.length));
+    this.wellValues[1]?.setText(formatTime(session.timeSec));
+    this.wellValues[2]?.setText(session.cheats.infinite ? "\u221e" : String(session.shufflesLeft));
+    this.titleMeta?.setText(`LV ${session.levelIndex} \u00b7 ${session.level.name.toUpperCase()}`);
   }
 
   private handleWin(result: WinResult): void {

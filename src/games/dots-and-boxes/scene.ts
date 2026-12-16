@@ -4,21 +4,51 @@
  * keyboard and touch-pad input into session moves.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { allEdgeKeys, clamp, objectiveText, parseEdge, sideCount } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DotsSession, type RoundResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("dots-and-boxes");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const PLAYER = tokenColor("color-primary", "dark") ?? 0x6366f1;
-const BOT = tokenColor("color-danger", "dark") ?? 0xf43f5e;
-const HINT = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DOT = 0x64748b;
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const BACKGROUND = C.fieldDeep;
+const PAPER = C.paper;
+const PAPER_SHADE = MIX.silverLight;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const PLAYER = VGA.navy;
+const PLAYER_LIGHT = VGA.blue;
+const PLAYER_DARK = MIX.deepNavy;
+const BOT = VGA.maroon;
+const BOT_LIGHT = VGA.red;
+const BOT_DARK = MIX.deepMaroon;
+const HINT = VGA.green;
+const HINT_LIGHT = VGA.lime;
+const HINT_DARK = MIX.deepGreen;
+const MARK = VGA.yellow;
+const DANGER = VGA.maroon;
+
+const FRAME_PAD = 16;
+const SCORE_BAND = 28;
+const SCORE_INNER = 4;
 
 type Direction = "up" | "down" | "left" | "right";
 
@@ -27,6 +57,13 @@ interface EdgeGeometry {
   y1: number;
   x2: number;
   y2: number;
+}
+
+interface PixelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface DotsSceneHooks {
@@ -40,17 +77,25 @@ export class DotsAndBoxesScene extends Phaser.Scene {
   readonly session: DotsSession;
 
   private boardLayer: Phaser.GameObjects.Container | null = null;
+  private frameGfx: Phaser.GameObjects.Graphics | null = null;
   private boxGfx: Phaser.GameObjects.Graphics | null = null;
   private guideGfx: Phaser.GameObjects.Graphics | null = null;
   private lineGfx: Phaser.GameObjects.Graphics | null = null;
   private cursorGfx: Phaser.GameObjects.Graphics | null = null;
   private dotGfx: Phaser.GameObjects.Graphics | null = null;
   private countTexts: Phaser.GameObjects.Text[] = [];
+  private scoreLabels: Phaser.GameObjects.Text[] = [];
+  private scoreValues: Phaser.GameObjects.Text[] = [];
+  private scoreWells: PixelRect[] = [];
   private readonly zones = new Map<string, Phaser.GameObjects.Zone>();
 
   private gap = 72;
   private originX = 0;
   private originY = 0;
+
+  private seenBoxes: number[] = [];
+  private flashBoxes = new Set<number>();
+  private flashStep = 0;
 
   private cursorKey = "";
   private hoverKey: string | null = null;
@@ -370,22 +415,39 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     const layer = this.add.container(0, 0);
     this.boardLayer = layer;
 
+    this.frameGfx = this.add.graphics();
     this.boxGfx = this.add.graphics();
     this.guideGfx = this.add.graphics();
     this.lineGfx = this.add.graphics();
     this.cursorGfx = this.add.graphics();
     this.dotGfx = this.add.graphics();
-    layer.add([this.boxGfx, this.guideGfx, this.lineGfx, this.cursorGfx, this.dotGfx]);
+    layer.add([this.frameGfx, this.boxGfx, this.guideGfx, this.lineGfx, this.cursorGfx, this.dotGfx]);
 
     this.countTexts = [];
     for (let index = 0; index < size * size; index += 1) {
       const text = this.add
-        .text(0, 0, "0", { fontFamily: UI_FONT, fontSize: "14px", fontStyle: "bold", color: TEXT_MUTED })
+        .text(0, 0, "0", pixelTextStyle(12, hex(INK_MUTED), { bold: true }))
         .setOrigin(0.5)
         .setVisible(false);
       layer.add(text);
       this.countTexts.push(text);
     }
+
+    this.scoreLabels = [];
+    this.scoreValues = [];
+    const labels = ["YOU", "BOT", "TURN"] as const;
+    labels.forEach((label, index) => {
+      const valueColor = index === 0 ? PLAYER : index === 1 ? BOT : INK;
+      const labelText = this.add
+        .text(0, 0, label, pixelTextStyle(12, hex(INK_MUTED), { bold: true }))
+        .setOrigin(0, 0.5);
+      const valueText = this.add
+        .text(0, 0, index === 2 ? "YOU" : "0", pixelTextStyle(14, hex(valueColor), { bold: true }))
+        .setOrigin(1, 0.5);
+      layer.add([labelText, valueText]);
+      this.scoreLabels.push(labelText);
+      this.scoreValues.push(valueText);
+    });
 
     this.zones.clear();
     for (const key of allEdgeKeys(size)) {
@@ -406,18 +468,27 @@ export class DotsAndBoxesScene extends Phaser.Scene {
 
     this.cursorKey = this.session.freeKeys[0] ?? allEdgeKeys(size)[0] ?? "";
     this.hoverKey = null;
+    this.seenBoxes = this.session.state.boxes.slice();
+    this.flashBoxes.clear();
+    this.flashStep = 0;
     this.layoutBoard();
   }
 
   private destroyBoard(): void {
     this.boardLayer?.destroy(true);
     this.boardLayer = null;
+    this.frameGfx = null;
     this.boxGfx = null;
     this.guideGfx = null;
     this.lineGfx = null;
     this.cursorGfx = null;
     this.dotGfx = null;
     this.countTexts = [];
+    this.scoreLabels = [];
+    this.scoreValues = [];
+    this.scoreWells = [];
+    this.seenBoxes = [];
+    this.flashBoxes.clear();
     this.zones.clear();
   }
 
@@ -430,13 +501,27 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     // The touch pad overlays the bottom of the stage; keep the board above it.
     const padReserve = Math.min(88, height * 0.22);
     const availableHeight = Math.max(140, height - padReserve);
-    this.gap = clamp(
-      Math.min((width - margin * 2) / size, (availableHeight - margin * 2) / size),
-      26,
-      112,
+    // Dot grid geometry is shared with the room e2e test: keep the formula.
+    this.gap = Math.floor(
+      clamp(Math.min((width - margin * 2) / size, (availableHeight - margin * 2) / size), 26, 112),
     );
-    this.originX = (width - this.gap * size) / 2;
-    this.originY = Math.max(margin / 2, (availableHeight - this.gap * size) / 2);
+    this.originX = Math.floor((width - this.gap * size) / 2);
+    this.originY = Math.floor(Math.max(margin / 2, (availableHeight - this.gap * size) / 2));
+
+    const span = this.gap * size + FRAME_PAD * 2;
+    const bandY = this.originY - FRAME_PAD + span;
+    const wellWidth = Math.floor((span - SCORE_INNER * 4) / 3);
+    const wellHeight = SCORE_BAND - SCORE_INNER * 2;
+    this.scoreWells = [0, 1, 2].map((index) => ({
+      x: this.originX - FRAME_PAD + SCORE_INNER + index * (wellWidth + SCORE_INNER),
+      y: bandY + SCORE_INNER,
+      w: wellWidth,
+      h: wellHeight,
+    }));
+    this.scoreWells.forEach((well, index) => {
+      this.scoreLabels[index]?.setPosition(well.x + 5, Math.round(well.y + well.h / 2));
+      this.scoreValues[index]?.setPosition(well.x + well.w - 5, Math.round(well.y + well.h / 2));
+    });
 
     for (const [key, zone] of this.zones) {
       const edge = parseEdge(key);
@@ -454,13 +539,17 @@ export class DotsAndBoxesScene extends Phaser.Scene {
   }
 
   private renderBoard(): void {
+    const frameGfx = this.frameGfx;
     const boxGfx = this.boxGfx;
     const guideGfx = this.guideGfx;
     const lineGfx = this.lineGfx;
     const cursorGfx = this.cursorGfx;
     const dotGfx = this.dotGfx;
-    if (!boxGfx || !guideGfx || !lineGfx || !cursorGfx || !dotGfx) return;
+    if (!frameGfx || !boxGfx || !guideGfx || !lineGfx || !cursorGfx || !dotGfx) return;
 
+    this.syncClaimFlash();
+
+    frameGfx.clear();
     boxGfx.clear();
     guideGfx.clear();
     lineGfx.clear();
@@ -469,44 +558,45 @@ export class DotsAndBoxesScene extends Phaser.Scene {
 
     const state = this.session.state;
     const size = state.size;
-    const inset = Math.max(6, this.gap * 0.12);
-    const lineWidth = Math.max(3, this.gap * 0.07);
     const canAct = this.canAct();
+    const dotRadius = Math.round(clamp(this.gap * 0.09, 3, 6));
+    const barThickness = Math.max(4, Math.min(10, Math.round((this.gap * 0.16) / 2) * 2));
+    const boxInset = Math.max(3, Math.round(this.gap * 0.15));
+
+    this.drawFrame(frameGfx, size);
+    this.drawScoreboard(frameGfx);
 
     for (let row = 0; row < size; row += 1) {
       for (let col = 0; col < size; col += 1) {
         const index = row * size + col;
         const owner = state.boxes[index] ?? 0;
-        const left = this.dotX(col) + inset;
-        const top = this.dotY(row) + inset;
-        const span = this.gap - inset * 2;
-        const radius = Math.max(4, this.gap * 0.1);
-        if (owner !== 0) {
-          const color = owner === 1 ? PLAYER : BOT;
-          boxGfx.fillStyle(color, 0.16);
-          boxGfx.fillRoundedRect(left, top, span, span, radius);
-          boxGfx.lineStyle(2, color, 0.5);
-          boxGfx.strokeRoundedRect(left, top, span, span, radius);
-        }
+        const left = this.dotX(col) + boxInset;
+        const top = this.dotY(row) + boxInset;
+        const span = this.gap - boxInset * 2;
+        if (owner !== 0) this.drawClaimedBox(boxGfx, left, top, span, owner);
+
         const text = this.countTexts[index];
         if (text) {
           const show = this.session.cheats.counts && owner === 0 && !state.over;
           text.setVisible(show);
           if (show) {
-            text.setText(String(sideCount(state, row, col)));
-            text.setFontSize(Math.max(10, Math.round(this.gap * 0.24)));
-            text.setPosition(this.dotX(col) + this.gap / 2, this.dotY(row) + this.gap / 2);
+            const count = sideCount(state, row, col);
+            text.setText(String(count));
+            text.setColor(hex(count >= 3 ? DANGER : INK_MUTED));
+            text.setFontSize(this.gap >= 64 ? 14 : 12);
+            text.setPosition(
+              Math.round(this.dotX(col) + this.gap / 2),
+              Math.round(this.dotY(row) + this.gap / 2),
+            );
           }
         }
       }
     }
 
     for (const key of Object.keys(state.edges)) {
-      const geometry = this.edgeGeometry(key);
-      if (!geometry) continue;
       if (state.edges[key]) continue;
-      guideGfx.lineStyle(2, EDGE, 0.55);
-      guideGfx.lineBetween(geometry.x1, geometry.y1, geometry.x2, geometry.y2);
+      const geometry = this.edgeGeometry(key);
+      if (geometry) this.drawSlot(guideGfx, geometry, dotRadius);
     }
 
     for (const key of Object.keys(state.edges)) {
@@ -514,68 +604,265 @@ export class DotsAndBoxesScene extends Phaser.Scene {
       if (owner === 0) continue;
       const geometry = this.edgeGeometry(key);
       if (!geometry) continue;
-      lineGfx.lineStyle(lineWidth, owner === 1 ? PLAYER : BOT, 1);
-      lineGfx.lineBetween(geometry.x1, geometry.y1, geometry.x2, geometry.y2);
-      lineGfx.fillStyle(owner === 1 ? PLAYER : BOT, 1);
-      lineGfx.fillCircle(geometry.x1, geometry.y1, lineWidth / 2);
-      lineGfx.fillCircle(geometry.x2, geometry.y2, lineWidth / 2);
+      const rect = this.barRect(geometry, barThickness, dotRadius);
+      if (!rect) continue;
+      if (owner === 1) this.drawBar(lineGfx, rect, PLAYER, PLAYER_LIGHT, PLAYER_DARK);
+      else this.drawBar(lineGfx, rect, BOT, BOT_LIGHT, BOT_DARK);
+    }
+
+    for (const index of this.flashBoxes) {
+      const row = Math.floor(index / size);
+      const col = index % size;
+      this.drawClaimFlash(
+        cursorGfx,
+        this.dotX(col) + boxInset,
+        this.dotY(row) + boxInset,
+        this.gap - boxInset * 2,
+      );
     }
 
     if (canAct && this.hoverKey && !state.edges[this.hoverKey]) {
       const geometry = this.edgeGeometry(this.hoverKey);
-      if (geometry) {
-        cursorGfx.lineStyle(lineWidth, PLAYER, 0.4);
-        cursorGfx.lineBetween(geometry.x1, geometry.y1, geometry.x2, geometry.y2);
-      }
+      const rect = geometry ? this.barRect(geometry, barThickness, dotRadius) : null;
+      if (rect) ditherFill(cursorGfx, rect.x, rect.y, rect.w, rect.h, PAPER, PLAYER, DITHER.check25, 2);
     }
 
     if (canAct && this.cursorKey && !state.edges[this.cursorKey]) {
       const geometry = this.edgeGeometry(this.cursorKey);
-      if (geometry) {
-        cursorGfx.lineStyle(Math.max(4, lineWidth + 1), PLAYER, 0.7);
-        this.drawDashed(cursorGfx, geometry, Math.max(5, this.gap * 0.12), Math.max(4, this.gap * 0.08));
-      }
+      const rect = geometry ? this.barRect(geometry, barThickness, dotRadius) : null;
+      if (rect) this.dashedRect(cursorGfx, rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6);
     }
 
     const hint = this.session.hintKey;
     if (hint && !state.edges[hint]) {
       const geometry = this.edgeGeometry(hint);
-      if (geometry) {
-        cursorGfx.lineStyle(lineWidth + 7, HINT, 0.22);
-        cursorGfx.lineBetween(geometry.x1, geometry.y1, geometry.x2, geometry.y2);
-        cursorGfx.lineStyle(lineWidth, HINT, 1);
-        cursorGfx.lineBetween(geometry.x1, geometry.y1, geometry.x2, geometry.y2);
+      const rect = geometry ? this.barRect(geometry, barThickness, dotRadius) : null;
+      if (rect) {
+        bevelRect(cursorGfx, rect.x, rect.y, rect.w, rect.h, {
+          fill: HINT,
+          light: HINT_LIGHT,
+          dark: HINT_DARK,
+          thickness: 1,
+        });
+        const cx = Math.round(rect.x + rect.w / 2);
+        const cy = Math.round(rect.y + rect.h / 2);
+        const out: Array<[number, number]> = [
+          [cx, cy - 5],
+          [cx + 5, cy],
+          [cx, cy + 5],
+          [cx - 5, cy],
+        ];
+        const inside: Array<[number, number]> = [
+          [cx, cy - 2],
+          [cx + 2, cy],
+          [cx, cy + 2],
+          [cx - 2, cy],
+        ];
+        fillPolygon(cursorGfx, out, MARK);
+        fillPolygon(cursorGfx, inside, HINT_DARK);
       }
     }
 
-    const dotRadius = clamp(this.gap * 0.075, 2.5, 6);
-    dotGfx.fillStyle(DOT, 1);
+    const last = state.last;
+    if (last && state.edges[last]) {
+      const geometry = this.edgeGeometry(last);
+      const rect = geometry ? this.barRect(geometry, barThickness, dotRadius) : null;
+      if (rect) {
+        const cx = Math.round(rect.x + rect.w / 2);
+        const cy = Math.round(rect.y + rect.h / 2);
+        pixelRect(cursorGfx, cx - 3, cy - 3, 6, 6, INK);
+        pixelRect(cursorGfx, cx - 2, cy - 2, 4, 4, MARK);
+      }
+    }
+
     for (let row = 0; row <= size; row += 1) {
       for (let col = 0; col <= size; col += 1) {
-        dotGfx.fillCircle(this.dotX(col), this.dotY(row), dotRadius);
+        const x = this.dotX(col);
+        const y = this.dotY(row);
+        pixelEllipse(dotGfx, x, y, dotRadius, dotRadius, INK);
+        pixelRect(dotGfx, x - dotRadius + 1, y - dotRadius + 1, 2, 2, VGA.gray);
       }
+    }
+
+    this.syncScoreTexts();
+  }
+
+  private drawFrame(g: Phaser.GameObjects.Graphics, size: number): void {
+    const x = this.originX - FRAME_PAD;
+    const y = this.originY - FRAME_PAD;
+    const span = this.gap * size + FRAME_PAD * 2;
+    const totalH = span + SCORE_BAND;
+    hardShadow(g, x, y, span, totalH, 3);
+    bevelRect(g, x, y, span, totalH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, x + 4, y + 4, span - 8, span - 8, PAPER, {
+      light: PAPER_SHADE,
+      dark: VGA.gray,
+      thickness: 2,
+    });
+  }
+
+  private drawScoreboard(g: Phaser.GameObjects.Graphics): void {
+    for (const well of this.scoreWells) {
+      if (well.w <= 0 || well.h <= 0) continue;
+      wellRect(g, well.x, well.y, well.w, well.h, PAPER, {
+        light: CHROME_LIGHT,
+        dark: VGA.gray,
+        thickness: 2,
+      });
+    }
+    const turnWell = this.scoreWells[2];
+    if (!turnWell || turnWell.w <= 0) return;
+    const over = this.session.state.over;
+    const color = over ? VGA.gray : this.session.state.turn === 1 ? PLAYER : BOT;
+    pixelRect(g, turnWell.x + 3, turnWell.y + turnWell.h + 1, turnWell.w - 6, 2, color);
+  }
+
+  private drawClaimedBox(
+    g: Phaser.GameObjects.Graphics,
+    left: number,
+    top: number,
+    span: number,
+    owner: number,
+  ): void {
+    const team = owner === 1 ? PLAYER : BOT;
+    const light = owner === 1 ? PLAYER_LIGHT : BOT_LIGHT;
+    const dark = owner === 1 ? PLAYER_DARK : BOT_DARK;
+    ditherFill(g, left, top, span, span, PAPER, team, DITHER.check50, 2);
+    pixelRect(g, left, top, span, 2, team);
+    pixelRect(g, left, top + span - 2, span, 2, team);
+    pixelRect(g, left, top, 2, span, team);
+    pixelRect(g, left + span - 2, top, 2, span, team);
+    if (span >= 12) {
+      pixelRect(g, left + 2, top + 2, span - 4, 1, light);
+      pixelRect(g, left + 2, top + 2, 1, span - 4, light);
+      pixelRect(g, left + 2, top + span - 3, span - 4, 1, dark);
+      pixelRect(g, left + span - 3, top + 2, 1, span - 4, dark);
     }
   }
 
-  private drawDashed(
-    graphics: Phaser.GameObjects.Graphics,
-    geometry: EdgeGeometry,
-    dash: number,
-    space: number,
-  ): void {
-    const { x1, y1, x2, y2 } = geometry;
-    const length = Math.hypot(x2 - x1, y2 - y1);
-    if (length <= 0) return;
-    const ux = (x2 - x1) / length;
-    const uy = (y2 - y1) / length;
-    let traveled = 0;
-    while (traveled < length) {
-      const segment = Math.min(dash, length - traveled);
-      const startX = x1 + ux * traveled;
-      const startY = y1 + uy * traveled;
-      graphics.lineBetween(startX, startY, startX + ux * segment, startY + uy * segment);
-      traveled += dash + space;
+  private drawClaimFlash(g: Phaser.GameObjects.Graphics, left: number, top: number, span: number): void {
+    if (this.flashStep % 2 === 0) return;
+    const grow = (3 - this.flashStep) * 2;
+    pixelRect(g, left - grow - 2, top - grow - 2, span + grow * 2 + 4, 2, MARK);
+    pixelRect(g, left - grow - 2, top + span + grow, span + grow * 2 + 4, 2, MARK);
+    pixelRect(g, left - grow - 2, top - grow, 2, span + grow * 2, MARK);
+    pixelRect(g, left + span + grow, top - grow, 2, span + grow * 2, MARK);
+  }
+
+  private syncClaimFlash(): void {
+    const boxes = this.session.state.boxes;
+    const fresh: number[] = [];
+    for (let index = 0; index < boxes.length; index += 1) {
+      if ((boxes[index] ?? 0) !== 0 && (this.seenBoxes[index] ?? 0) === 0) fresh.push(index);
     }
+    this.seenBoxes = boxes.slice();
+    if (fresh.length === 0) return;
+    this.flashBoxes = new Set(fresh);
+    this.flashStep = 3;
+    this.tweens.add({
+      targets: this,
+      flashStep: 0,
+      duration: 360,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onUpdate: () => this.renderBoard(),
+      onComplete: () => {
+        this.flashBoxes.clear();
+        this.flashStep = 0;
+        this.renderBoard();
+      },
+    });
+  }
+
+  private drawSlot(g: Phaser.GameObjects.Graphics, geometry: EdgeGeometry, dotRadius: number): void {
+    const clear = dotRadius + 3;
+    if (geometry.y1 === geometry.y2) {
+      const x = Math.min(geometry.x1, geometry.x2) + clear;
+      const w = Math.abs(geometry.x2 - geometry.x1) - clear * 2;
+      if (w <= 0) return;
+      pixelRect(g, x, geometry.y1, w, 1, CHROME);
+      pixelRect(g, x, geometry.y1 + 1, w, 1, PAPER_SHADE);
+      return;
+    }
+    const y = Math.min(geometry.y1, geometry.y2) + clear;
+    const h = Math.abs(geometry.y2 - geometry.y1) - clear * 2;
+    if (h <= 0) return;
+    pixelRect(g, geometry.x1, y, 1, h, CHROME);
+    pixelRect(g, geometry.x1 + 1, y, 1, h, PAPER_SHADE);
+  }
+
+  private barRect(geometry: EdgeGeometry, thickness: number, dotRadius: number): PixelRect | null {
+    const clear = dotRadius + 2;
+    if (geometry.y1 === geometry.y2) {
+      const x = Math.min(geometry.x1, geometry.x2) + clear;
+      const w = Math.abs(geometry.x2 - geometry.x1) - clear * 2;
+      if (w <= 0) return null;
+      return { x, y: geometry.y1 - thickness / 2, w, h: thickness };
+    }
+    const y = Math.min(geometry.y1, geometry.y2) + clear;
+    const h = Math.abs(geometry.y2 - geometry.y1) - clear * 2;
+    if (h <= 0) return null;
+    return { x: geometry.x1 - thickness / 2, y, w: thickness, h };
+  }
+
+  private drawBar(
+    g: Phaser.GameObjects.Graphics,
+    rect: PixelRect,
+    fill: number,
+    light: number,
+    dark: number,
+  ): void {
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, { fill, light, dark, thickness: 1 });
+  }
+
+  private dashedRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+    const dash = 4;
+    const step = 7;
+    const t = 2;
+    for (let ox = 0; ox < w; ox += step) {
+      const len = Math.min(dash, w - ox);
+      pixelRect(g, x + ox, y, len, t, INK);
+      pixelRect(g, x + ox, y + h - t, len, t, INK);
+    }
+    for (let oy = 0; oy < h; oy += step) {
+      const len = Math.min(dash, h - oy);
+      pixelRect(g, x, y + oy, t, len, INK);
+      pixelRect(g, x + w - t, y + oy, t, len, INK);
+    }
+  }
+
+  private syncScoreTexts(): void {
+    const state = this.session.state;
+    const seatColors = this.seatColors();
+    this.setText(this.scoreValues[0], String(this.session.you));
+    this.setText(this.scoreValues[1], String(this.session.them));
+    const turnValue = state.over
+      ? "OVER"
+      : this.session.onlineMode
+        ? state.turn === this.session.onlineSeat + 1
+          ? "YOU"
+          : `P${state.turn}`
+        : state.turn === 1
+          ? "YOU"
+          : "BOT";
+    this.setText(this.scoreValues[2], turnValue);
+    this.scoreValues[0]?.setColor(hex(seatColors.you));
+    this.scoreValues[1]?.setColor(hex(seatColors.them));
+    this.scoreValues[2]?.setColor(hex(state.over ? INK_MUTED : state.turn === 1 ? PLAYER : BOT));
+  }
+
+  private seatColors(): { you: number; them: number } {
+    if (this.session.onlineMode && this.session.onlineSeat === 1) return { you: BOT, them: PLAYER };
+    return { you: PLAYER, them: BOT };
+  }
+
+  private setText(text: Phaser.GameObjects.Text | undefined, value: string): void {
+    if (!text || text.text === value) return;
+    text.setText(value);
   }
 
   /* -------------------------------- input -------------------------------- */

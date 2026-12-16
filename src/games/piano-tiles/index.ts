@@ -95,7 +95,7 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Goal", [
-      "Tap your tiles when their centre crosses the purple note line.",
+      "Tap your tiles when their centre crosses the glowing note line.",
       "PERFECT (within 24px) scores 100 + combo bonus; GOOD (within 60px) scores 60 + combo bonus; anything else is a MISS.",
       "Three misses end the song. Solo clears a level with 70% accuracy or the target score; in VS Bot the highest score wins and a player who runs out of lives loses.",
     ]),
@@ -106,7 +106,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Modes", [
       "Solo: every tile is yours.",
-      "VS Bot: tiles alternate between you (purple) and the bot (teal) - only tap the ones that are yours.",
+      "VS Bot: tiles alternate between you (black keys) and the bot (blue keys) - only tap the ones that are yours.",
     ]),
     section("Campaign", [
       `Levels 1-${CAMPAIGN_LEVELS} are the handcrafted legacy charts, in order; ${CAMPAIGN_LEVELS + 1}+ is the deterministic endless generator.`,
@@ -131,6 +131,7 @@ export const pianoTilesGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "Ready" },
       { key: "level", label: "LEVEL", initial: "VS \u00b7 1/100" },

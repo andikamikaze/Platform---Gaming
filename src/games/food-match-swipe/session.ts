@@ -131,8 +131,8 @@ export class FoodMatchSession {
     this.lastReject = null;
     this.rejectSeq = 0;
     this.message =
-      `Level ${this.levelIndex}: collect ${this.goal} ${foodAt(this.target).name.toLowerCase()} ` +
-      `treats in ${this.movesLeft} moves`;
+      `Level ${this.levelIndex}: ${this.goal} ${foodAt(this.target).name.toLowerCase()} ` +
+      `in ${this.movesLeft} moves`;
   }
 
   restart(): void {

@@ -76,13 +76,17 @@ function helpBody(): HTMLElement {
     ]),
     section("Desktop", [
       "Click to build, right-click to demolish, wheel to cycle buildings, 1-8 to pick one.",
-      "Arrows or WASD move the cursor, Enter builds, Space passes, X demolishes.",
-      "Q/E cycle, D toggles demolish mode, V toggles the touch pad.",
-      "H help, C cheats, P pause, R restart.",
+      "Arrows or WASD move the cursor, Enter builds, Space passes, X (or Delete) demolishes.",
+      "Q/E cycle buildings, D toggles demolish mode, V toggles the touch pad.",
+      "I hint, H help, C cheats, P pause, R restart.",
     ]),
     section("Mobile", [
-      "Tap the grid to build, or use the pad: arrows move, check builds, backspace demolishes, recycle cycles.",
-      "The Pad button (or V) shows and hides the touch pad.",
+      "Tap the grid to build, or use the pad: arrows move the cursor, Build places, Demolish removes, Cycle switches the building.",
+      "Pass ends the round, Hint suggests a move; the Pad button (or V) shows and hides the touch pad.",
+    ]),
+    section("HUD", [
+      "LEVEL: campaign level (101+ is endless) · CASH: treasury · NET: income minus upkeep each round.",
+      "POP: citizens / target · HAPPY: approval % · ROUND: this round / limit · STRIKES: bankruptcies / limit.",
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted scenarios; 101+ is the endless generated campaign.",
@@ -103,6 +107,7 @@ export const miniCityBuilderGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "money", label: "CASH", initial: "140" },
@@ -115,9 +120,9 @@ export const miniCityBuilderGame: GameDefinition = {
     pad: {
       dpad: true,
       actions: [
-        { id: "cycle", label: "⟳" },
-        { id: "ok", label: "✓", variant: "primary" },
-        { id: "del", label: "⌫" },
+        { id: "cycle", label: "Cycle", variant: "ghost" },
+        { id: "ok", label: "Build", variant: "primary" },
+        { id: "del", label: "Demolish", variant: "ghost" },
         { id: "pass", label: "Pass" },
         { id: "hint", label: "Hint", variant: "ghost" },
       ],

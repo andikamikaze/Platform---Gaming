@@ -23,8 +23,10 @@ vi.mock("phaser", () => {
     "setFontSize",
     "setOrigin",
     "setPosition",
+    "setSize",
     "setText",
     "setVisible",
+    "setWordWrapWidth",
     "strokeCircle",
     "strokePath",
     "strokeRect",
@@ -41,6 +43,14 @@ vi.mock("phaser", () => {
     add = {
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: () => false,
+      createCanvas: () => ({
+        context: { fillStyle: "", fillRect: () => undefined },
+        refresh: () => undefined,
+      }),
     };
     scale = { width: 960, height: 540, on: () => undefined, off: () => undefined };
     input = {

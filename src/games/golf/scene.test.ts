@@ -47,6 +47,9 @@ vi.mock("phaser", () => {
     setScale(): this {
       return this;
     }
+    setSize(): this {
+      return this;
+    }
     setText(): this {
       return this;
     }
@@ -75,7 +78,9 @@ vi.mock("phaser", () => {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
     };
+    textures = { exists: () => true };
     scale = { width: 800, height: 600, on: () => undefined, off: () => undefined };
     input = {
       keyboard: { on: () => undefined, off: () => undefined },

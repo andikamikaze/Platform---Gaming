@@ -55,25 +55,15 @@ against "enable1"), then filtered:
 `wordsFromLetters()`. The last one uses an anagram index: a word is buildable
 from a wheel when its sorted letters are a sub-multiset of the wheel letters.
 
-## Level tool
+## Level data
 
-`tools/build-word-finder-levels.mjs` builds and validates levels from the same
-dictionary:
-
-```bash
-cd app
-node tools/build-word-finder-levels.mjs            # build + validate 100 fresh levels
-node tools/build-word-finder-levels.mjs --check    # validate the LEVELS block in levels.ts
-node tools/build-word-finder-levels.mjs --emit     # print a fresh LEVELS block
-node tools/build-word-finder-levels.mjs --write    # rewrite the LEVELS block in levels.ts
-```
-
-Options: `--count <n>`, `--seed <n>`, `--unique` (also require a unique grid
-solution), `--verbose`. The script places the longest word first, then crosses
-each next word on an existing letter, rejecting side-by-side neighbours; it
-requires a single connected grid, consistent intersections and every target
-buildable from the wheel, and emits the JSON block between
-`WORD_FINDER_LEVELS_BEGIN` and `WORD_FINDER_LEVELS_END` in `levels.ts`.
+The 100 campaign levels are the frozen JSON block between
+`WORD_FINDER_LEVELS_BEGIN` and `WORD_FINDER_LEVELS_END` in `levels.ts`
+(levels are connected crossing grids where every target is buildable from
+its wheel; 101+ comes from the deterministic generator in `logic.ts`). The
+former generator script was retired together with the top-level `tools/`
+folder — edit the block directly when a level must change, then re-run
+`npx vitest run src/games/word-finder` to validate.
 
 ## Session and storage
 
@@ -90,7 +80,7 @@ too small.
 
 ## Shared wiring
 
-`tools/sources/app-only-games.js` already lists the game, so `src/data/games.generated.ts`
-contains it. `src/games/registry.ts` still needs the lazy loader entry
+`src/data/games.generated.ts` contains the game as a frozen snapshot entry.
+`src/games/registry.ts` still needs the lazy loader entry
 (`"word-finder": () => import("./word-finder").then((module) => module.wordFinderGame)`)
 before the app can route to it.

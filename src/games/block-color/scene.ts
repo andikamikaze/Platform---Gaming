@@ -1,18 +1,29 @@
 /*
  * Phaser view for block-color. All rules live in logic.ts/session.ts; this
- * file draws the 9x9 board and the three-slot tray and turns pointer, keyboard
- * and touch-pad input into session actions.
+ * file draws the OS 9x puzzle window - a silver frame on a dithered teal
+ * desktop, a sunken 9x9 board with cell sockets, beveled VGA block slabs,
+ * swatch-button tray pieces and HUD wells - and turns pointer, keyboard and
+ * touch-pad input into session actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
-import type { GameShell } from "../../shell/GameShell";
 import {
-  GRID,
-  SHAPE_BY_ID,
-  fitsAt,
-  rotationCount,
-  shapeSize,
-} from "./logic";
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { GameShell } from "../../shell/GameShell";
+import { GRID, SHAPE_BY_ID, fitsAt, rotationCount, shapeSize } from "./logic";
 import {
   ColorBlockSession,
   goalText,
@@ -22,15 +33,34 @@ import {
 } from "./session";
 import { CAMPAIGN_LEVELS } from "./levels";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const CELL_FILL = 0x232b38;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xfacc15;
-const MUTED_TEXT = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const C = cartridge("block-color");
+
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WELL = VGA.black;
+const SOCKET = MIX.deepGray;
+const SOCKET_LIGHT = MIX.inkMuted;
+const CURSOR = C.reward;
+const HINT = C.accent;
+const OK = VGA.lime;
+const BAD = VGA.red;
+
+const DESKTOP_KEY = "block-color-desktop";
+const HUD_LABELS = ["SCORE", "MOVES", "LINES", "BEST"] as const;
+/** Title-bar emblem: a 4x4 checker of block colours. */
+const TITLE_ICON: readonly string[] = ["#o#o", "o#o#", "#o#o", "o#o#"];
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 4) / 4;
 
 interface Point {
   x: number;
@@ -46,21 +76,110 @@ interface TraySlot extends Point {
   size: number;
 }
 
-export interface ColorBlockSceneHooks {
-  onHelp: () => void;
-  onCheats: () => void;
+/** A block face: base VGA colour plus its light and shade bevel steps. */
+interface Skin {
+  base: number;
+  light: number;
+  dark: number;
 }
 
-function colorNumber(color: string | null): number {
-  if (!color) return 0x888888;
-  const value = Number.parseInt(color.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : 0x888888;
+interface ChromeMetrics {
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleH: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: Rect[];
+  statusY: number;
+  statusH: number;
 }
+
+function defaultChrome(): ChromeMetrics {
+  return {
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleH: 20,
+    innerX: 8,
+    innerY: 30,
+    innerW: 784,
+    innerH: 550,
+    hudY: 30,
+    hudH: 34,
+    wells: [],
+    statusY: 580,
+    statusH: 18,
+  };
+}
+
+/* VGA-consistent light/shade pairs for every base colour. */
+const SKIN_STEPS: Record<number, { light: number; dark: number }> = {
+  [VGA.black]: { light: MIX.inkMuted, dark: VGA.black },
+  [VGA.navy]: { light: VGA.blue, dark: MIX.deepNavy },
+  [VGA.teal]: { light: VGA.cyan, dark: MIX.deepTeal },
+  [VGA.silver]: { light: VGA.white, dark: VGA.gray },
+  [VGA.gray]: { light: VGA.silver, dark: MIX.inkMuted },
+  [VGA.white]: { light: VGA.white, dark: VGA.silver },
+  [VGA.maroon]: { light: VGA.red, dark: MIX.deepMaroon },
+  [VGA.red]: { light: VGA.yellow, dark: VGA.maroon },
+  [VGA.olive]: { light: VGA.yellow, dark: MIX.deepOlive },
+  [VGA.yellow]: { light: VGA.white, dark: VGA.olive },
+  [VGA.green]: { light: VGA.lime, dark: MIX.deepGreen },
+  [VGA.lime]: { light: VGA.white, dark: VGA.green },
+  [VGA.purple]: { light: VGA.magenta, dark: MIX.deepPurple },
+  [VGA.magenta]: { light: VGA.white, dark: VGA.purple },
+  [VGA.blue]: { light: VGA.cyan, dark: VGA.navy },
+  [VGA.cyan]: { light: VGA.white, dark: VGA.teal },
+};
+
+function mixToward(color: number, target: number, amount: number): number {
+  const channel = (shift: number): number => {
+    const from = (color >> shift) & 0xff;
+    const to = (target >> shift) & 0xff;
+    return Math.round(from + (to - from) * amount) & 0xff;
+  };
+  return (channel(16) << 16) | (channel(8) << 8) | channel(0);
+}
+
+const skinCache = new Map<string, Skin>();
+
+/** Snaps a data colour to the VGA palette and picks its bevel pair. */
+function skinFor(color: string | number): Skin {
+  const key = String(color);
+  const cached = skinCache.get(key);
+  if (cached) return cached;
+  const base = typeof color === "number" ? color : snapToPalette(color);
+  const step = SKIN_STEPS[base];
+  const skin: Skin = step
+    ? { base, light: step.light, dark: step.dark }
+    : {
+        base,
+        light: snapToPalette(mixToward(base, VGA.white, 0.6)),
+        dark: snapToPalette(mixToward(base, VGA.black, 0.6)),
+      };
+  skinCache.set(key, skin);
+  return skin;
+}
+
+/* A tray piece that cannot be placed anywhere reads as a grey stamp. */
+const DEAD_SKIN: Skin = { base: VGA.gray, light: VGA.silver, dark: MIX.inkMuted };
 
 function inside(rect: Rect, point: Point): boolean {
   return (
     point.x >= rect.x && point.y >= rect.y && point.x <= rect.x + rect.w && point.y <= rect.y + rect.h
   );
+}
+
+export interface ColorBlockSceneHooks {
+  onHelp: () => void;
+  onCheats: () => void;
 }
 
 /** Phaser view for block-color. */
@@ -69,15 +188,27 @@ export class ColorBlockScene extends Phaser.Scene {
   private readonly hooks: ColorBlockSceneHooks;
   private readonly session: ColorBlockSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private gridGraphics: Phaser.GameObjects.Graphics | null = null;
   private blockGraphics: Phaser.GameObjects.Graphics | null = null;
   private overlayGraphics: Phaser.GameObjects.Graphics | null = null;
   private trayGraphics: Phaser.GameObjects.Graphics | null = null;
   private trayLayer: Phaser.GameObjects.Container | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
+
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
+
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
+  private toastMessage = "";
+  private toastY = 0;
 
+  private chrome: ChromeMetrics = defaultChrome();
   private boardLeft = 0;
   private boardTop = 0;
   private boardCell = 40;
@@ -104,7 +235,19 @@ export class ColorBlockScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.input.mouse?.disableContextMenu();
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, DESKTOP, DESKTOP_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
 
     this.gridGraphics = this.add.graphics().setDepth(0);
     this.blockGraphics = this.add.graphics().setDepth(1);
@@ -113,15 +256,32 @@ export class ColorBlockScene extends Phaser.Scene {
     this.trayLayer = this.add.container(0, 0).setDepth(4);
     this.fxLayer = this.add.container(0, 0).setDepth(10);
 
+    this.titleText = this.add
+      .text(0, 0, "BLOCK COLOR.EXE", pixelTextStyle(12, hex(C.text), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(C.text)))
+      .setOrigin(1, 0.5);
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MUTED), { bold: true }))
+      .setOrigin(0, 0.5);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(MUTED), { bold: true }))
+          .setOrigin(0, 0),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "0", pixelTextStyle(24, hex(INK), { family: "display" }))
+          .setOrigin(0, 0),
+      );
+    }
+
+    this.toastBox = this.add.graphics().setDepth(29);
     this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 12, right: 12, top: 6, bottom: 6 },
-        align: "center",
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0.5)
       .setDepth(30)
       .setVisible(false);
@@ -354,101 +514,274 @@ export class ColorBlockScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const pad = 12;
+    this.desktop?.setPosition(0, 0).setSize(width, height);
+
+    const margin = Math.max(4, Math.min(10, Math.round(Math.min(width, height) * 0.02)));
     const wide = width >= 620 && width > height * 1.02;
     this.wide = wide;
 
-    const trayWidth = wide ? Math.max(190, Math.min(300, width * 0.3)) : Math.max(160, width - pad * 2);
-    const trayHeight = wide ? Math.max(200, height - pad * 2) : Math.max(100, Math.min(200, height * 0.28));
-    const boardAreaW = wide ? width - trayWidth - pad * 3 : width - pad * 2;
-    const boardAreaH = wide ? height - pad * 2 : height - trayHeight - pad * 3;
-    const boardSize = Math.max(120, Math.min(boardAreaW, boardAreaH, 620));
+    const winX = margin;
+    const winY = margin;
+    const winW = Math.max(40, width - margin * 2);
+    const winH = Math.max(40, height - margin * 2);
+    const titleH = winH >= 180 ? 20 : 0;
+    const statusH = winH >= 240 ? 18 : 0;
+    const hudH = winH >= 200 ? (winH >= 380 ? 44 : 28) : 0;
+    const gap = winW >= 320 ? 6 : 4;
+    const frame = 4;
 
-    this.boardCell = boardSize / GRID;
-    this.boardLeft = wide ? pad + (boardAreaW - boardSize) / 2 : (width - boardSize) / 2;
-    this.boardTop = pad + Math.max(0, (boardAreaH - boardSize) / 2);
-    this.trayLeft = wide ? width - pad - trayWidth : pad;
-    this.trayTop = wide ? pad : height - pad - trayHeight;
-    this.trayWidth = trayWidth;
-    this.trayHeight = trayHeight;
+    const innerX = winX + frame;
+    const innerY = winY + titleH + (titleH > 0 ? gap : frame);
+    const innerW = Math.max(20, winW - frame * 2);
+    const innerH = Math.max(
+      40,
+      winH - (innerY - winY) - frame - (statusH > 0 ? statusH + gap : 0),
+    );
+    const statusY = winY + winH - frame - statusH;
+
+    const hudY = innerY;
+    const contentY = innerY + (hudH > 0 ? hudH + gap : 0);
+    const contentH = Math.max(48, innerH - (hudH > 0 ? hudH + gap : 0) - 4);
+
+    const wells: Rect[] = [];
+    if (hudH > 0) {
+      const wellCount = innerW >= 440 ? 4 : 3;
+      const wellGap = 4;
+      const wellW = Math.floor((innerW - wellGap * (wellCount - 1)) / wellCount);
+      for (let index = 0; index < wellCount; index += 1) {
+        wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+      }
+    }
+
+    if (wide) {
+      const trayW = Math.max(132, Math.min(232, Math.round(innerW * 0.27)));
+      const boardAreaW = Math.max(80, innerW - trayW - gap);
+      const boardAreaH = contentH;
+      const size = Math.min(boardAreaW - 12, boardAreaH - 12, 620);
+      this.boardCell = Math.max(8, Math.floor(Math.max(72, size) / GRID));
+      const gridSize = this.boardCell * GRID;
+      this.boardLeft = Math.round(innerX + (boardAreaW - gridSize) / 2);
+      this.boardTop = Math.round(contentY + (boardAreaH - gridSize) / 2);
+      this.trayLeft = innerX + innerW - trayW;
+      this.trayTop = contentY;
+      this.trayWidth = trayW;
+      this.trayHeight = contentH;
+    } else {
+      const trayH = Math.max(76, Math.min(144, Math.round(contentH * 0.24)));
+      const boardAreaH = Math.max(60, contentH - trayH - gap);
+      const size = Math.min(innerW - 12, boardAreaH - 12, 560);
+      this.boardCell = Math.max(8, Math.floor(Math.max(72, size) / GRID));
+      const gridSize = this.boardCell * GRID;
+      this.boardLeft = Math.round(innerX + (innerW - gridSize) / 2);
+      this.boardTop = Math.round(contentY + (boardAreaH - gridSize) / 2);
+      this.trayLeft = innerX;
+      this.trayTop = contentY + boardAreaH + gap;
+      this.trayWidth = innerW;
+      this.trayHeight = Math.max(56, contentH - boardAreaH - gap);
+    }
+
+    this.chrome = {
+      winX,
+      winY,
+      winW,
+      winH,
+      titleH,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      statusY,
+      statusH,
+    };
+
+    this.titleText
+      ?.setVisible(titleH > 0)
+      .setPosition(winX + 20, winY + 4 + Math.floor(titleH / 2));
+    this.titleMeta
+      ?.setVisible(titleH > 0 && winW >= 260)
+      .setPosition(winX + winW - 12, winY + 4 + Math.floor(titleH / 2));
+    this.statusText
+      ?.setVisible(statusH > 0)
+      .setPosition(innerX + 6, statusY + Math.floor(statusH / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well) && hudH >= 40);
+      if (well) text.setPosition(well.x + 5, well.y + 5);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 5, well.y + (hudH >= 40 ? 17 : 6));
+    });
 
     this.layoutTray();
-    this.drawGrid();
+    this.drawChrome();
     this.renderAll();
     this.positionToast();
   }
 
   private layoutTray(): void {
     const gap = 8;
+    const buttonSize = 44;
     this.traySlots = [];
+
     if (this.wide) {
-      const size = Math.max(58, Math.min(84, this.trayWidth - 24));
-      const startY = this.trayTop + 18 + Math.max(0, (this.trayHeight - size * 3 - gap * 2 - 70) / 2);
+      const caption = 18;
+      const avail = this.trayHeight - caption - 12 - buttonSize - gap * 2;
+      const size = Math.max(36, Math.min(84, Math.floor((avail - gap * 2) / 3)));
+      const total = size * 3 + gap * 2 + gap + buttonSize;
+      const startY = this.trayTop + caption + Math.max(0, Math.floor((this.trayHeight - caption - total) / 2));
       for (let index = 0; index < 3; index += 1) {
         this.traySlots.push({
-          x: this.trayLeft + (this.trayWidth - size) / 2,
+          x: this.trayLeft + Math.floor((this.trayWidth - size) / 2),
           y: startY + index * (size + gap),
           size,
         });
       }
       const last = this.traySlots[2];
-      const buttonSize = 46;
       this.rotateRect = {
-        x: this.trayLeft + (this.trayWidth - buttonSize) / 2,
-        y: (last ? last.y + last.size : this.trayTop) + gap,
+        x: this.trayLeft + Math.floor((this.trayWidth - buttonSize) / 2),
+        y: (last ? last.y + last.size : startY) + gap,
         w: buttonSize,
         h: buttonSize,
       };
       return;
     }
 
-    const buttonSize = 46;
-    const size = Math.max(44, Math.min(78, Math.floor((this.trayWidth - buttonSize - gap * 4) / 3)));
+    const size = Math.max(36, Math.min(72, Math.floor((this.trayWidth - buttonSize - gap * 4) / 3)));
     const total = size * 3 + gap * 2 + gap + buttonSize;
-    const startX = this.trayLeft + (this.trayWidth - total) / 2;
-    const rowY = this.trayTop + (this.trayHeight - size) / 2;
+    const startX = this.trayLeft + Math.floor((this.trayWidth - total) / 2);
+    const rowY = this.trayTop + Math.floor((this.trayHeight - size) / 2);
     for (let index = 0; index < 3; index += 1) {
       this.traySlots.push({ x: startX + index * (size + gap), y: rowY, size });
     }
     this.rotateRect = {
       x: startX + size * 3 + gap * 3,
-      y: rowY + (size - buttonSize) / 2,
+      y: rowY + Math.floor((size - buttonSize) / 2),
       w: buttonSize,
       h: buttonSize,
     };
   }
 
-  private drawGrid(): void {
-    const graphics = this.gridGraphics;
-    if (!graphics) return;
-    graphics.clear();
-    graphics.fillStyle(PANEL, 1);
-    graphics.fillRoundedRect(
-      this.boardLeft - 8,
-      this.boardTop - 8,
-      this.boardCell * GRID + 16,
-      this.boardCell * GRID + 16,
-      14,
-    );
-    graphics.lineStyle(1, EDGE, 0.9);
-    graphics.strokeRoundedRect(
-      this.boardLeft - 8,
-      this.boardTop - 8,
-      this.boardCell * GRID + 16,
-      this.boardCell * GRID + 16,
-      14,
-    );
+  /* ------------------------------- chrome ----------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.gridGraphics;
+    if (!g) return;
+    const m = this.chrome;
+    g.clear();
+
+    // Silver application window with a hard offset shadow.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped block emblem and a groove underneath.
+    if (m.titleH > 0) {
+      pixelRect(g, m.winX + 4, m.winY + 4, m.winW - 8, m.titleH, TITLE);
+      pixelRect(g, m.winX + 4, m.winY + 3 + m.titleH, m.winW - 8, 1, TITLE_DEEP);
+      pixelRect(g, m.winX + 4, m.winY + 4 + m.titleH, m.winW - 8, 1, CHROME_DARK);
+      pixelRect(g, m.winX + 4, m.winY + 5 + m.titleH, m.winW - 8, 1, CHROME_LIGHT);
+      stampSprite(
+        g,
+        TITLE_ICON,
+        { "#": VGA.yellow, o: VGA.cyan },
+        m.winX + 11,
+        m.winY + 4 + Math.floor(m.titleH / 2),
+        2,
+      );
+    }
+
+    // HUD wells: score, moves, lines (and best when there is room).
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+
+    // Board: raised silver frame around a sunken black well.
+    const grid = this.boardCell * GRID;
+    bevelRect(g, this.boardLeft - 6, this.boardTop - 6, grid + 12, grid + 12, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, this.boardLeft - 2, this.boardTop - 2, grid + 4, grid + 4, WELL, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Cell sockets press into the well.
+    const t = this.boardCell >= 18 ? 2 : 1;
     for (let y = 0; y < GRID; y += 1) {
       for (let x = 0; x < GRID; x += 1) {
-        graphics.fillStyle(CELL_FILL, 1);
-        graphics.fillRoundedRect(
+        bevelRect(
+          g,
           this.boardLeft + x * this.boardCell + 1,
           this.boardTop + y * this.boardCell + 1,
           this.boardCell - 2,
           this.boardCell - 2,
-          Math.max(2, this.boardCell * 0.14),
+          { raised: false, fill: SOCKET, light: SOCKET_LIGHT, dark: WELL, thickness: t },
         );
       }
+    }
+
+    // 3x3 major seams: a dark groove with a light lip.
+    for (let index = 3; index < GRID; index += 3) {
+      const sx = this.boardLeft + index * this.boardCell;
+      pixelRect(g, sx - 1, this.boardTop, 2, grid, VGA.black);
+      pixelRect(g, sx + 1, this.boardTop, 1, grid, SOCKET_LIGHT);
+      const sy = this.boardTop + index * this.boardCell;
+      pixelRect(g, this.boardLeft, sy - 1, grid, 2, VGA.black);
+      pixelRect(g, this.boardLeft, sy + 1, grid, 1, SOCKET_LIGHT);
+    }
+
+    // Tray panel: raised silver plate with a light dither weave.
+    bevelRect(g, this.trayLeft - 4, this.trayTop - 4, this.trayWidth + 8, this.trayHeight + 8, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      this.trayLeft - 2,
+      this.trayTop - 2,
+      this.trayWidth + 4,
+      this.trayHeight + 4,
+      CHROME,
+      MIX.silverLight,
+      DITHER.check25,
+      6,
+    );
+
+    // Status line under the board.
+    if (m.statusH > 0) {
+      wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
     }
   }
 
@@ -460,29 +793,67 @@ export class ColorBlockScene extends Phaser.Scene {
     this.renderOverlay();
   }
 
+  private drawSlab(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    size: number,
+    color: string,
+    dead = false,
+  ): void {
+    const skin = dead ? DEAD_SKIN : skinFor(color);
+    const s = Math.max(2, Math.round(size));
+    const px = Math.round(x);
+    const py = Math.round(y);
+    g.fillStyle(skin.base, 1);
+    g.fillRect(px, py, s, s);
+    const t = s >= 18 ? 2 : 1;
+    g.fillStyle(skin.light, 1);
+    g.fillRect(px, py, s, t);
+    g.fillRect(px, py, t, s);
+    g.fillStyle(skin.dark, 1);
+    g.fillRect(px, py + s - t, s, t);
+    g.fillRect(px + s - t, py, t, s);
+    if (s >= 12) {
+      g.fillStyle(skin.light, 1);
+      g.fillRect(px + t, py + t, 1, 1);
+    }
+  }
+
+  private drawBracket(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    t = 2,
+  ): void {
+    const len = Math.max(4, Math.min(9, Math.floor(Math.min(w, h) / 3)));
+    pixelRect(g, x, y, len, t, color);
+    pixelRect(g, x, y, t, len, color);
+    pixelRect(g, x + w - len, y, len, t, color);
+    pixelRect(g, x + w - t, y, t, len, color);
+    pixelRect(g, x, y + h - t, len, t, color);
+    pixelRect(g, x, y + h - len, t, len, color);
+    pixelRect(g, x + w - len, y + h - t, len, t, color);
+    pixelRect(g, x + w - t, y + h - len, t, len, color);
+  }
+
   private renderBoard(): void {
-    const graphics = this.blockGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.blockGraphics;
+    if (!g) return;
+    g.clear();
     for (let y = 0; y < GRID; y += 1) {
       for (let x = 0; x < GRID; x += 1) {
         const color = this.session.board[y * GRID + x];
         if (!color) continue;
-        graphics.fillStyle(colorNumber(color), 1);
-        graphics.fillRoundedRect(
-          this.boardLeft + x * this.boardCell + 2,
-          this.boardTop + y * this.boardCell + 2,
-          this.boardCell - 4,
-          this.boardCell - 4,
-          Math.max(2, this.boardCell * 0.16),
-        );
-        graphics.lineStyle(1, 0x000000, 0.18);
-        graphics.strokeRoundedRect(
-          this.boardLeft + x * this.boardCell + 2,
-          this.boardTop + y * this.boardCell + 2,
-          this.boardCell - 4,
-          this.boardCell - 4,
-          Math.max(2, this.boardCell * 0.16),
+        this.drawSlab(
+          g,
+          this.boardLeft + x * this.boardCell + 1,
+          this.boardTop + y * this.boardCell + 1,
+          this.boardCell - 2,
+          color,
         );
       }
     }
@@ -490,123 +861,155 @@ export class ColorBlockScene extends Phaser.Scene {
 
   private renderTray(): void {
     this.trayLayer?.removeAll(true);
-    const graphics = this.trayGraphics;
+    const g = this.trayGraphics;
     const layer = this.trayLayer;
-    if (!graphics || !layer) return;
-    graphics.clear();
+    if (!g || !layer) return;
+    g.clear();
+
+    if (this.wide) {
+      const caption = this.add
+        .text(this.trayLeft + 2, this.trayTop + 2, "PIECES", pixelTextStyle(12, hex(MUTED), { bold: true }))
+        .setDepth(5);
+      layer.add(caption);
+    }
 
     this.session.tray.forEach((id, slot) => {
       const geometry = this.traySlots[slot];
       if (!geometry) return;
       const shape = id ? SHAPE_BY_ID[id] : undefined;
       const selected = this.selected === slot;
-      graphics.fillStyle(PANEL, 1);
-      graphics.fillRoundedRect(geometry.x, geometry.y, geometry.size, geometry.size, 12);
-      graphics.lineStyle(selected ? 2.5 : 1, selected ? ACCENT : EDGE, 1);
-      graphics.strokeRoundedRect(geometry.x, geometry.y, geometry.size, geometry.size, 12);
+      const dead = Boolean(id) && !this.session.fitsAnywhereRotated(slot);
 
-      const label = this.add
-        .text(geometry.x + 6, geometry.y + 4, String(slot + 1), {
-          fontFamily: "monospace",
-          fontSize: "10px",
-          color: MUTED_TEXT,
-        })
+      // Raised swatch button; the selected one presses in.
+      bevelRect(g, geometry.x, geometry.y, geometry.size, geometry.size, {
+        raised: !selected,
+        fill: selected ? MIX.silverLight : CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      wellRect(g, geometry.x + 4, geometry.y + 4, geometry.size - 8, geometry.size - 8, WELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+
+      // Slot key tag in the corner.
+      pixelRect(g, geometry.x + 3, geometry.y + 3, 14, 14, TITLE);
+      const key = this.add
+        .text(geometry.x + 10, geometry.y + 10, String(slot + 1), pixelTextStyle(12, hex(PAPER), { bold: true }))
+        .setOrigin(0.5)
         .setDepth(5);
-      layer.add(label);
+      layer.add(key);
 
       if (!shape) {
-        graphics.lineStyle(1, EDGE, 0.8);
-        graphics.strokeCircle(geometry.x + geometry.size / 2, geometry.y + geometry.size / 2, 6);
+        pixelRect(
+          g,
+          geometry.x + Math.floor(geometry.size / 2) - 5,
+          geometry.y + Math.floor(geometry.size / 2) - 1,
+          10,
+          2,
+          MUTED,
+        );
         return;
       }
 
+      // Cell count reads like a palette key.
+      const count = this.add
+        .text(
+          geometry.x + geometry.size - 3,
+          geometry.y + 3,
+          String(shape.cells.length),
+          pixelTextStyle(12, hex(MUTED), { bold: true }),
+        )
+        .setOrigin(1, 0)
+        .setDepth(5);
+      layer.add(count);
+
       const { cols, rows } = shapeSize(shape.cells);
-      const cell = Math.min(16, (geometry.size - 16) / Math.max(cols, rows, 1));
-      const originX = geometry.x + (geometry.size - cols * cell) / 2;
-      const originY = geometry.y + (geometry.size - rows * cell) / 2;
-      const dead = !this.session.fitsAnywhereRotated(slot);
-      const alpha = dead ? 0.3 : 1;
+      const cell = Math.max(3, Math.min(14, Math.floor((geometry.size - 24) / Math.max(cols, rows, 1))));
+      const originX = geometry.x + Math.round((geometry.size - cols * cell) / 2);
+      const originY = geometry.y + Math.round((geometry.size - rows * cell) / 2) - (selected ? 2 : 0);
       for (const [cx, cy] of shape.cells) {
-        graphics.fillStyle(colorNumber(shape.color), alpha);
-        graphics.fillRoundedRect(
-          originX + cx * cell + 1,
-          originY + cy * cell + 1,
-          Math.max(2, cell - 2),
-          Math.max(2, cell - 2),
-          3,
-        );
+        this.drawSlab(g, originX + cx * cell + 1, originY + cy * cell + 1, cell - 1, shape.color, dead);
       }
-      if (this.session.hint?.slot === slot) {
-        graphics.lineStyle(2, WARNING, 0.9);
-        graphics.strokeRoundedRect(geometry.x + 2, geometry.y + 2, geometry.size - 4, geometry.size - 4, 10);
+
+      if (dead) {
+        pixelRect(g, geometry.x + geometry.size - 12, geometry.y + geometry.size - 12, 8, 2, VGA.maroon);
+        pixelRect(g, geometry.x + geometry.size - 9, geometry.y + geometry.size - 15, 2, 8, VGA.maroon);
+      }
+
+      if (selected) {
+        this.drawBracket(g, geometry.x + 1, geometry.y - 1, geometry.size - 2, geometry.size - 2, CURSOR);
+      } else if (this.session.hint?.slot === slot) {
+        this.drawBracket(g, geometry.x + 1, geometry.y + 1, geometry.size - 2, geometry.size - 2, HINT);
       }
     });
 
+    // Turn button: raised when the selected piece has another rotation.
     const selectedId = this.selected >= 0 ? this.session.tray[this.selected] : null;
     const canRotate = selectedId ? rotationCount(selectedId) > 1 : false;
     const button = this.rotateRect;
-    graphics.fillStyle(canRotate ? PANEL : CELL_FILL, 1);
-    graphics.fillRoundedRect(button.x, button.y, button.w, button.h, 12);
-    graphics.lineStyle(1, canRotate ? ACCENT : EDGE, 1);
-    graphics.strokeRoundedRect(button.x, button.y, button.w, button.h, 12);
-    const rotateText = this.add
-      .text(button.x + button.w / 2, button.y + button.h / 2, "\u21bb", {
-        fontFamily: "ui-sans-serif, system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "24px",
-        color: canRotate ? "#e5e7eb" : MUTED_TEXT,
-      })
+    bevelRect(g, button.x, button.y, button.w, button.h, {
+      raised: canRotate,
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const turn = this.add
+      .text(
+        button.x + button.w / 2,
+        button.y + button.h / 2,
+        "TURN",
+        pixelTextStyle(12, hex(canRotate ? INK : MUTED), { bold: true }),
+      )
       .setOrigin(0.5)
       .setDepth(5);
-    layer.add(rotateText);
+    layer.add(turn);
   }
 
   private renderOverlay(): void {
-    const graphics = this.overlayGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.overlayGraphics;
+    if (!g) return;
+    g.clear();
     if (this.isFrozen()) return;
 
-    // Cursor outline.
-    graphics.lineStyle(1.5, ACCENT, 0.55);
-    graphics.strokeRoundedRect(
-      this.boardLeft + this.cursor.x * this.boardCell + 2,
-      this.boardTop + this.cursor.y * this.boardCell + 2,
-      this.boardCell - 4,
-      this.boardCell - 4,
-      Math.max(2, this.boardCell * 0.14),
-    );
+    const cell = this.boardCell;
 
-    // Ghost of the selected piece at the cursor.
+    // Ghost of the selected piece at the cursor: dithered, never translucent.
     const selectedId = this.selected >= 0 ? this.session.tray[this.selected] : null;
     const selectedShape = selectedId ? SHAPE_BY_ID[selectedId] : undefined;
     if (selectedShape) {
       const fits = fitsAt(this.session.board, selectedShape.cells, this.cursor.x, this.cursor.y);
-      const color = fits ? SUCCESS : DANGER;
+      const skin = skinFor(selectedShape.color);
       for (const [cx, cy] of selectedShape.cells) {
         const x = this.cursor.x + cx;
         const y = this.cursor.y + cy;
         if (x < 0 || y < 0 || x >= GRID || y >= GRID) continue;
-        graphics.fillStyle(color, 0.22);
-        graphics.fillRoundedRect(
-          this.boardLeft + x * this.boardCell + 3,
-          this.boardTop + y * this.boardCell + 3,
-          this.boardCell - 6,
-          this.boardCell - 6,
-          Math.max(2, this.boardCell * 0.14),
+        const px = this.boardLeft + x * cell + 2;
+        const py = this.boardTop + y * cell + 2;
+        ditherFill(
+          g,
+          px,
+          py,
+          cell - 4,
+          cell - 4,
+          SOCKET,
+          fits ? skin.base : BAD,
+          DITHER.check50,
+          2,
         );
-        graphics.lineStyle(1.5, color, 0.6);
-        graphics.strokeRoundedRect(
-          this.boardLeft + x * this.boardCell + 3,
-          this.boardTop + y * this.boardCell + 3,
-          this.boardCell - 6,
-          this.boardCell - 6,
-          Math.max(2, this.boardCell * 0.14),
-        );
+        bevelRect(g, px, py, cell - 4, cell - 4, {
+          raised: true,
+          light: fits ? OK : BAD,
+          dark: fits ? skin.dark : MIX.deepMaroon,
+          thickness: 1,
+        });
       }
     }
 
-    // Hint highlight.
+    // Hint: cyan corner ticks on the suggested cells.
     const hint = this.session.hint;
     const hintShape = hint ? SHAPE_BY_ID[hint.shapeId] : undefined;
     if (hint && hintShape) {
@@ -614,16 +1017,26 @@ export class ColorBlockScene extends Phaser.Scene {
         const x = hint.x + cx;
         const y = hint.y + cy;
         if (x < 0 || y < 0 || x >= GRID || y >= GRID) continue;
-        graphics.lineStyle(2.5, WARNING, 0.9);
-        graphics.strokeRoundedRect(
-          this.boardLeft + x * this.boardCell + 3,
-          this.boardTop + y * this.boardCell + 3,
-          this.boardCell - 6,
-          this.boardCell - 6,
-          Math.max(2, this.boardCell * 0.14),
+        this.drawBracket(
+          g,
+          this.boardLeft + x * cell + 2,
+          this.boardTop + y * cell + 2,
+          cell - 4,
+          cell - 4,
+          HINT,
         );
       }
     }
+
+    // Cursor: yellow corner bracket on the active cell.
+    this.drawBracket(
+      g,
+      this.boardLeft + this.cursor.x * cell + 1,
+      this.boardTop + this.cursor.y * cell + 1,
+      cell - 2,
+      cell - 2,
+      CURSOR,
+    );
   }
 
   /* ---------------------------------- input ---------------------------------- */
@@ -726,7 +1139,7 @@ export class ColorBlockScene extends Phaser.Scene {
 
   private playFx(outcome: PlaceOutcome): void {
     if (!this.fxLayer) return;
-    const size = Math.max(4, this.boardCell - 6);
+    const size = Math.max(4, this.boardCell - 4);
     for (const cell of outcome.placed) {
       const rect = this.add
         .rectangle(
@@ -734,19 +1147,21 @@ export class ColorBlockScene extends Phaser.Scene {
           this.boardTop + (cell.y + 0.5) * this.boardCell,
           size,
           size,
-          colorNumber(cell.color),
-          0.9,
+          skinFor(cell.color).light,
+          1,
         )
         .setDepth(10);
       this.fxLayer.add(rect);
       this.tweens.add({
         targets: rect,
         alpha: 0,
-        scale: 0.4,
-        duration: 260,
+        scale: 0.5,
+        duration: 220,
+        ease: steppedEase,
         onComplete: () => rect.destroy(),
       });
     }
+    // Cleared lines blink in stepped white, then vanish.
     for (const cell of outcome.cleared) {
       const rect = this.add
         .rectangle(
@@ -754,17 +1169,18 @@ export class ColorBlockScene extends Phaser.Scene {
           this.boardTop + (cell.y + 0.5) * this.boardCell,
           size,
           size,
-          colorNumber(cell.color),
+          VGA.white,
           1,
         )
         .setDepth(11);
       this.fxLayer.add(rect);
+      const flash = { step: 0 };
       this.tweens.add({
-        targets: rect,
-        alpha: 0,
-        scale: 1.7,
-        angle: 14,
-        duration: 460,
+        targets: flash,
+        step: 4,
+        duration: 420,
+        ease: steppedEase,
+        onUpdate: () => rect.setVisible(flash.step % 2 === 0),
         onComplete: () => rect.destroy(),
       });
     }
@@ -781,27 +1197,57 @@ export class ColorBlockScene extends Phaser.Scene {
     this.shell.setChip("goal", goalText(session.level));
     this.shell.setChip("pieces", String(session.trayCount));
     this.shell.setChip("moves", String(session.moves));
+
+    this.hudValues[0]?.setText(String(session.score));
+    this.hudValues[1]?.setText(String(session.moves));
+    this.hudValues[2]?.setText(String(session.lines));
+    this.hudValues[3]?.setText(String(session.bestScore));
+    this.titleMeta?.setText(`LV ${levelLabel(session.levelIndex)}`);
+    this.statusText?.setText(`GOAL ${goalText(session.level)}`);
   }
 
+  /* --------------------------------- toast ----------------------------------- */
+
   private toast(message: string): void {
-    if (!this.toastText) return;
     this.toastTimer?.remove(false);
+    this.toastMessage = message;
     if (!message) {
-      this.toastText.setVisible(false);
-      this.toastTimer = null;
+      this.hideToast();
       return;
     }
-    this.toastText.setText(message).setVisible(true).setAlpha(1);
+    this.toastText?.setText(message).setVisible(true).setAlpha(1);
     this.positionToast();
     this.toastTimer = this.time.delayedCall(1800, () => {
       this.toastTimer = null;
-      this.toastText?.setVisible(false);
+      this.hideToast();
     });
   }
 
+  private hideToast(): void {
+    this.toastMessage = "";
+    this.toastText?.setVisible(false);
+    this.toastBox?.clear();
+  }
+
   private positionToast(): void {
-    const y = this.wide ? this.scale.height - 16 : this.trayTop - 10;
-    this.toastText?.setPosition(this.scale.width / 2, y);
+    const text = this.toastText;
+    if (!text) return;
+    text.setPosition(Math.round(this.scale.width / 2), this.toastY + 11);
+    if (!this.toastMessage) return;
+
+    const box = this.toastBox;
+    if (!box) return;
+    const width = Math.min(this.scale.width - 16, Math.max(96, this.toastMessage.length * 7 + 24));
+    const x = Math.round(this.scale.width / 2 - width / 2);
+    const y = this.toastY;
+    box.clear();
+    hardShadow(box, x, y, width, 22, 2);
+    bevelRect(box, x, y, width, 22, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
   }
 
   private handleWin(result: WinResult): void {
@@ -820,6 +1266,7 @@ export class ColorBlockScene extends Phaser.Scene {
       this.shell.showDialog("result", {
         title,
         body,
+        outcome: result.won ? "win" : "lose",
         actions: result.won
           ? [
               { label: "Replay", onClick: () => this.restartLevel() },

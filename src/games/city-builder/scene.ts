@@ -1,11 +1,30 @@
 /*
- * Phaser view for City Builder. Rules live in logic.ts and campaign
- * state in session.ts; this file draws the city grid, the demand/palette
- * panel and the HUD, and turns pointer, keyboard and touch-pad input into
- * session actions.
+ * Phaser view for City Builder. Rules live in logic.ts and campaign state in
+ * session.ts; this file draws the city as a planning table - a teal desktop, a
+ * raised silver console, sunken plot wells, stamped buildings and a tool
+ * palette - and turns pointer, keyboard and touch-pad input into session
+ * actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BUILDINGS,
@@ -21,31 +40,41 @@ import {
 } from "./logic";
 import { MiniCitySession, type CityResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const C = cartridge("city-builder");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111827;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenValue("accent", "dark") || "#38bdf8";
+/*
+ * OS 9x chrome: silver machine, white paper, hard 2px bevels. Text always sits
+ * on paper or silver; status colour is carried by filled marks, never tinted
+ * text.
+ */
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
 
-const BOARD_BG = 0x0b1220;
-const GROUND = 0x1b2536;
-const GROUND_LINE = 0x263247;
-const ROAD = 0x3b4658;
-const ROAD_MARK = 0xcbd5e1;
-const WATER = 0x123a5c;
-const WATER_WAVE = 0x3b82f6;
-const OK_TINT = 0x14532d;
-const NO_TINT = 0x7f1d1d;
-const HINT = 0xf59e0b;
-const CURSOR = 0x38bdf8;
+/* Planning table: teal desktop, paper plots, VGA roads and water. */
+const DESKTOP = C.field;
+const DESKTOP_DEEP = C.fieldDeep;
+const TABLE = C.fieldDeep;
+const PLOT = VGA.white;
+const ROAD = VGA.gray;
+const ROAD_LIGHT = VGA.silver;
+const WATER = VGA.blue;
+const WATER_LIGHT = VGA.cyan;
+const WATER_DEEP = MIX.deepNavy;
+const OK_STEP = VGA.lime;
+const NO_STEP = VGA.red;
+const CURSOR = VGA.navy;
+const HINT = VGA.yellow;
+
 const ZONE_COLORS: Record<ZoneKey, number> = {
-  R: 0x3b82f6,
-  C: 0x10b981,
-  I: 0xf59e0b,
-  O: 0x8b5cf6,
+  R: VGA.blue,
+  C: VGA.green,
+  I: VGA.yellow,
+  O: VGA.purple,
 };
 
 const PAD_CONTROLS = ["up", "down", "left", "right", "cycle", "ok", "del", "pass", "hint"] as const;
@@ -76,11 +105,139 @@ export interface CitySceneHooks {
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
+/* ------------------------- stamped pixel buildings ------------------------- */
+
+type Placed = Exclude<BuildingType, "road">;
+
+const HOUSE_ART = [
+  "....RRRR....",
+  "..RRRRRRRR..",
+  ".RRRRRRRRRR.",
+  "RRRRRRRRRRRR",
+  "...WWWWWW...",
+  "...WWWWWW...",
+  "...WYYWWW...",
+  "...WYYWWW...",
+  "...WWDDWW...",
+  "...WWDDWW...",
+] as const;
+const HOUSE_PALETTE = { R: VGA.blue, W: VGA.silver, Y: VGA.yellow, D: MIX.deepNavy };
+
+const APARTMENT_ART = [
+  ".MMMMMMMM.",
+  "MMMMMMMMMM",
+  "MRYYMMYYMM",
+  "MMMMMMMMMM",
+  "MRYYMMYYMM",
+  "MMMMMMMMMM",
+  "MRYYMMYYMM",
+  "MMMMMMMMMM",
+  "MRYYMMYYMM",
+  "MMMMDDMMMM",
+  "MMMMDDMMMM",
+  "MMMMMMMMMM",
+] as const;
+const APARTMENT_PALETTE = { M: VGA.maroon, R: VGA.red, Y: VGA.yellow, D: MIX.deepNavy };
+
+const SHOP_ART = [
+  ".AAAAAAAAAA.",
+  "AYYYYYYYYYYA",
+  ".AAAAAAAAAA.",
+  ".GGGGGGGGGG.",
+  ".GWWGGGGWWG.",
+  ".GWWGGGGWWG.",
+  ".GGGGDDGGGG.",
+  ".GGGGDDGGGG.",
+  ".GGGGGGGGGG.",
+] as const;
+const SHOP_PALETTE = { A: VGA.red, Y: VGA.yellow, G: VGA.green, W: VGA.white, D: MIX.deepGreen };
+
+const OFFICE_ART = [
+  ".PPPPPPPP.",
+  "PPPPPPPPPP",
+  "PPCCPPCCPP",
+  "PPPPPPPPPP",
+  "PPCCPPCCPP",
+  "PPPPPPPPPP",
+  "PPCCPPCCPP",
+  "PPPPPPPPPP",
+  "PPCCPPCCPP",
+  "PPPPPPPPPP",
+  "PPPPDDPPPP",
+  "PPPPDDPPPP",
+] as const;
+const OFFICE_PALETTE = { P: VGA.purple, C: VGA.cyan, D: MIX.deepPurple };
+
+const FACTORY_ART = [
+  "........SS..",
+  "........SS..",
+  ".BB.....SS..",
+  "BBBB....SS..",
+  "BBBBBB..SS..",
+  "BBBBBBBBBBBB",
+  "GGGGGGGGGGGG",
+  "GYYGGGGYYGGG",
+  "GGGGGGGGGGGG",
+  "GGGDDDDGGGGG",
+] as const;
+const FACTORY_PALETTE = { B: MIX.brown, S: VGA.silver, G: VGA.gray, Y: VGA.yellow, D: MIX.deepGray };
+
+const PARK_ART = [
+  "....GGGG....",
+  "..GGGGGGGG..",
+  ".GGGGGGGGGG.",
+  "GGGGggGGGGGG",
+  "GGGGGGGGGGGG",
+  ".GGGGGGGGGG.",
+  "..GGGGGGGG..",
+  "....BBBB....",
+  "....BBBB....",
+  "..llllllll..",
+] as const;
+const PARK_PALETTE = { G: VGA.green, g: MIX.deepGreen, B: MIX.brown, l: VGA.lime };
+
+const LANDMARK_ART = [
+  "....YY....",
+  "....YY....",
+  "...YYYY...",
+  "...YYYY...",
+  "...YYYY...",
+  "...YYYY...",
+  "..YYYYYY..",
+  "..YYYYYY..",
+  ".YYYYYYYY.",
+  ".YYYYYYYY.",
+  "YYYYYYYYYY",
+  "yyyyyyyyyy",
+] as const;
+const LANDMARK_PALETTE = { Y: VGA.yellow, y: VGA.olive };
+
+const BUILDING_ART: Record<Placed, readonly string[]> = {
+  house: HOUSE_ART,
+  apartment: APARTMENT_ART,
+  shop: SHOP_ART,
+  office: OFFICE_ART,
+  factory: FACTORY_ART,
+  park: PARK_ART,
+  landmark: LANDMARK_ART,
+};
+
+const BUILDING_PALETTE: Record<Placed, Record<string, number>> = {
+  house: HOUSE_PALETTE,
+  apartment: APARTMENT_PALETTE,
+  shop: SHOP_PALETTE,
+  office: OFFICE_PALETTE,
+  factory: FACTORY_PALETTE,
+  park: PARK_PALETTE,
+  landmark: LANDMARK_PALETTE,
+};
+
 export class MiniCityBuilderScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: CitySceneHooks;
   private readonly session: MiniCitySession;
   private root: Phaser.GameObjects.Container | null = null;
+  private wallpaper: Phaser.GameObjects.TileSprite | null = null;
   private selected: BuildingType = "house";
   private demolishMode = false;
   private cursor = { x: 4, y: 4 };
@@ -104,8 +261,18 @@ export class MiniCityBuilderScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP_DEEP);
     this.input.mouse?.disableContextMenu();
+    this.wallpaper = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "city-builder-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
     this.root = this.add.container(0, 0);
     this.bindKeyboard();
     this.input.on("wheel", this.onWheel);
@@ -365,6 +532,7 @@ export class MiniCityBuilderScene extends Phaser.Scene {
   }
 
   private onResize(): void {
+    this.wallpaper?.setSize(this.scale.width, this.scale.height);
     this.renderAll();
   }
 
@@ -472,8 +640,23 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     const city = match.city;
     const playing = match.phase === "playing";
 
-    g.fillStyle(BOARD_BG, 1);
-    g.fillRoundedRect(left - 4, top - 4, size + 8, size + 8, 12);
+    // Drafting table: raised silver frame around a sunken teal field.
+    hardShadow(g, left - 6, top - 6, size + 12, size + 12, 2, INK);
+    bevelRect(g, left - 6, top - 6, size + 12, size + 12, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, left - 2, top - 2, size + 4, size + 4, TABLE, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    // Ruler ticks along the bottom rail.
+    for (let tick = 0; tick < size; tick += 12) {
+      pixelRect(g, left + tick, top + size + 2, 1, 3, CHROME_DARK);
+    }
 
     for (let y = 0; y < GRID; y += 1) {
       for (let x = 0; x < GRID; x += 1) {
@@ -481,33 +664,54 @@ export class MiniCityBuilderScene extends Phaser.Scene {
         const py = top + y * cell;
         const kind = cellAt(city.grid, x, y);
         if (kind === "road") {
-          g.fillStyle(ROAD, 1);
-          g.fillRect(px, py, cell, cell);
+          pixelRect(g, px, py, cell, cell, ROAD);
           this.drawRoadMarks(g, city.grid, x, y, px, py, cell);
         } else if (kind === "water") {
-          g.fillStyle(WATER, 1);
-          g.fillRect(px, py, cell, cell);
-          g.lineStyle(Math.max(1, cell * 0.04), WATER_WAVE, 0.8);
-          g.beginPath();
-          g.moveTo(px + cell * 0.2, py + cell * 0.55);
-          g.lineTo(px + cell * 0.38, py + cell * 0.45);
-          g.lineTo(px + cell * 0.56, py + cell * 0.55);
-          g.lineTo(px + cell * 0.74, py + cell * 0.45);
-          g.strokePath();
+          wellRect(g, px + 1, py + 1, cell - 2, cell - 2, WATER, {
+            light: WATER_LIGHT,
+            dark: WATER_DEEP,
+            thickness: 1,
+          });
+          ditherFill(
+            g,
+            px + 3,
+            py + Math.round(cell * 0.5),
+            cell - 6,
+            Math.max(2, Math.round(cell * 0.18)),
+            WATER,
+            WATER_LIGHT,
+            DITHER.check50,
+            2,
+          );
+          if (y === 0 || cellAt(city.grid, x, y - 1) !== "water") pixelRect(g, px, py, cell, 1, WATER_DEEP);
+          if (y === GRID - 1 || cellAt(city.grid, x, y + 1) !== "water") {
+            pixelRect(g, px, py + cell - 1, cell, 1, WATER_DEEP);
+          }
+          if (x === 0 || cellAt(city.grid, x - 1, y) !== "water") pixelRect(g, px, py, 1, cell, WATER_DEEP);
+          if (x === GRID - 1 || cellAt(city.grid, x + 1, y) !== "water") {
+            pixelRect(g, px + cell - 1, py, 1, cell, WATER_DEEP);
+          }
         } else {
-          g.fillStyle(GROUND, 1);
-          g.fillRect(px, py, cell, cell);
+          // Every lot is a sunken paper well.
+          wellRect(g, px + 1, py + 1, cell - 2, cell - 2, PLOT, {
+            light: CHROME_LIGHT,
+            dark: MIX.deepTeal,
+            thickness: cell >= 24 ? 2 : 1,
+          });
           if (playing) {
+            const corner = Math.max(6, Math.round(cell * 0.34));
+            const cornerPoints = [
+              [px + cell - 2, py + cell - 2],
+              [px + cell - 2, py + cell - 2 - corner],
+              [px + cell - 2 - corner, py + cell - 2],
+            ] as const;
             if (this.demolishMode && kind) {
-              g.fillStyle(NO_TINT, 0.45);
-              g.fillRect(px, py, cell, cell);
+              pixelLine(g, px + 4, py + 4, px + cell - 4, py + cell - 4, NO_STEP, 2);
+              pixelLine(g, px + cell - 4, py + 4, px + 4, py + cell - 4, NO_STEP, 2);
             } else if (!kind && canPlace(city, this.selected, x, y).ok) {
-              g.fillStyle(OK_TINT, 0.5);
-              g.fillRect(px, py, cell, cell);
+              ditherPolygon(g, cornerPoints, OK_STEP, { rowStep: 2, period: 4, duty: 2 });
             }
           }
-          g.lineStyle(1, GROUND_LINE, 0.9);
-          g.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
         }
         if (kind && kind !== "road" && kind !== "water") {
           this.drawBuilding(g, kind, px + cell / 2, py + cell / 2, cell);
@@ -515,14 +719,33 @@ export class MiniCityBuilderScene extends Phaser.Scene {
       }
     }
 
+    // Cursor: hard navy frame with cyan corner ticks.
     const cursorX = left + this.cursor.x * cell;
     const cursorY = top + this.cursor.y * cell;
-    g.lineStyle(2, CURSOR, 0.95);
-    g.strokeRect(cursorX + 1, cursorY + 1, cell - 2, cell - 2);
+    this.frame(g, cursorX + 1, cursorY + 1, cell - 2, cell - 2, CURSOR, 2);
+    const tick = Math.max(3, Math.round(cell * 0.18));
+    for (const [tx, ty, dx, dy] of [
+      [cursorX + 1, cursorY + 1, 1, 1],
+      [cursorX + cell - 3, cursorY + 1, -1, 1],
+      [cursorX + 1, cursorY + cell - 3, 1, -1],
+      [cursorX + cell - 3, cursorY + cell - 3, -1, -1],
+    ] as const) {
+      pixelRect(g, dx > 0 ? tx : tx - tick + 2, dy > 0 ? ty : ty - tick + 2, tick, 2, C.accent);
+      pixelRect(g, dx > 0 ? tx : tx - tick + 2, dy > 0 ? ty : ty - tick + 2, 2, tick, C.accent);
+    }
 
     if (this.hintCell) {
-      g.lineStyle(2.5, HINT, 1);
-      g.strokeRect(left + this.hintCell.x * cell + 2, top + this.hintCell.y * cell + 2, cell - 4, cell - 4);
+      this.dashedFrame(
+        g,
+        left + this.hintCell.x * cell + 2,
+        top + this.hintCell.y * cell + 2,
+        cell - 4,
+        cell - 4,
+        HINT,
+        2,
+        4,
+        4,
+      );
     }
 
     const zone = this.add
@@ -534,19 +757,22 @@ export class MiniCityBuilderScene extends Phaser.Scene {
 
     const note = this.currentNote();
     if (note) {
-      const sizeText = Math.max(7.5, Math.min(11, cell * 0.3));
-      const maxChars = Math.max(16, Math.floor((size - 16) / (sizeText * 0.62)));
+      const maxChars = Math.max(16, Math.floor((size - 16) / 7.2));
       const shown = note.length > maxChars ? `${note.slice(0, maxChars - 1)}…` : note;
-      const noteHeight = sizeText + 8;
-      const below = top + size + 6;
+      const noteHeight = 23;
+      const below = top + size + 8;
       const noteY = metrics.compact
         ? top + size - noteHeight - 4
         : below + noteHeight <= this.scale.height
           ? below
           : top + size - noteHeight - 4;
-      g.fillStyle(0x0b1220, 0.9);
-      g.fillRoundedRect(left, noteY, size, noteHeight, 5);
-      this.label(left + 8, noteY + 3, shown, sizeText, TEXT);
+      wellRect(g, left, noteY, size, noteHeight, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, left + 4, noteY + 4, 4, noteHeight - 8, C.accent);
+      this.label(left + 12, noteY + 4, shown, 12, INK);
     }
   }
 
@@ -565,92 +791,21 @@ export class MiniCityBuilderScene extends Phaser.Scene {
       (x > 0 && cellAt(grid, x - 1, y) === "road") || (x < GRID - 1 && cellAt(grid, x + 1, y) === "road");
     const vertical =
       (y > 0 && cellAt(grid, x, y - 1) === "road") || (y < GRID - 1 && cellAt(grid, x, y + 1) === "road");
-    g.lineStyle(Math.max(1, cell * 0.045), ROAD_MARK, 0.55);
+    const mark = Math.max(1, Math.round(cell * 0.06));
     if (horizontal || !vertical) {
-      g.beginPath();
-      g.moveTo(px + cell * 0.18, cy);
-      g.lineTo(px + cell * 0.82, cy);
-      g.strokePath();
+      pixelLine(g, px + cell * 0.2, cy, px + cell * 0.8, cy, ROAD_LIGHT, mark);
     }
     if (vertical) {
-      g.beginPath();
-      g.moveTo(cx, py + cell * 0.18);
-      g.lineTo(cx, py + cell * 0.82);
-      g.strokePath();
+      pixelLine(g, cx, py + cell * 0.2, cx, py + cell * 0.8, ROAD_LIGHT, mark);
     }
   }
 
-  private drawBuilding(
-    g: Phaser.GameObjects.Graphics,
-    type: BuildingType,
-    cx: number,
-    cy: number,
-    cell: number,
-  ): void {
-    const s = cell / 32;
-    if (type === "house") {
-      g.fillStyle(0x93c5fd, 1);
-      g.fillRect(cx - 9 * s, cy, 18 * s, 10 * s);
-      g.fillStyle(0x2563eb, 1);
-      g.fillTriangle(cx - 12 * s, cy + 1 * s, cx, cy - 11 * s, cx + 12 * s, cy + 1 * s);
-      g.fillStyle(0x1e3a8a, 1);
-      g.fillRect(cx - 2.5 * s, cy + 4 * s, 5 * s, 6 * s);
-    } else if (type === "apartment") {
-      g.fillStyle(0x6366f1, 1);
-      g.fillRect(cx - 8 * s, cy - 13 * s, 16 * s, 24 * s);
-      g.fillStyle(0xc7d2fe, 1);
-      for (const [wx, wy] of [
-        [-5, -10],
-        [1, -10],
-        [-5, -4],
-        [1, -4],
-        [-5, 2],
-        [1, 2],
-      ] as const) {
-        g.fillRect(cx + wx * s, cy + wy * s, 4 * s, 3 * s);
-      }
-      g.fillStyle(0x312e81, 1);
-      g.fillRect(cx - 2 * s, cy + 7 * s, 4 * s, 4 * s);
-    } else if (type === "shop") {
-      g.fillStyle(0x34d399, 1);
-      g.fillRect(cx - 10 * s, cy - 2 * s, 20 * s, 12 * s);
-      g.fillStyle(0xf59e0b, 1);
-      g.fillRect(cx - 11 * s, cy - 8 * s, 22 * s, 6 * s);
-      g.fillStyle(0x065f46, 1);
-      g.fillRect(cx - 3 * s, cy + 2 * s, 6 * s, 8 * s);
-    } else if (type === "office") {
-      g.fillStyle(0x8b5cf6, 1);
-      g.fillRect(cx - 7 * s, cy - 14 * s, 14 * s, 25 * s);
-      g.lineStyle(Math.max(1, 1.5 * s), 0xddd6fe, 1);
-      for (const wy of [-8, -2, 4]) g.lineBetween(cx - 7 * s, cy + wy * s, cx + 7 * s, cy + wy * s);
-      g.fillStyle(0x4c1d95, 1);
-      g.fillRect(cx - 2 * s, cy + 8 * s, 4 * s, 3 * s);
-    } else if (type === "factory") {
-      g.fillStyle(0x94a3b8, 1);
-      g.fillRect(cx - 11 * s, cy - 2 * s, 22 * s, 11 * s);
-      g.fillStyle(0x64748b, 1);
-      g.fillTriangle(cx - 11 * s, cy - 2 * s, cx - 4 * s, cy - 8 * s, cx - 4 * s, cy - 2 * s);
-      g.fillTriangle(cx - 4 * s, cy - 2 * s, cx + 3 * s, cy - 8 * s, cx + 3 * s, cy - 2 * s);
-      g.fillStyle(0x475569, 1);
-      g.fillRect(cx + 6 * s, cy - 14 * s, 4 * s, 9 * s);
-      g.fillStyle(0x334155, 1);
-      g.fillRect(cx - 7 * s, cy + 2 * s, 5 * s, 5 * s);
-    } else if (type === "park") {
-      g.fillStyle(0x22c55e, 1);
-      g.fillCircle(cx, cy - 4 * s, 8 * s);
-      g.fillStyle(0x4ade80, 1);
-      g.fillCircle(cx + 7 * s, cy + 2 * s, 4 * s);
-      g.fillStyle(0x92400e, 1);
-      g.fillRect(cx - 1.5 * s, cy + 3 * s, 3 * s, 8 * s);
-    } else if (type === "landmark") {
-      g.fillStyle(0xf59e0b, 1);
-      g.fillTriangle(cx, cy - 13 * s, cx + 4 * s, cy - 4 * s, cx - 4 * s, cy - 4 * s);
-      g.fillRect(cx - 4 * s, cy - 4 * s, 8 * s, 14 * s);
-      g.fillStyle(0xfbbf24, 1);
-      g.fillCircle(cx, cy - 13 * s, 2.5 * s);
-      g.fillStyle(0xd97706, 1);
-      g.fillRect(cx - 8 * s, cy + 10 * s, 16 * s, 3 * s);
-    }
+  private drawBuilding(g: Phaser.GameObjects.Graphics, type: Placed, cx: number, cy: number, cell: number): void {
+    const art = BUILDING_ART[type];
+    const width = Math.max(...art.map((row) => row.length));
+    const scale = Math.max(1, Math.min(3, Math.floor((cell - 2) / width)));
+    pixelEllipse(g, cx, cy + Math.round(cell * 0.3), Math.round(cell * 0.3), Math.max(1, Math.round(cell * 0.08)), VGA.silver);
+    stampSprite(g, art, BUILDING_PALETTE[type], cx, cy, scale);
   }
 
   private currentNote(): string {
@@ -669,6 +824,8 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     return "Pick a plot beside a road to build.";
   }
 
+  /* --------------------------------- panel ---------------------------------- */
+
   private drawPanel(metrics: BoardMetrics): void {
     const panelWidth = metrics.panelWidth;
     const panelHeight = metrics.panelHeight;
@@ -677,49 +834,95 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     const e = economy(match.city);
     const g = this.add.graphics();
     this.root?.add(g);
-    const pad = metrics.compact ? 6 : 8;
-    const innerLeft = metrics.panelLeft + pad;
-    const innerWidth = panelWidth - pad * 2;
+
+    const pad = metrics.compact ? 6 : 10;
+    const innerWidth = Math.max(120, Math.min(panelWidth - pad * 2, 560));
+    const innerLeft = metrics.panelLeft + Math.round((panelWidth - innerWidth) / 2);
     let y = metrics.panelTop + pad;
 
-    g.fillStyle(PANEL, 0.96);
-    g.fillRoundedRect(metrics.panelLeft, metrics.panelTop, panelWidth, panelHeight, 10);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(metrics.panelLeft, metrics.panelTop, panelWidth, panelHeight, 10);
+    // Raised console with a hard shadow.
+    hardShadow(g, metrics.panelLeft, metrics.panelTop, panelWidth, panelHeight, 2, INK);
+    bevelRect(g, metrics.panelLeft, metrics.panelTop, panelWidth, panelHeight, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    const titleSize = metrics.compact ? 9 : 10;
-    this.label(innerLeft, y, `LEVEL ${this.session.levelIndex}${this.session.endless ? "+" : ""} · ${match.level.name}`, titleSize, TEXT);
-    y += titleSize + 4;
+    // Title strip with a tiny pixel mark.
+    const stripH = metrics.compact ? 18 : 22;
+    const stripSize: PixelTextSize = metrics.compact ? 12 : 14;
+    pixelRect(g, innerLeft, y, innerWidth, stripH, TITLE);
+    pixelRect(g, innerLeft + 3, y + Math.round((stripH - 10) / 2), 10, 10, C.accent);
+    pixelRect(g, innerLeft + 6, y + Math.round((stripH - 10) / 2) + 3, 4, 4, TITLE);
+    this.label(
+      innerLeft + 18,
+      y + Math.round((stripH - (stripSize === 14 ? 17 : 15)) / 2),
+      `LEVEL ${this.session.levelIndex}${this.session.endless ? "+" : ""} · ${match.level.name}`,
+      stripSize,
+      PAPER,
+    );
+    y += stripH + 4;
+
+    // Target / best line.
     this.label(
       innerLeft,
       y,
-      `Target ${match.level.targetPop} · ${match.level.rounds} rounds · ${match.level.strikes} strikes · best ${this.session.bestScore ?? "—"}`,
-      Math.max(7, titleSize - 2),
+      `Target ${match.level.targetPop} · ${match.level.rounds} rounds · ${match.level.strikes} strikes · best ${this.session.bestScore ?? "–"}`,
+      12,
       MUTED,
     );
-    y += titleSize + 6;
+    y += 15 + 4;
 
-    this.label(innerLeft, y, "DEMAND", Math.max(7, titleSize - 2), MUTED);
-    y += titleSize + 2;
-    const demandRow = metrics.compact ? 14 : 17;
+    // Demand meters.
+    this.sectionHeader(g, innerLeft, y, "DEMAND", innerWidth);
+    this.label(innerLeft + innerWidth, y, `JOBS ${e.demand.jobs}`, 12, MUTED, 1);
+    y += 15 + 2;
     for (const zone of ZONES) {
       const value = e.demand[zone.key];
-      g.fillStyle(0x0b1220, 1);
-      g.fillRoundedRect(innerLeft, y, innerWidth, demandRow - 3, 4);
-      g.fillStyle(ZONE_COLORS[zone.key], 0.85);
-      g.fillRoundedRect(innerLeft, y, Math.max(2, (innerWidth * value) / 100), demandRow - 3, 4);
-      this.label(innerLeft + 4, y + 1, `${zone.key} ${zone.label}`, Math.max(6.5, demandRow - 7), TEXT);
-      this.label(innerLeft + innerWidth - 4, y + 1, String(value), Math.max(6.5, demandRow - 7), TEXT, 1, 0);
-      y += demandRow;
+      this.meterRow(
+        g,
+        innerLeft,
+        y,
+        innerWidth,
+        `${zone.key} ${zone.label}`,
+        String(value),
+        value / 100,
+        ZONE_COLORS[zone.key],
+        CHROME,
+      );
+      y += 16;
     }
     y += 2;
 
-    const cols = metrics.compact && innerWidth < 300 ? 2 : 4;
-    const buttonHeight = metrics.compact ? 22 : 26;
-    const buttonGap = 4;
-    const buttonWidth = (innerWidth - (cols - 1) * buttonGap) / cols;
-    this.label(innerLeft, y, "BUILD", Math.max(7, titleSize - 2), MUTED);
-    y += titleSize + 2;
+    // Approval and cash-flow meters on roomy panels.
+    if (panelHeight >= 420) {
+      const happyTone = e.happy >= 60 ? VGA.lime : e.happy >= 30 ? VGA.yellow : VGA.red;
+      this.meterRow(g, innerLeft, y, innerWidth, "APPROVAL", `${Math.round(e.happy)}%`, e.happy / 100, happyTone, CHROME);
+      y += 16;
+      const net = e.income - e.upkeep;
+      this.signedMeter(
+        g,
+        innerLeft,
+        y,
+        innerWidth,
+        "NET",
+        `${net >= 0 ? "+" : "-"}${Math.abs(net)}`,
+        net,
+        Math.max(20, Math.abs(net)),
+        VGA.lime,
+        VGA.red,
+      );
+      y += 16 + 2;
+    }
+
+    // Build palette.
+    this.sectionHeader(g, innerLeft, y, "BUILD", innerWidth);
+    y += 15 + 2;
+    const gap = 4;
+    const cols = innerWidth >= 372 ? 4 : 2;
+    const buttonH = metrics.compact ? 22 : 26;
+    const buttonW = Math.floor((innerWidth - (cols - 1) * gap) / cols);
     BUILDING_TYPES.forEach((type, index) => {
       const col = index % cols;
       const row = Math.floor(index / cols);
@@ -727,10 +930,10 @@ export class MiniCityBuilderScene extends Phaser.Scene {
       const enabled = match.phase === "playing" && (match.city.cheatFree || match.city.money >= spec.cost);
       this.drawButton(
         g,
-        innerLeft + col * (buttonWidth + buttonGap),
-        y + row * (buttonHeight + buttonGap),
-        buttonWidth,
-        buttonHeight,
+        innerLeft + col * (buttonW + gap),
+        y + row * (buttonH + gap),
+        buttonW,
+        buttonH,
         {
           label: `${spec.label} ${spec.cost}`,
           enabled,
@@ -741,63 +944,104 @@ export class MiniCityBuilderScene extends Phaser.Scene {
             this.renderAll();
           },
         },
-        metrics,
       );
     });
-    y += Math.ceil(BUILDING_TYPES.length / cols) * (buttonHeight + buttonGap) + 2;
+    y += Math.ceil(BUILDING_TYPES.length / cols) * (buttonH + gap) + 4;
 
-    const controlLabels: PanelButton[] = [
+    // Round controls.
+    const controls: PanelButton[] = [
+      { label: "Pass", enabled: match.phase === "playing", onClick: () => this.passTurn() },
       {
-        label: "Pass",
-        enabled: match.phase === "playing",
-        onClick: () => this.passTurn(),
-      },
-      {
-        label: this.demolishMode ? "Demolish on" : "Demolish",
+        label: "Demolish",
         enabled: match.phase === "playing",
         active: this.demolishMode,
         onClick: () => this.toggleDemolish(),
       },
-      {
-        label: "Hint",
-        enabled: match.phase === "playing",
-        onClick: () => this.showHint(),
-      },
-      {
-        label: "Pad",
-        enabled: true,
-        active: this.padsVisible,
-        onClick: () => this.togglePad(),
-      },
+      { label: "Hint", enabled: match.phase === "playing", onClick: () => this.showHint() },
+      { label: "Pad", enabled: true, active: this.padsVisible, onClick: () => this.togglePad() },
     ];
-    const controlGap = 4;
-    const controlWidth = (innerWidth - controlGap * (controlLabels.length - 1)) / controlLabels.length;
-    controlLabels.forEach((button, index) => {
-      this.drawButton(
-        g,
-        innerLeft + index * (controlWidth + controlGap),
-        y,
-        controlWidth,
-        buttonHeight,
-        button,
-        metrics,
-      );
+    const controlW = Math.floor((innerWidth - gap * (controls.length - 1)) / controls.length);
+    controls.forEach((button, index) => {
+      this.drawButton(g, innerLeft + index * (controlW + gap), y, controlW, buttonH, button);
     });
-    y += buttonHeight + 6;
+    y += buttonH + 6;
 
+    // Note/legend at the bottom when there is room.
     const remaining = metrics.panelTop + panelHeight - pad - y;
-    if (remaining > 10) {
+    if (remaining >= 16) {
       const note = this.currentNote();
-      if (note) {
-        const text = this.add.text(innerLeft, y, note, {
-          fontFamily: UI_FONT,
-          fontSize: `${Math.max(7, Math.min(10, titleSize - 1))}px`,
-          color: MUTED,
-          wordWrap: { width: innerWidth },
-        });
-        this.root?.add(text);
-      }
+      if (note) this.label(innerLeft, y, note, 12, MUTED, 0, 0, false, innerWidth);
     }
+  }
+
+  private sectionHeader(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    title: string,
+    width: number,
+  ): void {
+    this.label(x, y, title, 12, INK);
+    const lineX = x + Math.round(title.length * 7.2) + 6;
+    if (lineX < x + width - 4) this.groove(g, lineX, y + 6, x + width - lineX);
+  }
+
+  private groove(g: Phaser.GameObjects.Graphics, x: number, y: number, width: number): void {
+    pixelRect(g, x, y, width, 1, CHROME_DARK);
+    pixelRect(g, x, y + 1, width, 1, CHROME_LIGHT);
+  }
+
+  /** Segmented meter: colour swatch, label, sunken track and value. */
+  private meterRow(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    labelText: string,
+    valueText: string,
+    ratio: number,
+    color: number,
+    track: number,
+  ): void {
+    pixelRect(g, x, y + 4, 8, 8, color);
+    this.label(x + 12, y, labelText, 12, INK);
+    const barX = x + 110;
+    const barW = Math.max(24, width - 110 - 30);
+    wellRect(g, barX, y + 2, barW, 12, track === CHROME ? MIX.deepNavy : track, { thickness: 1 });
+    const filled = Math.round((barW - 4) * clamp(ratio, 0, 1));
+    for (let sx = 0; sx < filled; sx += 6) {
+      pixelRect(g, barX + 2 + sx, y + 4, Math.min(4, filled - sx), 8, color);
+    }
+    this.label(x + width, y, valueText, 12, INK, 1);
+  }
+
+  /** Signed meter for cash flow: fills out from the centre, never tinted text. */
+  private signedMeter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    labelText: string,
+    valueText: string,
+    value: number,
+    range: number,
+    positive: number,
+    negative: number,
+  ): void {
+    pixelRect(g, x, y + 4, 8, 8, value >= 0 ? positive : negative);
+    this.label(x + 12, y, labelText, 12, INK);
+    const barX = x + 110;
+    const barW = Math.max(24, width - 110 - 30);
+    wellRect(g, barX, y + 2, barW, 12, MIX.deepNavy, { thickness: 1 });
+    const mid = barX + Math.floor(barW / 2);
+    pixelRect(g, mid, y + 2, 1, 12, CHROME_LIGHT);
+    const span = Math.round(((barW - 4) / 2) * Math.min(1, Math.abs(value) / Math.max(1, range)));
+    const color = value >= 0 ? positive : negative;
+    const start = value >= 0 ? mid + 1 : mid - span;
+    for (let sx = 0; sx < span; sx += 6) {
+      pixelRect(g, start + sx, y + 4, Math.min(4, span - sx), 8, color);
+    }
+    this.label(x + width, y, valueText, 12, INK, 1);
   }
 
   private drawButton(
@@ -807,22 +1051,23 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     width: number,
     height: number,
     button: PanelButton,
-    metrics: BoardMetrics,
   ): void {
-    g.fillStyle(button.active ? 0x1e3a5f : 0x16233c, button.enabled || button.active ? 1 : 0.45);
-    g.fillRoundedRect(x, y, width, height, 5);
-    g.lineStyle(1, button.active ? 0x38bdf8 : EDGE, button.enabled || button.active ? 1 : 0.35);
-    g.strokeRoundedRect(x, y, width, height, 5);
-    const label = this.add
-      .text(x + width / 2, y + height / 2, button.label, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6.5, Math.min(metrics.compact ? 8 : 9.5, height * 0.38))}px`,
-        color: button.enabled || button.active ? (button.active ? ACCENT : TEXT) : "#64748b",
-        fontStyle: "bold",
-        align: "center",
-      })
-      .setOrigin(0.5);
-    this.root?.add(label);
+    if (button.active) {
+      wellRect(g, x, y, width, height, TITLE, { thickness: 2 });
+      pixelRect(g, x + 4, y + height - 4, width - 8, 2, C.accent);
+    } else if (button.enabled) {
+      bevelRect(g, x, y, width, height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    } else {
+      wellRect(g, x, y, width, height, CHROME, { thickness: 1 });
+      ditherFill(g, x + 1, y + 1, width - 2, height - 2, CHROME, VGA.gray, DITHER.check25, 2);
+    }
+    const color = button.active ? PAPER : button.enabled ? INK : MUTED;
+    this.label(x + width / 2, y + Math.round((height - 15) / 2), button.label, 12, color, 0.5, 0, true);
     if (button.enabled) {
       const zone = this.add
         .zone(x + width / 2, y + height / 2, width, height)
@@ -832,23 +1077,60 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     }
   }
 
+  /* --------------------------------- helpers -------------------------------- */
+
+  private frame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    thickness = 2,
+  ): void {
+    pixelRect(g, x, y, width, thickness, color);
+    pixelRect(g, x, y + height - thickness, width, thickness, color);
+    pixelRect(g, x, y, thickness, height, color);
+    pixelRect(g, x + width - thickness, y, thickness, height, color);
+  }
+
+  private dashedFrame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    thickness = 2,
+    dash = 4,
+    gap = 4,
+  ): void {
+    for (let i = 0; i < width; i += dash + gap) {
+      const len = Math.min(dash, width - i);
+      pixelRect(g, x + i, y, len, thickness, color);
+      pixelRect(g, x + i, y + height - thickness, len, thickness, color);
+    }
+    for (let i = 0; i < height; i += dash + gap) {
+      const len = Math.min(dash, height - i);
+      pixelRect(g, x, y + i, thickness, len, color);
+      pixelRect(g, x + width - thickness, y + i, thickness, len, color);
+    }
+  }
+
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = true,
+    wrap?: number,
   ): Phaser.GameObjects.Text {
-    const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6.5, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
-      .setOrigin(originX, originY);
+    const style = pixelTextStyle(size, hex(color), { bold });
+    if (wrap) style.wordWrap = { width: wrap };
+    const node = this.add.text(x, y, value, style).setOrigin(originX, originY);
     this.root?.add(node);
     return node;
   }

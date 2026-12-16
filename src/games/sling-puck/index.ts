@@ -100,6 +100,7 @@ export const slingPuckGame: GameDefinition = {
     name: "Sling Puck",
     category: "board",
     catLabel: "Board",
+    pixelArt: true,
     description:
       "Sling every puck through the centre gate before the AI clears its side. 100 handcrafted levels, then endless 101+.",
     modes: ["soloBot"],

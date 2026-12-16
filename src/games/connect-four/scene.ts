@@ -2,29 +2,64 @@
  * Phaser view for Connect Four. Rules, AI and campaign state live in
  * logic.ts/session.ts; this file draws the board and turns pointer, keyboard
  * and touch-pad input into drops.
+ *
+ * Visuals follow the OS 9x pixel design system: a raised silver frame around a
+ * sunken blue board well, stamped elliptical slots and discs, a stepped aim
+ * arrow and two HUD wells. The kit lives in src/engine/pixel.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { COLS, type Player, ROWS, type CellRef, cellAt, lowRow } from "./logic";
+import { COLS, type CellRef, type Player, ROWS, cellAt, lowRow } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ConnectFourSession, levelLabel, type RoundResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const BOARD = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const HOLE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const WIN_RING = tokenValue("color-primary", "dark") || "#7aa7ff";
-const THREAT_AI = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const THREAT_HUMAN = tokenColor("color-success", "dark") ?? 0x3ecf8e;
+const C = cartridge("connect-four");
 
-/** Legacy disc colours: Red = human, Blue = AI. */
-const RED = 0xef4444;
-const BLUE = 0x3b82f6;
+/* Desktop and board. The cartridge fallback is the navy board family. */
+const BACKGROUND = C.fieldDeep;
+const DESK = C.fieldDeep;
+const DESK_DEEP = VGA.black;
+const FRAME = VGA.silver;
+const FRAME_LIGHT = VGA.white;
+const FRAME_DARK = MIX.inkMuted;
+const BOARD = C.field;
+const BOARD_DEEP = C.fieldDeep;
+
+/* Slots: a dark socket with a lit bottom lip. */
+const SLOT = VGA.black;
+const SLOT_DEEP = MIX.night;
+const SLOT_RIM = VGA.blue;
+
+/* Discs: classic Connect Four red and yellow, stamped with a bevel. */
+const RED = VGA.red;
+const RED_RIM = VGA.maroon;
+const YELLOW = VGA.yellow;
+const YELLOW_RIM = VGA.olive;
 
 const AI_DELAY_MS = 650;
 const HINT_MS = 2600;
+const FRAME_PAD = 8;
+const BAR_H = 30;
+/** Room above the board for the HUD wells and the aim arrow. */
+const RESERVE_TOP = 64;
 
 export interface ConnectFourSceneHooks {
   onHelp: () => void;
@@ -42,10 +77,16 @@ export class ConnectFourScene extends Phaser.Scene {
   private readonly hooks: ConnectFourSceneHooks;
   readonly session: ConnectFourSession;
 
+  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private face: Phaser.GameObjects.TileSprite | null = null;
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
+  private slotGraphics: Phaser.GameObjects.Graphics | null = null;
+  private barGraphics: Phaser.GameObjects.Graphics | null = null;
   private hoverGraphics: Phaser.GameObjects.Graphics | null = null;
   private discsLayer: Phaser.GameObjects.Container | null = null;
   private marksLayer: Phaser.GameObjects.Container | null = null;
+  private turnText: Phaser.GameObjects.Text | null = null;
+  private scoreText: Phaser.GameObjects.Text | null = null;
   private readonly hitZones: Phaser.GameObjects.Rectangle[] = [];
   private metrics: BoardMetrics = { left: 0, top: 0, cell: 64 };
 
@@ -73,10 +114,38 @@ export class ConnectFourScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardGraphics = this.add.graphics();
-    this.hoverGraphics = this.add.graphics();
-    this.discsLayer = this.add.container(0, 0);
-    this.marksLayer = this.add.container(0, 0);
+    this.desk = this.add
+      .tileSprite(
+        0,
+        0,
+        1,
+        1,
+        patternTexture(this, "connect-four-desk", DESK, DESK_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
+    this.boardGraphics = this.add.graphics().setDepth(0);
+    this.face = this.add
+      .tileSprite(
+        0,
+        0,
+        1,
+        1,
+        patternTexture(this, "connect-four-face", BOARD, BOARD_DEEP, DITHER.check50, 4),
+      )
+      .setOrigin(0, 0)
+      .setDepth(1);
+    this.slotGraphics = this.add.graphics().setDepth(2);
+    this.hoverGraphics = this.add.graphics().setDepth(3);
+    this.discsLayer = this.add.container(0, 0).setDepth(4);
+    this.marksLayer = this.add.container(0, 0).setDepth(5);
+    this.barGraphics = this.add.graphics().setDepth(6);
+    this.turnText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setDepth(7);
+    this.scoreText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setDepth(7);
     this.createHitZones();
     this.layout();
     this.rebuild(true);
@@ -323,52 +392,87 @@ export class ConnectFourScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const margin = 18;
-    const reserveTop = 36;
     const cell = Math.max(
       24,
-      Math.min((width - margin * 2) / COLS, (height - margin * 2 - reserveTop) / ROWS, 92),
+      Math.floor(
+        Math.min(
+          (width - margin * 2) / COLS,
+          (height - margin * 2 - RESERVE_TOP) / ROWS,
+          92,
+        ),
+      ),
     );
     const boardWidth = cell * COLS;
     const boardHeight = cell * ROWS;
-    const left = (width - boardWidth) / 2;
-    const top = Math.max(reserveTop, (height - boardHeight) / 2 + reserveTop / 2);
+    const left = Math.floor((width - boardWidth) / 2);
+    const top = Math.floor(Math.max(RESERVE_TOP, (height - boardHeight) / 2 + RESERVE_TOP / 2));
     this.metrics = { left, top, cell };
 
+    this.desk?.setSize(width, height);
+    this.face?.setPosition(left, top).setSize(boardWidth, boardHeight);
     this.drawBoard();
+    this.drawBar();
     this.hitZones.forEach((zone, col) => {
-      zone.setPosition(left + (col + 0.5) * cell, top + boardHeight / 2);
+      zone.setPosition(Math.round(left + (col + 0.5) * cell), top + boardHeight / 2);
       zone.setSize(cell, boardHeight);
     });
     this.rebuild(true);
   }
 
   private get discRadius(): number {
-    return this.metrics.cell * 0.38;
+    return Math.max(4, Math.round(this.metrics.cell * 0.34));
+  }
+
+  private get slotRadius(): number {
+    return Math.max(6, Math.round(this.metrics.cell * 0.4));
   }
 
   private cellCenter(row: number, col: number): { x: number; y: number } {
     const { left, top, cell } = this.metrics;
-    return { x: left + (col + 0.5) * cell, y: top + (row + 0.5) * cell };
+    return {
+      x: Math.round(left + (col + 0.5) * cell),
+      y: Math.round(top + (row + 0.5) * cell),
+    };
   }
 
   private drawBoard(): void {
-    const graphics = this.boardGraphics;
-    if (!graphics) return;
+    const g = this.boardGraphics;
+    if (!g) return;
     const { left, top, cell } = this.metrics;
     const width = cell * COLS;
     const height = cell * ROWS;
-    graphics.clear();
-    graphics.fillStyle(BOARD, 1);
-    graphics.fillRoundedRect(left - 6, top - 6, width + 12, height + 12, 18);
-    graphics.lineStyle(1, BORDER, 1);
-    graphics.strokeRoundedRect(left - 6, top - 6, width + 12, height + 12, 18);
+    g.clear();
+
+    // Hard offset shadow, then the raised silver frame.
+    hardShadow(g, left - FRAME_PAD, top - FRAME_PAD, width + FRAME_PAD * 2, height + FRAME_PAD * 2, 3);
+    bevelRect(g, left - FRAME_PAD, top - FRAME_PAD, width + FRAME_PAD * 2, height + FRAME_PAD * 2, {
+      fill: FRAME,
+      light: FRAME_LIGHT,
+      dark: FRAME_DARK,
+      thickness: 2,
+    });
+
+    // Sunken well around the blue face; the face itself is a dithered tile.
+    bevelRect(g, left - 4, top - 4, width + 8, height + 8, {
+      raised: false,
+      fill: BOARD_DEEP,
+      light: FRAME_LIGHT,
+      dark: FRAME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, left, top, width, height, BOARD_DEEP);
+
+    // Sunken circular sockets: lit bottom lip, dark ring, deep interior.
+    const s = this.slotGraphics;
+    if (!s) return;
+    s.clear();
+    const slot = this.slotRadius;
     for (let row = 0; row < ROWS; row += 1) {
       for (let col = 0; col < COLS; col += 1) {
         const center = this.cellCenter(row, col);
-        graphics.fillStyle(HOLE, 1);
-        graphics.fillCircle(center.x, center.y, this.discRadius * 1.08);
-        graphics.lineStyle(1, BORDER, 0.6);
-        graphics.strokeCircle(center.x, center.y, this.discRadius * 1.08);
+        pixelEllipse(s, center.x, center.y, slot, slot, SLOT_RIM);
+        pixelEllipse(s, center.x, center.y - 1, slot, slot, SLOT);
+        pixelEllipse(s, center.x, center.y - 1, slot - 2, slot - 2, SLOT_DEEP);
       }
     }
   }
@@ -401,17 +505,20 @@ export class ConnectFourScene extends Phaser.Scene {
         const center = this.cellCenter(row, col);
         const isLast = Boolean(last && last.row === row && last.col === col);
         const animate = !instant && isLast;
-        const disc = this.makeDisc(center.x, animate ? this.metrics.top - this.metrics.cell : center.y, player);
-        if (finished && this.session.winCells) {
-          disc.setAlpha(winners.has(`${row},${col}`) ? 1 : 0.45);
-        }
+        const dim = finished && Boolean(this.session.winCells) && !winners.has(`${row},${col}`);
+        const disc = this.makeDisc(
+          center.x,
+          animate ? this.metrics.top - this.metrics.cell : center.y,
+          player,
+          dim,
+        );
         if (animate) {
           this.busy = true;
           this.tweens.add({
             targets: disc,
             y: center.y,
             duration: 260,
-            ease: "Cubic.easeIn",
+            ease: (t: number) => Phaser.Math.Easing.Stepped(t, 6),
             onComplete: () => {
               this.busy = false;
             },
@@ -421,17 +528,42 @@ export class ConnectFourScene extends Phaser.Scene {
     }
   }
 
-  private makeDisc(x: number, y: number, player: Player): Phaser.GameObjects.Container {
+  private makeDisc(
+    x: number,
+    y: number,
+    player: Player,
+    dim: boolean,
+  ): Phaser.GameObjects.Container {
     const radius = this.discRadius;
     const graphics = this.add.graphics();
-    graphics.fillStyle(0x000000, 0.28);
-    graphics.fillCircle(1.5, 2.5, radius);
-    graphics.fillStyle(player === 1 ? RED : BLUE, 1);
-    graphics.fillCircle(0, 0, radius);
-    graphics.lineStyle(1.5, 0x000000, 0.35);
-    graphics.strokeCircle(0, 0, radius);
-    graphics.fillStyle(0xffffff, 0.18);
-    graphics.fillCircle(-radius * 0.3, -radius * 0.32, radius * 0.3);
+    const red = player === 1;
+    const body = dim ? (red ? VGA.maroon : VGA.olive) : red ? RED : YELLOW;
+    const rim = dim ? (red ? MIX.deepMaroon : MIX.deepOlive) : red ? RED_RIM : YELLOW_RIM;
+
+    // Stamped disc: hard seat shadow, dark rim, face nudged up-left so the
+    // bevel reads light on the top-left and dark on the bottom-right.
+    pixelEllipse(graphics, 1, 2, radius, radius, VGA.black);
+    pixelEllipse(graphics, 0, 0, radius, radius, rim);
+    pixelEllipse(graphics, -1, -1, radius - 1, radius - 1, body);
+    if (!dim) {
+      ditherEllipse(
+        graphics,
+        -Math.round(radius * 0.3),
+        -Math.round(radius * 0.35),
+        Math.max(2, Math.round(radius * 0.5)),
+        Math.max(2, Math.round(radius * 0.35)),
+        VGA.white,
+        { cellX: 2, cellY: 2 },
+      );
+      pixelRect(
+        graphics,
+        -Math.round(radius * 0.6),
+        -Math.round(radius * 0.7),
+        2,
+        2,
+        VGA.white,
+      );
+    }
     const container = this.add.container(x, y, [graphics]);
     this.discsLayer?.add(container);
     return container;
@@ -442,52 +574,53 @@ export class ConnectFourScene extends Phaser.Scene {
     if (!layer) return;
     layer.removeAll(true);
 
-    if (this.session.winCells) {
-      for (const [row, col] of this.session.winCells) {
-        const center = this.cellCenter(row, col);
-        const ring = this.add.graphics();
-        ring.lineStyle(3, colorFromText(WIN_RING), 1);
-        ring.strokeCircle(center.x, center.y, this.discRadius + 3);
-        layer.add(ring);
+    const win = this.session.winCells;
+    if (win && win.length > 0) {
+      const g = this.add.graphics();
+      for (let index = 0; index + 1 < win.length; index += 1) {
+        const from = win[index];
+        const to = win[index + 1];
+        if (!from || !to) continue;
+        const a = this.cellCenter(from[0], from[1]);
+        const b = this.cellCenter(to[0], to[1]);
+        this.dashedLine(g, a.x, a.y, b.x, b.y, VGA.white);
       }
+      const ring = Math.round(this.discRadius) + 3;
+      for (const [row, col] of win) {
+        const center = this.cellCenter(row, col);
+        pixelEllipseOutline(g, center.x, center.y, ring, ring, VGA.white, 2);
+      }
+      layer.add(g);
     }
 
     if (!this.session.over && this.session.cheats.threats) {
       const threats = this.session.threats();
       if (threats) {
+        const g = this.add.graphics();
         const labels = new Map<number, string[]>();
         for (const seat of [2, 1] as const) {
-          const color = seat === 2 ? THREAT_AI : THREAT_HUMAN;
+          const color = seat === 2 ? VGA.yellow : VGA.lime;
           threats[seat].forEach((plies, col) => {
             const row = lowRow(this.session.grid, col);
             if (row < 0) return;
             const center = this.cellCenter(row, col);
-            const ring = this.add.graphics();
-            this.drawDashedCircle(
-              ring,
-              center.x,
-              center.y,
-              seat === 2 ? this.discRadius : this.discRadius * 0.76,
-              color,
-              3,
-            );
-            layer.add(ring);
+            const radius =
+              seat === 2
+                ? Math.round(this.discRadius)
+                : Math.max(4, Math.round(this.discRadius * 0.76));
+            this.dottedEllipse(g, center.x, center.y, radius, radius, color, 14, 2);
             labels.set(col, [...(labels.get(col) ?? []), String(plies)]);
           });
         }
+        layer.add(g);
         labels.forEach((plies, col) => {
           const row = lowRow(this.session.grid, col);
           if (row < 0) return;
           const center = this.cellCenter(row, col);
           const text = this.add
-            .text(center.x, center.y, plies.join("/"), {
-              fontFamily: "monospace",
-              fontSize: "11px",
-              fontStyle: "bold",
-              color: TEXT,
-            })
+            .text(center.x, center.y, plies.join("/"), pixelTextStyle(12, hex(VGA.white), { bold: true }))
             .setOrigin(0.5);
-          text.setStroke("#0f172a", 3);
+          text.setStroke(hex(VGA.black), 3);
           layer.add(text);
         });
       }
@@ -497,19 +630,30 @@ export class ConnectFourScene extends Phaser.Scene {
     if (hint !== null) {
       const { left, top, cell } = this.metrics;
       const x = left + (hint + 0.5) * cell;
-      const marker = this.add.graphics();
-      marker.fillStyle(RED, 1);
-      marker.fillTriangle(x - 9, top - 26, x + 9, top - 26, x, top - 12);
-      layer.add(marker);
-      const label = this.add
-        .text(x, top - 32, "BEST", {
-          fontFamily: "monospace",
-          fontSize: "10px",
-          fontStyle: "bold",
-          color: TEXT,
-        })
-        .setOrigin(0.5);
-      layer.add(label);
+      const row = lowRow(this.session.grid, hint);
+      if (row >= 0) {
+        const center = this.cellCenter(row, hint);
+        const g = this.add.graphics();
+        this.drawAimArrow(g, x, top - 24, VGA.yellow);
+        pixelEllipseOutline(
+          g,
+          center.x,
+          center.y,
+          Math.round(this.discRadius) + 3,
+          Math.round(this.discRadius) + 3,
+          VGA.yellow,
+          2,
+        );
+        layer.add(g);
+        const label = this.add
+          .text(x, top + 4, "BEST", {
+            ...pixelTextStyle(12, hex(VGA.black), { bold: true }),
+            backgroundColor: hex(VGA.yellow),
+            padding: { left: 4, right: 4, top: 2, bottom: 2 },
+          })
+          .setOrigin(0.5, 0);
+        layer.add(label);
+      }
     }
   }
 
@@ -521,41 +665,129 @@ export class ConnectFourScene extends Phaser.Scene {
   }
 
   private redrawHover(): void {
-    const graphics = this.hoverGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.hoverGraphics;
+    if (!g) return;
+    g.clear();
     const col = this.hoverColumn ?? (this.cursorVisible ? this.cursorColumn : null);
     if (col === null) return;
     const { left, top, cell } = this.metrics;
-    graphics.fillStyle(0xffffff, 0.07);
-    graphics.fillRoundedRect(left + col * cell + 2, top + 2, cell - 4, cell * ROWS - 4, 10);
-    if (this.session.over || !this.session.turnIsHuman) return;
+    const x = left + col * cell;
+    const height = cell * ROWS;
+    const player = this.session.myColor;
+    const color = player === 1 ? RED : YELLOW;
     const row = lowRow(this.session.grid, col);
-    if (row < 0) return;
+    const canDrop = !this.session.over && this.session.turnIsHuman && row >= 0;
+    const tint = canDrop ? color : VGA.gray;
+
+    // Sunken column selector: dark top/left, tinted bottom/right.
+    pixelRect(g, x + 2, top + 2, 2, height - 4, VGA.black);
+    pixelRect(g, x + 2, top + 2, cell - 4, 2, VGA.black);
+    pixelRect(g, x + cell - 4, top + 2, 2, height - 4, tint);
+    pixelRect(g, x + 2, top + height - 4, cell - 4, 2, tint);
+
+    this.drawAimArrow(g, x + cell / 2, top - 24, tint);
+
+    if (!canDrop) return;
     const center = this.cellCenter(row, col);
-    const color = this.session.myColor === 1 ? RED : BLUE;
-    graphics.fillStyle(color, 0.22);
-    graphics.fillCircle(center.x, center.y, this.discRadius);
-    graphics.lineStyle(2, color, 0.55);
-    graphics.strokeCircle(center.x, center.y, this.discRadius);
+    ditherEllipse(
+      g,
+      center.x,
+      center.y,
+      Math.round(this.discRadius),
+      Math.round(this.discRadius),
+      color,
+      { cellX: 2, cellY: 2 },
+    );
+    pixelEllipseOutline(
+      g,
+      center.x,
+      center.y,
+      Math.round(this.discRadius),
+      Math.round(this.discRadius),
+      color,
+      2,
+    );
   }
 
-  private drawDashedCircle(
-    graphics: Phaser.GameObjects.Graphics,
+  /** Stepped, stamped down-arrow used by both the aim and hint markers. */
+  private drawAimArrow(
+    g: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
-    radius: number,
     color: number,
-    width: number,
   ): void {
-    const segments = 24;
-    graphics.lineStyle(width, color, 1);
-    for (let index = 0; index < segments; index += 2) {
-      const from = (index / segments) * Math.PI * 2;
-      const to = ((index + 1) / segments) * Math.PI * 2;
-      graphics.beginPath();
-      graphics.arc(x, y, radius, from, to);
-      graphics.strokePath();
+    const shape: ReadonlyArray<readonly [number, number]> = [
+      [-2, 0],
+      [2, 0],
+      [2, 4],
+      [5, 4],
+      [5, 6],
+      [8, 6],
+      [8, 8],
+      [0, 12],
+      [-8, 8],
+      [-8, 6],
+      [-5, 6],
+      [-5, 4],
+      [-2, 4],
+    ];
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    fillPolygon(
+      g,
+      shape.map(([px, py]) => [cx + px + 2, cy + py + 2] as const),
+      VGA.black,
+    );
+    fillPolygon(
+      g,
+      shape.map(([px, py]) => [cx + px, cy + py] as const),
+      color,
+    );
+  }
+
+  /** Dashes a straight line in whole-pixel runs. */
+  private dashedLine(
+    g: Phaser.GameObjects.Graphics,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    color: number,
+  ): void {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) return;
+    const run = 6;
+    for (let d = 0; d < length; d += run * 2) {
+      const t0 = d / length;
+      const t1 = Math.min(1, (d + run) / length);
+      pixelLine(g, x0 + dx * t0, y0 + dy * t0, x0 + dx * t1, y0 + dy * t1, color, 2);
+    }
+  }
+
+  /** Dotted ellipse ring: a square dot at even steps around the perimeter. */
+  private dottedEllipse(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    color: number,
+    dots = 14,
+    size = 2,
+  ): void {
+    const count = Math.max(6, Math.round(dots));
+    for (let index = 0; index < count; index += 1) {
+      const angle = (index / count) * Math.PI * 2;
+      pixelRect(
+        g,
+        Math.round(cx + Math.cos(angle) * rx),
+        Math.round(cy + Math.sin(angle) * ry),
+        size,
+        size,
+        color,
+      );
     }
   }
 
@@ -618,9 +850,9 @@ export class ConnectFourScene extends Phaser.Scene {
   private updateHud(): void {
     const session = this.session;
     const online = session.onlineMode;
-    this.shell.setChip("turn", session.over ? "OVER" : session.turn === 1 ? "RED" : "BLUE");
+    this.shell.setChip("turn", session.over ? "OVER" : session.turn === 1 ? "RED" : "YELLOW");
     this.shell.setChip("status", this.statusText());
-    this.shell.setChip("you", online ? `You: ${session.myColor === 1 ? "Red" : "Blue"}` : "You: Red");
+    this.shell.setChip("you", online ? `You: ${session.myColor === 1 ? "Red" : "Yellow"}` : "You: Red");
     this.shell.setChip("level", online ? "Online" : levelLabel(session.levelIndex));
     this.shell.setChip(
       "score",
@@ -634,6 +866,7 @@ export class ConnectFourScene extends Phaser.Scene {
     );
     this.shell.setChip("mode", online ? "Online" : `AI ${this.aiStrength}`);
     this.shell.setActiveSeat(session.onlineSeat as 0 | 1 | 2 | 3);
+    this.updateBar();
   }
 
   private statusText(): string {
@@ -655,6 +888,74 @@ export class ConnectFourScene extends Phaser.Scene {
         : "Your turn";
     }
     return "AI thinking";
+  }
+
+  /** Two sunken HUD wells above the board: whose turn, and the score. */
+  private drawBar(): void {
+    const g = this.barGraphics;
+    if (!g) return;
+    const { left, top, cell } = this.metrics;
+    const width = cell * COLS;
+    const barW = width + FRAME_PAD * 2;
+    const barX = left - FRAME_PAD;
+    const barY = top - 62;
+
+    g.clear();
+    hardShadow(g, barX, barY, barW, BAR_H, 2);
+    bevelRect(g, barX, barY, barW, BAR_H, {
+      fill: FRAME,
+      light: FRAME_LIGHT,
+      dark: FRAME_DARK,
+      thickness: 2,
+    });
+
+    const innerY = barY + 5;
+    const innerH = BAR_H - 10;
+    const gap = 6;
+    const cellW = Math.floor((barW - 10 - gap) / 2);
+    const turnX = barX + 5;
+    const scoreX = turnX + cellW + gap;
+    wellRect(g, turnX, innerY, cellW, innerH, VGA.white, { thickness: 1 });
+    wellRect(g, scoreX, innerY, cellW, innerH, VGA.white, { thickness: 1 });
+
+    const player = this.session.over ? this.session.winner : this.session.turn;
+    const swatchX = turnX + 10;
+    const swatchY = innerY + Math.floor(innerH / 2);
+    pixelEllipse(g, swatchX, swatchY, 5, 5, discColor(player));
+    pixelEllipseOutline(g, swatchX, swatchY, 5, 5, VGA.black, 1);
+
+    this.turnText?.setPosition(turnX + 20, innerY + 4);
+    this.scoreText?.setPosition(scoreX + 6, innerY + 4);
+  }
+
+  private updateBar(): void {
+    this.turnText?.setText(this.turnLabel());
+    this.scoreText?.setText(this.scoreLabel());
+    this.drawBar();
+  }
+
+  private get compactBar(): boolean {
+    return this.metrics.cell < 40;
+  }
+
+  private turnLabel(): string {
+    const s = this.session;
+    if (s.over) {
+      if (s.winner === 0) return "DRAW";
+      const win = s.winner === 1 ? "RED" : "YELLOW";
+      return this.compactBar ? `${win[0]} WIN` : `${win} WINS`;
+    }
+    if (this.compactBar) return s.turnIsHuman ? "YOU" : "AI";
+    const color = s.turn === 1 ? "RED" : "YELLOW";
+    if (s.onlineMode) return `${color} ${s.turnIsHuman ? "YOUR TURN" : "WAIT"}`;
+    return `${color} ${s.turnIsHuman ? "YOUR TURN" : "AI"}`;
+  }
+
+  private scoreLabel(): string {
+    const s = this.session;
+    if (s.onlineMode) return `SCORE ${s.online?.state.scores[s.onlineSeat] ?? 0}W`;
+    const { wins, losses, draws } = s.score;
+    return this.compactBar ? `${wins}-${losses}-${draws}` : `SCORE ${wins}W ${losses}L ${draws}D`;
   }
 
   private handleRoundEnd(result: RoundResult): void {
@@ -715,8 +1016,9 @@ export class ConnectFourScene extends Phaser.Scene {
   }
 }
 
-/** Converts a CSS hex token to the 0xRRGGBB number Phaser wants. */
-function colorFromText(value: string): number {
-  const match = /^#([0-9a-f]{6})$/i.exec(value.trim());
-  return match?.[1] ? Number.parseInt(match[1], 16) : 0xffffff;
+/** Disc colour for a seat; 0 (draw) falls back to neutral gray. */
+function discColor(player: Player | 0): number {
+  if (player === 1) return RED;
+  if (player === 2) return YELLOW;
+  return VGA.gray;
 }

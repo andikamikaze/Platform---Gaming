@@ -1,10 +1,36 @@
 /*
  * Phaser view for Port Empire. Rules live in logic.ts and campaign state in
- * session.ts; this file draws the harbor, ships, queue and panels, and turns
- * pointer, keyboard and touch-pad input into session actions.
+ * session.ts; this file draws the harbor, ships, queue and ledger panels, and
+ * turns pointer, keyboard and touch-pad input into session actions.
+ *
+ * Visuals follow the shared pixel kit: an OS 9x harbor control office on a
+ * dithered teal desktop. The harbor is a sunken navy field with stamped
+ * container ships over a teal pier, the ledger panels are raised silver with
+ * numbers in sunken wells, and the build/advance bar is a row of beveled
+ * buttons. Rules, economy and HUD cadence stay in the session/logic modules.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   cargoCapacity,
@@ -24,36 +50,66 @@ import { PortEmpireSession, type CheatKind, type PortSessionResult } from "./ses
 
 const VIEW_W = 960;
 const VIEW_H = 540;
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
-/* Legacy harbor palette (Gaming/port-empire-tycoon.js drawCanvas). */
-const SEA_DEEP = 0x0d2c47;
-const SEA = 0x1e3a8a;
-const WAVE = 0x3b82f6;
-const PIER = 0x78350f;
-const PIER_TOP = 0xa16207;
-const HULL = 0xe5e7eb;
-const HULL_DARK = 0x9ca3af;
-const CABIN = 0x60a5fa;
-const QUEUE_BG = 0x1e40af;
-const CARD_OK = 0xfbbf24;
-const CARD_WARN = 0xf97316;
-const CARD_BAD = 0xef4444;
-const INK = "#0f172a";
-const WHITE = "#ffffff";
+/* Cartridge roles: navy field, teal surface, yellow accent. */
+const C = cartridge("port-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const INK = C.ink;
+const PAPER = C.paper;
+const ACCENT = C.accent;
+const RIVAL = C.rival;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
-/* Shell theme tokens for the panels and buttons. */
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111827;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenValue("accent", "dark") || "#38bdf8";
-const DANGER = tokenValue("color-danger", "dark") || "#f87171";
-const WARN = tokenValue("color-warning", "dark") || "#fde047";
+/* VGA chrome for the OS 9x office. */
+const CHROME = VGA.silver;
+const CHROME_LIGHT = PAPER;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+
+/* Cached dither tiles: the desktop and the sea are baked once, not per frame. */
+const TEX_WALL = "port-empire-tycoon-wall";
+const TEX_SEA = "port-empire-tycoon-sea";
+
+/* Layout in world space: a 960x540 office scaled to fit the host. */
+const MESSAGE_H = 36;
+const PROGRESS = { x: 10, y: 44, w: 940, h: 16 } as const;
+const PANEL = { y: 68, w: 330, h: 130 } as const;
+const LEFT_X = 10;
+const RIGHT_X = 620;
+const WATER = { y: 204, h: 196 } as const;
+const PIER = { y: 400, h: 26 } as const;
+const QUEUE = { y: 426, h: 58 } as const;
+const BUTTONS = { y: 488, h: 44 } as const;
+const SHIP_Y = 300;
+const CRANE_X: readonly number[] = [120, 260, 400, 540, 680, 820];
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  anchor: [
+    "..#####..",
+    "..#...#..",
+    "..#####..",
+    "....#....",
+    "#########",
+    "....#....",
+    "#...#...#",
+    ".#####...",
+  ],
+  gull: ["#.......#", ".#.....#.", "..#...#..", "...###..."],
+} as const;
 
 interface ButtonSpec {
   id: string;
+  /** Keyboard hint stamped in the button's key cap. */
+  hint: string;
   title: string;
   detail: string;
   enabled: boolean;
@@ -75,6 +131,7 @@ export class PortEmpireScene extends Phaser.Scene {
   private readonly hooks: PortSceneHooks;
   private readonly session: PortEmpireSession;
   private world: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private fit = 1;
   private offset = { x: 0, y: 0 };
   private ready = false;
@@ -98,7 +155,12 @@ export class PortEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(SURFACE_DEEP);
+    const wallKey = patternTexture(this, TEX_WALL, SURFACE, SURFACE_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, wallKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.world = this.add.container(0, 0);
     this.bindKeyboard();
     this.scale.on("resize", this.layout, this);
@@ -216,6 +278,7 @@ export class PortEmpireScene extends Phaser.Scene {
     if (!this.world) return;
     const width = this.scale.width;
     const height = this.scale.height;
+    this.wall?.setSize(width, height);
     this.fit = Math.min(width / VIEW_W, height / VIEW_H);
     this.offset = { x: (width - VIEW_W * this.fit) / 2, y: (height - VIEW_H * this.fit) / 2 };
     this.world.setScale(this.fit).setPosition(this.offset.x, this.offset.y);
@@ -335,51 +398,178 @@ export class PortEmpireScene extends Phaser.Scene {
     if (!this.world) return;
     this.world.removeAll(true);
     const state = this.session.state;
+
+    // Sea: one cached dither tile stretched across the harbor field.
+    const seaKey = patternTexture(this, TEX_SEA, FIELD, FIELD_DEEP, DITHER.check50, 2);
+    this.world.add(this.add.tileSprite(0, WATER.y, VIEW_W, WATER.h, seaKey).setOrigin(0, 0));
+
     const g = this.add.graphics();
     this.world.add(g);
-    this.drawHarbor(g);
+    this.drawHarbor(g, state);
     this.drawShips(g, state);
     this.drawQueue(g, state);
     this.drawMessage(g, state);
     this.drawProgress(g, state);
+    this.drawNameplate(g);
     this.drawStats(g, state);
     this.drawCampaign(g, state);
     this.drawButtons(g, state);
   }
 
-  private drawHarbor(g: Phaser.GameObjects.Graphics): void {
-    g.fillStyle(SEA_DEEP, 1);
-    g.fillRect(0, 210, VIEW_W, 190);
-    g.fillStyle(SEA, 0.55);
-    g.fillRect(0, 210, VIEW_W, 120);
+  /** The harbor: water dressing, the pier, cranes, containers and berths. */
+  private drawHarbor(g: Phaser.GameObjects.Graphics, state: PortState): void {
+    // Horizon seam under the ledger panels.
+    pixelRect(g, 0, WATER.y, VIEW_W, 2, TITLE_DEEP);
 
-    g.lineStyle(2, WAVE, 0.32);
-    for (let y = 240; y < 395; y += 28) {
-      const shift = (y / 28) % 2 === 0 ? 0 : 30;
-      for (let x = shift; x < VIEW_W; x += 120) g.lineBetween(x, y, x + 60, y);
+    // Wave dashes in two phases; discrete runs, never a gradient.
+    for (let row = 0; row < 5; row += 1) {
+      const y = WATER.y + 20 + row * 30;
+      const shift = row % 2 === 0 ? 0 : 33;
+      for (let x = shift; x < VIEW_W; x += 99) {
+        pixelRect(g, x, y, 33, 2, row % 2 === 0 ? SURFACE_DEEP : MIX.deepTeal);
+      }
     }
 
-    // Pier.
-    g.fillStyle(PIER, 1);
-    g.fillRect(0, 400, VIEW_W, 22);
-    g.fillStyle(PIER_TOP, 1);
-    g.fillRect(0, 400, VIEW_W, 6);
-    g.fillStyle(0x000000, 0.25);
-    for (let x = 10; x < VIEW_W; x += 40) g.fillRect(x, 406, 6, 16);
+    // Quay reflection just above the pier: a stepped dither, not a fade.
+    ditherPolygon(
+      g,
+      [
+        [0, 382],
+        [VIEW_W, 382],
+        [VIEW_W, PIER.y],
+        [0, PIER.y],
+      ],
+      SURFACE,
+      { rowStep: 4, period: 12, duty: 3 },
+    );
 
-    // Waiting queue backdrop.
-    g.fillStyle(QUEUE_BG, 0.8);
-    g.fillRect(0, 426, VIEW_W, 62);
+    // Pier deck: teal planks with a hard light top and a dark underside.
+    pixelRect(g, 0, PIER.y, VIEW_W, PIER.h, SURFACE);
+    pixelRect(g, 0, PIER.y, VIEW_W, 2, CHROME_LIGHT);
+    pixelRect(g, 0, PIER.y + 2, VIEW_W, 2, SURFACE_DEEP);
+    pixelRect(g, 0, PIER.y + PIER.h - 2, VIEW_W, 2, TITLE_DEEP);
+    for (let x = 16; x < VIEW_W; x += 32) {
+      pixelRect(g, x, PIER.y + 6, 2, PIER.h - 10, SURFACE_DEEP);
+    }
+    for (let x = 120; x < 880; x += 64) {
+      pixelRect(g, x, PIER.y + 8, 4, 8, INK);
+      pixelRect(g, x, PIER.y + 8, 4, 2, CHROME);
+    }
+
+    this.drawContainerStacks(g, state.warehouses);
+    this.drawCranes(g, state.cranes);
+    this.drawDockTags(g, state.docks);
+    this.drawLighthouse(g);
+    this.drawGulls(g);
   }
+
+  /** Warehouse space as stamped container stacks on the quay. */
+  private drawContainerStacks(g: Phaser.GameObjects.Graphics, warehouses: number): void {
+    const colors = [ACCENT, REWARD, RIVAL, PROP];
+    const stacks = Math.min(4, Math.max(0, warehouses));
+    for (let i = 0; i < stacks; i += 1) {
+      const x = 10 + i * 26;
+      for (let row = 0; row < 3; row += 1) {
+        const color = colors[(i + row) % colors.length] ?? PROP;
+        pixelRect(g, x, PIER.y - 2 - row * 8, 22, 7, color);
+        pixelRect(g, x, PIER.y - 2 - row * 8, 22, 2, CHROME_LIGHT);
+      }
+    }
+  }
+
+  /** One gantry crane per crane, capped; the ledger carries the exact count. */
+  private drawCranes(g: Phaser.GameObjects.Graphics, cranes: number): void {
+    const count = Math.min(cranes, CRANE_X.length);
+    for (let i = 0; i < count; i += 1) {
+      const x = CRANE_X[i] ?? 120;
+      const top = PIER.y - 44;
+      pixelRect(g, x - 14, top + 8, 4, 36, ACCENT);
+      pixelRect(g, x + 10, top + 8, 4, 36, ACCENT);
+      pixelLine(g, x - 12, PIER.y - 2, x + 12, top + 10, ACCENT, 2);
+      pixelLine(g, x + 12, PIER.y - 2, x - 12, top + 10, ACCENT, 2);
+      pixelRect(g, x - 24, top + 4, 48, 4, ACCENT);
+      pixelRect(g, x - 42, top, 60, 4, ACCENT);
+      bevelRect(g, x - 9, top + 10, 18, 10, {
+        fill: SURFACE,
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 2,
+      });
+      pixelLine(g, x - 40, top + 4, x - 40, top + 14, PAPER, 2);
+      pixelRect(g, x - 48, top + 14, 16, 8, REWARD);
+      pixelRect(g, x - 18, PIER.y - 4, 12, 4, CHROME_DARK);
+      pixelRect(g, x + 6, PIER.y - 4, 12, 4, CHROME_DARK);
+    }
+  }
+
+  private drawDockTags(g: Phaser.GameObjects.Graphics, docks: number): void {
+    const bay = VIEW_W / Math.max(1, docks);
+    for (let i = 0; i < docks; i += 1) {
+      const x = Math.round(bay * (i + 0.5));
+      wellRect(g, x - 14, PIER.y + 4, 28, 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(x, PIER.y + 6, `D${i + 1}`, 12, INK, 0.5, 0, true);
+    }
+  }
+
+  private drawLighthouse(g: Phaser.GameObjects.Graphics): void {
+    const x = 918;
+    pixelRect(g, x, PIER.y - 36, 16, 36, PAPER);
+    pixelRect(g, x, PIER.y - 36, 16, 2, CHROME_DARK);
+    pixelRect(g, x, PIER.y - 28, 16, 6, DANGER);
+    pixelRect(g, x, PIER.y - 14, 16, 6, DANGER);
+    bevelRect(g, x - 4, PIER.y - 48, 24, 12, {
+      fill: ACCENT,
+      light: CHROME_LIGHT,
+      dark: TITLE_DEEP,
+      thickness: 2,
+    });
+    pixelEllipse(g, x + 8, PIER.y - 42, 3, 3, PAPER);
+    pixelEllipseOutline(g, x + 8, PIER.y - 42, 7, 7, ACCENT, 1);
+    fillPolygon(
+      g,
+      [
+        [x - 6, PIER.y - 48],
+        [x + 26, PIER.y - 48],
+        [x + 10, PIER.y - 56],
+      ],
+      DANGER,
+    );
+  }
+
+  private drawGulls(g: Phaser.GameObjects.Graphics): void {
+    const gulls: ReadonlyArray<readonly [number, number, number]> = [
+      [180, 236, 2],
+      [228, 250, 1],
+      [648, 232, 2],
+      [706, 248, 1],
+    ];
+    for (const [x, y, scale] of gulls) {
+      stampSprite(g, ICONS.gull, { "#": CHROME_LIGHT }, x, y, scale);
+    }
+  }
+
+  /* ---------------------------------- ships --------------------------------- */
 
   private drawShips(g: Phaser.GameObjects.Graphics, state: PortState): void {
     const docked = shipsByStatus(state, "docked");
     const bay = VIEW_W / Math.max(1, state.docks);
     docked.forEach((ship, index) => {
-      this.drawShip(g, bay * (index + 0.5), 330, ship);
+      this.drawShip(g, bay * (index + 0.5), SHIP_Y, ship);
     });
     if (docked.length === 0) {
-      this.label(VIEW_W / 2, 300, "No ships docked - press NEXT DAY", 14, MUTED, 0.5);
+      this.label(
+        VIEW_W / 2,
+        SHIP_Y - 32,
+        "NO SHIPS DOCKED - PRESS NEXT DAY",
+        12,
+        MIX.silverLight,
+        0.5,
+        0,
+      );
     }
   }
 
@@ -390,188 +580,332 @@ export class PortEmpireScene extends Phaser.Scene {
     ship: Ship,
   ): void {
     const width = 110;
-    g.fillStyle(0x000000, 0.22);
-    g.fillEllipse(cx, cy + 34, width, 12);
-
-    g.fillStyle(HULL, 1);
-    g.beginPath();
-    g.moveTo(cx - width / 2, cy);
-    g.lineTo(cx + width / 2, cy);
-    g.lineTo(cx + width / 2 - 18, cy + 26);
-    g.lineTo(cx - width / 2 + 18, cy + 26);
-    g.closePath();
-    g.fillPath();
-
-    g.fillStyle(HULL_DARK, 1);
-    g.fillRect(cx - width / 2, cy - 4, width, 6);
-
-    g.fillStyle(CABIN, 1);
-    g.fillRect(cx - 18, cy - 22, 36, 18);
-    g.fillStyle(0xbfdbfe, 1);
-    g.fillRect(cx - 12, cy - 18, 8, 6);
-    g.fillRect(cx + 4, cy - 18, 8, 6);
-
-    g.fillStyle(0xf59e0b, 1);
-    g.fillRect(cx + 24, cy - 10, 16, 10);
-    g.fillStyle(0x22c55e, 1);
-    g.fillRect(cx + 42, cy - 10, 16, 10);
-
-    this.label(cx, cy + 40, ellipsize(ship.name, 18), 10, WHITE, 0.5);
+    // Waterline shadow, then the hull as a hard trapezoid.
+    pixelEllipse(g, cx, cy + 30, 56, 5, TITLE_DEEP);
+    fillPolygon(
+      g,
+      [
+        [cx - width / 2, cy],
+        [cx + width / 2, cy],
+        [cx + 37, cy + 26],
+        [cx - 37, cy + 26],
+      ],
+      PAPER,
+    );
+    fillPolygon(
+      g,
+      [
+        [cx - 46, cy + 16],
+        [cx + 46, cy + 16],
+        [cx + 37, cy + 26],
+        [cx - 37, cy + 26],
+      ],
+      CHROME,
+    );
+    // Deck edge.
+    pixelRect(g, cx - width / 2, cy - 4, width, 6, CHROME);
+    pixelRect(g, cx - width / 2, cy - 4, width, 2, CHROME_LIGHT);
+    // Cabin, windows, funnel.
+    bevelRect(g, cx - 20, cy - 24, 40, 20, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, cx - 14, cy - 20, 10, 6, ACCENT);
+    pixelRect(g, cx + 4, cy - 20, 10, 6, ACCENT);
+    pixelRect(g, cx - 32, cy - 18, 8, 14, DANGER);
+    pixelRect(g, cx - 32, cy - 18, 8, 3, INK);
+    // Deck containers scale with the ship's manifest.
+    const count = clamp(1 + Math.round((ship.cargoToUnload + ship.cargoToLoad) / 30), 1, 3);
+    for (let i = 0; i < count; i += 1) {
+      const color = [ACCENT, REWARD, RIVAL][i] ?? ACCENT;
+      pixelRect(g, cx + 6 + i * 18, cy - 12, 16, 9, color);
+      pixelRect(g, cx + 6 + i * 18, cy - 12, 16, 2, CHROME_LIGHT);
+    }
+    // Manifest label under the hull.
+    this.label(cx, cy + 32, ellipsize(ship.name, 16), 12, PAPER, 0.5, 0);
     this.label(
       cx,
-      cy + 54,
-      `U ${ship.cargoToUnload} · L ${ship.cargoToLoad} · Day ${ship.daysInPort}`,
-      10,
-      "#cbd5e1",
+      cy + 46,
+      `U ${ship.cargoToUnload} · L ${ship.cargoToLoad} · D${ship.daysInPort}`,
+      12,
+      MIX.silverLight,
       0.5,
+      0,
     );
   }
 
+  /* ---------------------------------- queue --------------------------------- */
+
   private drawQueue(g: Phaser.GameObjects.Graphics, state: PortState): void {
+    pixelRect(g, 0, QUEUE.y, VIEW_W, QUEUE.h, TITLE);
+    pixelRect(g, 0, QUEUE.y, VIEW_W, 2, TITLE_DEEP);
+    this.label(12, QUEUE.y + 4, "WAITING QUEUE", 12, ACCENT, 0, 0, true);
+
     const waiting = shipsByStatus(state, "waiting");
-    this.label(10, 430, "WAITING QUEUE", 10, MUTED);
     if (waiting.length === 0) {
-      this.label(150, 430, "Harbor clear.", 12, "#cbd5e1");
+      this.label(170, QUEUE.y + 4, "Harbor clear.", 12, MIX.silverLight);
       return;
     }
+
     const cardW = 146;
     const gap = 6;
     const maxCards = 6;
+    const top = QUEUE.y + 20;
     waiting.slice(0, maxCards).forEach((ship, index) => {
-      const x = 10 + index * (cardW + gap);
-      const y = 446;
-      const color =
-        ship.daysWaiting >= 5 ? CARD_BAD : ship.daysWaiting >= 3 ? CARD_WARN : CARD_OK;
-      g.fillStyle(color, 0.92);
-      g.fillRoundedRect(x, y, cardW, 34, 5);
-      this.label(x + 6, y + 4, ellipsize(ship.name, 21), 10, INK);
+      const x = 12 + index * (cardW + gap);
+      const fill = ship.daysWaiting >= 5 ? VGA.maroon : ship.daysWaiting >= 3 ? MIX.brown : ACCENT;
+      const ink = fill === ACCENT ? INK : PAPER;
+      bevelRect(g, x, top, cardW, 34, {
+        fill,
+        light: CHROME_LIGHT,
+        dark: TITLE_DEEP,
+        thickness: 2,
+      });
+      this.label(x + 6, top + 3, ellipsize(ship.name, 18), 12, ink, 0, 0, true);
       this.label(
         x + 6,
-        y + 18,
+        top + 19,
         `U${ship.cargoToUnload} L${ship.cargoToLoad} · wait ${ship.daysWaiting}d`,
-        10,
-        INK,
+        12,
+        ink,
       );
     });
     if (waiting.length > maxCards) {
-      this.label(10 + maxCards * (cardW + gap), 456, `+${waiting.length - maxCards}`, 14, WHITE);
+      this.label(
+        12 + maxCards * (cardW + gap),
+        top + 10,
+        `+${waiting.length - maxCards}`,
+        14,
+        PAPER,
+        0,
+        0,
+        true,
+      );
     }
   }
 
+  /* --------------------------------- chrome --------------------------------- */
+
   private drawMessage(g: Phaser.GameObjects.Graphics, state: PortState): void {
-    g.fillStyle(0x000000, 0.72);
-    g.fillRect(0, 0, VIEW_W, 36);
-    this.label(12, 10, ellipsize(state.message, 105), 13, WHITE);
+    pixelRect(g, 0, 0, VIEW_W, MESSAGE_H, TITLE);
+    pixelRect(g, 0, MESSAGE_H - 2, VIEW_W, 2, TITLE_DEEP);
+    stampSprite(g, ICONS.anchor, { "#": ACCENT }, 22, 18, 2);
+    this.label(38, 10, "PORT CONTROL", 12, ACCENT, 0, 0, true);
+    pixelRect(g, 150, 8, 2, 20, TITLE_DEEP);
+    this.label(160, 10, ellipsize(state.message, 105), 12, TEXT);
   }
 
   private drawProgress(g: Phaser.GameObjects.Graphics, state: PortState): void {
     if (state.targetMoney <= 0) return;
-    const barX = 10;
-    const barY = 44;
-    const barW = VIEW_W - 20;
-    const barH = 14;
-    g.fillStyle(0x0f172a, 0.85);
-    g.fillRect(barX, barY, barW, barH);
-    const frac = clamp(state.money / state.targetMoney, 0, 1);
-    g.fillStyle(frac >= 1 ? 0x22c55e : 0x38bdf8, 1);
-    g.fillRect(barX, barY, barW * frac, barH);
+    const { x, y, w, h } = PROGRESS;
+
+    wellRect(g, x, y, 240, h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(x + 6, y + 2, `TARGET ${formatMoney(state.targetMoney)}`, 12, INK, 0, 0, true);
+
+    const barX = x + 248;
+    const barW = w - 248;
+    wellRect(g, barX, y, barW, h, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const seg = 8;
+    const gap = 2;
+    const count = Math.floor((barW - 4 + gap) / (seg + gap));
+    const filled = Math.round(clamp(state.money / state.targetMoney, 0, 1) * count);
+    const fillColor = state.money >= state.targetMoney ? REWARD : ACCENT;
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, barX + 2 + i * (seg + gap), y + 3, seg, h - 6, i < filled ? fillColor : MIX.deepGray);
+    }
     if (state.rivalEnabled) {
       const rivalFrac = clamp(state.rivalMoney / state.targetMoney, 0, 1);
-      g.fillStyle(0xf97316, 1);
-      g.fillRect(barX + barW * rivalFrac - 2, barY - 3, 4, barH + 6);
+      const markerX = Math.round(barX + 2 + rivalFrac * (barW - 4));
+      pixelRect(g, markerX - 1, y - 3, 3, h + 6, DANGER);
+      fillPolygon(
+        g,
+        [
+          [markerX - 5, y - 3],
+          [markerX + 5, y - 3],
+          [markerX, y + 3],
+        ],
+        DANGER,
+      );
     }
-    this.label(
-      barX + 4,
-      barY + 2,
-      `Target ${formatMoney(state.targetMoney)}  ·  Rival ${state.rivalEnabled ? formatMoney(state.rivalMoney) : "off"}`,
-      10,
-      "#e2e8f0",
-    );
+  }
+
+  /* --------------------------------- ledgers -------------------------------- */
+
+  /** Center nameplate between the two ledgers: the office's front desk. */
+  private drawNameplate(g: Phaser.GameObjects.Graphics): void {
+    const x = 392;
+    const y = 84;
+    const w = 176;
+    const h = 66;
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 16, TITLE);
+    this.label(x + w / 2, y + 4, "HARBOR CONTROL", 12, TEXT, 0.5, 0, true);
+    stampSprite(g, ICONS.anchor, { "#": TITLE }, x + w / 2, y + 40, 3);
+    pixelRect(g, x + 8, y + h - 10, w - 16, 2, CHROME_DARK);
   }
 
   private drawStats(g: Phaser.GameObjects.Graphics, state: PortState): void {
-    g.fillStyle(PANEL, 0.9);
-    g.fillRoundedRect(10, 70, 330, 126, 8);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(10, 70, 330, 126, 8);
-    this.label(22, 78, "PORT STATUS", 10, MUTED);
-    this.label(22, 94, `Money ${formatMoney(state.money)}`, 15, state.money < 0 ? DANGER : TEXT);
-    this.label(
-      22,
-      114,
-      `Reputation ${state.reputation}`,
+    const x = LEFT_X;
+    const y = PANEL.y;
+    const w = PANEL.w;
+    this.panel(g, x, y, w, PANEL.h, "PORT LEDGER");
+
+    this.label(x + 8, y + 26, "MONEY", 12, MUTED);
+    this.valueWell(g, x + 60, y + 24, 156, formatMoney(state.money), state.money < 0 ? VGA.maroon : INK, 14);
+    this.label(x + 224, y + 26, "REP", 12, MUTED);
+    this.valueWell(g, x + 256, y + 24, 66, String(state.reputation), state.reputation <= 30 ? VGA.maroon : INK, 14);
+
+    this.label(x + 8, y + 46, "CARGO", 12, MUTED);
+    this.valueWell(g, x + 60, y + 44, 156, `${state.portCargo}/${cargoCapacity(state)}`, INK, 14);
+    this.label(x + 224, y + 46, "RIVAL", 12, MUTED);
+    this.valueWell(
+      g,
+      x + 256,
+      y + 44,
+      66,
+      state.rivalEnabled ? formatMoney(state.rivalMoney) : "OFF",
+      state.rivalEnabled ? VGA.maroon : MUTED,
       12,
-      state.reputation <= 30 ? DANGER : TEXT,
     );
-    this.label(22, 132, `Cargo ${state.portCargo}/${cargoCapacity(state)}`, 12, TEXT);
-    const cap = Math.max(1, cargoCapacity(state));
-    g.fillStyle(0xffffff, 0.14);
-    g.fillRect(150, 136, 176, 7);
-    g.fillStyle(0x38bdf8, 1);
-    g.fillRect(150, 136, 176 * clamp(state.portCargo / cap, 0, 1), 7);
+
+    // Cargo hold meter: segmented cells, no gradient.
+    wellRect(g, x + 8, y + 64, w - 16, 12, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    const capacity = Math.max(1, cargoCapacity(state));
+    this.segmentedBar(g, x + 12, y + 67, w - 24, 6, state.portCargo / capacity, SURFACE);
+
+    const docked = shipsByStatus(state, "docked").length;
+    const waiting = shipsByStatus(state, "waiting").length;
     this.label(
-      22,
-      150,
-      `Rival ${state.rivalEnabled ? formatMoney(state.rivalMoney) : "—"}`,
+      x + 8,
+      y + 82,
+      `CRANES ${state.cranes} · WARES ${state.warehouses} · DOCKS ${state.docks}`,
       12,
-      state.rivalEnabled ? DANGER : MUTED,
+      INK,
+      0,
+      0,
+      true,
     );
-    this.label(
-      22,
-      168,
-      `Cranes ${state.cranes} · Warehouses ${state.warehouses} · Docks ${state.docks}`,
-      10,
-      TEXT,
-    );
-    this.label(22, 184, `Upkeep ${formatMoney(dailyUpkeep(state))}/day`, 10, MUTED);
+    this.label(x + 8, y + 98, `UPKEEP ${formatMoney(dailyUpkeep(state))}/DAY`, 12, MUTED);
+    this.label(x + 8, y + 114, `DOCKED ${docked}/${state.docks} · QUEUE ${waiting}`, 12, INK);
   }
 
   private drawCampaign(g: Phaser.GameObjects.Graphics, state: PortState): void {
-    g.fillStyle(PANEL, 0.9);
-    g.fillRoundedRect(620, 70, 330, 126, 8);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(620, 70, 330, 126, 8);
-    this.label(632, 78, `LEVEL ${levelLabel(this.session.levelIndex)}`, 10, MUTED);
-    this.label(632, 94, ellipsize(state.levelName, 38), 15, TEXT);
-    this.label(632, 114, `Target ${formatMoney(state.targetMoney)}`, 12, TEXT);
-    this.label(
-      632,
-      132,
-      state.dayLimit > 0 ? `Days ${state.daysPlayed}/${state.dayLimit}` : `Day ${state.day}`,
+    const x = RIGHT_X;
+    const y = PANEL.y;
+    const w = PANEL.w;
+    this.panel(g, x, y, w, PANEL.h, `CAMPAIGN · LEVEL ${levelLabel(this.session.levelIndex)}`);
+    this.label(x + 8, y + 24, ellipsize(state.levelName, 34), 14, INK, 0, 0, true);
+
+    this.valueWell(g, x + 8, y + 44, 182, `TARGET ${formatMoney(state.targetMoney)}`, INK, 12);
+    this.valueWell(
+      g,
+      x + 196,
+      y + 44,
+      126,
+      state.dayLimit > 0 ? `DAYS ${state.daysPlayed}/${state.dayLimit}` : `DAY ${state.day}`,
+      INK,
       12,
-      TEXT,
     );
     const best = this.session.best;
-    this.label(632, 150, `Best ${best === null ? "—" : formatMoney(best)}`, 12, TEXT);
-    this.label(632, 168, ellipsize(state.note, 52), 9, MUTED);
-    this.label(632, 182, state.rivalEnabled ? "Rival port is racing you." : "No rival this level.", 9, state.rivalEnabled ? WARN : MUTED);
+    this.valueWell(g, x + 8, y + 66, 182, `BEST ${best === null ? "-" : formatMoney(best)}`, MUTED, 12);
+    this.valueWell(
+      g,
+      x + 196,
+      y + 66,
+      126,
+      state.rivalEnabled ? `RIVAL ${formatMoney(state.rivalMoney)}` : "RIVAL OFF",
+      state.rivalEnabled ? VGA.maroon : MUTED,
+      12,
+    );
+
+    this.label(x + 8, y + 88, ellipsize(state.note, 42), 12, MUTED);
+
+    pixelRect(g, x + 8, y + 108, 8, 8, state.rivalEnabled ? DANGER : MUTED);
+    this.label(
+      x + 20,
+      y + 106,
+      state.rivalEnabled ? "Rival port is racing you." : "No rival this level.",
+      12,
+      INK,
+    );
   }
+
+  /* -------------------------------- buttons --------------------------------- */
 
   private drawButtons(g: Phaser.GameObjects.Graphics, state: PortState): void {
     const specs = this.buttonSpecs(state);
     const margin = 14;
     const gap = 8;
-    const width = (VIEW_W - margin * 2 - gap * (specs.length - 1)) / specs.length;
-    const top = 494;
-    const height = 38;
+    const width = Math.floor((VIEW_W - margin * 2 - gap * (specs.length - 1)) / specs.length);
+    const top = BUTTONS.y;
+    const height = BUTTONS.h;
 
     specs.forEach((spec, index) => {
       const x = margin + index * (width + gap);
-      const fill = spec.primary ? 0xca8a04 : spec.enabled ? PANEL : 0x1f2937;
-      g.fillStyle(fill, spec.enabled || spec.primary ? 1 : 0.6);
-      g.fillRoundedRect(x, top, width, height, 6);
-      g.lineStyle(1, spec.primary ? 0xfacc15 : spec.enabled ? EDGE : 0x374151, 1);
-      g.strokeRoundedRect(x, top, width, height, 6);
+      hardShadow(g, x, top, width, height, 2, INK);
+      bevelRect(g, x, top, width, height, {
+        fill: spec.primary ? TITLE : CHROME,
+        light: spec.primary ? ACCENT : CHROME_LIGHT,
+        dark: spec.primary ? TITLE_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+      if (!spec.enabled && !spec.primary) {
+        ditherFill(g, x + 2, top + 2, width - 4, height - 4, CHROME, SURFACE_DEEP, DITHER.check25, 2);
+      }
 
-      const titleColor = spec.primary ? INK : spec.enabled ? TEXT : MUTED;
-      this.label(x + width / 2, top + 8, spec.title, 11, titleColor, 0.5);
+      const capW = spec.hint.length > 1 ? 26 : 18;
+      const capX = x + width - capW - 8;
+      wellRect(g, capX, top + 8, capW, 18, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(capX + capW / 2, top + 10, spec.hint, 12, INK, 0.5, 0, true);
+
       this.label(
-        x + width / 2,
-        top + 22,
+        x + 10,
+        top + 6,
+        spec.title,
+        14,
+        spec.primary ? TEXT : spec.enabled ? INK : MUTED,
+        0,
+        0,
+        true,
+      );
+      this.label(
+        x + 10,
+        top + 24,
         spec.detail,
-        10,
-        spec.primary ? INK : spec.enabled ? ACCENT : MUTED,
-        0.5,
+        12,
+        spec.primary ? ACCENT : spec.enabled ? TITLE : MUTED,
+      );
+      pixelRect(
+        g,
+        x + width - 14,
+        top + 30,
+        6,
+        6,
+        spec.primary ? REWARD : spec.enabled ? VGA.green : SURFACE_DEEP,
       );
 
       const zone = this.add
@@ -589,6 +923,7 @@ export class PortEmpireScene extends Phaser.Scene {
     return [
       {
         id: "crane",
+        hint: "1",
         title: "BUILD CRANE",
         detail: formatMoney(crane),
         enabled: !over && state.money >= crane,
@@ -597,6 +932,7 @@ export class PortEmpireScene extends Phaser.Scene {
       },
       {
         id: "warehouse",
+        hint: "2",
         title: "BUILD WAREHOUSE",
         detail: formatMoney(warehouse),
         enabled: !over && state.money >= warehouse,
@@ -605,6 +941,7 @@ export class PortEmpireScene extends Phaser.Scene {
       },
       {
         id: "next",
+        hint: "SP",
         title: "NEXT DAY",
         detail: over ? "Level over" : `Day ${state.day + 1}`,
         enabled: !over,
@@ -614,22 +951,76 @@ export class PortEmpireScene extends Phaser.Scene {
     ];
   }
 
+  /* --------------------------------- helpers -------------------------------- */
+
+  private panel(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    title: string,
+  ): void {
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(g, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
+    this.label(x + 8, y + 3, title, 12, TEXT, 0, 0, true);
+  }
+
+  private valueWell(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    value: string,
+    color: number,
+    size: PixelTextSize,
+  ): void {
+    wellRect(g, x, y, w, 18, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(x + 6, y + 2, value, size, color, 0, 0, true);
+  }
+
+  /** Blocky meter: discrete segments, never a smooth gradient. */
+  private segmentedBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = 6;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : MIX.deepGray);
+    }
+  }
+
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${size}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.world?.add(node);
     return node;
@@ -641,16 +1032,14 @@ export class PortEmpireScene extends Phaser.Scene {
     if (!this.toastText) {
       this.toastText = this.add
         .text(0, 0, "", {
-          fontFamily: UI_FONT,
-          fontSize: "12px",
-          color: "#ffffff",
-          backgroundColor: "#0f172a",
+          ...pixelTextStyle(12, hex(PAPER), { bold: true }),
+          backgroundColor: hex(TITLE),
           padding: { left: 12, right: 12, top: 6, bottom: 6 },
         })
         .setOrigin(0.5)
         .setDepth(30);
     }
-    this.toastText.setText(message).setVisible(true).setAlpha(1);
+    this.toastText.setText(message).setVisible(true);
     this.toastText.setPosition(this.scale.width / 2, this.scale.height - 18);
     this.toastTimer = this.time.delayedCall(2200, () => {
       this.toastTimer = null;

@@ -28,6 +28,7 @@ describe("city-builder game wiring", () => {
     expect(miniCityBuilderGame.meta.category).toBe("simulation");
     expect(miniCityBuilderGame.meta.layouts).toEqual(["single"]);
     expect(miniCityBuilderGame.meta.maxPlayers).toBe(1);
+    expect(miniCityBuilderGame.meta.pixelArt).toBe(true);
     expect(miniCityBuilderGame.meta.pad?.actions?.map((action) => action.id)).toEqual([
       "cycle",
       "ok",

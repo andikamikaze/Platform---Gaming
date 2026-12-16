@@ -85,17 +85,18 @@ function helpBody(): HTMLElement {
     {},
     section("Goal", [
       "One green at a time: North-South or East-West flows while the other roads queue at the stop line.",
-      "Switch with the big button, Space, or a click/tap on the junction. A short yellow plays before the other axis goes green.",
-      "Yellow runners: a car at speed near the line will not stop (amber outline). Switch while one is crossing and it gets hit - a crash ends the run.",
+      "Switch with the big button, Space, or a click/tap anywhere on the board. A short yellow plays before the other axis goes green.",
+      "Yellow runners: a car at speed near the line will not stop (amber corner marker). Switch while one is crossing and it gets hit - a crash ends the run.",
       "Gridlock: if one approach fills up the city jams. Watch the Queue chip and give the busy road green in time.",
       "Duel (vs bot): control alternates every 12 s. Cars that exit during your shift score for you; a crash or jam on your shift loses the duel. First controller is a coin flip.",
     ]),
     section("Desktop", [
       "Space switches lights (or starts / restarts), I gives a hint, R restarts, H help, C cheats, P pause.",
-      "Esc pauses or closes dialogs. Click the junction to switch too.",
+      "Esc pauses or closes dialogs. Clicking anywhere on the board switches too.",
+      "HUD chips: LEVEL, STATUS, PASSED, QUEUE, GREEN, BEST and TURN track the run.",
     ]),
     section("Mobile", [
-      "Tap the junction to switch lights.",
+      "Tap the board to switch lights.",
       "The touch pad has Switch lights and Hint buttons.",
     ]),
     section("Campaign", [
@@ -118,6 +119,7 @@ export const trafficControlGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "status", label: "STATUS", initial: "Ready" },

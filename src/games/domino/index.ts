@@ -150,6 +150,7 @@ export const dominoGame: GameDefinition = {
     name: "Domino",
     category: "board",
     catLabel: "Board",
+    pixelArt: true,
     description:
       "Draw, Block or All Fives domino against the bot. Clear 100 handcrafted levels, then endless 101+.",
     modes: ["soloBot", "local", "room"],

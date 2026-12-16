@@ -105,6 +105,7 @@ export const jigsawPuzzleGame: GameDefinition = {
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,
+    pixelArt: true,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },

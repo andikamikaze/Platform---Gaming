@@ -1,11 +1,36 @@
 /*
  * Phaser view for Truck Empire Tycoon. Rules and economy live in logic.ts and
- * campaign state in session.ts; this file draws the route map, cities, fleet,
- * depot panel, progress bar and action buttons, and turns pointer, keyboard and
- * touch-pad input into session actions.
+ * campaign state in session.ts; this file draws the freight dispatch office
+ * and turns pointer, keyboard and touch-pad input into session actions.
+ *
+ * Visuals follow the shared pixel kit: an OS 9x dispatch office on a dithered
+ * maroon wall. The route map is a paper atlas in a sunken well with maroon
+ * roads, stamped city agents and truck cards; the depot roster floats top
+ * right as raised silver slots; the cash meter and action buttons are beveled
+ * chrome. Rules, economy and HUD cadence stay in the session/logic modules.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CITIES,
@@ -15,6 +40,7 @@ import {
   levelLabel,
   payoutOf,
   truckPrice,
+  type Route,
   type TruckAction,
   type TruckEmpireState,
 } from "./logic";
@@ -23,30 +49,37 @@ import { TruckEmpireSession, type CheatKind, type TruckEmpireResult } from "./se
 
 const VIEW_W = 960;
 const VIEW_H = 540;
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
-/* Shell theme tokens for the panels and buttons. */
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111827;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenValue("accent", "dark") || "#38bdf8";
+/* Cartridge roles: maroon field, silver surface, yellow accent. */
+const C = cartridge("truck-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const RIVAL = C.rival;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
-/* Legacy canvas palette (Gaming/truck-empire-tycoon.js render). */
-const MAP_BG = 0x1e293b;
-const ROUTE_IDLE = 0x475569;
-const ROUTE_ACTIVE = 0x22c55e;
-const ROUTE_LABEL = "#94a3b8";
-const ROUTE_LABEL_ACTIVE = "#86efac";
-const ROUTE_LOCK = "#fbbf24";
-const CITY = 0x3b82f6;
-const CITY_INK = "#ffffff";
-const TRUCK = 0xf59e0b;
-const DEPOT_SLOT = 0x64748b;
-const DEPOT_EDGE = 0xfbbf24;
-const INK = "#0f172a";
-const WHITE = "#ffffff";
+/* VGA chrome for the OS 9x dispatch office. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+
+/* Cached dither tiles: the office wall and the map paper are baked once. */
+const TEX_WALL = "truck-empire-tycoon-wall";
+const TEX_MAP = "truck-empire-tycoon-map";
+
+/* Map board window, in world space. */
+const MAP = { x: 10, y: 64, w: 940, h: 410 } as const;
+const MAP_WELL = { x: MAP.x + 4, y: MAP.y + 24, w: MAP.w - 8, h: MAP.h - 28 } as const;
 
 /* Panel depot di kanan atas: muat sampai 20 truk tanpa menutupi rute. */
 const DEPOT = { x: 686, y: 104, cols: 5, dx: 50, dy: 44 };
@@ -54,8 +87,23 @@ const DEPOT_MAX_ROWS = 8;
 const BUTTON_TOP = 494;
 const BUTTON_HEIGHT = 38;
 
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  truck: [
+    "..#########..",
+    "..#.......#..",
+    ".###########.",
+    ".#....#....#.",
+    ".###########.",
+    "..##.....##..",
+    "..##.....##..",
+  ],
+} as const;
+
 interface ButtonSpec {
   id: string;
+  /** Keyboard hint stamped in the button's key cap. */
+  hint: string;
   title: string;
   detail: string;
   enabled: boolean;
@@ -78,6 +126,11 @@ export interface TruckEmpireSceneHooks {
 
 function ellipsize(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1)}\u2026` : value;
+}
+
+/** Advance width of the pixel UI font at a tested size. */
+function textWidth(chars: number, size: number): number {
+  return Math.ceil(chars * size * 0.6);
 }
 
 /** Legacy pointToLineDistance used by the route hit test. */
@@ -121,11 +174,54 @@ function truckSlot(index: number): { x: number; y: number } {
   return { x: DEPOT.x + col * DEPOT.dx, y: DEPOT.y + row * DEPOT.dy };
 }
 
+/** Road centre dashes: discrete runs, never a gradient. */
+function dashedLine(
+  g: Phaser.GameObjects.Graphics,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  color: number,
+  size: number,
+  dash = 6,
+  gap = 8,
+): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / len;
+  const uy = dy / len;
+  for (let t = 0; t < len; t += dash + gap) {
+    const end = Math.min(len, t + dash);
+    pixelLine(g, x0 + ux * t, y0 + uy * t, x0 + ux * end, y0 + uy * end, color, size);
+  }
+}
+
+/** Manifest tag position beside a route: midpoint pushed off the road. */
+function routeLabelPos(route: Route): { x: number; y: number } {
+  const start = CITIES[route.from];
+  const end = CITIES[route.to];
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  let px = -dy / len;
+  let py = dx / len;
+  if (py > 0) {
+    px = -px;
+    py = -py;
+  }
+  return {
+    x: Math.round((start.x + end.x) / 2 + px * 12),
+    y: Math.round((start.y + end.y) / 2 + py * 12 - 8),
+  };
+}
+
 export class TruckEmpireScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: TruckEmpireSceneHooks;
   private readonly session: TruckEmpireSession;
   private world: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private fit = 1;
   private offset = { x: 0, y: 0 };
   private ready = false;
@@ -147,7 +243,12 @@ export class TruckEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(FIELD_DEEP);
+    const wallKey = patternTexture(this, TEX_WALL, FIELD, FIELD_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, wallKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.world = this.add.container(0, 0);
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -299,6 +400,7 @@ export class TruckEmpireScene extends Phaser.Scene {
     if (!this.world) return;
     const width = this.scale.width;
     const height = this.scale.height;
+    this.wall?.setSize(width, height);
     this.fit = Math.min(width / VIEW_W, height / VIEW_H);
     this.offset = { x: (width - VIEW_W * this.fit) / 2, y: (height - VIEW_H * this.fit) / 2 };
     this.world.setScale(this.fit).setPosition(this.offset.x, this.offset.y);
@@ -405,62 +507,179 @@ export class TruckEmpireScene extends Phaser.Scene {
   private renderAll(): void {
     if (!this.world) return;
     this.world.removeAll(true);
+    const state = this.session.state;
+
+    const frame = this.add.graphics();
+    this.world.add(frame);
+    this.drawMapFrame(frame);
+
+    // Map paper: one cached dither tile stretched under the atlas.
+    const mapKey = patternTexture(this, TEX_MAP, PAPER, MIX.silverLight, DITHER.check25, 2);
+    this.world.add(
+      this.add
+        .tileSprite(MAP_WELL.x, MAP_WELL.y, MAP_WELL.w, MAP_WELL.h, mapKey)
+        .setOrigin(0, 0),
+    );
+
     const g = this.add.graphics();
     this.world.add(g);
-    const state = this.session.state;
-    this.drawMap(g);
+    this.drawMapWell(g);
     this.drawRoutes(g, state);
     this.drawCities(g);
     this.drawTrucks(g, state);
     this.drawDepot(g, state);
+    this.drawLedger(g, state);
     this.drawMessage(g, state);
     this.drawProgress(g, state);
     this.drawButtons(g, state);
   }
 
-  private drawMap(g: Phaser.GameObjects.Graphics): void {
-    g.fillStyle(MAP_BG, 1);
-    g.fillRect(0, 0, VIEW_W, VIEW_H);
-    g.lineStyle(1, 0x334155, 0.35);
-    for (let x = 0; x <= VIEW_W; x += 80) g.lineBetween(x, 64, x, VIEW_H);
-    for (let y = 64; y <= VIEW_H; y += 80) g.lineBetween(0, y, VIEW_W, y);
+  /** The dispatch window: silver frame and navy title bar above the atlas. */
+  private drawMapFrame(g: Phaser.GameObjects.Graphics): void {
+    hardShadow(g, MAP.x, MAP.y, MAP.w, MAP.h, 3, INK);
+    bevelRect(g, MAP.x, MAP.y, MAP.w, MAP.h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, MAP.x + 2, MAP.y + 2, MAP.w - 4, 18, TITLE);
+    pixelRect(g, MAP.x + 2, MAP.y + 20, MAP.w - 4, 1, TITLE_DEEP);
+    this.label(MAP.x + 8, MAP.y + 3, "ROUTE MAP · JAWA CORRIDOR", 12, TEXT, 0, 0, true);
   }
 
+  /** Sunken atlas well around the paper, plus the compass on its margin. */
+  private drawMapWell(g: Phaser.GameObjects.Graphics): void {
+    bevelRect(g, MAP_WELL.x, MAP_WELL.y, MAP_WELL.w, MAP_WELL.h, {
+      raised: false,
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
+    this.drawCompass(g);
+  }
+
+  /** Service corridor shading and the compass rose on the atlas margin. */
+  private drawCompass(g: Phaser.GameObjects.Graphics): void {
+    ditherPolygon(
+      g,
+      [
+        [170, 378],
+        [300, 258],
+        [470, 208],
+        [730, 300],
+        [790, 420],
+        [700, 466],
+        [480, 466],
+        [300, 462],
+      ],
+      SURFACE_DEEP,
+      { rowStep: 4, period: 12, duty: 2 },
+    );
+
+    const cx = 58;
+    const cy = 424;
+    pixelEllipseOutline(g, cx, cy, 26, 26, TITLE_DEEP, 1);
+    pixelEllipseOutline(g, cx, cy, 18, 18, RIVAL, 1);
+    pixelLine(g, cx - 30, cy, cx + 30, cy, FIELD_DEEP, 1);
+    pixelLine(g, cx, cy - 30, cx, cy + 30, FIELD_DEEP, 1);
+    fillPolygon(
+      g,
+      [
+        [cx, cy - 24],
+        [cx + 6, cy],
+        [cx, cy + 10],
+        [cx - 6, cy],
+      ],
+      FIELD_DEEP,
+    );
+    fillPolygon(
+      g,
+      [
+        [cx, cy - 24],
+        [cx + 6, cy],
+        [cx - 6, cy],
+      ],
+      ACCENT,
+    );
+    pixelEllipse(g, cx, cy, 3, 3, INK);
+    this.label(cx, cy - 38, "N", 12, INK, 0.5, 0, true);
+  }
+
+  /** Roads and manifest tags for every route, active ones in accent yellow. */
   private drawRoutes(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
     const level = this.session.level;
     ROUTES.forEach((route, index) => {
       const start = CITIES[route.from];
       const end = CITIES[route.to];
       const active = state.trucks.some((truck) => truck.routeId === route.id);
-      g.lineStyle(6, active ? ROUTE_ACTIVE : ROUTE_IDLE, active ? 1 : 0.9);
-      g.lineBetween(start.x, start.y, end.x, end.y);
 
-      const midX = (start.x + end.x) / 2;
-      const midY = (start.y + end.y) / 2;
-      this.label(
-        midX,
-        midY - 20,
-        `${route.name} ${formatMoney(payoutOf(route, index, level))}`,
-        11,
-        active ? ROUTE_LABEL_ACTIVE : ROUTE_LABEL,
-        0.5,
-      );
+      pixelLine(g, start.x, start.y, end.x, end.y, FIELD_DEEP, 8);
+      pixelLine(g, start.x, start.y, end.x, end.y, active ? ACCENT : FIELD, 4);
+      dashedLine(g, start.x, start.y, end.x, end.y, PAPER, 2, 5, 9);
+
+      const payout = formatMoney(payoutOf(route, index, level));
+      const tagW = textWidth(payout.length, 12) + 14;
+      const pos = routeLabelPos(route);
+      bevelRect(g, pos.x - tagW / 2, pos.y, tagW, 18, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      pixelRect(g, pos.x - tagW / 2 + 4, pos.y + 6, 5, 5, active ? REWARD : PROP);
+      this.label(pos.x - tagW / 2 + 13, pos.y + 1, payout, 12, INK, 0, 0, true);
+
       if (route.requiredLevel > 1) {
-        this.label(midX, midY - 6, `min Lv${route.requiredLevel}`, 9, ROUTE_LOCK, 0.5);
+        const lock = `min Lv${route.requiredLevel}`;
+        const lockW = textWidth(lock.length, 12) + 14;
+        wellRect(g, pos.x - lockW / 2, pos.y + 20, lockW, 16, PAPER, {
+          light: CHROME_LIGHT,
+          dark: SURFACE_DEEP,
+          thickness: 1,
+        });
+        pixelRect(g, pos.x - lockW / 2 + 4, pos.y + 25, 5, 5, DANGER);
+        this.label(pos.x - lockW / 2 + 13, pos.y + 21, lock, 12, FIELD_DEEP, 0, 0, true);
       }
     });
   }
 
+  /** City agents: stamped depot plates with manifest name plates. */
   private drawCities(g: Phaser.GameObjects.Graphics): void {
     for (const city of Object.values(CITIES)) {
-      g.fillStyle(CITY, 1);
-      g.fillCircle(city.x, city.y, 10);
-      g.lineStyle(2, 0xbfdbfe, 0.7);
-      g.strokeCircle(city.x, city.y, 10);
-      this.label(city.x + 15, city.y - 8, city.name, 13, CITY_INK);
+      pixelEllipse(g, city.x, city.y + 12, 15, 4, MIX.silverLight);
+      hardShadow(g, city.x - 11, city.y - 11, 22, 22, 2, INK);
+      bevelRect(g, city.x - 11, city.y - 11, 22, 22, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, city.x - 7, city.y - 7, 14, 14, FIELD);
+      fillPolygon(
+        g,
+        [
+          [city.x - 6, city.y - 1],
+          [city.x, city.y - 6],
+          [city.x + 6, city.y - 1],
+        ],
+        ACCENT,
+      );
+      pixelRect(g, city.x - 4, city.y - 1, 8, 6, PAPER);
+      pixelRect(g, city.x - 1, city.y + 1, 2, 4, FIELD_DEEP);
+
+      const tagW = textWidth(city.name.length, 14) + 10;
+      bevelRect(g, city.x + 15, city.y - 10, tagW, 18, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      this.label(city.x + 20, city.y - 9, city.name, 14, INK, 0, 0, true);
     }
   }
 
+  /** Delivering trucks as stamped truck cards sliding along their road. */
   private drawTrucks(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
     for (const truck of state.trucks) {
       if (truck.status !== "delivering" || !truck.routeId) continue;
@@ -472,102 +691,206 @@ export class TruckEmpireScene extends Phaser.Scene {
       const progress = Math.min(100, truck.progress) / 100;
       const x = start.x + (end.x - start.x) * progress;
       const y = start.y + (end.y - start.y) * progress;
-      g.fillStyle(TRUCK, 1);
-      g.fillRect(x - 12, y - 12, 24, 24);
-      g.lineStyle(2, 0x92400e, 1);
-      g.strokeRect(x - 12, y - 12, 24, 24);
-      this.label(x, y - 6, `T${truck.id}`, 10, INK, 0.5);
+
+      stampSprite(g, ICONS.truck, { "#": FIELD_DEEP }, x, y - 2, 2);
+      hardShadow(g, x - 9, y + 9, 18, 14, 2, INK);
+      bevelRect(g, x - 9, y + 9, 18, 14, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      this.label(x, y + 10, `T${truck.id}`, 12, INK, 0.5, 0, true);
     }
   }
 
+  /** Fleet roster: raised silver window with one well per idle truck. */
   private drawDepot(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
     const trucks = state.trucks;
-    const rows = Math.min(
-      DEPOT_MAX_ROWS,
-      Math.max(1, Math.ceil(trucks.length / DEPOT.cols)),
-    );
-    g.fillStyle(0x0f172a, 0.55);
-    g.fillRect(DEPOT.x - 12, DEPOT.y - 26, DEPOT.cols * DEPOT.dx + 16, rows * DEPOT.dy + 20);
-    g.lineStyle(1, EDGE, 0.8);
-    g.strokeRect(DEPOT.x - 12, DEPOT.y - 26, DEPOT.cols * DEPOT.dx + 16, rows * DEPOT.dy + 20);
-    this.label(DEPOT.x - 8, DEPOT.y - 21, "DEPOT - klik truk untuk upgrade", 10, MUTED);
+    const rows = Math.min(DEPOT_MAX_ROWS, Math.max(1, Math.ceil(trucks.length / DEPOT.cols)));
+    const x = DEPOT.x - 12;
+    const y = DEPOT.y - 18;
+    const w = DEPOT.cols * DEPOT.dx + 16;
+    const h = rows * DEPOT.dy + 10;
+
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 14, TITLE);
+    stampSprite(g, ICONS.truck, { "#": ACCENT }, x + 10, y + 9, 1);
+    this.label(x + 20, y + 2, "DEPOT - klik truk untuk upgrade", 12, TEXT, 0, 0, true);
 
     const visibleSlots = Math.min(trucks.length, rows * DEPOT.cols);
     for (let index = 0; index < visibleSlots; index += 1) {
       const truck = trucks[index];
       if (!truck || truck.status !== "idle") continue;
       const slot = truckSlot(index);
-      g.fillStyle(DEPOT_SLOT, 1);
-      g.fillRect(slot.x, slot.y, 30, 26);
-      g.lineStyle(2, DEPOT_EDGE, 1);
-      g.strokeRect(slot.x, slot.y, 30, 26);
-      this.label(slot.x + 15, slot.y + 1, `T${truck.id}`, 8, WHITE, 0.5);
-      this.label(slot.x + 15, slot.y + 12, `Lv${truck.level}`, 8, "#fbbf24", 0.5);
+      wellRect(g, slot.x, slot.y, 30, 26, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      pixelRect(g, slot.x + 1, slot.y + 1, 28, 2, SURFACE_DEEP);
+      this.label(slot.x + 15, slot.y - 1, `T${truck.id}`, 12, INK, 0.5, 0, true);
+      this.label(slot.x + 15, slot.y + 11, `Lv${truck.level}`, 12, FIELD_DEEP, 0.5, 0, true);
     }
     if (trucks.length > visibleSlots) {
-      this.label(
-        DEPOT.x + 4,
-        DEPOT.y + rows * DEPOT.dy + 2,
-        `+${trucks.length - visibleSlots} truk lainnya`,
-        9,
-        MUTED,
-      );
+      const more = `+${trucks.length - visibleSlots} truk lainnya`;
+      const tagW = textWidth(more.length, 12) + 12;
+      wellRect(g, DEPOT.x + 4, y + h + 4, tagW, 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(DEPOT.x + 10, y + h + 5, more, 12, FIELD_DEEP, 0, 0, true);
     }
   }
 
-  private drawMessage(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
-    g.fillStyle(0x000000, 0.72);
-    g.fillRect(0, 0, VIEW_W, 36);
-    this.label(12, 9, ellipsize(state.message, 112), 13, WHITE);
+  /** Manifest ledger: the level numbers plus the map key, in a raised panel. */
+  private drawLedger(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
+    const x = 24;
+    const y = 100;
+    const w = 252;
+    const h = 142;
+    this.panel(g, x, y, w, h, "DISPATCH LEDGER");
+    const level = this.session.level;
+
+    this.valueWell(g, x + 8, y + 26, 116, `LEVEL ${levelLabel(this.session.levelIndex)}`, INK);
+    this.valueWell(g, x + 132, y + 26, 112, `DAY ${state.day}/${level.dayLimit}`, INK);
+    this.valueWell(g, x + 8, y + 48, 116, `CASH ${formatMoney(state.money)}`, INK);
+    this.valueWell(g, x + 132, y + 48, 112, `FLEET ${state.trucks.length}`, INK);
+    this.valueWell(g, x + 8, y + 70, 116, `BEST ${formatMoney(this.session.bestMoney)}`, MUTED);
+    this.valueWell(
+      g,
+      x + 132,
+      y + 70,
+      112,
+      `DAYS ${Math.max(0, level.dayLimit - state.day)}`,
+      INK,
+    );
+
+    const legend: ReadonlyArray<readonly [number, string, number]> = [
+      [REWARD, "AKTIF", 0],
+      [PROP, "KOSONG", 1],
+      [DANGER, "TERKUNCI", 2],
+      [ACCENT, "MIN LV", 3],
+    ];
+    for (const [color, text, index] of legend) {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      const lx = x + 10 + col * 120;
+      const ly = y + 96 + row * 18;
+      pixelRect(g, lx, ly + 3, 6, 6, color);
+      this.label(lx + 10, ly, text, 12, INK);
+    }
   }
 
+  /** Message strip: navy office header with the live dispatch line. */
+  private drawMessage(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
+    pixelRect(g, 0, 0, VIEW_W, 36, TITLE);
+    pixelRect(g, 0, 34, VIEW_W, 2, TITLE_DEEP);
+    stampSprite(g, ICONS.truck, { "#": ACCENT }, 20, 18, 2);
+    this.label(38, 10, "FREIGHT DISPATCH", 12, ACCENT, 0, 0, true);
+    pixelRect(g, 158, 8, 2, 20, TITLE_DEEP);
+    this.label(168, 10, ellipsize(state.message, 105), 12, TEXT);
+  }
+
+  /** Cash meter: target plate plus a segmented haul bar, in sunken wells. */
   private drawProgress(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
     const level = this.session.level;
-    const barX = 10;
-    const barY = 44;
-    const barW = VIEW_W - 20;
-    const barH = 14;
-    g.fillStyle(0x0f172a, 0.85);
-    g.fillRect(barX, barY, barW, barH);
     const frac = clamp(state.money / Math.max(1, level.targetMoney), 0, 1);
-    g.fillStyle(frac >= 1 ? ROUTE_ACTIVE : 0x38bdf8, 1);
-    g.fillRect(barX, barY, barW * frac, barH);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRect(barX + 0.5, barY + 0.5, barW - 1, barH - 1);
-    this.label(
-      barX + 4,
-      barY + 1,
-      `TARGET ${formatMoney(level.targetMoney)} - ${Math.round(frac * 100)}%`,
-      10,
-      "#e2e8f0",
-    );
+    const reached = frac >= 1;
+
+    wellRect(g, 10, 44, 236, 16, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(16, 45, `TARGET ${formatMoney(level.targetMoney)}`, 12, INK, 0, 0, true);
+
+    wellRect(g, 252, 44, 698, 16, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const seg = 8;
+    const gap = 2;
+    const barW = 656;
+    const count = Math.max(1, Math.floor((barW + gap) / (seg + gap)));
+    const filled = Math.round(frac * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(
+        g,
+        254 + i * (seg + gap),
+        47,
+        seg,
+        10,
+        i < filled ? (reached ? REWARD : ACCENT) : MIX.deepGray,
+      );
+    }
+    this.label(946, 45, `${Math.round(frac * 100)}%`, 12, TEXT, 1, 0, true);
   }
 
+  /** Action bar: beveled chrome buttons matching the real key bindings. */
   private drawButtons(g: Phaser.GameObjects.Graphics, state: TruckEmpireState): void {
     for (const button of this.buttonLayout()) {
       const { spec, x, y, w, h } = button;
-      const fill = spec.primary ? 0xca8a04 : spec.enabled ? PANEL : 0x1f2937;
-      g.fillStyle(fill, spec.enabled || spec.primary ? 1 : 0.6);
-      g.fillRoundedRect(x, y, w, h, 6);
-      g.lineStyle(1, spec.primary ? 0xfacc15 : spec.enabled ? EDGE : 0x374151, 1);
-      g.strokeRoundedRect(x, y, w, h, 6);
-      const titleColor = spec.primary ? INK : spec.enabled ? TEXT : MUTED;
-      this.label(x + w / 2, y + 6, spec.title, 11, titleColor, 0.5);
+      hardShadow(g, x, y, w, h, 2, INK);
+      bevelRect(g, x, y, w, h, {
+        fill: spec.primary ? TITLE : CHROME,
+        light: spec.primary ? ACCENT : CHROME_LIGHT,
+        dark: spec.primary ? TITLE_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+      if (!spec.enabled && !spec.primary) {
+        ditherFill(g, x + 2, y + 2, w - 4, h - 4, CHROME, SURFACE_DEEP, DITHER.check25, 2);
+      }
+
+      const capW = spec.hint.length > 1 ? 22 : 16;
+      const capX = x + w - capW - 8;
+      wellRect(g, capX, y + 8, capW, 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      this.label(capX + capW / 2, y + 10, spec.hint, 12, INK, 0.5, 0, true);
+
       this.label(
-        x + w / 2,
-        y + 21,
+        x + 10,
+        y + 6,
+        spec.title,
+        14,
+        spec.primary ? TEXT : spec.enabled ? INK : MUTED,
+        0,
+        0,
+        true,
+      );
+      this.label(
+        x + 10,
+        y + 24,
         spec.detail,
-        10,
-        spec.primary ? INK : spec.enabled ? ACCENT : MUTED,
-        0.5,
+        12,
+        spec.primary ? ACCENT : spec.enabled ? TITLE : MUTED,
+      );
+      pixelRect(
+        g,
+        x + w - 16,
+        y + 30,
+        6,
+        6,
+        spec.primary ? REWARD : spec.enabled ? VGA.green : SURFACE_DEEP,
       );
     }
     this.label(
       14,
       BUTTON_TOP - 16,
       `Armada ${state.trucks.length} - klik rute untuk menugaskan, klik truk depot untuk upgrade`,
-      9,
-      MUTED,
+      12,
+      TEXT,
     );
   }
 
@@ -577,6 +900,7 @@ export class TruckEmpireScene extends Phaser.Scene {
     return [
       {
         id: "buy",
+        hint: "B",
         title: "BELI TRUK",
         detail: formatMoney(buy),
         enabled: !over && state.money >= buy,
@@ -585,6 +909,7 @@ export class TruckEmpireScene extends Phaser.Scene {
       },
       {
         id: "next",
+        hint: "SP",
         title: "HARI BERIKUTNYA",
         detail: over ? "Level over" : `Hari ${state.day + 1}`,
         enabled: !over,
@@ -608,22 +933,54 @@ export class TruckEmpireScene extends Phaser.Scene {
     }));
   }
 
+  private panel(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    title: string,
+  ): void {
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(g, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
+    this.label(x + 8, y + 3, title, 12, TEXT, 0, 0, true);
+  }
+
+  private valueWell(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    value: string,
+    color: number,
+  ): void {
+    wellRect(g, x, y, w, 18, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(x + 6, y + 2, value, 12, color, 0, 0, true);
+  }
+
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${size}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.world?.add(node);
     return node;

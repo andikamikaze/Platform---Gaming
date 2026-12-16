@@ -85,6 +85,13 @@ function helpBody(): HTMLElement {
       "Swipe on the board or use the on-screen D-pad to move.",
       "The pad also has Undo, Hint and Levels buttons.",
     ]),
+    section("Board", [
+      "Silver checker tiles are walkable floor.",
+      "Raised gray blocks are walls - you cannot walk or push through them.",
+      "Push wooden crates onto the yellow goal rings.",
+      "A crate turns green once it sits on a goal.",
+      "Moves and pushes are counted in the wells above the board.",
+    ]),
     section("Rules", [
       "Push every block onto a target tile.",
       "A block can only be pushed into empty floor or a target - never into a wall or another block.",
@@ -112,6 +119,7 @@ export const pusherSquareGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "moves", label: "MOVES", initial: "0" },

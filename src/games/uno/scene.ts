@@ -1,11 +1,33 @@
 /*
  * Phaser view for Uno. Rules, AI and campaign state live in logic.ts,
- * levels.ts and session.ts; this file draws the table and turns pointer,
- * keyboard and touch-pad input into plays.
+ * levels.ts and session.ts; this file draws the table with the shared pixel
+ * kit and turns pointer, keyboard and touch-pad input into plays.
+ *
+ * Visuals follow the OS 9x pixel design system: a chrome-framed, sunken table
+ * felt, chunky stamped cards, a beveled draw stack and a silver color picker.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+  type DitherPattern,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COLORS,
@@ -13,35 +35,123 @@ import {
   type UnoColor,
   canPlay,
   cardGlyph,
+  cardKey,
   cap,
   isWild,
   topCard,
 } from "./logic";
 import { UnoSession, type UnoResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
+const C = cartridge("uno");
+const BACKGROUND = MIX.night;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const ON_DARK = MIX.silverLight;
+const HINT = VGA.yellow;
+const HINT_EDGE = VGA.lime;
+const SELECTED = VGA.yellow;
+const ACTION = C.accent;
 
-const CARD_HEX: Record<UnoCard["color"], number> = {
-  red: 0xef4444,
-  yellow: 0xf59e0b,
-  green: 0x22c55e,
-  blue: 0x3b82f6,
-  wild: 0x1e293b,
+interface FaceColors {
+  face: number;
+  deep: number;
+  ink: number;
+}
+
+/* Card faces stay in the VGA family so every shade is a discrete step. */
+const FACE: Record<UnoCard["color"], FaceColors> = {
+  red: { face: VGA.red, deep: MIX.deepMaroon, ink: MIX.deepMaroon },
+  yellow: { face: VGA.yellow, deep: MIX.deepOlive, ink: MIX.brown },
+  green: { face: VGA.green, deep: MIX.deepGreen, ink: MIX.deepGreen },
+  blue: { face: VGA.blue, deep: VGA.navy, ink: VGA.navy },
+  wild: { face: VGA.black, deep: MIX.deepPurple, ink: VGA.black },
 };
 
-const CARD_TEXT: Record<UnoCard["color"], string> = {
-  red: "#ef4444",
-  yellow: "#b45309",
-  green: "#15803d",
-  blue: "#1d4ed8",
-  wild: "#1e293b",
-};
+const WILD_BANDS = [VGA.red, VGA.yellow, VGA.green, VGA.blue] as const;
+const TEXT_STEPS: readonly PixelTextSize[] = [12, 14, 16, 24, 32];
+
+/** Largest tested pixel-font step that fits in `value`. */
+function textStep(value: number): PixelTextSize {
+  let step: PixelTextSize = 12;
+  for (const size of TEXT_STEPS) if (size <= value) step = size;
+  return step;
+}
+
+/** Adds only the lit cells of a dither pattern, shading what is already drawn. */
+function ditherOverlay(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: number,
+  pattern: DitherPattern = DITHER.check50,
+  cell = 2,
+): void {
+  const px = Math.round(x);
+  const py = Math.round(y);
+  const w = Math.round(width);
+  const h = Math.round(height);
+  if (w <= 0 || h <= 0) return;
+  const rows = pattern.length;
+  const cols = pattern[0]?.length ?? 1;
+  const tileW = Math.max(1, cols * cell);
+  const tileH = Math.max(1, rows * cell);
+  g.fillStyle(color, 1);
+  for (let ty = 0; ty < h; ty += tileH) {
+    for (let ry = 0; ry < rows; ry += 1) {
+      const row = pattern[ry];
+      if (!row) continue;
+      const cellY = ty + ry * cell;
+      if (cellY >= h) break;
+      const cellH = Math.min(cell, h - cellY);
+      for (let tx = 0; tx < w; tx += tileW) {
+        for (let rx = 0; rx < cols; rx += 1) {
+          if (!row[rx]) continue;
+          const cellX = tx + rx * cell;
+          if (cellX >= w) break;
+          g.fillRect(px + cellX, py + cellY, Math.min(cell, w - cellX), cellH);
+        }
+      }
+    }
+  }
+}
+
+/** Respects the OS reduced-motion setting for the one decorative tween. */
+function prefersReducedMotion(): boolean {
+  return (
+    typeof globalThis.matchMedia === "function" &&
+    globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** Colour initial + rank/symbol, so a face never relies on colour alone. */
+function pipLabel(card: UnoCard): string {
+  const mark =
+    card.kind === "num"
+      ? String(card.rank ?? 0)
+      : card.kind === "skip"
+        ? "S"
+        : card.kind === "rev"
+          ? "R"
+          : card.kind === "draw2"
+            ? "+2"
+            : card.kind === "wild4"
+              ? "W4"
+              : "W";
+  if (card.color === "wild") return mark;
+  return `${card.color.charAt(0).toUpperCase()}${mark}`;
+}
+
+/** Text ink that stays readable on each card colour. */
+function colorInk(color: UnoColor): number {
+  return color === "yellow" || color === "red" ? INK : PAPER;
+}
 
 const AI_DELAY_MIN = 650;
 const AI_DELAY_MAX = 1200;
@@ -54,9 +164,12 @@ export interface UnoSceneHooks {
 }
 
 interface CardStyle {
-  alpha?: number;
+  /** Unplayable: shaded with a discrete dither instead of lowered opacity. */
+  dim?: boolean;
   edge?: number;
   edgeWidth?: number;
+  /** Corner-bracket accent for cards that can be played right now. */
+  bracket?: number;
 }
 
 interface HandMetrics {
@@ -73,6 +186,7 @@ export class UnoScene extends Phaser.Scene {
   private readonly hooks: UnoSceneHooks;
   readonly session: UnoSession;
 
+  private felt: Phaser.GameObjects.TileSprite | null = null;
   private oppLayer: Phaser.GameObjects.Container | null = null;
   private tableLayer: Phaser.GameObjects.Container | null = null;
   private handLayer: Phaser.GameObjects.Container | null = null;
@@ -86,6 +200,8 @@ export class UnoScene extends Phaser.Scene {
   private flashMessage = "";
   private handTop = 0;
   private tableMidY = 0;
+  private discardPop = 1;
+  private lastTopKey = "";
 
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -106,13 +222,28 @@ export class UnoScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.felt = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "uno-felt", FELT, FELT_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0)
+      .setDepth(-1);
     this.boardBg = this.add.graphics().setDepth(0);
     this.oppLayer = this.add.container(0, 0).setDepth(1);
     this.tableLayer = this.add.container(0, 0).setDepth(2);
     this.handLayer = this.add.container(0, 0).setDepth(3);
     this.pickerLayer = this.add.container(0, 0).setDepth(4);
     this.statusText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "12px", color: TEXT, align: "center" })
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(PAPER), { bold: true }),
+        align: "center",
+        backgroundColor: hex(MIX.night),
+        padding: { left: 6, right: 6, top: 2, bottom: 2 },
+      })
       .setOrigin(0.5)
       .setDepth(10);
 
@@ -211,6 +342,7 @@ export class UnoScene extends Phaser.Scene {
   }
 
   showHint(): void {
+    if (this.pickerIndex !== null) return;
     if (this.isFrozen()) return;
     const index = this.session.hintIndex();
     if (index === null) return;
@@ -268,6 +400,12 @@ export class UnoScene extends Phaser.Scene {
     if (this.isFrozen()) return;
 
     if (this.pickerIndex !== null) {
+      if (event.code === "Escape") {
+        event.preventDefault();
+        this.pickerIndex = null;
+        this.renderAll();
+        return;
+      }
       const map: Record<string, UnoColor> = {
         Digit1: "red",
         Digit2: "yellow",
@@ -278,8 +416,9 @@ export class UnoScene extends Phaser.Scene {
       if (color) {
         event.preventDefault();
         this.confirmColor(color);
-        return;
       }
+      // The picker owns the keyboard while it is open.
+      return;
     }
     if (target instanceof HTMLElement && target.closest("button")) return;
 
@@ -329,17 +468,24 @@ export class UnoScene extends Phaser.Scene {
     const seat = this.shell.getActiveSeat();
     const left = this.shell.consumePress(seat, "left");
     const up = this.shell.consumePress(seat, "up");
-    if (left || up) this.cycleSelection(-1);
     const right = this.shell.consumePress(seat, "right");
     const down = this.shell.consumePress(seat, "down");
+    const play = this.shell.consumePress(seat, "play");
+    const draw = this.shell.consumePress(seat, "draw");
+    const hint = this.shell.consumePress(seat, "hint");
+    const mode = this.shell.consumePress(seat, "mode");
+    // The wild picker is modal: pad presses are swallowed, never queued.
+    if (this.pickerIndex !== null) return;
+    if (left || up) this.cycleSelection(-1);
     if (right || down) this.cycleSelection(1);
-    if (this.shell.consumePress(seat, "play")) this.playSelected();
-    if (this.shell.consumePress(seat, "draw")) this.drawMove();
-    if (this.shell.consumePress(seat, "hint")) this.showHint();
-    if (this.shell.consumePress(seat, "mode")) this.openMenu();
+    if (play) this.playSelected();
+    if (draw) this.drawMove();
+    if (hint) this.showHint();
+    if (mode) this.openMenu();
   }
 
   private cycleSelection(delta: number): void {
+    if (this.pickerIndex !== null) return;
     const count = this.session.hand.length;
     if (!count) return;
     this.selected = (this.selected + delta + count) % count;
@@ -347,6 +493,7 @@ export class UnoScene extends Phaser.Scene {
   }
 
   private playSelected(): void {
+    if (this.pickerIndex !== null) return;
     if (this.isFrozen() || !this.session.turnIsHuman) return;
     const hand = this.session.hand;
     if (!hand.length) return;
@@ -366,6 +513,7 @@ export class UnoScene extends Phaser.Scene {
   }
 
   private onCardTap(index: number): void {
+    if (this.pickerIndex !== null) return;
     if (this.isFrozen() || !this.session.turnIsHuman) return;
     const card = this.session.hand[index];
     if (!card) return;
@@ -390,6 +538,7 @@ export class UnoScene extends Phaser.Scene {
   }
 
   private drawMove(): void {
+    if (this.pickerIndex !== null) return;
     if (this.isFrozen()) return;
     if (!this.session.turnIsHuman) {
       this.flash("Not your turn yet");
@@ -512,16 +661,18 @@ export class UnoScene extends Phaser.Scene {
   private handMetrics(): HandMetrics {
     const count = Math.max(1, this.session.hand.length);
     const width = this.scale.width;
-    const margin = 12;
-    const gap = 5;
+    const margin = 10;
+    const gap = 4;
     const available = Math.max(80, width - margin * 2);
-    const minW = 34;
+    // 44px is the touch-target floor: an 8-card hand wraps to a second row
+    // before it shrinks below it.
+    const minW = 44;
     const maxW = 62;
     const maxPerRow = Math.max(1, Math.floor((available + gap) / (minW + gap)));
     const rows = Math.max(1, Math.ceil(count / maxPerRow));
     const perRow = Math.ceil(count / rows);
-    const cardW = Math.max(minW, Math.min(maxW, (available - gap * (perRow - 1)) / perRow));
-    const cardH = cardW * 1.45;
+    const cardW = Math.max(minW, Math.min(maxW, Math.floor((available - gap * (perRow - 1)) / perRow)));
+    const cardH = Math.floor(cardW * 1.45);
     return {
       cardW,
       cardH,
@@ -540,14 +691,37 @@ export class UnoScene extends Phaser.Scene {
     const oppBottom = rows === 0 ? 8 : 8 + rows * 60;
     this.tableMidY = Math.max(oppBottom + 72, (oppBottom + this.handTop) / 2);
 
+    // Chrome frame around a sunken felt well; the felt itself is a tile sprite.
+    // The felt runs behind the hand so the cards sit on the table, not in space.
+    const top = oppBottom + 2;
+    const height = Math.max(40, this.scale.height - top - 8);
+    const feltX = 12;
+    const feltY = top + 4;
+    const feltW = Math.max(8, width - 24);
+    const feltH = Math.max(8, height - 8);
+    this.felt?.setPosition(feltX, feltY).setSize(feltW, feltH);
     this.boardBg?.clear();
     if (this.boardBg) {
-      const top = oppBottom + 2;
-      const height = Math.max(40, this.handTop - top - 26);
-      this.boardBg.fillStyle(PANEL, 0.35);
-      this.boardBg.fillRoundedRect(8, top, width - 16, height, 14);
-      this.boardBg.lineStyle(1, BORDER, 0.55);
-      this.boardBg.strokeRoundedRect(8, top, width - 16, height, 14);
+      hardShadow(this.boardBg, 8, top, width - 16, height, 2);
+      // Outline-only bevels: the felt tile sprite shows through the middle.
+      bevelRect(this.boardBg, 8, top, width - 16, height, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      bevelRect(this.boardBg, 10, top + 2, width - 20, height - 4, {
+        raised: false,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      // Maroon table rail: the red surface identity as a discrete inset line.
+      if (feltW > 20 && feltH > 20) {
+        pixelRect(this.boardBg, feltX + 4, feltY + 4, feltW - 8, 2, VGA.maroon);
+        pixelRect(this.boardBg, feltX + 4, feltY + feltH - 6, feltW - 8, 2, VGA.maroon);
+        pixelRect(this.boardBg, feltX + 4, feltY + 4, 2, feltH - 8, VGA.maroon);
+        pixelRect(this.boardBg, feltX + feltW - 6, feltY + 4, 2, feltH - 8, VGA.maroon);
+      }
     }
     this.renderAll();
   }
@@ -597,39 +771,66 @@ export class UnoScene extends Phaser.Scene {
       const row = Math.floor(position / columns);
       const column = position % columns;
       const inRow = Math.min(columns, opponents.length - row * columns);
-      const panelW = (width - 20 - gap * (Math.max(1, inRow) - 1)) / Math.max(1, inRow);
-      const x = 10 + column * (panelW + gap);
+      // Cap the panel so the name and card count stay one glance apart on
+      // wide screens, then centre the row like a seat rail.
+      const panelW = Math.min(
+        280,
+        Math.floor((width - 20 - gap * (Math.max(1, inRow) - 1)) / Math.max(1, inRow)),
+      );
+      const rowW = inRow * panelW + (inRow - 1) * gap;
+      const x = Math.round((width - rowW) / 2 + column * (panelW + gap));
       const y = 8 + row * (panelH + gap);
       const player = this.session.state.players[seat];
       const current = this.session.state.turn === seat && !this.session.over;
+      const hand = player?.hand ?? [];
+
+      // Mini window: chrome panel with a title strip and a card-back tray.
       const panel = this.add.graphics();
-      panel.fillStyle(PANEL, 0.95);
-      panel.fillRoundedRect(x, y, panelW, panelH, 10);
-      panel.lineStyle(current ? 2 : 1, current ? ACCENT : BORDER, 1);
-      panel.strokeRoundedRect(x, y, panelW, panelH, 10);
+      hardShadow(panel, x, y, panelW, panelH, 2);
+      bevelRect(panel, x, y, panelW, panelH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(panel, x + 3, y + 3, panelW - 6, 16, current ? VGA.navy : MIX.silverLight);
+      pixelRect(panel, x + 3, y + 18, panelW - 6, 1, CHROME_DARK);
+      wellRect(panel, x + panelW - 48, y + 4, 42, 14, PAPER, { thickness: 1 });
+      // Turn marker: a stamped arrow, so the active seat is not colour alone.
+      if (current) {
+        fillPolygon(
+          panel,
+          [
+            [x + 8, y + 7],
+            [x + 8, y + 15],
+            [x + 14, y + 11],
+          ],
+          HINT,
+        );
+      }
       layer.add(panel);
 
       layer.add(
         this.add
-          .text(x + 8, y + 6, this.session.playerName(seat), {
-            fontFamily: "monospace",
-            fontSize: "11px",
-            fontStyle: "bold",
-            color: current ? TEXT : MUTED,
-          })
+          .text(
+            x + (current ? 18 : 8),
+            y + 3,
+            this.session.playerName(seat),
+            pixelTextStyle(12, hex(current ? VGA.white : INK), { bold: true }),
+          )
           .setOrigin(0, 0),
       );
-      const hand = player?.hand ?? [];
       layer.add(
         this.add
-          .text(x + panelW - 8, y + 6, hand.length === 1 ? "UNO" : String(hand.length), {
-            fontFamily: "monospace",
-            fontSize: "11px",
-            fontStyle: "bold",
-            color: hand.length === 1 ? "#f59e0b" : MUTED,
-          })
+          .text(
+            x + panelW - 10,
+            y + 4,
+            hand.length === 1 ? "UNO" : String(hand.length),
+            pixelTextStyle(12, hex(hand.length === 1 ? VGA.maroon : INK), { bold: true }),
+          )
           .setOrigin(1, 0),
       );
+
       const reveal = this.session.cheats.reveal && !this.session.twoPlayer;
       const shown = Math.min(hand.length, Math.max(3, Math.floor((panelW - 30) / 11)));
       for (let cardIndex = 0; cardIndex < shown; cardIndex += 1) {
@@ -641,11 +842,7 @@ export class UnoScene extends Phaser.Scene {
       if (hand.length > shown) {
         layer.add(
           this.add
-            .text(x + 10 + shown * 11, y + 28, `+${hand.length - shown}`, {
-              fontFamily: "monospace",
-              fontSize: "9px",
-              color: MUTED,
-            })
+            .text(x + 10 + shown * 11, y + 26, `+${hand.length - shown}`, pixelTextStyle(12, hex(CHROME_DARK)))
             .setOrigin(0, 0),
         );
       }
@@ -658,67 +855,211 @@ export class UnoScene extends Phaser.Scene {
     layer.removeAll(true);
     const width = this.scale.width;
     const midY = this.tableMidY;
-    const cardW = Math.min(64, Math.max(44, width * 0.16));
-    const cardH = cardW * 1.45;
-    const deckX = width * 0.22;
-    const discardX = width * 0.62;
+    const cardW = Math.round(Math.min(64, Math.max(44, width * 0.16)));
+    const cardH = Math.round(cardW * 1.45);
+    const deckX = Math.round(width * 0.22);
+    const discardX = Math.round(width * 0.62);
     const state = this.session.state;
+    const top = topCard(state);
 
-    this.drawCardBack(layer, deckX - cardW / 2, midY - cardH / 2, cardW, cardH);
+    // A stamped pop whenever the discard changes.
+    const topKey = cardKey(top);
+    if (topKey !== this.lastTopKey) {
+      const first = this.lastTopKey === "";
+      this.lastTopKey = topKey;
+      if (!first && !prefersReducedMotion()) {
+        this.discardPop = 1.4;
+        this.tweens.add({
+          targets: this,
+          discardPop: 1,
+          duration: 160,
+          ease: (t: number) => Math.floor(t * 4) / 4,
+          onUpdate: () => this.renderTable(),
+        });
+      }
+    }
+
+    const g = this.add.graphics();
+    layer.add(g);
+
+    /* Draw pile: a beveled stack of card backs, the top one is the hit target. */
+    const deckLeft = deckX - Math.floor(cardW / 2);
+    const deckTop = midY - Math.floor(cardH / 2);
+    const deckEmpty = state.deck.length === 0;
+    const stack = deckEmpty ? 0 : state.deck.length < 10 ? 1 : 2;
+    for (let step = stack; step >= 1; step -= 1) {
+      const sx = deckLeft - step * 3;
+      const sy = deckTop - step * 3;
+      pixelRect(g, sx + 2, sy + 2, cardW, cardH, INK);
+      bevelRect(g, sx, sy, cardW, cardH, {
+        fill: VGA.navy,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+    if (deckEmpty) {
+      // Exhausted pile: a sunken well. Still tappable, because drawing can
+      // recycle the discard pile back into the deck.
+      wellRect(g, deckLeft, deckTop, cardW, cardH, MIX.deepNavy, {
+        thickness: 2,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+      });
+      ditherFill(
+        g,
+        deckLeft + 2,
+        deckTop + 2,
+        cardW - 4,
+        cardH - 4,
+        MIX.deepNavy,
+        VGA.navy,
+        DITHER.check25,
+        2,
+      );
+      layer.add(
+        this.add
+          .text(
+            deckX,
+            deckTop + Math.floor(cardH / 2) - 6,
+            "EMPTY",
+            pixelTextStyle(12, hex(MIX.silverLight), { bold: true }),
+          )
+          .setOrigin(0.5, 0),
+      );
+    } else {
+      this.drawCardBack(layer, deckLeft, deckTop, cardW, cardH);
+    }
+
+    const noMove =
+      this.session.turnIsHuman && this.session.legalIndexes().length === 0 && !this.session.over;
+    if (noMove) this.drawBracket(g, deckLeft - 8, deckTop - 8, cardW + 8, cardH + 8, HINT);
+
+    wellRect(g, deckX - 40, deckTop + cardH + 6, 80, 18, PAPER);
     layer.add(
       this.add
-        .text(deckX, midY + cardH / 2 + 9, `DECK ${state.deck.length}`, {
-          fontFamily: "monospace",
-          fontSize: "10px",
-          fontStyle: "bold",
-          color: MUTED,
-        })
+        .text(
+          deckX,
+          deckTop + cardH + 8,
+          // The label names the available action on your turn.
+          `${this.session.turnIsHuman ? "DRAW" : "DECK"} ${state.deck.length}`,
+          pixelTextStyle(12, hex(INK), { bold: true }),
+        )
         .setOrigin(0.5, 0),
     );
+
     const deckZone = this.add
-      .zone(deckX - cardW / 2, midY - cardH / 2, cardW, cardH)
+      .zone(deckLeft, deckTop, cardW, cardH)
       .setOrigin(0)
       .setInteractive({ useHandCursor: this.session.turnIsHuman });
     deckZone.on("pointerdown", () => this.drawMove());
     layer.add(deckZone);
 
+    /* Direction wheel: two chunky arrows chasing each other. */
+    const dirX = Math.round(width * 0.42);
+    const dirG = this.add.graphics();
+    this.drawDirection(dirG, dirX, midY - 8, state.dir);
+    layer.add(dirG);
     layer.add(
       this.add
-        .text(width * 0.42, midY - 12, state.dir === 1 ? "\u21bb" : "\u21ba", {
-          fontFamily: "monospace",
-          fontSize: "30px",
-          color: TEXT,
-        })
-        .setOrigin(0.5),
-    );
-    layer.add(
-      this.add
-        .text(width * 0.42, midY + 22, state.dir === 1 ? "CLOCKWISE" : "REVERSED", {
-          fontFamily: "monospace",
-          fontSize: "9px",
-          fontStyle: "bold",
-          color: MUTED,
-        })
-        .setOrigin(0.5),
+        .text(
+          dirX,
+          midY + 30,
+          state.dir === 1 ? "CLOCKWISE" : "REVERSED",
+          pixelTextStyle(12, hex(PAPER), { bold: true }),
+        )
+        .setOrigin(0.5, 0),
     );
 
-    this.drawCardFace(layer, discardX, midY - cardH / 2, cardW, cardH, topCard(state), {});
-    const chipY = midY + cardH / 2 + 9;
-    const dot = this.add.graphics();
-    dot.fillStyle(CARD_HEX[state.currentColor], 1);
-    dot.fillCircle(discardX - 18, chipY + 5, 5);
-    dot.lineStyle(1, 0x000000, 0.15);
-    dot.strokeCircle(discardX - 18, chipY + 5, 5);
-    layer.add(dot);
+    /* Discard pile: two silhouettes under the stamped top card. */
+    const discardLeft = discardX - Math.floor(cardW / 2);
+    const discardTop = midY - Math.floor(cardH / 2);
+    pixelRect(g, discardLeft + 6, discardTop + 6, cardW, cardH, INK);
+    pixelRect(g, discardLeft + 3, discardTop + 3, cardW, cardH, MIX.inkMuted);
+    const grow = Math.max(0, Math.round((this.discardPop - 1) * 12));
+    this.drawCardFace(
+      layer,
+      discardLeft - Math.floor(grow / 2),
+      discardTop - Math.floor(grow / 2),
+      cardW + grow,
+      cardH + grow,
+      top,
+      {},
+    );
+
+    const chipY = discardTop + cardH + 9;
+    const chip = FACE[state.currentColor];
+    bevelRect(g, discardX - 30, chipY, 14, 14, {
+      fill: chip.face,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    // Active colour: swatch + initial + name, never the swatch alone.
     layer.add(
       this.add
-        .text(discardX - 8, chipY, cap(state.currentColor), {
-          fontFamily: "monospace",
-          fontSize: "10px",
-          fontStyle: "bold",
-          color: TEXT,
-        })
+        .text(
+          discardX - 23,
+          chipY + 1,
+          state.currentColor.charAt(0).toUpperCase(),
+          pixelTextStyle(12, hex(colorInk(state.currentColor)), { bold: true }),
+        )
+        .setOrigin(0.5, 0),
+    );
+    layer.add(
+      this.add
+        .text(
+          discardX - 12,
+          chipY + 1,
+          cap(state.currentColor).toUpperCase(),
+          pixelTextStyle(12, hex(PAPER), { bold: true }),
+        )
         .setOrigin(0, 0),
+    );
+
+    this.renderRoundStamp(layer, width, midY, cardH);
+  }
+
+  /** Stamped winner plate after the round ends, before the result dialog. */
+  private renderRoundStamp(
+    layer: Phaser.GameObjects.Container,
+    width: number,
+    midY: number,
+    cardH: number,
+  ): void {
+    const state = this.session.state;
+    if (state.phase !== "over") return;
+    const winner = state.winner;
+    const label =
+      winner === null
+        ? "ROUND OVER"
+        : winner === this.session.mySeat
+          ? "YOU WIN"
+          : `${this.session.playerName(winner).toUpperCase()} WINS`;
+    const plateW = Math.min(width - 32, Math.max(132, label.length * 10 + 28));
+    const plateH = 28;
+    const x = Math.round((width - plateW) / 2);
+    const y = Math.round(
+      Math.max(8, Math.min(this.handTop - plateH - 20, midY + cardH / 2 + 30)),
+    );
+    const g = this.add.graphics();
+    layer.add(g);
+    hardShadow(g, x, y, plateW, plateH, 2);
+    bevelRect(g, x, y, plateW, plateH, {
+      fill: VGA.maroon,
+      light: VGA.red,
+      dark: MIX.deepMaroon,
+      thickness: 2,
+    });
+    layer.add(
+      this.add
+        .text(
+          x + plateW / 2,
+          y + plateH / 2,
+          label,
+          pixelTextStyle(16, hex(VGA.white), { bold: true }),
+        )
+        .setOrigin(0.5),
     );
   }
 
@@ -738,36 +1079,30 @@ export class UnoScene extends Phaser.Scene {
       const row = Math.floor(index / metrics.perRow);
       const inRow = Math.min(metrics.perRow, hand.length - row * metrics.perRow);
       const rowWidth = inRow * metrics.cardW + (inRow - 1) * metrics.gap;
-      const x = (width - rowWidth) / 2 + (index % metrics.perRow) * (metrics.cardW + metrics.gap);
-      const y = this.handTop + row * (metrics.cardH + 6);
+      const x = Math.round(
+        (width - rowWidth) / 2 + (index % metrics.perRow) * (metrics.cardW + metrics.gap),
+      );
+      const y = Math.round(this.handTop + row * (metrics.cardH + 6));
       const playable = this.session.turnIsHuman && legal.has(index);
       const selected = index === this.selected && this.session.turnIsHuman;
       const hinted = hint === index;
       const offset = selected ? 6 : 0;
       this.drawCardFace(layer, x, y - offset, metrics.cardW, metrics.cardH, card, {
-        alpha: playable || !this.session.turnIsHuman ? 1 : 0.5,
-        edge: hinted ? HINT : selected ? ACCENT : playable ? 0xffffff : 0x000000,
-        edgeWidth: hinted || selected ? 3 : playable ? 1.6 : 1,
+        dim: this.session.turnIsHuman && !playable,
+        edge: hinted ? HINT_EDGE : selected ? SELECTED : undefined,
+        edgeWidth: hinted || selected ? 3 : 0,
+        bracket: playable && !hinted && !selected ? ACTION : undefined,
       });
       if (hinted) {
         layer.add(
           this.add
-            .text(x + metrics.cardW - 3, y - offset - 6, "HINT", {
-              fontFamily: "monospace",
-              fontSize: "9px",
-              fontStyle: "bold",
-              color: TEXT,
-              backgroundColor: "#B7791F",
+            .text(x + metrics.cardW - 2, y - offset - 16, "HINT", {
+              ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+              backgroundColor: hex(MIX.brown),
               padding: { left: 3, right: 3, top: 1, bottom: 1 },
             })
             .setOrigin(1, 0),
         );
-      }
-      if (playable && !hinted) {
-        const glow = this.add.graphics();
-        glow.lineStyle(1, ACCENT, 0.55);
-        glow.strokeRoundedRect(x - 2, y - offset - 2, metrics.cardW + 4, metrics.cardH + 4, 8);
-        layer.add(glow);
       }
       const zone = this.add
         .zone(x, y - offset, metrics.cardW, metrics.cardH)
@@ -785,73 +1120,87 @@ export class UnoScene extends Phaser.Scene {
     if (this.pickerIndex === null) return;
     const width = this.scale.width;
     const panelW = Math.min(330, width - 24);
-    const panelH = 92;
-    const x = (width - panelW) / 2;
-    const y = Phaser.Math.Clamp(this.tableMidY - panelH / 2, 8, Math.max(8, this.handTop - panelH - 8));
-    const panel = this.add.graphics();
-    panel.fillStyle(PANEL, 0.98);
-    panel.fillRoundedRect(x, y, panelW, panelH, 12);
-    panel.lineStyle(2, ACCENT, 1);
-    panel.strokeRoundedRect(x, y, panelW, panelH, 12);
-    layer.add(panel);
-    layer.add(
-      this.add
-        .text(x + 12, y + 10, "Wild! Pick a color", {
-          fontFamily: "monospace",
-          fontSize: "11px",
-          fontStyle: "bold",
-          color: TEXT,
-        })
-        .setOrigin(0, 0),
+    const panelH = 104;
+    const x = Math.floor((width - panelW) / 2);
+    const y = Math.round(
+      Phaser.Math.Clamp(this.tableMidY - panelH / 2, 8, Math.max(8, this.handTop - panelH - 8)),
     );
-    const cancel = this.add
-      .text(x + panelW - 12, y + 10, "Cancel", {
-        fontFamily: "monospace",
-        fontSize: "10px",
-        color: MUTED,
-      })
-      .setOrigin(1, 0)
-      .setInteractive({ useHandCursor: true });
-    cancel.on("pointerdown", () => {
+
+    // Tap anywhere outside the wells to cancel: a full-screen target instead
+    // of a tiny text button.
+    const backdrop = this.add.zone(0, 0, width, this.scale.height).setOrigin(0).setInteractive();
+    backdrop.on("pointerdown", () => {
       this.pickerIndex = null;
       this.renderAll();
     });
-    layer.add(cancel);
+    layer.add(backdrop);
+
+    const g = this.add.graphics();
+    hardShadow(g, x, y, panelW, panelH, 2);
+    bevelRect(g, x, y, panelW, panelH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, panelW - 4, 22, VGA.navy);
+    pixelRect(g, x + 2, y + 24, panelW - 4, 1, MIX.deepNavy);
+    layer.add(g);
+
+    layer.add(
+      this.add
+        .text(x + 8, y + 5, "WILD! PICK A COLOR", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+        .setOrigin(0, 0),
+    );
+    layer.add(
+      this.add
+        .text(x + panelW - 8, y + 5, "ESC", pixelTextStyle(12, hex(ON_DARK)))
+        .setOrigin(1, 0),
+    );
 
     const gap = 6;
-    const buttonW = (panelW - 24 - gap * 3) / 4;
+    const buttonW = Math.floor((panelW - 24 - gap * 3) / 4);
     COLORS.forEach((color, index) => {
       const bx = x + 12 + index * (buttonW + gap);
-      const by = y + 34;
-      const button = this.add.graphics();
-      button.fillStyle(CARD_HEX[color], 1);
-      button.fillRoundedRect(bx, by, buttonW, 32, 8);
-      layer.add(button);
+      const by = y + 32;
+      const face = FACE[color];
+      wellRect(g, bx, by, buttonW, 44, face.face);
+      ditherFill(g, bx + 2, by + 32, buttonW - 4, 10, face.face, face.deep, DITHER.check25, 2);
       layer.add(
         this.add
-          .text(bx + buttonW / 2, by + 16, `${index + 1} ${cap(color)}`, {
-            fontFamily: "monospace",
-            fontSize: "9px",
-            fontStyle: "bold",
-            color: "#ffffff",
-          })
-          .setOrigin(0.5),
+          .text(
+            bx + Math.floor(buttonW / 2),
+            by + 14,
+            `${index + 1} ${cap(color).toUpperCase()}`,
+            pixelTextStyle(12, hex(colorInk(color)), { bold: true }),
+          )
+          .setOrigin(0.5, 0),
       );
       const zone = this.add
-        .zone(bx, by, buttonW, 32)
+        .zone(bx, by, buttonW, 44)
         .setOrigin(0)
         .setInteractive({ useHandCursor: true });
       zone.on("pointerdown", () => this.confirmColor(color));
       layer.add(zone);
     });
+    layer.add(
+      this.add
+        .text(x + 12, y + 84, "1-4 pick - tap outside cancels", pixelTextStyle(12, hex(CHROME_DARK)))
+        .setOrigin(0, 0),
+    );
   }
 
   private renderStatus(): void {
     const text = this.statusText;
     if (!text) return;
-    text.setPosition(this.scale.width / 2, this.handTop - 16);
-    text.setWordWrapWidth(Math.max(120, this.scale.width - 24));
-    text.setText(this.flashMessage || this.session.state.lastAction || "");
+    const message =
+      this.flashMessage ||
+      this.session.state.lastAction ||
+      (this.session.turnIsHuman ? "Your turn - tap a card or the deck" : "");
+    text.setPosition(Math.floor(this.scale.width / 2), this.handTop - 16);
+    text.setWordWrapWidth(Math.max(120, this.scale.width - 36));
+    text.setText(message);
+    text.setColor(hex(this.flashMessage ? VGA.yellow : PAPER));
   }
 
   /* --------------------------------- card art -------------------------------- */
@@ -865,58 +1214,118 @@ export class UnoScene extends Phaser.Scene {
     card: UnoCard,
     style: CardStyle,
   ): void {
-    const alpha = style.alpha ?? 1;
-    const radius = Math.max(3, width * 0.09);
-    const graphics = this.add.graphics();
-    graphics.setAlpha(alpha);
-    graphics.fillStyle(0x0b1220, 0.55);
-    graphics.fillRoundedRect(x + 2, y + 3, width, height, radius);
-    graphics.fillStyle(CARD_HEX[card.color], 1);
-    graphics.fillRoundedRect(x, y, width, height, radius);
-    graphics.lineStyle(style.edgeWidth ?? 1, style.edge ?? 0x000000, style.edge === undefined ? 0.25 : 1);
-    graphics.strokeRoundedRect(x, y, width, height, radius);
-    if (width >= 16) {
-      graphics.fillStyle(0xffffff, 0.92);
-      graphics.fillEllipse(x + width / 2, y + height / 2, width * 0.74, height * 0.56);
-    }
-    layer.add(graphics);
+    const dim = style.dim === true;
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.max(8, Math.round(width));
+    const h = Math.max(8, Math.round(height));
+    const face = FACE[card.color];
+    const g = this.add.graphics();
 
-    if (width >= 18) {
+    if (w >= 20) {
+      g.fillStyle(INK, 1);
+      g.fillRect(px + 3, py + 3, w, h);
+    }
+
+    // Black frame with a 2px colored face.
+    g.fillStyle(INK, 1);
+    g.fillRect(px, py, w, h);
+    g.fillStyle(face.face, 1);
+    g.fillRect(px + 2, py + 2, w - 4, h - 4);
+
+    // Stepped shade along the bottom edge instead of a gradient.
+    if (h >= 36) {
+      ditherFill(g, px + 2, py + h - 10, w - 4, 6, face.face, face.deep, DITHER.check25, 2);
+      g.fillStyle(face.deep, 1);
+      g.fillRect(px + 2, py + h - 4, w - 4, 2);
+    }
+
+    // Wild cards carry the four colors as a band across the top.
+    if (card.color === "wild" && w >= 16) {
+      const bandH = Math.max(3, Math.floor(h * 0.06));
+      const bandW = Math.floor((w - 4) / 4);
+      WILD_BANDS.forEach((band, index) => {
+        g.fillStyle(band, 1);
+        g.fillRect(px + 2 + index * bandW, py + 2, index === 3 ? w - 4 - bandW * 3 : bandW, bandH);
+      });
+    }
+
+    // Face oval.
+    const cx = px + Math.floor(w / 2);
+    const cy = py + Math.floor(h / 2);
+    if (w >= 16) {
+      const rx = Math.max(3, Math.floor(w * 0.36));
+      const ry = Math.max(4, Math.floor(h * 0.29));
+      pixelEllipse(g, cx, cy, rx, ry, PAPER);
+      pixelEllipseOutline(g, cx, cy, rx, ry, face.deep, 1);
+      if (w >= 18 && (card.kind === "skip" || card.kind === "rev")) {
+        this.drawCardSymbol(
+          g,
+          card,
+          cx,
+          cy,
+          Math.max(8, Math.min(rx * 2 - 6, ry * 2 - 6)),
+          face.ink,
+        );
+      }
+    }
+
+    // Unplayable: keep the hue, shade it with a discrete checker instead of
+    // lowering opacity (No-Tint Rule).
+    if (dim) ditherOverlay(g, px + 2, py + 2, w - 4, h - 4, MIX.deepGray, DITHER.check50, 2);
+
+    // Playable marker: corner brackets in the cartridge accent.
+    if (style.bracket !== undefined) {
+      this.drawBracket(g, px - 3, py - 3, w + 6, h + 6, style.bracket);
+    }
+
+    // Selection / hint frame.
+    if (style.edge !== undefined) {
+      const t = Math.max(1, Math.round(style.edgeWidth ?? 2));
+      const ox = px - t - 1;
+      const oy = py - t - 1;
+      const ow = w + (t + 1) * 2;
+      const oh = h + (t + 1) * 2;
+      g.fillStyle(style.edge, 1);
+      g.fillRect(ox, oy, ow, t);
+      g.fillRect(ox, oy + oh - t, ow, t);
+      g.fillRect(ox, oy, t, oh);
+      g.fillRect(ox + ow - t, oy, t, oh);
+    }
+    layer.add(g);
+
+    // Big VT323 rank for numbers and wilds; skip/reverse use stamped symbols.
+    if (w >= 18 && card.kind !== "skip" && card.kind !== "rev") {
       layer.add(
         this.add
-          .text(x + width / 2, y + height / 2, cardGlyph(card), {
-            fontFamily: "monospace",
-            fontSize: `${Math.max(9, Math.floor(height * 0.24))}px`,
-            fontStyle: "bold",
-            color: CARD_TEXT[card.color],
-          })
-          .setOrigin(0.5)
-          .setAlpha(alpha),
+          .text(
+            cx,
+            cy,
+            cardGlyph(card),
+            pixelTextStyle(textStep(Math.round(h * 0.38)), hex(face.ink), {
+              family: "display",
+              bold: true,
+            }),
+          )
+          .setOrigin(0.5),
       );
     }
-    if (width >= 40) {
-      const size = `${Math.max(7, Math.floor(height * 0.1))}px`;
+
+    // Corner pips once the card has room for readable text: a colour initial
+    // plus the rank/symbol keeps the face readable without colour vision.
+    if (w >= 44) {
+      const onFace = card.color === "wild" ? PAPER : colorInk(card.color);
+      const glyph = pipLabel(card);
+      const band = card.color === "wild" ? Math.max(3, Math.floor(h * 0.06)) : 0;
       layer.add(
         this.add
-          .text(x + 5, y + 4, cardGlyph(card), {
-            fontFamily: "monospace",
-            fontSize: size,
-            fontStyle: "bold",
-            color: "#ffffff",
-          })
-          .setOrigin(0, 0)
-          .setAlpha(alpha),
+          .text(px + 4, py + 3 + band, glyph, pixelTextStyle(12, hex(onFace), { bold: true }))
+          .setOrigin(0, 0),
       );
       layer.add(
         this.add
-          .text(x + width - 5, y + height - 4, cardGlyph(card), {
-            fontFamily: "monospace",
-            fontSize: size,
-            fontStyle: "bold",
-            color: "#ffffff",
-          })
-          .setOrigin(1, 1)
-          .setAlpha(alpha),
+          .text(px + w - 4, py + h - 3, glyph, pixelTextStyle(12, hex(onFace), { bold: true }))
+          .setOrigin(1, 1),
       );
     }
   }
@@ -928,31 +1337,126 @@ export class UnoScene extends Phaser.Scene {
     width: number,
     height: number,
   ): void {
-    const radius = Math.max(2, width * 0.09);
-    const graphics = this.add.graphics();
-    graphics.fillStyle(0x0b1220, 0.55);
-    graphics.fillRoundedRect(x + 2, y + 2, width, height, radius);
-    graphics.fillStyle(0x1e293b, 1);
-    graphics.fillRoundedRect(x, y, width, height, radius);
-    graphics.lineStyle(1, 0x64748b, 1);
-    graphics.strokeRoundedRect(x, y, width, height, radius);
-    if (width >= 24) {
-      graphics.lineStyle(1, 0x475569, 1);
-      graphics.strokeRoundedRect(x + 3, y + 3, width - 6, height - 6, Math.max(1, radius - 1));
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.max(6, Math.round(width));
+    const h = Math.max(8, Math.round(height));
+    const g = this.add.graphics();
+    if (w >= 20) {
+      g.fillStyle(INK, 1);
+      g.fillRect(px + 2, py + 2, w, h);
     }
-    layer.add(graphics);
-    if (width >= 22) {
+    g.fillStyle(INK, 1);
+    g.fillRect(px, py, w, h);
+    g.fillStyle(VGA.navy, 1);
+    g.fillRect(px + 1, py + 1, w - 2, h - 2);
+    if (w >= 12) {
+      ditherFill(g, px + 2, py + 2, w - 4, h - 4, VGA.navy, MIX.deepNavy, DITHER.check50, 2);
+      g.fillStyle(PAPER, 1);
+      g.fillRect(px + 2, py + 2, w - 4, 1);
+      g.fillRect(px + 2, py + 2, 1, h - 4);
+    }
+    const cx = px + Math.floor(w / 2);
+    const cy = py + Math.floor(h / 2);
+    const rx = Math.max(2, Math.floor(w * 0.28));
+    const ry = Math.max(2, Math.floor(h * 0.2));
+    pixelEllipse(g, cx, cy, rx, ry, VGA.maroon);
+    pixelEllipseOutline(g, cx, cy, rx, ry, MIX.deepMaroon, 1);
+    layer.add(g);
+
+    if (w >= 26) {
       layer.add(
         this.add
-          .text(x + width / 2, y + height / 2, "UNO", {
-            fontFamily: "monospace",
-            fontSize: `${Math.max(6, Math.floor(width * 0.2))}px`,
-            fontStyle: "bold italic",
-            color: "#e2e8f0",
-          })
+          .text(
+            cx,
+            cy,
+            "UNO",
+            pixelTextStyle(textStep(Math.round(w * 0.26)), hex(VGA.yellow), {
+              family: "display",
+              bold: true,
+            }),
+          )
           .setOrigin(0.5),
       );
     }
+  }
+
+  /** Skip and reverse marks, stamped as square pixels inside the face oval. */
+  private drawCardSymbol(
+    g: Phaser.GameObjects.Graphics,
+    card: UnoCard,
+    cx: number,
+    cy: number,
+    size: number,
+    ink: number,
+  ): void {
+    if (card.kind === "skip") {
+      const radius = Math.max(4, Math.floor(size * 0.42));
+      pixelEllipseOutline(g, cx, cy, radius, radius, ink, 2);
+      pixelLine(g, cx - radius, cy + radius, cx + radius, cy - radius, ink, 2);
+      return;
+    }
+    // Reverse: two arrows pointing opposite ways.
+    const len = Math.max(6, Math.floor(size / 2) - 2);
+    const t = 2;
+    pixelRect(g, cx - len, cy - 5, len, t, ink);
+    fillPolygon(g, [[cx + len, cy - 9], [cx + len + 7, cy - 4], [cx + len, cy + 1]], ink);
+    pixelRect(g, cx, cy + 4, len, t, ink);
+    fillPolygon(g, [[cx - 1, cy], [cx - 8, cy + 5], [cx - 1, cy + 10]], ink);
+  }
+
+  /** Four L-shaped corner ticks; the pixel-kit stand-in for a glow. */
+  private drawBracket(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const len = Math.max(6, Math.floor(Math.min(w, h) * 0.2));
+    const t = 2;
+    pixelRect(g, x, y, len, t, color);
+    pixelRect(g, x, y, t, len, color);
+    pixelRect(g, x + w - len, y, len, t, color);
+    pixelRect(g, x + w - t, y, t, len, color);
+    pixelRect(g, x, y + h - t, len, t, color);
+    pixelRect(g, x, y + h - len, t, len, color);
+    pixelRect(g, x + w - len, y + h - t, len, t, color);
+    pixelRect(g, x + w - t, y + h - len, t, len, color);
+  }
+
+  /** Two chasing arrows: clockwise reads right-then-left, reversed flips it. */
+  private drawDirection(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    dir: 1 | -1,
+  ): void {
+    const len = 30;
+    const t = 4;
+    const left = cx - Math.floor(len / 2);
+    const color = HINT;
+
+    pixelRect(g, left, cy - 8, len, t, color);
+    const topTip = dir > 0 ? left + len : left;
+    fillPolygon(
+      g,
+      dir > 0
+        ? [[topTip, cy - 14], [topTip + 12, cy - 6], [topTip, cy + 2]]
+        : [[topTip, cy - 14], [topTip - 12, cy - 6], [topTip, cy + 2]],
+      color,
+    );
+
+    pixelRect(g, left, cy + 10, len, t, color);
+    const bottomTip = dir > 0 ? left : left + len;
+    fillPolygon(
+      g,
+      dir > 0
+        ? [[bottomTip, cy + 4], [bottomTip - 12, cy + 12], [bottomTip, cy + 20]]
+        : [[bottomTip, cy + 4], [bottomTip + 12, cy + 12], [bottomTip, cy + 20]],
+      color,
+    );
   }
 
   /* ---------------------------------- HUD ------------------------------------ */
@@ -1121,6 +1625,8 @@ export class UnoScene extends Phaser.Scene {
     this.pickerIndex = null;
     this.oneShotHint = null;
     this.flashMessage = "";
+    this.discardPop = 1;
+    this.lastTopKey = "";
     this.renderAll();
     this.updateHud();
   }

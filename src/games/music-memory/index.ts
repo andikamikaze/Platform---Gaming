@@ -141,6 +141,7 @@ export const musicMemoryGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "Get ready" },
       { key: "level", label: "LEVEL", initial: "1/100" },

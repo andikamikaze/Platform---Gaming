@@ -157,6 +157,24 @@ describe("tennis scene", () => {
     shell.destroy();
   });
 
+  it("renders the serve charge, toss and rally path", () => {
+    const { shell, scene } = mount();
+    scene.hint();
+    scene.session.state.server = 0;
+    scene.session.state.phase = "serve";
+    scene.session.pressAction(null);
+    for (let step = 0; step < 30; step += 1) scene.update(0, 16);
+    scene.session.releaseAction(0);
+    const seen = new Set<string>();
+    for (let step = 0; step < 150; step += 1) {
+      scene.update(0, 16);
+      seen.add(scene.session.state.phase);
+    }
+    expect(seen.has("toss")).toBe(true);
+    expect(seen.has("rally")).toBe(true);
+    shell.destroy();
+  });
+
   it("hints, toggles cheats and navigates levels", () => {
     const { shell, scene } = mount();
     scene.hint();

@@ -119,6 +119,7 @@ export const swordMasterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "\u2014" },
       { key: "act", label: "ACT", initial: "\u2014" },

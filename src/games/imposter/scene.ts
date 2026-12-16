@@ -1,11 +1,27 @@
 /*
  * Phaser view for Imposter. Rules and campaign state live in logic.ts /
  * session.ts; this scene draws the secret bar, seats, clue feed and the
- * phase stage, and turns pointer, keyboard and touch-pad input into actions.
+ * phase stage in the shared OS 9x pixel kit, and turns pointer, keyboard and
+ * touch-pad input into actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_LEVELS,
@@ -16,21 +32,70 @@ import {
 } from "./logic";
 import { type CheatId, ImposterSession, type MatchResult, type Phase } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const PAD_RESERVE = 88;
+const C = cartridge("imposter");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT_TEXT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const SUCCESS_TEXT = tokenValue("color-success", "dark") || "#3ecf8e";
-const DANGER_TEXT = tokenValue("color-danger", "dark") || "#ff6b6b";
+/* Desktop, chrome and paper. Imposter has no cartridge entry yet, so the
+ * neutral navy family carries the accent while the rest stays in the VGA set. */
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const NAVY = VGA.navy;
+const NAVY_LIGHT = VGA.blue;
+const NAVY_DEEP = MIX.deepNavy;
+const GOOD = VGA.green;
+const BAD = VGA.red;
+const BAD_DEEP = VGA.maroon;
+const GOLD = VGA.yellow;
+const ACCENT = C.accent;
+const PAD_RESERVE = 88;
+const SEAT_H = 24;
+const SEAT_GAP = 4;
+const TITLE_H = 16;
+
+const TEXT = {
+  black: hex(INK),
+  white: hex(VGA.white),
+  muted: hex(MIX.inkMuted),
+  navy: hex(NAVY),
+  green: hex(GOOD),
+  red: hex(BAD_DEEP),
+  gold: hex(GOLD),
+  silver: hex(MIX.silverLight),
+} as const;
+
+/* Stamped role icons: an eye for crew, a question mark for the imposter. */
+const ICON_EYE = [
+  "............",
+  "............",
+  "....####....",
+  "..##....##..",
+  ".##..##..##.",
+  "##...##...##",
+  ".##..##..##.",
+  "..##....##..",
+  "....####....",
+  "............",
+  "............",
+  "............",
+] as const;
+
+const ICON_QUESTION = [
+  "....####....",
+  "...######...",
+  "..###..###..",
+  "..##....##..",
+  "........##..",
+  ".......##...",
+  "......##....",
+  "......##....",
+  "............",
+  "......##....",
+  "......##....",
+] as const;
 
 interface Rect {
   x: number;
@@ -79,9 +144,12 @@ export class ImposterScene extends Phaser.Scene {
   readonly session: ImposterSession;
 
   private root: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private options: Option[] = [];
   private cursor = 0;
   private lastPhase: Phase | null = null;
+  private animateStage = false;
+  private padReserve = PAD_RESERVE;
 
   constructor(shell: GameShell, hooks: ImposterSceneHooks) {
     super("imposter");
@@ -95,13 +163,33 @@ export class ImposterScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "imposter-desk", DESK, DESK_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(0);
     this.root = this.add.container(0, 0);
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    this.padReserve = padVisible ? PAD_RESERVE : 16;
+
     this.bindInput();
     this.scale.on("resize", this.rebuild, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.rebuild, this);
       this.input.keyboard?.removeAllListeners();
+      this.wall = null;
     });
     this.rebuild();
   }
@@ -422,16 +510,16 @@ export class ImposterScene extends Phaser.Scene {
   private computeLayout(): Layout {
     const width = this.scale.width;
     const height = this.scale.height;
-    const margin = Math.max(6, Math.min(12, width * 0.015));
+    const margin = Math.round(Math.max(6, Math.min(12, width * 0.015)));
     const gap = 8;
     const compact = height < 460;
-    const secretH = compact ? 36 : 44;
+    const secretH = compact ? 32 : 46;
     const players = this.session.game.players.length;
-    const seatsCols = Math.max(3, Math.floor((width - margin * 2 + 4) / 118));
+    const seatsCols = Math.max(3, Math.floor((width - margin * 2 + SEAT_GAP) / 118));
     const seatRows = Math.ceil(players / seatsCols);
-    const seatsH = seatRows * 22 + (seatRows - 1) * 4;
+    const seatsH = seatRows * SEAT_H + (seatRows - 1) * SEAT_GAP;
     const top = margin + secretH + gap + seatsH + gap;
-    const bottom = height - PAD_RESERVE - margin;
+    const bottom = height - this.padReserve - margin;
     const available = Math.max(0, bottom - top);
     const dense =
       this.session.phase === "vote" ||
@@ -440,13 +528,13 @@ export class ImposterScene extends Phaser.Scene {
     const stageMin = compact ? 108 : 150;
     const preferred = height * (dense ? 0.52 : 0.4);
     const stageH = Math.max(stageMin, Math.min(Math.max(stageMin, available), Math.max(stageMin, preferred)));
-    const stageY = bottom - stageH;
-    const feedH = stageY - gap - top;
+    const stageY = Math.round(bottom - stageH);
+    const feedH = Math.round(stageY - gap - top);
 
-    let stage: Rect = { x: margin, y: stageY, w: width - margin * 2, h: stageH };
+    let stage: Rect = { x: margin, y: stageY, w: width - margin * 2, h: Math.round(stageH) };
     let feed: Rect | null =
       feedH >= 46 ? { x: margin, y: top, w: width - margin * 2, h: feedH } : null;
-    if (!feed) stage = { x: margin, y: top, w: width - margin * 2, h: Math.max(0, available) };
+    if (!feed) stage = { x: margin, y: top, w: width - margin * 2, h: Math.max(0, Math.round(available)) };
 
     return {
       secret: { x: margin, y: margin, w: width - margin * 2, h: secretH },
@@ -459,12 +547,15 @@ export class ImposterScene extends Phaser.Scene {
   private rebuild(): void {
     const root = this.root;
     if (!root) return;
+    this.tweens.killAll();
     root.removeAll(true);
     this.options = [];
     if (this.session.phase !== this.lastPhase) {
       this.lastPhase = this.session.phase;
       this.cursor = 0;
+      this.animateStage = true;
     }
+    this.wall?.setDisplaySize(this.scale.width, this.scale.height);
     const layout = this.computeLayout();
     this.drawSecretBar(layout.secret);
     this.drawSeats(layout.seats);
@@ -475,208 +566,468 @@ export class ImposterScene extends Phaser.Scene {
 
   /* -------------------------------- drawing -------------------------------- */
 
-  private panel(rect: Rect, fill: number = SURFACE): void {
+  private bevelPanel(
+    rect: Rect,
+    options: {
+      fill?: number;
+      raised?: boolean;
+      thickness?: number;
+      light?: number;
+      dark?: number;
+      shadow?: boolean;
+    } = {},
+  ): Phaser.GameObjects.Graphics {
     const graphics = this.add.graphics();
-    graphics.fillStyle(fill, 1);
-    graphics.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-    graphics.lineStyle(1, EDGE, 1);
-    graphics.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
+    if (options.shadow) hardShadow(graphics, rect.x, rect.y, rect.w, rect.h, 2);
+    bevelRect(graphics, rect.x, rect.y, rect.w, rect.h, {
+      fill: options.fill ?? CHROME,
+      light: options.light ?? CHROME_LIGHT,
+      dark: options.dark ?? CHROME_DARK,
+      thickness: options.thickness ?? 2,
+      raised: options.raised ?? true,
+    });
     this.root?.add(graphics);
+    return graphics;
   }
 
   private text(
     x: number,
     y: number,
     value: string,
-    size: number,
+    size: PixelTextSize,
     color: string,
     originX = 0,
     originY = 0,
+    options: { family?: "ui" | "display"; layer?: Phaser.GameObjects.Container | null } = {},
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${size}px`,
-        color,
-        fontStyle: "600",
-      })
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(size, color, { family: options.family }))
       .setOrigin(originX, originY);
-    this.root?.add(node);
+    (options.layer ?? this.root)?.add(node);
     return node;
   }
 
+  /** OS window: raised silver frame, navy title bar. Returns the content area. */
+  private windowFrame(
+    rect: Rect,
+    title: string,
+    options: { shadow?: boolean; layer?: Phaser.GameObjects.Container | null } = {},
+  ): Rect {
+    const layer = options.layer ?? this.root;
+    const graphics = this.add.graphics();
+    if (options.shadow) hardShadow(graphics, rect.x, rect.y, rect.w, rect.h, 2);
+    bevelRect(graphics, rect.x, rect.y, rect.w, rect.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(graphics, rect.x + 2, rect.y + 2, rect.w - 4, TITLE_H, NAVY);
+    pixelRect(graphics, rect.x + 2, rect.y + 2 + TITLE_H, rect.w - 4, 1, NAVY_DEEP);
+    layer?.add(graphics);
+    this.text(rect.x + 6, rect.y + 2 + TITLE_H / 2, title.toUpperCase(), 12, TEXT.white, 0, 0.5, {
+      layer,
+    });
+    return { x: rect.x + 4, y: rect.y + TITLE_H + 6, w: rect.w - 8, h: rect.h - TITLE_H - 10 };
+  }
+
   private drawSecretBar(rect: Rect): void {
-    this.panel(rect);
+    const compact = rect.h < 40;
     const game = this.session.game;
     const human = this.session.human;
+    const graphics = this.bevelPanel(rect);
+
+    const inset = 4;
+    const wellH = compact ? rect.h - inset * 2 : 22;
+    const roleW = Math.max(96, Math.min(156, Math.round(rect.w * 0.34)));
+    const roleX = rect.x + inset;
+    const roleY = rect.y + inset;
+    wellRect(graphics, roleX, roleY, roleW, wellH, PAPER, {
+      thickness: 2,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
+    pixelRect(graphics, roleX + 2, roleY + 2, 4, wellH - 4, human.imposter ? BAD : GOOD);
     this.text(
-      rect.x + 10,
-      rect.y + 13,
+      roleX + 12,
+      roleY + wellH / 2,
       human.imposter ? "IMPOSTER" : "CREW",
-      12,
-      human.imposter ? DANGER_TEXT : SUCCESS_TEXT,
+      compact ? 16 : 24,
+      TEXT.black,
       0,
       0.5,
+      { family: "display" },
     );
+
+    const wordX = roleX + roleW + 4;
+    const wordW = rect.x + rect.w - inset - wordX;
+    wellRect(graphics, wordX, roleY, wordW, wellH, PAPER, {
+      thickness: 2,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
     const showWord = !human.imposter || this.session.revealWord || game.outcome !== null;
+    const word = showWord ? game.word : "???";
+    const labelW = 4 * 7;
+    this.text(wordX + 6, roleY + wellH / 2, "WORD", 12, TEXT.muted, 0, 0.5);
+    const size: PixelTextSize = compact || word.length > 12 ? 16 : 24;
+    const advance = Math.max(6, size * 0.46);
+    const maxChars = Math.max(3, Math.floor((wordW - 12 - labelW - 4) / advance));
     this.text(
-      rect.x + rect.w - 10,
-      rect.y + 13,
-      `WORD ${showWord ? game.word : "???"}`,
-      11,
-      TEXT,
-      1,
-      0.5,
-    );
-    this.text(
-      rect.x + 10,
-      rect.y + rect.h - 10,
-      `CATEGORY ${game.category}  \u00b7  ROUND ${game.round}`,
-      9,
-      TEXT_MUTED,
+      wordX + 6 + labelW + 4,
+      roleY + wellH / 2,
+      fitText(word, maxChars),
+      size,
+      showWord ? TEXT.black : TEXT.muted,
       0,
       0.5,
+      { family: "display" },
     );
+
+    if (!compact) {
+      const line = `CAT ${game.category}  \u00b7  ROUND ${game.round}  \u00b7  CLUE ${game.clueRound}/${game.level.clueRounds}`;
+      this.text(
+        rect.x + 6,
+        rect.y + rect.h - 16,
+        fitText(line, Math.floor((rect.w - 12) / 7)),
+        12,
+        TEXT.black,
+      );
+    }
   }
 
   private drawSeats(rect: Rect): void {
     const players = this.session.game.players;
-    const cols = Math.max(3, Math.floor((rect.w + 4) / 118));
-    const gap = 4;
-    const chipW = (rect.w - gap * (cols - 1)) / cols;
-    const chipH = 22;
+    const cols = Math.max(3, Math.floor((rect.w + SEAT_GAP) / 118));
+    const chipW = Math.max(60, Math.floor((rect.w - SEAT_GAP * (cols - 1)) / cols));
+    const chipH = SEAT_H;
     const reveal = Boolean(this.session.game.outcome) || this.session.revealImposters;
 
     players.forEach((player, index) => {
       const row = Math.floor(index / cols);
       const col = index % cols;
-      const x = rect.x + col * (chipW + gap);
-      const y = rect.y + row * (chipH + gap);
+      const x = Math.round(rect.x + col * (chipW + SEAT_GAP));
+      const y = Math.round(rect.y + row * (chipH + SEAT_GAP));
       const out = !player.alive;
       const imposter = reveal && player.imposter;
 
       const graphics = this.add.graphics();
-      graphics.fillStyle(out ? SURFACE_MUTED : SURFACE, out ? 0.5 : 1);
-      graphics.fillRoundedRect(x, y, chipW, chipH, 6);
-      graphics.lineStyle(1, imposter ? DANGER : player.human ? ACCENT : EDGE, out ? 0.5 : 1);
-      graphics.strokeRoundedRect(x, y, chipW, chipH, 6);
+      if (out) {
+        ditherFill(graphics, x, y, chipW, chipH, CHROME, MIX.silverLight, DITHER.check25, 2);
+        bevelRect(graphics, x, y, chipW, chipH, {
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      } else {
+        bevelRect(graphics, x, y, chipW, chipH, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
       this.root?.add(graphics);
 
-      const label = `${player.name}${player.human ? " (you)" : ""}${out ? " - out" : ""}${
-        imposter ? " - IMP" : ""
-      }`;
+      const selected =
+        this.session.selectedVote === player.id || this.session.runoffSelection === player.id;
+      if (selected) {
+        pixelRect(graphics, x + 2, y + 2, chipW - 4, 2, NAVY);
+        pixelRect(graphics, x + 2, y + chipH - 4, chipW - 4, 2, NAVY);
+        pixelRect(graphics, x + 2, y + 2, 2, chipH - 4, NAVY);
+        pixelRect(graphics, x + chipW - 4, y + 2, 2, chipH - 4, NAVY);
+      }
+
+      const square = 10;
+      const sx = x + 6;
+      const sy = y + Math.floor((chipH - square) / 2);
+      pixelRect(graphics, sx, sy, square, square, INK);
+      pixelRect(
+        graphics,
+        sx + 1,
+        sy + 1,
+        square - 2,
+        square - 2,
+        imposter ? BAD : out ? VGA.gray : player.human ? ACCENT : GOOD,
+      );
+      if (imposter) {
+        pixelRect(graphics, sx + 4, sy + 2, 2, 4, PAPER);
+        pixelRect(graphics, sx + 4, sy + 7, 2, 2, PAPER);
+      }
+
+      let tag = "";
+      let tagFill: number = NAVY;
+      if (imposter) {
+        tag = "IMP";
+        tagFill = BAD_DEEP;
+      } else if (out) {
+        tag = "OUT";
+        tagFill = MIX.inkMuted;
+      } else if (player.human) {
+        tag = "YOU";
+        tagFill = NAVY;
+      }
+      const tagW = tag ? tag.length * 7 + 6 : 0;
+      const tagX = x + chipW - tagW - 4;
+      const showTag = Boolean(tag) && chipW >= 88;
+      if (showTag) {
+        pixelRect(graphics, tagX, y + 5, tagW, chipH - 10, tagFill);
+        this.text(tagX + tagW / 2, y + chipH / 2, tag, 12, TEXT.white, 0.5, 0.5);
+      }
+
+      const nameX = sx + square + 5;
+      const nameW = (showTag ? tagX : x + chipW) - nameX - 4;
       this.text(
-        x + chipW / 2,
+        nameX,
         y + chipH / 2,
-        label.length > 22 ? `${label.slice(0, 21)}\u2026` : label,
-        8,
-        imposter ? DANGER_TEXT : out ? TEXT_MUTED : TEXT,
-        0.5,
+        fitText(player.name, Math.max(1, Math.floor(nameW / 7))),
+        12,
+        out ? TEXT.muted : TEXT.black,
+        0,
         0.5,
       );
     });
   }
 
   private drawFeed(rect: Rect): void {
-    this.panel(rect);
-    this.text(rect.x + 10, rect.y + 8, "CLUES", 9, TEXT_MUTED);
+    const content = this.windowFrame(rect, "Clues");
     const game = this.session.game;
-    const maxLines = Math.max(1, Math.floor((rect.h - 30) / 15));
+    const graphics = this.add.graphics();
+    this.root?.add(graphics);
+    wellRect(graphics, content.x, content.y, content.w, content.h, PAPER, {
+      thickness: 2,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
+
+    const pad = content.h >= 40 ? 6 : 4;
+    const lineH = 15;
+    const maxLines = Math.max(1, Math.floor((content.h - pad * 2) / lineH));
     const clues = game.clues.slice(-maxLines);
     if (!clues.length) {
-      this.text(rect.x + 10, rect.y + 26, "No clues yet.", 10, TEXT_MUTED);
+      ditherFill(
+        graphics,
+        content.x + 2,
+        content.y + 2,
+        content.w - 4,
+        content.h - 4,
+        PAPER,
+        MIX.silverLight,
+        DITHER.check25,
+        2,
+      );
+      this.text(
+        content.x + content.w / 2,
+        content.y + content.h / 2,
+        "No clues yet.",
+        12,
+        TEXT.muted,
+        0.5,
+        0.5,
+      );
       return;
     }
+
+    const roundTagW = 24;
+    const maxChars = Math.max(4, Math.floor((content.w - pad * 2 - 10 - roundTagW) / 7));
     clues.forEach((clue, index) => {
       const name = game.players[clue.playerId]?.name ?? "?";
+      const y = content.y + pad + index * lineH;
+      const mine = clue.playerId === 0;
+      pixelRect(graphics, content.x + pad, y + 5, 4, 4, mine ? ACCENT : VGA.gray);
       this.text(
-        rect.x + 10,
-        rect.y + 26 + index * 15,
-        `${name}: ${clue.text}  R${clue.round}`,
-        10,
-        clue.playerId === 0 ? ACCENT_TEXT : TEXT,
+        content.x + pad + 8,
+        y,
+        fitText(`${name}: ${clue.text}`, maxChars),
+        12,
+        mine ? TEXT.navy : TEXT.black,
       );
+      this.text(content.x + content.w - pad, y, `R${clue.round}`, 12, TEXT.muted, 1, 0);
     });
   }
 
   private drawStage(rect: Rect): void {
     const view = this.stageView();
-    this.panel(rect);
-    this.text(rect.x + 12, rect.y + 10, view.title.toUpperCase(), 11, ACCENT_TEXT);
+    const layer = this.add.container(0, 0);
+    this.root?.add(layer);
+    const content = this.windowFrame(rect, view.title, { shadow: true, layer });
 
     const cols = Math.max(2, Math.floor((rect.w - 20) / 104));
-    const gap = 5;
+    const gap = rect.h < 170 ? 4 : 6;
     const rows = Math.ceil(view.buttons.length / cols);
-    const maxButtonsH = Math.max(50, rect.h - 42);
-    const buttonH = Math.max(18, Math.min(28, (maxButtonsH - (rows - 1) * gap) / Math.max(1, rows)));
+    const maxButtonsH = Math.max(56, rect.h - 42);
+    const buttonH = Math.max(
+      22,
+      Math.min(34, Math.floor((maxButtonsH - (rows - 1) * gap) / Math.max(1, rows))),
+    );
     const buttonsH = rows > 0 ? rows * buttonH + (rows - 1) * gap : 0;
-    const buttonsTop = rect.y + rect.h - 10 - buttonsH;
+    const buttonsTop = rect.y + rect.h - 6 - buttonsH;
 
-    let lineY = rect.y + 30;
-    const lineLimit = buttonsTop - 6;
+    const wellH = Math.max(24, buttonsTop - 8 - content.y);
+    const well = this.add.graphics();
+    layer.add(well);
+    wellRect(well, content.x, content.y, content.w, wellH, PAPER, {
+      thickness: 2,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+    });
+
+    const pad = 6;
+    let lineY = content.y + pad;
+
+    if (this.session.phase === "reveal" && wellH >= 60) {
+      const human = this.session.human;
+      const big = wellH >= 88;
+      const stamp = big ? 36 : 24;
+      const scale = big ? 3 : 2;
+      const roleSize: PixelTextSize = big ? 32 : 24;
+      const plateX = content.x + pad;
+      ditherFill(well, plateX, lineY, stamp, stamp, PAPER, MIX.silverLight, DITHER.check25, 2);
+      bevelRect(well, plateX, lineY, stamp, stamp, {
+        raised: false,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+      stampSprite(
+        well,
+        human.imposter ? ICON_QUESTION : ICON_EYE,
+        { "#": human.imposter ? BAD_DEEP : GOOD },
+        plateX + stamp / 2,
+        lineY + stamp / 2,
+        scale,
+      );
+      this.text(
+        content.x + pad + stamp + 8,
+        lineY + stamp / 2,
+        human.imposter ? "IMPOSTER" : "CREW",
+        roleSize,
+        human.imposter ? TEXT.red : TEXT.green,
+        0,
+        0.5,
+        { family: "display", layer },
+      );
+      lineY += stamp + 6;
+    }
+
+    const timerSpace = view.timer !== undefined ? 14 : 0;
+    const lineLimit = content.y + wellH - pad - timerSpace;
     const maxLines = Math.max(1, Math.floor((lineLimit - lineY) / 14));
     for (const line of view.lines.slice(0, maxLines)) {
-      const node = this.text(rect.x + 12, lineY, line, 10, TEXT);
-      node.setWordWrapWidth(Math.max(60, rect.w - 24));
-      lineY += Math.min(28, node.height + 2);
+      const node = this.text(content.x + pad, lineY, line, 12, TEXT.black, 0, 0, { layer });
+      node.setWordWrapWidth(Math.max(60, content.w - pad * 2));
+      lineY += Math.min(30, node.height + 2);
       if (lineY > lineLimit) break;
     }
 
     if (view.timer !== undefined) {
-      const barY = Math.max(rect.y + 30, buttonsTop - 12);
       const fraction = Math.max(0, Math.min(1, view.timer));
-      const graphics = this.add.graphics();
-      graphics.fillStyle(EDGE, 1);
-      graphics.fillRoundedRect(rect.x + 12, barY, rect.w - 24, 6, 3);
-      graphics.fillStyle(fraction <= 0.2 ? DANGER : ACCENT, 1);
-      graphics.fillRoundedRect(rect.x + 12, barY, (rect.w - 24) * fraction, 6, 3);
-      this.root?.add(graphics);
+      const barH = 8;
+      const barX = content.x + pad;
+      const barW = content.w - pad * 2;
+      const barY = content.y + wellH - pad - barH;
+      if (barW > 8) {
+        pixelRect(well, barX - 1, barY - 1, barW + 2, barH + 2, INK);
+        pixelRect(well, barX, barY, barW, barH, MIX.silverLight);
+        const segments = 10;
+        const segW = Math.floor((barW - 4) / segments);
+        const filled = Math.round(segments * fraction);
+        const color = fraction <= 0.2 ? BAD : fraction <= 0.4 ? GOLD : NAVY;
+        for (let i = 0; i < segments; i += 1) {
+          pixelRect(
+            well,
+            barX + 2 + i * segW,
+            barY + 2,
+            Math.max(1, segW - 2),
+            barH - 4,
+            i < filled ? color : MIX.silverLight,
+          );
+        }
+      }
     }
 
     view.buttons.forEach((button, index) => {
       const row = Math.floor(index / cols);
       const col = index % cols;
       const count = Math.min(cols, view.buttons.length - row * cols);
-      const w = (rect.w - 20 - (count - 1) * gap) / count;
-      const x = rect.x + 10 + col * (w + gap);
-      const y = buttonsTop + row * (buttonH + gap);
-      this.drawButton(button, x, y, w, buttonH);
+      const w = Math.floor((rect.w - 20 - (count - 1) * gap) / count);
+      const x = Math.round(rect.x + 10 + col * (w + gap));
+      const y = Math.round(buttonsTop + row * (buttonH + gap));
+      this.drawButton(button, x, y, w, buttonH, layer);
     });
+
+    if (this.animateStage) {
+      this.animateStage = false;
+      layer.setAlpha(0);
+      this.tweens.add({
+        targets: layer,
+        alpha: 1,
+        duration: 160,
+        ease: (t: number) => Math.floor(t * 3) / 3,
+      });
+    }
   }
 
-  private drawButton(button: StageButton, x: number, y: number, w: number, h: number): void {
+  private drawButton(
+    button: StageButton,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    layer: Phaser.GameObjects.Container,
+  ): void {
     const enabled = button.enabled !== false;
     const index = this.options.length;
     const focused = index === this.cursor && enabled;
+    const primary = Boolean(button.primary);
+    const active = Boolean(button.active);
     const graphics = this.add.graphics();
-    const fill = button.active || button.primary ? ACCENT : SURFACE_MUTED;
-    graphics.fillStyle(fill, enabled ? 0.95 : 0.3);
-    graphics.fillRoundedRect(x, y, w, h, 6);
-    graphics.lineStyle(
-      focused ? 2 : 1,
-      focused || button.active ? WARNING : button.primary ? ACCENT : EDGE,
-      enabled ? 1 : 0.3,
-    );
-    graphics.strokeRoundedRect(x, y, w, h, 6);
-    this.root?.add(graphics);
+    layer.add(graphics);
 
-    const labelY = button.sub ? y + h / 2 - 5 : y + h / 2;
-    const label = this.text(
+    const fill = !enabled ? MIX.silverLight : active || primary ? NAVY : CHROME;
+    const light = active || primary ? NAVY_LIGHT : CHROME_LIGHT;
+    const dark = active || primary ? NAVY_DEEP : CHROME_DARK;
+    bevelRect(graphics, x, y, w, h, { fill, light, dark, thickness: 2, raised: !active });
+
+    if (focused) {
+      const dot = active || primary ? PAPER : INK;
+      for (let dx = 4; dx < w - 4; dx += 3) {
+        pixelRect(graphics, x + dx, y + 4, 1, 1, dot);
+        pixelRect(graphics, x + dx, y + h - 5, 1, 1, dot);
+      }
+      for (let dy = 4; dy < h - 4; dy += 3) {
+        pixelRect(graphics, x + 4, y + dy, 1, 1, dot);
+        pixelRect(graphics, x + w - 5, y + dy, 1, 1, dot);
+      }
+    }
+
+    const color = !enabled ? TEXT.muted : active || primary ? TEXT.white : TEXT.black;
+    const stacked = Boolean(button.sub) && h >= 28;
+    this.text(
       x + w / 2,
-      labelY,
+      stacked ? y + h / 2 - 7 : y + h / 2,
       button.label,
-      9,
-      button.active || button.primary ? "#ffffff" : enabled ? TEXT : TEXT_MUTED,
+      12,
+      color,
       0.5,
       0.5,
+      { layer },
     );
-    if (!enabled) label.setAlpha(0.6);
-    if (button.sub) {
-      this.text(x + w / 2, y + h / 2 + 6, button.sub, 7, TEXT_MUTED, 0.5, 0.5);
+    if (button.sub && stacked) {
+      this.text(
+        x + w / 2,
+        y + h / 2 + 7,
+        button.sub,
+        12,
+        active || primary ? TEXT.silver : TEXT.muted,
+        0.5,
+        0.5,
+        { layer },
+      );
     }
 
     const zone = this.add
-      .zone(x + w / 2, y + h / 2, w, h)
+      .zone(Math.round(x + w / 2), Math.round(y + h / 2), w, h)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: enabled });
     zone.on("pointerdown", () => {
@@ -684,7 +1035,7 @@ export class ImposterScene extends Phaser.Scene {
       this.cursor = index;
       button.onClick();
     });
-    this.root?.add(zone);
+    layer.add(zone);
     this.options.push({ run: button.onClick, enabled });
   }
 
@@ -880,4 +1231,10 @@ function phaseLabel(phase: Phase): string {
     default:
       return "Ready";
   }
+}
+
+/** Trim a line to the room it has; the ellipsis keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
 }

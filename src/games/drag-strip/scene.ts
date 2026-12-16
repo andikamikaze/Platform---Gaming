@@ -3,9 +3,32 @@
  * live in logic.ts/session.ts; this file draws the side-scrolling strip, the
  * Christmas tree, the cars and the gauges, and turns keyboard, pointer and
  * touch-pad input into session actions.
+ *
+ * All drawing goes through the shared pixel kit (src/engine/pixel): VGA/MIX
+ * colours only, integer primitives, stamped polygons and pixel typography.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   AMBERS,
@@ -34,85 +57,90 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DragStripSession, type CheatKey, type DragResult } from "./session";
 
+const C = cartridge("drag-strip");
+
 const HUD_INTERVAL_MS = 120;
 const RESULT_DIALOG_DELAY_MS = 500;
 
+/* ------------------------------- VGA themes ------------------------------- */
+
 const THEMES: Record<TrackId, Theme> = {
   city: {
-    skyTop: 0x38bdf8,
-    skyBottom: 0xe0f2fe,
-    horizon: 0x94a3b8,
-    far: 0xcbd5e1,
-    mid: 0x64748b,
-    midDark: 0x475569,
-    roadTop: 0x4b5563,
-    roadBottom: 0x1f2937,
-    edge: 0x94a3b8,
+    skyTop: VGA.blue,
+    skyBottom: VGA.cyan,
+    horizon: VGA.gray,
+    far: VGA.silver,
+    mid: VGA.gray,
+    midDark: MIX.inkMuted,
+    roadTop: MIX.inkMuted,
+    roadBottom: MIX.deepGray,
+    edge: VGA.silver,
   },
   desert: {
-    skyTop: 0xfbbf24,
-    skyBottom: 0xfef3c7,
-    horizon: 0xd97706,
-    far: 0xfcd34d,
-    mid: 0xb45309,
-    midDark: 0x92400e,
-    roadTop: 0x57534e,
-    roadBottom: 0x292524,
-    edge: 0xa8a29e,
+    skyTop: MIX.brown,
+    skyBottom: VGA.yellow,
+    horizon: MIX.brownLight,
+    far: VGA.yellow,
+    mid: MIX.brown,
+    midDark: MIX.deepOlive,
+    roadTop: VGA.gray,
+    roadBottom: MIX.deepGray,
+    edge: VGA.silver,
   },
   coastal: {
-    skyTop: 0x22d3ee,
-    skyBottom: 0xcffafe,
-    horizon: 0x0e7490,
-    far: 0xa5f3fc,
-    mid: 0x0891b2,
-    midDark: 0x155e75,
-    roadTop: 0x475569,
-    roadBottom: 0x1e293b,
-    edge: 0x7dd3fc,
+    skyTop: VGA.teal,
+    skyBottom: VGA.cyan,
+    horizon: VGA.teal,
+    far: VGA.cyan,
+    mid: VGA.teal,
+    midDark: MIX.deepTeal,
+    roadTop: MIX.inkMuted,
+    roadBottom: MIX.deepGray,
+    edge: VGA.cyan,
   },
   mountain: {
-    skyTop: 0x7dd3fc,
-    skyBottom: 0xf1f5f9,
-    horizon: 0x64748b,
-    far: 0xcbd5e1,
-    mid: 0x475569,
-    midDark: 0x334155,
-    roadTop: 0x52525b,
-    roadBottom: 0x27272a,
-    edge: 0xa1a1aa,
+    skyTop: VGA.cyan,
+    skyBottom: VGA.white,
+    horizon: VGA.gray,
+    far: VGA.silver,
+    mid: MIX.inkMuted,
+    midDark: MIX.deepGray,
+    roadTop: MIX.inkMuted,
+    roadBottom: MIX.deepGray,
+    edge: VGA.silver,
   },
   airport: {
-    skyTop: 0x60a5fa,
-    skyBottom: 0xe0f2fe,
-    horizon: 0x94a3b8,
-    far: 0xbfdbfe,
-    mid: 0x64748b,
-    midDark: 0x475569,
-    roadTop: 0x3f3f46,
-    roadBottom: 0x18181b,
-    edge: 0xd4d4d8,
+    skyTop: VGA.blue,
+    skyBottom: MIX.silverLight,
+    horizon: VGA.gray,
+    far: VGA.silver,
+    mid: VGA.gray,
+    midDark: MIX.inkMuted,
+    roadTop: MIX.inkMuted,
+    roadBottom: MIX.night,
+    edge: VGA.silver,
   },
   neon: {
-    skyTop: 0x1e1b4b,
-    skyBottom: 0x4c1d95,
-    horizon: 0xa855f7,
-    far: 0x6d28d9,
-    mid: 0x7c3aed,
-    midDark: 0x4c1d95,
-    roadTop: 0x312e81,
-    roadBottom: 0x0f172a,
-    edge: 0xc084fc,
+    skyTop: MIX.deepPurple,
+    skyBottom: VGA.purple,
+    horizon: VGA.magenta,
+    far: VGA.purple,
+    mid: VGA.magenta,
+    midDark: MIX.deepPurple,
+    roadTop: MIX.deepNavy,
+    roadBottom: MIX.night,
+    edge: VGA.magenta,
   },
 };
 
-const WEATHER_TINTS: Partial<Record<string, { color: number; alpha: number }>> = {
-  night: { color: 0x0f172a, alpha: 0.55 },
-  rain: { color: 0x64748b, alpha: 0.25 },
-  storm: { color: 0x334155, alpha: 0.45 },
-  dusk: { color: 0xfb923c, alpha: 0.2 },
-  hot: { color: 0xfde047, alpha: 0.12 },
-  fog: { color: 0xe2e8f0, alpha: 0.3 },
+/** Weather replaces the sky pair with a discrete VGA dither, never an alpha tint. */
+const WEATHER_TINTS: Partial<Record<string, { top: number; bottom: number }>> = {
+  night: { top: MIX.deepNavy, bottom: MIX.night },
+  rain: { top: VGA.gray, bottom: MIX.inkMuted },
+  storm: { top: MIX.inkMuted, bottom: MIX.deepGray },
+  dusk: { top: MIX.brown, bottom: MIX.brownLight },
+  hot: { top: VGA.yellow, bottom: VGA.olive },
+  fog: { top: VGA.silver, bottom: MIX.silverLight },
 };
 
 interface Theme {
@@ -126,6 +154,44 @@ interface Theme {
   roadBottom: number;
   edge: number;
 }
+
+/** VGA partner for a car body colour, used as the sprite shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.lime]: VGA.green,
+  [VGA.purple]: MIX.deepPurple,
+  [VGA.magenta]: VGA.purple,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.gray]: MIX.inkMuted,
+  [VGA.silver]: VGA.gray,
+  [VGA.white]: VGA.silver,
+  [MIX.deepTeal]: VGA.navy,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/** Cached two-colour sky dither; one texture per colour pair. */
+function skyKey(scene: Phaser.Scene, top: number, bottom: number): string {
+  return patternTexture(
+    scene,
+    `drag-sky-${top.toString(16)}-${bottom.toString(16)}`,
+    top,
+    bottom,
+    DITHER.check50,
+    4,
+  );
+}
+
+/* -------------------------------- car shapes ------------------------------- */
 
 interface CarShape {
   body: ReadonlyArray<readonly [number, number]>;
@@ -274,23 +340,6 @@ function carShapeOf(body: string): CarShape {
   return CAR_SHAPES[body] ?? SEDAN_SHAPE;
 }
 
-function hexColor(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16);
-}
-
-function mixColor(from: number, to: number, t: number): number {
-  const fr = (from >> 16) & 0xff;
-  const fg = (from >> 8) & 0xff;
-  const fb = from & 0xff;
-  const tr = (to >> 16) & 0xff;
-  const tg = (to >> 8) & 0xff;
-  const tb = to & 0xff;
-  const r = Math.round(fr + (tr - fr) * t);
-  const g = Math.round(fg + (tg - fg) * t);
-  const b = Math.round(fb + (tb - fb) * t);
-  return (r << 16) | (g << 8) | b;
-}
-
 interface Metrics {
   scale: number;
   ox: number;
@@ -317,6 +366,7 @@ export class DragStripScene extends Phaser.Scene {
   private readonly session: DragStripSession;
 
   private root: Phaser.GameObjects.Container | null = null;
+  private skySprite: Phaser.GameObjects.TileSprite | null = null;
   private skyG: Phaser.GameObjects.Graphics | null = null;
   private farLayer: Phaser.GameObjects.Container | null = null;
   private midLayer: Phaser.GameObjects.Container | null = null;
@@ -336,7 +386,7 @@ export class DragStripScene extends Phaser.Scene {
 
   private lastShiftCount = 0;
   private shiftFlash = "";
-  private shiftFlashColor = "#facc15";
+  private shiftFlashColor = hex(VGA.yellow);
   private shiftFlashUntil = 0;
 
   private particles: Particle[] = [];
@@ -353,61 +403,44 @@ export class DragStripScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(0x0b1120);
+    this.cameras.main.setBackgroundColor(MIX.night);
 
     this.root = this.add.container(0, 0);
+    this.skySprite = this.add
+      .tileSprite(0, 0, VIEW_W, VIEW_H, skyKey(this, MIX.deepNavy, MIX.night))
+      .setOrigin(0, 0);
     this.skyG = this.add.graphics();
     this.farLayer = this.add.container(0, 0);
     this.midLayer = this.add.container(0, 0);
     this.worldLayer = this.add.container(0, 0);
     this.dynamicG = this.add.graphics();
-    this.root.add([this.skyG, this.farLayer, this.midLayer, this.worldLayer, this.dynamicG]);
+    this.root.add([this.skySprite, this.skyG, this.farLayer, this.midLayer, this.worldLayer, this.dynamicG]);
 
     this.bannerTitle = this.add
       .text(VIEW_W / 2, 148, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "26px",
-        color: "#e2e8f0",
+        ...pixelTextStyle(24, hex(VGA.white), { family: "display", bold: true }),
       })
       .setOrigin(0.5)
       .setVisible(false);
     this.bannerSub = this.add
-      .text(VIEW_W / 2, 174, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#94a3b8",
-      })
+      .text(VIEW_W / 2, 174, "", pixelTextStyle(12, hex(VGA.silver)))
       .setOrigin(0.5)
       .setVisible(false);
     this.hintText = this.add
-      .text(424, 44, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "10px",
-        color: "#facc15",
-      })
+      .text(424, 44, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
       .setOrigin(0, 0.5)
       .setVisible(false);
     this.shiftText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "15px",
-        color: "#facc15",
-        stroke: "#0f172a",
+        ...pixelTextStyle(16, hex(VGA.yellow), { bold: true }),
+        stroke: hex(VGA.black),
         strokeThickness: 3,
       })
       .setOrigin(0.5)
       .setVisible(false);
     for (const lane of [0, 1] as const) {
       this.laneLabels[lane] = this.add
-        .text(0, 0, "", {
-          fontFamily: "monospace",
-          fontStyle: "bold",
-          fontSize: "10px",
-          color: lane === 0 ? "#bfdbfe" : "#fecaca",
-        })
+        .text(0, 0, "", pixelTextStyle(12, hex(lane === 0 ? C.accent : C.rival), { bold: true }))
         .setOrigin(0.5)
         .setVisible(false);
     }
@@ -800,23 +833,15 @@ export class DragStripScene extends Phaser.Scene {
   }
 
   private drawSky(theme: Theme, level: DragLevelData): void {
+    const tint = WEATHER_TINTS[level.weather];
+    const top = tint ? tint.top : theme.skyTop;
+    const bottom = tint ? tint.bottom : theme.skyBottom;
+    this.skySprite?.setTexture(skyKey(this, top, bottom));
+
     const g = this.skyG;
     if (!g) return;
     g.clear();
-    const steps = 6;
-    for (let step = 0; step < steps; step += 1) {
-      const t = step / (steps - 1);
-      g.fillStyle(mixColor(theme.skyTop, theme.skyBottom, t), 1);
-      g.fillRect(0, (VIEW_H * step) / steps, VIEW_W, VIEW_H / steps + 1);
-    }
-    g.lineStyle(2, theme.horizon, 0.8);
-    g.lineBetween(0, 150, VIEW_W, 150);
-
-    const tint = WEATHER_TINTS[level.weather];
-    if (tint) {
-      g.fillStyle(tint.color, tint.alpha);
-      g.fillRect(0, 0, VIEW_W, 150);
-    }
+    pixelLine(g, 0, 150, VIEW_W, 150, theme.horizon, 2);
   }
 
   private drawFar(theme: Theme): void {
@@ -829,8 +854,8 @@ export class DragStripScene extends Phaser.Scene {
       const x = i * 70 + ((i * 53) % 70);
       const w = 70 + ((i * 37) % 90);
       const height = 26 + ((i * 29) % 78);
-      g.fillStyle(theme.far, 0.6);
-      g.fillRect(x, 140 - height, w, height);
+      pixelRect(g, x, 140 - height, w, height, i % 3 === 0 ? theme.mid : theme.far);
+      pixelRect(g, x, 140 - height, w, 2, theme.horizon);
     }
   }
 
@@ -841,10 +866,8 @@ export class DragStripScene extends Phaser.Scene {
     const g = this.add.graphics();
     layer.add(g);
     for (let x = 80; x < 3600; x += 460) {
-      g.lineStyle(4, theme.mid, 1);
-      g.lineBetween(x, 150, x, 78);
-      g.fillStyle(theme.midDark, 1);
-      g.fillRect(x - 14, 72, 28, 7);
+      pixelLine(g, x, 150, x, 78, theme.mid, 4);
+      pixelRect(g, x - 14, 72, 28, 7, theme.midDark);
     }
   }
 
@@ -856,20 +879,21 @@ export class DragStripScene extends Phaser.Scene {
     layer.add(g);
 
     for (const lane of [0, 1] as const) {
-      g.fillStyle(lane === 0 ? theme.roadTop : theme.roadBottom, 1);
-      g.fillRect(0, LANE_TOP[lane], WORLD, 102);
-      g.lineStyle(2, theme.edge, 0.45);
-      g.lineBetween(0, LANE_TOP[lane], WORLD, LANE_TOP[lane]);
-      g.lineBetween(0, LANE_TOP[lane] + 102, WORLD, LANE_TOP[lane] + 102);
+      const top = LANE_TOP[lane];
+      const base = lane === 0 ? theme.roadTop : theme.roadBottom;
+      pixelRect(g, 0, top, WORLD, 102, base);
+      // Stepped shoulder shading instead of an alpha-blended edge.
+      ditherFill(g, 0, top, WORLD, 8, base, theme.edge, DITHER.check25, 4);
+      ditherFill(g, 0, top + 94, WORLD, 8, base, VGA.black, DITHER.check25, 4);
+      pixelLine(g, 0, top, WORLD, top, theme.edge, 2);
+      pixelLine(g, 0, top + 102, WORLD, top + 102, theme.edge, 2);
     }
 
     for (const y of [242, 368]) {
-      g.fillStyle(0xfbbf24, 0.8);
-      for (let x = 0; x < WORLD; x += 64) g.fillRect(x, y, 30, 4);
+      for (let x = 0; x < WORLD; x += 64) pixelRect(g, x, y, 30, 4, VGA.yellow);
     }
 
-    g.fillStyle(0xef4444, 1);
-    for (const lane of [0, 1] as const) g.fillRect(START - 4, LANE_TOP[lane], 4, 102);
+    for (const lane of [0, 1] as const) pixelRect(g, START - 4, LANE_TOP[lane], 4, 102, C.danger);
 
     const marks: ReadonlyArray<readonly [number, string]> = [
       [60 / 1320, "60 FT"],
@@ -879,11 +903,10 @@ export class DragStripScene extends Phaser.Scene {
     ];
     for (const [fraction, label] of marks) {
       const x = START + fraction * SPAN;
-      g.lineStyle(3, 0xfbbf24, 1);
       for (const lane of [0, 1] as const) {
-        g.lineBetween(x, LANE_TOP[lane], x, LANE_TOP[lane] + 10);
+        pixelLine(g, x, LANE_TOP[lane], x, LANE_TOP[lane] + 10, VGA.yellow, 3);
       }
-      this.worldText(layer, x, 146, label, "10px", "#fbbf24");
+      this.worldText(layer, x, 146, label, VGA.yellow);
     }
 
     for (const lane of [0, 1] as const) {
@@ -891,15 +914,23 @@ export class DragStripScene extends Phaser.Scene {
       for (let row = 0; row * 12 < 102; row += 1) {
         for (let column = 0; column < 2; column += 1) {
           const height = Math.min(12, 102 - row * 12);
-          g.fillStyle((row + column) % 2 === 0 ? 0x111827 : 0xffffff, 1);
-          g.fillRect(FINISH + column * 9, top + row * 12, 9, height);
+          pixelRect(
+            g,
+            FINISH + column * 9,
+            top + row * 12,
+            9,
+            height,
+            (row + column) % 2 === 0 ? VGA.black : C.paper,
+          );
         }
       }
     }
-    this.worldText(layer, FINISH + 9, 146, "FINISH", "11px", "#ef4444");
+    this.worldText(layer, FINISH + 9, 146, "FINISH", C.danger);
 
-    g.fillStyle(0x9ca3af, 1);
-    for (let x = 200; x < WORLD; x += 300) g.fillRect(x, 386, 4, 12);
+    // Ground apron under the lanes so the posts sit on a surface.
+    pixelRect(g, 0, 378, WORLD, VIEW_H - 378, MIX.deepGray);
+    ditherFill(g, 0, 378, WORLD, 10, MIX.deepGray, VGA.gray, DITHER.check25, 4);
+    for (let x = 200; x < WORLD; x += 300) pixelRect(g, x, 386, 4, 12, VGA.silver);
   }
 
   private worldText(
@@ -907,16 +938,10 @@ export class DragStripScene extends Phaser.Scene {
     x: number,
     y: number,
     text: string,
-    size: string,
-    color: string,
+    color: number,
   ): void {
     const label = this.add
-      .text(x, y, text, {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: size,
-        color,
-      })
+      .text(x, y, text, pixelTextStyle(12, hex(color), { bold: true }))
       .setOrigin(0.5, 1);
     layer.add(label);
   }
@@ -969,47 +994,53 @@ export class DragStripScene extends Phaser.Scene {
     mine: boolean,
   ): void {
     const shape = carShapeOf(vehicle.body);
-    const color = hexColor(vehicle.color);
-    g.fillStyle(0x000000, 0.22);
-    g.fillEllipse(x, y + 5, 126, 12);
+    const color = snapToPalette(vehicle.color);
+    const shade = shadeOf(color);
+
+    ditherEllipse(g, x, y + 5, 63, 6, VGA.black, { cellX: 6, cellY: 2 });
+
     g.save();
     g.translateCanvas(x, y);
     g.rotateCanvas(Phaser.Math.DegToRad(tilt));
 
-    this.tracePolygon(g, shape.body);
-    g.fillStyle(color, 1);
-    g.fillPath();
-    this.tracePolygon(g, shape.body);
-    g.lineStyle(1.5, 0x1f2937, 1);
-    g.strokePath();
+    // Shaded under-edge, then the flat body: two discrete VGA steps.
+    fillPolygon(
+      g,
+      shape.body.map(([px, py]) => [px + 1, py + 2] as const),
+      shade,
+    );
+    fillPolygon(g, shape.body, color);
+    this.outlinePolygon(g, shape.body, VGA.black);
 
-    this.tracePolygon(g, shape.glass);
-    g.fillStyle(0xffffff, 0.4);
-    g.fillPath();
+    fillPolygon(g, shape.glass, VGA.navy);
+    this.outlinePolygon(g, shape.glass, VGA.cyan);
 
-    g.lineStyle(2, 0xffffff, 0.35);
-    g.lineBetween(shape.rear + 8, -18, shape.front - 8, -13);
+    pixelLine(g, shape.rear + 8, -18, shape.front - 8, -13, VGA.silver, 2);
 
     this.drawWheel(g, shape.rear, shape.wheel, wheelDeg * 0.94);
     this.drawWheel(g, shape.front, shape.wheel, wheelDeg);
 
     if (mine) {
-      g.lineStyle(1.5, 0x7aa7ff, 0.55);
-      g.strokeRoundedRect(-60, -42, 122, 42, 8);
+      bevelRect(g, -61, -44, 124, 46, {
+        light: C.accent,
+        dark: C.rival,
+        thickness: 1,
+      });
     }
     g.restore();
   }
 
-  private tracePolygon(
+  private outlinePolygon(
     g: Phaser.GameObjects.Graphics,
     points: ReadonlyArray<readonly [number, number]>,
+    color: number,
   ): void {
-    g.beginPath();
-    points.forEach(([x, y], index) => {
-      if (index === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    });
-    g.closePath();
+    for (let i = 0; i < points.length; i += 1) {
+      const from = points[i];
+      const to = points[(i + 1) % points.length];
+      if (!from || !to) continue;
+      pixelLine(g, from[0], from[1], to[0], to[1], color, 1);
+    }
   }
 
   private drawWheel(
@@ -1018,21 +1049,22 @@ export class DragStripScene extends Phaser.Scene {
     radius: number,
     angleDeg: number,
   ): void {
-    g.fillStyle(0x1f2937, 1);
-    g.fillCircle(x, 0, radius);
+    pixelEllipse(g, x, 0, radius, radius, VGA.black);
+    pixelEllipse(g, x, 0, radius - 2, radius - 2, MIX.deepGray);
     const angle = Phaser.Math.DegToRad(angleDeg);
-    g.lineStyle(2, 0x9aa3af, 1);
     for (let spoke = 0; spoke < 4; spoke += 1) {
       const a = angle + (spoke * Math.PI) / 2;
-      g.lineBetween(
-        x - Math.cos(a) * (radius - 2),
-        -Math.sin(a) * (radius - 2),
-        x + Math.cos(a) * (radius - 2),
-        Math.sin(a) * (radius - 2),
+      pixelLine(
+        g,
+        x - Math.cos(a) * (radius - 3),
+        -Math.sin(a) * (radius - 3),
+        x + Math.cos(a) * (radius - 3),
+        Math.sin(a) * (radius - 3),
+        VGA.silver,
+        2,
       );
     }
-    g.fillStyle(0x6b7280, 1);
-    g.fillCircle(x, 0, 2.5);
+    pixelEllipse(g, x, 0, 2, 2, VGA.silver);
   }
 
   private drawTree(g: Phaser.GameObjects.Graphics): void {
@@ -1043,10 +1075,11 @@ export class DragStripScene extends Phaser.Scene {
     for (const lane of [0, 1] as const) {
       const top = LANE_TOP[lane] + 8;
       const cx = 35;
-      g.fillStyle(0xffffff, 1);
-      g.fillRect(cx - 11, top, 22, 90);
-      g.lineStyle(2, 0xd1d5db, 1);
-      g.strokeRect(cx - 11, top, 22, 90);
+      wellRect(g, cx - 11, top, 22, 90, VGA.white, {
+        light: VGA.silver,
+        dark: MIX.inkMuted,
+        thickness: 2,
+      });
 
       const fs = session.run[lane].fs;
       const greenOn = live && !fs && session.greenAt[lane] > 0 && now >= session.greenAt[lane];
@@ -1055,21 +1088,16 @@ export class DragStripScene extends Phaser.Scene {
         bulbs.push({
           y: top + 13 + step * 16,
           on: amberPhase && now >= session.treeT0 + (AMBERS[step] ?? 0),
-          color: 0xf59e0b,
+          color: VGA.yellow,
         });
       }
-      bulbs.push({ y: top + 63, on: greenOn, color: 0x10b981 });
-      bulbs.push({ y: top + 79, on: fs, color: 0xef4444 });
+      bulbs.push({ y: top + 63, on: greenOn, color: C.reward });
+      bulbs.push({ y: top + 79, on: fs, color: C.danger });
 
       for (const bulb of bulbs) {
-        g.fillStyle(bulb.on ? bulb.color : 0xe5e7eb, 1);
-        g.fillCircle(cx, bulb.y, 5.5);
-        g.lineStyle(2, bulb.on ? bulb.color : 0x9ca3af, 1);
-        g.strokeCircle(cx, bulb.y, 5.5);
-        if (bulb.on) {
-          g.fillStyle(bulb.color, 0.6);
-          g.fillCircle(cx, bulb.y, 3.5);
-        }
+        pixelEllipse(g, cx, bulb.y, 5, 5, bulb.on ? bulb.color : VGA.silver);
+        pixelEllipseOutline(g, cx, bulb.y, 5, 5, bulb.on ? bulb.color : VGA.gray, 2);
+        if (bulb.on) pixelEllipse(g, cx, bulb.y, 2, 2, VGA.white);
       }
     }
   }
@@ -1085,19 +1113,38 @@ export class DragStripScene extends Phaser.Scene {
     const y = 18;
     const height = 12;
 
-    g.fillStyle(0x0f172a, 0.72);
-    g.fillRect(x0 - 4, y - 4, x1 - x0 + 8, height + 8);
-    g.lineStyle(1, 0x94a3b8, 0.8);
-    g.strokeRect(x0 - 4, y - 4, x1 - x0 + 8, height + 8);
+    hardShadow(g, x0 - 3, y - 3, x1 - x0 + 6, height + 6, 2, VGA.black);
+    wellRect(g, x0 - 4, y - 4, x1 - x0 + 8, height + 8, VGA.black, {
+      light: VGA.silver,
+      dark: MIX.inkMuted,
+      thickness: 1,
+    });
 
-    g.fillStyle(0x22c55e, 0.35);
-    g.fillRect(x0 + bands.green[0] * (x1 - x0), y, (bands.green[1] - bands.green[0]) * (x1 - x0), height);
-    g.fillStyle(0xfacc15, 0.55);
-    g.fillRect(x0 + bands.band[0] * (x1 - x0), y, (bands.band[1] - bands.band[0]) * (x1 - x0), height);
+    ditherFill(
+      g,
+      x0 + bands.green[0] * (x1 - x0),
+      y,
+      (bands.green[1] - bands.green[0]) * (x1 - x0),
+      height,
+      VGA.green,
+      MIX.deepGreen,
+      DITHER.check50,
+      2,
+    );
+    ditherFill(
+      g,
+      x0 + bands.band[0] * (x1 - x0),
+      y,
+      (bands.band[1] - bands.band[0]) * (x1 - x0),
+      height,
+      VGA.yellow,
+      VGA.olive,
+      DITHER.check50,
+      2,
+    );
 
     const marker = x0 + clamp(run.rpm, 0, 1) * (x1 - x0);
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(marker - 1.5, y - 5, 3, height + 10);
+    pixelRect(g, marker - 1.5, y - 5, 3, height + 10, VGA.white);
 
     const quality = shiftQuality(run.rpm, vehicle, wide);
     this.hintText
@@ -1141,8 +1188,8 @@ export class DragStripScene extends Phaser.Scene {
 
   private drawParticles(g: Phaser.GameObjects.Graphics): void {
     for (const particle of this.particles) {
-      g.fillStyle(0x9ca3af, particle.life * 0.5);
-      g.fillCircle(particle.x, particle.y, particle.size * particle.life);
+      const size = Math.max(1, Math.round(particle.size * particle.life));
+      pixelRect(g, particle.x, particle.y, size, size, particle.life > 0.5 ? VGA.silver : VGA.gray);
     }
   }
 
@@ -1155,12 +1202,12 @@ export class DragStripScene extends Phaser.Scene {
         this.shiftFlash = quality.toUpperCase();
         this.shiftFlashColor =
           quality === "perfect"
-            ? "#4ade80"
+            ? hex(C.reward)
             : quality === "good"
-              ? "#facc15"
+              ? hex(C.accent)
               : quality === "late"
-                ? "#fb923c"
-                : "#f87171";
+                ? hex(MIX.brownLight)
+                : hex(C.danger);
         this.shiftFlashUntil = time + 750;
       }
       this.lastShiftCount = count;
@@ -1183,18 +1230,18 @@ export class DragStripScene extends Phaser.Scene {
     const x0 = 140;
     const x1 = VIEW_W - 140;
     const y = VIEW_H - 22;
-    g.fillStyle(0x0f172a, 0.72);
-    g.fillRoundedRect(x0 - 8, y - 10, x1 - x0 + 16, 20, 10);
-    g.lineStyle(1, 0x94a3b8, 0.5);
-    g.strokeRoundedRect(x0 - 8, y - 10, x1 - x0 + 16, 20, 10);
+    hardShadow(g, x0 - 5, y - 7, x1 - x0 + 10, 14, 2, VGA.black);
+    wellRect(g, x0 - 8, y - 10, x1 - x0 + 16, 20, VGA.black, {
+      light: VGA.silver,
+      dark: MIX.inkMuted,
+      thickness: 1,
+    });
     for (const actor of [0, 1] as const) {
       const vehicle = this.session.vehicleFor(actor);
       const dotY = y + (actor === 0 ? -4 : 4);
       const dotX = x0 + this.session.run[actor].p * (x1 - x0);
-      g.fillStyle(vehicle ? hexColor(vehicle.color) : 0x94a3b8, 1);
-      g.fillCircle(dotX, dotY, 5);
-      g.lineStyle(2, 0xffffff, 0.8);
-      g.strokeCircle(dotX, dotY, 5);
+      pixelEllipse(g, dotX, dotY, 5, 5, vehicle ? snapToPalette(vehicle.color) : VGA.silver);
+      pixelEllipseOutline(g, dotX, dotY, 5, 5, VGA.white, 1);
     }
   }
 
@@ -1202,7 +1249,7 @@ export class DragStripScene extends Phaser.Scene {
     const session = this.session;
     let title = "";
     let sub = "";
-    let color = "#e2e8f0";
+    let color = hex(VGA.white);
 
     if (session.phase === "pick") {
       title = "PICK A VEHICLE";
@@ -1217,17 +1264,17 @@ export class DragStripScene extends Phaser.Scene {
       if (session.result.reason === "fs") {
         title = "RED LIGHT";
         sub = "False start";
-        color = "#f87171";
+        color = hex(C.danger);
       } else {
         const win = session.result.winner === 0;
         title = win ? "YOU WIN" : "RIVAL WINS";
         sub = `${formatEt(session.result.ets[0])}s vs ${formatEt(session.result.ets[1])}s \u00b7 target ${session.level.targetEt.toFixed(2)}s`;
-        color = win ? "#4ade80" : "#f87171";
+        color = win ? hex(C.reward) : hex(C.danger);
       }
     } else if (session.phase === "over") {
       title = session.won ? "LEVEL CLEAR" : "LEVEL FAILED";
       sub = session.won ? "Next level unlocked" : "Try again";
-      color = session.won ? "#4ade80" : "#f87171";
+      color = session.won ? hex(C.reward) : hex(C.danger);
     }
 
     const banner = this.bannerTitle;

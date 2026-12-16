@@ -1,13 +1,33 @@
 /*
  * Phaser view for War of Survivors. All rules live in logic.ts and the
  * campaign state in session.ts; this file draws the shelter at night, the
- * survivor cards and the command panel, and turns pointer/keyboard/pad input
- * into actions.
+ * survivor cards and the command panel in the shared pixel kit (VGA palette,
+ * 2px bevels, stamped sprites, segmented meters), and turns pointer, keyboard
+ * and touch-pad input into actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameShell } from "../../shell/GameShell";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import {
   ACTS,
   ACT_META,
@@ -21,6 +41,7 @@ import {
   bunkerChecks,
   bunkerReadiness,
   checklist,
+  clamp,
   estimateDefense,
   living,
   raidOn,
@@ -35,29 +56,47 @@ import { levelLabel } from "./levels";
 import type { OnlineWarAction, OnlineWarState } from "./online";
 import { WarSession, type CheatOp, type WarResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const C = cartridge("war-of-survivors");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1020;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111a30;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark");
-const MUTED = tokenValue("color-text-muted", "dark");
+/** Scene-local colour roles: the cartridge plus OS 9x chrome from VGA/MIX. */
+const COL = {
+  bg: C.field,
+  bgDeep: C.fieldDeep,
+  panel: C.surface,
+  panelDeep: C.surfaceDeep,
+  ink: C.ink,
+  paper: C.paper,
+  accent: C.accent,
+  rival: C.rival,
+  danger: C.danger,
+  reward: C.reward,
+  prop: C.prop,
+  text: C.text,
+  chrome: VGA.silver,
+  chromeLight: MIX.silverLight,
+  chromeDark: MIX.inkMuted,
+  gray: VGA.gray,
+  deepGray: MIX.deepGray,
+  white: VGA.white,
+  black: VGA.black,
+  blue: VGA.blue,
+  cyan: VGA.cyan,
+  yellow: VGA.yellow,
+  green: VGA.green,
+  lime: VGA.lime,
+  olive: VGA.olive,
+  maroon: VGA.maroon,
+  deepMaroon: MIX.deepMaroon,
+  brown: MIX.brown,
+  brownLight: MIX.brownLight,
+  navy: VGA.navy,
+  deepNavy: MIX.deepNavy,
+  purple: VGA.purple,
+  magenta: VGA.magenta,
+} as const;
 
-const AMBER = 0xf59e0b;
-const BLUE = 0x38bdf8;
-const GREEN = 0x34d399;
-const RED = 0xf87171;
-const AMBER_CSS = "#f59e0b";
-const BLUE_CSS = "#38bdf8";
-const GREEN_CSS = "#34d399";
-const RED_CSS = "#f87171";
-
-const SKY_RAID = 0x10141d;
-const SKY_QUIET = 0x141a26;
-const GROUND = 0x1b2230;
-const HOUSE = 0x232c3d;
-const ROOF = 0x4a5a74;
-const WINDOW = 0x7fb0ff;
+const SKY_KEY = "wos-sky";
+const SKY_RAID_KEY = "wos-sky-raid";
 
 const PAD_CONTROLS = [
   "up",
@@ -87,6 +126,115 @@ const ACTION_SHORT: Record<ActionType, string> = {
   scout: "Scout",
 };
 
+/** Star positions as fractions of the battlefield rect. */
+const STARS: ReadonlyArray<readonly [number, number]> = [
+  [0.1, 0.2],
+  [0.3, 0.12],
+  [0.55, 0.18],
+  [0.72, 0.1],
+  [0.9, 0.24],
+  [0.2, 0.32],
+  [0.48, 0.28],
+];
+
+/* ------------------------------ stamped art ------------------------------- */
+
+interface Glyph {
+  rows: readonly string[];
+  palette: Record<string, number>;
+}
+
+const GLYPH = {
+  shield: {
+    rows: ["WWWWW", "WBBBW", "WBBBW", "WWWWW", ".WWW.", "..W.."],
+    palette: { W: VGA.silver, B: VGA.blue },
+  },
+  skull: {
+    rows: [".WWWWW.", "RWWWWWR", "WKWWWKW", "WWWWWWW", ".WWKWW.", "..WWW..", "..W.W.."],
+    palette: { W: VGA.white, K: VGA.black, R: VGA.red },
+  },
+  bag: {
+    rows: [".W.W.", "WWWWW", "WBBBW", "WBKLW", "WBBBW", "WWWWW"],
+    palette: { W: MIX.brownLight, B: MIX.brown, K: VGA.black, L: VGA.yellow },
+  },
+  moon: {
+    rows: ["..SS..", ".SS...", "SS....", "SS....", ".SS...", "..SS.."],
+    palette: { S: MIX.silverLight },
+  },
+  hammer: {
+    rows: ["..WWW.", ".WWWWW", "..WWW.", "...W..", "...W..", "...W.."],
+    palette: { W: VGA.silver },
+  },
+  cross: {
+    rows: ["..RR..", "..RR..", "RRRRRR", "RRRRRR", "..RR..", "..RR.."],
+    palette: { R: VGA.red },
+  },
+  pick: {
+    rows: ["W.....W", "WW...WW", ".WW.WW.", "..WWW..", "...W...", "...W..."],
+    palette: { W: VGA.silver },
+  },
+  house: {
+    rows: ["...W...", "..WWW..", ".WWWWW.", "WWWWWWW", "WW.W.WW", "WW.W.WW"],
+    palette: { W: MIX.brownLight },
+  },
+  eye: {
+    rows: ["..WWW..", ".W...W.", "W..K..W", ".W...W.", "..WWW.."],
+    palette: { W: VGA.cyan, K: VGA.black },
+  },
+  star: {
+    rows: ["..Y..", ".YYY.", "YYYYY", ".YYY.", ".Y.Y."],
+    palette: { Y: VGA.yellow },
+  },
+  check: {
+    rows: ["....L", "...LL", "L.LL.", "LLL..", ".L..."],
+    palette: { L: VGA.lime },
+  },
+  box: {
+    rows: ["MMMMM", "M...M", "M...M", "M...M", "MMMMM"],
+    palette: { M: VGA.silver },
+  },
+  alert: {
+    rows: [".R.", ".R.", ".R.", "...", ".R."],
+    palette: { R: VGA.red },
+  },
+  storage: {
+    rows: [".WWWWW.", "WBBBBBW", "WBLLLBW", "WBLLLBW", "WBLLLBW", "WBBBBBW", ".WWWWW."],
+    palette: { W: MIX.brownLight, B: MIX.brown, L: VGA.olive },
+  },
+  bed: {
+    rows: [".......", "WW.....", "WW.....", "WWWWWWW", "WPPPPWW", "WPPPPWW", "WWWWWWW"],
+    palette: { W: MIX.brown, P: VGA.white },
+  },
+  farm: {
+    rows: ["...G...", "..GGG..", "G..G..G", ".G.G.G.", "...G...", "BBBBBBB", ".BBBBB."],
+    palette: { G: VGA.lime, B: MIX.brown },
+  },
+  generator: {
+    rows: ["...YY.", "..YY..", ".YY...", "YYYYY.", "..YY..", ".YY...", "YY...."],
+    palette: { Y: VGA.yellow },
+  },
+  radio: {
+    rows: ["...W...", "..WWW..", "...W...", "..W.W..", ".W...W.", "...W...", "..WWW.."],
+    palette: { W: VGA.cyan },
+  },
+} satisfies Record<string, Glyph>;
+
+const ACTION_GLYPH: Record<ActionType, Glyph> = {
+  rest: GLYPH.moon,
+  scavenge: GLYPH.bag,
+  guard: GLYPH.shield,
+  board: GLYPH.hammer,
+  heal: GLYPH.cross,
+  dig: GLYPH.pick,
+  build: GLYPH.house,
+  scout: GLYPH.eye,
+};
+
+/** Stamps a character-grid glyph centred on x/y. */
+function stamp(g: Phaser.GameObjects.Graphics, glyph: Glyph, x: number, y: number, scale = 1): void {
+  stampSprite(g, glyph.rows, glyph.palette, x, y, scale);
+}
+
 export interface WarSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
@@ -114,6 +262,7 @@ interface ButtonOptions {
   enabled: boolean;
   active?: boolean;
   primary?: boolean;
+  glyph?: Glyph;
   onClick: () => void;
 }
 
@@ -162,7 +311,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.bg);
     this.input.mouse?.disableContextMenu();
     this.root = this.add.container(0, 0);
     this.selected = this.session.state.party[0]?.id ?? "marko";
@@ -546,10 +695,10 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
 
   private drawLeftColumn(rect: Rect): void {
     const gap = 8;
-    const battlefieldH = Math.min(190, Math.max(120, rect.h * 0.32));
+    const battlefieldH = Math.min(190, Math.max(130, rect.h * 0.32));
     this.drawBattlefield({ x: rect.x, y: rect.y, w: rect.w, h: battlefieldH });
     let y = rect.y + battlefieldH + gap;
-    const cardH = Math.min(150, Math.max(120, rect.h * 0.24));
+    const cardH = Math.min(158, Math.max(122, rect.h * 0.24));
     this.drawSurvivors({ x: rect.x, y, w: rect.w, h: cardH });
     y += cardH + gap;
     this.drawReport({ x: rect.x, y, w: rect.w, h: Math.max(0, rect.y + rect.h - y) });
@@ -557,37 +706,37 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
 
   private drawRightColumn(rect: Rect): void {
     let y = rect.y;
-    this.drawForecast({ x: rect.x, y, w: rect.w, h: 34 });
-    y += 34 + 6;
-    this.drawActions({ x: rect.x, y, w: rect.w, h: 78 });
-    y += 78 + 6;
-    this.drawZones({ x: rect.x, y, w: rect.w, h: 40 });
-    y += 40 + 6;
-    this.drawBunker({ x: rect.x, y, w: rect.w, h: 104 });
-    y += 104 + 6;
-    this.drawEnd({ x: rect.x, y, w: rect.w, h: 40 });
-    y += 40 + 6;
+    this.drawForecast({ x: rect.x, y, w: rect.w, h: 36 });
+    y += 36 + 6;
+    this.drawActions({ x: rect.x, y, w: rect.w, h: 84 });
+    y += 84 + 6;
+    this.drawZones({ x: rect.x, y, w: rect.w, h: 44 });
+    y += 44 + 6;
+    this.drawBunker({ x: rect.x, y, w: rect.w, h: 112 });
+    y += 112 + 6;
+    this.drawEnd({ x: rect.x, y, w: rect.w, h: 44 });
+    y += 44 + 6;
     this.drawChecklist({ x: rect.x, y, w: rect.w, h: Math.max(0, rect.y + rect.h - y) });
   }
 
   private drawCompactColumn(rect: Rect): void {
     let y = rect.y;
-    const battlefieldH = 74;
+    const battlefieldH = 80;
     this.drawBattlefield({ x: rect.x, y, w: rect.w, h: battlefieldH });
     y += battlefieldH + 5;
-    const survivorsH = 92;
+    const survivorsH = 104;
     this.drawSurvivors({ x: rect.x, y, w: rect.w, h: survivorsH });
     y += survivorsH + 5;
-    this.drawForecast({ x: rect.x, y, w: rect.w, h: 22 });
-    y += 22 + 5;
-    this.drawActions({ x: rect.x, y, w: rect.w, h: 52 });
-    y += 52 + 5;
-    this.drawZones({ x: rect.x, y, w: rect.w, h: 30 });
-    y += 30 + 5;
-    this.drawBunker({ x: rect.x, y, w: rect.w, h: 96 });
-    y += 96 + 5;
-    this.drawEnd({ x: rect.x, y, w: rect.w, h: 32 });
-    y += 32 + 5;
+    this.drawForecast({ x: rect.x, y, w: rect.w, h: 26 });
+    y += 26 + 5;
+    this.drawActions({ x: rect.x, y, w: rect.w, h: 56 });
+    y += 56 + 5;
+    this.drawZones({ x: rect.x, y, w: rect.w, h: 36 });
+    y += 36 + 5;
+    this.drawBunker({ x: rect.x, y, w: rect.w, h: 112 });
+    y += 112 + 5;
+    this.drawEnd({ x: rect.x, y, w: rect.w, h: 36 });
+    y += 36 + 5;
     const remaining = Math.max(0, rect.y + rect.h - y);
     const reportH = Math.max(0, remaining * 0.55);
     this.drawReport({ x: rect.x, y, w: rect.w, h: reportH });
@@ -595,29 +744,29 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.drawChecklist({ x: rect.x, y, w: rect.w, h: Math.max(0, rect.y + rect.h - y) });
   }
 
-  private panel(g: Phaser.GameObjects.Graphics, rect: Rect, fill = PANEL, stroke = EDGE): void {
-    g.fillStyle(fill, 0.94);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-    g.lineStyle(1, stroke, 1);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
+  /** Raised OS 9x panel used by every command section. */
+  private panel(g: Phaser.GameObjects.Graphics, rect: Rect): void {
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: COL.panel,
+      raised: true,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
   }
 
   private label(
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.root?.add(node);
     return node;
@@ -628,7 +777,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     if (value.length <= maxChars) return value;
     let cut = maxChars - 1;
     const code = value.charCodeAt(cut - 1);
-    // Never split a surrogate pair (emoji icons).
+    // Never split a surrogate pair (emoji icons from logic metadata).
     if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
     return `${value.slice(0, cut)}\u2026`;
   }
@@ -639,151 +788,178 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const st = this.session.state;
     const raid = raidOn(st.level, st.day);
     const defense = estimateDefense(st);
+
+    // Sky: cached two-colour dither tile; raid nights add sparse red.
+    const skyKey = raid ? SKY_RAID_KEY : SKY_KEY;
+    patternTexture(
+      this,
+      skyKey,
+      COL.bg,
+      raid ? COL.deepMaroon : COL.bgDeep,
+      raid ? DITHER.check25 : DITHER.check50,
+      2,
+    );
+    const sky = this.add.tileSprite(rect.x, rect.y, rect.w, rect.h, skyKey).setOrigin(0, 0);
+    this.root?.add(sky);
+
     const g = this.add.graphics();
     this.root?.add(g);
 
-    g.fillStyle(raid ? SKY_RAID : SKY_QUIET, 1);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
+    // Ground: dark soil band with a dithered horizon.
+    const groundY = rect.y + Math.round(rect.h * 0.78);
+    const groundH = rect.y + rect.h - groundY;
+    pixelRect(g, rect.x, groundY, rect.w, groundH, COL.panelDeep);
+    ditherFill(g, rect.x, groundY, rect.w, Math.max(2, Math.round(rect.h * 0.05)), COL.panelDeep, COL.black, DITHER.check50, 2);
 
-    const stars: ReadonlyArray<readonly [number, number]> = [
-      [0.1, 0.2],
-      [0.3, 0.12],
-      [0.55, 0.18],
-      [0.72, 0.1],
-      [0.9, 0.24],
-      [0.2, 0.32],
-      [0.48, 0.28],
-    ];
-    for (const [sx, sy] of stars) {
-      g.fillStyle(0xcbd5e1, 0.5);
-      g.fillCircle(rect.x + rect.w * sx, rect.y + rect.h * sy, 1);
+    // Stars and moon.
+    for (const [sx, sy] of STARS) {
+      pixelRect(g, rect.x + rect.w * sx, rect.y + rect.h * sy, 2, 2, COL.chromeLight);
     }
-
     const moonX = rect.x + rect.w * 0.9;
     const moonY = rect.y + rect.h * 0.2;
-    g.fillStyle(0xe8eaee, 1);
-    g.fillCircle(moonX, moonY, Math.max(4, rect.h * 0.06));
-    g.fillStyle(raid ? SKY_RAID : SKY_QUIET, 1);
-    g.fillCircle(moonX - 2, moonY - 2, Math.max(3, rect.h * 0.05));
+    const moonR = Math.max(4, Math.round(rect.h * 0.06));
+    pixelEllipse(g, moonX, moonY, moonR, moonR, raid ? COL.yellow : COL.chromeLight);
+    pixelEllipseOutline(g, moonX, moonY, moonR, moonR, COL.gray, 1);
+    pixelRect(g, moonX - 2, moonY - 1, 2, 2, COL.gray);
 
-    g.fillStyle(GROUND, 1);
-    g.fillRect(rect.x, rect.y + rect.h * 0.78, rect.w, rect.h * 0.22);
-
-    const houseW = rect.w * 0.34;
-    const houseH = rect.h * 0.34;
+    // The shelter: beveled body, polygon roof with a stepped dither, door.
+    const houseW = Math.max(24, rect.w * 0.34);
+    const houseH = Math.max(14, rect.h * 0.34);
     const houseX = rect.x + rect.w * 0.33;
     const houseY = rect.y + rect.h * 0.44;
-    g.fillStyle(HOUSE, 1);
-    g.fillRect(houseX, houseY, houseW, houseH);
-    g.fillStyle(ROOF, 1);
-    g.fillTriangle(
-      houseX - rect.w * 0.02,
-      houseY,
-      houseX + houseW / 2,
-      houseY - rect.h * 0.2,
-      houseX + houseW + rect.w * 0.02,
-      houseY,
-    );
-    g.fillStyle(0x0d1118, 1);
-    g.fillRect(houseX + houseW / 2 - houseW * 0.06, houseY + houseH * 0.45, houseW * 0.12, houseH * 0.55);
+    pixelEllipse(g, houseX + houseW / 2, groundY + 2, houseW * 0.6, Math.max(2, rect.h * 0.03), COL.black);
+    bevelRect(g, houseX, houseY, houseW, houseH, {
+      fill: COL.brown,
+      raised: true,
+      light: COL.brownLight,
+      dark: COL.black,
+      thickness: 2,
+    });
+    const roof: Array<[number, number]> = [
+      [Math.round(houseX - rect.w * 0.02), Math.round(houseY)],
+      [Math.round(houseX + houseW / 2), Math.round(houseY - rect.h * 0.2)],
+      [Math.round(houseX + houseW + rect.w * 0.02), Math.round(houseY)],
+    ];
+    fillPolygon(g, roof, COL.deepMaroon);
+    ditherPolygon(g, roof, COL.maroon, { rowStep: 4, period: 8, duty: 4 });
+    pixelLine(g, roof[0]?.[0] ?? 0, roof[0]?.[1] ?? 0, roof[1]?.[0] ?? 0, roof[1]?.[1] ?? 0, COL.maroon, 2);
+    pixelLine(g, roof[1]?.[0] ?? 0, roof[1]?.[1] ?? 0, roof[2]?.[0] ?? 0, roof[2]?.[1] ?? 0, COL.maroon, 2);
+    pixelRect(g, houseX + houseW / 2 - houseW * 0.06, houseY + houseH * 0.45, houseW * 0.12, houseH * 0.55, COL.black);
 
+    // Windows: lit well, crossbars, one plank per raised board.
     for (const offset of [0.18, 0.7]) {
       const wx = houseX + houseW * offset;
       const wy = houseY + houseH * 0.2;
-      const ww = houseW * 0.14;
-      const wh = houseH * 0.28;
-      g.fillStyle(raid ? AMBER : WINDOW, 0.25);
-      g.fillRect(wx, wy, ww, wh);
-      g.lineStyle(1, 0x3a465c, 1);
-      g.strokeRect(wx, wy, ww, wh);
+      const ww = Math.max(4, houseW * 0.14);
+      const wh = Math.max(4, houseH * 0.28);
+      wellRect(g, wx, wy, ww, wh, raid ? COL.yellow : COL.cyan, {
+        light: COL.chromeLight,
+        dark: COL.black,
+        thickness: 1,
+      });
+      pixelLine(g, wx + ww / 2, wy, wx + ww / 2, wy + wh, COL.black, 1);
+      pixelLine(g, wx, wy + wh / 2, wx + ww, wy + wh / 2, COL.black, 1);
       for (let i = 0; i < st.security; i += 1) {
-        g.fillStyle(0x8a5a2b, 1);
-        g.fillRect(wx - 1, wy + 2 + i * 4, ww + 2, 2.4);
+        pixelRect(g, wx - 1, wy + 2 + i * 4, ww + 2, 2, COL.brownLight);
       }
     }
 
+    // Guards: stamped shields by the door, plus a label.
     const guards = living(st).filter((p) => p.action.type === "guard");
     guards.forEach((_, index) => {
-      g.fillStyle(BLUE, 1);
-      g.fillCircle(houseX + houseW / 2 - 6 + index * 10, houseY + houseH * 0.9, 3);
+      stamp(g, GLYPH.shield, houseX + houseW / 2 - 6 + index * 12, houseY + houseH * 0.9, 1);
     });
     if (guards.length) {
       this.label(
-        houseX + houseW / 2 + (guards.length - 1) * 5,
-        houseY + houseH * 0.68,
-        "guard",
-        Math.max(6, rect.h * 0.05),
-        BLUE_CSS,
+        houseX + houseW / 2 + (guards.length - 1) * 6,
+        houseY + houseH * 0.6,
+        "GUARD",
+        12,
+        COL.cyan,
         0.5,
         0,
       );
     }
 
+    // Scavengers: stamped packs at the edge of the field with the zone initial.
     const scavengers = living(st).filter((p) => p.action.type === "scavenge");
     scavengers.forEach((p, index) => {
-      const sx = rect.x + rect.w * 0.78 + index * 13;
+      const sx = rect.x + rect.w * 0.78 + index * 16;
       const sy = rect.y + rect.h * 0.8;
-      g.fillStyle(AMBER, 1);
-      g.fillCircle(sx, sy, 3);
+      stamp(g, GLYPH.bag, sx, sy, 1);
       this.label(
         sx,
-        sy - 10,
+        sy - 12,
         (p.action.zone ?? "market").charAt(0).toUpperCase(),
-        Math.max(6, rect.h * 0.05),
-        AMBER_CSS,
+        12,
+        COL.yellow,
         0.5,
         0,
       );
     });
 
+    // Raiders: a stamped skull column on raid nights.
     if (raid) {
       for (let i = 0; i < 3; i += 1) {
-        g.fillStyle(0xe46a6a, 1);
-        g.fillCircle(rect.x + rect.w * 0.08 + i * 12, rect.y + rect.h * 0.8, 3);
+        stamp(g, GLYPH.skull, rect.x + rect.w * 0.08 + i * 14, rect.y + rect.h * 0.8, 1);
       }
-      this.label(
-        rect.x + rect.w * 0.08 + 12,
-        rect.y + rect.h * 0.6,
-        `raid ~${raid}`,
-        Math.max(6, rect.h * 0.055),
-        RED_CSS,
-        0.5,
-        0,
-      );
+      // Black chip behind the label keeps the red readable on the dither.
+      const raidText = `RAID ~${raid}`;
+      const raidW = Math.round(raidText.length * 7.4) + 8;
+      const raidX = Math.round(rect.x + rect.w * 0.08 + 14);
+      const raidY = Math.round(rect.y + rect.h * 0.58);
+      wellRect(g, raidX - raidW / 2, raidY - 1, raidW, 15, COL.black, {
+        light: COL.chromeLight,
+        dark: COL.black,
+        thickness: 1,
+      });
+      this.label(raidX, raidY, raidText, 12, COL.danger, 0.5, 0);
     }
 
+    // Title strip and forecast tag.
     this.label(
       rect.x + 8,
       rect.y + 6,
-      this.fit(`${st.level.name.toUpperCase()} - DAY ${st.day}/${st.level.days}`, rect.w * 0.55, 8),
-      8,
-      TEXT,
+      this.fit(`${st.level.name.toUpperCase()} - DAY ${st.day}/${st.level.days}`, rect.w * 0.55, 12),
+      12,
+      COL.text,
     );
     this.label(
       rect.x + rect.w - 8,
       rect.y + 6,
-      raid ? `RAID ${raid} - DEF ${defense}` : `QUIET - DEF ${defense}`,
-      8,
-      raid ? (defense >= raid ? GREEN_CSS : RED_CSS) : MUTED,
+      this.fit(raid ? `RAID ${raid} - DEF ${defense}` : `QUIET - DEF ${defense}`, rect.w * 0.42, 12),
+      12,
+      raid ? (defense >= raid ? COL.lime : COL.danger) : COL.gray,
       1,
       0,
     );
 
+    // Toast strip: a sunken well, no alpha.
     if (this.toastMessage) {
-      const size = 8;
-      const stripH = size + 8;
-      g.fillStyle(0x0b101f, 0.9);
-      g.fillRoundedRect(rect.x + 4, rect.y + rect.h - stripH - 4, rect.w - 8, stripH, 4);
+      const stripH = 20;
+      wellRect(g, rect.x + 4, rect.y + rect.h - stripH - 4, rect.w - 8, stripH, COL.black, {
+        light: COL.panelDeep,
+        dark: COL.black,
+        thickness: 1,
+      });
       this.label(
         rect.x + 9,
         rect.y + rect.h - stripH / 2 - 4,
-        this.fit(this.toastMessage, rect.w - 18, size),
-        size,
-        TEXT,
+        this.fit(this.toastMessage, rect.w - 18, 12),
+        12,
+        COL.text,
         0,
         0.5,
       );
     }
+
+    // Screen frame: sunken metal around the night field.
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      raised: false,
+      light: COL.chromeLight,
+      dark: COL.black,
+      thickness: 2,
+    });
   }
 
   /* ------------------------------ survivor cards ---------------------------- */
@@ -801,20 +977,36 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const hinted = this.hint?.pid === p.id;
     const g = this.add.graphics();
     this.root?.add(g);
-    g.fillStyle(p.alive ? 0x131c30 : 0x10141c, 1);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 7);
-    g.lineStyle(selected || hinted ? 2 : 1, hinted ? AMBER : selected ? BLUE : EDGE, selected || hinted ? 1 : 0.7);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 7);
+
+    // Raised card: dark green ground, gray for the fallen, accent edge when
+    // selected and a yellow edge when the hint points here.
+    ditherFill(
+      g,
+      rect.x,
+      rect.y,
+      rect.w,
+      rect.h,
+      p.alive ? COL.panel : COL.deepGray,
+      p.alive ? COL.bg : COL.black,
+      DITHER.check25,
+      4,
+    );
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      raised: true,
+      light: hinted ? COL.reward : selected ? COL.accent : COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
 
     const pad = 6;
-    const size = Math.max(8, Math.min(11, rect.w * 0.1));
-    this.label(rect.x + pad, rect.y + pad, p.name, size, p.alive ? TEXT : MUTED);
+    const contentW = rect.w - pad * 2;
+    this.label(rect.x + pad, rect.y + pad, p.name, 14, p.alive ? COL.text : COL.chromeDark, 0, 0, true);
     this.label(
       rect.x + rect.w - pad,
       rect.y + pad,
-      p.trait.toUpperCase(),
-      Math.max(6, size - 3),
-      MUTED,
+      this.fit(p.trait.toUpperCase(), rect.w / 2 - pad, 12),
+      12,
+      COL.chromeLight,
       1,
       0,
     );
@@ -822,40 +1014,51 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const tags = statusTags(p);
     this.label(
       rect.x + pad,
-      rect.y + pad + size + 3,
-      tags.join(" - "),
-      Math.max(6, size - 3),
-      !p.alive ? RED_CSS : isCritical(p) ? RED_CSS : MUTED,
+      rect.y + pad + 16,
+      this.fit(tags.join(" - "), contentW, 12),
+      12,
+      p.alive && isCritical(p) ? COL.yellow : COL.chromeLight,
     );
 
-    let gaugeY = rect.y + pad + size + 14;
-    const pillH = Math.max(14, rect.h * 0.13);
-    const pillY = rect.y + rect.h - pillH - 5;
-    const gaugeGap = Math.min(20, Math.max(11, (pillY - gaugeY - 4) / 3));
+    let gaugeY = rect.y + pad + 32;
+    const pillH = 18;
+    const pillY = rect.y + rect.h - pillH - 4;
+    const gaugeGap = Math.min(20, Math.max(13, (pillY - gaugeY - 2) / 3));
     const gauges: ReadonlyArray<readonly [string, number, number]> = [
-      ["HP", p.hp, GREEN],
-      ["HUN", p.hunger, RED],
-      ["FAT", p.fatigue, AMBER],
+      ["HP", p.hp, COL.green],
+      ["HUN", p.hunger, COL.danger],
+      ["FAT", p.fatigue, COL.yellow],
     ];
     for (const [name, value, color] of gauges) {
-      this.drawGauge(g, rect.x + pad, gaugeY, rect.w - pad * 2, name, value, color);
+      this.drawGauge(g, rect.x + pad, gaugeY, contentW, name, value, color);
       gaugeY += gaugeGap;
     }
 
-    g.fillStyle(0x0d1420, 1);
-    g.fillRoundedRect(rect.x + pad, pillY, rect.w - pad * 2, pillH, 4);
+    // Action well: text plus a stamped glyph, never colour alone.
+    wellRect(g, rect.x + pad, pillY, contentW, pillH, COL.black, {
+      light: COL.panelDeep,
+      dark: COL.black,
+      thickness: 1,
+    });
     const actionText = !p.alive
       ? `Fallen day ${p.deathDay}`
       : p.action.type === "scavenge"
-        ? `${ACT_META.scavenge.icon} ${ZONES[p.action.zone ?? "market"].label}`
-        : `${ACT_META[p.action.type].icon} ${ACT_META[p.action.type].label}`;
-    this.label(
-      rect.x + rect.w / 2,
+        ? `Scav - ${ZONES[p.action.zone ?? "market"].label}`
+        : ACT_META[p.action.type].label;
+    stamp(
+      g,
+      p.alive ? ACTION_GLYPH[p.action.type] : GLYPH.skull,
+      rect.x + pad + 7,
       pillY + pillH / 2,
-      actionText,
-      Math.max(6, size - 3),
-      p.alive ? TEXT : MUTED,
-      0.5,
+      1,
+    );
+    this.label(
+      rect.x + pad + 15,
+      pillY + pillH / 2,
+      this.fit(actionText, contentW - 18, 12),
+      12,
+      p.alive ? COL.text : COL.gray,
+      0,
       0.5,
     );
 
@@ -870,6 +1073,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.root?.add(zone);
   }
 
+  /** Segmented meter in a sunken track: HP, hunger or fatigue. */
   private drawGauge(
     g: Phaser.GameObjects.Graphics,
     x: number,
@@ -879,15 +1083,21 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     value: number,
     color: number,
   ): void {
-    const labelW = Math.max(18, width * 0.2);
-    this.label(x, y, name, 6.5, MUTED);
+    const labelW = 26;
+    this.label(x, y + 1, name, 12, COL.chromeLight);
     const barX = x + labelW;
-    const barW = Math.max(8, width - labelW - 18);
-    g.fillStyle(0x334155, 1);
-    g.fillRoundedRect(barX, y + 2, barW, 4, 2);
-    g.fillStyle(color, 1);
-    g.fillRoundedRect(barX, y + 2, Math.max(1, (barW * Math.max(0, Math.min(100, value))) / 100), 4, 2);
-    this.label(x + width, y, String(Math.round(value)), 6.5, TEXT, 1, 0);
+    const barW = Math.max(8, width - labelW - 24);
+    wellRect(g, barX, y + 2, barW, 8, COL.black, {
+      light: COL.panelDeep,
+      dark: COL.black,
+      thickness: 1,
+    });
+    const segments = Math.max(1, Math.floor(barW / 4));
+    const filled = Math.round(segments * (clamp(value, 0, 100) / 100));
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(g, barX + i * 4, y + 3, 3, 6, color);
+    }
+    this.label(x + width, y + 1, String(Math.round(value)), 12, COL.text, 1, 0);
   }
 
   /* -------------------------------- forecast -------------------------------- */
@@ -899,19 +1109,33 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const safe = !raid || defense >= raid;
     const g = this.add.graphics();
     this.root?.add(g);
-    g.fillStyle(safe ? 0x0f2418 : 0x2a1414, 1);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 6);
-    g.lineStyle(1, safe ? 0x1f6f43 : 0x7a2e2e, 1);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 6);
+    ditherFill(
+      g,
+      rect.x,
+      rect.y,
+      rect.w,
+      rect.h,
+      safe ? COL.panel : COL.deepMaroon,
+      COL.black,
+      DITHER.check25,
+      4,
+    );
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      raised: true,
+      light: safe ? COL.lime : COL.danger,
+      dark: COL.black,
+      thickness: 2,
+    });
+    stamp(g, safe ? GLYPH.shield : GLYPH.skull, rect.x + 10, rect.y + rect.h / 2, 1);
     const text = raid
       ? `RAID ~${raid} - DEF ${defense} - ${defense >= raid ? "you can hold" : "guard or board up"}`
       : `QUIET NIGHT - DEF ${defense} - safe to scavenge`;
     this.label(
-      rect.x + 8,
+      rect.x + 20,
       rect.y + rect.h / 2,
-      this.fit(text, rect.w - 16, Math.max(6.5, Math.min(9, rect.h * 0.32))),
-      Math.max(6.5, Math.min(9, rect.h * 0.32)),
-      safe ? GREEN_CSS : RED_CSS,
+      this.fit(text, rect.w - 26, 12),
+      12,
+      safe ? COL.lime : COL.white,
       0,
       0.5,
     );
@@ -924,19 +1148,19 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.root?.add(g);
     this.panel(g, rect);
     const survivor = this.selectedSurvivor();
-    this.label(rect.x + 6, rect.y + 4, `COMMAND - ${survivor ? survivor.name : "-"}`, 7, MUTED);
-    const top = rect.y + 16;
-    const height = Math.max(18, rect.h - 20);
+    this.label(rect.x + 6, rect.y + 4, `COMMAND - ${survivor ? survivor.name : "-"}`, 12, COL.accent);
+    const top = rect.y + 20;
+    const height = Math.max(20, rect.h - 26);
     const gap = 4;
     const width = (rect.w - 12 - gap * 4) / 5;
     ACTS.forEach((action, index) => {
-      const meta = ACT_META[action];
       this.drawButton(
         g,
         { x: rect.x + 6 + index * (width + gap), y: top, w: width, h: height },
         {
-          label: `${meta.icon} ${ACTION_SHORT[action]}`,
-          sub: height >= 30 ? `${index + 1}` : undefined,
+          label: ACTION_SHORT[action],
+          sub: height >= 34 ? `${index + 1}` : undefined,
+          glyph: ACTION_GLYPH[action],
           enabled: this.canAct() && Boolean(survivor),
           active: survivor?.action.type === action,
           onClick: () =>
@@ -958,20 +1182,18 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
       const active =
         survivor?.action.type === "scavenge" && (survivor.action.zone ?? "market") === zoneId;
       const boosted = this.session.state.level.boost === zoneId;
-      this.drawButton(
-        g,
-        { x: rect.x + 6 + index * (width + gap), y: rect.y + 4, w: width, h: Math.max(16, rect.h - 8) },
-        {
-          label: `${zone.label}${boosted ? " \u2605" : ""}`,
-          sub: `${Math.round(zone.risk * 100)}%`,
-          enabled: this.canAct() && Boolean(survivor),
-          active: active || this.hint?.zone === zoneId,
-          onClick: () => {
-            this.lastZone = zoneId;
-            this.assign({ type: "scavenge", zone: zoneId });
-          },
+      const button = { x: rect.x + 6 + index * (width + gap), y: rect.y + 4, w: width, h: Math.max(20, rect.h - 8) };
+      this.drawButton(g, button, {
+        label: zone.label,
+        sub: `${Math.round(zone.risk * 100)}%`,
+        enabled: this.canAct() && Boolean(survivor),
+        active: active || this.hint?.zone === zoneId,
+        onClick: () => {
+          this.lastZone = zoneId;
+          this.assign({ type: "scavenge", zone: zoneId });
         },
-      );
+      });
+      if (boosted) stamp(g, GLYPH.star, button.x + button.w - 7, button.y + 7, 1);
     });
   }
 
@@ -987,44 +1209,42 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.label(
       rect.x + 6,
       rect.y + 4,
-      this.fit(`BUNKER - READY ${ready}% - INVASION IN ${left}d`, rect.w - 12, 7),
-      7,
-      MUTED,
+      this.fit(`BUNKER - READY ${ready}% - INVASION IN ${left}d`, rect.w - 12, 12),
+      12,
+      COL.accent,
     );
 
     const gap = 4;
     const slots = st.bunker.rooms;
-    const top = rect.y + 15;
-    const slotH = Math.max(14, Math.min(22, rect.h * 0.2));
-    const slotW = Math.min(38, (rect.w - 12 - gap * (slots.length - 1)) / slots.length);
+    const top = rect.y + 20;
+    const slotH = Math.max(18, Math.min(24, rect.h * 0.2));
+    const slotW = Math.min(42, (rect.w - 12 - gap * (slots.length - 1)) / slots.length);
     slots.forEach((room, index) => {
       const x = rect.x + 6 + index * (slotW + gap);
       const selected = index === this.selectedRoom;
-      g.fillStyle(room.damaged ? 0x3a1d1d : room.dug ? 0x16233c : 0x241c14, 1);
-      g.fillRoundedRect(x, top, slotW, slotH, 3);
-      g.lineStyle(1, selected ? BLUE : room.damaged ? RED : EDGE, 1);
-      g.strokeRoundedRect(x, top, slotW, slotH, 3);
-      const center = { x: x + slotW / 2, y: top + slotH / 2 };
+      // Sunken room well: soil, dug floor or damaged rubble.
+      wellRect(g, x, top, slotW, slotH, room.damaged ? COL.deepMaroon : room.dug ? COL.deepNavy : COL.deepGray, {
+        light: selected ? COL.accent : room.damaged ? COL.danger : COL.chromeLight,
+        dark: COL.black,
+        thickness: 2,
+      });
+      if (!room.dug && !room.damaged) {
+        ditherFill(g, x + 2, top + 2, slotW - 4, slotH - 4, COL.deepGray, COL.black, DITHER.check50, 2);
+      }
+      const cx = x + slotW / 2;
+      const cy = top + slotH / 2;
       if (room.damaged) {
-        this.label(center.x, center.y, "!", Math.min(10, slotH * 0.6), RED_CSS, 0.5, 0.5);
+        stamp(g, GLYPH.alert, cx, cy, 2);
       } else if (room.facility) {
-        this.label(
-          center.x,
-          center.y,
-          FACILITY_META[room.facility].icon,
-          Math.min(10, slotH * 0.6),
-          TEXT,
-          0.5,
-          0.5,
-        );
+        stamp(g, GLYPH[room.facility], cx, cy, 2);
       } else if (!room.dug) {
-        this.label(center.x, center.y, "\u00b7", 8, "#6b7280", 0.5, 0.5);
+        pixelRect(g, cx - 1, cy - 1, 3, 3, COL.brownLight);
       }
       if (st.bunker.scouted && room.cache) {
-        this.label(x + slotW - 4, top + 3, "\u25cf", 5, AMBER_CSS, 0.5, 0.5);
+        pixelRect(g, x + slotW - 6, top + 3, 3, 3, COL.reward);
       }
       const zone = this.add
-        .zone(center.x, center.y, slotW, slotH)
+        .zone(cx, cy, slotW, slotH)
         .setInteractive({ useHandCursor: true });
       zone.on("pointerdown", () => {
         this.selectedRoom = index;
@@ -1034,40 +1254,45 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     });
 
     const targetY = top + slotH + 4;
-    const stock = checks.stock.map((entry) => `${entry.res[0]?.toUpperCase()}${entry.have}/${entry.need}`).join(" ");
+    const stock = checks.stock
+      .map((entry) => `${entry.res[0]?.toUpperCase()}${entry.have}/${entry.need}`)
+      .join(" ");
     this.label(
       rect.x + 6,
       targetY,
       this.fit(
         `DIG ${checks.dug}/${checks.dugTarget} - FAC ${checks.facilities}/${checks.facilityTarget} - ${stock}`,
         rect.w - 12,
-        6.5,
+        12,
       ),
-      6.5,
-      TEXT,
+      12,
+      COL.text,
     );
 
-    const rowH = Math.max(16, Math.min(22, rect.h * 0.18));
+    const rowH = Math.max(18, Math.min(24, rect.h * 0.18));
     const rowY = rect.y + rect.h - rowH - 4;
-    const palY = targetY + 11;
-    const palH = rowY - palY - 3;
-    if (palH >= 10) {
+    const palY = targetY + 16;
+    const palH = rowY - palY - 4;
+    if (palH >= 16) {
       const palW = (rect.w - 12 - gap * (FACILITY_ORDER.length - 1)) / FACILITY_ORDER.length;
       FACILITY_ORDER.forEach((id, index) => {
         const x = rect.x + 6 + index * (palW + gap);
         const active = this.selectedFacility === id;
-        g.fillStyle(active ? 0x1e3a5f : 0x16233c, 1);
-        g.fillRoundedRect(x, palY, palW, palH, 3);
-        g.lineStyle(1, active ? BLUE : EDGE, 1);
-        g.strokeRoundedRect(x, palY, palW, palH, 3);
-        const meta = FACILITY_META[id];
+        bevelRect(g, x, palY, palW, palH, {
+          fill: active ? COL.navy : COL.panel,
+          raised: true,
+          light: active ? COL.accent : COL.chromeLight,
+          dark: COL.chromeDark,
+          thickness: active ? 2 : 1,
+        });
+        stamp(g, GLYPH[id], x + 6, palY + palH / 2, 1);
         this.label(
-          x + palW / 2,
+          x + 12,
           palY + palH / 2,
-          this.fit(`${meta.icon}${meta.label.slice(0, 4)}`, palW - 2, Math.max(5.5, Math.min(7.5, palH * 0.5))),
-          Math.max(5.5, Math.min(7.5, palH * 0.5)),
-          active ? TEXT : MUTED,
-          0.5,
+          this.fit(FACILITY_META[id].label.slice(0, 4), palW - 14, 12),
+          12,
+          active ? COL.accent : COL.chromeLight,
+          0,
           0.5,
         );
         const zone = this.add
@@ -1088,7 +1313,7 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
         run: () => this.assign({ type: "dig", zone: null, room: this.selectedRoom }),
       },
       {
-        label: `Build ${FACILITY_META[this.selectedFacility].icon}`,
+        label: `Build ${FACILITY_META[this.selectedFacility].label.slice(0, 4)}`,
         run: () =>
           this.assign({
             type: "build",
@@ -1121,7 +1346,8 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
       g,
       { x: rect.x + half + 4, y: rect.y, w: half, h: rect.h },
       {
-        label: this.session.onlineReady ? "Waiting for teammate" : `End Day ${this.session.state.day} \u23CE`,
+        label: this.session.onlineReady ? "Waiting for teammate" : `End Day ${this.session.state.day}`,
+        sub: rect.h >= 36 && !this.session.onlineReady ? "Enter / Space" : undefined,
         enabled: this.canAct(),
         primary: true,
         onClick: () => this.endDay(),
@@ -1130,28 +1356,45 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
   }
 
   private drawButton(g: Phaser.GameObjects.Graphics, rect: Rect, options: ButtonOptions): void {
-    g.fillStyle(options.active ? 0x1e3a5f : options.primary ? 0x1d4ed8 : 0x16233c, options.enabled || options.active ? 1 : 0.4);
-    g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 5);
-    g.lineStyle(1, options.active || options.primary ? BLUE : EDGE, options.enabled || options.active ? 1 : 0.3);
-    g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 5);
-    const mainSize = Math.max(6, Math.min(9.5, rect.h * 0.32));
+    const live = options.enabled || options.active;
+    // Disabled controls are dithered, never alpha-faded.
+    if (!live) {
+      ditherFill(g, rect.x, rect.y, rect.w, rect.h, COL.deepGray, COL.black, DITHER.check50, 2);
+    } else {
+      pixelRect(g, rect.x, rect.y, rect.w, rect.h, options.active || options.primary ? COL.navy : COL.panel);
+    }
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      raised: true,
+      light: options.active || options.primary ? COL.accent : COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+
+    const cx = rect.x + rect.w / 2;
+    const hasGlyph = Boolean(options.glyph) && rect.w >= 54 && rect.h >= 24;
+    const hasSub = Boolean(options.sub) && rect.h >= 34;
+    if (options.glyph && hasGlyph) {
+      stamp(g, options.glyph, rect.x + 8, rect.y + rect.h / 2, 1);
+    }
+    const labelX = options.glyph && hasGlyph ? rect.x + 14 : cx;
+    const labelOrigin = options.glyph && hasGlyph ? 0 : 0.5;
     this.label(
-      rect.x + rect.w / 2,
-      rect.y + rect.h * (options.sub ? 0.34 : 0.5),
-      this.fit(options.label, rect.w - 4, mainSize),
-      mainSize,
-      options.enabled || options.active ? TEXT : "#64748b",
-      0.5,
+      labelX,
+      rect.y + rect.h * (hasSub ? 0.34 : 0.5),
+      this.fit(options.label, rect.w - (hasGlyph ? 18 : 4), 12),
+      12,
+      live ? COL.text : COL.gray,
+      labelOrigin,
       0.5,
     );
-    if (options.sub) {
+    if (hasSub && options.sub) {
       this.label(
-        rect.x + rect.w / 2,
-        rect.y + rect.h * 0.7,
+        labelX,
+        rect.y + rect.h * 0.72,
         options.sub,
-        Math.max(5.5, mainSize * 0.75),
-        MUTED,
-        0.5,
+        12,
+        COL.chromeLight,
+        labelOrigin,
         0.5,
       );
     }
@@ -1171,21 +1414,20 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const g = this.add.graphics();
     this.root?.add(g);
     this.panel(g, rect);
-    this.label(rect.x + 6, rect.y + 4, "LAST DAY", 7, MUTED);
+    this.label(rect.x + 6, rect.y + 4, "LAST DAY", 12, COL.accent);
     const lines = this.session.state.report.length
       ? this.session.state.report
       : ["Assign one action per survivor, then End Day."];
-    const size = 7;
-    const lineHeight = Math.max(9, size + 3);
-    const maxLines = Math.max(1, Math.floor((rect.h - 16) / lineHeight));
+    const lineHeight = 15;
+    const maxLines = Math.max(1, Math.floor((rect.h - 20) / lineHeight));
     const shown = lines.slice(-maxLines);
     shown.forEach((line, index) => {
       this.label(
         rect.x + 7,
-        rect.y + 15 + index * lineHeight,
-        this.fit(line, rect.w - 14, size),
-        size,
-        TEXT,
+        rect.y + 19 + index * lineHeight,
+        this.fit(line, rect.w - 14, 12),
+        12,
+        COL.text,
       );
     });
   }
@@ -1195,17 +1437,19 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     const g = this.add.graphics();
     this.root?.add(g);
     this.panel(g, rect);
-    this.label(rect.x + 6, rect.y + 4, "PLAN CHECK", 7, MUTED);
+    this.label(rect.x + 6, rect.y + 4, "PLAN CHECK", 12, COL.accent);
     const items = checklist(this.session.state);
-    const lineHeight = 10;
-    const maxLines = Math.max(1, Math.floor((rect.h - 16) / lineHeight));
+    const lineHeight = 16;
+    const maxLines = Math.max(1, Math.floor((rect.h - 20) / lineHeight));
     items.slice(0, maxLines).forEach((item, index) => {
+      const y = rect.y + 21 + index * lineHeight;
+      stamp(g, item.done ? GLYPH.check : GLYPH.box, rect.x + 10, y + 5, 1);
       this.label(
-        rect.x + 7,
-        rect.y + 15 + index * lineHeight,
-        this.fit(`${item.done ? "\u2713" : "\u25CB"} ${item.text}`, rect.w - 14, 7),
-        7,
-        item.done ? GREEN_CSS : MUTED,
+        rect.x + 18,
+        y,
+        this.fit(item.text, rect.w - 24, 12),
+        12,
+        item.done ? COL.lime : COL.chromeLight,
       );
     });
   }

@@ -81,7 +81,7 @@ function helpBody(): HTMLElement {
       "No overlap at all collapses the tower. Reach the target height to win the level.",
     ]),
     section("Turns", [
-      "You alternate drops with the bot on one shared tower - purple blocks are yours, amber blocks are the bot's.",
+      "You alternate drops with the bot on one shared tower - cyan blocks are yours, magenta blocks are the bot's.",
       "Whoever places the target-th block wins. A collapsed tower hands the win to the opponent.",
       "Levels 1-100 are the handcrafted campaign; 101+ is the deterministic endless generator.",
     ]),
@@ -105,6 +105,7 @@ export const stackTowerGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "height", label: "HEIGHT", initial: "0" },

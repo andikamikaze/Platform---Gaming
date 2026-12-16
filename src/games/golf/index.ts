@@ -84,6 +84,11 @@ function helpBody(): HTMLElement {
       "Putt the ball into the cup within the level's target strokes. Water costs a penalty stroke and resets the ball; sand slows the roll; wind nudges it.",
       "Each hole caps at 8 strokes. The rival target is the score to beat for bragging rights.",
     ]),
+    section("Reading the table", [
+      "The fairway is green, sand is the tan patch, water is the blue patch and the white lines are walls you bounce off. The flag stamps the cup.",
+      "The aim arrow shows the angle in degrees; the segmented meter on the left fills bottom-up while you charge.",
+      "Wind is an arrow plus its x,y values - the arrow points the way the ball gets pushed. Calm wind shows a dash and WIND CALM.",
+    ]),
     section("Desktop", [
       "Move the mouse over the course to point the aim arrow.",
       "Hold the left mouse button to charge the power bar, release to putt. Keep moving while holding to fine-tune the aim.",
@@ -98,6 +103,10 @@ function helpBody(): HTMLElement {
       "Levels 1-100 are the handcrafted holes from the original game, grouped into difficulty tiers with wind, sand, tighter cups and extra walls.",
       "Level 101+ is the endless deterministic generator with rising conditions.",
       "Clearing a level with a lower stroke count saves a new best. Progress uses gamespace.v2.golf (old progress is reset).",
+    ]),
+    section("HUD", [
+      "LEVEL is your progress, PAR and TARGET are the hole's numbers, STROKES is your count, RIVAL is the rival's target, WIND is the x,y push and BEST is your saved score.",
+      "MODE shows Aim, Charge %, Roll or Done. STATUS carries hints, splashes and results.",
     ]),
   );
 }
@@ -114,6 +123,7 @@ export const golfMiniGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "par", label: "PAR", initial: "2" },

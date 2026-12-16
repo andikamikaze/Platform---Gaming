@@ -98,10 +98,36 @@ vi.mock("phaser", () => {
     }
   }
 
+  class TileSpriteStub {
+    setOrigin(..._args: unknown[]): this {
+      return this;
+    }
+    setDepth(..._args: unknown[]): this {
+      return this;
+    }
+    setSize(..._args: unknown[]): this {
+      return this;
+    }
+  }
+
   class SceneStub {
+    private readonly made = new Set<string>();
     add = {
       graphics: (..._args: unknown[]): NodeStub => new NodeStub(),
       text: (..._args: unknown[]): NodeStub => new NodeStub(),
+      tileSprite: (..._args: unknown[]): TileSpriteStub => new TileSpriteStub(),
+    };
+    textures = {
+      exists: (key: string): boolean => this.made.has(key),
+      createCanvas: (
+        key: string,
+      ): { context: { fillStyle: string; fillRect: () => void }; refresh: () => void } => {
+        this.made.add(key);
+        return {
+          context: { fillStyle: "", fillRect: () => undefined },
+          refresh: () => undefined,
+        };
+      },
     };
     scale = {
       width: 960,
@@ -254,6 +280,25 @@ describe("hexa-polis scene", () => {
     expect(shell.isDialogOpen("result")).toBe(true);
     scene.nextLevel();
     expect(shell.isDialogOpen("result")).toBe(false);
+    shell.destroy();
+  });
+
+  it("lays out the compact 360px view above the touch-pad reserve", () => {
+    const { shell, scene } = mount();
+    shell.hideDialog("faction");
+    const scale = (scene as unknown as { scale: { width: number; height: number } }).scale;
+    scale.width = 360;
+    scale.height = 443;
+    scene.restartLevel();
+    const view = scene as unknown as {
+      hexSize: number;
+      resY(): number;
+      infoY(): number;
+    };
+    expect(view.hexSize).toBeGreaterThanOrEqual(8);
+    // Resource strip sits below the board, info panel below it, pad reserve last.
+    expect(view.resY()).toBeGreaterThanOrEqual(64 + 80);
+    expect(view.infoY() + 50).toBeLessThanOrEqual(443 - 96);
     shell.destroy();
   });
 });

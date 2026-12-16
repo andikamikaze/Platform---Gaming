@@ -1,34 +1,85 @@
 /*
  * Phaser view for Golf. Rules, physics and campaign state live in
- * logic.ts/session.ts; this file draws the course and turns pointer, keyboard
- * and touch-pad input into putts.
+ * logic.ts/session.ts; this file draws the course as a VGA "course table" and
+ * turns pointer, keyboard and touch-pad input into putts.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { BALL_R, VIEW_H_VISIBLE, VIEW_W, VIEW_Y, type Vec } from "./logic";
+import { BALL_R, VIEW_H_VISIBLE, VIEW_W, VIEW_Y, clamp, type Vec } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { GolfSession, type GolfCheatKey, type GolfResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
+const C = cartridge("golf");
+const BACKGROUND = MIX.deepGreen;
 
-const FAIR = 0x14532d;
-const FAIR_EDGE = 0x052e16;
-const WALL = 0xe2e8f0;
-const WATER = 0x2563eb;
-const WAVE = 0xdbeafe;
-const SAND = 0xd6b25e;
-const CUP = 0x0b1020;
-const FLAG = 0xef4444;
-const INK = 0x0f172a;
-const BALL = 0xf8fafc;
-const AIM = 0xfde047;
-const METER_BG = 0x1f2a55;
-const METER_EDGE = 0x8792c8;
+/* Course-table roles: every colour is a VGA step or a cartridge role. */
+const ROUGH = C.fieldDeep;
+const FAIRWAY = C.field;
+const FAIRWAY_SHADE = MIX.deepGreen;
+const SAND = C.surface;
+const SAND_DEEP = C.surfaceDeep;
+const WATER = VGA.blue;
+const WATER_DEEP = VGA.navy;
+const WATER_WAVE = VGA.cyan;
+const WALL = C.paper;
+const BALL = C.paper;
+const AIM = C.accent;
+const METER_BG = MIX.night;
+const METER_EDGE = VGA.gray;
+
+const TEXT = {
+  white: hex(VGA.white),
+  silver: hex(MIX.silverLight),
+  accent: hex(AIM),
+} as const;
+
+/** 12x20 pin: white pole with a red pennant, stamped beside the cup. */
+const FLAG_ROWS: readonly string[] = [
+  "W...........",
+  "W...........",
+  "WRRRRR......",
+  "WRRRRRR.....",
+  "WRRRRRRR....",
+  "WRRRRRRRR...",
+  "WRRRRRRR....",
+  "WRRRRRR.....",
+  "WRRRRR......",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+  "W...........",
+];
+const FLAG_PALETTE: Record<string, number> = { W: VGA.white, R: C.rival };
 
 const HUD_INTERVAL_MS = 150;
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export interface GolfSceneHooks {
   onHelp: () => void;
@@ -40,12 +91,15 @@ export class GolfMiniScene extends Phaser.Scene {
   private readonly hooks: GolfSceneHooks;
   private readonly session: GolfSession;
 
+  private backdrop: Phaser.GameObjects.TileSprite | null = null;
+  private frameGraphics: Phaser.GameObjects.Graphics | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private courseLayer: Phaser.GameObjects.Container | null = null;
   private ballGraphics: Phaser.GameObjects.Graphics | null = null;
   private aimGraphics: Phaser.GameObjects.Graphics | null = null;
   private meterGraphics: Phaser.GameObjects.Graphics | null = null;
   private meterValue: Phaser.GameObjects.Text | null = null;
+  private aimLabel: Phaser.GameObjects.Text | null = null;
 
   private boardScale = 1;
   private boardOffsetX = 0;
@@ -69,18 +123,32 @@ export class GolfMiniScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.backdrop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "golf-rough", ROUGH, VGA.green, DITHER.check25, 2),
+      )
+      .setOrigin(0);
+    this.frameGraphics = this.add.graphics();
     this.boardLayer = this.add.container(0, 0);
     this.courseLayer = this.add.container(0, 0);
     this.ballGraphics = this.add.graphics();
     this.aimGraphics = this.add.graphics();
     this.meterGraphics = this.add.graphics();
     this.meterValue = this.add
-      .text(14, 338, "0", { fontFamily: MONO, fontSize: "11px", color: "#9ca3af" })
+      .text(14, 338, "0", pixelTextStyle(12, TEXT.white, { bold: true }))
+      .setOrigin(0.5, 0.5);
+    this.aimLabel = this.add
+      .text(0, 0, "", pixelTextStyle(12, TEXT.accent, { bold: true }))
       .setOrigin(0.5, 0.5);
     this.boardLayer.add([
       this.courseLayer,
       this.ballGraphics,
       this.aimGraphics,
+      this.aimLabel,
       this.meterGraphics,
       this.meterValue,
     ]);
@@ -207,6 +275,8 @@ export class GolfMiniScene extends Phaser.Scene {
     this.boardLayer
       ?.setPosition(this.boardOffsetX, this.boardOffsetY - VIEW_Y * this.boardScale)
       .setScale(this.boardScale);
+    this.backdrop?.setSize(width, height);
+    this.drawFrame();
   }
 
   private toBoard(pointer: Phaser.Input.Pointer): Vec {
@@ -460,6 +530,41 @@ export class GolfMiniScene extends Phaser.Scene {
 
   /* -------------------------------- rendering ------------------------------- */
 
+  /** Wooden course-table frame around the visible board; redrawn on layout only. */
+  private drawFrame(): void {
+    const g = this.frameGraphics;
+    if (!g) return;
+    g.clear();
+    const x = Math.round(this.boardOffsetX);
+    const y = Math.round(this.boardOffsetY);
+    const w = Math.round(VIEW_W * this.boardScale);
+    const h = Math.round(VIEW_H_VISIBLE * this.boardScale);
+    if (w <= 0 || h <= 0) return;
+
+    hardShadow(g, x - 6, y - 6, w + 12, h + 12, 3, VGA.black);
+    bevelRect(g, x - 6, y - 6, w + 12, h + 12, {
+      fill: MIX.brown,
+      light: MIX.brownLight,
+      dark: MIX.deepMaroon,
+      thickness: 3,
+    });
+    bevelRect(g, x - 2, y - 2, w + 4, h + 4, {
+      raised: false,
+      light: MIX.brownLight,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    for (const [sx, sy] of [
+      [x - 4, y - 4],
+      [x + w + 1, y - 4],
+      [x - 4, y + h + 1],
+      [x + w + 1, y + h + 1],
+    ] as const) {
+      pixelRect(g, sx, sy, 3, 3, MIX.brownLight);
+      pixelRect(g, sx, sy, 1, 1, VGA.white);
+    }
+  }
+
   private drawStatic(force = false): void {
     const layer = this.courseLayer;
     if (!layer) return;
@@ -472,62 +577,110 @@ export class GolfMiniScene extends Phaser.Scene {
     const cupR = this.session.level.arena.cupR;
     const graphics = this.add.graphics();
 
-    const points = hole.poly.map((point) => new Phaser.Math.Vector2(point[0], point[1]));
-    graphics.fillStyle(FAIR, 1);
-    graphics.lineStyle(4, FAIR_EDGE, 1);
-    graphics.fillPoints(points, true);
-    graphics.strokePoints(points, true);
-
-    graphics.fillStyle(SAND, 0.95);
-    for (const rect of hole.sand) graphics.fillRect(rect[0], rect[1], rect[2], rect[3]);
-
-    for (const rect of hole.water) {
-      graphics.fillStyle(WATER, 0.9);
-      graphics.fillRect(rect[0], rect[1], rect[2], rect[3]);
-      graphics.lineStyle(1.6, WAVE, 0.4);
-      graphics.lineBetween(rect[0] + 8, rect[1] + rect[3] * 0.4, rect[0] + rect[2] - 8, rect[1] + rect[3] * 0.4);
+    const poly = hole.poly.map(([x, y]) => [x, y] as [number, number]);
+    fillPolygon(graphics, poly, FAIRWAY);
+    ditherPolygon(graphics, poly, FAIRWAY_SHADE, { rowStep: 6, period: 12, duty: 4 });
+    for (let i = 0; i < poly.length; i += 1) {
+      const from = poly[i];
+      const to = poly[(i + 1) % poly.length];
+      if (from && to) pixelLine(graphics, from[0], from[1], to[0], to[1], ROUGH, 3);
     }
 
-    graphics.lineStyle(5, WALL, 1);
-    for (const wall of hole.walls) graphics.lineBetween(wall[0], wall[1], wall[2], wall[3]);
+    for (const rect of hole.sand) this.drawSand(graphics, rect);
+    for (const rect of hole.water) this.drawWater(graphics, rect);
+    for (const wall of hole.walls) {
+      pixelLine(graphics, wall[0], wall[1], wall[2], wall[3], VGA.black, 5);
+      pixelLine(graphics, wall[0], wall[1], wall[2], wall[3], WALL, 3);
+    }
 
-    graphics.fillStyle(BALL, 0.5);
-    graphics.fillCircle(hole.tee.x, hole.tee.y, 3);
+    // Tee spot: a stamped target dot.
+    pixelEllipse(graphics, hole.tee.x, hole.tee.y, 4, 4, C.paper);
+    pixelEllipseOutline(graphics, hole.tee.x, hole.tee.y, 4, 4, VGA.black, 1);
+    pixelEllipse(graphics, hole.tee.x, hole.tee.y, 1, 1, VGA.black);
 
-    graphics.fillStyle(CUP, 1);
-    graphics.fillCircle(hole.cup.x, hole.cup.y, cupR);
-    graphics.lineStyle(1.5, 0xf8fafc, 1);
-    graphics.strokeCircle(hole.cup.x, hole.cup.y, cupR);
-    graphics.lineStyle(2, 0xf8fafc, 1);
-    graphics.lineBetween(hole.cup.x, hole.cup.y - 4, hole.cup.x, hole.cup.y - 30);
-    graphics.fillStyle(FLAG, 1);
-    graphics.fillTriangle(
-      hole.cup.x,
-      hole.cup.y - 30,
-      hole.cup.x + 16,
-      hole.cup.y - 24,
-      hole.cup.x,
-      hole.cup.y - 18,
-    );
+    // Hole rim plus the stamped pin.
+    pixelEllipse(graphics, hole.cup.x, hole.cup.y, cupR, cupR, VGA.black);
+    pixelEllipseOutline(graphics, hole.cup.x, hole.cup.y, cupR, cupR, C.paper, 2);
+    stampSprite(graphics, FLAG_ROWS, FLAG_PALETTE, hole.cup.x + 6, hole.cup.y - 9, 1);
+
     layer.add(graphics);
 
     layer.add(
       this.add
-        .text(280, 78, `L${this.session.levelIndex}: ${this.session.level.name}`, {
-          fontFamily: MONO,
-          fontSize: "12px",
-          color: "#d1fae5",
-        })
-        .setOrigin(0.5),
+        .text(
+          44,
+          50,
+          `L${this.session.levelIndex}: ${this.session.level.name}`,
+          pixelTextStyle(12, TEXT.white),
+        )
+        .setOrigin(0, 0.5),
     );
+    this.drawWind(layer);
+  }
+
+  /** Wind as direction arrow plus values, never colour alone. */
+  private drawWind(layer: Phaser.GameObjects.Container): void {
+    const { windX, windY } = this.session.level.arena;
+    const magnitude = Math.hypot(windX, windY);
+    const graphics = this.add.graphics();
+    const cx = 430;
+    const cy = 50;
+    if (magnitude < 0.01) {
+      pixelRect(graphics, cx - 8, cy - 1, 16, 2, WALL);
+    } else {
+      const ux = windX / magnitude;
+      const uy = windY / magnitude;
+      const length = 10 + Math.min(12, magnitude);
+      const tipX = cx + ux * length;
+      const tipY = cy + uy * length;
+      pixelLine(graphics, cx - ux * length, cy - uy * length, tipX, tipY, WALL, 2);
+      pixelLine(graphics, tipX, tipY, tipX - ux * 6 - uy * 4, tipY - uy * 6 + ux * 4, WALL, 2);
+      pixelLine(graphics, tipX, tipY, tipX - ux * 6 + uy * 4, tipY - uy * 6 - ux * 4, WALL, 2);
+    }
+    layer.add(graphics);
+    layer.add(
+      this.add
+        .text(516, 50, magnitude < 0.01 ? "WIND CALM" : `WIND ${windX},${windY}`, pixelTextStyle(12, TEXT.white))
+        .setOrigin(1, 0.5),
+    );
+  }
+
+  private drawSand(graphics: Phaser.GameObjects.Graphics, rect: readonly [number, number, number, number]): void {
+    const [x, y, w, h] = rect;
+    if (w <= 0 || h <= 0) return;
+    ditherFill(graphics, x, y, w, h, SAND, SAND_DEEP, DITHER.check25, 2);
+    pixelRect(graphics, x, y, w, 1, SAND_DEEP);
+    pixelRect(graphics, x, y + h - 1, w, 1, SAND_DEEP);
+    pixelRect(graphics, x, y, 1, h, SAND_DEEP);
+    pixelRect(graphics, x + w - 1, y, 1, h, SAND_DEEP);
+    for (let sx = x + 4; sx < x + w - 3; sx += 9) {
+      for (let sy = y + 4; sy < y + h - 3; sy += 7) {
+        pixelRect(graphics, sx, sy, 2, 1, SAND_DEEP);
+      }
+    }
+  }
+
+  private drawWater(graphics: Phaser.GameObjects.Graphics, rect: readonly [number, number, number, number]): void {
+    const [x, y, w, h] = rect;
+    if (w <= 0 || h <= 0) return;
+    ditherFill(graphics, x, y, w, h, WATER, WATER_DEEP, DITHER.check50, 2);
+    pixelRect(graphics, x, y, w, 1, WATER_WAVE);
+    for (let wy = y + 5; wy < y + h - 3; wy += 8) {
+      for (let wx = x + 5; wx < x + w - 5; wx += 18) {
+        pixelRect(graphics, wx, wy, Math.min(8, x + w - 2 - wx), 1, WATER_WAVE);
+      }
+    }
   }
 
   private drawMeterLabels(): void {
     const layer = this.boardLayer;
     if (!layer) return;
-    const style = { fontFamily: MONO, fontSize: "11px", color: "#9ca3af" } as const;
-    layer.add(this.add.text(14, 112, "Pwr", style).setOrigin(0.5));
-    layer.add(this.add.text(14, 364, "HOLD & RELEASE", { ...style, fontSize: "9px", color: "#6b7280" }).setOrigin(0, 0.5));
+    layer.add(this.add.text(14, 110, "PWR", pixelTextStyle(12, TEXT.silver, { bold: true })).setOrigin(0.5));
+    layer.add(
+      this.add
+        .text(14, 364, "HOLD & RELEASE", pixelTextStyle(12, TEXT.silver))
+        .setOrigin(0, 0.5),
+    );
   }
 
   private redrawBall(): void {
@@ -535,34 +688,45 @@ export class GolfMiniScene extends Phaser.Scene {
     if (!graphics) return;
     graphics.clear();
     const ball = this.session.ball;
-    graphics.fillStyle(BALL, 1);
-    graphics.fillCircle(ball.x, ball.y, BALL_R);
-    graphics.lineStyle(1.2, INK, 1);
-    graphics.strokeCircle(ball.x, ball.y, BALL_R);
+    pixelEllipse(graphics, ball.x + 2, ball.y + 2, BALL_R - 2, BALL_R - 3, VGA.black);
+    pixelEllipse(graphics, ball.x, ball.y, BALL_R, BALL_R, BALL);
+    pixelEllipseOutline(graphics, ball.x, ball.y, BALL_R, BALL_R, VGA.black, 1);
+    pixelRect(graphics, ball.x - 3, ball.y - 4, 2, 2, VGA.silver);
   }
 
   private redrawAim(): void {
     const graphics = this.aimGraphics;
-    if (!graphics) return;
+    const label = this.aimLabel;
+    if (!graphics || !label) return;
     graphics.clear();
-    if (!this.session.canAim || this.frozen()) return;
+    if (!this.session.canAim || this.frozen()) {
+      if (label.text !== "") label.setText("");
+      return;
+    }
     const ball = this.session.ball;
     const angle = (this.session.aimAngle * Math.PI) / 180;
     const ux = Math.cos(angle);
     const uy = Math.sin(angle);
     const length = 26 + 40 * (this.session.charging ? this.session.power : 0);
-    const start = 10;
+    const start = BALL_R + 4;
     const end = start + length;
-    graphics.lineStyle(2.5, AIM, 1);
-    graphics.lineBetween(ball.x + ux * start, ball.y + uy * start, ball.x + ux * end, ball.y + uy * end);
-    graphics.fillStyle(AIM, 1);
-    graphics.fillTriangle(
-      ball.x + ux * (end - 8) - uy * 6,
-      ball.y + uy * (end - 8) + ux * 6,
-      ball.x + ux * (end + 6),
-      ball.y + uy * (end + 6),
-      ball.x + ux * (end - 8) + uy * 6,
-      ball.y + uy * (end - 8) - ux * 6,
+
+    // Discrete trajectory dots: no alpha, the spacing carries the fade.
+    for (let t = start; t < end; t += 7) {
+      const size = Math.floor(t / 7) % 3 === 0 ? 3 : 2;
+      pixelRect(graphics, ball.x + ux * t, ball.y + uy * t, size, size, AIM);
+    }
+
+    const tipX = ball.x + ux * end;
+    const tipY = ball.y + uy * end;
+    pixelLine(graphics, tipX, tipY, tipX - ux * 10 - uy * 6, tipY - uy * 10 + ux * 6, AIM, 2);
+    pixelLine(graphics, tipX, tipY, tipX - ux * 10 + uy * 6, tipY - uy * 10 - ux * 6, AIM, 2);
+
+    const text = `${Math.round(this.session.aimAngle)}\u00b0`;
+    if (label.text !== text) label.setText(text);
+    label.setPosition(
+      clamp(tipX + ux * 18, 20, VIEW_W - 20),
+      clamp(tipY + uy * 18, VIEW_Y + 12, VIEW_Y + VIEW_H_VISIBLE - 12),
     );
   }
 
@@ -570,17 +734,43 @@ export class GolfMiniScene extends Phaser.Scene {
     const graphics = this.meterGraphics;
     if (!graphics) return;
     graphics.clear();
-    graphics.fillStyle(METER_BG, 1);
-    graphics.lineStyle(1.5, METER_EDGE, 1);
-    graphics.fillRoundedRect(6, 120, 16, 200, 4);
-    graphics.strokeRoundedRect(6, 120, 16, 200, 4);
+    const x = 6;
+    const y = 120;
+    const w = 16;
+    const h = 200;
+    wellRect(graphics, x, y, w, h, METER_BG, {
+      thickness: 2,
+      light: METER_EDGE,
+      dark: VGA.black,
+    });
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = w - 6;
+    const innerH = h - 6;
+    const segments = 24;
+    const gap = 2;
+    const segmentH = Math.floor((innerH - gap * (segments - 1)) / segments);
     const power = this.session.power;
-    if (power > 0) {
-      const color = power < 0.5 ? 0xa3e635 : power < 0.8 ? 0xfbbf24 : 0xf87171;
-      graphics.fillStyle(color, 1);
-      graphics.fillRect(8.5, 318 - 194 * power, 11, 194 * power);
+    const lit = Math.round(power * segments);
+    for (let i = 0; i < segments; i += 1) {
+      const sy = innerY + innerH - (i + 1) * segmentH - i * gap;
+      const fraction = (i + 1) / segments;
+      const color =
+        i >= lit
+          ? MIX.deepGray
+          : fraction > 0.8
+            ? VGA.red
+            : fraction > 0.55
+              ? VGA.yellow
+              : VGA.lime;
+      pixelRect(graphics, innerX, sy, innerW, segmentH, color);
     }
-    this.meterValue?.setText(String(Math.round(power * 100)));
+    if (lit > 0) {
+      const markerY = innerY + innerH - lit * (segmentH + gap);
+      pixelRect(graphics, x - 2, markerY, w + 4, 1, VGA.white);
+    }
+    const value = String(Math.round(power * 100));
+    if (this.meterValue && this.meterValue.text !== value) this.meterValue.setText(value);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */

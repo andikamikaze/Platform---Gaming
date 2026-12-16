@@ -112,18 +112,23 @@ function helpBody(): HTMLElement {
     section("Goal", [
       "Win 100 handcrafted arena campaign levels. Each level sets towers, AI deck/behavior and starting resources; level 101+ generates endless scenarios.",
       "Destroy more crowns than the enemy before the clock runs out, or destroy the King Tower.",
+      "Equal crowns at time-out goes to overtime: the first tower destroyed decides. If overtime ends even, the side with the healthiest remaining tower wins; equal towers is a draw.",
     ]),
     section("Controls", [
-      "Select a card in your hand, then click/tap your side of the arena to deploy it.",
-      "Spells can be cast anywhere. Troops and buildings deploy on your side of the river.",
-      "Keys 1-4 select a card, arrows/WASD move the deploy cursor, Enter/Space deploys.",
+      "Select a card in your hand (tap it or press 1-4), then click/tap the arena to deploy it.",
+      "Spells can be cast anywhere. Troops and buildings deploy on your side of the river; when an enemy princess tower falls, that lane opens past the river.",
+      "Arrows/WASD move the deploy cursor, Enter/Space deploys the selected card.",
       "I hint, H help, C cheats, P/Esc pause, R restart, B toggle the touch pad.",
     ]),
     section("Rules", [
-      "Elixir regenerates up to 10; the last minute is double elixir.",
+      "Elixir regenerates up to 10 and pays for every card; the last minute is double elixir.",
       "Princess Towers attack nearby enemies; the King Tower activates after damage.",
-      "Overtime is sudden death: the first tower destroyed wins.",
-      "A destroyed tower is a crown. A 2+ crown objective must be met at the end.",
+      "A destroyed tower is a crown. A 2+ crown objective must be met at the end or the level is lost.",
+    ]),
+    section("HUD", [
+      "LEVEL is the campaign level (the room code in a private duel); BEST is your best level and trophies (your seat in a room).",
+      "TIME counts down; ELIXIR is yours / 10; CROWNS is yours - the enemy's; NEXT is the next card in your cycle.",
+      "MODE shows 1v1, x2 (double elixir or overtime) or room; OBJECTIVE is the current win condition.",
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted table from the legacy game.",
@@ -131,7 +136,7 @@ function helpBody(): HTMLElement {
       "Trophies, best level and current level are saved in gamespace.v2.clash-royale; old progress is intentionally reset.",
     ]),
     section("Touch pad", [
-      "The d-pad moves the deploy cursor; Deploy plays the selected card, Card cycles the hand and Hint shows a tip.",
+      "The d-pad moves the deploy cursor; Deploy plays the selected card, Card cycles the selected card slot and Hint shows a tip.",
       "On touch screens you can also tap a card and tap the arena directly.",
     ]),
   );
@@ -149,6 +154,7 @@ export const clashRoyaleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "best", label: "BEST", initial: "1 \u00b7 0" },

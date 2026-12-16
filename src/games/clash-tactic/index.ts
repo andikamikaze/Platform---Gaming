@@ -159,10 +159,14 @@ function helpBody(): HTMLElement {
     ]),
     section("Traits (counted from your board)", traitLines),
     section("Controls", [
-      "Pointer / touch: tap cells, bench slots, shop cards and the action buttons.",
+      "Pointer / touch: tap a shop card to buy, tap a unit to select it, then tap a board cell or bench slot to move it. Tap the action buttons to reroll, sell, end deploy or ask for a hint.",
       "Keyboard: R restart, Ctrl+N next stage, Q reroll, X sell, Space end deploy, I hint.",
       "H help, C cheats, P or Esc pause.",
-      "Touch pad: Reroll, Sell, Battle (end deploy) and Hint.",
+      "Touch pad: Reroll, Sell, End Deploy and Hint - the same four actions as the on-screen buttons.",
+    ]),
+    section("HUD", [
+      "STAGE is your campaign stage and round (the room code in a private room); ELIXIR is your current elixir.",
+      "HP is your stage HP; BEST is your best unlocked stage (the round in a room); CAP is board units / cap; PHASE is Deploy, Battle, Clear or Lost.",
     ]),
     h(
       "table",
@@ -189,6 +193,7 @@ export const clashTacticGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "STAGE", initial: "L1 R1" },
       { key: "gold", label: "ELIXIR", initial: "0" },
@@ -202,7 +207,7 @@ export const clashTacticGame: GameDefinition = {
       actions: [
         { id: "reroll", label: "Reroll" },
         { id: "sell", label: "Sell", variant: "ghost" },
-        { id: "deploy", label: "Battle", variant: "primary" },
+        { id: "deploy", label: "End Deploy", variant: "primary" },
         { id: "hint", label: "Hint", variant: "ghost" },
       ],
     },

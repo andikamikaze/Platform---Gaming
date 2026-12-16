@@ -151,6 +151,7 @@ export const geographyQuizGame: GameDefinition = {
     description: "100 curated geography levels, then endless expeditions - capitals, continents and flags.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

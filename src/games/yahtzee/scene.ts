@@ -1,10 +1,26 @@
 /*
  * Phaser view for Yahtzee. Rules, scoring and the bot live in logic.ts;
  * campaign progress in session.ts. This file draws the dice table and the
- * scorecard, and turns pointer, keyboard and touch-pad input into actions.
+ * scorecard in the shared pixel kit (OS 9x chrome, dithered surfaces, VT323
+ * numbers), and turns pointer, keyboard and touch-pad input into actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CATS,
@@ -22,61 +38,46 @@ import {
 } from "./logic";
 import { YahtzeeSession, type YahtzeeLevelResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const PANEL_SOFT = tokenColor("color-surface-soft", "dark") ?? 0x1d2330;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT_HEX = tokenValue("color-primary", "dark") || "#7aa7ff";
-const SUCCESS_HEX = tokenValue("color-success", "dark") || "#3ecf8e";
-const WARNING_HEX = tokenValue("color-warning", "dark") || "#f0b357";
+const C = cartridge("yahtzee");
 
-const DIE_FACE = 0xf8fafc;
-const DIE_EDGE = 0xcbd5e1;
-const DIE_PIP = 0x0f172a;
-const DIE_HELD = 0xdbeafe;
+/* Table chrome. Yahtzee has no cartridge entry yet, so the neutral navy
+ * family carries the table and every accent stays inside the VGA set. */
+const DESK = C.fieldDeep;
+const DESK_DEEP = MIX.night;
+const TRAY = C.field;
+const TRAY_DEEP = C.fieldDeep;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const NAVY = VGA.navy;
+const GOLD = VGA.yellow;
+const HOLD_COLOR = VGA.yellow;
+const HINT_COLOR = VGA.green;
 
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  green: hex(VGA.green),
+  gold: hex(VGA.yellow),
+  silver: hex(MIX.silverLight),
+} as const;
+
+const HOLD_LIFT = 3;
 const RESULT_DELAY = 420;
 const PAD_RESERVE = 58;
-const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
-/* pip layout on a normalised die face (legacy PIP) */
-const PIPS: Readonly<Record<number, readonly (readonly [number, number])[]>> = {
-  0: [],
-  1: [[0.5, 0.5]],
-  2: [
-    [0.3, 0.3],
-    [0.7, 0.7],
-  ],
-  3: [
-    [0.3, 0.3],
-    [0.5, 0.5],
-    [0.7, 0.7],
-  ],
-  4: [
-    [0.3, 0.3],
-    [0.7, 0.3],
-    [0.3, 0.7],
-    [0.7, 0.7],
-  ],
-  5: [
-    [0.3, 0.3],
-    [0.7, 0.3],
-    [0.5, 0.5],
-    [0.3, 0.7],
-    [0.7, 0.7],
-  ],
-  6: [
-    [0.3, 0.25],
-    [0.7, 0.25],
-    [0.3, 0.5],
-    [0.7, 0.5],
-    [0.3, 0.75],
-    [0.7, 0.75],
-  ],
+/* 7x7 pip grids, stamped at an integer scale so every pip stays square. */
+const DIE_FACES: Readonly<Record<number, readonly string[]>> = {
+  1: [".......", ".......", ".......", "...o...", ".......", ".......", "......."],
+  2: [".......", ".o.....", ".......", ".......", ".......", ".....o.", "......."],
+  3: [".......", ".o.....", ".......", "...o...", ".......", ".....o.", "......."],
+  4: [".......", ".o...o.", ".......", ".......", ".......", ".o...o.", "......."],
+  5: [".......", ".o...o.", ".......", "...o...", ".......", ".o...o.", "......."],
+  6: [".......", ".o...o.", ".......", ".o...o.", ".......", ".o...o.", "......."],
 };
 
 interface Metrics {
@@ -116,6 +117,26 @@ interface CardRow {
   active?: boolean;
 }
 
+interface TextOptions {
+  family?: "ui" | "display";
+  bold?: boolean;
+}
+
+/** Clamp arbitrary layout sizes onto the tested pixel-font steps. */
+function snapTextSize(size: number): PixelTextSize {
+  if (size <= 13) return 12;
+  if (size <= 15) return 14;
+  if (size <= 20) return 16;
+  if (size <= 28) return 24;
+  return 32;
+}
+
+/** Trim a line to the room it has; the ellipsis keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
+}
+
 export interface YahtzeeSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
@@ -135,6 +156,7 @@ export class YahtzeeScene extends Phaser.Scene {
   private readonly hooks: YahtzeeSceneHooks;
   readonly session: YahtzeeSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private cardLayer: Phaser.GameObjects.Container | null = null;
   private infoLayer: Phaser.GameObjects.Container | null = null;
   private diceLayer: Phaser.GameObjects.Container | null = null;
@@ -148,6 +170,8 @@ export class YahtzeeScene extends Phaser.Scene {
   private rollingFaces: number[] = [0, 0, 0, 0, 0];
   private flickTimer: Phaser.Time.TimerEvent | null = null;
   private stopTimer: Phaser.Time.TimerEvent | null = null;
+  private diceSettle = 0;
+  private settleTween: Phaser.Tweens.Tween | null = null;
 
   private readonly timers = new Set<Phaser.Time.TimerEvent>();
   private resultTimer: Phaser.Time.TimerEvent | null = null;
@@ -170,7 +194,17 @@ export class YahtzeeScene extends Phaser.Scene {
   /* -------------------------------- lifecycle ----------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "yahtzee-desk", DESK_DEEP, DESK, DITHER.check25, 2),
+      )
+      .setOrigin(0)
+      .setDepth(0);
     this.cardLayer = this.add.container(0, 0).setDepth(1);
     this.infoLayer = this.add.container(0, 0).setDepth(2);
     this.diceLayer = this.add.container(0, 0).setDepth(3);
@@ -186,6 +220,7 @@ export class YahtzeeScene extends Phaser.Scene {
       this.timers.clear();
       this.session.dispose();
       this.input.keyboard?.removeAllListeners();
+      this.wall = null;
     });
 
     this.ready = true;
@@ -338,6 +373,7 @@ export class YahtzeeScene extends Phaser.Scene {
 
   private refresh(): void {
     if (!this.ready) return;
+    this.wall?.setSize(this.scale.width, this.scale.height);
     this.render();
     this.updateHud();
   }
@@ -447,15 +483,15 @@ export class YahtzeeScene extends Phaser.Scene {
 
     if (wide) {
       const leftW = Math.max(240, Math.min(width * 0.42, width - 300));
-      const diceSize = Math.max(32, Math.min(64 * unit, (leftW - diceGap * 4) / 5));
+      const diceSize = Math.max(32, Math.min(64 * unit, (leftW - diceGap * 4 - 24) / 5));
       const turnY = margin;
-      const diceY = turnY + Math.round(20 * unit) + diceSize / 2;
+      const diceY = turnY + Math.round(30 * unit) + diceSize / 2;
       const msgY = diceY + diceSize / 2 + Math.round(14 * unit);
       const cardX = margin * 2 + leftW;
       const cardY = margin;
       const cardW = width - cardX - margin;
       const cardH = height - margin * 2 - PAD_RESERVE;
-      const rowH = Math.max(11, Math.min(22 * unit, (cardH - Math.round(20 * unit)) / 17));
+      const rowH = Math.max(11, Math.min(26, (cardH - 4) / 18));
       return {
         width,
         height,
@@ -481,15 +517,15 @@ export class YahtzeeScene extends Phaser.Scene {
       };
     }
 
-    const diceSize = Math.max(30, Math.min(56 * unit, (width - margin * 2 - diceGap * 4) / 5));
+    const diceSize = Math.max(30, Math.min(56 * unit, (width - margin * 2 - diceGap * 4 - 24) / 5));
     const turnY = margin;
-    const diceY = turnY + Math.round(16 * unit) + diceSize / 2;
+    const diceY = turnY + Math.round(34 * unit) + diceSize / 2;
     const msgY = diceY + diceSize / 2 + Math.round(8 * unit);
     const cardX = margin;
     const cardY = msgY + Math.round(38 * unit);
     const cardW = width - margin * 2;
     const cardH = height - cardY - PAD_RESERVE - margin;
-    const rowH = Math.max(10, Math.min(20 * unit, (cardH - Math.round(16 * unit)) / 17));
+    const rowH = Math.max(10, Math.min(26, (cardH - 4) / 18));
     return {
       width,
       height,
@@ -531,6 +567,7 @@ export class YahtzeeScene extends Phaser.Scene {
     this.renderCard(state, metrics);
   }
 
+  /** One text factory so every label snaps to the tested pixel-font steps. */
   private text(
     layer: Phaser.GameObjects.Container,
     x: number,
@@ -540,13 +577,10 @@ export class YahtzeeScene extends Phaser.Scene {
     color: string,
     originX = 0,
     originY = 0,
+    options: TextOptions = {},
   ): Phaser.GameObjects.Text {
     const text = this.add
-      .text(x, y, value, {
-        fontFamily: FONT,
-        fontSize: `${Math.max(7, Math.round(size))}px`,
-        color,
-      })
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(snapTextSize(size), color, options))
       .setOrigin(originX, originY);
     layer.add(text);
     return text;
@@ -561,39 +595,166 @@ export class YahtzeeScene extends Phaser.Scene {
     const playing = state?.status === "playing";
     const myTurn = Boolean(playing && state?.turn === this.session.onlineSeat);
     const joker = Boolean(state && playing && jokerActive(state.scores[state.turn], state.dice));
-    const turnText = !state
-      ? ""
-      : !playing
-        ? "Match over"
-        : joker
-          ? "Joker rule active \u2014 matching upper box first, else any open lower box"
-          : myTurn
-            ? "Your turn \u2014 roll, hold, then pick a box"
-            : `${this.session.onlineMode ? this.session.online?.names[state.turn] ?? "Rival" : state.level.bot.name} is playing\u2026`;
-    const turn = this.text(
-      layer,
-      m.turnX,
-      m.turnY,
-      turnText,
-      Math.min(11.5 * m.unit, 13),
-      joker ? WARNING_HEX : myTurn ? ACCENT_HEX : MUTED,
-      m.turnOrigin,
-      0,
-    );
-    turn.setWordWrapWidth(m.turnW, true);
 
-    const message = this.hint?.message ?? state?.msg ?? "";
-    const msg = this.text(
+    /* Title strip: turn lamp, turn line and the roll meter. */
+    const stripX = Math.round(m.turnX - m.turnW * m.turnOrigin);
+    const stripY = Math.round(m.turnY);
+    const stripW = Math.round(m.turnW);
+    const stripH = 16;
+    const chrome = this.add.graphics();
+    layer.add(chrome);
+    bevelRect(chrome, stripX, stripY, stripW, stripH, {
+      fill: NAVY,
+      light: VGA.blue,
+      dark: MIX.deepNavy,
+      thickness: 2,
+    });
+    const lamp = !state ? VGA.gray : !playing ? VGA.red : joker ? GOLD : myTurn ? VGA.lime : VGA.silver;
+    pixelRect(chrome, stripX + 6, stripY + 5, 6, 6, lamp);
+
+    const rivalName = state
+      ? this.session.onlineMode
+        ? this.session.online?.names[1 - this.session.onlineSeat] ?? "Rival"
+        : state.level.bot.name
+      : "Bot";
+    const turnText = !state
+      ? "YAHTZEE"
+      : !playing
+        ? "MATCH OVER"
+        : joker
+          ? "JOKER RULE ACTIVE"
+          : myTurn
+            ? state.rolls < 1
+              ? "YOUR TURN - ROLL THE DICE"
+              : "YOUR TURN - HOLD OR SCORE"
+            : `${rivalName.toUpperCase()} IS PLAYING...`;
+    const rollMeterW = state ? MAX_ROLLS * 9 + 2 : 0;
+    const maxChars = Math.max(6, Math.floor((stripW - 20 - rollMeterW) / 7));
+    this.text(
       layer,
-      m.msgX,
-      m.msgY,
-      message,
-      Math.min(11 * m.unit, 12.5),
-      this.hint ? WARNING_HEX : TEXT,
+      stripX + 16,
+      stripY + stripH / 2,
+      fitText(turnText, maxChars),
+      12,
+      joker ? TEXT.gold : TEXT.white,
       0,
-      0,
+      0.5,
     );
-    msg.setWordWrapWidth(m.msgW, true);
+    if (state) {
+      const rollsLeft = Math.max(0, MAX_ROLLS - state.rolls);
+      for (let index = 0; index < MAX_ROLLS; index += 1) {
+        pixelRect(
+          chrome,
+          stripX + stripW - 10 - index * 9,
+          stripY + 5,
+          6,
+          6,
+          index < rollsLeft ? GOLD : MIX.deepNavy,
+        );
+      }
+    }
+
+    /* Message well: engine text, hint, or the last score announcement. */
+    const message = this.hint?.message ?? state?.msg ?? "";
+    const wellX = Math.round(m.msgX);
+    const wellY = Math.round(m.msgY);
+    const wellW = Math.round(m.msgW);
+    const room = m.wide ? 44 : Math.round(m.cardY - m.msgY - 6);
+    const wellH = Math.max(20, Math.min(44, room));
+    const well = this.add.graphics();
+    layer.add(well);
+    wellRect(well, wellX, wellY, wellW, wellH, PAPER, {
+      thickness: 1,
+      light: PAPER,
+      dark: CHROME_DARK,
+    });
+    if (this.hint) pixelRect(well, wellX + 3, wellY + 3, 4, wellH - 6, HINT_COLOR);
+    const chars = Math.max(8, Math.floor((wellW - (this.hint ? 18 : 12)) / 7));
+    const lines = Math.max(1, Math.floor((wellH - 4) / 15));
+    this.text(
+      layer,
+      wellX + (this.hint ? 12 : 6),
+      wellY + 3,
+      fitText(message, chars * lines),
+      12,
+      this.hint ? TEXT.green : TEXT.black,
+    );
+
+    this.renderLedger(state, m, wellY + wellH + 10);
+
+    if (m.wide) {
+      this.text(
+        layer,
+        Math.round(m.margin),
+        Math.round(m.height - PAD_RESERVE - 14),
+        "SPACE ROLL  \u00b7  1-5 HOLD  \u00b7  B BANK  \u00b7  I HINT",
+        12,
+        TEXT.silver,
+      );
+    }
+  }
+
+  /** Wide layouts have room for a bonus ledger under the dice table. */
+  private renderLedger(state: YahtzeeState | null, m: Metrics, top: number): void {
+    if (!m.wide) return;
+    const layer = this.infoLayer;
+    if (!layer) return;
+    const x = Math.round(m.margin);
+    const y = Math.round(top);
+    const width = Math.round(m.turnW);
+    const height = 52;
+    if (y + height > m.height - PAD_RESERVE - 24) return;
+
+    const upper = state ? upperSum(state.scores[this.session.onlineSeat]) : 0;
+    const bonus = upperBonus(upper);
+    const g = this.add.graphics();
+    layer.add(g);
+    bevelRect(g, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, width - 4, 14, NAVY);
+    this.text(layer, x + 6, y + 9, "BONUS LEDGER", 12, TEXT.white, 0, 0.5);
+
+    const wellY = y + 20;
+    wellRect(g, x + 4, wellY, width - 8, 16, PAPER, {
+      thickness: 1,
+      light: PAPER,
+      dark: CHROME_DARK,
+    });
+    this.text(layer, x + 8, wellY + 8, `UPPER ${upper}/${UPPER_BONUS_TARGET}`, 12, TEXT.black, 0, 0.5);
+    this.text(
+      layer,
+      x + width - 8,
+      wellY + 8,
+      bonus > 0 ? "+35 BANKED" : "+35 AT 63",
+      12,
+      bonus > 0 ? TEXT.green : TEXT.muted,
+      1,
+      0.5,
+    );
+
+    const barY = wellY + 20;
+    wellRect(g, x + 4, barY, width - 8, 10, MIX.silverLight, {
+      thickness: 1,
+      light: PAPER,
+      dark: CHROME_DARK,
+    });
+    const segments = 10;
+    const segW = Math.floor((width - 12) / segments);
+    const filled = Math.min(segments, Math.floor((upper / UPPER_BONUS_TARGET) * segments));
+    for (let index = 0; index < segments; index += 1) {
+      pixelRect(
+        g,
+        x + 6 + index * segW,
+        barY + 2,
+        Math.max(2, segW - 2),
+        6,
+        index < filled ? (bonus > 0 ? VGA.green : NAVY) : MIX.silverLight,
+      );
+    }
   }
 
   /* -------------------------------- dice ---------------------------------- */
@@ -601,6 +762,71 @@ export class YahtzeeScene extends Phaser.Scene {
   private diceVisibleFace(state: YahtzeeState | null, index: number): number {
     if (this.flickTimer) return this.rollingFaces[index] ?? 0;
     return state?.dice[index] ?? 0;
+  }
+
+  /** One chunky beveled die with stamped pips, a hold bracket or a hint frame. */
+  private die(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    face: number,
+    options: { held?: boolean; hinted?: boolean } = {},
+  ): void {
+    const s = Math.max(12, Math.round(size));
+    const held = Boolean(options.held);
+    const left = Math.round(cx - s / 2);
+    const top = Math.round(cy - s / 2) - (held ? HOLD_LIFT : 0);
+
+    hardShadow(g, left, top, s, s, held ? 3 : 2, INK);
+
+    if (face < 1 || face > 6) {
+      wellRect(g, left, top, s, s, TRAY_DEEP, { thickness: 2, light: VGA.gray, dark: INK });
+      pixelRect(g, left + Math.round(s / 2) - 3, top + Math.round(s / 2) - 1, 6, 2, VGA.gray);
+      return;
+    }
+
+    bevelRect(g, left, top, s, s, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, left + 2, top + 2, s - 4, s - 4, PAPER);
+    pixelRect(g, left + 2, top + s - 4, s - 5, 2, MIX.silverLight);
+    pixelRect(g, left + s - 4, top + 2, 2, s - 5, MIX.silverLight);
+
+    const rows = DIE_FACES[face] ?? [];
+    const scale = Math.max(1, Math.floor((s - 4) / 8));
+    stampSprite(g, rows, { o: INK }, left + s / 2, top + s / 2, scale);
+
+    if (options.hinted) {
+      const ix = left + 2;
+      const iy = top + 2;
+      const iw = s - 4;
+      const ih = s - 4;
+      pixelRect(g, ix, iy, iw, 1, HINT_COLOR);
+      pixelRect(g, ix, iy + ih - 1, iw, 1, HINT_COLOR);
+      pixelRect(g, ix, iy, 1, ih, HINT_COLOR);
+      pixelRect(g, ix + iw - 1, iy, 1, ih, HINT_COLOR);
+    }
+
+    if (held) {
+      const out = 3;
+      const len = Math.max(6, Math.round(s * 0.3));
+      const t = 2;
+      const bx = left - out;
+      const by = top - out;
+      const span = s + out * 2;
+      pixelRect(g, bx, by, len, t, HOLD_COLOR);
+      pixelRect(g, bx, by, t, len, HOLD_COLOR);
+      pixelRect(g, bx + span - len, by, len, t, HOLD_COLOR);
+      pixelRect(g, bx + span - t, by, t, len, HOLD_COLOR);
+      pixelRect(g, bx, by + span - t, len, t, HOLD_COLOR);
+      pixelRect(g, bx, by + span - len, t, len, HOLD_COLOR);
+      pixelRect(g, bx + span - len, by + span - t, len, t, HOLD_COLOR);
+      pixelRect(g, bx + span - t, by + span - len, t, len, HOLD_COLOR);
+    }
   }
 
   private renderDice(state: YahtzeeState | null, m: Metrics): void {
@@ -613,37 +839,45 @@ export class YahtzeeScene extends Phaser.Scene {
     );
     const size = m.diceSize;
     const half = size / 2;
-    const radius = Math.max(5, size * 0.18);
-    const pipRadius = Math.max(1.6, size * 0.075);
+    const settle = Math.round(this.diceSettle);
+
+    /* Silver tray with a sunken, dithered navy well. */
+    const padX = 10;
+    const trayX = Math.round(m.diceStartX - padX);
+    const trayY = Math.round(m.diceY - half - 8);
+    const trayW = Math.round(size * 5 + m.diceGap * 4 + padX * 2);
+    const trayH = Math.round(size + 12);
+    const frame = this.add.graphics();
+    layer.add(frame);
+    hardShadow(frame, trayX, trayY, trayW, trayH, 2, INK);
+    bevelRect(frame, trayX, trayY, trayW, trayH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(frame, trayX + 3, trayY + 3, trayW - 6, trayH - 6, {
+      raised: false,
+      fill: TRAY_DEEP,
+      light: VGA.gray,
+      dark: INK,
+      thickness: 2,
+    });
+    ditherFill(frame, trayX + 6, trayY + 6, trayW - 12, trayH - 12, TRAY_DEEP, TRAY, DITHER.check25, 4);
 
     for (let index = 0; index < 5; index += 1) {
       const face = this.diceVisibleFace(state, index);
       const x = m.diceStartX + index * (size + m.diceGap) + half;
-      const y = m.diceY;
+      const y = m.diceY - settle;
       const held = Boolean(state?.held[index] && (state?.rolls ?? 0) >= 1);
       const hinted = Boolean(this.hint?.keep[index]) && !held;
 
       const graphics = this.add.graphics();
       layer.add(graphics);
-      graphics.fillStyle(0x000000, 0.22);
-      graphics.fillRoundedRect(x - half + 2, y - half + 3, size, size, radius);
-      if (face === 0) {
-        graphics.lineStyle(2, EDGE, 0.65);
-        graphics.strokeRoundedRect(x - half, y - half, size, size, radius);
-      } else {
-        graphics.fillStyle(held ? DIE_HELD : DIE_FACE, 1);
-        graphics.fillRoundedRect(x - half, y - half, size, size, radius);
-        const edge = held ? ACCENT : hinted ? WARNING : DIE_EDGE;
-        graphics.lineStyle(held || hinted ? 3 : 2, edge, 1);
-        graphics.strokeRoundedRect(x - half, y - half, size, size, radius);
-        graphics.fillStyle(held ? ACCENT : hinted ? 0x92400e : DIE_PIP, 1);
-        for (const [px, py] of PIPS[face] ?? []) {
-          graphics.fillCircle(x - half + px * size, y - half + py * size, pipRadius);
-        }
-      }
+      this.die(graphics, x, y, size, face, { held, hinted });
 
       if (canHold) {
-        const zone = this.add.zone(x, y, size, size).setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const zone = this.add.zone(x, m.diceY, size, size).setOrigin(0.5).setInteractive({ useHandCursor: true });
         zone.on("pointerdown", () => this.act(() => this.session.toggleHold(index)));
         layer.add(zone);
       }
@@ -730,76 +964,139 @@ export class YahtzeeScene extends Phaser.Scene {
     const layer = this.cardLayer;
     if (!layer) return;
     const rows = this.buildRows(state);
-    const headerH = Math.max(13, Math.round(m.rowH * 1.05));
-    const tableH = headerH + rows.length * m.rowH;
-    const x = m.cardX;
-    const y = m.cardY;
-    const width = m.cardW;
+    const headerH = Math.max(16, Math.round(m.rowH));
+    const tableH = headerH + rows.length * m.rowH + 2;
+    const x = Math.round(m.cardX);
+    const y = Math.round(m.cardY);
+    const width = Math.round(m.cardW);
 
-    const frame = this.add.graphics();
-    layer.add(frame);
-    frame.fillStyle(PANEL, 0.96);
-    frame.fillRoundedRect(x, y, width, tableH, 10);
-    frame.lineStyle(1, EDGE, 1);
-    frame.strokeRoundedRect(x, y, width, tableH, 10);
+    /* Window frame with a navy title strip. */
+    const g = this.add.graphics();
+    layer.add(g);
+    hardShadow(g, x, y, width, tableH, 2);
+    bevelRect(g, x, y, width, tableH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, width - 4, headerH - 2, NAVY);
+    pixelRect(g, x + 2, y + headerH, width - 4, 2, MIX.deepNavy);
 
     const seatW = Math.max(28, Math.min(52 * m.unit, width * 0.17));
     const catX = x + 8;
     const youCenter = x + width - seatW * 2 + seatW / 2 - 4;
     const botCenter = x + width - seatW / 2 - 4;
-    const fontSize = Math.max(7, Math.min(11.5, m.rowH * 0.6));
-    const subFont = Math.max(6.5, fontSize - 0.5);
-
-    this.text(layer, catX, y + headerH / 2, "CATEGORY", fontSize * 0.82, MUTED, 0, 0.5);
     const seat = this.session.onlineSeat;
     const rival = seat === 0 ? 1 : 0;
-    this.text(layer, youCenter, y + headerH / 2, "YOU", fontSize * 0.82, MUTED, 0.5, 0.5);
+    const botName = state
+      ? this.session.onlineMode
+        ? this.session.online?.names[rival] ?? "P2"
+        : state.level.bot.name
+      : "BOT";
+
+    this.text(layer, catX, y + headerH / 2, "SCORECARD", 12, TEXT.white, 0, 0.5, { bold: true });
+    this.text(layer, youCenter, y + headerH / 2, "YOU", 12, TEXT.silver, 0.5, 0.5);
     this.text(
       layer,
       botCenter,
       y + headerH / 2,
-      state
-        ? this.session.onlineMode
-          ? (this.session.online?.names[rival] ?? "P2").toUpperCase()
-          : state.level.bot.name.toUpperCase()
-        : "BOT",
-      fontSize * 0.82,
-      MUTED,
+      fitText(botName.toUpperCase(), Math.max(3, Math.floor((seatW + 12) / 7))),
+      12,
+      TEXT.silver,
       0.5,
       0.5,
     );
-    const headerLine = this.add.graphics();
-    layer.add(headerLine);
-    headerLine.lineStyle(1, EDGE, 0.9);
-    headerLine.lineBetween(x + 6, y + headerH, x + width - 6, y + headerH);
 
     const legal =
       state && state.status === "playing" && state.turn === seat && state.rolls >= 1
         ? this.session.legal()
         : [];
+    const valueSize: PixelTextSize = m.rowH >= 24 ? 24 : m.rowH >= 13 ? 16 : 12;
 
     rows.forEach((row, index) => {
       const rowY = y + headerH + index * m.rowH;
-      const centerY = rowY + m.rowH / 2;
+      const rowH = m.rowH;
+      const centerY = rowY + rowH / 2;
       const isSub = row.kind === "sub";
-      if (row.active) {
-        const highlight = this.add.graphics();
-        layer.add(highlight);
-        highlight.fillStyle(ACCENT, 0.1);
-        highlight.fillRect(x + 1, rowY, width - 2, m.rowH);
-      }
-      if (isSub) {
-        const strip = this.add.graphics();
-        layer.add(strip);
-        strip.fillStyle(PANEL_SOFT, row.label === "Total" ? 0.9 : 0.55);
-        strip.fillRect(x + 1, rowY, width - 2, m.rowH);
+      const isTotal = row.label === "Total";
+
+      wellRect(
+        g,
+        x + 4,
+        rowY + 1,
+        width - 8,
+        rowH - 2,
+        isTotal ? NAVY : isSub ? MIX.silverLight : PAPER,
+        {
+          thickness: 1,
+          light: isTotal ? VGA.blue : PAPER,
+          dark: isTotal ? MIX.deepNavy : CHROME_DARK,
+        },
+      );
+      if (row.active && !isSub) pixelRect(g, x + 4, rowY + 1, 3, Math.round(rowH) - 2, GOLD);
+
+      const labelColor = isTotal
+        ? TEXT.white
+        : isSub
+          ? TEXT.muted
+          : row.youState === "free"
+            ? TEXT.navy
+            : row.youState === "blocked"
+              ? TEXT.muted
+              : TEXT.black;
+      const labelMax = Math.max(4, Math.floor((youCenter - seatW / 2 - catX - 6) / 7));
+      this.text(layer, catX, centerY, fitText(row.label, labelMax), 12, labelColor, 0, 0.5, {
+        bold: !isSub && row.youState === "free",
+      });
+
+      const cellH = Math.max(10, Math.round(rowH) - 4);
+      const cellY = Math.round(centerY - cellH / 2);
+      const cellW = Math.max(10, Math.round(seatW) - 2);
+      const youX = Math.round(youCenter - cellW / 2);
+      const botX = Math.round(botCenter - cellW / 2);
+
+      if (!isTotal) {
+        if (row.youState === "free") {
+          bevelRect(g, youX, cellY, cellW, cellH, {
+            fill: NAVY,
+            light: VGA.blue,
+            dark: MIX.deepNavy,
+            thickness: 2,
+          });
+        } else {
+          wellRect(g, youX, cellY, cellW, cellH, row.youState === "blocked" ? MIX.silverLight : PAPER, {
+            thickness: 1,
+            light: PAPER,
+            dark: CHROME_DARK,
+          });
+        }
+        wellRect(g, botX, cellY, cellW, cellH, PAPER, {
+          thickness: 1,
+          light: PAPER,
+          dark: CHROME_DARK,
+        });
       }
 
-      this.text(layer, catX, centerY, row.label, isSub ? subFont : fontSize, isSub ? MUTED : TEXT, 0, 0.5);
-      const youColor =
-        row.youState === "free" ? SUCCESS_HEX : row.youState === "blocked" ? MUTED : row.youState === "taken" ? TEXT : MUTED;
-      this.text(layer, youCenter, centerY, row.you, isSub ? subFont : fontSize, youColor, 0.5, 0.5);
-      this.text(layer, botCenter, centerY, row.bot, isSub ? subFont : fontSize, row.botState === "taken" ? TEXT : MUTED, 0.5, 0.5);
+      const youColor = isTotal
+        ? TEXT.white
+        : row.youState === "free"
+          ? TEXT.white
+          : row.youState === "blocked"
+            ? TEXT.muted
+            : TEXT.black;
+      this.text(layer, youCenter, centerY, row.you, valueSize, youColor, 0.5, 0.5, { family: "display" });
+      this.text(
+        layer,
+        botCenter,
+        centerY,
+        row.bot,
+        valueSize,
+        isTotal ? TEXT.white : row.botState === "taken" ? TEXT.black : TEXT.muted,
+        0.5,
+        0.5,
+        { family: "display" },
+      );
 
       if (row.youState === "free" && row.cat) {
         const cat = row.cat;
@@ -812,8 +1109,14 @@ export class YahtzeeScene extends Phaser.Scene {
         if (this.kbMode && legal[Math.min(this.cursor, legal.length - 1)] === cat) {
           const cursor = this.add.graphics();
           layer.add(cursor);
-          cursor.lineStyle(1.5, ACCENT, 1);
-          cursor.strokeRoundedRect(youCenter - seatW / 2 + 1, rowY + 1, seatW - 2, m.rowH - 2, 3);
+          const cx = youX - 1;
+          const cy = rowY + 1;
+          const cw = cellW + 2;
+          const ch = Math.round(rowH) - 2;
+          pixelRect(cursor, cx, cy, cw, 2, GOLD);
+          pixelRect(cursor, cx, cy + ch - 2, cw, 2, GOLD);
+          pixelRect(cursor, cx, cy, 2, ch, GOLD);
+          pixelRect(cursor, cx + cw - 2, cy, 2, ch, GOLD);
         }
       }
     });
@@ -846,7 +1149,26 @@ export class YahtzeeScene extends Phaser.Scene {
     });
     this.stopTimer = this.time.delayedCall(520, () => {
       this.stopRollAnim();
+      this.settleDice();
       this.renderDice(this.session.state, this.metrics());
+    });
+  }
+
+  /** Stepped drop of the dice after the roll flicker. */
+  private settleDice(): void {
+    this.settleTween?.stop();
+    this.diceSettle = 5;
+    this.settleTween = this.tweens.add({
+      targets: this,
+      diceSettle: 0,
+      duration: 200,
+      ease: (t: number) => Math.floor(t * 4) / 4,
+      onUpdate: () => this.renderDice(this.session.state, this.metrics()),
+      onComplete: () => {
+        this.settleTween = null;
+        this.diceSettle = 0;
+        this.renderDice(this.session.state, this.metrics());
+      },
     });
   }
 
@@ -855,6 +1177,9 @@ export class YahtzeeScene extends Phaser.Scene {
     this.stopTimer?.remove(false);
     this.flickTimer = null;
     this.stopTimer = null;
+    this.settleTween?.stop();
+    this.settleTween = null;
+    this.diceSettle = 0;
   }
 
   /* ---------------------------------- HUD --------------------------------- */

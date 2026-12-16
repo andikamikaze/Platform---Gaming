@@ -137,6 +137,7 @@ export const ludoGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
       { key: "status", label: "STATUS", initial: "Your turn" },

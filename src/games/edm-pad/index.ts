@@ -171,6 +171,7 @@ export const edmPadGame: GameDefinition = {
     name: "EDM Pad",
     category: "music",
     catLabel: "Music",
+    pixelArt: true,
     description:
       "Jam on 8 synth pads, record 16-step loops and echo beat patterns against the bot. 100 handcrafted levels, endless 101+.",
     modes: ["soloBot", "room"],

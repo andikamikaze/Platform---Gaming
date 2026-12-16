@@ -67,20 +67,20 @@ function helpBody(): HTMLElement {
       "Police value = cash + the asset value of officers and cells bought above the start.",
     ]),
     section("Actions", [
-      "Rekrut Petugas: adds processing capacity; more prisoners are processed per day.",
+      "Rekrut Petugas: adds an officer; every 2 officers process 1 prisoner per day.",
       "Bangun Sel: adds prisoner capacity so patrols can keep arresting.",
-      "Patroli: lowers crime, arrests criminals and raises reputation.",
-      "Upgrade Peralatan: raises reputation significantly (helps against crime waves).",
+      "Patroli: lowers crime by 5, arrests criminals and raises reputation by 1.",
+      "Upgrade: raises reputation by 10. It does not lower crime; patrol for that.",
     ]),
     section("Economy", [
-      "Every day (10 seconds) prisoners are processed: $50 x the level income multiplier per prisoner.",
+      "Every day (10 seconds) prisoners are processed: $50 x the level income multiplier each, up to 1 per 2 officers.",
       "Prisoners come from patrols and random events; full cells block new arrests.",
       "Officers and cells count as assets, so investing them does not lose target value.",
       "Crime rises every 5 seconds. Above 70% a crime wave can fine you and cut reputation.",
     ]),
     section("Controls", [
       "Click the action buttons or press 1 hire, 2 build, 3 patrol, 4 upgrade.",
-      "Touch pad: the four action buttons. H help, C cheats, P pause, R restart.",
+      "Touch pad: the four action buttons. H help, C cheats, P pause, R restart, Esc closes dialogs.",
       "Enter continues to the next level (or retries) after a result.",
     ]),
     section("Campaign & progress", [
@@ -108,6 +108,7 @@ export const policeEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "value", label: "NILAI", initial: "$1000" },

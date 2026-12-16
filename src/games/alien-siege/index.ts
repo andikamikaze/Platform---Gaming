@@ -307,7 +307,7 @@ function helpBody(): HTMLElement {
       "Vehicles, ships, aircraft and robots burn Fuel while moving; at zero Fuel they slow to 40%.",
     ]),
     section("Build & defend", [
-      "Build menu: HQ, Power Generator, Resource Factory, Barracks, Vehicle Factory, Airbase, Naval Shipyard, Radar, Lab.",
+      "Start with one HQ per base; the Build menu adds Power Generator, Resource Factory, Barracks, Vehicle Factory, Airbase, Naval Shipyard, Radar and Lab.",
       "Defense menu: MG, Laser, Missile, Tesla, Anti-Air, Anti-Tank, Naval Defense, Coastal Cannon, Bunker, Wall.",
       "Shipyard and naval turrets need nearby water. Place buildings within 11 tiles of your base.",
     ]),
@@ -326,7 +326,7 @@ function helpBody(): HTMLElement {
       "WASD / arrows pan, mouse wheel zoom, Space+drag or middle drag pans.",
       "Q attack-move, X stop, H hold, E ability, Z unload, F center HQ, V patrol.",
       "B build, T defense, U units, R research, G powers, I hint, Ctrl+A select army, Ctrl+1-9 group, 1-9 recall.",
-      "H help is in the top bar; C cheats; P or Esc pause.",
+      "Top bar: Help and Cheats. P or Esc pauses; H is hold position, not help.",
     ]),
     section("Controls - touch", [
       "Tap = select, double-tap = move/attack, drag = box select.",
@@ -336,6 +336,7 @@ function helpBody(): HTMLElement {
       "100 handcrafted levels from the legacy game, then deterministic endless levels 101+.",
       "A win unlocks the next level. Progress and best score are stored in gamespace.v2.alien-siege.",
       "Stars: win, lose at most 15 units/buildings, and no cheats.",
+      "2-player room: both seats command one shared base (co-op); cheats are disabled in a room.",
     ]),
   );
 }
@@ -352,6 +353,7 @@ export const alienSiegeGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "wave", label: "WAVE", initial: "0" },

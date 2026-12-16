@@ -71,6 +71,7 @@ export const towerGuardGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "lives", label: "LIVES", initial: "12" },

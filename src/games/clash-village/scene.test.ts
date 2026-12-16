@@ -14,24 +14,14 @@ const harness = vi.hoisted(() => ({
 vi.mock("phaser", () => {
   const methods = [
     "add",
-    "arc",
-    "beginPath",
     "clear",
-    "fillCircle",
     "fillRect",
-    "fillRoundedRect",
     "fillStyle",
-    "lineBetween",
-    "lineStyle",
     "removeAll",
     "setOrigin",
     "setPosition",
     "setText",
     "setVisible",
-    "strokeCircle",
-    "strokePath",
-    "strokeRect",
-    "strokeRoundedRect",
   ] as const;
 
   class Stub {
@@ -48,12 +38,36 @@ vi.mock("phaser", () => {
     }
   }
 
+  class TileSprite {
+    setOrigin(): this {
+      return this;
+    }
+    setDepth(): this {
+      return this;
+    }
+    setSize(): this {
+      return this;
+    }
+  }
+
   class Scene {
+    private readonly made = new Set<string>();
     add = {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new TileSprite(),
       zone: () => new Stub(),
+    };
+    textures = {
+      exists: (key: string) => this.made.has(key),
+      createCanvas: (key: string) => {
+        this.made.add(key);
+        return {
+          context: { fillStyle: "", fillRect: () => undefined },
+          refresh: () => undefined,
+        };
+      },
     };
     scale = {
       width: 960,

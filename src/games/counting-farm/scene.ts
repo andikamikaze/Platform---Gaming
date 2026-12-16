@@ -1,44 +1,81 @@
 /*
  * Phaser view for Counting Farm. All rules live in logic.ts/session.ts; this
- * file draws the paddock, the animals and the answer buttons, and turns
+ * file draws the retro farm window - a dithered teal desktop, a silver frame
+ * with a navy title bar, the meadow pen as a sunken well, chunky animal
+ * sprites, beveled answer keys and the segmented round clock - and turns
  * pointer, keyboard and touch-pad input into picks.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
-import { ANIMAL_ART, ANIMAL_VIEWBOX } from "./art";
-import { CAMPAIGN_LEVELS, PRAISE, type AnimalKind, placeAnimals, pluralLabel } from "./logic";
+import { ANIMAL_PIXELS } from "./art";
+import { CAMPAIGN_LEVELS, PRAISE, placeAnimals, pluralLabel } from "./logic";
 import { CountingFarmSession } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("counting-farm");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1020;
-const PADDOCK_BG = 0xeef6e7;
-const PADDOCK_PATCH = 0xe4f1d9;
-const GRASS_TUFT = 0xc9e2b4;
-const FENCE = 0xe0cfa8;
-const FENCE_DARK = 0xd4bc8b;
-const OPTION_FILL = tokenColor("color-surface", "dark") ?? 0x0f1a33;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x4f46e5;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x34d399;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xfbbf24;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#34d399";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#f87171";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#fbbf24";
+/* OS 9x chrome: teal desktop, silver window, navy title, paper wells. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const TITLE_INK = VGA.white;
 
-const TEXTURE_PREFIX = "counting-farm-animal-";
+/* Farm cartridge: VGA meadow, wooden pen and a barn in the field. */
+const SKY = VGA.cyan;
+const SKY_LIGHT = VGA.white;
+const MEADOW = VGA.green;
+const MEADOW_DEEP = MIX.deepGreen;
+const WOOD = MIX.brown;
+const WOOD_LIGHT = MIX.brownLight;
+const WOOD_DARK = MIX.deepMaroon;
+const BARN = VGA.maroon;
+const BARN_LIGHT = VGA.red;
+const BARN_DARK = MIX.deepMaroon;
+
+/* Answer states reuse the success / danger triples from the design system. */
+const SUCCESS = VGA.green;
+const SUCCESS_LIGHT = VGA.lime;
+const SUCCESS_DEEP = MIX.deepGreen;
+const DANGER = VGA.maroon;
+const DANGER_LIGHT = VGA.red;
+const DANGER_DEEP = MIX.deepMaroon;
+const HINT = C.reward;
+const HINT_INK = MIX.deepOlive;
+
 const DESIGN_WIDTH = 640;
 const DESIGN_HEIGHT = 420;
+const TITLE_H = 22;
 const HINT_MS = 1400;
+const DESKTOP_KEY = "counting-farm-desktop";
 
 const GRASS_TUFTS: ReadonlyArray<readonly [number, number]> = [
-  [80, 90],
-  [300, 70],
-  [560, 95],
+  [80, 190],
+  [300, 170],
+  [560, 195],
   [600, 250],
   [70, 240],
   [340, 380],
@@ -47,45 +84,100 @@ const GRASS_TUFTS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 const FLOWERS: ReadonlyArray<readonly [number, number]> = [
-  [240, 120],
+  [240, 220],
   [440, 250],
-  [130, 200],
+  [130, 300],
   [560, 330],
   [300, 330],
 ];
+
+const CLOUDS: ReadonlyArray<readonly [number, number, number]> = [
+  [64, 40, 46],
+  [236, 22, 62],
+  [376, 56, 38],
+];
+
+/** 9x9 title mark: a red barn on a navy tile inside a white frame. */
+const TITLE_MARK = [
+  "WWWWWWWWW",
+  "WNNNNNNNW",
+  "WNNNRRNNW",
+  "WNNRRRNNW",
+  "WNRRRRRNW",
+  "WNRRYRRNW",
+  "WNRRRRRNW",
+  "WNNNNNNNW",
+  "WWWWWWWWW",
+] as const;
+
+/** 5x5 star used in the score well. */
+const STAR_ART = ["..A..", ".AAA.", "AAAAA", ".AAA.", "A.A.A"] as const;
 
 export interface CountingFarmSceneCallbacks {
   onHelp?: () => void;
   onCheats?: () => void;
 }
 
-interface AnimalNode {
-  kind: AnimalKind;
-  image: Phaser.GameObjects.Image;
+interface OptionNode {
+  value: number;
+  /** Invisible interactive rectangle; the beveled key face is painted in `faces`. */
+  hit: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+  badge: Phaser.GameObjects.Text;
+  left: number;
+  top: number;
   width: number;
   height: number;
 }
 
-interface OptionNode {
-  value: number;
-  bg: Phaser.GameObjects.Rectangle;
-  label: Phaser.GameObjects.Text;
+interface KeyState {
+  fill: number;
+  light: number;
+  dark: number;
+  raised: boolean;
+  ink: number;
+  badge: number;
+  hint: boolean;
+  cursor: boolean;
+  mark: "check" | "cross" | null;
+  hidden: boolean;
 }
 
 interface BoardMetrics {
-  paddock: { x: number; y: number; width: number; height: number };
+  width: number;
+  height: number;
+  compact: boolean;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  questionX: number;
   questionY: number;
+  questionW: number;
+  questionH: number;
+  paddock: { x: number; y: number; width: number; height: number };
   optionY: number;
   optionWidth: number;
   optionHeight: number;
   optionGap: number;
+  feedbackX: number;
   feedbackY: number;
+  feedbackW: number;
+  feedbackH: number;
+  starsX: number;
+  starsY: number;
+  starsW: number;
+  starsH: number;
 }
 
-function svgDataUrl(body: string): string {
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${ANIMAL_VIEWBOX}" width="264" height="246">${body}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Phaser view for Counting Farm; rules and campaign state live elsewhere. */
@@ -94,14 +186,12 @@ export class CountingFarmScene extends Phaser.Scene {
   private readonly callbacks: CountingFarmSceneCallbacks;
   private readonly session: CountingFarmSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private readonly boardObjects: Phaser.GameObjects.GameObject[] = [];
-  private animalNodes: AnimalNode[] = [];
   private optionNodes: OptionNode[] = [];
-  private questionText: Phaser.GameObjects.Text | null = null;
-  private targetIcon: Phaser.GameObjects.Image | null = null;
-  private targetKind: AnimalKind | null = null;
-  private targetIconSize = { width: 30, height: 28 };
+  private faces: Phaser.GameObjects.Graphics | null = null;
   private feedbackText: Phaser.GameObjects.Text | null = null;
+  private starText: Phaser.GameObjects.Text | null = null;
   private timerBar: Phaser.GameObjects.Graphics | null = null;
   private metrics: BoardMetrics | null = null;
 
@@ -116,14 +206,21 @@ export class CountingFarmScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.ensureAnimalTextures();
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     this.buildBoard(true);
     this.bindInput();
     this.scale.on("resize", this.handleResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.handleResize, this);
-      this.textures.off(Phaser.Textures.Events.ADD, this.handleTextureAdded, this);
       this.input.keyboard?.off("keydown", this.handleKey, this);
     });
     this.updateHud();
@@ -201,7 +298,7 @@ export class CountingFarmScene extends Phaser.Scene {
     this.drawOptionStates();
     this.feedbackText
       ?.setText(`Hint: the answer is highlighted. Count the ${this.levelNoun()}!`)
-      .setColor(TEXT_WARNING);
+      .setColor(hex(HINT_INK));
   }
 
   isRevealOn(): boolean {
@@ -275,40 +372,68 @@ export class CountingFarmScene extends Phaser.Scene {
   /* -------------------------------- rendering -------------------------------- */
 
   private measure(): BoardMetrics {
-    const { width, height } = this.scale;
-    const margin = 12;
+    const width = this.scale.width;
+    const height = this.scale.height;
+    const margin = 8;
     // The shared touch pad overlays the bottom of the stage.
     const padBand = Math.min(150, Math.max(92, height * 0.18));
-    const usable = Math.max(200, height - padBand - margin);
-    const contentWidth = Math.max(220, Math.min(width - margin * 2, 820));
+    const usable = Math.max(220, height - padBand - margin);
+    const winW = Math.max(240, Math.round(Math.min(width - margin * 2, 760)));
+    const winH = Math.max(200, Math.floor(Math.min(usable, 620)));
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(Math.max(margin, (usable - winH) / 2));
 
-    const compact = usable < 420;
-    const gap = compact ? 6 : 10;
-    const questionH = compact ? 22 : 28;
-    const optionsH = compact ? 44 : 56;
-    const feedbackH = compact ? 16 : 20;
-    const chrome = questionH + optionsH + feedbackH + gap * 3;
+    const titleX = winX + 3;
+    const titleY = winY + 3;
+    const titleW = winW - 6;
+    const pad = winW < 340 ? 4 : 6;
+    const innerX = winX + pad;
+    const innerY = titleY + TITLE_H + pad;
+    const innerW = winW - pad * 2;
+    const innerH = winY + winH - pad - innerY;
 
-    const paddockMaxH = Math.max(110, usable - chrome - 8);
-    const paddockH = Math.min(paddockMaxH, contentWidth * (DESIGN_HEIGHT / DESIGN_WIDTH));
-    const paddockW = Math.min(contentWidth, paddockH * (DESIGN_WIDTH / DESIGN_HEIGHT));
-    const totalH = paddockH + chrome;
-    const top = Math.max(4, (usable - totalH) / 2);
-
-    const questionY = top + paddockH + gap + questionH / 2;
-    const optionY = questionY + questionH / 2 + gap + optionsH / 2;
+    const compact = innerH < 380;
+    const gap = compact ? 5 : 8;
+    const feedbackH = compact ? 18 : 24;
+    const feedbackY = innerY + innerH - feedbackH;
+    const starsW = compact ? 54 : 66;
+    const feedbackW = innerW - starsW - gap;
+    const optionHeight = compact ? 44 : 56;
+    const optionY = feedbackY - gap - optionHeight;
+    const questionH = compact ? 26 : 34;
+    const paddockY = innerY + questionH + gap;
+    const paddockH = Math.max(60, optionY - gap - paddockY);
     const optionGap = compact ? 8 : 14;
-    const optionWidth = Math.min(compact ? 84 : 104, (contentWidth - optionGap * 2) / 3);
-    const feedbackY = optionY + optionsH / 2 + gap + feedbackH / 2;
+    const optionWidth = Math.max(48, Math.min(compact ? 96 : 132, (innerW - optionGap * 2) / 3));
 
     return {
-      paddock: { x: width / 2 - paddockW / 2, y: top, width: paddockW, height: paddockH },
-      questionY,
+      width,
+      height,
+      compact,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      questionX: innerX,
+      questionY: innerY,
+      questionW: innerW,
+      questionH,
+      paddock: { x: innerX, y: paddockY, width: innerW, height: paddockH },
       optionY,
       optionWidth,
-      optionHeight: optionsH,
+      optionHeight,
       optionGap,
+      feedbackX: innerX,
       feedbackY,
+      feedbackW,
+      feedbackH,
+      starsX: innerX + innerW - starsW,
+      starsY: feedbackY,
+      starsW,
+      starsH: feedbackH,
     };
   }
 
@@ -319,52 +444,14 @@ export class CountingFarmScene extends Phaser.Scene {
 
     const metrics = this.measure();
     this.metrics = metrics;
-    const { width } = this.scale;
-    const level = this.session.level;
 
+    this.drawChrome(metrics);
     this.drawPaddock(metrics);
     this.drawAnimals(metrics);
     this.drawFence(metrics);
-
-    const compact = this.scale.height < 560;
-    this.questionText = this.add
-      .text(width / 2, metrics.questionY, this.questionLabel(), {
-        fontFamily: UI_FONT,
-        fontSize: compact ? "15px" : "18px",
-        fontStyle: "bold",
-        color: TEXT,
-        align: "center",
-      })
-      .setOrigin(0.5);
-    this.boardObjects.push(this.questionText);
-
-    if (level.target) {
-      const key = TEXTURE_PREFIX + level.target;
-      this.targetKind = level.target;
-      this.targetIconSize = { width: compact ? 24 : 30, height: compact ? 22 : 28 };
-      const exists = this.textures.exists(key);
-      this.targetIcon = this.add
-        .image(
-          width / 2 - this.questionText.width / 2 - this.targetIconSize.width * 0.7,
-          metrics.questionY,
-          exists ? key : "__WHITE",
-        )
-        .setDisplaySize(this.targetIconSize.width, this.targetIconSize.height)
-        .setVisible(exists);
-      this.boardObjects.push(this.targetIcon);
-    }
-
+    this.drawQuestion(metrics);
     this.buildOptions(metrics);
-    this.feedbackText = this.add
-      .text(width / 2, metrics.feedbackY, "", {
-        fontFamily: UI_FONT,
-        fontSize: compact ? "11px" : "13px",
-        fontStyle: "bold",
-        color: TEXT_MUTED,
-        align: "center",
-      })
-      .setOrigin(0.5);
-    this.boardObjects.push(this.feedbackText);
+    this.buildFeedback(metrics);
 
     this.timerBar = this.add.graphics();
     this.boardObjects.push(this.timerBar);
@@ -377,12 +464,10 @@ export class CountingFarmScene extends Phaser.Scene {
   private clearBoard(): void {
     for (const object of this.boardObjects) object.destroy();
     this.boardObjects.length = 0;
-    this.animalNodes = [];
     this.optionNodes = [];
-    this.questionText = null;
-    this.targetIcon = null;
-    this.targetKind = null;
+    this.faces = null;
     this.feedbackText = null;
+    this.starText = null;
     this.timerBar = null;
   }
 
@@ -391,161 +476,602 @@ export class CountingFarmScene extends Phaser.Scene {
     return target === null ? "How many animals in total?" : `How many ${pluralLabel(target)}?`;
   }
 
-  private drawPaddock(metrics: BoardMetrics): void {
-    const { x, y, width, height } = metrics.paddock;
-    const sx = width / DESIGN_WIDTH;
-    const sy = height / DESIGN_HEIGHT;
-    const graphics = this.add.graphics();
-
-    graphics.fillStyle(PADDOCK_BG, 1);
-    graphics.fillRoundedRect(x, y, width, height, 14);
-    graphics.fillStyle(PADDOCK_PATCH, 1);
-    graphics.fillEllipse(x + 160 * sx, y + 130 * sy, 300 * sx, 140 * sy);
-    graphics.fillEllipse(x + 470 * sx, y + 300 * sy, 340 * sx, 160 * sy);
-
-    graphics.lineStyle(Math.max(1, 2 * sx), GRASS_TUFT, 1);
-    for (const [gx, gy] of GRASS_TUFTS) {
-      const px = x + gx * sx;
-      const py = y + gy * sy;
-      for (const [dx, lean] of [
-        [-6, -2],
-        [0, 0],
-        [6, 2],
-      ] as const) {
-        graphics.lineBetween(px + dx * sx, py, px + (dx + lean) * sx, py - 6 * sy);
-      }
-    }
-
-    for (const [fx, fy] of FLOWERS) {
-      const px = x + fx * sx;
-      const py = y + fy * sy;
-      graphics.fillStyle(0xffffff, 1);
-      graphics.fillCircle(px, py, Math.max(2, 3 * sx));
-      graphics.fillStyle(0xf59e0b, 1);
-      graphics.fillCircle(px, py, Math.max(1, 1.4 * sx));
-    }
-
-    this.boardObjects.push(graphics);
+  private text(
+    x: number,
+    y: number,
+    value: string,
+    size: PixelTextSize,
+    color: number,
+    originX = 0.5,
+    originY = 0.5,
+    bold = false,
+    family: "ui" | "display" = "ui",
+  ): Phaser.GameObjects.Text {
+    const node = this.add
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(size, hex(color), { bold, family }))
+      .setOrigin(originX, originY);
+    this.boardObjects.push(node);
+    return node;
   }
 
-  private drawAnimals(metrics: BoardMetrics): void {
+  /* --------------------------------- windows --------------------------------- */
+
+  private drawChrome(m: BoardMetrics): void {
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Navy title bar with the stamped barn mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, TITLE);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, TITLE_DEEP);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, CHROME_DARK);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, CHROME_LIGHT);
+    stampSprite(
+      g,
+      TITLE_MARK,
+      { W: CHROME_LIGHT, N: TITLE, R: BARN_LIGHT, Y: HINT },
+      m.titleX + 10,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    this.text(
+      m.titleX + 20,
+      m.titleY + Math.floor(TITLE_H / 2),
+      "COUNTING.EXE",
+      12,
+      TITLE_INK,
+      0,
+      0.5,
+      true,
+    );
+    const level =
+      this.session.levelIndex > CAMPAIGN_LEVELS ? `E${this.session.levelIndex}` : `LV ${this.session.levelIndex}`;
+    this.text(m.titleX + m.titleW - 6, m.titleY + Math.floor(TITLE_H / 2), level, 12, TITLE_INK, 1, 0.5, true);
+
+    // Sunken wells for the question, the status line and the star count.
+    for (const box of [
+      { x: m.questionX, y: m.questionY, w: m.questionW, h: m.questionH },
+      { x: m.feedbackX, y: m.feedbackY, w: m.feedbackW, h: m.feedbackH },
+      { x: m.starsX, y: m.starsY, w: m.starsW, h: m.starsH },
+    ]) {
+      wellRect(g, box.x, box.y, box.w, box.h, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+  }
+
+  /* --------------------------------- meadow ---------------------------------- */
+
+  private paddockInner(m: BoardMetrics): Box {
+    return {
+      x: m.paddock.x + 3,
+      y: m.paddock.y + 3,
+      w: m.paddock.width - 6,
+      h: m.paddock.height - 6,
+    };
+  }
+
+  private horizonOf(inner: Box): number {
+    return inner.y + Math.max(18, Math.round(inner.h * 0.28));
+  }
+
+  private drawPaddock(m: BoardMetrics): void {
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    const inner = this.paddockInner(m);
+    const sx = inner.w / DESIGN_WIDTH;
+    const sy = inner.h / DESIGN_HEIGHT;
+    const horizon = this.horizonOf(inner);
+
+    wellRect(g, m.paddock.x, m.paddock.y, m.paddock.width, m.paddock.height, MEADOW_DEEP, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Sky with blocky clouds and a dithered haze over the horizon.
+    pixelRect(g, inner.x, inner.y, inner.w, horizon - inner.y, SKY);
+    for (const [cx, cy, cw] of CLOUDS) {
+      const px = inner.x + Math.round(cx * sx);
+      const py = inner.y + Math.round(cy * sy);
+      const w = Math.max(6, Math.round(cw * sx));
+      pixelRect(g, px, py, w, 3, SKY_LIGHT);
+      pixelRect(g, px + 3, py - 2, Math.max(2, w - 6), 2, SKY_LIGHT);
+    }
+    ditherFill(g, inner.x, horizon - 6, inner.w, 6, SKY, SKY_LIGHT, DITHER.check25, 2);
+
+    // Meadow: flat VGA green with stepped dark bands instead of a gradient.
+    const fieldH = inner.y + inner.h - horizon;
+    pixelRect(g, inner.x, horizon, inner.w, fieldH, MEADOW);
+    ditherFill(g, inner.x, horizon, inner.w, 6, MEADOW_DEEP, MEADOW, DITHER.check50, 2);
+    pixelRect(g, inner.x, horizon, inner.w, 2, MEADOW_DEEP);
+    for (const fraction of [0.16, 0.32, 0.5, 0.7]) {
+      const rowY = horizon + Math.round(fieldH * fraction);
+      ditherFill(g, inner.x, rowY, inner.w, 3, MEADOW, MEADOW_DEEP, DITHER.check50, 2);
+      pixelRect(g, inner.x, rowY + 3, inner.w, 1, MEADOW_DEEP);
+    }
+    const nearY = horizon + Math.round(fieldH * 0.84);
+    ditherFill(g, inner.x, nearY, inner.w, 6, MEADOW, MEADOW_DEEP, DITHER.check50, 2);
+    pixelRect(g, inner.x, nearY + 6, inner.w, inner.y + inner.h - nearY - 6, MEADOW_DEEP);
+
+    this.drawBarn(g, inner, horizon, sx, sy);
+    this.drawMeadowDetails(g, inner, horizon, sx, sy);
+  }
+
+  /** Beveled barn with a gabled roof, white trim, loft window and braced door. */
+  private drawBarn(
+    g: Phaser.GameObjects.Graphics,
+    inner: Box,
+    horizon: number,
+    sx: number,
+    sy: number,
+  ): void {
+    const bw = Math.max(44, Math.round(112 * sx));
+    const bh = Math.max(26, Math.round(48 * sy));
+    const bx = inner.x + inner.w - bw - Math.max(10, Math.round(26 * sx));
+    const bottom = horizon + Math.max(2, Math.round(8 * sy));
+    const top = bottom - bh;
+    const roofH = Math.max(14, Math.round(bh * 0.62));
+    const roofPad = Math.max(3, Math.round(4 * sx));
+    const roofW = bw + roofPad * 2;
+    const rx = bx - roofPad;
+
+    // Gable roof: dark silhouette first, then the lit face and ridge.
+    fillPolygon(
+      g,
+      [
+        [rx, top],
+        [rx + roofW, top],
+        [rx + Math.floor(roofW / 2), top - roofH],
+      ],
+      BARN_DARK,
+    );
+    fillPolygon(
+      g,
+      [
+        [rx + 2, top - 2],
+        [rx + roofW - 2, top - 2],
+        [rx + Math.floor(roofW / 2), top - roofH + 3],
+      ],
+      BARN,
+    );
+    pixelLine(g, rx + Math.floor(roofW / 2), top - roofH, rx + 2, top - 2, BARN_LIGHT, 1);
+
+    // Body with a raised bevel and a white eave line.
+    bevelRect(g, bx, top, bw, bh, { fill: BARN, light: BARN_LIGHT, dark: BARN_DARK, thickness: 2 });
+    pixelRect(g, bx, top, bw, 2, CHROME_LIGHT);
+
+    // Braced door.
+    const dw = Math.max(10, Math.round(bw * 0.42));
+    const dh = Math.max(10, Math.round(bh * 0.66));
+    const dx = bx + Math.floor((bw - dw) / 2);
+    const dy = bottom - dh;
+    bevelRect(g, dx, dy, dw, dh, { fill: BARN_DARK, light: BARN_LIGHT, dark: INK, thickness: 1 });
+    pixelLine(g, dx + 2, dy + 2, dx + dw - 2, dy + dh - 2, CHROME_LIGHT, 1);
+    pixelLine(g, dx + dw - 2, dy + 2, dx + 2, dy + dh - 2, CHROME_LIGHT, 1);
+
+    // Hayloft window under the gable.
+    const hw = Math.max(4, Math.round(bw * 0.18));
+    const hh = Math.max(4, Math.round(bh * 0.22));
+    const hx = bx + Math.floor((bw - hw) / 2);
+    pixelRect(g, hx, top + 4, hw, hh, TITLE_DEEP);
+    pixelRect(g, hx + 1, top + 5, Math.max(1, hw - 2), Math.max(1, hh - 2), HINT);
+  }
+
+  private drawMeadowDetails(
+    g: Phaser.GameObjects.Graphics,
+    inner: Box,
+    horizon: number,
+    sx: number,
+    sy: number,
+  ): void {
+    for (const [gx, gy] of GRASS_TUFTS) {
+      const px = Math.round(inner.x + gx * sx);
+      const py = Math.round(inner.y + gy * sy);
+      if (py < horizon + 4) continue;
+      pixelRect(g, px, py, 1, 5, MEADOW_DEEP);
+      pixelRect(g, px - 3, py + 2, 1, 4, MEADOW_DEEP);
+      pixelRect(g, px + 3, py + 2, 1, 4, MEADOW_DEEP);
+    }
+    for (const [fx, fy] of FLOWERS) {
+      const px = Math.round(inner.x + fx * sx);
+      const py = Math.round(inner.y + fy * sy);
+      if (py < horizon + 4) continue;
+      pixelRect(g, px, py - 3, 2, 2, CHROME_LIGHT);
+      pixelRect(g, px - 3, py - 1, 2, 2, CHROME_LIGHT);
+      pixelRect(g, px + 1, py - 1, 2, 2, CHROME_LIGHT);
+      pixelRect(g, px, py + 1, 2, 2, CHROME_LIGHT);
+      pixelRect(g, px, py - 1, 2, 2, VGA.yellow);
+    }
+  }
+
+  private drawAnimals(m: BoardMetrics): void {
     const level = this.session.level;
     const placement = placeAnimals(level.animals, level.layoutSeed);
-    const sx = metrics.paddock.width / DESIGN_WIDTH;
-    const sy = metrics.paddock.height / DESIGN_HEIGHT;
-    const animalWidth = 88 * placement.scale * sx;
-    const animalHeight = 82 * placement.scale * sy;
+    const inner = this.paddockInner(m);
+    const horizon = this.horizonOf(inner);
+    const sx = inner.w / DESIGN_WIDTH;
+    const sy = inner.h / DESIGN_HEIGHT;
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
 
     for (const animal of placement.placed) {
-      const key = TEXTURE_PREFIX + animal.kind;
-      const exists = this.textures.exists(key);
-      const image = this.add
-        .image(metrics.paddock.x + animal.x * sx, metrics.paddock.y + animal.y * sy, exists ? key : "__WHITE")
-        .setFlipX(animal.flip === -1)
-        .setDisplaySize(animalWidth, animalHeight)
-        .setVisible(exists);
-      this.animalNodes.push({ kind: animal.kind, image, width: animalWidth, height: animalHeight });
-      this.boardObjects.push(image);
+      const sprite = ANIMAL_PIXELS[animal.kind];
+      const scale = Math.max(1, Math.round(4 * placement.scale * sx));
+      const rows =
+        animal.flip === -1 ? sprite.rows.map((row) => [...row].reverse().join("")) : sprite.rows;
+      const width = Math.max(...rows.map((row) => row.length));
+      const x = Math.round(inner.x + animal.x * sx);
+      const y = Math.round(inner.y + animal.y * sy);
+
+      // A flat ground shadow keeps the sprite planted without any blur.
+      if (y > horizon + 2) {
+        const shadowW = Math.max(6, Math.round(width * scale * 0.5));
+        pixelRect(
+          g,
+          x - Math.floor(shadowW / 2),
+          y + Math.round((rows.length * scale) / 2) - 1,
+          shadowW,
+          2,
+          MEADOW_DEEP,
+        );
+      }
+      stampSprite(g, rows, sprite.palette, x, y, scale);
     }
   }
 
-  private drawFence(metrics: BoardMetrics): void {
-    const { x, y, width, height } = metrics.paddock;
-    const sx = width / DESIGN_WIDTH;
-    const sy = height / DESIGN_HEIGHT;
-    const graphics = this.add.graphics();
-    const rail = Math.max(3, 5 * sx);
+  private drawFence(m: BoardMetrics): void {
+    const g = this.add.graphics();
+    this.boardObjects.push(g);
+    const inner = this.paddockInner(m);
+    const sx = inner.w / DESIGN_WIDTH;
+    const sy = inner.h / DESIGN_HEIGHT;
+    const railH = Math.max(2, Math.round(4 * sy));
+    const postW = Math.max(2, Math.round(5 * sx));
+    const topY = inner.y + Math.max(6, Math.round(12 * sy));
+    const bottomY = inner.y + inner.h - Math.max(18, Math.round(24 * sy));
+    const leftX = inner.x + Math.max(4, Math.round(8 * sx));
+    const rightX = inner.x + inner.w - Math.max(4, Math.round(8 * sx)) - postW;
+    const span = rightX + postW - leftX;
 
-    graphics.fillStyle(FENCE, 1);
-    graphics.fillRoundedRect(x + 14 * sx, y + 18 * sy, width - 28 * sx, rail, rail / 2);
-    graphics.fillRoundedRect(x + 14 * sx, y + height - 23 * sy, width - 28 * sx, rail, rail / 2);
-    graphics.fillRoundedRect(x + 14 * sx, y + 18 * sy, rail, height - 36 * sy, rail / 2);
-    graphics.fillRoundedRect(x + width - 19 * sx, y + 18 * sy, rail, height - 36 * sy, rail / 2);
+    this.woodBar(g, leftX, topY, span, railH);
+    this.woodBar(g, leftX, bottomY, span, railH);
+    this.woodPost(g, leftX, topY, postW, bottomY - topY + railH);
+    this.woodPost(g, rightX, topY, postW, bottomY - topY + railH);
 
-    graphics.fillStyle(FENCE_DARK, 1);
-    for (let index = 0; index < 8; index += 1) {
-      const px = x + (30 + index * 83) * sx;
-      graphics.fillRoundedRect(px - 3 * sx, y + 8 * sy, 6 * sx, 26 * sy, 3);
-      graphics.fillRoundedRect(px - 3 * sx, y + height - 34 * sy, 6 * sx, 26 * sy, 3);
+    const step = Math.max(36, Math.round(80 * sx));
+    for (let px = leftX + step; px < rightX; px += step) {
+      this.woodPost(g, px, topY - Math.round(4 * sy), postW, railH + Math.round(10 * sy));
+      this.woodPost(g, px, bottomY - Math.round(4 * sy), postW, railH + Math.round(10 * sy));
     }
-
-    this.boardObjects.push(graphics);
   }
 
-  private buildOptions(metrics: BoardMetrics): void {
-    const { width } = this.scale;
-    const compact = this.scale.height < 560;
-    const total = 3 * metrics.optionWidth + 2 * metrics.optionGap;
-    const startX = width / 2 - total / 2 + metrics.optionWidth / 2;
+  private woodBar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+    pixelRect(g, x, y, w, h, WOOD);
+    pixelRect(g, x, y, w, 1, WOOD_LIGHT);
+    pixelRect(g, x, y + h - 1, w, 1, WOOD_DARK);
+  }
+
+  private woodPost(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number): void {
+    pixelRect(g, x, y, w, h, WOOD);
+    pixelRect(g, x, y, 1, h, WOOD_LIGHT);
+    pixelRect(g, x + w - 1, y, 1, h, WOOD_DARK);
+  }
+
+  /* -------------------------------- question --------------------------------- */
+
+  private drawQuestion(m: BoardMetrics): void {
+    const level = this.session.level;
+    const size: PixelTextSize = m.compact ? 12 : 14;
+    let textX = m.questionX + 8;
+
+    if (level.target) {
+      const sprite = ANIMAL_PIXELS[level.target];
+      const iconScale = m.questionH >= 32 ? 2 : 1;
+      const iconW = Math.max(...sprite.rows.map((row) => row.length));
+      const icon = this.add.graphics();
+      this.boardObjects.push(icon);
+      stampSprite(
+        icon,
+        sprite.rows,
+        sprite.palette,
+        m.questionX + 8 + Math.round((iconW * iconScale) / 2),
+        m.questionY + Math.round(m.questionH / 2),
+        iconScale,
+      );
+      textX = m.questionX + 8 + iconW * iconScale + 8;
+    }
+
+    this.text(
+      textX,
+      m.questionY + Math.floor(m.questionH / 2),
+      this.questionLabel(),
+      size,
+      INK,
+      0,
+      0.5,
+      true,
+    );
+  }
+
+  /* --------------------------------- answers --------------------------------- */
+
+  private buildOptions(m: BoardMetrics): void {
+    const total = 3 * m.optionWidth + 2 * m.optionGap;
+    const startX = Math.round(m.width / 2 - total / 2);
+
+    this.faces = this.add.graphics();
+    this.boardObjects.push(this.faces);
 
     this.session.level.options.forEach((value, index) => {
-      const x = startX + index * (metrics.optionWidth + metrics.optionGap);
-      const bg = this.add
-        .rectangle(x, metrics.optionY, metrics.optionWidth, metrics.optionHeight, OPTION_FILL, 1)
-        .setStrokeStyle(2, EDGE, 1)
+      const left = Math.round(startX + index * (m.optionWidth + m.optionGap));
+      const top = m.optionY;
+      const width = Math.floor(m.optionWidth);
+      const height = Math.floor(m.optionHeight);
+      const cx = left + Math.floor(width / 2);
+      const cy = top + Math.floor(height / 2);
+
+      const hit = this.add
+        .rectangle(cx, cy, width, height, INK, 0.001)
         .setInteractive({ useHandCursor: true });
-      bg.on("pointerdown", () => this.pick(value));
-      bg.on("pointerover", () => {
+      hit.on("pointerdown", () => this.pick(value));
+      hit.on("pointerover", () => {
         if (!this.canPlay()) return;
         this.cursor = index;
         this.drawOptionStates();
       });
-      const label = this.add
-        .text(x, metrics.optionY, String(value), {
-          fontFamily: UI_FONT,
-          fontSize: compact ? "22px" : "28px",
-          fontStyle: "bold",
-          color: TEXT,
-        })
-        .setOrigin(0.5);
-      this.optionNodes.push({ value, bg, label });
-      this.boardObjects.push(bg, label);
+
+      const labelSize: PixelTextSize = height >= 50 ? 32 : height >= 36 ? 24 : 16;
+      const label = this.text(cx, cy + 1, String(value), labelSize, INK, 0.5, 0.5, false, "display");
+      const badge = this.text(left + 5, top + 3, String(index + 1), 12, INK_MUTED, 0, 0, true);
+
+      this.optionNodes.push({ value, hit, label, badge, left, top, width, height });
+      this.boardObjects.push(hit);
     });
   }
 
-  private drawOptionStates(): void {
+  private optionState(index: number): KeyState {
     const level = this.session.level;
     const pick = this.session.lastPick;
     const playing = this.session.phase === "playing";
     const revealed = pick !== null && !pick.skipped;
+    const node = this.optionNodes[index];
+    const value = node?.value ?? 0;
+    const hidden = value === this.session.fiftyHidden;
+    const isCorrect = value === level.correct;
+    const isPicked = pick?.value === value;
 
-    this.optionNodes.forEach((node, index) => {
-      const hidden = node.value === this.session.fiftyHidden;
-      const isCorrect = node.value === level.correct;
-      const isPicked = pick?.value === node.value;
+    const state: KeyState = {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      raised: true,
+      ink: INK,
+      badge: INK_MUTED,
+      hint: false,
+      cursor: false,
+      mark: null,
+      hidden,
+    };
 
-      let fill = OPTION_FILL;
-      let stroke = EDGE;
-      let textColor = TEXT;
-      let strokeWidth = 2;
+    if (hidden) {
+      Object.assign(state, {
+        fill: MIX.silverLight,
+        light: CHROME,
+        dark: CHROME_DARK,
+        raised: false,
+        ink: INK_MUTED,
+      });
+      return state;
+    }
 
-      if (hidden) {
-        fill = 0x111827;
-        stroke = 0x1f2937;
-        textColor = "#4b5563";
-      } else if (revealed && isCorrect) {
-        fill = 0x0f2a1e;
-        stroke = SUCCESS;
-        textColor = TEXT_SUCCESS;
-      } else if (revealed && isPicked && !pick?.correct) {
-        fill = 0x2a1010;
-        stroke = DANGER;
-        textColor = TEXT_DANGER;
-      } else if (playing && (this.session.reveal || this.hintRemaining > 0) && isCorrect) {
-        stroke = WARNING;
-        strokeWidth = 3;
-      } else if (playing && index === this.cursor) {
-        stroke = ACCENT;
-        strokeWidth = 3;
+    if (revealed) {
+      if (isCorrect) {
+        Object.assign(state, {
+          fill: SUCCESS,
+          light: SUCCESS_LIGHT,
+          dark: SUCCESS_DEEP,
+          ink: VGA.white,
+          badge: VGA.white,
+          mark: "check" as const,
+        });
+      } else if (isPicked && !pick?.correct) {
+        Object.assign(state, {
+          fill: DANGER,
+          light: DANGER_LIGHT,
+          dark: DANGER_DEEP,
+          raised: false,
+          ink: VGA.white,
+          badge: VGA.white,
+          mark: "cross" as const,
+        });
+      } else {
+        Object.assign(state, {
+          fill: MIX.silverLight,
+          light: CHROME,
+          dark: CHROME_DARK,
+          raised: false,
+          ink: INK_MUTED,
+        });
       }
+    } else if (playing && (this.session.reveal || this.hintRemaining > 0) && isCorrect) {
+      state.hint = true;
+    } else if (playing && index === this.cursor) {
+      state.cursor = true;
+    }
 
-      node.bg.setFillStyle(fill, 1).setStrokeStyle(strokeWidth, stroke, 1);
-      node.label.setColor(textColor).setAlpha(hidden ? 0.35 : 1);
-      node.bg.setAlpha(hidden ? 0.6 : 1);
+    return state;
+  }
 
-      if (!playing || hidden) node.bg.disableInteractive();
-      else node.bg.setInteractive({ useHandCursor: true });
+  private drawOptionStates(): void {
+    const enabled = this.session.phase === "playing";
+    this.optionNodes.forEach((node, index) => {
+      const state = this.optionState(index);
+      node.label
+        .setText(state.hidden ? "?" : String(node.value))
+        .setColor(hex(state.ink))
+        .setAlpha(state.hidden ? 0.6 : 1);
+      node.badge.setColor(hex(state.badge)).setAlpha(state.hidden ? 0.5 : 1);
+      if (enabled && !state.hidden) node.hit.setInteractive({ useHandCursor: true });
+      else node.hit.disableInteractive();
     });
+    this.redrawFaces();
+  }
+
+  private redrawFaces(): void {
+    const g = this.faces;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    if (!m) return;
+    this.drawOptionKeys(g);
+    this.drawFeedbackIcon(g, m);
+  }
+
+  private drawOptionKeys(g: Phaser.GameObjects.Graphics): void {
+    this.optionNodes.forEach((node, index) => {
+      const state = this.optionState(index);
+      bevelRect(g, node.left, node.top, node.width, node.height, {
+        fill: state.fill,
+        light: state.light,
+        dark: state.dark,
+        raised: state.raised,
+        thickness: 2,
+      });
+      if (state.hint) {
+        this.ring(g, node.left + 4, node.top + 4, node.width - 8, node.height - 8, HINT);
+      }
+      if (state.cursor) {
+        this.ring(g, node.left + 4, node.top + 4, node.width - 8, node.height - 8, TITLE);
+      }
+      if (state.mark === "check") this.drawMark(g, node, "check");
+      else if (state.mark === "cross") this.drawMark(g, node, "cross");
+    });
+  }
+
+  /** Two-pixel inset ring used for focus and hint states. */
+  private ring(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const t = 2;
+    if (w <= t * 2 || h <= t * 2) return;
+    pixelRect(g, x, y, w, t, color);
+    pixelRect(g, x, y + h - t, w, t, color);
+    pixelRect(g, x, y + t, t, h - t * 2, color);
+    pixelRect(g, x + w - t, y + t, t, h - t * 2, color);
+  }
+
+  private drawMark(
+    g: Phaser.GameObjects.Graphics,
+    node: OptionNode,
+    mark: "check" | "cross",
+  ): void {
+    const x = node.left + node.width - 13;
+    const y = node.top + 5;
+    if (mark === "check") {
+      pixelLine(g, x, y + 3, x + 2, y + 5, VGA.white, 2);
+      pixelLine(g, x + 2, y + 5, x + 7, y, VGA.white, 2);
+    } else {
+      pixelLine(g, x, y, x + 6, y + 6, VGA.white, 2);
+      pixelLine(g, x + 6, y, x, y + 6, VGA.white, 2);
+    }
+  }
+
+  /* --------------------------------- status ---------------------------------- */
+
+  private buildFeedback(m: BoardMetrics): void {
+    const starScale = m.starsH >= 22 ? 2 : 1;
+    const star = this.add.graphics();
+    this.boardObjects.push(star);
+    stampSprite(
+      star,
+      STAR_ART,
+      { A: HINT },
+      m.starsX + 8 + Math.round((5 * starScale) / 2),
+      m.starsY + Math.floor(m.starsH / 2),
+      starScale,
+    );
+    this.starText = this.text(
+      m.starsX + 8 + 5 * starScale + 4,
+      m.starsY + Math.floor(m.starsH / 2),
+      String(this.session.stars),
+      12,
+      INK,
+      0,
+      0.5,
+      true,
+    );
+
+    this.feedbackText = this.text(
+      m.feedbackX + 22,
+      m.feedbackY + Math.floor(m.feedbackH / 2),
+      "",
+      12,
+      INK_MUTED,
+      0,
+      0.5,
+      true,
+    );
+    this.feedbackText.setWordWrapWidth(Math.max(60, m.feedbackW - 30), true);
+  }
+
+  private drawFeedbackIcon(g: Phaser.GameObjects.Graphics, m: BoardMetrics): void {
+    const pick = this.session.lastPick;
+    let tone: number = TITLE;
+    let kind: "info" | "check" | "cross" | "hint" = "info";
+    if (pick) {
+      if (pick.skipped) {
+        tone = INK_MUTED;
+        kind = "hint";
+      } else if (pick.correct) {
+        tone = SUCCESS;
+        kind = "check";
+      } else {
+        tone = DANGER;
+        kind = "cross";
+      }
+    } else if (this.session.reveal || this.hintRemaining > 0) {
+      tone = VGA.olive;
+      kind = "hint";
+    }
+
+    const x = m.feedbackX + 8;
+    const y = m.feedbackY + Math.floor((m.feedbackH - 10) / 2);
+    pixelRect(g, x, y, 10, 10, tone);
+
+    if (kind === "check") {
+      pixelLine(g, x + 2, y + 5, x + 4, y + 7, VGA.white, 2);
+      pixelLine(g, x + 4, y + 7, x + 8, y + 2, VGA.white, 2);
+    } else if (kind === "cross") {
+      pixelLine(g, x + 2, y + 2, x + 7, y + 7, VGA.white, 2);
+      pixelLine(g, x + 7, y + 2, x + 2, y + 7, VGA.white, 2);
+    } else {
+      pixelRect(g, x + 4, y + 2, 2, 4, VGA.white);
+      pixelRect(g, x + 4, y + 7, 2, 2, VGA.white);
+    }
   }
 
   private renderFeedback(): void {
@@ -554,32 +1080,33 @@ export class CountingFarmScene extends Phaser.Scene {
     const level = this.session.level;
     const pick = this.session.lastPick;
     let message = "";
-    let color = TEXT_MUTED;
+    let color: number = INK_MUTED;
 
     if (pick) {
       if (pick.timeout) {
         message = `Time's up! The answer is ${level.correct}.`;
-        color = TEXT_DANGER;
+        color = DANGER;
       } else if (pick.skipped) {
         message = "Round skipped.";
       } else if (pick.correct) {
         const praise = PRAISE[this.session.levelIndex % PRAISE.length] ?? PRAISE[0];
-        message = `${praise} +1 \u2605`;
-        color = TEXT_SUCCESS;
+        message = `${praise} +1`;
+        color = SUCCESS;
       } else {
         message = `Not quite. The answer is ${level.correct}.`;
-        color = TEXT_DANGER;
+        color = DANGER;
       }
     } else if (this.session.reveal) {
       message = `Cheat on: the answer is ${level.correct}.`;
-      color = TEXT_WARNING;
+      color = HINT_INK;
     } else if (level.target) {
       message = `Tap the number of ${pluralLabel(level.target)}.`;
     } else {
       message = "Tap the number of animals.";
     }
 
-    text.setText(message).setColor(color);
+    text.setText(message).setColor(hex(color));
+    this.redrawFaces();
   }
 
   private drawTimerBar(): void {
@@ -591,14 +1118,31 @@ export class CountingFarmScene extends Phaser.Scene {
 
     const limit = this.session.timeLimitMs;
     const ratio = limit > 0 ? Math.max(0, Math.min(1, this.session.timeLeftMs / limit)) : 0;
-    const width = Math.max(20, metrics.paddock.width - 40);
-    const x = metrics.paddock.x + 20;
-    const y = metrics.paddock.y + metrics.paddock.height - 13;
+    const x = metrics.paddock.x + 10;
+    const w = Math.max(24, metrics.paddock.width - 20);
+    const y = metrics.paddock.y + metrics.paddock.height - 12;
+    const h = 8;
 
-    bar.fillStyle(0x000000, 0.16);
-    bar.fillRoundedRect(x, y, width, 6, 3);
-    bar.fillStyle(ratio <= 0.3 ? DANGER : ratio <= 0.6 ? WARNING : SUCCESS, 0.95);
-    bar.fillRoundedRect(x, y, Math.max(2, width * ratio), 6, 3);
+    pixelRect(bar, x - 1, y - 1, w + 2, h + 2, INK);
+    pixelRect(bar, x, y, w, h, MIX.silverLight);
+
+    const segments = Math.max(8, Math.min(40, Math.floor(w / 12)));
+    const gap = 1;
+    const cell = (w - 2) / segments;
+    const filled = Math.round(ratio * segments);
+    const tone = ratio <= 0.3 ? DANGER_LIGHT : ratio <= 0.6 ? VGA.yellow : SUCCESS_LIGHT;
+
+    for (let index = 0; index < segments; index += 1) {
+      const segX = x + 1 + Math.round(index * cell);
+      const segEnd = x + 1 + Math.round((index + 1) * cell);
+      const segW = Math.max(1, segEnd - segX - gap);
+      if (index < filled) {
+        pixelRect(bar, segX, y + 1, segW, h - 2, tone);
+        pixelRect(bar, segX, y + 1, segW, 1, CHROME_LIGHT);
+      } else {
+        pixelRect(bar, segX, y + 1, segW, h - 2, CHROME);
+      }
+    }
   }
 
   private updateHud(): void {
@@ -609,6 +1153,7 @@ export class CountingFarmScene extends Phaser.Scene {
     this.shell.setChip("time", session.timed ? `${session.timeLeftSec}s` : "\u2014");
     const best = session.bestMs;
     this.shell.setChip("best", best === null ? "\u2014" : `${(best / 1000).toFixed(1)}s`);
+    this.starText?.setText(String(session.stars));
   }
 
   /* --------------------------------- input ---------------------------------- */
@@ -716,33 +1261,6 @@ export class CountingFarmScene extends Phaser.Scene {
     } else if (event.code === "Space") {
       this.pickSelected();
       event.preventDefault();
-    }
-  }
-
-  /* -------------------------------- textures --------------------------------- */
-
-  private ensureAnimalTextures(): void {
-    for (const kind of Object.keys(ANIMAL_ART) as AnimalKind[]) {
-      const key = TEXTURE_PREFIX + kind;
-      if (this.textures.exists(key)) continue;
-      this.textures.addBase64(key, svgDataUrl(ANIMAL_ART[kind]));
-    }
-    this.textures.on(Phaser.Textures.Events.ADD, this.handleTextureAdded, this);
-  }
-
-  private handleTextureAdded(key: string): void {
-    if (!key.startsWith(TEXTURE_PREFIX)) return;
-    const kind = key.slice(TEXTURE_PREFIX.length);
-
-    for (const node of this.animalNodes) {
-      if (node.kind !== kind) continue;
-      node.image.setTexture(key).setDisplaySize(node.width, node.height).setVisible(true);
-    }
-    if (this.targetIcon && this.targetKind === kind) {
-      this.targetIcon
-        .setTexture(key)
-        .setDisplaySize(this.targetIconSize.width, this.targetIconSize.height)
-        .setVisible(true);
     }
   }
 }

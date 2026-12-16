@@ -104,6 +104,7 @@ vi.mock("phaser", () => {
       graphics: (..._args: unknown[]): NodeStub => new NodeStub(),
       image: (..._args: unknown[]): NodeStub => new NodeStub(),
       text: (..._args: unknown[]): NodeStub => new NodeStub(),
+      tileSprite: (..._args: unknown[]): NodeStub => new NodeStub(),
     };
     scale = {
       width: 960,
@@ -127,7 +128,14 @@ vi.mock("phaser", () => {
     };
     cameras = { main: new CameraStub() };
     events = { once: (..._args: unknown[]): void => undefined };
-    textures = { remove: (..._args: unknown[]): void => undefined };
+    textures = {
+      remove: (..._args: unknown[]): void => undefined,
+      exists: (..._args: unknown[]): boolean => false,
+      createCanvas: (..._args: unknown[]): Record<string, unknown> => ({
+        context: { fillStyle: "", fillRect: (..._a: unknown[]): void => undefined },
+        refresh: (): void => undefined,
+      }),
+    };
     time = { now: 0, delayedCall: (..._args: unknown[]): { remove: () => void } => ({ remove: () => undefined }) };
   }
 

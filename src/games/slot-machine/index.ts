@@ -173,6 +173,7 @@ export const slotMachineGame: GameDefinition = {
     name: "Slot Machine",
     category: "casino",
     catLabel: "Casino",
+    pixelArt: true,
     description:
       "Duel the bot on a 3-reel slot machine: toss the coin, size your bet and reach the credit target first. 100 handcrafted levels, endless 101+.",
     modes: ["soloBot", "room"],

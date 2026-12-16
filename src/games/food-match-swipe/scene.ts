@@ -1,28 +1,177 @@
 /*
  * Phaser view for Food Match Swipe. All rules live in logic.ts/session.ts;
- * this file draws the 7x7 treat board, animates cascades and routes pointer,
- * keyboard and touch-pad input into the session.
+ * this file draws the OS 9x treat window - a silver frame on a dithered teal
+ * desktop, a sunken board well with cell sockets, chunky VGA food sprites,
+ * HUD wells and stepped shard clears - and routes pointer, keyboard and
+ * touch-pad input into the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { SIZE, foodAt, type Move } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { FoodMatchSession, type FoodMatchResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const BOARD_BG = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const C = cartridge("food-match-swipe");
+
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  paperShade: MIX.silverLight,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  well: MIX.deepNavy,
+  wellDeep: VGA.black,
+  socketLip: VGA.navy,
+  hint: C.reward,
+  select: VGA.white,
+  cursor: C.accent,
+  good: VGA.green,
+  bad: VGA.maroon,
+  danger: C.danger,
+} as const;
+
+const DESKTOP_KEY = "food-match-desktop";
+const TITLE_H = 22;
+const WELL_PAD = 6;
+const HUD_LABELS = ["TARGET", "SCORE", "MOVES"] as const;
 
 const DRAG_THRESHOLD = 24;
 const HINT_MS = 2600;
 
-function hexToNumber(hex: string, fallback = 0x94a3b8): number {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : fallback;
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
+const steppedEase4 = (t: number): number => Math.floor(t * 4) / 4;
+
+interface FoodArt {
+  rows: readonly string[];
+  palette: Record<string, number>;
 }
+
+/*
+ * 11x11 treat bitmaps: b = body, d = dark rim, w = gloss, l = light leaf,
+ * s = stem. They stay chunky at every integer scale the board picks.
+ */
+const FOOD_ART: readonly FoodArt[] = [
+  {
+    // Cherry: red fruit with a green stem.
+    rows: [
+      "...........",
+      "........s..",
+      ".......s...",
+      "....dddd...",
+      "...dbbbbd..",
+      "..dbbbbbbd.",
+      "..dbwbbbbd.",
+      "..dbbbbbbd.",
+      "..dbbbbbbd.",
+      "...dbbbbd..",
+      "....dddd...",
+    ],
+    palette: { d: VGA.maroon, b: VGA.red, w: VGA.white, s: VGA.green },
+  },
+  {
+    // Lemon candy: yellow diamond with a white gloss.
+    rows: [
+      "...........",
+      "...........",
+      "....ddd....",
+      "...dbbbd...",
+      "..dbbbbbd..",
+      ".dbbwbbbbd.",
+      ".dbbbbbbbd.",
+      "..dbbbbbd..",
+      "...dbbbd...",
+      "....ddd....",
+      "...........",
+    ],
+    palette: { d: VGA.olive, b: VGA.yellow, w: VGA.white },
+  },
+  {
+    // Grape: magenta cluster in a triangle with a stem.
+    rows: [
+      "...........",
+      ".....s.....",
+      ".....d.....",
+      "....dbd....",
+      "...dbbbd...",
+      "..dbbbbbd..",
+      ".dbbwbbbbd.",
+      "dbbbbbbbbbd",
+      ".ddddddddd.",
+      "...........",
+      "...........",
+    ],
+    palette: { d: VGA.purple, b: VGA.magenta, w: VGA.white, s: VGA.green },
+  },
+  {
+    // Leaf veg: green square with lime veins and a gloss.
+    rows: [
+      "...........",
+      "...........",
+      "..ddddddd..",
+      "..dbbbbbd..",
+      "..dblbbbd..",
+      "..dbwbbbd..",
+      "..dbbblbd..",
+      "..dbbbbbd..",
+      "..ddddddd..",
+      "...........",
+      "...........",
+    ],
+    palette: { d: MIX.deepGreen, b: VGA.green, l: VGA.lime, w: VGA.white },
+  },
+  {
+    // Orange: warm pentagon fruit with a yellow gloss and stem.
+    rows: [
+      "...........",
+      ".....s.....",
+      "....ddd....",
+      "..ddbbbdd..",
+      ".dbbbbbbbd.",
+      ".dbbwbbbbd.",
+      ".dbbbbbbbd.",
+      ".dbbbbbbbd.",
+      "..dbbbbbd..",
+      "...ddddd...",
+      "...........",
+    ],
+    palette: { d: MIX.deepMaroon, b: MIX.brown, w: VGA.yellow, s: VGA.green },
+  },
+];
+
+const SHARD_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [-1, -1],
+  [0, -1],
+  [1, -1],
+];
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -35,12 +184,75 @@ interface TileNode {
   t: number;
   r: number;
   c: number;
+  /** 0..1 shard burst progress once the tile is cleared. */
+  burst: number;
+  clearing: boolean;
+}
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface BoardMetrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  /** Top-left of the 7x7 socket grid. */
   left: number;
   top: number;
   cell: number;
+  statusY: number;
+  statusH: number;
+}
+
+function defaultMetrics(): BoardMetrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudY: 0,
+    hudH: 48,
+    wells: [],
+    boardX: 0,
+    boardY: 0,
+    boardW: 800,
+    boardH: 400,
+    left: 0,
+    top: 0,
+    cell: 48,
+    statusY: 0,
+    statusH: 22,
+  };
 }
 
 interface CellPoint {
@@ -69,12 +281,19 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
   private readonly session: FoodMatchSession;
   private readonly tileNodes = new Map<number, TileNode>();
 
-  private boardBg: Phaser.GameObjects.Graphics | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
+  private boardGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
   private marks: Phaser.GameObjects.Graphics | null = null;
   private hintGfx: Phaser.GameObjects.Graphics | null = null;
   private messageText: Phaser.GameObjects.Text | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
 
-  private metrics: BoardMetrics = { left: 0, top: 0, cell: 48 };
+  private metrics: BoardMetrics = defaultMetrics();
   private cursor: CellPoint = { r: 3, c: 3 };
   private selected: CellPoint | null = null;
   private showCursor = false;
@@ -97,19 +316,54 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardBg = this.add.graphics();
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.input.mouse?.disableContextMenu();
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics();
+    this.boardGfx = this.add.graphics();
+    this.hudGfx = this.add.graphics();
     this.marks = this.add.graphics();
     this.hintGfx = this.add.graphics();
+
     this.messageText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: MUTED,
+        ...pixelTextStyle(12, hex(COL.muted)),
         align: "center",
         wordWrap: { width: 320 },
       })
       .setOrigin(0.5);
+    this.titleText = this.add
+      .text(0, 0, "FOOD MATCH.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+    }
 
     this.layout();
     this.syncBoard(true);
@@ -188,6 +442,7 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
       duration: 480,
       yoyo: true,
       repeat: 4,
+      ease: steppedEase,
     });
     this.hintTimer = this.time.delayedCall(HINT_MS, () => this.clearHint());
   }
@@ -485,43 +740,138 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const padding = 16;
-    const footer = 26;
-    const boardSize = Math.max(140, Math.min(width - padding * 2, height - footer - padding * 2, 640));
-    this.metrics = {
-      left: (width - boardSize) / 2,
-      top: padding + Math.max(0, (height - footer - padding * 2 - boardSize) / 2),
-      cell: boardSize / SIZE,
-    };
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The pads overlay the stage on short landscape screens; elsewhere they
+    // already take their own row, so only reserve space when they cover it.
+    const padOverlay =
+      padVisible &&
+      typeof matchMedia === "function" &&
+      matchMedia("(orientation: landscape) and (max-height: 480px)").matches;
+    const padBand = padOverlay ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
 
-    const bg = this.boardBg;
-    if (bg) {
-      bg.clear();
-      bg.fillStyle(BOARD_BG, 1);
-      bg.fillRoundedRect(this.metrics.left, this.metrics.top, boardSize, boardSize, 16);
-      bg.lineStyle(1, BORDER, 1);
-      bg.strokeRoundedRect(this.metrics.left, this.metrics.top, boardSize, boardSize, 16);
-      bg.lineStyle(1, BORDER, 0.35);
-      for (let i = 1; i < SIZE; i += 1) {
-        const x = this.metrics.left + i * this.metrics.cell;
-        const y = this.metrics.top + i * this.metrics.cell;
-        bg.lineBetween(x, this.metrics.top, x, this.metrics.top + boardSize);
-        bg.lineBetween(this.metrics.left, y, this.metrics.left + boardSize, y);
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const availH = Math.max(220, height - padBand - margin * 2);
+    const winH = Math.min(availH, 680);
+    // Keep the window near-square so the board is not drowned in silver margin.
+    const winW = Math.max(240, Math.min(width - margin * 2, 760, Math.max(340, winH)));
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(120, winY + winH - 10 - innerY);
+
+    const compact = innerH < 380;
+    const tiny = innerH < 260;
+    const hudH = tiny ? 0 : compact ? 36 : 48;
+    const statusH = tiny ? 16 : compact ? 18 : 22;
+    const gap = tiny ? 6 : Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+    const boardX = innerX;
+    const boardY = hudY + hudH + gap;
+    const boardW = innerW;
+    const boardH = Math.max(80, statusY - gap - boardY);
+
+    const wellGap = 6;
+    const hudWellW = hudH > 0 ? Math.floor((innerW - wellGap * (HUD_LABELS.length - 1)) / HUD_LABELS.length) : 0;
+    const wells: WellBox[] = [];
+    if (hudH > 0) {
+      for (let index = 0; index < HUD_LABELS.length; index += 1) {
+        wells.push({ x: innerX + index * (hudWellW + wellGap), y: hudY, w: hudWellW, h: hudH });
       }
     }
 
+    const panelPad = 8;
+    const cell = Math.max(
+      10,
+      Math.min(
+        64,
+        Math.floor(
+          Math.min(
+            (boardW - panelPad * 2 - 12) / SIZE,
+            (boardH - panelPad * 2 - 12) / SIZE,
+          ),
+        ),
+      ),
+    );
+    const gridSize = cell * SIZE;
+    const wellSize = gridSize + WELL_PAD * 2;
+    const wellX = boardX + Math.round((boardW - wellSize) / 2);
+    const wellY = boardY + Math.round((boardH - wellSize) / 2);
+
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      left: wellX + WELL_PAD,
+      top: wellY + WELL_PAD,
+      cell,
+      statusY,
+      statusH,
+    };
+
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setText(this.titleMetaLabel());
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 5);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 44 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 44 ? 17 : 15));
+    });
+    this.messageText
+      ?.setPosition(innerX + Math.floor(innerW / 2), statusY + Math.floor(statusH / 2))
+      .setWordWrapWidth(Math.max(120, innerW - 16));
+
+    this.drawChrome();
+    this.drawBoard();
     for (const node of this.tileNodes.values()) {
       const center = this.cellCenter(node.r, node.c);
       node.container.setPosition(center.x, center.y);
       node.hit.setScale(this.metrics.cell / 10);
       this.drawTile(node);
     }
-
-    this.messageText
-      ?.setPosition(width / 2, this.metrics.top + boardSize + footer / 2)
-      .setWordWrapWidth(Math.max(200, boardSize));
     this.drawMarks();
     this.drawHint();
+    this.drawHudContent();
+    this.bringOverlaysToTop();
+  }
+
+  private bringOverlaysToTop(): void {
     if (this.marks) this.children.bringToTop(this.marks);
     if (this.hintGfx) this.children.bringToTop(this.hintGfx);
     if (this.messageText) this.children.bringToTop(this.messageText);
@@ -529,7 +879,10 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
 
   private cellCenter(r: number, c: number): { x: number; y: number } {
     const { left, top, cell } = this.metrics;
-    return { x: left + (c + 0.5) * cell, y: top + (r + 0.5) * cell };
+    return {
+      x: left + c * cell + Math.floor(cell / 2),
+      y: top + r * cell + Math.floor(cell / 2),
+    };
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -555,14 +908,7 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
         node.container.destroy();
         continue;
       }
-      this.tweens.add({
-        targets: node.container,
-        scaleX: 1.35,
-        scaleY: 1.35,
-        alpha: 0,
-        duration: 180,
-        onComplete: () => node.container.destroy(),
-      });
+      this.burstTile(node);
     }
 
     for (const [id, cell] of desired) {
@@ -586,14 +932,12 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
           x: target.x,
           y: target.y,
           duration: 220,
-          ease: "Cubic.easeOut",
+          ease: steppedEase4,
         });
       }
     }
 
-    if (this.marks) this.children.bringToTop(this.marks);
-    if (this.hintGfx) this.children.bringToTop(this.hintGfx);
-    if (this.messageText) this.children.bringToTop(this.messageText);
+    this.bringOverlaysToTop();
   }
 
   private createTile(id: number, t: number, r: number, c: number, spawnRow: number, instant: boolean): void {
@@ -605,7 +949,7 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
     const container = this.add.container(0, 0, [art, hit]);
     hit.setScale(this.metrics.cell / 10);
 
-    const node: TileNode = { container, art, hit, t, r, c };
+    const node: TileNode = { container, art, hit, t, r, c, burst: 0, clearing: false };
     this.tileNodes.set(id, node);
     this.drawTile(node);
 
@@ -619,119 +963,110 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
         y: target.y,
         duration: 260,
         delay: 90,
-        ease: "Cubic.easeOut",
+        ease: steppedEase4,
       });
     }
   }
 
   private drawTile(node: TileNode): void {
-    const cell = this.metrics.cell;
-    const size = Math.max(10, cell * 0.84);
-    const food = foodAt(node.t);
-    const color = hexToNumber(food.color);
+    if (node.clearing) return;
     const g = node.art;
     g.clear();
-    g.fillStyle(color, 0.13);
-    g.fillRoundedRect(-size / 2, -size / 2, size, size, size * 0.22);
-    g.lineStyle(Math.max(1, cell * 0.02), color, 0.45);
-    g.strokeRoundedRect(-size / 2, -size / 2, size, size, size * 0.22);
+    const art = FOOD_ART[node.t] ?? FOOD_ART[0]!;
+    stampSprite(g, art.rows, art.palette, 0, 0, this.spriteScale());
+  }
 
-    const radius = cell * 0.24;
-    const edge = Math.max(1.5, cell * 0.03);
-    g.fillStyle(color, 1);
-    g.lineStyle(edge, 0x0b1020, 0.45);
+  private spriteScale(): number {
+    return Math.max(1, Math.round((this.metrics.cell * 0.82) / 11));
+  }
 
-    switch (food.shape) {
-      case "circle": {
-        g.fillCircle(0, 0, radius);
-        g.strokeCircle(0, 0, radius);
-        break;
-      }
-      case "diamond": {
-        const points = [
-          new Phaser.Math.Vector2(0, -radius * 1.15),
-          new Phaser.Math.Vector2(radius * 1.15, 0),
-          new Phaser.Math.Vector2(0, radius * 1.15),
-          new Phaser.Math.Vector2(-radius * 1.15, 0),
-        ];
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
-        break;
-      }
-      case "triangle": {
-        const points = [
-          new Phaser.Math.Vector2(0, -radius * 1.1),
-          new Phaser.Math.Vector2(radius * 1.1, radius * 0.9),
-          new Phaser.Math.Vector2(-radius * 1.1, radius * 0.9),
-        ];
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
-        break;
-      }
-      case "square": {
-        const half = radius * 0.88;
-        g.fillRoundedRect(-half, -half, half * 2, half * 2, radius * 0.4);
-        g.strokeRoundedRect(-half, -half, half * 2, half * 2, radius * 0.4);
-        break;
-      }
-      case "pentagon": {
-        const points = Array.from({ length: 5 }, (_, index) => {
-          const angle = -Math.PI / 2 + (index * Math.PI * 2) / 5;
-          return new Phaser.Math.Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius);
-        });
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
-        break;
-      }
+  /** Cleared tiles break into stepped shards instead of fading out. */
+  private burstTile(node: TileNode): void {
+    node.clearing = true;
+    node.burst = 0;
+    this.drawBurst(node);
+    this.tweens.add({
+      targets: node,
+      burst: 1,
+      duration: 240,
+      ease: steppedEase,
+      onUpdate: () => this.drawBurst(node),
+      onComplete: () => node.container.destroy(),
+    });
+  }
+
+  private drawBurst(node: TileNode): void {
+    const g = node.art;
+    const art = FOOD_ART[node.t] ?? FOOD_ART[0]!;
+    g.clear();
+    const cell = this.metrics.cell;
+    const spread = Math.round(cell * (0.12 + 0.22 * node.burst));
+    const size = Math.max(3, Math.round(cell * 0.08));
+    const colors = [art.palette["b"] ?? VGA.white, art.palette["w"] ?? VGA.white, art.palette["d"] ?? VGA.gray];
+    for (let index = 0; index < SHARD_DIRS.length; index += 1) {
+      if ((index + node.t) % 4 === 3) continue;
+      const dir = SHARD_DIRS[index];
+      if (!dir) continue;
+      const color = colors[index % colors.length] ?? VGA.white;
+      pixelRect(g, dir[0] * spread - size / 2, dir[1] * spread - size / 2, size, size, color);
     }
+    node.container.setAlpha(1 - Math.floor(node.burst * 3) / 3);
+    node.container.setScale(1 + (Math.floor(node.burst * 3) / 3) * 0.2);
   }
 
   private drawMarks(): void {
     const g = this.marks;
     if (!g) return;
-    const { cell } = this.metrics;
+    const { left, top, cell } = this.metrics;
     g.clear();
     if (this.selected) {
-      g.lineStyle(2.5, 0xffffff, 0.9);
-      g.strokeRoundedRect(
-        this.metrics.left + this.selected.c * cell + 3,
-        this.metrics.top + this.selected.r * cell + 3,
-        cell - 6,
-        cell - 6,
-        cell * 0.22,
-      );
+      this.drawBrackets(g, left + this.selected.c * cell, top + this.selected.r * cell, cell, COL.select, 2);
     }
-    if (this.showCursor) {
-      g.lineStyle(1.5, 0xffffff, 0.35);
-      g.strokeRoundedRect(
-        this.metrics.left + this.cursor.c * cell + 5,
-        this.metrics.top + this.cursor.r * cell + 5,
-        cell - 10,
-        cell - 10,
-        cell * 0.18,
-      );
+    if (
+      this.showCursor &&
+      (!this.selected || this.selected.r !== this.cursor.r || this.selected.c !== this.cursor.c)
+    ) {
+      this.drawBrackets(g, left + this.cursor.c * cell, top + this.cursor.r * cell, cell, COL.cursor, 1);
     }
   }
 
   private drawHint(): void {
     const g = this.hintGfx;
     if (!g) return;
+    const { left, top, cell } = this.metrics;
     g.clear();
     if (!this.hintMove) return;
-    const { cell } = this.metrics;
-    g.lineStyle(3, HINT, 1);
     for (const point of [
       { r: this.hintMove.r1, c: this.hintMove.c1 },
       { r: this.hintMove.r2, c: this.hintMove.c2 },
     ]) {
-      g.strokeRoundedRect(
-        this.metrics.left + point.c * cell + 3,
-        this.metrics.top + point.r * cell + 3,
-        cell - 6,
-        cell - 6,
-        cell * 0.22,
-      );
+      this.drawBrackets(g, left + point.c * cell, top + point.r * cell, cell, COL.hint, 2);
     }
+  }
+
+  /** Corner brackets: the OS 9x way to outline a cell without rounding it. */
+  private drawBrackets(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    color: number,
+    thickness: number,
+  ): void {
+    const t = Math.max(1, Math.round(thickness));
+    const len = Math.max(4, Math.min(10, Math.floor(cell * 0.26)));
+    const x0 = x + 1;
+    const y0 = y + 1;
+    const x1 = x + cell - 1;
+    const y1 = y + cell - 1;
+    pixelRect(g, x0, y0, len, t, color);
+    pixelRect(g, x0, y0, t, len, color);
+    pixelRect(g, x1 - len, y0, len, t, color);
+    pixelRect(g, x1 - t, y0, t, len, color);
+    pixelRect(g, x0, y1 - t, len, t, color);
+    pixelRect(g, x0, y1 - len, t, len, color);
+    pixelRect(g, x1 - len, y1 - t, len, t, color);
+    pixelRect(g, x1 - t, y1 - len, t, len, color);
   }
 
   private clearHint(): void {
@@ -755,12 +1090,121 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
       this.tweens.add({
         targets: node.container,
         x: baseX - 4,
-        duration: 50,
+        duration: 60,
         yoyo: true,
         repeat: 2,
+        ease: steppedEase,
         onComplete: () => node.container.setX(baseX),
       });
     }
+  }
+
+  /* --------------------------------- chrome ---------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped cherry and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    const icon = FOOD_ART[0]!;
+    stampSprite(g, icon.rows, icon.palette, m.titleX + 10, m.titleY + Math.floor(TITLE_H / 2), 1);
+
+    // HUD wells: target, score and moves.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+    }
+
+    // Status line under the board.
+    wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+  }
+
+  private drawBoard(): void {
+    const g = this.boardGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+
+    // Silver board panel with a light dither weave.
+    bevelRect(g, m.boardX, m.boardY, m.boardW, m.boardH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.boardX + 2,
+      m.boardY + 2,
+      m.boardW - 4,
+      m.boardH - 4,
+      COL.frame,
+      COL.paperShade,
+      DITHER.check25,
+      8,
+    );
+
+    // Sunken navy well holding the 7x7 treat sockets.
+    const wellSize = m.cell * SIZE + WELL_PAD * 2;
+    wellRect(g, m.left - WELL_PAD, m.top - WELL_PAD, wellSize, wellSize, COL.well, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    for (let r = 0; r < SIZE; r += 1) {
+      for (let c = 0; c < SIZE; c += 1) {
+        const x = m.left + c * m.cell;
+        const y = m.top + r * m.cell;
+        const inset = Math.max(2, Math.floor(m.cell * 0.06));
+        const size = m.cell - inset * 2;
+        pixelRect(g, x + inset, y + inset, size, size, COL.wellDeep);
+        pixelRect(g, x + inset, y + inset + size - 1, size, 1, COL.socketLip);
+        pixelRect(g, x + inset + size - 1, y + inset, 1, size, COL.socketLip);
+      }
+    }
+  }
+
+  private drawHudContent(): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const target = m.wells[0];
+    if (!target) return;
+    const art = FOOD_ART[this.session.target] ?? FOOD_ART[0]!;
+    const scale = target.w >= 150 && target.h >= 44 ? 2 : 1;
+    const iconX = target.x + target.w - 8 - Math.round((11 * scale) / 2);
+    stampSprite(g, art.rows, art.palette, iconX, target.y + Math.floor(target.h / 2), scale);
   }
 
   /* ----------------------------------- HUD ----------------------------------- */
@@ -773,7 +1217,30 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
     this.shell.setChip("best", String(session.bestScore));
     this.shell.setChip("moves", session.unlimited ? "∞" : String(session.movesLeft));
     this.shell.setChip("status", session.status);
-    this.messageText?.setText(session.message);
+
+    this.messageText?.setText(session.message).setColor(hex(this.messageColor()));
+    this.titleMeta?.setText(this.titleMetaLabel());
+    this.hudValues[0]
+      ?.setText(`${session.collected}/${session.goal}`)
+      .setColor(hex(session.collected >= session.goal ? COL.good : COL.ink));
+    this.hudValues[1]?.setText(String(session.score));
+    this.hudValues[2]
+      ?.setText(session.unlimited ? "∞" : String(session.movesLeft))
+      .setColor(hex(!session.unlimited && session.movesLeft <= 3 ? COL.danger : COL.ink));
+    this.drawHudContent();
+  }
+
+  private messageColor(): number {
+    const session = this.session;
+    if (session.phase === "over") return session.winner === "win" ? COL.good : COL.bad;
+    return COL.muted;
+  }
+
+  private titleMetaLabel(): string {
+    const session = this.session;
+    const level = `LV ${session.levelIndex}${session.levelIndex > CAMPAIGN_LEVELS ? " ∞" : ""}`;
+    if (this.metrics.winW < 460) return level;
+    return `${level} · ${foodAt(session.target).name.toUpperCase()}`;
   }
 
   private handleResult(result: FoodMatchResult): void {

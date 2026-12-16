@@ -1,18 +1,44 @@
 /*
- * Phaser view for Railway Empire Tycoon. All rules and economy live in
- * logic.ts/session.ts; this file draws the 12x12 rail board, the cities and
- * the cursor, and turns pointer, keyboard and touch-pad input into builds.
- * HUD, pause and dialogs come from the shared GameShell.
+ * Phaser view for Railway Empire Tycoon: a rail dispatch office. All rules and
+ * economy live in logic.ts/session.ts; this file draws the 12x12 network map,
+ * the station wells and the cursor, and turns pointer, keyboard and touch-pad
+ * input into builds. HUD, pause and dialogs come from the shared GameShell.
+ *
+ * Visuals follow the shared pixel kit: a dithered teal desktop, silver ledger
+ * panels with figures in sunken wells, rail lines as pixel runs, stations as
+ * stamped wells, segmented freight/cash meters and a beveled build bar. Colours
+ * are VGA/MIX steps from the railway cartridge; no alpha, gradients or rounded
+ * chrome.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BLOCKED,
+  CITY,
   EMPTY,
   GRID_SIZE,
   TRACK,
+  TRACK_COST,
   adjacentToNetwork,
   buildCheck,
   buildReasonText,
@@ -24,27 +50,81 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { RailwaySession, type RailwayResult } from "./session";
 
-const FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const VIEW_MAX = 780;
+const HEADER_H = 94;
+const LEDGER_H = 40;
+const ACTION_H = 44;
+const GAP = 8;
 const PAD_CONTROLS = ["up", "down", "left", "right", "build"] as const;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f172a;
-const INK = tokenValue("color-text", "dark") || "#f8fafc";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+/* Cartridge roles: brown field, olive surface, yellow accent. */
+const C = cartridge("railway-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const RIVAL = C.rival;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
-const BOARD_BG = 0x0b1220;
-const GRID_LINE = 0x1e293b;
-const RAIL = 0x64748b;
-const RAIL_MARK = 0xcbd5e1;
-const SLEEPER = 0x475569;
-const WATER = 0x16324a;
-const WATER_LINE = 0x2563eb;
-const CURSOR_OK = 0x38bdf8;
-const CURSOR_BAD = 0xef4444;
-const CURSOR_IDLE = 0x64748b;
-const BUILDABLE = 0x22c55e;
-const OK = 0x22c55e;
+/* OS 9x chrome. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
 
-const CITY_COLORS = [0xef4444, 0x3b82f6, 0x22c55e, 0xeab308, 0xa855f7, 0xec4899];
+/* Cached dither tiles: the desktop and the network map are baked once. */
+const TEX_DESK = "railway-empire-tycoon-desk";
+const TEX_MAP = "railway-empire-tycoon-map";
+
+/* Station roof tints; the stamped number is the real identifier. */
+const CITY_TINTS: readonly number[] = [RIVAL, ACCENT, REWARD, VGA.magenta, VGA.red, VGA.purple];
+
+/* Rail neighbours, same order as the legacy board scan. */
+const RAIL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  loco: [
+    ".......#........",
+    ".......#........",
+    "....#######.....",
+    "...#########....",
+    "..###########...",
+    ".#############..",
+    "###############.",
+    "#o##o###o##o####",
+    "################",
+  ],
+  wagon: [
+    "..##########..",
+    ".############.",
+    "##############",
+    "##############",
+    "#o##o####o##o#",
+    "##############",
+  ],
+} as const;
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface BoardMetrics {
   left: number;
@@ -53,9 +133,23 @@ interface BoardMetrics {
   cell: number;
 }
 
+interface OfficeLayout {
+  margin: number;
+  header: Box;
+  board: BoardMetrics;
+  ledger: Box;
+  action: Box;
+}
+
 export interface RailwaySceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+}
+
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+function ellipsize(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
 /** Phaser view for railway-empire-tycoon; all rules live in logic.ts/session.ts. */
@@ -64,14 +158,12 @@ export class RailwayEmpireTycoonScene extends Phaser.Scene {
   private readonly hooks: RailwaySceneHooks;
   private readonly session: RailwaySession;
 
-  private boardG: Phaser.GameObjects.Graphics | null = null;
-  private cityLabels: Phaser.GameObjects.Text[] = [];
-  private headerText: Phaser.GameObjects.Text | null = null;
-  private footerText: Phaser.GameObjects.Text | null = null;
+  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private layer: Phaser.GameObjects.Container | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
 
-  private metrics: BoardMetrics = { left: 0, top: 0, size: 0, cell: 0 };
+  private boxes: OfficeLayout | null = null;
   private cursor: GridPoint = [5, 5];
   private padVisible = false;
   private ready = false;
@@ -89,18 +181,23 @@ export class RailwayEmpireTycoonScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardG = this.add.graphics();
-    this.headerText = this.add
-      .text(0, 0, "", { fontFamily: FONT, fontSize: "14px", fontStyle: "bold", color: INK })
-      .setOrigin(0, 0);
-    this.footerText = this.add
-      .text(0, 0, "", { fontFamily: FONT, fontSize: "12px", color: MUTED })
-      .setOrigin(0, 0);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    const deskKey = patternTexture(this, TEX_DESK, DESK, DESK_DEEP, DITHER.check50, 2);
+    this.desk = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, deskKey)
+      .setOrigin(0, 0)
+      .setDepth(-2);
+    this.layer = this.add.container(0, 0);
+
     this.toastText = this.add
-      .text(0, 0, "", { fontFamily: FONT, fontSize: "13px", fontStyle: "bold", color: INK })
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(PAPER), { bold: true }),
+        backgroundColor: hex(TITLE),
+        padding: { left: 8, right: 8, top: 4, bottom: 4 },
+      })
       .setOrigin(0.5, 1)
-      .setAlpha(0);
+      .setDepth(30)
+      .setVisible(false);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -174,10 +271,10 @@ export class RailwayEmpireTycoonScene extends Phaser.Scene {
 
   private handlePointer(pointer: Phaser.Input.Pointer): void {
     if (!this.canInteract()) return;
-    const { left, top, cell } = this.metrics;
-    if (cell <= 0) return;
-    const c = Math.floor((pointer.x - left) / cell);
-    const r = Math.floor((pointer.y - top) / cell);
+    const board = this.boxes?.board;
+    if (!board || board.cell <= 0) return;
+    const c = Math.floor((pointer.x - board.left) / board.cell);
+    const r = Math.floor((pointer.y - board.top) / board.cell);
     if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) return;
     this.cursor = [r, c];
     this.tryBuild(r, c);
@@ -296,37 +393,195 @@ export class RailwayEmpireTycoonScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
+    this.desk?.setSize(width, height);
+    const margin = width < 480 ? 8 : 12;
     const padReserve = this.padVisible ? Math.min(120, height * 0.2) : 0;
-    const headerReserve = 32;
-    const footerReserve = 28;
-    const availableW = Math.max(120, width - 24);
-    const availableH = Math.max(160, height - padReserve - headerReserve - footerReserve - 12);
-    const size = Math.max(120, Math.min(availableW, availableH, 780));
+
+    const header: Box = { x: margin, y: GAP, w: Math.max(160, width - margin * 2), h: HEADER_H };
+    const boardTop = header.y + header.h + GAP;
+    const bottomReserve = LEDGER_H + 6 + ACTION_H + GAP + padReserve;
+    const availableW = Math.max(120, width - margin * 2 - 12);
+    const availableH = Math.max(80, height - boardTop - bottomReserve);
+    const size = Math.max(80, Math.min(availableW, availableH, VIEW_MAX));
     const cell = size / GRID_SIZE;
     const left = (width - size) / 2;
-    const top = headerReserve + Math.max(0, (availableH - size) / 2);
-    this.metrics = { left, top, size, cell };
+    const top = boardTop + Math.max(0, (availableH - size) / 2);
+    const board: BoardMetrics = { left, top, size, cell };
+
+    const ledgerY = top + size + GAP;
+    const ledger: Box = { x: margin, y: ledgerY, w: width - margin * 2, h: LEDGER_H };
+    const action: Box = { x: margin, y: ledgerY + LEDGER_H + 6, w: width - margin * 2, h: ACTION_H };
+
+    this.boxes = { margin, header, board, ledger, action };
     this.toastText?.setPosition(width / 2, top + size - 6);
     this.render();
+  }
+
+  private rebuild(): void {
+    this.cursor = [Math.floor(GRID_SIZE / 2), Math.floor(GRID_SIZE / 2)];
+    this.layout();
+    this.updateHud();
   }
 
   /* -------------------------------- rendering -------------------------------- */
 
   private render(): void {
-    this.drawBoard();
-    this.drawCities();
-    this.drawCursor();
-    this.drawTexts();
+    const layer = this.layer;
+    const boxes = this.boxes;
+    if (!layer || !boxes) return;
+    layer.removeAll(true);
+
+    /* Frame first, then the cached map texture, then the grid and rails. */
+    const frame = this.add.graphics();
+    layer.add(frame);
+    this.drawBoardFrame(frame, boxes);
+
+    const mapKey = patternTexture(this, TEX_MAP, FIELD, FIELD_DEEP, DITHER.check25, 4);
+    layer.add(
+      this.add
+        .tileSprite(boxes.board.left, boxes.board.top, boxes.board.size, boxes.board.size, mapKey)
+        .setOrigin(0, 0),
+    );
+
+    const g = this.add.graphics();
+    layer.add(g);
+    this.drawHeader(g, boxes);
+    this.drawBoard(g, boxes);
+    this.drawCities(g, boxes);
+    this.drawCursor(g, boxes);
+    this.drawLedger(g, boxes);
+    this.drawActionBar(g, boxes);
   }
 
-  private drawBoard(): void {
-    const g = this.boardG;
-    if (!g) return;
-    const { left, top, size, cell } = this.metrics;
+  /* --------------------------------- header ---------------------------------- */
+
+  private drawHeader(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { header } = boxes;
+    const session = this.session;
+
+    hardShadow(g, header.x, header.y, header.w, header.h, 3, INK);
+    bevelRect(g, header.x, header.y, header.w, header.h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* Navy title bar with the dispatch name, level and a stamped locomotive. */
+    const titleY = header.y + 2;
+    pixelRect(g, header.x + 2, titleY, header.w - 4, 18, TITLE);
+    pixelRect(g, header.x + 2, titleY + 18, header.w - 4, 1, TITLE_DEEP);
+    this.label(header.x + 8, titleY + 3, "RAIL DISPATCH OFFICE", 12, TEXT, 0, 0, true);
+    this.label(header.x + header.w - 28, titleY + 3, levelLabel(session.levelIndex), 12, ACCENT, 1, 0, true);
+    stampSprite(g, ICONS.loco, { "#": ACCENT, o: INK }, header.x + header.w - 12, titleY + 9, 1);
+
+    /* Scenario slip: station name in a paper well, signal lamp on the right. */
+    const wellY = titleY + 24;
+    wellRect(g, header.x + 8, wellY, header.w - 16, 18, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    const chars = Math.max(6, Math.floor((header.w - 84) / 7));
+    this.label(header.x + 13, wellY + 3, ellipsize(session.level.name, chars), 12, INK, 0, 0, true);
+    const lampX = header.x + header.w - 20;
+    const lampY = wellY + 9;
+    const allConnected = session.connected === session.totalCities;
+    pixelEllipse(g, lampX, lampY, 4, 4, allConnected ? REWARD : DANGER);
+    pixelEllipseOutline(g, lampX, lampY, 6, 6, INK, 1);
+
+    /* Segmented cash and freight meters. */
+    const meterX = header.x + 8;
+    const meterW = header.w - 16;
+    const meterY = wellY + 24;
+    const cashPct = clamp(session.board.budget / Math.max(1, session.level.startCapital), 0, 1);
+    const freightPct = session.totalCities > 0 ? session.connected / session.totalCities : 0;
+    this.meter(
+      g,
+      meterX,
+      meterY,
+      meterW,
+      "KAS",
+      formatMoney(session.board.budget),
+      cashPct,
+      session.board.budget >= session.level.targetMoney ? REWARD : DANGER,
+    );
+    this.meter(
+      g,
+      meterX,
+      meterY + 20,
+      meterW,
+      "KOTA",
+      `${session.connected}/${session.totalCities}`,
+      freightPct,
+      allConnected ? REWARD : ACCENT,
+    );
+  }
+
+  private meter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    label: string,
+    value: string,
+    pct: number,
+    color: number,
+  ): void {
+    this.label(x, y, label, 12, MUTED);
+    const valueW = Math.max(56, value.length * 7 + 8);
+    const trackX = x + 40;
+    const trackW = Math.max(24, w - 40 - valueW);
+    wellRect(g, trackX, y + 2, trackW, 10, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, trackX + 3, y + 4, trackW - 6, 6, pct, color);
+    this.label(x + w, y, value, 12, INK, 1, 0, true);
+  }
+
+  /** Blocky meter: discrete segments, never a smooth gradient. */
+  private segmentedBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = 6;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : MUTED);
+    }
+  }
+
+  /* ---------------------------------- board ---------------------------------- */
+
+  /** Raised silver window with a sunken well behind the map texture. */
+  private drawBoardFrame(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { left, top, size } = boxes.board;
+    hardShadow(g, left - 4, top - 4, size + 8, size + 8, 4, INK);
+    bevelRect(g, left - 6, top - 6, size + 12, size + 12, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, left - 3, top - 3, size + 6, size + 6, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
+  }
+
+  private drawBoard(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { left, top, size, cell } = boxes.board;
     const grid = this.session.board.grid;
-    g.clear();
-    g.fillStyle(BOARD_BG, 1);
-    g.fillRect(left, top, size, size);
 
     for (let r = 0; r < GRID_SIZE; r += 1) {
       for (let c = 0; c < GRID_SIZE; c += 1) {
@@ -334,114 +589,286 @@ export class RailwayEmpireTycoonScene extends Phaser.Scene {
         const y = top + r * cell;
         const value = grid[r]?.[c] ?? EMPTY;
         if (value === BLOCKED) {
-          g.fillStyle(WATER, 1);
-          g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
-          g.lineStyle(1, WATER_LINE, 0.8);
-          for (let i = 0; i < 3; i += 1) {
-            const yy = y + cell * 0.28 + i * cell * 0.22;
-            g.lineBetween(x + cell * 0.16, yy, x + cell * 0.84, yy);
-          }
+          this.drawWaterCell(g, x, y, cell);
         } else if (value === TRACK) {
-          g.fillStyle(RAIL, 1);
-          g.fillRect(x + cell * 0.08, y + cell * 0.08, cell * 0.84, cell * 0.84);
-          g.lineStyle(Math.max(2, cell * 0.06), RAIL_MARK, 1);
-          g.lineBetween(x + cell * 0.36, y + cell * 0.1, x + cell * 0.36, y + cell * 0.9);
-          g.lineBetween(x + cell * 0.64, y + cell * 0.1, x + cell * 0.64, y + cell * 0.9);
-          g.lineStyle(Math.max(1, cell * 0.035), SLEEPER, 1);
-          for (let i = 1; i <= 4; i += 1) {
-            const yy = y + (cell * i) / 5;
-            g.lineBetween(x + cell * 0.14, yy, x + cell * 0.86, yy);
-          }
+          this.drawRailCell(g, r, c, x, y, cell);
         } else if (value === EMPTY && adjacentToNetwork(grid, r, c)) {
-          g.fillStyle(BUILDABLE, 0.08);
-          g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+          this.drawPlotTicks(g, x, y, cell);
         }
       }
     }
 
-    g.lineStyle(1, GRID_LINE, 1);
+    /* Ledger grid over the map: 1px rules, heavier every fourth line. */
     for (let i = 0; i <= GRID_SIZE; i += 1) {
-      g.lineBetween(left + i * cell, top, left + i * cell, top + size);
-      g.lineBetween(left, top + i * cell, left + size, top + i * cell);
+      const major = i % 4 === 0;
+      const thickness = major ? 2 : 1;
+      const color = major ? MIX.inkMuted : SURFACE_DEEP;
+      pixelRect(g, Math.round(left + i * cell) - (major ? 1 : 0), top, thickness, size, color);
+      pixelRect(g, left, Math.round(top + i * cell) - (major ? 1 : 0), size, thickness, color);
     }
   }
 
-  private drawCursor(): void {
-    const g = this.boardG;
-    if (!g) return;
-    const { left, top, cell } = this.metrics;
-    const [cr, cc] = this.cursor;
-    const reason = buildCheck(this.session.board, cr, cc);
-    const tint = reason === "ok" ? CURSOR_OK : reason === "over" ? CURSOR_IDLE : CURSOR_BAD;
-    g.lineStyle(Math.max(2, cell * 0.06), tint, 1);
-    g.strokeRect(left + cc * cell + 2, top + cr * cell + 2, cell - 4, cell - 4);
+  private drawWaterCell(g: Phaser.GameObjects.Graphics, x: number, y: number, cell: number): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(cell);
+    pixelRect(g, px + 1, py + 1, w - 2, w - 2, VGA.navy);
+    pixelRect(g, px + 1, py + 1, w - 2, 2, VGA.blue);
+    for (let i = 0; i < 2; i += 1) {
+      const wy = Math.round(py + w * (0.38 + i * 0.26));
+      pixelLine(g, px + w * 0.18, wy, px + w * 0.46, wy, RIVAL, 1);
+      pixelLine(g, px + w * 0.56, wy, px + w * 0.84, wy, RIVAL, 1);
+    }
+    pixelRect(g, px + 1, py + w - 3, w - 2, 2, MIX.deepNavy);
   }
 
-  private drawCities(): void {
-    const g = this.boardG;
-    if (!g) return;
-    const { left, top, cell } = this.metrics;
+  private drawRailCell(
+    g: Phaser.GameObjects.Graphics,
+    r: number,
+    c: number,
+    x: number,
+    y: number,
+    cell: number,
+  ): void {
+    const grid = this.session.board.grid;
+    const cx = Math.round(x + cell / 2);
+    const cy = Math.round(y + cell / 2);
+    const half = Math.floor(cell / 2);
+    const gauge = Math.max(2, Math.round(cell * 0.12));
+    const rail = Math.max(2, Math.round(cell * 0.07));
+    const tie = Math.max(4, Math.round(cell * 0.3));
+
+    pixelRect(g, Math.round(x) + 1, Math.round(y) + 1, Math.round(cell) - 2, Math.round(cell) - 2, FIELD_DEEP);
+
+    const links: Array<readonly [number, number]> = [];
+    for (const [dr, dc] of RAIL_DIRS) {
+      const value = grid[r + dr]?.[c + dc] ?? EMPTY;
+      if (value === TRACK || value === CITY) links.push([dr, dc]);
+    }
+
+    /* Sleepers first, so every rail run stays on top of the ties. */
+    for (const [dr, dc] of links) {
+      const steps = Math.max(2, Math.floor(cell / 11));
+      for (let i = 1; i <= steps; i += 1) {
+        const t = i / (steps + 1);
+        const px = Math.round(cx + dc * t * half);
+        const py = Math.round(cy + dr * t * half);
+        if (dc !== 0) pixelRect(g, px - 1, py - Math.floor(tie / 2), 2, tie, MIX.brownLight);
+        else pixelRect(g, px - Math.floor(tie / 2), py - 1, tie, 2, MIX.brownLight);
+      }
+    }
+
+    for (const [dr, dc] of links) {
+      const ex = cx + dc * half;
+      const ey = cy + dr * half;
+      if (dc !== 0) {
+        pixelLine(g, cx, cy - gauge, ex, ey - gauge, PROP, rail);
+        pixelLine(g, cx, cy + gauge, ex, ey + gauge, PROP, rail);
+      } else {
+        pixelLine(g, cx - gauge, cy, ex - gauge, ey, PROP, rail);
+        pixelLine(g, cx + gauge, cy, ex + gauge, ey, PROP, rail);
+      }
+    }
+
+    if (links.length === 0) pixelRect(g, cx - half + 2, cy - 1, cell - 4, 2, PROP);
+    pixelRect(g, cx - 3, cy - 3, 6, 6, PROP);
+    pixelRect(g, cx - 1, cy - 1, 2, 2, CHROME_LIGHT);
+  }
+
+  /** Empty cell next to the network: corner ticks, never a filled overlay. */
+  private drawPlotTicks(g: Phaser.GameObjects.Graphics, x: number, y: number, cell: number): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const s = Math.round(cell);
+    const q = Math.max(4, Math.round(cell * 0.22));
+    const o = 3;
+    const color = VGA.green;
+    pixelRect(g, px + o, py + o, q, 2, color);
+    pixelRect(g, px + o, py + o, 2, q, color);
+    pixelRect(g, px + s - o - q, py + o, q, 2, color);
+    pixelRect(g, px + s - o - 2, py + o, 2, q, color);
+    pixelRect(g, px + o, py + s - o - 2, q, 2, color);
+    pixelRect(g, px + o, py + s - o - q, 2, q, color);
+    pixelRect(g, px + s - o - q, py + s - o - 2, q, 2, color);
+    pixelRect(g, px + s - o - 2, py + s - o - q, 2, q, color);
+  }
+
+  /* --------------------------------- stations -------------------------------- */
+
+  private drawCities(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { left, top, cell } = boxes.board;
     const cities = this.session.level.cities;
     const mask = connectedCityMask(this.session.board.grid, cities);
     cities.forEach(([r, c], index) => {
-      const cx = left + c * cell + cell / 2;
-      const cy = top + r * cell + cell / 2;
-      const radius = cell * 0.35;
-      g.fillStyle(0x000000, 0.3);
-      g.fillCircle(cx + 2, cy + 2, radius);
-      g.fillStyle(CITY_COLORS[index % CITY_COLORS.length] ?? CURSOR_BAD, 1);
-      g.fillCircle(cx, cy, radius);
-      g.lineStyle(Math.max(2, cell * 0.05), mask[index] ? OK : 0xffffff, 1);
-      g.strokeCircle(cx, cy, radius);
-      const label = this.cityLabels[index];
-      if (label) {
-        label.setPosition(cx, cy + 1).setFontSize(Math.max(10, Math.floor(cell * 0.35)));
+      const box = Math.max(10, Math.round(cell * 0.8));
+      const bx = Math.round(left + c * cell + (cell - box) / 2);
+      const by = Math.round(top + r * cell + (cell - box) / 2);
+      const connected = mask[index] === true;
+      const tint = CITY_TINTS[index % CITY_TINTS.length] ?? DANGER;
+      const roof = Math.max(3, Math.round(box * 0.2));
+
+      hardShadow(g, bx, by, box, box, 2, INK);
+      bevelRect(g, bx, by, box, box, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      if (!connected) {
+        ditherFill(g, bx + 2, by + 2, box - 4, box - 4, PAPER, MIX.silverLight, DITHER.check50, 2);
+      }
+      pixelRect(g, bx + 2, by + 2, box - 4, roof, tint);
+      pixelRect(g, bx + 2, by + 2 + roof, box - 4, 1, INK);
+      pixelRect(g, bx + 3, by + box - 5, box - 6, 2, connected ? REWARD : MUTED);
+      if (box >= 18) {
+        this.label(
+          bx + box / 2,
+          by + roof + (box - roof - 3) / 2 + 1,
+          String(index + 1),
+          12,
+          INK,
+          0.5,
+          0.5,
+          true,
+        );
       }
     });
   }
 
-  private drawTexts(): void {
-    const { left, top, size } = this.metrics;
+  /* --------------------------------- cursor ---------------------------------- */
+
+  private drawCursor(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { left, top, cell } = boxes.board;
+    const [cr, cc] = this.cursor;
+    const reason = buildCheck(this.session.board, cr, cc);
+    const tint = reason === "ok" ? REWARD : reason === "over" ? PROP : DANGER;
+    const x = Math.round(left + cc * cell);
+    const y = Math.round(top + cr * cell);
+    const s = Math.round(cell);
+
+    const ring = (inset: number, thickness: number, color: number): void => {
+      pixelRect(g, x + inset, y + inset, s - inset * 2, thickness, color);
+      pixelRect(g, x + inset, y + s - inset - thickness, s - inset * 2, thickness, color);
+      pixelRect(g, x + inset, y + inset, thickness, s - inset * 2, color);
+      pixelRect(g, x + s - inset - thickness, y + inset, thickness, s - inset * 2, color);
+    };
+    ring(0, 2, INK);
+    ring(2, 2, tint);
+  }
+
+  /* --------------------------------- ledger ---------------------------------- */
+
+  private drawLedger(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { ledger } = boxes;
     const session = this.session;
-    this.headerText
-      ?.setPosition(left, Math.max(2, top - 24))
-      .setText(`${levelLabel(session.levelIndex)} \u00b7 ${session.level.name}`);
-    this.footerText
-      ?.setPosition(left, top + size + 6)
-      .setText(
-        `Rel ${session.board.tracks} \u00b7 Par ${session.parTracks} \u00b7 ` +
-          `Sisa ${formatMoney(session.remaining)} \u00b7 Kota ${session.connected}/${session.totalCities}`,
-      );
-  }
+    const pct = session.totalCities > 0 ? session.connected / session.totalCities : 0;
 
-  private rebuild(): void {
-    this.rebuildCities();
-    this.cursor = [Math.floor(GRID_SIZE / 2), Math.floor(GRID_SIZE / 2)];
-    this.layout();
-    this.updateHud();
-  }
-
-  private rebuildCities(): void {
-    for (const label of this.cityLabels) label.destroy();
-    this.cityLabels = [];
-    this.session.level.cities.forEach((_, index) => {
-      const label = this.add
-        .text(0, 0, String(index + 1), {
-          fontFamily: FONT,
-          fontSize: "14px",
-          fontStyle: "bold",
-          color: "#ffffff",
-        })
-        .setOrigin(0.5);
-      this.cityLabels.push(label);
+    hardShadow(g, ledger.x, ledger.y, ledger.w, ledger.h, 3, INK);
+    bevelRect(g, ledger.x, ledger.y, ledger.w, ledger.h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
     });
+    this.label(
+      ledger.x + 8,
+      ledger.y + 4,
+      `KOTA ${session.connected}/${session.totalCities} · REL ${session.board.tracks}/${session.parTracks}`,
+      12,
+      INK,
+      0,
+      0,
+      true,
+    );
+    this.label(
+      ledger.x + ledger.w - 8,
+      ledger.y + 4,
+      `SISA ${formatMoney(session.remaining)}`,
+      12,
+      INK,
+      1,
+      0,
+      true,
+    );
+    wellRect(g, ledger.x + 8, ledger.y + 22, ledger.w - 16, 10, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.segmentedBar(g, ledger.x + 11, ledger.y + 24, ledger.w - 22, 6, pct, REWARD);
+  }
+
+  /* -------------------------------- action bar ------------------------------- */
+
+  private drawActionBar(g: Phaser.GameObjects.Graphics, boxes: OfficeLayout): void {
+    const { action } = boxes;
+    const enabled = this.canInteract();
+
+    hardShadow(g, action.x, action.y, action.w, action.h, 2, INK);
+    bevelRect(g, action.x, action.y, action.w, action.h, {
+      fill: enabled ? TITLE : SURFACE,
+      light: enabled ? ACCENT : CHROME_LIGHT,
+      dark: enabled ? TITLE_DEEP : CHROME_DARK,
+      thickness: 2,
+    });
+    if (!enabled) {
+      ditherFill(g, action.x + 2, action.y + 2, action.w - 4, action.h - 4, SURFACE, SURFACE_DEEP, DITHER.check25, 2);
+    }
+
+    stampSprite(g, ICONS.wagon, { "#": enabled ? ACCENT : MUTED, o: INK }, action.x + 18, action.y + action.h / 2, 1);
+    this.label(action.x + 34, action.y + 6, "BANGUN REL", 14, enabled ? TEXT : MUTED, 0, 0, true);
+    this.label(
+      action.x + 34,
+      action.y + 24,
+      `${formatMoney(TRACK_COST)} · klik sel atau Enter`,
+      12,
+      enabled ? ACCENT : MUTED,
+      0,
+      0,
+      true,
+    );
+
+    wellRect(g, action.x + action.w - 50, action.y + 13, 42, 18, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(action.x + action.w - 29, action.y + 16, "ENTER", 12, INK, 0.5, 0, true);
+
+    const zone = this.add
+      .zone(action.x + action.w / 2, action.y + action.h / 2, action.w, action.h)
+      .setInteractive({ useHandCursor: enabled });
+    if (enabled) zone.on("pointerdown", () => this.tryBuild(this.cursor[0], this.cursor[1]));
+    this.layer?.add(zone);
+  }
+
+  /* --------------------------------- helpers --------------------------------- */
+
+  private label(
+    x: number,
+    y: number,
+    value: string,
+    size: PixelTextSize,
+    color: number,
+    originX = 0,
+    originY = 0,
+    bold = false,
+  ): Phaser.GameObjects.Text {
+    const node = this.add
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
+      .setOrigin(originX, originY);
+    this.layer?.add(node);
+    return node;
   }
 
   private toast(message: string): void {
     if (!message || !this.toastText) return;
-    this.toastText.setText(message).setAlpha(1);
+    this.toastText.setText(message).setVisible(true);
     this.toastTimer?.remove(false);
-    this.toastTimer = this.time.delayedCall(1400, () => this.toastText?.setAlpha(0));
+    this.toastTimer = this.time.delayedCall(1400, () => {
+      this.toastTimer = null;
+      this.toastText?.setVisible(false);
+    });
   }
 
   /* ----------------------------------- HUD ----------------------------------- */

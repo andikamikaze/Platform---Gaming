@@ -110,7 +110,7 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Rules", [
-      "Four tiles follow a secret rule - shapes, colors, or both. The dashed box is the missing fifth tile.",
+      "Four tiles follow a secret rule - shapes, colors, or both. The dark blinking box is the missing fifth tile.",
       "Find the rule, then pick the tile that comes next from the three choices.",
       "Example: circle, square, circle, square... the next tile is a circle.",
       "One pick per try: a wrong answer or a timeout shows the answer and retries the same level.",
@@ -143,6 +143,7 @@ export const patternPartyGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1 / 100" },
       { key: "time", label: "TIME", initial: "--" },

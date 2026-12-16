@@ -134,7 +134,7 @@ function helpBody(): HTMLElement {
       "Selesaikan level untuk membuka level berikutnya. Progres campaign tersimpan otomatis.",
     ]),
     section("Kontrol", [
-      "Desktop: klik tombol, atau T / panah kiri = benar, F / panah kanan = salah, Spasi = lanjut.",
+      "Desktop: klik tombol, atau T / panah kiri = benar, F / panah kanan = salah, Spasi / Enter = lanjut.",
       "H bantuan, C cheat, P jeda, R ulang, Esc tutup panel.",
       "Mobile: gunakan tombol BENAR / SALAH / Lanjut / Hint di pad bawah papan.",
     ]),
@@ -154,6 +154,7 @@ export const trueOrFalseGame: GameDefinition = {
     description: "Fakta atau mitos? 100 level campaign terkurasi, lalu endless dari level 101+.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

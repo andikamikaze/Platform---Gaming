@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   keyHandlers: new Map<string, (event?: unknown) => void>(),
   zoneHandlers: [] as Array<(pointer?: unknown) => void>,
+  texts: [] as string[],
   shutdown: null as null | (() => void),
   pauses: 0,
 }));
@@ -52,12 +53,32 @@ vi.mock("phaser", () => {
     }
   }
 
+  class TileSprite extends Stub {
+    setDepth(): this {
+      return this;
+    }
+    setSize(): this {
+      return this;
+    }
+  }
+
   class Scene {
     add = {
       container: () => new Stub(),
       graphics: () => new Stub(),
-      text: () => new Stub(),
+      text: (_x: number, _y: number, value: string) => {
+        state.texts.push(value);
+        return new Stub();
+      },
+      tileSprite: () => new TileSprite(),
       zone: () => new Stub(),
+    };
+    textures = {
+      exists: () => false,
+      createCanvas: () => ({
+        context: { fillStyle: "", fillRect: () => undefined },
+        refresh: () => undefined,
+      }),
     };
     scale = { width: 960, height: 540, on: () => undefined, off: () => undefined };
     input = {
@@ -209,6 +230,20 @@ describe("mafia-empire scene", () => {
     scene.nextLevel();
     expect(shell.isDialogOpen("result")).toBe(false);
     expect(sessionOf(scene).levelIndex).toBe(2);
+    shell.destroy();
+  });
+
+  it("stamps owned rackets with safehouses and leaves the rest as plots", () => {
+    const { shell, scene } = mount();
+    expect(mafiaEmpireGame.meta.pixelArt).toBe(true);
+    const session = sessionOf(scene);
+    session.state.territories = 3;
+    session.state.rank = "Keluarga Mafia";
+    state.texts.length = 0;
+    (scene as unknown as { renderAll: () => void }).renderAll();
+    expect(state.texts.filter((value) => value === "AMAN")).toHaveLength(3);
+    expect(state.texts.filter((value) => value === "KOSONG")).toHaveLength(7);
+    expect(state.texts).toContain("Keluarga Mafia · 3/10 · HARI 1");
     shell.destroy();
   });
 });

@@ -70,9 +70,9 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Goal", [
-      "Slide the blocking pieces around and bring the orange target to the exit zone in the bottom-middle (the notched door).",
+      "Slide the blocking pieces around and bring the yellow target to the exit zone in the bottom-middle (the notched door).",
       "Pieces only slide in straight lines; they never rotate. Other pieces are pure obstacles.",
-      "Classic: one orange 2x2 block has to land on the exit. Pro: two orange 1x2 bars have to fill the exit.",
+      "Classic: one yellow 2x2 block has to land on the exit. Pro: two yellow 1x2 bars have to fill the exit.",
     ]),
     section("Moving", [
       "Drag a piece towards an empty cell, or tap a piece and then tap a green target.",
@@ -102,11 +102,12 @@ export const blockShiftGame: GameDefinition = {
     category: "puzzle",
     catLabel: "Puzzle",
     description:
-      "Slide blocking pieces and bring the orange target to the bottom-middle exit. 100 handcrafted levels, endless 101+.",
+      "Slide blocking pieces and bring the yellow target to the bottom-middle exit. 100 handcrafted levels, endless 101+.",
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "mode", label: "MODE", initial: "Classic" },

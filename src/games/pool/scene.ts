@@ -4,7 +4,25 @@
  * and touch-pad input into shots.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameMenuData } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -30,20 +48,72 @@ import { CAMPAIGN_LEVELS } from "./levels";
 import type { PoolOnline } from "./online";
 import { PoolSession, type PoolMode, type PoolRoundResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
+const C = cartridge("pool");
+const BACKGROUND = MIX.night;
 
-const RAIL = 0x0c3b2e;
-const RAIL_EDGE = 0x07130d;
-const FELT = 0x1a7a5c;
-const FELT_DARK = 0x14624a;
-const POCKET = 0x07130d;
-const CUE_EDGE = 0xcbd5e1;
-const AIM = 0xf8fafc;
-const AMBER = 0xf59e0b;
+/* Billiard room: wooden rail, green felt, black pockets, all VGA steps. */
+const RAIL = MIX.brown;
+const RAIL_LIGHT = MIX.brownLight;
+const RAIL_DARK = MIX.deepMaroon;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const POCKET = VGA.black;
+const POCKET_LIP = MIX.deepMaroon;
+const AIM = VGA.white;
+const POWER = C.reward;
+const CHALK = C.accent;
+const CUE_SHAFT = MIX.brownLight;
+const CUE_WRAP = MIX.deepMaroon;
+const CUE_BUTT = MIX.brown;
 
 const HUD_INTERVAL_MS = 150;
 const RESULT_DELAY_MS = 700;
-const FONT = "monospace";
+
+/** Vertical power gauge on the left rail, in board units. */
+const GAUGE = { x: 5, y: 48, w: 10, h: H - 96 } as const;
+const HUD_HEIGHT = 26;
+const HUD_GAP = 6;
+const HUD_LABELS = ["TURN", "SHOTS", "FOULS"] as const;
+
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  maroon: hex(VGA.maroon),
+} as const;
+
+/* Curated VGA tones per ball: nearest-colour snapping alone turns 2 teal and 6 gray. */
+const BALL_TONES: Readonly<Record<number, number>> = {
+  1: VGA.yellow,
+  2: VGA.blue,
+  3: VGA.red,
+  4: VGA.purple,
+  5: MIX.brownLight,
+  6: VGA.lime,
+  7: MIX.brown,
+  9: VGA.yellow,
+  10: VGA.blue,
+  11: VGA.red,
+  12: VGA.purple,
+  13: MIX.brownLight,
+  14: VGA.lime,
+  15: MIX.brown,
+};
+
+/* 3x5 bitmap digits: ball numbers stay chunky instead of sub-12px text. */
+const DIGIT_ROWS: Readonly<Record<string, readonly string[]>> = {
+  "0": ["111", "101", "101", "101", "111"],
+  "1": ["010", "110", "010", "010", "111"],
+  "2": ["111", "001", "111", "100", "111"],
+  "3": ["111", "001", "111", "001", "111"],
+  "4": ["101", "101", "111", "001", "001"],
+  "5": ["111", "100", "111", "001", "111"],
+  "6": ["111", "100", "111", "101", "111"],
+  "7": ["111", "001", "010", "010", "010"],
+  "8": ["111", "101", "111", "101", "111"],
+  "9": ["111", "101", "111", "001", "111"],
+};
 
 type HeldKey = "rotL" | "rotR" | "powU" | "powD" | "fine";
 
@@ -66,12 +136,15 @@ export class PoolScene extends Phaser.Scene {
   readonly session: PoolSession;
   online: PoolOnline | null = null;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
+  private backdropGfx: Phaser.GameObjects.Graphics | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private tableGfx: Phaser.GameObjects.Graphics | null = null;
   private ballGfx: Phaser.GameObjects.Graphics | null = null;
   private aimGfx: Phaser.GameObjects.Graphics | null = null;
-  private labelLayer: Phaser.GameObjects.Container | null = null;
-  private labels: Phaser.GameObjects.Text[] = [];
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
 
   private boardScale = 1;
   private boardX = 0;
@@ -102,12 +175,35 @@ export class PoolScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardLayer = this.add.container(0, 0);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "pool-wall", BACKGROUND, MIX.deepTeal, DITHER.check25, 2),
+      )
+      .setOrigin(0)
+      .setDepth(0);
+    this.backdropGfx = this.add.graphics().setDepth(1);
+    this.boardLayer = this.add.container(0, 0).setDepth(2);
     this.tableGfx = this.add.graphics();
     this.ballGfx = this.add.graphics();
     this.aimGfx = this.add.graphics();
-    this.labelLayer = this.add.container(0, 0);
-    this.boardLayer.add([this.tableGfx, this.ballGfx, this.aimGfx, this.labelLayer]);
+    this.boardLayer.add([this.tableGfx, this.ballGfx, this.aimGfx]);
+
+    this.hudGfx = this.add.graphics().setDepth(3);
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, TEXT.muted, { bold: true }))
+          .setOrigin(0, 0.5)
+          .setDepth(4),
+      );
+      this.hudValues.push(
+        this.add.text(0, 0, "-", pixelTextStyle(14, TEXT.black, { bold: true })).setOrigin(1, 0.5).setDepth(4),
+      );
+    }
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -324,13 +420,17 @@ export class PoolScene extends Phaser.Scene {
   private layout(): void {
     const { width, height } = this.scale;
     const margin = 10;
+    const hudReserve = HUD_HEIGHT + HUD_GAP + 3;
     const padReserve = this.padVisible ? Math.min(170, height * 0.28) : 0;
-    const usableHeight = Math.max(120, height - padReserve);
+    const usableHeight = Math.max(120, height - hudReserve - padReserve);
     const scale = Math.min((width - margin * 2) / W, (usableHeight - margin * 2) / H);
     this.boardScale = Math.max(0.1, scale);
-    this.boardX = (width - W * this.boardScale) / 2;
-    this.boardY = (usableHeight - H * this.boardScale) / 2;
+    this.boardX = Math.round((width - W * this.boardScale) / 2);
+    this.boardY = Math.round(hudReserve + (usableHeight - H * this.boardScale) / 2);
     this.boardLayer?.setPosition(this.boardX, this.boardY).setScale(this.boardScale);
+    this.wall?.setSize(width, height);
+    this.drawBackdrop();
+    this.drawHud(width);
   }
 
   private toBoard(pointer: Phaser.Input.Pointer): Vec {
@@ -342,93 +442,212 @@ export class PoolScene extends Phaser.Scene {
 
   /* -------------------------------- rendering ------------------------------- */
 
+  private drawBackdrop(): void {
+    const g = this.backdropGfx;
+    if (!g) return;
+    g.clear();
+    hardShadow(
+      g,
+      this.boardX,
+      this.boardY,
+      Math.round(W * this.boardScale),
+      Math.round(H * this.boardScale),
+      4,
+      VGA.black,
+    );
+  }
+
+  /** Screen-space scoreboard: a silver OS plaque with sunken wells. */
+  private drawHud(width: number): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    const plateW = Math.max(200, Math.min(width - 12, 520));
+    const plateX = Math.round((width - plateW) / 2);
+    const plateY = 3;
+    hardShadow(g, plateX, plateY, plateW, HUD_HEIGHT, 2, VGA.black);
+    bevelRect(g, plateX, plateY, plateW, HUD_HEIGHT, {
+      fill: VGA.silver,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
+    });
+
+    const gap = 4;
+    const innerX = plateX + 6;
+    const innerW = plateW - 12;
+    const wellY = plateY + 4;
+    const wellH = HUD_HEIGHT - 8;
+    const shares = [0.3, 0.4, 0.3] as const;
+    const free = innerW - gap * (shares.length - 1);
+    let x = innerX;
+    shares.forEach((share, index) => {
+      const wellW = Math.floor(free * share);
+      wellRect(g, x, wellY, wellW, wellH, VGA.white, {
+        thickness: 1,
+        light: VGA.white,
+        dark: MIX.inkMuted,
+      });
+      const midY = Math.round(wellY + wellH / 2);
+      this.hudLabels[index]?.setPosition(x + 4, midY);
+      this.hudValues[index]?.setPosition(x + wellW - 4, midY);
+      x += wellW + gap;
+    });
+  }
+
   private drawTable(): void {
     const g = this.tableGfx;
     if (!g) return;
     g.clear();
-    g.fillStyle(RAIL, 1);
-    g.fillRoundedRect(0, 0, W, H, 16);
-    g.fillStyle(FELT, 1);
-    g.fillRoundedRect(WALL - 3, WALL - 3, W - 2 * WALL + 6, H - 2 * WALL + 6, 10);
-    g.fillStyle(FELT_DARK, 1);
-    g.fillRoundedRect(WALL + 1, WALL + 1, W - 2 * WALL - 2, H - 2 * WALL - 2, 8);
-    g.fillStyle(FELT, 1);
-    g.fillRoundedRect(WALL + 3, WALL + 3, W - 2 * WALL - 6, H - 2 * WALL - 6, 7);
 
-    g.lineStyle(1.5, 0xffffff, 0.09);
-    g.lineBetween(WALL + 60, WALL + 3, WALL + 60, H - WALL - 3);
-    g.fillStyle(0xffffff, 0.16);
-    g.fillCircle(WALL + 60, H / 2, 2);
-
-    for (const pocket of POCKETS) {
-      g.fillStyle(POCKET, 1);
-      g.fillCircle(pocket.x, pocket.y, PR);
-      g.lineStyle(2, RAIL_EDGE, 1);
-      g.strokeCircle(pocket.x, pocket.y, PR);
+    // Wooden rail around the whole table.
+    bevelRect(g, 0, 0, W, H, { fill: RAIL, light: RAIL_LIGHT, dark: RAIL_DARK, thickness: 6 });
+    for (let x = 34; x < W - 34; x += 18) {
+      const row = 4 + (Math.floor(x / 18) % 3);
+      pixelRect(g, x, row, 10, 1, RAIL_DARK);
+      pixelRect(g, x + 5, H - row - 1, 10, 1, RAIL_DARK);
     }
+    for (let y = 34; y < H - 34; y += 18) {
+      const col = 4 + (Math.floor(y / 18) % 3);
+      pixelRect(g, W - col - 1, y, 1, 10, RAIL_DARK);
+    }
+
+    // Sunken groove that seats the felt.
+    bevelRect(g, WALL - 8, WALL - 8, W - (WALL - 8) * 2, H - (WALL - 8) * 2, {
+      raised: false,
+      fill: RAIL_DARK,
+      light: RAIL_LIGHT,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    // Cushion ring: the padded lip the balls bounce off.
+    bevelRect(g, WALL - 4, WALL - 4, W - (WALL - 4) * 2, H - (WALL - 4) * 2, {
+      fill: FELT_DEEP,
+      light: FELT,
+      dark: VGA.black,
+      thickness: 4,
+    });
+    // Felt: a dithered green well.
+    ditherFill(g, WALL, WALL, W - WALL * 2, H - WALL * 2, FELT, FELT_DEEP, DITHER.check25, 4);
+    bevelRect(g, WALL, WALL, W - WALL * 2, H - WALL * 2, {
+      raised: false,
+      light: FELT,
+      dark: VGA.black,
+      thickness: 1,
+    });
+
+    // Head string and spotted markers.
+    const stringX = WALL + 60;
+    for (let y = WALL + 12; y < H - WALL - 12; y += 9) pixelRect(g, stringX, y, 1, 4, FELT_DEEP);
+    pixelEllipse(g, stringX, Math.round(H / 2), 2, 2, VGA.white);
+    pixelEllipse(g, Math.round(W - WALL - 60), Math.round(H / 2), 2, 2, VGA.white);
+
+    // Rail sights.
+    for (const x of [Math.round(W * 0.25), Math.round(W * 0.75)]) {
+      this.diamond(g, x, 5);
+      this.diamond(g, x, H - 7);
+    }
+    for (const y of [Math.round(H * 0.25), Math.round(H * 0.75)]) {
+      this.diamond(g, W - 7, y);
+    }
+
+    // Left rail holds the power gauge instead of sights.
+    this.drawGaugeWell(g);
+
+    // Pockets last so their lips sit over rail and felt.
+    for (const pocket of POCKETS) this.drawPocket(g, pocket.x, pocket.y);
+  }
+
+  private diamond(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    pixelRect(g, x - 1, y + 1, 3, 1, RAIL_DARK);
+    pixelRect(g, x, y + 2, 1, 1, RAIL_DARK);
+    pixelRect(g, x - 1, y, 3, 1, VGA.white);
+    pixelRect(g, x, y - 1, 1, 3, VGA.white);
+  }
+
+  private drawGaugeWell(g: Phaser.GameObjects.Graphics): void {
+    wellRect(g, GAUGE.x, GAUGE.y, GAUGE.w, GAUGE.h, MIX.night, {
+      thickness: 1,
+      light: RAIL_LIGHT,
+      dark: VGA.black,
+    });
+    for (let y = GAUGE.y + 8; y < GAUGE.y + GAUGE.h - 6; y += 12) {
+      pixelRect(g, GAUGE.x + 2, y, GAUGE.w - 4, 1, MIX.deepGray);
+    }
+  }
+
+  private drawPocket(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+    const x = Math.round(cx);
+    const y = Math.round(cy);
+    // Wooden lip, then the sunken mouth: shadow top-left, glint bottom-right.
+    pixelEllipse(g, x, y, PR + 2, PR + 2, RAIL_DARK);
+    pixelEllipse(g, x, y, PR, PR, POCKET_LIP);
+    this.arc(g, x, y, PR, PR, Math.PI * 0.85, Math.PI * 1.6, VGA.black);
+    this.arc(g, x, y, PR, PR, Math.PI * 0.02, Math.PI * 0.55, RAIL_LIGHT);
+    // The hole itself.
+    pixelEllipse(g, x, y, PR - 3, PR - 3, POCKET);
+    pixelEllipseOutline(g, x, y, PR - 3, PR - 3, MIX.deepGray, 1);
+    this.arc(g, x, y, PR - 5, PR - 5, Math.PI * 0.9, Math.PI * 1.5, MIX.deepGray);
   }
 
   private renderBalls(): void {
     const g = this.ballGfx;
     if (!g) return;
     g.clear();
-    const balls = this.balls();
-    for (const ball of balls) this.drawBall(g, ball);
-    this.syncLabels(balls);
+    for (const ball of this.balls()) this.drawBall(g, ball);
   }
 
   private drawBall(g: Phaser.GameObjects.Graphics, ball: Ball): void {
-    g.fillStyle(0x000000, 0.22);
-    g.fillCircle(ball.x + 1.2, ball.y + 1.6, BR);
-    if (ball.n === 0) {
-      g.fillStyle(0xf8fafc, 1);
-      g.fillCircle(ball.x, ball.y, BR);
-      g.lineStyle(1, CUE_EDGE, 1);
-      g.strokeCircle(ball.x, ball.y, BR);
-      g.fillStyle(0xb91c1c, 1);
-      g.fillCircle(ball.x, ball.y, 1.8);
+    const x = Math.round(ball.x);
+    const y = Math.round(ball.y);
+    const r = 8;
+    const cue = ball.n === 0;
+    const stripe = !cue && isStripe(ball.n);
+    const base =
+      cue || ball.n === 8
+        ? VGA.white
+        : (BALL_TONES[ball.n] ?? snapToPalette(BALL_COLORS[ball.n] ?? "#ffffff"));
+    const body = ball.n === 8 ? VGA.black : cue ? VGA.white : base;
+    const darkRim = cue ? MIX.inkMuted : ball.n === 8 ? MIX.inkMuted : VGA.black;
+
+    // Hard contact shadow, then the ball body.
+    pixelEllipse(g, x + 2, y + 2, r - 1, r - 2, VGA.black);
+    if (stripe) {
+      pixelEllipse(g, x, y, r, r, VGA.white);
+      for (let dy = -3; dy <= 3; dy += 1) {
+        const span = Math.floor(r * Math.sqrt(Math.max(0, 1 - (dy * dy) / (r * r))));
+        pixelRect(g, x - span, y + dy, span * 2 + 1, 1, body);
+      }
+    } else {
+      pixelEllipse(g, x, y, r, r, body);
+    }
+
+    // Round bevel: shade lower-right, gloss upper-left, one-pixel outline.
+    this.arc(g, x, y, r - 1, r - 1, Math.PI * 0.1, Math.PI * 0.55, darkRim);
+    this.arc(g, x, y, r - 2, r - 2, Math.PI * 1.1, Math.PI * 1.55, VGA.white);
+    pixelEllipseOutline(g, x, y, r, r, MIX.deepGray, 1);
+    pixelRect(g, x - 4, y - 5, 2, 1, VGA.white);
+    pixelRect(g, x - 5, y - 4, 1, 1, VGA.white);
+
+    if (cue) {
+      pixelRect(g, x - 1, y - 1, 2, 2, VGA.red);
       return;
     }
-    if (isStripe(ball.n)) {
-      g.fillStyle(0xf8fafc, 1);
-      g.fillCircle(ball.x, ball.y, BR);
-      const half = 4.1;
-      const chord = Math.sqrt(BR * BR - half * half);
-      g.fillStyle(colorOf(ball.n), 1);
-      g.fillRect(ball.x - chord, ball.y - half, chord * 2, half * 2);
-    } else {
-      g.fillStyle(ball.n === 8 ? 0x111827 : colorOf(ball.n), 1);
-      g.fillCircle(ball.x, ball.y, BR);
-    }
-    g.lineStyle(1, 0x06110c, 1);
-    g.strokeCircle(ball.x, ball.y, BR);
-    if (ball.n !== 8) {
-      g.fillStyle(0xf8fafc, 1);
-      g.fillCircle(ball.x, ball.y, 4.1);
-    }
+
+    // Number pip: a white disc with bitmap digits.
+    const pip = ball.n >= 10 ? 5 : 4;
+    pixelEllipse(g, x, y, pip, pip, VGA.white);
+    pixelEllipseOutline(g, x, y, pip, pip, MIX.inkMuted, 1);
+    this.stampNumber(g, ball.n, x, y);
   }
 
-  private syncLabels(balls: readonly Ball[]): void {
-    const layer = this.labelLayer;
-    if (!layer) return;
-    while (this.labels.length < balls.length) {
-      const text = this.add
-        .text(0, 0, "", { fontFamily: FONT, fontSize: "7px", fontStyle: "bold", color: "#0f172a" })
-        .setOrigin(0.5);
-      layer.add(text);
-      this.labels.push(text);
-    }
-    balls.forEach((ball, index) => {
-      const label = this.labels[index];
-      if (!label) return;
-      const show = ball.n !== 0;
-      label.setVisible(show);
-      if (!show) return;
-      label.setText(String(ball.n)).setPosition(ball.x, ball.y + 0.4);
-      label.setColor(ball.n === 8 ? "#f8fafc" : "#0f172a");
-    });
-    for (let index = balls.length; index < this.labels.length; index += 1) {
-      this.labels[index]?.setVisible(false);
+  private stampNumber(g: Phaser.GameObjects.Graphics, n: number, cx: number, cy: number): void {
+    const text = String(n);
+    const step = 4;
+    const start = cx - ((text.length - 1) * step) / 2;
+    for (let index = 0; index < text.length; index += 1) {
+      const rows = DIGIT_ROWS[text[index] ?? ""];
+      if (rows) stampSprite(g, rows, { "1": VGA.black }, start + index * step, cy, 1);
     }
   }
 
@@ -441,57 +660,118 @@ export class PoolScene extends Phaser.Scene {
     if (!cue) return;
     const dx = Math.cos(this.aim.angle);
     const dy = Math.sin(this.aim.angle);
+    this.drawCue(g, cue, dx, dy);
+
     const sx = cue.x + dx * (BR + 2);
     const sy = cue.y + dy * (BR + 2);
-
     if (!this.online && this.session.cheats.guide) {
       const cast = raycast(cue, { x: dx, y: dy }, this.balls());
-      this.dashedLine(g, sx, sy, cast.x, cast.y, AIM, 2, 6, 5);
-      g.lineStyle(1.5, AIM, 0.8);
-      g.strokeCircle(cast.x, cast.y, BR);
+      this.dotLine(g, sx, sy, cast.x, cast.y, AIM);
+      pixelEllipseOutline(g, Math.round(cast.x), Math.round(cast.y), Math.round(BR), Math.round(BR), AIM, 1);
       if (cast.ball) {
         let ux = cast.ball.x - cast.x;
         let uy = cast.ball.y - cast.y;
         const length = Math.hypot(ux, uy) || 1;
         ux /= length;
         uy /= length;
-        g.lineStyle(2, AMBER, 0.9);
-        g.lineBetween(cast.ball.x, cast.ball.y, cast.ball.x + ux * 36, cast.ball.y + uy * 36);
+        this.dotLine(g, cast.ball.x, cast.ball.y, cast.ball.x + ux * 36, cast.ball.y + uy * 36, POWER);
       }
     } else {
       const length = 40 + this.aim.power * 120;
-      this.dashedLine(g, sx, sy, cue.x + dx * length, cue.y + dy * length, AIM, 2, 8, 5);
-      g.fillStyle(AIM, 1);
-      g.fillCircle(cue.x + dx * length, cue.y + dy * length, 3);
+      this.dotLine(g, sx, sy, cue.x + dx * length, cue.y + dy * length, AIM);
+      pixelEllipse(g, Math.round(cue.x + dx * length), Math.round(cue.y + dy * length), 2, 2, AIM);
     }
 
-    g.fillStyle(0xffffff, 0.16);
-    g.fillRoundedRect(WALL, H - 9, W - 2 * WALL, 4, 2);
-    g.fillStyle(AMBER, 1);
-    g.fillRoundedRect(WALL, H - 9, (W - 2 * WALL) * this.aim.power, 4, 2);
+    this.drawPowerGauge(g);
   }
 
-  private dashedLine(
+  /** Stepped pixel dots instead of an antialiased dashed line. */
+  private dotLine(
     g: Phaser.GameObjects.Graphics,
     x1: number,
     y1: number,
     x2: number,
     y2: number,
     color: number,
-    width: number,
-    dash: number,
-    gap: number,
   ): void {
     const length = Math.hypot(x2 - x1, y2 - y1);
     if (length <= 0) return;
     const ux = (x2 - x1) / length;
     const uy = (y2 - y1) / length;
-    g.lineStyle(width, color, 1);
-    let travelled = 0;
-    while (travelled < length) {
-      const end = Math.min(length, travelled + dash);
-      g.lineBetween(x1 + ux * travelled, y1 + uy * travelled, x1 + ux * end, y1 + uy * end);
-      travelled = end + gap;
+    for (let t = 4; t < length; t += 8) {
+      const size = Math.floor(t / 8) % 2 === 0 ? 2 : 1;
+      pixelRect(g, Math.round(x1 + ux * t), Math.round(y1 + uy * t), size, size, color);
+    }
+  }
+
+  private drawCue(
+    g: Phaser.GameObjects.Graphics,
+    cue: Ball,
+    dx: number,
+    dy: number,
+  ): void {
+    const pull = 6 + this.aim.power * 14;
+    const bx = cue.x - dx * (BR + pull);
+    const by = cue.y - dy * (BR + pull);
+    const length = 96;
+    const shaft = length - 26;
+    pixelLine(g, bx, by, bx - dx * shaft, by - dy * shaft, CUE_SHAFT, 2);
+    pixelLine(
+      g,
+      bx - dx * shaft,
+      by - dy * shaft,
+      bx - dx * (shaft + 12),
+      by - dy * (shaft + 12),
+      CUE_WRAP,
+      2,
+    );
+    pixelLine(
+      g,
+      bx - dx * (shaft + 12),
+      by - dy * (shaft + 12),
+      bx - dx * length,
+      by - dy * length,
+      CUE_BUTT,
+      3,
+    );
+    pixelLine(g, bx, by, bx + dx * 4, by + dy * 4, CHALK, 2);
+  }
+
+  private drawPowerGauge(g: Phaser.GameObjects.Graphics): void {
+    const innerX = GAUGE.x + 3;
+    const innerY = GAUGE.y + 3;
+    const innerW = GAUGE.w - 6;
+    const innerH = GAUGE.h - 6;
+    const lit = Math.round(innerH * clamp(this.aim.power, 0, 1));
+    for (let i = 0; i < lit; i += 4) {
+      const height = Math.min(3, lit - i);
+      const fraction = (i + height / 2) / innerH;
+      const color = fraction > 0.8 ? VGA.red : fraction > 0.55 ? VGA.yellow : VGA.lime;
+      pixelRect(g, innerX, innerY + innerH - i - height, innerW, height, color);
+    }
+    pixelRect(g, GAUGE.x - 1, innerY + innerH - lit, GAUGE.w + 2, 1, VGA.white);
+  }
+
+  /** Chunky ellipse arc made of single pixels; angles in radians, 0 = right. */
+  private arc(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    from: number,
+    to: number,
+    color: number,
+  ): void {
+    const px = Math.round(cx);
+    const py = Math.round(cy);
+    const a = Math.max(1, Math.round(rx));
+    const b = Math.max(1, Math.round(ry));
+    const steps = Math.max(6, Math.ceil(Math.abs(to - from) * Math.max(a, b)));
+    g.fillStyle(color, 1);
+    for (let i = 0; i <= steps; i += 1) {
+      const angle = from + ((to - from) * i) / steps;
+      g.fillRect(px + Math.round(Math.cos(angle) * a), py + Math.round(Math.sin(angle) * b), 1, 1);
     }
   }
 
@@ -781,6 +1061,13 @@ export class PoolScene extends Phaser.Scene {
 
   /* ---------------------------------- HUD ----------------------------------- */
 
+  private setHud(index: number, value: string, color: number = VGA.black): void {
+    const node = this.hudValues[index];
+    if (!node) return;
+    node.setText(value);
+    node.setColor(hex(color));
+  }
+
   private updateHud(): void {
     if (this.online) {
       this.updateOnlineHud();
@@ -796,6 +1083,12 @@ export class PoolScene extends Phaser.Scene {
     this.shell.setChip("best", this.session.bestLevel > 0 ? `Lv ${this.session.bestLevel}` : "0");
     this.shell.setChip("status", this.statusText());
     this.shell.setChip("note", shorten(state.msg, 44));
+
+    const you = state.mode === "solo" || state.turn === 0;
+    const turn = state.winner !== null ? "END" : state.phase === "shooting" ? "..." : you ? "YOU" : "BOT";
+    this.setHud(0, turn, you ? VGA.navy : VGA.maroon);
+    this.setHud(1, `${state.shots[0]}/${state.shotLimit || "\u221e"}`);
+    this.setHud(2, `${state.fouls[0]}/${state.foulLimit || FOUL_MAX}`);
   }
 
   private updateOnlineHud(): void {
@@ -812,6 +1105,10 @@ export class PoolScene extends Phaser.Scene {
     this.shell.setChip("status", this.onlineStatusText());
     const note = state.reason || (state.turn === seat ? "Your turn" : "Opponent's turn");
     this.shell.setChip("note", shorten(note, 44));
+
+    this.setHud(0, state.over ? "END" : state.turn === seat ? "YOU" : "OPP", state.turn === seat ? VGA.navy : VGA.maroon);
+    this.setHud(1, "\u2013");
+    this.setHud(2, `${state.fouls[seat]}/${FOUL_MAX}`);
   }
 
   private onlineStatusText(): string {
@@ -879,11 +1176,6 @@ export class PoolScene extends Phaser.Scene {
     });
     this.shell.showDialog("result", { title, body: parts.join(" "), actions });
   }
-}
-
-function colorOf(n: number): number {
-  const hex = BALL_COLORS[n] ?? "#f8fafc";
-  return Number.parseInt(hex.slice(1), 16);
 }
 
 function shorten(value: string, max: number): string {

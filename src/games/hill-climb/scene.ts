@@ -3,9 +3,30 @@
  * live in logic.ts/session.ts; this file rebuilds the side-scrolling hills in
  * Phaser, draws the cars, pickups and weather, and turns keyboard, pointer and
  * touch-pad input into gas/brake.
+ *
+ * All drawing goes through the shared pixel kit (src/engine/pixel): integer
+ * rects, dither fills, rasterised polygons and pixel typography.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_LEVELS,
@@ -22,21 +43,24 @@ import {
 } from "./logic";
 import { HillClimbSession, type HillResult } from "./session";
 
-const BACKGROUND = 0x0f1218;
+const C = cartridge("hill-climb");
+
+const BACKGROUND = MIX.night;
 const HUD_INTERVAL_MS = 120;
 const RESULT_DELAY_MS = 700;
 /** Virtual board size: same height as the legacy viewBox, wide like a desktop board. */
 const VIEW_W = 960;
 const VIEW_H = 420;
-const CAR_COLORS: readonly [number, number] = [0xef4444, 0x3b82f6];
-const CAR_DARK: readonly [number, number] = [0x7f1d1d, 0x1e3a8a];
+const CAR_COLORS: readonly [number, number] = [C.accent, C.rival];
+const CAR_DARK: readonly [number, number] = [MIX.deepOlive, MIX.deepMaroon];
 
+/** Stepped VGA sky pairs per weather; the scene dithers top into bottom. */
 const SKY: Record<Weather, { top: number; bottom: number; sun: number; cloud: number; haze: number | null }> = {
-  clear: { top: 0xf7fbff, bottom: 0xe3eef9, sun: 0xfde68a, cloud: 0xffffff, haze: null },
-  cloudy: { top: 0xeef3f8, bottom: 0xd7e3ee, sun: 0xfef3c7, cloud: 0xf8fafc, haze: null },
-  dusk: { top: 0xfde68a, bottom: 0xfdba74, sun: 0xfb923c, cloud: 0xedb285, haze: 0xfb923c },
-  windy: { top: 0xecfeff, bottom: 0xdbeafe, sun: 0xfde68a, cloud: 0xf0f9ff, haze: null },
-  rain: { top: 0xcbd5e1, bottom: 0x94a3b8, sun: 0xe2e8f0, cloud: 0xe2e8f0, haze: 0x94a3b8 },
+  clear: { top: VGA.cyan, bottom: VGA.white, sun: VGA.yellow, cloud: VGA.white, haze: null },
+  cloudy: { top: VGA.silver, bottom: VGA.white, sun: MIX.silverLight, cloud: VGA.white, haze: null },
+  dusk: { top: VGA.purple, bottom: VGA.maroon, sun: VGA.yellow, cloud: MIX.brownLight, haze: VGA.olive },
+  windy: { top: VGA.cyan, bottom: MIX.silverLight, sun: VGA.yellow, cloud: VGA.white, haze: null },
+  rain: { top: VGA.gray, bottom: MIX.inkMuted, sun: MIX.silverLight, cloud: VGA.silver, haze: VGA.gray },
 };
 
 interface WorldMetrics {
@@ -124,21 +148,13 @@ export class HillClimbScene extends Phaser.Scene {
     this.hintG = this.add.graphics();
     this.youTag = this.add
       .text(0, 0, "YOU", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "9px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.navy),
         padding: { x: 5, y: 2 },
       })
       .setOrigin(0.5, 1);
     this.hintText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "11px",
-        color: "#facc15",
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
       .setOrigin(0.5, 1)
       .setVisible(false);
     this.camLayer.add([
@@ -153,12 +169,7 @@ export class HillClimbScene extends Phaser.Scene {
 
     for (let i = 0; i < 9; i += 1) {
       const text = this.add
-        .text(0, 0, "", {
-          fontFamily: "monospace",
-          fontStyle: "bold",
-          fontSize: "11px",
-          color: "#ffffff",
-        })
+        .text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
         .setAlpha(0.7)
         .setVisible(false);
       this.markerTexts.push(text);
@@ -169,22 +180,16 @@ export class HillClimbScene extends Phaser.Scene {
 
     this.countText = this.add
       .text(VIEW_W / 2, VIEW_H / 2, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "84px",
-        color: "#f8fafc",
-        stroke: "#0f172a",
-        strokeThickness: 8,
+        ...pixelTextStyle(40, hex(VGA.white), { family: "display", bold: true }),
+        stroke: hex(VGA.black),
+        strokeThickness: 6,
       })
       .setOrigin(0.5)
       .setVisible(false);
     this.toastText = this.add
       .text(VIEW_W / 2, 54, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "12px",
-        color: "#f8fafc",
-        backgroundColor: "rgba(15,23,42,0.82)",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.navy),
         padding: { x: 12, y: 5 },
       })
       .setOrigin(0.5)
@@ -579,30 +584,32 @@ export class HillClimbScene extends Phaser.Scene {
     const body = this.add.graphics();
     const fill = CAR_COLORS[seat];
     const dark = CAR_DARK[seat];
-    body.fillStyle(0x000000, 0.18);
-    body.fillEllipse(0, 15, 42, 9);
-    body.fillStyle(fill, 1);
-    body.lineStyle(2, dark, 1);
-    body.fillRoundedRect(-20, -8, 40, 14, 4);
-    body.strokeRoundedRect(-20, -8, 40, 14, 4);
-    body.fillStyle(fill, 0.82);
-    body.fillRoundedRect(-9, -17, 18, 11, 3);
-    body.strokeRoundedRect(-9, -17, 18, 11, 3);
-    body.fillStyle(0x0f172a, 0.45);
-    body.fillRoundedRect(-4, -14, 9, 6, 2);
-    body.fillStyle(0xfbbf24, 1);
-    body.fillCircle(4, -21, 4);
-    body.lineStyle(1.5, 0x92400e, 1);
-    body.strokeCircle(4, -21, 4);
+    const light = seat === 0 ? VGA.white : MIX.silverLight;
+
+    // Soft ground shadow as a sparse dither instead of a translucent blur.
+    ditherEllipse(body, 0, 15, 20, 5, VGA.black, { cellX: 3, cellY: 2 });
+
+    // Chassis: black outline, beveled paint and a highlight strip.
+    pixelRect(body, -21, -9, 42, 16, VGA.black);
+    bevelRect(body, -20, -8, 40, 14, { fill, light, dark, thickness: 2 });
+    pixelRect(body, -16, -5, 14, 3, light);
+
+    // Cabin with a sunken window.
+    pixelRect(body, -10, -18, 20, 13, VGA.black);
+    bevelRect(body, -9, -17, 18, 11, { fill: dark, light, dark: VGA.black, thickness: 2 });
+    wellRect(body, -5, -15, 10, 7, VGA.navy, { light: VGA.gray, dark: VGA.black, thickness: 1 });
+
+    // Headlight.
+    pixelEllipse(body, 4, -21, 4, 4, VGA.yellow);
+    pixelEllipseOutline(body, 4, -21, 4, 4, MIX.deepOlive, 1);
+
     const wheels: Phaser.GameObjects.Graphics[] = [];
     for (const wx of [-12, 12]) {
       const wheel = this.add.graphics();
-      wheel.fillStyle(0x0f172a, 1);
-      wheel.fillCircle(0, 0, 7.5);
-      wheel.lineStyle(2.5, 0x94a3b8, 1);
-      wheel.strokeCircle(0, 0, 7.5);
-      wheel.lineStyle(2, 0x94a3b8, 1);
-      wheel.lineBetween(-5, 0, 5, 0);
+      pixelEllipse(wheel, 0, 0, 7, 7, MIX.deepGray);
+      pixelEllipseOutline(wheel, 0, 0, 7, 7, VGA.silver, 2);
+      pixelLine(wheel, -5, 0, 5, 0, VGA.silver, 2);
+      pixelRect(wheel, -1, -1, 3, 3, VGA.gray);
       wheel.setPosition(wx, 9.5);
       wheels.push(wheel);
     }
@@ -621,19 +628,25 @@ export class HillClimbScene extends Phaser.Scene {
     this.drawFlag();
   }
 
+  /** Stepped sky: solid top band, then 75/50/25% dither down into the base. */
+  private paintSky(graphics: Phaser.GameObjects.Graphics, top: number, bottom: number): void {
+    pixelRect(graphics, 0, 0, VIEW_W, VIEW_H, bottom);
+    const band = Math.ceil(VIEW_H / 5);
+    pixelRect(graphics, 0, 0, VIEW_W, band, top);
+    ditherFill(graphics, 0, band, VIEW_W, band, bottom, top, DITHER.check75, 4);
+    ditherFill(graphics, 0, band * 2, VIEW_W, band, bottom, top, DITHER.check50, 4);
+    ditherFill(graphics, 0, band * 3, VIEW_W, band, bottom, top, DITHER.check25, 4);
+  }
+
   private drawSky(): void {
     const graphics = this.skyG;
     if (!graphics) return;
     graphics.clear();
     const weather = this.session.track.weather;
-    const palette = SKY[weather] ?? SKY.clear;
-    graphics.fillStyle(palette.bottom, 1);
-    graphics.fillRect(0, 0, VIEW_W, VIEW_H);
-    graphics.fillGradientStyle(palette.top, palette.top, palette.bottom, palette.bottom, 1);
-    graphics.fillRect(0, 0, VIEW_W, VIEW_H);
+    const sky = SKY[weather] ?? SKY.clear;
+    this.paintSky(graphics, sky.top, sky.bottom);
     if (weather !== "rain") {
-      graphics.fillStyle(palette.sun, 1);
-      graphics.fillCircle(VIEW_W - 84, 64, 24);
+      pixelEllipse(graphics, VIEW_W - 84, 64, 24, 24, sky.sun);
     }
     for (const [fraction, cy, r] of [
       [0.16, 70, 24],
@@ -641,20 +654,27 @@ export class HillClimbScene extends Phaser.Scene {
       [0.68, 52, 14],
     ] as const) {
       const cx = fraction * VIEW_W;
-      graphics.fillStyle(palette.cloud, weather === "rain" ? 0.95 : 0.85);
-      graphics.fillEllipse(cx, cy, r * 3.6, r * 1.4);
-      graphics.fillEllipse(cx + r, cy + 4, r * 2.6, r * 1.2);
+      pixelEllipse(graphics, cx, cy, r * 1.8, r * 0.7, sky.cloud);
+      pixelEllipse(graphics, cx + r, cy + 4, r * 1.3, r * 0.6, sky.cloud);
     }
-    if (palette.haze !== null) {
-      graphics.fillStyle(palette.haze, 0.08);
-      graphics.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (sky.haze !== null) {
+      ditherPolygon(
+        graphics,
+        [
+          [0, 250],
+          [VIEW_W, 250],
+          [VIEW_W, VIEW_H],
+          [0, VIEW_H],
+        ],
+        sky.haze,
+        { rowStep: 8, period: 8, duty: 2 },
+      );
     }
     if (weather === "rain") {
-      graphics.lineStyle(1, 0x64748b, 0.35);
       for (let i = 0; i < 40; i += 1) {
         const x = ((i * 97) % VIEW_W) + 12;
         const y = (i * 53) % VIEW_H;
-        graphics.lineBetween(x, y, x - 3, y + 11);
+        pixelLine(graphics, x, y, x - 3, y + 11, MIX.silverLight, 1);
       }
     }
   }
@@ -662,29 +682,33 @@ export class HillClimbScene extends Phaser.Scene {
   private drawParallax(): void {
     const track = this.session.track;
     const defs = [
-      [0.3, 252, 26, 0.004, 0xd7e5f2],
-      [0.55, 274, 34, 0.0032, 0xc2d6e8],
+      [0.3, 252, 26, 0.004, VGA.teal, VGA.cyan],
+      [0.55, 274, 34, 0.0032, MIX.deepTeal, VGA.teal],
     ] as const;
     for (let layer = 0; layer < 2; layer += 1) {
       const graphics = this.parGraphics[layer];
       const def = defs[layer];
       if (!graphics || !def) continue;
-      const [factor, baseY, amp, freq, color] = def;
+      const [factor, baseY, amp, freq, color, ridge] = def;
       graphics.clear();
       const width = (track.len + 600) * factor + VIEW_W + 240;
-      graphics.fillStyle(color, 1);
-      graphics.beginPath();
-      graphics.moveTo(0, VIEW_H + 90);
+      const points: Array<[number, number]> = [[0, VIEW_H + 90]];
       for (let x = 0; x <= width; x += 26) {
         const y =
           baseY -
           amp * Math.sin(x * freq + layer * 2.1 + (track.seed % 7)) -
           amp * 0.4 * Math.sin(x * freq * 2.7 + layer);
-        graphics.lineTo(x, y);
+        points.push([x, y]);
       }
-      graphics.lineTo(width, VIEW_H + 90);
-      graphics.closePath();
-      graphics.fillPath();
+      points.push([width, VIEW_H + 90]);
+      fillPolygon(graphics, points, color);
+      // Ridge highlight between the hill samples only, not down the side walls.
+      for (let i = 1; i + 2 < points.length; i += 1) {
+        const from = points[i];
+        const to = points[i + 1];
+        if (!from || !to) continue;
+        pixelLine(graphics, from[0], from[1], to[0], to[1], ridge, 2);
+      }
     }
   }
 
@@ -695,19 +719,19 @@ export class HillClimbScene extends Phaser.Scene {
     this.itemObjects = this.session.track.items.map((item) => {
       const graphics = this.add.graphics();
       if (item.kind === "coin") {
-        graphics.fillStyle(0xf59e0b, 1);
-        graphics.fillCircle(0, 0, 7);
-        graphics.lineStyle(1.5, 0xb45309, 1);
-        graphics.strokeCircle(0, 0, 7);
-        graphics.fillStyle(0xfde68a, 0.9);
-        graphics.fillCircle(-2, -2, 2.2);
+        pixelEllipse(graphics, 0, 0, 7, 7, VGA.yellow);
+        pixelEllipseOutline(graphics, 0, 0, 7, 7, MIX.deepOlive, 2);
+        pixelRect(graphics, -2, -2, 3, 3, VGA.white);
       } else {
-        graphics.fillStyle(0xef4444, 1);
-        graphics.fillRoundedRect(-7, -9, 14, 18, 3);
-        graphics.lineStyle(1.5, 0x7f1d1d, 1);
-        graphics.strokeRoundedRect(-7, -9, 14, 18, 3);
-        graphics.fillStyle(0x7f1d1d, 1);
-        graphics.fillRect(-4, -12, 8, 4);
+        pixelRect(graphics, -8, -10, 16, 21, VGA.black);
+        bevelRect(graphics, -7, -9, 14, 19, {
+          fill: C.rival,
+          light: MIX.silverLight,
+          dark: MIX.deepMaroon,
+          thickness: 2,
+        });
+        pixelRect(graphics, -4, -12, 8, 4, C.danger);
+        pixelRect(graphics, -2, -4, 4, 8, VGA.white);
       }
       graphics.setPosition(item.x, item.y);
       layer.add(graphics);
@@ -721,12 +745,17 @@ export class HillClimbScene extends Phaser.Scene {
     graphics.clear();
     const track = this.session.track;
     const ground = track.groundY(track.len);
-    graphics.lineStyle(3, 0x334155, 1);
-    graphics.lineBetween(track.len, ground - 54, track.len, ground);
+    pixelLine(graphics, track.len, ground - 54, track.len, ground, C.prop, 3);
     for (let row = 0; row < 2; row += 1) {
       for (let col = 0; col < 3; col += 1) {
-        graphics.fillStyle((row + col) % 2 ? 0xffffff : 0x0f172a, 1);
-        graphics.fillRect(track.len + col * 7, ground - 54 + row * 7, 7, 7);
+        pixelRect(
+          graphics,
+          track.len + col * 7,
+          ground - 54 + row * 7,
+          7,
+          7,
+          (row + col) % 2 ? VGA.white : VGA.black,
+        );
       }
     }
   }
@@ -758,39 +787,37 @@ export class HillClimbScene extends Phaser.Scene {
     const x1 = this.cam + VIEW_W + 60;
     graphics.clear();
 
-    graphics.fillStyle(0x3f6212, 1);
-    graphics.beginPath();
-    graphics.moveTo(x0, VIEW_H + 90);
-    for (let x = x0; x <= x1; x += 10) graphics.lineTo(x, track.groundY(x));
-    graphics.lineTo(x1, VIEW_H + 90);
-    graphics.closePath();
-    graphics.fillPath();
-
-    graphics.lineStyle(3, 0x65a30d, 1);
-    graphics.beginPath();
-    let first = true;
-    for (let x = x0; x <= x1; x += 10) {
-      const y = track.groundY(x);
-      if (first) {
-        graphics.moveTo(x, y);
-        first = false;
-      } else {
-        graphics.lineTo(x, y);
-      }
+    const ridge: Array<[number, number]> = [];
+    for (let x = x0; x <= x1; x += 10) ridge.push([x, track.groundY(x)]);
+    const first = ridge[0];
+    const last = ridge[ridge.length - 1];
+    if (!first || !last) return;
+    const body: Array<[number, number]> = [[x0, VIEW_H + 90], ...ridge, [x1, VIEW_H + 90]];
+    fillPolygon(graphics, body, C.fieldDeep);
+    // Dither only a band under the crest; the deep fill below stays flat.
+    const band: Array<[number, number]> = ridge.map(([x, y]) => [x, y + 70] as [number, number]);
+    for (let i = ridge.length - 1; i >= 0; i -= 1) {
+      const point = ridge[i];
+      if (point) band.push([point[0], point[1]]);
     }
-    graphics.strokePath();
+    ditherPolygon(graphics, band, C.field, { rowStep: 6, period: 8, duty: 4 });
 
-    graphics.lineStyle(1.5, 0x4d7c0f, 0.55);
+    for (let i = 1; i < ridge.length; i += 1) {
+      const from = ridge[i - 1];
+      const to = ridge[i];
+      if (!from || !to) continue;
+      pixelLine(graphics, from[0], from[1], to[0], to[1], C.reward, 3);
+    }
+
     for (let x = Math.ceil(x0 / 34) * 34; x <= x1; x += 34) {
       const ground = track.groundY(x);
-      graphics.lineBetween(x, ground + 8, x + 12, ground + 20);
+      pixelLine(graphics, x, ground + 8, x + 12, ground + 20, C.surfaceDeep, 1);
     }
 
-    graphics.lineStyle(2, 0xffffff, 0.35);
     for (let d = Math.max(250, Math.floor(x0 / 250) * 250); d < x1; d += 250) {
       if (d >= track.len) break;
       const ground = track.groundY(d);
-      graphics.lineBetween(d, ground - 22, d, ground);
+      pixelLine(graphics, d, ground - 22, d, ground, C.paper, 2);
     }
   }
 
@@ -850,7 +877,6 @@ export class HillClimbScene extends Phaser.Scene {
     let y = car.y;
     let vx = car.air ? car.vx : Math.cos(slope) * car.s;
     let vy = car.air ? car.vy : Math.sin(slope) * car.s;
-    graphics.lineStyle(2, 0xfacc15, 0.75);
     let px = x;
     let py = y;
     for (let i = 0; i < 60; i += 1) {
@@ -858,13 +884,12 @@ export class HillClimbScene extends Phaser.Scene {
       vy += G * step;
       x += vx * step;
       y += vy * step;
-      if (i % 2 === 0) graphics.lineBetween(px, py, x, y);
+      if (i % 2 === 0) pixelLine(graphics, px, py, x, y, C.accent, 2);
       px = x;
       py = y;
       if (y >= track.groundY(x) - CAR_HALF_H) break;
     }
-    graphics.lineStyle(2, 0xfacc15, 0.9);
-    graphics.strokeCircle(x, track.groundY(x) - CAR_HALF_H, 10);
+    pixelEllipseOutline(graphics, x, track.groundY(x) - CAR_HALF_H, 10, 10, C.accent, 2);
     const advice = this.session.hintAdvice();
     text
       .setVisible(true)
@@ -884,8 +909,15 @@ export class HillClimbScene extends Phaser.Scene {
         this.fxParticles.splice(i, 1);
         continue;
       }
-      graphics.fillStyle(particle.color, Math.max(0, particle.life));
-      graphics.fillCircle(particle.x, particle.y - (1 - particle.life) * 26, particle.radius);
+      const radius = Math.max(1, Math.round(particle.radius * Math.max(0.25, particle.life)));
+      pixelEllipse(
+        graphics,
+        particle.x,
+        particle.y - (1 - particle.life) * 26,
+        radius,
+        radius,
+        particle.color,
+      );
     }
   }
 
@@ -896,7 +928,7 @@ export class HillClimbScene extends Phaser.Scene {
       text
         .setVisible(true)
         .setText(String(clamp(Math.ceil(this.session.countdown), 1, 3)))
-        .setColor("#f8fafc")
+        .setColor(hex(VGA.white))
         .setAlpha(1);
       return;
     }
@@ -904,7 +936,7 @@ export class HillClimbScene extends Phaser.Scene {
       text
         .setVisible(true)
         .setText("GO")
-        .setColor("#4ade80")
+        .setColor(hex(VGA.lime))
         .setAlpha(1 - this.session.raceTime / 0.8);
       return;
     }
@@ -926,11 +958,11 @@ export class HillClimbScene extends Phaser.Scene {
     const events = this.session.world.events;
     for (const event of events) {
       if (event.type === "coin") {
-        this.fxParticles.push({ x: event.x, y: event.y, life: 0.5, color: 0xfbbf24, radius: 8 });
+        this.fxParticles.push({ x: event.x, y: event.y, life: 0.5, color: VGA.yellow, radius: 8 });
       } else if (event.type === "can") {
-        this.fxParticles.push({ x: event.x, y: event.y, life: 0.5, color: 0xf87171, radius: 8 });
+        this.fxParticles.push({ x: event.x, y: event.y, life: 0.5, color: VGA.red, radius: 8 });
       } else if (event.type === "crash") {
-        this.fxParticles.push({ x: event.x, y: event.y, life: 0.7, color: 0xfb923c, radius: 16 });
+        this.fxParticles.push({ x: event.x, y: event.y, life: 0.7, color: MIX.brown, radius: 16 });
         if (event.seat === 0) this.showToast("CRASH!");
       } else if (event.type === "finish") {
         this.showToast(event.seat === 0 ? "FINISH!" : "RIVAL FINISHED");

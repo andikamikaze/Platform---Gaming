@@ -80,7 +80,9 @@ vi.mock("phaser", () => {
     add = {
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
     };
+    textures = { exists: () => false, createCanvas: () => null };
     scale = { width: 900, height: 520, on: () => undefined, off: () => undefined };
     input = {
       keyboard: { on: () => undefined, off: () => undefined },
@@ -162,4 +164,15 @@ describe("basketball-shot scene", () => {
     }
     shell.destroy();
   });
+
+  it("renders the pixel aiming table with preview, marker and power meter", () => {
+    const { shell, scene } = mount();
+    expect(basketballShotGame.meta.pixelArt).toBe(true);
+    scene.toggleCheat("preview");
+    scene.toggleCheat("perfect");
+    for (let step = 0; step < 60; step += 1) scene.update(step * 16, 16);
+    scene.restartLevel();
+    for (let step = 60; step < 90; step += 1) scene.update(step * 16, 16);
+    shell.destroy();
+  }, 60_000);
 });

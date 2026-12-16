@@ -81,7 +81,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Rules", [
       "Order the tiles 1..N-1, leaving the gap at the end.",
-      "Green tiles already sit in their final spot.",
+      "A green check marks a tile in its final spot.",
       "Every generated shuffle is solvable.",
     ]),
   );
@@ -98,6 +98,7 @@ export const slidingPuzzleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "score", label: "SCORE", initial: "0" },

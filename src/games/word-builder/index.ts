@@ -67,13 +67,14 @@ export const wordBuilderGame: GameDefinition = {
       "Build words from a 7-letter rack and hit the target before the clock runs out. 100 handcrafted levels, then endless 101+.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
-      { key: "words", label: "WORDS", initial: "0/6" },
+      { key: "words", label: "WORDS", initial: "0/4" },
       { key: "score", label: "SCORE", initial: "0" },
-      { key: "time", label: "TIME", initial: "90s" },
+      { key: "time", label: "TIME", initial: "120s" },
       { key: "best", label: "BEST", initial: "0" },
     ],
     pad: {

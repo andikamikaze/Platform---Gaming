@@ -1,18 +1,36 @@
 /*
  * Phaser view for Balloon Pop. All rules live in logic.ts/session.ts; this
- * file draws the 480x640 board (same coordinates as the legacy SVG), animates
- * the rising balloons and turns pointer/keyboard/pad input into pops.
+ * file draws the 480x640 board as an OS 9x pixel window - a silver frame, a
+ * banded VGA sky, chunky balloon sprites, stepped pop shards and sunken HUD
+ * wells - and turns pointer/keyboard/pad input into pops.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_HEIGHT,
   BOARD_WIDTH,
   LIVES,
-  PALETTE,
   SIZES,
   type Balloon,
+  type BalloonColor,
   balloonPosition,
   isBalloonActive,
   laneX,
@@ -21,19 +39,111 @@ import {
 import { CAMPAIGN_LEVELS } from "./levels";
 import { BalloonPopSession, levelLabel, type LevelResult } from "./session";
 
-const FONT = "monospace";
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
+const C = cartridge("balloon-pop");
 
-function hexToNumber(hex: string, fallback = 0x94a3b8): number {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : fallback;
+/* OS 9x chrome plus the sky cartridge: silver machine, navy title, VGA dusk. */
+const COL = {
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  silverLight: MIX.silverLight,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  accent: C.accent,
+  reward: C.reward,
+  danger: C.danger,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  bad: VGA.maroon,
+  badLight: VGA.red,
+  skyTop: C.fieldDeep,
+  skyMid: C.field,
+  skyLow: MIX.deepTeal,
+  horizon: VGA.teal,
+} as const;
+
+/** Balloon data colours mapped onto the VGA steps (logic.ts stays untouched). */
+const BALLOON_ART: Record<BalloonColor, { fill: number; dark: number }> = {
+  red: { fill: VGA.red, dark: VGA.maroon },
+  blue: { fill: VGA.blue, dark: VGA.navy },
+  yellow: { fill: VGA.yellow, dark: VGA.olive },
+  green: { fill: VGA.lime, dark: VGA.green },
+  purple: { fill: VGA.magenta, dark: VGA.purple },
+};
+
+/* Board-space layout: one silver window with a title bar, HUD, sky and keys. */
+const FRAME = { x: 4, y: 4, w: 472, h: 632 } as const;
+const TITLE = { x: 8, y: 8, w: 464, h: 22 } as const;
+const HUD_X = 8;
+const HUD_Y = 34;
+const HUD_H = 24;
+const HUD_GAP = 4;
+const HUD_W = 464;
+const HUD_CELL = Math.floor((HUD_W - HUD_GAP * 3) / 4);
+const SKY = { x: 8, y: 62, w: 464, h: 542 } as const;
+const SKY_INNER = { x: SKY.x + 2, y: SKY.y + 2, w: SKY.w - 4, h: SKY.h - 4 } as const;
+const FOOTER_Y = 608;
+const LANE_KEY_Y = 611;
+
+const TITLE_ICON = [
+  "..YY..",
+  ".YHYY.",
+  "YYHYYY",
+  "YYYYYY",
+  ".YYYY.",
+  "..YY..",
+  "...Y...",
+  "..Y.Y..",
+] as const;
+
+const HEART_ROWS = [
+  ".XX.XX.",
+  "XXXXXXX",
+  "XXXXXXX",
+  ".XXXXX.",
+  "..XXX..",
+  "...X...",
+] as const;
+
+/** Static star field for the top sky band, in sky-inner coordinates. */
+const STARS: ReadonlyArray<readonly [number, number, number]> = [
+  [28, 24, 2],
+  [72, 52, 1],
+  [116, 30, 1],
+  [158, 70, 2],
+  [204, 40, 1],
+  [248, 88, 1],
+  [294, 34, 2],
+  [336, 66, 1],
+  [386, 28, 1],
+  [424, 90, 2],
+  [56, 104, 1],
+  [182, 118, 1],
+  [314, 120, 2],
+  [442, 140, 1],
+  [96, 142, 1],
+];
+
+/** Four-frame stepped easing: pixel motion never interpolates smoothly. */
+const steppedEase = (t: number): number => Math.floor(t * 4) / 4;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function hudCellX(index: number): number {
+  return HUD_X + index * (HUD_CELL + HUD_GAP);
 }
 
 interface BalloonNode {
   container: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Graphics;
   ring: Phaser.GameObjects.Graphics;
+  ringColor: number | null;
   badge: Phaser.GameObjects.Text;
   hit: Phaser.GameObjects.Zone;
   radius: number;
@@ -52,14 +162,30 @@ export class BalloonPopScene extends Phaser.Scene {
   private readonly nodes = new Map<number, BalloonNode>();
 
   private board: Phaser.GameObjects.Container | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private sky: Phaser.GameObjects.Graphics | null = null;
+  private laneCursor: Phaser.GameObjects.Graphics | null = null;
+  private hudG: Phaser.GameObjects.Graphics | null = null;
+  private laneKeys: Phaser.GameObjects.Graphics | null = null;
   private balloonLayer: Phaser.GameObjects.Container | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
-  private laneCursor: Phaser.GameObjects.Graphics | null = null;
-  private notice: Phaser.GameObjects.Text | null = null;
+  private maskShape: Phaser.GameObjects.Graphics | null = null;
+
+  private notice: Phaser.GameObjects.Container | null = null;
+  private noticeG: Phaser.GameObjects.Graphics | null = null;
+  private noticeText: Phaser.GameObjects.Text | null = null;
   private noticeTween: Phaser.Tweens.Tween | null = null;
+  private toastG: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private hudScore: Phaser.GameObjects.Text | null = null;
+  private hudTarget: Phaser.GameObjects.Text | null = null;
+  private hudTime: Phaser.GameObjects.Text | null = null;
+  private laneLabels: Phaser.GameObjects.Text[] = [];
+
   private elapsed = 0;
   private shownSeconds = -1;
   private pendingNotice = true;
@@ -90,48 +216,102 @@ export class BalloonPopScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.skyTop);
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
 
     this.board = this.add.container(0, 0);
-    const background = this.add.graphics();
-    this.drawBackground(background);
+    this.chrome = this.add.graphics();
+    this.sky = this.add.graphics();
     this.laneCursor = this.add.graphics();
+    this.hudG = this.add.graphics();
+    this.laneKeys = this.add.graphics();
     const labels = this.add.container(0, 0);
     this.balloonLayer = this.add.container(0, 0);
     this.fxLayer = this.add.container(0, 0);
+
+    const titleText = this.add
+      .text(TITLE.x + 24, TITLE.y + 11, "BALLOON POP", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(TITLE.x + TITLE.w - 6, TITLE.y + 11, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(1, 0.5);
+
+    const hudLabels = ["SCORE", "TARGET", "TIME", "LIVES"] as const;
+    const hudLabelText = hudLabels.map((label, index) =>
+      this.add
+        .text(hudCellX(index) + 5, HUD_Y + 4, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+        .setOrigin(0, 0),
+    );
+    this.hudScore = this.add
+      .text(hudCellX(0) + HUD_CELL - 5, HUD_Y + 4, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(1, 0);
+    this.hudTarget = this.add
+      .text(hudCellX(1) + HUD_CELL - 19, HUD_Y + 4, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(1, 0);
+    this.hudTime = this.add
+      .text(hudCellX(2) + HUD_CELL - 5, HUD_Y + 4, "", pixelTextStyle(12, hex(COL.ink), { bold: true }))
+      .setOrigin(1, 0);
+
+    this.laneLabels = Array.from({ length: 7 }, (_, lane) =>
+      this.add
+        .text(laneX(lane), LANE_KEY_Y + 9, String(lane + 1), pixelTextStyle(14, hex(COL.ink), { bold: true }))
+        .setOrigin(0.5),
+    );
+    labels.add(this.laneLabels);
+
+    this.noticeG = this.add.graphics();
+    this.noticeText = this.add
+      .text(6, 0, "", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5);
     this.notice = this.add
-      .text(BOARD_WIDTH / 2, 20, "", {
-        fontFamily: FONT,
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: "#b91c1c",
-        align: "center",
-      })
-      .setOrigin(0.5, 0)
+      .container(BOARD_WIDTH / 2, 78, [this.noticeG, this.noticeText])
       .setAlpha(0);
+
+    this.toastG = this.add.graphics().setVisible(false);
     this.toastText = this.add
-      .text(BOARD_WIDTH / 2, 566, "", {
-        fontFamily: FONT,
-        fontSize: "13px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 10, right: 10, top: 4, bottom: 4 },
+      .text(BOARD_WIDTH / 2 + 7, 564, "", {
+        ...pixelTextStyle(14, hex(COL.ink), { bold: true }),
         align: "center",
+        wordWrap: { width: 178 },
       })
       .setOrigin(0.5)
       .setVisible(false);
+
     this.board.add([
-      background,
+      this.chrome,
+      this.sky,
       this.laneCursor,
+      this.hudG,
+      this.laneKeys,
       labels,
+      ...hudLabelText,
+      this.hudScore,
+      this.hudTarget,
+      this.hudTime,
+      titleText,
+      this.titleMeta,
       this.balloonLayer,
       this.fxLayer,
       this.notice,
+      this.toastG,
       this.toastText,
     ]);
-    this.buildLaneLabels(labels);
-    this.drawLaneCursor();
 
+    this.maskShape = this.make.graphics({}, false);
+    const mask = this.maskShape.createGeometryMask();
+    this.balloonLayer.setMask(mask);
+    this.fxLayer.setMask(mask);
+
+    this.drawChrome();
+    this.drawSky();
+    this.drawLaneCursor();
+    this.drawLaneKeys();
     this.layout();
     this.updateHud();
     this.bindInput();
@@ -190,7 +370,14 @@ export class BalloonPopScene extends Phaser.Scene {
     this.hintUntil = this.elapsed + 2200;
     const node = this.nodes.get(balloon.id);
     if (node) {
-      this.tweens.add({ targets: node.ring, alpha: 0.25, duration: 240, yoyo: true, repeat: 3 });
+      this.tweens.add({
+        targets: node.ring,
+        alpha: 0.25,
+        duration: 240,
+        yoyo: true,
+        repeat: 3,
+        ease: steppedEase,
+      });
     }
     this.toast("Hint highlighted");
   }
@@ -234,6 +421,9 @@ export class BalloonPopScene extends Phaser.Scene {
     this.hintId = -1;
     this.hintUntil = 0;
     this.pendingNotice = true;
+    this.noticeTween?.stop();
+    this.noticeTween = null;
+    this.notice?.setAlpha(0);
     this.updateHud();
   }
 
@@ -251,6 +441,8 @@ export class BalloonPopScene extends Phaser.Scene {
     this.noticeTween?.stop();
     this.noticeTween = null;
     this.clearBalloons();
+    this.maskShape?.destroy();
+    this.maskShape = null;
   }
 
   /* --------------------------------- layout ---------------------------------- */
@@ -265,49 +457,258 @@ export class BalloonPopScene extends Phaser.Scene {
     );
     this.board.setScale(factor);
     this.board.setPosition((width - BOARD_WIDTH * factor) / 2, (height - BOARD_HEIGHT * factor) / 2);
+    this.updateMask(factor);
   }
 
-  private drawBackground(graphics: Phaser.GameObjects.Graphics): void {
-    graphics.clear();
-    graphics.fillGradientStyle(0xf0f9ff, 0xf0f9ff, 0xffffff, 0xffffff, 1);
-    graphics.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
-    graphics.lineStyle(1, 0xe2e8f0, 0.9);
-    for (let lane = 0; lane < 7; lane += 1) {
-      graphics.lineBetween(laneX(lane), 14, laneX(lane), 616);
-    }
-    graphics.lineStyle(2, 0xcbd5e1, 0.8);
-    graphics.lineBetween(10, 638, BOARD_WIDTH - 10, 638);
+  /** The sky well clips rising balloons; the mask lives in screen space. */
+  private updateMask(factor: number): void {
+    const shape = this.maskShape;
+    const board = this.board;
+    if (!shape || !board) return;
+    shape.clear();
+    shape.fillStyle(0xffffff, 1);
+    shape.fillRect(
+      Math.round(board.x + SKY_INNER.x * factor),
+      Math.round(board.y + SKY_INNER.y * factor),
+      Math.round(SKY_INNER.w * factor),
+      Math.round(SKY_INNER.h * factor),
+    );
   }
 
-  private buildLaneLabels(labels: Phaser.GameObjects.Container): void {
-    for (let lane = 0; lane < 7; lane += 1) {
-      labels.add(
-        this.add
-          .text(laneX(lane), 622, String(lane + 1), {
-            fontFamily: FONT,
-            fontSize: "11px",
-            fontStyle: "bold",
-            color: "#cbd5e1",
-          })
-          .setOrigin(0.5, 0),
-      );
+  /* ------------------------------- static art -------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    g.clear();
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, FRAME.x, FRAME.y, FRAME.w, FRAME.h, 2);
+    bevelRect(g, FRAME.x, FRAME.y, FRAME.w, FRAME.h, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, FRAME.x + 2, FRAME.y + 2, FRAME.w - 4, FRAME.h - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped balloon mark and a two-pixel groove.
+    pixelRect(g, TITLE.x, TITLE.y, TITLE.w, TITLE.h, COL.title);
+    pixelRect(g, TITLE.x, TITLE.y, TITLE.w, 1, VGA.blue);
+    pixelRect(g, TITLE.x, TITLE.y + TITLE.h - 1, TITLE.w, 1, COL.titleDeep);
+    pixelRect(g, TITLE.x, TITLE.y + TITLE.h, TITLE.w, 1, COL.frameDark);
+    pixelRect(g, TITLE.x, TITLE.y + TITLE.h + 1, TITLE.w, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { Y: COL.reward, H: VGA.white },
+      TITLE.x + 16,
+      TITLE.y + 11,
+      1,
+    );
+
+    // Sunken playfield well: the sky bands are painted inside it.
+    wellRect(g, SKY.x, SKY.y, SKY.w, SKY.h, VGA.black, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    // Groove above the lane-key strip.
+    pixelRect(g, 8, FOOTER_Y - 2, 464, 1, COL.frameDark);
+    pixelRect(g, 8, FOOTER_Y - 1, 464, 1, COL.frameLight);
+  }
+
+  private drawSky(): void {
+    const g = this.sky;
+    if (!g) return;
+    g.clear();
+    const { x, y, w, h } = SKY_INNER;
+
+    // Flat VGA bands with dithered seams; never a gradient.
+    pixelRect(g, x, y, w, h, COL.skyLow);
+    pixelRect(g, x, y, w, 180, COL.skyTop);
+    pixelRect(g, x, y + 180, w, 180, COL.skyMid);
+    ditherFill(g, x, y + 174, w, 10, COL.skyTop, COL.skyMid, DITHER.check50, 2);
+    ditherFill(g, x, y + 354, w, 10, COL.skyMid, COL.skyLow, DITHER.check50, 2);
+    ditherFill(g, x, y + h - 6, w, 6, COL.skyLow, COL.horizon, DITHER.check25, 2);
+
+    for (const [sx, sy, size] of STARS) {
+      pixelRect(g, x + sx, y + sy, size, size, VGA.white);
+      if (size > 1) {
+        pixelRect(g, x + sx - 1, y + sy, 1, 1, MIX.silverLight);
+        pixelRect(g, x + sx + size, y + sy, 1, 1, MIX.silverLight);
+        pixelRect(g, x + sx, y + sy - 1, 1, 1, MIX.silverLight);
+        pixelRect(g, x + sx, y + sy + size, 1, 1, MIX.silverLight);
+      }
     }
+
+    this.drawCloud(g, x + 88, y + 470, 1);
+    this.drawCloud(g, x + 318, y + 505, 2);
+  }
+
+  private drawCloud(g: Phaser.GameObjects.Graphics, x: number, y: number, scale: number): void {
+    const s = scale;
+    pixelRect(g, x - 18 * s, y, 36 * s, 6 * s, MIX.silverLight);
+    pixelRect(g, x - 12 * s, y - 4 * s, 14 * s, 5 * s, MIX.silverLight);
+    pixelRect(g, x + 2 * s, y - 3 * s, 12 * s, 4 * s, MIX.silverLight);
+    pixelRect(g, x - 22 * s, y + 2 * s, 4 * s, 4 * s, MIX.silverLight);
+    pixelRect(g, x - 18 * s, y + 6 * s, 36 * s, 2 * s, VGA.silver);
   }
 
   private drawLaneCursor(): void {
-    const graphics = this.laneCursor;
-    if (!graphics) return;
+    const g = this.laneCursor;
+    if (!g) return;
+    g.clear();
+
+    // Lane ticks along the bottom edge of the sky.
+    for (let lane = 0; lane < 7; lane += 1) {
+      pixelRect(g, laneX(lane) - 1, SKY.y + SKY.h - 8, 2, 4, COL.frameDark);
+    }
+
     const x = laneX(this.selectedLane);
-    graphics.clear();
-    graphics.fillStyle(ACCENT, 0.08);
-    graphics.fillRoundedRect(x - 27, 12, 54, 606, 14);
-    graphics.lineStyle(1.5, ACCENT, 0.4);
-    graphics.strokeRoundedRect(x - 27, 12, 54, 606, 14);
+    const top = SKY_INNER.y + 8;
+    const bottom = SKY_INNER.y + SKY_INNER.h - 16;
+
+    // Dashed selection rails in the arcade marquee yellow.
+    for (let y = top; y <= bottom; y += 12) {
+      pixelRect(g, x - 27, y, 2, 7, VGA.yellow);
+      pixelRect(g, x + 25, y, 2, 7, VGA.yellow);
+    }
+
+    // Corner brackets and a pointer down to the lane key.
+    pixelRect(g, x - 29, top - 2, 12, 2, VGA.yellow);
+    pixelRect(g, x - 29, top - 2, 2, 8, VGA.yellow);
+    pixelRect(g, x + 17, top - 2, 12, 2, VGA.yellow);
+    pixelRect(g, x + 27, top - 2, 2, 8, VGA.yellow);
+    pixelRect(g, x - 29, bottom + 8, 12, 2, VGA.yellow);
+    pixelRect(g, x - 29, bottom + 2, 2, 8, VGA.yellow);
+    pixelRect(g, x + 17, bottom + 8, 12, 2, VGA.yellow);
+    pixelRect(g, x + 27, bottom + 2, 2, 8, VGA.yellow);
+    fillPolygon(
+      g,
+      [
+        [x - 5, bottom + 9],
+        [x + 5, bottom + 9],
+        [x, bottom + 15],
+      ],
+      VGA.yellow,
+    );
   }
 
-  private moveLane(delta: number): void {
-    this.selectedLane = Phaser.Math.Clamp(this.selectedLane + delta, 0, 6);
-    this.drawLaneCursor();
+  private drawLaneKeys(): void {
+    const g = this.laneKeys;
+    if (!g) return;
+    g.clear();
+    for (let lane = 0; lane < 7; lane += 1) {
+      const selected = lane === this.selectedLane;
+      bevelRect(g, laneX(lane) - 14, LANE_KEY_Y, 28, 18, {
+        fill: selected ? COL.title : COL.frame,
+        light: COL.frameLight,
+        dark: selected ? COL.titleDeep : COL.frameDark,
+        raised: !selected,
+        thickness: 2,
+      });
+    }
+    this.laneLabels.forEach((label, lane) => {
+      label.setColor(hex(lane === this.selectedLane ? VGA.white : COL.ink));
+    });
+  }
+
+  /* ----------------------------------- HUD ----------------------------------- */
+
+  private drawHud(): void {
+    const g = this.hudG;
+    if (!g) return;
+    g.clear();
+    const turn = this.session.turn;
+
+    for (let index = 0; index < 4; index += 1) {
+      wellRect(g, hudCellX(index), HUD_Y, HUD_CELL, HUD_H, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+    }
+
+    // Score: segmented meter toward the level target.
+    this.drawMeter(
+      g,
+      hudCellX(0) + 5,
+      HUD_Y + 19,
+      HUD_CELL - 10,
+      3,
+      turn.targetScore > 0 ? turn.score / turn.targetScore : 0,
+      COL.ok,
+    );
+
+    // Target: swatch plus a full strip in the target colour.
+    const art = BALLOON_ART[turn.target];
+    pixelRect(g, hudCellX(1) + HUD_CELL - 15, HUD_Y + 8, 8, 8, art.fill);
+    pixelRect(g, hudCellX(1) + HUD_CELL - 15, HUD_Y + 8, 8, 1, VGA.white);
+    pixelRect(g, hudCellX(1) + HUD_CELL - 15, HUD_Y + 15, 8, 1, art.dark);
+    pixelRect(g, hudCellX(1) + 5, HUD_Y + 19, HUD_CELL - 10, 3, art.fill);
+
+    // Time: the meter steps down once per second (red in the last quarter).
+    const remaining = Math.max(0, turn.turnMs - this.elapsed);
+    const timeRatio = turn.turnMs > 0 ? remaining / turn.turnMs : 0;
+    this.drawMeter(
+      g,
+      hudCellX(2) + 5,
+      HUD_Y + 19,
+      HUD_CELL - 10,
+      3,
+      timeRatio,
+      timeRatio <= 0.25 ? COL.badLight : COL.title,
+    );
+
+    // Lives: chunky pixel hearts plus a three-block life strip.
+    for (let index = 0; index < LIVES; index += 1) {
+      const filled = index < turn.lives;
+      stampSprite(
+        g,
+        HEART_ROWS,
+        { X: filled ? VGA.red : MIX.inkMuted },
+        hudCellX(3) + HUD_CELL - 12 - (LIVES - 1 - index) * 16,
+        HUD_Y + 11,
+        2,
+      );
+    }
+    for (let index = 0; index < LIVES; index += 1) {
+      pixelRect(
+        g,
+        hudCellX(3) + 5 + index * 10,
+        HUD_Y + 19,
+        8,
+        3,
+        index < turn.lives ? COL.badLight : COL.silverLight,
+      );
+    }
+
+    this.hudScore?.setText(`${turn.score}/${turn.targetScore}`);
+    this.hudTarget?.setText(turn.target.toUpperCase());
+  }
+
+  private drawMeter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    ratio: number,
+    color: number,
+  ): void {
+    pixelRect(g, x, y, width, height, COL.silverLight);
+    const filled = Math.round(width * clamp(ratio, 0, 1));
+    if (filled > 0) pixelRect(g, x, y, filled, height, color);
+    for (let notch = x + 8; notch < x + width; notch += 8) {
+      pixelRect(g, notch, y, 1, height, COL.frameDark);
+    }
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -317,7 +718,7 @@ export class BalloonPopScene extends Phaser.Scene {
     const container = this.add.container(0, 0);
     const ring = this.add.graphics();
     const body = this.add.graphics();
-    const badge = this.add.text(0, 0, "", { fontFamily: FONT }).setOrigin(0.5);
+    const badge = this.add.text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true })).setOrigin(0.5);
     const hitSize = (radius + 16) * 2;
     const hit = this.add
       .zone(0, 0, hitSize, hitSize)
@@ -328,7 +729,7 @@ export class BalloonPopScene extends Phaser.Scene {
       );
     hit.on("pointerdown", () => this.tapBalloon(balloon.id));
     container.add([ring, body, badge, hit]);
-    const node: BalloonNode = { container, body, ring, badge, hit, radius };
+    const node: BalloonNode = { container, body, ring, ringColor: null, badge, hit, radius };
     this.drawBalloon(node, balloon);
     this.balloonLayer?.add(container);
     return node;
@@ -336,65 +737,138 @@ export class BalloonPopScene extends Phaser.Scene {
 
   private drawBalloon(node: BalloonNode, balloon: Balloon): void {
     const radius = node.radius;
-    const palette = PALETTE[balloon.color];
-    const fill = hexToNumber(palette.fill);
-    const stroke = hexToNumber(palette.stroke);
     const body = node.body;
     body.clear();
 
-    if (balloon.rocket) {
-      body.fillStyle(0xfb923c, 1);
-      body.fillTriangle(-6, 16, 0, 30, 6, 16);
-      body.fillStyle(0xfde047, 1);
-      body.fillTriangle(-3, 16, 0, 24, 3, 16);
-      body.fillStyle(stroke, 1);
-      body.fillTriangle(-10, 6, -17, 18, -10, 16);
-      body.fillTriangle(10, 6, 17, 18, 10, 16);
-      body.fillStyle(fill, 1);
-      body.fillRoundedRect(-10, -20, 20, 36, 9);
-      body.lineStyle(2, stroke, 1);
-      body.strokeRoundedRect(-10, -20, 20, 36, 9);
-      body.fillStyle(stroke, 1);
-      body.fillTriangle(-10, -18, 0, -36, 10, -18);
-      body.fillStyle(0xf0f9ff, 1);
-      body.fillCircle(0, -6, 4.5);
-      body.lineStyle(2, 0x64748b, 1);
-      body.strokeCircle(0, -6, 4.5);
-    } else {
-      body.lineStyle(2, 0x94a3b8, 1);
-      body.beginPath();
-      body.moveTo(0, radius + 5);
-      body.lineTo(9, radius + 14);
-      body.lineTo(-7, radius + 22);
-      body.lineTo(2, radius + 32);
-      body.strokePath();
+    if (balloon.rocket) this.drawRocket(body);
+    else this.drawClassicBalloon(body, balloon, radius);
 
-      body.fillStyle(stroke, 1);
-      body.fillTriangle(-radius * 0.22, radius - 1, radius * 0.22, radius - 1, 0, radius + 7);
-
-      body.fillStyle(fill, 1);
-      body.fillEllipse(0, 0, radius * 1.64, radius * 2);
-      body.lineStyle(2.5, stroke, 1);
-      body.strokeEllipse(0, 0, radius * 1.64, radius * 2);
-
-      body.fillStyle(0xffffff, 0.5);
-      body.fillEllipse(-radius * 0.3, -radius * 0.35, radius * 0.4, radius * 0.64);
-    }
-
+    // Lane number on a tiny navy plate above the balloon.
     const badgeY = balloon.rocket ? -46 : -(radius + 14);
-    body.fillStyle(0xffffff, 1);
-    body.fillCircle(0, badgeY, 9);
-    body.lineStyle(1.5, 0x94a3b8, 1);
-    body.strokeCircle(0, badgeY, 9);
-    node.badge
-      .setText(String(balloon.lane + 1))
-      .setPosition(0, badgeY)
-      .setStyle({ fontSize: "11px", fontStyle: "bold", color: "#475569" });
+    pixelRect(body, -7, badgeY - 7, 14, 14, COL.title);
+    pixelRect(body, -7, badgeY - 7, 14, 2, VGA.white);
+    pixelRect(body, -7, badgeY + 5, 14, 2, COL.titleDeep);
+    node.badge.setText(String(balloon.lane + 1)).setPosition(0, badgeY);
 
+    node.ringColor = null;
     node.ring.clear();
-    node.ring.lineStyle(3, ACCENT, 0.95);
-    node.ring.strokeCircle(0, 0, radius + 12);
-    node.ring.setAlpha(1).setVisible(false);
+    node.ring.setVisible(false);
+  }
+
+  private drawClassicBalloon(
+    g: Phaser.GameObjects.Graphics,
+    balloon: Balloon,
+    radius: number,
+  ): void {
+    const art = BALLOON_ART[balloon.color];
+    const rx = Math.max(8, Math.round(radius * 0.82));
+    const ry = radius;
+
+    // One-pixel string with a stepped kink, drawn behind the body.
+    pixelLine(g, 0, ry + 4, -4, ry + 12, VGA.silver, 1);
+    pixelLine(g, -4, ry + 12, 3, ry + 20, VGA.silver, 1);
+    pixelLine(g, 3, ry + 20, -2, ry + 28, VGA.silver, 1);
+
+    // Knot, offset shade, chunky body, outline and a two-step highlight.
+    fillPolygon(
+      g,
+      [
+        [-4, ry - 2],
+        [4, ry - 2],
+        [0, ry + 5],
+      ],
+      art.dark,
+    );
+    pixelEllipse(g, 2, 2, rx, ry, art.dark);
+    pixelEllipse(g, 0, 0, rx, ry, art.fill);
+    pixelEllipseOutline(g, 0, 0, rx, ry, art.dark, 2);
+    pixelEllipse(
+      g,
+      -Math.round(rx * 0.4),
+      -Math.round(ry * 0.42),
+      Math.max(2, Math.round(rx * 0.22)),
+      Math.max(3, Math.round(ry * 0.3)),
+      VGA.white,
+    );
+    pixelRect(
+      g,
+      Math.round(rx * 0.38),
+      Math.round(ry * 0.4),
+      2,
+      Math.max(3, Math.round(ry * 0.25)),
+      MIX.silverLight,
+    );
+  }
+
+  private drawRocket(g: Phaser.GameObjects.Graphics): void {
+    // Exhaust, fins, hull, nose cone and porthole - all integer runs.
+    fillPolygon(
+      g,
+      [
+        [-6, 14],
+        [0, 30],
+        [6, 14],
+      ],
+      COL.reward,
+    );
+    fillPolygon(
+      g,
+      [
+        [-3, 14],
+        [0, 22],
+        [3, 14],
+      ],
+      COL.danger,
+    );
+    ditherFill(g, -5, 16, 10, 9, COL.reward, COL.danger, DITHER.check50, 2);
+    fillPolygon(
+      g,
+      [
+        [-9, 4],
+        [-17, 18],
+        [-9, 16],
+      ],
+      COL.bad,
+    );
+    fillPolygon(
+      g,
+      [
+        [9, 4],
+        [17, 18],
+        [9, 16],
+      ],
+      COL.bad,
+    );
+    pixelEllipse(g, 0, 0, 9, 18, VGA.silver);
+    pixelEllipseOutline(g, 0, 0, 9, 18, VGA.gray, 2);
+    fillPolygon(
+      g,
+      [
+        [-9, -10],
+        [0, -28],
+        [9, -10],
+      ],
+      COL.badLight,
+    );
+    fillPolygon(
+      g,
+      [
+        [-5, -10],
+        [0, -22],
+        [5, -10],
+      ],
+      COL.bad,
+    );
+    pixelRect(g, -7, 5, 14, 3, COL.title);
+    pixelEllipse(g, 0, -5, 4, 4, COL.accent);
+    pixelEllipseOutline(g, 0, -5, 4, 4, COL.title, 1);
+  }
+
+  private drawRing(node: BalloonNode, color: number): void {
+    node.ring.clear();
+    pixelEllipseOutline(node.ring, 0, 0, node.radius + 10, node.radius + 10, color, 2);
+    node.ring.setAlpha(1);
+    node.ringColor = color;
   }
 
   private syncBalloons(): void {
@@ -426,7 +900,13 @@ export class BalloonPopScene extends Phaser.Scene {
       current.container.setPosition(position.x, position.y);
       const reveal = this.session.reveal && !balloon.rocket && balloon.color === turn.target;
       const hinted = balloon.id === this.hintId && this.elapsed < this.hintUntil;
-      current.ring.setVisible(reveal || hinted);
+      const ringColor = hinted ? COL.accent : reveal ? COL.reward : null;
+      if (ringColor === null) {
+        current.ring.setVisible(false);
+      } else {
+        if (current.ringColor !== ringColor) this.drawRing(current, ringColor);
+        current.ring.setVisible(true);
+      }
     }
   }
 
@@ -442,83 +922,90 @@ export class BalloonPopScene extends Phaser.Scene {
   /* ----------------------------------- FX ------------------------------------ */
 
   private playPopFx(node: BalloonNode, balloon: Balloon): void {
-    const x = node.container.x;
-    const y = node.container.y;
+    const x = Math.round(node.container.x);
+    const y = Math.round(node.container.y);
     if (balloon.result === "boom") {
-      this.spawnBurst(x, y, 0xfde047, 42, true);
-      this.floatText(x, y - 44, "-\u2665", "#ef4444");
+      this.spawnBurst(x, y, COL.reward, 26, true);
+      this.floatText(x, y - 44, "-1 LIFE", COL.badLight, 14);
       this.cameras.main.shake(320, 0.012);
       this.flashBoard();
     } else if (balloon.result === "shield") {
-      this.spawnBurst(x, y, 0x0ea5e9, 26, false);
-      this.floatText(x, y - 44, "safe", "#0ea5e9");
+      this.spawnBurst(x, y, COL.accent, 20, false);
+      this.floatText(x, y - 44, "SAFE", COL.accent, 14);
     } else if (balloon.result === "oops") {
-      this.floatText(x, y - 34, "-1", "#ef4444");
+      this.spawnBurst(x, y, COL.muted, 12, false);
+      this.floatText(x, y - 34, "-1", COL.badLight, 24);
     } else {
-      this.spawnBurst(x, y, hexToNumber(PALETTE[balloon.color].fill), node.radius, false);
-      this.floatText(x, y - node.radius - 14, `+${balloon.points}`, PALETTE[balloon.color].stroke);
+      this.spawnBurst(x, y, BALLOON_ART[balloon.color].fill, node.radius, false);
+      this.floatText(x, y - node.radius - 14, `+${balloon.points}`, COL.okLight, 24);
     }
   }
 
   private spawnBurst(x: number, y: number, color: number, radius: number, boom: boolean): void {
     const layer = this.fxLayer;
     if (!layer) return;
-    const graphics = this.add.graphics();
-    if (boom) {
-      graphics.fillStyle(0xfde047, 1);
-      graphics.fillCircle(0, 0, 16);
-      for (let index = 0; index < 10; index += 1) {
-        const angle = (Math.PI * 2 * index) / 10;
-        graphics.lineStyle(6, index % 2 ? 0xef4444 : 0xf97316, 1);
-        graphics.lineBetween(
-          Math.cos(angle) * 15,
-          Math.sin(angle) * 15,
-          Math.cos(angle) * 42,
-          Math.sin(angle) * 42,
-        );
-      }
-    } else {
-      graphics.fillStyle(color, 1);
-      graphics.fillCircle(0, 0, Math.max(6, radius * 0.45));
-      graphics.lineStyle(5, color, 1);
-      for (let index = 0; index < 8; index += 1) {
-        const angle = (Math.PI * 2 * index) / 8;
-        graphics.lineBetween(
-          Math.cos(angle) * radius * 0.55,
-          Math.sin(angle) * radius * 0.55,
-          Math.cos(angle) * radius * 1.3,
-          Math.sin(angle) * radius * 1.3,
-        );
-      }
+    const g = this.add.graphics();
+    const r = Math.max(10, Math.min(36, Math.round(radius)));
+    const count = boom ? 12 : 8;
+
+    // Stepped pixel shards: base pair at the balloon edge, tip further out.
+    for (let index = 0; index < count; index += 1) {
+      const angle = (Math.PI * 2 * index) / count + (boom ? 0.3 : 0.15);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const inner = Math.round(r * 0.45);
+      const outer = Math.round(r + (boom ? 16 : 8));
+      const half = boom ? 4 : 3;
+      const baseX = Math.round(cos * inner);
+      const baseY = Math.round(sin * inner);
+      const tipX = Math.round(cos * outer);
+      const tipY = Math.round(sin * outer);
+      fillPolygon(
+        g,
+        [
+          [baseX - sin * half, baseY + cos * half],
+          [baseX + sin * half, baseY - cos * half],
+          [tipX, tipY],
+        ],
+        index % 3 === 0 ? VGA.white : color,
+      );
     }
-    graphics.setPosition(x, y);
-    if (boom) graphics.setScale(0.6);
-    layer.add(graphics);
+
+    pixelEllipseOutline(g, 0, 0, Math.round(r * 0.7), Math.round(r * 0.7), boom ? COL.reward : VGA.white, 2);
+    pixelEllipse(g, 0, 0, Math.max(3, Math.round(r * 0.3)), Math.max(3, Math.round(r * 0.3)), boom ? COL.reward : color);
+
+    g.setPosition(x, y);
+    layer.add(g);
     this.tweens.add({
-      targets: graphics,
-      scaleX: boom ? 2.2 : 1.7,
-      scaleY: boom ? 2.2 : 1.7,
+      targets: g,
+      scaleX: boom ? 1.8 : 1.5,
+      scaleY: boom ? 1.8 : 1.5,
       alpha: 0,
-      duration: 320,
-      ease: "Cubic.easeOut",
-      onComplete: () => graphics.destroy(),
+      duration: 280,
+      ease: steppedEase,
+      onComplete: () => g.destroy(),
     });
   }
 
-  private floatText(x: number, y: number, value: string, color: string): void {
+  private floatText(x: number, y: number, value: string, color: number, size: 14 | 24): void {
     const layer = this.fxLayer;
     if (!layer) return;
     const text = this.add
-      .text(x, y, value, { fontFamily: FONT, fontSize: "20px", fontStyle: "bold", color })
+      .text(
+        x,
+        y,
+        value,
+        pixelTextStyle(size, hex(color), size >= 24 ? { family: "display", bold: true } : { bold: true }),
+      )
       .setOrigin(0.5);
-    text.setStroke("#ffffff", 3);
+    text.setStroke(hex(VGA.black), size >= 24 ? 3 : 2);
     layer.add(text);
     this.tweens.add({
       targets: text,
-      y: y - 46,
+      y: y - 44,
       alpha: 0,
       duration: 650,
-      ease: "Cubic.easeOut",
+      ease: steppedEase,
       onComplete: () => text.destroy(),
     });
   }
@@ -526,16 +1013,34 @@ export class BalloonPopScene extends Phaser.Scene {
   private flashBoard(): void {
     const layer = this.fxLayer;
     if (!layer) return;
-    const flash = this.add.rectangle(
-      BOARD_WIDTH / 2,
-      BOARD_HEIGHT / 2,
-      BOARD_WIDTH,
-      BOARD_HEIGHT,
-      0xef4444,
-      0.35,
+    const g = this.add.graphics();
+    const thickness = 6;
+    pixelRect(g, SKY_INNER.x, SKY_INNER.y, SKY_INNER.w, thickness, COL.badLight);
+    pixelRect(
+      g,
+      SKY_INNER.x,
+      SKY_INNER.y + SKY_INNER.h - thickness,
+      SKY_INNER.w,
+      thickness,
+      COL.badLight,
     );
-    layer.add(flash);
-    this.tweens.add({ targets: flash, alpha: 0, duration: 260, onComplete: () => flash.destroy() });
+    pixelRect(g, SKY_INNER.x, SKY_INNER.y, thickness, SKY_INNER.h, COL.badLight);
+    pixelRect(
+      g,
+      SKY_INNER.x + SKY_INNER.w - thickness,
+      SKY_INNER.y,
+      thickness,
+      SKY_INNER.h,
+      COL.badLight,
+    );
+    layer.add(g);
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 300,
+      ease: steppedEase,
+      onComplete: () => g.destroy(),
+    });
   }
 
   /* ---------------------------------- input ---------------------------------- */
@@ -563,8 +1068,7 @@ export class BalloonPopScene extends Phaser.Scene {
 
     if (event.key >= "1" && event.key <= "7") {
       event.preventDefault();
-      this.selectedLane = Number(event.key) - 1;
-      this.drawLaneCursor();
+      this.selectLane(Number(event.key) - 1);
       this.popLane(this.selectedLane);
       return;
     }
@@ -585,10 +1089,16 @@ export class BalloonPopScene extends Phaser.Scene {
     const pop = this.shell.consumePress(0, "pop");
     const hint = this.shell.consumePress(0, "hint");
     if (this.isFrozen()) return;
-    if (left) this.moveLane(-1);
-    if (right) this.moveLane(1);
+    if (left) this.selectLane(this.selectedLane - 1);
+    if (right) this.selectLane(this.selectedLane + 1);
     if (pop) this.popLane(this.selectedLane);
     if (hint) this.hint();
+  }
+
+  private selectLane(lane: number): void {
+    this.selectedLane = clamp(lane, 0, 6);
+    this.drawLaneCursor();
+    this.drawLaneKeys();
   }
 
   private tapBalloon(id: number): void {
@@ -638,7 +1148,13 @@ export class BalloonPopScene extends Phaser.Scene {
       "\u2665".repeat(turn.lives) + "\u2661".repeat(Math.max(0, LIVES - turn.lives)),
     );
     this.shell.setChip("best", String(this.session.bestLevel));
+    this.titleMeta?.setText(
+      this.session.levelIndex > CAMPAIGN_LEVELS
+        ? `ENDLESS ${this.session.levelIndex}`
+        : `LV ${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
     this.updateTimer();
+    this.drawHud();
   }
 
   private updateTimer(): void {
@@ -647,17 +1163,43 @@ export class BalloonPopScene extends Phaser.Scene {
     if (seconds === this.shownSeconds) return;
     this.shownSeconds = seconds;
     this.shell.setChip("time", `${seconds}s`);
+    this.hudTime?.setText(`${seconds}s`);
+    this.drawHud();
   }
 
   private showTargetNotice(): void {
     const notice = this.notice;
-    if (!notice) return;
-    const turn = this.session.turn;
-    notice.setText(`Pop the ${turn.target.toUpperCase()} balloons!`);
-    notice.setColor(PALETTE[turn.target].stroke);
+    const g = this.noticeG;
+    const text = this.noticeText;
+    if (!notice || !g || !text) return;
+    const target = this.session.turn.target;
+    const art = BALLOON_ART[target];
+    const width = 230;
+    const height = 20;
+    const left = -width / 2;
+    const top = -height / 2;
+
+    g.clear();
+    hardShadow(g, left, top, width, height, 2);
+    bevelRect(g, left, top, width, height, {
+      fill: COL.title,
+      light: VGA.blue,
+      dark: COL.titleDeep,
+      thickness: 2,
+    });
+    pixelRect(g, left + 8, top + 6, 8, 8, art.fill);
+    pixelRect(g, left + 8, top + 6, 8, 1, VGA.white);
+
+    text.setText(`Pop the ${target.toUpperCase()} balloons!`);
     notice.setAlpha(1);
     this.noticeTween?.stop();
-    this.noticeTween = this.tweens.add({ targets: notice, alpha: 0, delay: 1800, duration: 500 });
+    this.noticeTween = this.tweens.add({
+      targets: notice,
+      alpha: 0,
+      delay: 1800,
+      duration: 500,
+      ease: steppedEase,
+    });
   }
 
   private toast(message: string): void {
@@ -665,10 +1207,33 @@ export class BalloonPopScene extends Phaser.Scene {
     if (!text) return;
     this.toastTimer?.remove(false);
     text.setText(message).setVisible(true).setAlpha(1);
+    this.drawToastPanel();
     this.toastTimer = this.time.delayedCall(1600, () => {
       this.toastTimer = null;
       text.setVisible(false);
+      this.toastG?.setVisible(false);
     });
+  }
+
+  private drawToastPanel(): void {
+    const g = this.toastG;
+    if (!g) return;
+    g.clear();
+    const width = 224;
+    const height = 24;
+    const left = BOARD_WIDTH / 2 - width / 2;
+    const top = 552;
+    hardShadow(g, left, top, width, height, 2);
+    bevelRect(g, left, top, width, height, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    pixelRect(g, left + 7, top + 8, 8, 8, COL.title);
+    pixelRect(g, left + 9, top + 10, 2, 4, VGA.white);
+    pixelRect(g, left + 9, top + 15, 2, 2, VGA.white);
+    g.setVisible(true);
   }
 
   private handleResult(result: LevelResult): void {

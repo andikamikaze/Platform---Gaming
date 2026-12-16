@@ -1,10 +1,26 @@
 /*
- * Phaser view for charades: clue cards, option buttons, typed answer, party
- * card and the round clock. All rules live in logic.ts/session.ts; this scene
- * only renders a session snapshot and forwards input.
+ * Phaser view for charades: an OS 9x game window with a paper prompt card,
+ * beveled answer controls, status wells and a segmented round clock. All rules
+ * live in logic.ts/session.ts; this scene only renders a session snapshot and
+ * forwards input.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   DEFAULT_PARTY_TIME,
@@ -20,25 +36,50 @@ import {
   type Feedback,
 } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("charades");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
+/* OS 9x chrome: teal desktop, silver window, navy title bar, white paper. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const ACCENT_DEEP = VGA.navy;
+const SUCCESS = VGA.green;
+const SUCCESS_LIGHT = VGA.lime;
+const SUCCESS_DEEP = MIX.deepGreen;
+const DANGER = VGA.maroon;
+const DANGER_LIGHT = VGA.red;
+const DANGER_DEEP = MIX.deepMaroon;
+const WARN = VGA.olive;
+const WARN_LIGHT = VGA.yellow;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_ON_ACCENT = tokenValue("color-on-primary", "dark") || "#0f1218";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#ff6b6b";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#f0b357";
+const TITLE_H = 22;
+const GAP = 6;
+const WELL_H = 38;
+
+/** 12x10 speech-bubble stamp for the window title bar. */
+const TITLE_ICON = [
+  "..AAAAAAAA..",
+  ".AAAAAAAAAA.",
+  "AAAAAAAAAAAA",
+  "AAAAAAAAAAAA",
+  "AAAAAAAAAAAA",
+  ".AAAAAAAAAA.",
+  "..AAAAAAAA..",
+  "...AAA......",
+  "..AAA.......",
+  ".AAA........",
+] as const;
+
+type UiSize = 12 | 14 | 16 | 24 | 32;
+type TextFamily = "ui" | "display";
 
 export interface CharadesSceneHooks {
   onHelp?: () => void;
@@ -47,11 +88,14 @@ export interface CharadesSceneHooks {
 }
 
 interface ButtonStyle {
-  fill?: number;
-  stroke?: number;
+  face?: number;
+  light?: number;
+  dark?: number;
   textColor?: string;
   disabled?: boolean;
-  fontSize?: number;
+  size?: UiSize;
+  family?: TextFamily;
+  arrow?: "left" | "right";
 }
 
 interface BarRect {
@@ -61,17 +105,41 @@ interface BarRect {
   height: number;
 }
 
+interface FrameMetrics {
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  compact: boolean;
+  tiny: boolean;
+}
+
+interface TextOptions {
+  bold?: boolean;
+  family?: TextFamily;
+  originX?: number;
+  wrap?: number;
+}
+
+/** mm:ss for the round clock. */
+function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 /** Phaser view for charades; the session owns rules, timer and progress. */
 export class CharadesScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: CharadesSceneHooks;
   private readonly session: CharadesSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private layer: Phaser.GameObjects.Container | null = null;
   private timeBar: Phaser.GameObjects.Graphics | null = null;
-  private timeBarRect: BarRect = { x: 0, y: 0, width: 0, height: 6 };
+  private timeBarRect: BarRect = { x: 0, y: 0, width: 0, height: 0 };
   private resultKey: string | null = null;
   private swipeStart: { x: number; y: number } | null = null;
+  private lastPartyIndex = -1;
 
   constructor(shell: GameShell, hooks: CharadesSceneHooks = {}) {
     super("charades");
@@ -82,10 +150,19 @@ export class CharadesScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
     this.input.mouse?.disableContextMenu();
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "charades-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     this.layer = this.add.container(0, 0);
-    this.timeBar = this.add.graphics();
+    this.timeBar = this.add.graphics().setDepth(5);
 
     this.bindInput();
     this.scale.on("resize", this.handleResize, this);
@@ -96,6 +173,7 @@ export class CharadesScene extends Phaser.Scene {
       this.input.off("pointerup", this.handlePointerUp, this);
       window.removeEventListener("keydown", this.captureKey, true);
       this.resultKey = null;
+      this.lastPartyIndex = -1;
     });
 
     // Start only now that the view exists: the session emits synchronously.
@@ -132,6 +210,7 @@ export class CharadesScene extends Phaser.Scene {
   backToCampaign(): void {
     this.shell.hideDialog("result");
     this.resultKey = null;
+    this.lastPartyIndex = -1;
     this.session.backToCampaign();
   }
 
@@ -139,6 +218,7 @@ export class CharadesScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.shell.hideDialog("party");
     this.resultKey = null;
+    this.lastPartyIndex = -1;
     this.session.startParty(seconds);
   }
 
@@ -168,6 +248,7 @@ export class CharadesScene extends Phaser.Scene {
   }
 
   private readonly handleResize = (): void => {
+    this.desktop?.setSize(this.scale.width, this.scale.height);
     this.render();
   };
 
@@ -175,177 +256,290 @@ export class CharadesScene extends Phaser.Scene {
     const layer = this.layer;
     const state = this.session.state;
     if (!layer || !state) return;
+    for (const child of layer.getAll()) this.tweens.killTweensOf(child);
     layer.removeAll(true);
     if (state.mode === "party") this.renderParty(state, layer);
     else this.renderCampaign(state, layer);
     this.drawTimeBar();
   }
 
+  /** Centered OS window with a title bar; returns the content box. */
+  private drawFrame(
+    layer: Phaser.GameObjects.Container,
+    title: string,
+    meta: string,
+  ): FrameMetrics {
+    const { width, height } = this.scale;
+    const margin = width < 480 ? 8 : 16;
+    // Keep the touch pad band at the bottom of the screen clear.
+    const padReserve = Math.min(120, Math.max(64, Math.round(height * 0.15)));
+    const winW = Math.min(width - margin * 2, 640);
+    const winH = Math.min(Math.max(240, height - margin * 2 - padReserve), 560);
+    const winX = Math.floor((width - winW) / 2);
+    const winY = Math.max(margin, Math.floor((height - padReserve - winH) / 2));
+
+    const chrome = this.add.graphics();
+    hardShadow(chrome, winX, winY, winW, winH, 3);
+    bevelRect(chrome, winX, winY, winW, winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const titleX = winX + 3;
+    const titleY = winY + 3;
+    const titleW = winW - 6;
+    pixelRect(chrome, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(chrome, titleX, titleY + TITLE_H, titleW, 1, INK);
+    stampSprite(chrome, TITLE_ICON, { A: TITLE_INK }, titleX + 10, titleY + 10, 1);
+    layer.add(chrome);
+
+    this.addText(layer, titleX + 20, titleY + 4, title, 12, hex(TITLE_INK), { bold: true });
+    if (meta && titleW >= 260) {
+      this.addText(layer, titleX + titleW - 6, titleY + 4, meta, 12, hex(TITLE_INK), { originX: 1 });
+    }
+
+    const innerX = winX + 9;
+    const innerY = winY + 33;
+    const innerW = winW - 18;
+    const innerH = winH - 42;
+    return { innerX, innerY, innerW, innerH, compact: innerH < 400, tiny: innerH < 320 };
+  }
+
+  /* ------------------------------- campaign ------------------------------- */
+
   private renderCampaign(state: CharadesState, layer: Phaser.GameObjects.Container): void {
     const round = state.round;
     const config = state.config;
     if (!round || !config) return;
 
-    const width = this.scale.width;
-    const height = this.scale.height;
-    const margin = Math.max(10, Math.min(24, width * 0.04));
-    const contentWidth = Math.min(width - margin * 2, 680);
-    const left = (width - contentWidth) / 2;
-    const padBand = Math.min(130, Math.max(64, height * 0.15));
-    const availableHeight = Math.max(240, height - padBand - 16);
-    const scale = Phaser.Math.Clamp(Math.min(contentWidth / 600, availableHeight / 470), 0.55, 1.15);
+    const frame = this.drawFrame(
+      layer,
+      "CHARADES.EXE",
+      `WORD ${state.index + 1}/${state.rounds.length}`,
+    );
+    const { innerX, innerY, innerW, innerH, compact, tiny } = frame;
+    const gap = tiny ? 4 : GAP;
+    const optionGap = 6;
+    const optionH = tiny ? 30 : 40;
+    const answerH = tiny ? 30 : 36;
+    const utilH = tiny ? 26 : 32;
+    const feedbackH = 18;
+    const timerH = tiny ? 24 : 28;
+    const showWells = !tiny;
+    const showFeedback = !tiny;
+    let y = innerY;
 
-    let y = Math.max(8, (availableHeight - 450 * scale) / 2);
-    const gap = Math.max(5, 8 * scale);
-    const small = Math.max(9, Math.round(11 * scale));
-
-    const category = this.add.text(left, y, categoryLabel(round.word.cat).toUpperCase(), {
-      fontFamily: UI_FONT,
-      fontSize: `${small}px`,
-      color: TEXT_ACCENT,
-      fontStyle: "bold",
-    });
-    const roundLabel = this.add
-      .text(left + contentWidth, y, `WORD ${state.index + 1}/${state.rounds.length}`, {
-        fontFamily: MONO_FONT,
-        fontSize: `${small}px`,
-        color: TEXT_MUTED,
-        fontStyle: "bold",
-      })
-      .setOrigin(1, 0);
-    layer.add([category, roundLabel]);
-    y += small + gap;
-
-    const shown = round.clues.slice(0, state.cluesShown);
-    shown.forEach((clue, index) => {
-      const heightOfCard = this.clueCard(
+    if (!tiny) {
+      this.addText(layer, innerX, y, categoryLabel(round.word.cat).toUpperCase(), 12, hex(TITLE), {
+        bold: true,
+      });
+      this.addText(
         layer,
-        left,
+        innerX + innerW,
         y,
-        contentWidth,
-        index,
-        clue,
-        index === state.cluesShown - 1,
-        scale,
+        `CLUE ${Math.min(state.cluesShown, round.clues.length)}/${round.clues.length}`,
+        12,
+        hex(INK_MUTED),
+        { originX: 1 },
       );
-      y += heightOfCard + Math.max(3, gap * 0.5);
-    });
-    y += gap * 0.5;
+      y += 14 + gap;
+    }
 
-    const optionGap = Math.max(4, 6 * scale);
-    const optionWidth = (contentWidth - optionGap) / 2;
-    const optionHeight = Math.max(30, 42 * scale);
+    /* Fixed rows below the prompt card drive how much it can grow. */
+    const below =
+      gap +
+      optionH * 2 +
+      optionGap +
+      gap +
+      answerH +
+      gap +
+      utilH +
+      gap +
+      (showFeedback ? feedbackH + gap : 0) +
+      (showWells ? WELL_H + gap : 0) +
+      timerH;
+    const cardSpace = Math.max(32, innerY + innerH - y - below);
+
+    /* Prompt card: the latest clue in big display type, earlier clues small. */
+    const cardPad = compact ? 6 : 10;
+    const clueSize: UiSize = cardSpace >= 120 ? 24 : 16;
+    const earlier =
+      cardSpace >= 190 ? round.clues.slice(0, Math.max(0, state.cluesShown - 1)) : [];
+    const earlierTexts = earlier.map((clue, index) => {
+      const text = this.add.text(0, 0, `${index + 1}. ${clue}`, pixelTextStyle(12, hex(INK_MUTED)));
+      text.setWordWrapWidth(innerW - cardPad * 2);
+      return text;
+    });
+    const latest =
+      round.clues[Math.max(0, Math.min(state.cluesShown, round.clues.length) - 1)] ?? "";
+    const clueText = this.add.text(0, 0, latest, pixelTextStyle(clueSize, hex(INK), { family: "display" }));
+    clueText.setWordWrapWidth(innerW - cardPad * 2);
+
+    let contentH = earlierTexts.reduce((sum, text) => sum + Math.ceil(text.height) + 4, 0);
+    if (earlierTexts.length > 0) contentH += 4;
+    contentH += Math.ceil(clueText.height);
+    const cardH = Math.max(40, cardSpace);
+
+    const card = this.add.graphics();
+    wellRect(card, innerX, y, innerW, cardH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    layer.add(card);
+    let cardY = y + Math.max(cardPad, Math.floor((cardH - contentH) / 2));
+    for (const text of earlierTexts) {
+      text.setPosition(innerX + cardPad, cardY);
+      layer.add(text);
+      cardY += Math.ceil(text.height) + 4;
+    }
+    if (earlierTexts.length > 0) cardY += 4;
+    clueText.setPosition(innerX + cardPad, cardY);
+    layer.add(clueText);
+    y += cardH + gap;
+
+    /* Four answer options as beveled OS buttons. */
+    const optionW = Math.floor((innerW - optionGap) / 2);
     round.options.forEach((option, index) => {
       const column = index % 2;
       const row = Math.floor(index / 2);
-      const x = left + column * (optionWidth + optionGap);
-      const top = y + row * (optionHeight + optionGap);
+      const bx = innerX + column * (optionW + optionGap);
+      const by = y + row * (optionH + optionGap);
       const wrong = state.wrongOptions.includes(option.w);
       this.button(
         layer,
-        x,
-        top,
-        optionWidth,
-        optionHeight,
+        bx,
+        by,
+        optionW,
+        optionH,
         `${index + 1}. ${option.w}`,
         () => this.session.chooseOption(option.w),
-        {
-          disabled: state.locked || wrong,
-          stroke: wrong ? DANGER : EDGE,
-          textColor: wrong ? TEXT_DANGER : TEXT_INK,
-          fontSize: Math.max(9, Math.round(11 * scale)),
-        },
+        { disabled: state.locked || wrong, size: 14 },
       );
+      if (wrong) {
+        const cross = this.add.graphics();
+        const cx = bx + optionW - 14;
+        const cy = by + Math.floor(optionH / 2);
+        pixelLine(cross, cx - 4, cy - 4, cx + 4, cy + 4, DANGER_LIGHT, 2);
+        pixelLine(cross, cx + 4, cy - 4, cx - 4, cy + 4, DANGER_LIGHT, 2);
+        layer.add(cross);
+      }
     });
-    y += optionHeight * 2 + optionGap + gap;
+    y += optionH * 2 + optionGap + gap;
 
-    const inputHeight = Math.max(30, 40 * scale);
-    const guessWidth = Math.max(62, 88 * scale);
-    const inputWidth = contentWidth - guessWidth - optionGap;
-    const inputRect = this.add
-      .rectangle(left, y, inputWidth, inputHeight, SURFACE)
-      .setOrigin(0)
-      .setStrokeStyle(1, EDGE);
-    const typed = this.add
-      .text(left + 10, y + inputHeight / 2, state.typed ? state.typed.toUpperCase() : "TYPE THE ANSWER", {
-        fontFamily: MONO_FONT,
-        fontSize: `${Math.max(10, Math.round(13 * scale))}px`,
-        color: state.typed ? TEXT_INK : TEXT_MUTED,
-      })
-      .setOrigin(0, 0.5);
-    layer.add([inputRect, typed]);
+    /* Typed answer well plus the primary Guess button. */
+    const guessW = Math.max(64, Math.min(96, Math.round(innerW * 0.16)));
+    const inputW = innerW - guessW - optionGap;
+    const field = this.add.graphics();
+    wellRect(field, innerX, y, inputW, answerH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    layer.add(field);
+    this.addText(
+      layer,
+      innerX + 8,
+      y + Math.round((answerH - 16) / 2),
+      state.typed ? state.typed.toUpperCase() : "TYPE THE ANSWER",
+      16,
+      hex(state.typed ? INK : INK_MUTED),
+      { bold: state.typed.length > 0 },
+    );
     this.button(
       layer,
-      left + inputWidth + optionGap,
+      innerX + inputW + optionGap,
       y,
-      guessWidth,
-      inputHeight,
+      guessW,
+      answerH,
       "GUESS",
       () => this.session.submitGuess(state.typed),
       {
         disabled: state.locked || state.typed.length === 0,
-        fill: ACCENT,
-        stroke: ACCENT,
-        textColor: TEXT_ON_ACCENT,
-        fontSize: Math.max(9, Math.round(11 * scale)),
+        face: ACCENT_DEEP,
+        light: ACCENT,
+        dark: VGA.black,
+        textColor: hex(TITLE_INK),
+        size: 14,
       },
     );
-    y += inputHeight + gap;
+    y += answerH + gap;
 
-    const utilGap = Math.max(4, 6 * scale);
-    const utilWidth = (contentWidth - utilGap * 2) / 3;
-    const utilHeight = Math.max(24, 30 * scale);
-    const canHint = !state.locked && state.hintsLeft > 0 && state.cluesShown < round.clues.length;
-    this.button(layer, left, y, utilWidth, utilHeight, `HINT (${state.hintsLeft})`, () => this.session.useHint(), {
-      disabled: !canHint,
-      stroke: WARNING,
-      textColor: TEXT_WARNING,
-      fontSize: Math.max(8, Math.round(10 * scale)),
-    });
+    /* Utility row: hint, pass, party. */
+    const utilGap = 6;
+    const utilW = Math.floor((innerW - utilGap * 2) / 3);
+    const canHint =
+      !state.locked && state.hintsLeft > 0 && state.cluesShown < round.clues.length;
     this.button(
       layer,
-      left + utilWidth + utilGap,
+      innerX,
       y,
-      utilWidth,
-      utilHeight,
+      utilW,
+      utilH,
+      `HINT (${state.hintsLeft})`,
+      () => this.session.useHint(),
+      {
+        disabled: !canHint,
+        face: WARN,
+        light: WARN_LIGHT,
+        dark: MIX.deepOlive,
+        textColor: hex(INK),
+        size: 12,
+      },
+    );
+    this.button(
+      layer,
+      innerX + utilW + utilGap,
+      y,
+      utilW,
+      utilH,
       `PASS (${state.passes}/${config.passLimit})`,
       () => this.session.pass(false),
-      { disabled: state.locked, fontSize: Math.max(8, Math.round(10 * scale)) },
+      { disabled: state.locked, size: 12 },
     );
     this.button(
       layer,
-      left + (utilWidth + utilGap) * 2,
+      innerX + (utilW + utilGap) * 2,
       y,
-      utilWidth,
-      utilHeight,
+      utilW,
+      utilH,
       "PARTY",
       () => this.hooks.onParty?.(),
-      { stroke: SUCCESS, textColor: TEXT_SUCCESS, fontSize: Math.max(8, Math.round(10 * scale)) },
+      {
+        face: SUCCESS,
+        light: SUCCESS_LIGHT,
+        dark: SUCCESS_DEEP,
+        textColor: hex(VGA.white),
+        size: 12,
+      },
     );
-    y += utilHeight + gap * 0.5;
+    y += utilH + gap;
 
-    const feedback = state.feedback;
-    if (feedback) {
-      const feedbackText = this.add
-        .text(width / 2, y, feedback.text, {
-          fontFamily: UI_FONT,
-          fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-          color: this.toneColor(feedback),
-          align: "center",
-          fontStyle: "bold",
-        })
-        .setOrigin(0.5, 0);
-      feedbackText.setWordWrapWidth(contentWidth);
-      layer.add(feedbackText);
+    if (showFeedback) {
+      y = this.feedbackRow(layer, innerX, y, innerW, state.feedback, "Read the clue and guess the word");
     }
 
-    this.timeBarRect = {
-      x: left,
-      y: height - padBand - 10,
-      width: contentWidth,
-      height: Math.max(4, 6 * scale),
-    };
+    /* Score wells mirror the shell HUD in-canvas. */
+    if (showWells) {
+      const wellGap = 4;
+      const wellW = Math.floor((innerW - wellGap * 2) / 3);
+      this.well(layer, innerX, y, wellW, WELL_H, "SCORE", `${state.correct}/${config.targetCorrect}`, ACCENT_DEEP);
+      this.well(layer, innerX + wellW + wellGap, y, wellW, WELL_H, "PASSES", `${state.passes}/${config.passLimit}`, DANGER);
+      this.well(layer, innerX + (wellW + wellGap) * 2, y, wellW, WELL_H, "HINTS", String(state.hintsLeft), WARN);
+      y += WELL_H + gap;
+    }
+
+    const timerY = innerY + innerH - timerH;
+    const seconds = this.session.remainingSeconds;
+    const urgent = seconds <= 10;
+    this.addText(layer, innerX, timerY, `TIME ${formatClock(seconds)}`, 12, hex(urgent ? DANGER : INK_MUTED), {
+      bold: true,
+    });
+    this.timeBarRect = { x: innerX, y: timerY + 15, width: innerW, height: 12 };
   }
+
+  /* -------------------------------- party -------------------------------- */
 
   private renderParty(state: CharadesState, layer: Phaser.GameObjects.Container): void {
     const party = state.party;
@@ -353,146 +547,272 @@ export class CharadesScene extends Phaser.Scene {
     const word = party.words[party.index % Math.max(1, party.words.length)];
     if (!word) return;
 
-    const width = this.scale.width;
-    const height = this.scale.height;
-    const margin = Math.max(10, Math.min(24, width * 0.04));
-    const contentWidth = Math.min(width - margin * 2, 680);
-    const left = (width - contentWidth) / 2;
-    const padBand = Math.min(130, Math.max(64, height * 0.15));
-    const availableHeight = Math.max(240, height - padBand - 16);
-    const scale = Phaser.Math.Clamp(Math.min(contentWidth / 600, availableHeight / 470), 0.55, 1.15);
+    const frame = this.drawFrame(layer, "CHARADES - PARTY", `${party.timeSec}s ROUND`);
+    const { innerX, innerY, innerW, innerH, tiny } = frame;
+    const bottom = innerY + innerH;
+    let y = innerY;
 
-    const centerX = width / 2;
-    let y = Math.max(16, availableHeight * 0.16);
-
-    const eyebrow = this.add
-      .text(centerX, y, "PARTY ROUND", {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-        color: TEXT_ACCENT,
-        fontStyle: "bold",
-      })
-      .setOrigin(0.5, 0);
-    layer.add(eyebrow);
-    y += Math.max(14, 20 * scale);
-
-    const wordSize = Math.max(
-      26,
-      Math.min(88 * scale, ((contentWidth - 24) / Math.max(4, word.w.length)) * 1.65),
+    /* Turn indicator plaque. */
+    const plaqueH = tiny ? 22 : 28;
+    this.plaque(layer, innerX, y, innerW, plaqueH);
+    const badgeW = 56;
+    const badge = this.add.graphics();
+    pixelRect(badge, innerX + 3, y + 3, badgeW, plaqueH - 6, TITLE);
+    layer.add(badge);
+    this.addText(
+      layer,
+      innerX + 3 + Math.floor(badgeW / 2),
+      y + Math.floor((plaqueH - 12) / 2),
+      "PARTY",
+      12,
+      hex(TITLE_INK),
+      { bold: true, originX: 0.5 },
     );
+    this.addText(
+      layer,
+      innerX + badgeW + 12,
+      y + Math.floor((plaqueH - 12) / 2),
+      state.phase === "over" ? "ROUND OVER" : innerW < 300 ? "ACT IT OUT!" : "ACT IT OUT - NO TALKING",
+      12,
+      hex(INK),
+      { bold: true },
+    );
+    if (innerW >= 480) {
+      this.addText(
+        layer,
+        innerX + innerW - 6,
+        y + Math.floor((plaqueH - 12) / 2),
+        `WORD ${party.index + 1}`,
+        12,
+        hex(INK_MUTED),
+        { originX: 1 },
+      );
+    }
+    y += plaqueH + GAP;
+
+    /* Bottom-anchored rows: timer, action buttons, feedback, score wells. */
+    const buttonH = tiny ? 44 : 52;
+    const timerH = 44;
+    const showWells = !tiny;
+    const showFeedback = !tiny;
+    const timerY = bottom - timerH;
+    const buttonY = timerY - GAP - buttonH;
+    const feedbackY = buttonY - GAP - 18;
+    const wellsY = (showFeedback ? feedbackY : buttonY) - GAP - WELL_H;
+    const cardY = y;
+    const cardBottom =
+      (showWells ? wellsY : showFeedback ? feedbackY : buttonY) - GAP;
+    const cardH = Math.max(56, cardBottom - cardY);
+
+    /* Big word card: white sunken panel, VT323 display word. */
+    this.panel(layer, innerX, cardY, innerW, cardH);
+    if (cardH >= 84) {
+      this.addText(
+        layer,
+        innerX + Math.floor(innerW / 2),
+        cardY + 8,
+        categoryLabel(word.cat).toUpperCase(),
+        12,
+        hex(INK_MUTED),
+        { bold: true, originX: 0.5 },
+      );
+    }
+    const wordSize: UiSize = word.w.length > 12 || innerW < 340 ? 24 : 32;
     const wordText = this.add
-      .text(centerX, y, word.w, {
-        fontFamily: MONO_FONT,
-        fontSize: `${Math.round(wordSize)}px`,
-        color: TEXT_INK,
-        fontStyle: "bold",
-        align: "center",
-      })
-      .setOrigin(0.5, 0);
-    wordText.setWordWrapWidth(contentWidth - 12);
+      .text(
+        innerX + Math.floor(innerW / 2),
+        cardY + Math.floor(cardH / 2),
+        word.w,
+        pixelTextStyle(wordSize, hex(INK), { family: "display", bold: true }),
+      )
+      .setOrigin(0.5);
     layer.add(wordText);
-    y += wordText.height + Math.max(8, 12 * scale);
+    if (this.lastPartyIndex !== party.index) {
+      this.lastPartyIndex = party.index;
+      wordText.setScale(0.9);
+      this.tweens.add({
+        targets: wordText,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 160,
+        ease: (t: number) => Math.floor(t * 4) / 4,
+      });
+    }
+    if (cardH >= 110 && innerW >= 320) {
+      this.addText(
+        layer,
+        innerX + Math.floor(innerW / 2),
+        cardY + cardH - 20,
+        "SWIPE RIGHT = CORRECT   SWIPE LEFT = PASS",
+        12,
+        hex(INK_MUTED),
+        { originX: 0.5 },
+      );
+    }
 
-    const meta = this.add
-      .text(
-        centerX,
-        y,
-        `${categoryLabel(word.cat).toUpperCase()} · ${party.timeSec}s ROUND`,
-        {
-          fontFamily: UI_FONT,
-          fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-          color: TEXT_MUTED,
-          fontStyle: "bold",
-        },
-      )
-      .setOrigin(0.5, 0);
-    layer.add(meta);
-    y += Math.max(16, 22 * scale);
+    if (showWells) {
+      const wellGap = 4;
+      const wellW = Math.floor((innerW - wellGap * 2) / 3);
+      this.well(layer, innerX, wellsY, wellW, WELL_H, "CORRECT", String(party.correctWords.length), SUCCESS);
+      this.well(layer, innerX + wellW + wellGap, wellsY, wellW, WELL_H, "PASSED", String(party.passedWords.length), DANGER);
+      this.well(layer, innerX + (wellW + wellGap) * 2, wellsY, wellW, WELL_H, "SCORE", String(party.score), ACCENT_DEEP);
+    }
 
-    const stats = this.add
-      .text(
-        centerX,
-        y,
-        `CORRECT ${party.correctWords.length} · PASSED ${party.passedWords.length}`,
-        {
-          fontFamily: MONO_FONT,
-          fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-          color: TEXT_MUTED,
-        },
-      )
-      .setOrigin(0.5, 0);
-    layer.add(stats);
+    if (showFeedback) {
+      this.feedbackRow(layer, innerX, feedbackY, innerW, state.feedback, "Act it out - no talking!");
+    }
 
-    const buttonGap = Math.max(6, 10 * scale);
-    const buttonWidth = (contentWidth - buttonGap) / 2;
-    const buttonHeight = Math.max(44, 58 * scale);
-    const buttonY = Math.min(availableHeight - buttonHeight - 12, y + Math.max(24, 40 * scale));
-    this.button(layer, left, buttonY, buttonWidth, buttonHeight, "PASS", () => this.session.partyNext(false), {
-      fill: SURFACE,
-      stroke: WARNING,
-      textColor: TEXT_WARNING,
-      fontSize: Math.max(11, Math.round(14 * scale)),
+    /* Red pass / green correct OS buttons. */
+    const gap = 6;
+    const btnW = Math.floor((innerW - gap) / 2);
+    const live = state.phase === "play";
+    this.button(layer, innerX, buttonY, btnW, buttonH, "PASS", () => this.session.partyNext(false), {
+      disabled: !live,
+      face: DANGER,
+      light: DANGER_LIGHT,
+      dark: DANGER_DEEP,
+      textColor: hex(VGA.white),
+      size: 16,
+      arrow: "left",
     });
     this.button(
       layer,
-      left + buttonWidth + buttonGap,
+      innerX + btnW + gap,
       buttonY,
-      buttonWidth,
-      buttonHeight,
+      btnW,
+      buttonH,
       "CORRECT",
       () => this.session.partyNext(true),
       {
-        fill: SUCCESS,
-        stroke: SUCCESS,
-        textColor: TEXT_ON_ACCENT,
-        fontSize: Math.max(11, Math.round(14 * scale)),
+        disabled: !live,
+        face: SUCCESS,
+        light: SUCCESS_LIGHT,
+        dark: SUCCESS_DEEP,
+        textColor: hex(VGA.white),
+        size: 16,
+        arrow: "right",
       },
     );
 
-    const feedback = state.feedback;
-    const feedbackText = this.add
-      .text(centerX, buttonY + buttonHeight + Math.max(6, 10 * scale), feedback?.text ?? "Act it out - no talking!", {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-        color: feedback?.tone === "good" ? TEXT_SUCCESS : TEXT_MUTED,
-        fontStyle: "bold",
-      })
-      .setOrigin(0.5, 0);
-    layer.add(feedbackText);
-
+    const seconds = this.session.remainingSeconds;
+    const urgent = seconds <= 10;
+    this.addText(layer, innerX, timerY, formatClock(seconds), 32, hex(urgent ? DANGER : TITLE), {
+      family: "display",
+      bold: true,
+    });
     this.timeBarRect = {
-      x: left,
-      y: height - padBand - 10,
-      width: contentWidth,
-      height: Math.max(4, 6 * scale),
+      x: innerX + 86,
+      y: timerY + 12,
+      width: Math.max(0, innerW - 86),
+      height: 20,
     };
   }
 
-  private clueCard(
+  /* ------------------------------- primitives ------------------------------ */
+
+  private addText(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    content: string,
+    size: UiSize,
+    color: string,
+    options: TextOptions = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      Math.round(x),
+      Math.round(y),
+      content,
+      pixelTextStyle(size, color, { bold: options.bold, family: options.family }),
+    );
+    if (options.originX !== undefined) text.setOrigin(options.originX, 0);
+    if (options.wrap !== undefined && options.wrap > 0) text.setWordWrapWidth(options.wrap);
+    layer.add(text);
+    return text;
+  }
+
+  private panel(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const g = this.add.graphics();
+    wellRect(g, x, y, w, h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    layer.add(g);
+  }
+
+  private plaque(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const g = this.add.graphics();
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    layer.add(g);
+  }
+
+  /** Sunken white status well: small label, big value. */
+  private well(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+    value: string,
+    valueColor: number = INK,
+  ): void {
+    const g = this.add.graphics();
+    wellRect(g, x, y, w, h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    layer.add(g);
+    this.addText(layer, x + 6, y + 3, label, 12, hex(INK_MUTED), { bold: true });
+    this.addText(layer, x + 6, y + 17, value, 16, hex(valueColor), { bold: true, family: "display" });
+  }
+
+  /** One-line feedback strip on paper with a status square. */
+  private feedbackRow(
     layer: Phaser.GameObjects.Container,
     x: number,
     y: number,
     width: number,
-    index: number,
-    content: string,
-    active: boolean,
-    scale: number,
+    feedback: Feedback | null,
+    fallback: string,
   ): number {
-    const text = this.add.text(x + 10, y + 7, `Clue ${index + 1}. ${content}`, {
-      fontFamily: MONO_FONT,
-      fontSize: `${Math.max(9, Math.round(11 * scale))}px`,
-      color: active ? TEXT_INK : TEXT_MUTED,
+    const height = 18;
+    const g = this.add.graphics();
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
     });
-    text.setWordWrapWidth(width - 20);
-    const height = Math.max(26, text.height + 14);
-    const rect = this.add
-      .rectangle(x, y, width, height, SURFACE)
-      .setOrigin(0)
-      .setStrokeStyle(1, active ? ACCENT : EDGE);
-    layer.add([rect, text]);
-    return height;
+    const tone = feedback?.tone ?? "info";
+    const icon = tone === "good" ? SUCCESS : tone === "bad" ? DANGER : ACCENT_DEEP;
+    pixelRect(g, x + 4, y + 5, 8, 8, icon);
+    layer.add(g);
+    this.addText(layer, x + 16, y + 3, feedback?.text ?? fallback, 12, this.toneColor(feedback), {
+      bold: true,
+    });
+    return y + height + GAP;
   }
 
+  /** Beveled OS button with an invisible hit zone over the same rectangle. */
   private button(
     layer: Phaser.GameObjects.Container,
     x: number,
@@ -503,27 +823,83 @@ export class CharadesScene extends Phaser.Scene {
     onClick: () => void,
     style: ButtonStyle = {},
   ): void {
-    const rect = this.add
-      .rectangle(x, y, width, height, style.disabled ? SURFACE_MUTED : (style.fill ?? SURFACE))
-      .setOrigin(0)
-      .setStrokeStyle(1, style.disabled ? EDGE : (style.stroke ?? EDGE));
-    if (!style.disabled) {
-      rect.setInteractive({ useHandCursor: true }).on("pointerdown", onClick);
-    }
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.round(width);
+    const ph = Math.round(height);
+    if (pw <= 0 || ph <= 0) return;
+
+    const disabled = style.disabled ?? false;
+    const face = disabled ? CHROME : (style.face ?? CHROME);
+    const light = disabled ? CHROME_LIGHT : (style.light ?? CHROME_LIGHT);
+    const dark = disabled ? CHROME_DARK : (style.dark ?? CHROME_DARK);
+    const textColor = disabled ? hex(INK_MUTED) : (style.textColor ?? hex(INK));
+
+    const g = this.add.graphics();
+    layer.add(g);
+    const paint = (pressed: boolean): void => {
+      g.clear();
+      bevelRect(g, px, py, pw, ph, {
+        fill: face,
+        light,
+        dark,
+        thickness: 2,
+        raised: !pressed,
+      });
+      if (style.arrow) {
+        const ay = py + Math.floor(ph / 2);
+        const ax = style.arrow === "left" ? px + 12 : px + pw - 12;
+        fillPolygon(
+          g,
+          style.arrow === "left"
+            ? [
+                [ax + 4, ay - 5],
+                [ax + 4, ay + 5],
+                [ax - 4, ay],
+              ]
+            : [
+                [ax - 4, ay - 5],
+                [ax - 4, ay + 5],
+                [ax + 4, ay],
+              ],
+          disabled ? INK_MUTED : VGA.white,
+        );
+      }
+    };
+    paint(false);
+
+    const labelY = Math.round(py + ph / 2);
     const text = this.add
-      .text(x + width / 2, y + height / 2, label, {
-        fontFamily: MONO_FONT,
-        fontSize: `${style.fontSize ?? 12}px`,
-        color: style.disabled ? TEXT_MUTED : (style.textColor ?? TEXT_INK),
-        fontStyle: "bold",
-        align: "center",
-      })
+      .text(
+        Math.round(px + pw / 2),
+        labelY,
+        label,
+        pixelTextStyle(style.size ?? 14, textColor, { bold: true, family: style.family }),
+      )
       .setOrigin(0.5);
-    text.setWordWrapWidth(width - 12);
-    layer.add([rect, text]);
+    text.setWordWrapWidth(Math.max(8, pw - 8));
+    layer.add(text);
+
+    const zone = this.add.rectangle(px + pw / 2, py + ph / 2, pw, ph, 0x000000, 0.001);
+    layer.add(zone);
+    if (disabled) return;
+    zone.setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", () => {
+      paint(true);
+      text.setY(labelY + 1);
+      onClick();
+    });
+    zone.on("pointerup", () => {
+      paint(false);
+      text.setY(labelY);
+    });
+    zone.on("pointerout", () => {
+      paint(false);
+      text.setY(labelY);
+    });
   }
 
-  /* -------------------------------- HUD/clock ------------------------------- */
+  /* ---------------------------------- HUD ---------------------------------- */
 
   private updateHud(state: CharadesState): void {
     const party = state.mode === "party" ? state.party : null;
@@ -547,6 +923,8 @@ export class CharadesScene extends Phaser.Scene {
     this.shell.setChip("hints", String(state.hintsLeft));
   }
 
+  /* -------------------------------- clock -------------------------------- */
+
   private drawTimeBar(): void {
     const graphics = this.timeBar;
     const state = this.session.state;
@@ -554,16 +932,34 @@ export class CharadesScene extends Phaser.Scene {
     graphics.clear();
     if (!state) return;
     const { x, y, width, height } = this.timeBarRect;
-    if (width <= 0) return;
+    if (width <= 4 || height <= 4) return;
     const ratio = state.limitMs > 0 ? Phaser.Math.Clamp(state.remainingMs / state.limitMs, 0, 1) : 0;
-    const radius = height / 2;
-    graphics.fillStyle(EDGE, 1);
-    graphics.fillRoundedRect(x, y, width, height, radius);
-    if (ratio > 0) {
-      graphics.fillStyle(this.session.remainingSeconds <= 10 ? DANGER : ACCENT, 1);
-      graphics.fillRoundedRect(x, y, width * ratio, height, radius);
+
+    bevelRect(graphics, x, y, width, height, {
+      raised: false,
+      fill: PAPER,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = width - 6;
+    const innerH = height - 6;
+    if (innerW <= 0 || innerH <= 0) return;
+
+    const segments = Math.max(8, Math.min(28, Math.floor(innerW / 14)));
+    const gap = 2;
+    const cellW = Math.floor((innerW - gap * (segments - 1)) / segments);
+    if (cellW <= 0) return;
+    const filled = ratio <= 0 ? 0 : Math.max(1, Math.round(ratio * segments));
+    const color = ratio <= 0.18 ? DANGER : ratio <= 0.4 ? WARN : ACCENT_DEEP;
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(graphics, innerX + i * (cellW + gap), innerY, cellW, innerH, color);
     }
   }
+
+  /* -------------------------------- result ------------------------------- */
 
   private syncResultDialog(state: CharadesState): void {
     if (state.phase !== "over") {
@@ -767,13 +1163,14 @@ export class CharadesScene extends Phaser.Scene {
 
   /* ------------------------------ small helpers ----------------------------- */
 
-  /** Tone colour helper kept for the feedback line. */
-  private toneColor(feedback: Feedback): string {
+  /** Tone colour for the feedback line on paper. */
+  private toneColor(feedback: Feedback | null): string {
+    if (!feedback) return hex(INK_MUTED);
     return feedback.tone === "good"
-      ? TEXT_SUCCESS
+      ? hex(SUCCESS)
       : feedback.tone === "bad"
-        ? TEXT_DANGER
-        : TEXT_MUTED;
+        ? hex(DANGER)
+        : hex(INK_MUTED);
   }
 
   /** Current round, exposed for tests/tools that mount the scene. */

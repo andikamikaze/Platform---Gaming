@@ -116,12 +116,12 @@ function helpBody(): HTMLElement {
       "Keep merging until one tile remains: exactly 24 clears the level.",
     ]),
     section("Desktop", [
-      "Keys 1-4 pick tiles; + - x / pick operators; U undoes.",
-      "H help, C cheats, P or Esc pause, R restart, Enter retries or continues.",
+      "Keys 1-4 pick tiles; + - x X * / pick operators; U undoes a merge.",
+      "H or ? help, C cheats, P or Esc pause, R restart, Enter or Space retries or continues.",
     ]),
     section("Mobile", [
-      "Tap tiles and operators directly on the board.",
-      "The pad holds Undo, Hint, Skip and Reset.",
+      "Tap tiles and operators directly on the board; the last merge resolves the puzzle on its own.",
+      "The pad holds Undo, Hint, Skip and Reset: Hint marks the next merge, Skip gives up the puzzle, Reset restores the starting numbers.",
       "Pause freezes the countdown; it resumes from the same second.",
     ]),
     section("Campaign", [
@@ -142,6 +142,7 @@ export const target24Game: GameDefinition = {
       "Four numbers, four operations - build an expression worth 24 across 100 campaign levels, then endless 101+.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

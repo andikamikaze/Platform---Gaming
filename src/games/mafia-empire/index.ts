@@ -65,7 +65,7 @@ function helpBody(): HTMLElement {
     section("Campaign", [
       "Mode campaign berisi 100 level handcrafted, lalu endless dari level 101+.",
       "Setiap level punya target uang/nilai dan batas waktu. Capai target sebelum waktu habis dan sebelum rival menguasai kota.",
-      "Beberapa level memakai net worth (kas + nilai aset) sebagai target; lihat chip TARGET.",
+      "Beberapa level memakai net worth (kas + nilai aset) sebagai target; lihat chip TARGET dan label NW di papan skor.",
       "Menang membuka level berikutnya dan menyimpan nilai terbaik. Progress tersimpan di gamespace.v2.mafia-empire.",
     ]),
     section("Tujuan", [
@@ -75,23 +75,28 @@ function helpBody(): HTMLElement {
     section("Sumber Daya", [
       "Uang: untuk merekrut, menyuap, dan upgrade.",
       "Preman: meningkatkan pendapatan pasif dan pemerasan.",
-      "Pengaruh: dibutuhkan untuk ekspansi wilayah.",
+      "Pengaruh: didapat dari suap (+10) dan dipakai untuk ekspansi wilayah (-50).",
     ]),
     section("Aksi", [
-      "Pemerasan: dapatkan uang cepat (klik atau tombol).",
-      "Rekrut: tambah anggota geng.",
+      "Pemerasan: dapatkan uang cepat; selalu bisa dipakai selama level berjalan.",
+      "Rekrut: tambah anggota geng (pendapatan pasif dan pemerasan ikut naik).",
       "Suap: +10 pengaruh.",
-      "Upgrade: senjata memperkuat pemerasan, cuci uang memperkuat pendapatan pasif.",
-      "Ekspansi: -$500 dan -50 pengaruh untuk menambah wilayah.",
+      "Upgrade: senjata memperkuat pemerasan, cuci uang memperkuat pendapatan pasif. Harga naik tiap level upgrade.",
+      "Ekspansi: bayar biaya level + 50 pengaruh untuk menambah wilayah (maksimal 10).",
     ]),
     section("Rival AI", [
       "Bar rival naik seiring waktu. Makin tinggi skill/aggression, makin cepat.",
       "Setiap wilayah menambah pendapatan (sesuai modifier level) dan memperlambat rival 10% (maksimal 50%).",
       "Jika bar rival penuh sebelum target tercapai, level gagal.",
     ]),
+    section("HUD", [
+      "LEVEL level campaign · TARGET uang/nilai yang dibutuhkan · TIME sisa waktu.",
+      "RIVAL tier dan persentase bar rival · UANG, PREMAN, PENGARUH sumber daya saat ini.",
+      "PANGKAT pangkat dari jumlah wilayah · TERBAIK nilai terbaik level ini.",
+    ]),
     section("Kontrol", [
-      "Klik tombol aksi, atau tekan 1-6 (Spasi = pemerasan).",
-      "I hint · H bantuan · C cheat · P jeda · R ulang · N level berikutnya setelah selesai.",
+      "Klik tombol aksi, atau tekan 1-6: 1 Pemerasan, 2 Rekrut, 3 Suap, 4 Senjata, 5 Cuci Uang, 6 Ekspansi (Spasi = pemerasan).",
+      "I hint · H bantuan · C cheat · P/Esc jeda · R ulang · N level berikutnya setelah selesai.",
       "Mobile: tombol aksi di kanvas atau pad bawah (Pemerasan, Rekrut, Suap, Senjata, Cuci, Ekspansi, Hint).",
     ]),
   );
@@ -109,6 +114,7 @@ export const mafiaEmpireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "target", label: "TARGET", initial: "$0" },

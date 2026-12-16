@@ -1,51 +1,127 @@
 /*
  * Phaser view for Supermarket Empire. Rules live in logic.ts and campaign
- * state in session.ts; this file draws the store, the shelf/price panel and
- * the HUD, and turns pointer, keyboard and touch-pad input into shop actions.
+ * state in session.ts; this file draws the store floor, the shelf planogram
+ * and the manager ledger, and turns pointer, keyboard and touch-pad input
+ * into shop actions.
+ *
+ * Visuals follow the shared pixel kit: an OS 9x store manager's office on a
+ * dithered teal desktop. The aisle map is a sunken tiled floor under a striped
+ * awning, with beveled shelf fixtures and stamped customer tokens. The ledger
+ * is a raised silver window whose figures sit in sunken wells, the day clock is
+ * a segmented strip, and the receipt well closes the panel. Rules, economy and
+ * HUD cadence stay in the session/logic modules.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   ITEM_IDS,
   ITEM_LABELS,
   RESTOCK,
   SHELF_X,
+  clamp,
   formatMoney,
   marketingUpgradeCost,
   maxPriceFor,
   restockCostFor,
   shelfUpgradeCost,
   totalStock,
+  type CustomerState,
   type ItemId,
   type SupermarketAction,
 } from "./logic";
 import { SupermarketSession, type SupermarketResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x111827;
-const EDGE = tokenColor("color-border", "dark") ?? 0x334155;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenValue("accent", "dark") || "#38bdf8";
+/* Cartridge roles: red field, white surface, yellow accent. */
+const C = cartridge("supermarket-empire");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
+/* VGA chrome for the OS 9x office. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WALL = VGA.teal;
+const WALL_DEEP = MIX.deepTeal;
+
+/* One VGA hue per product line, with a dark step for icon plates. */
 const ITEM_COLORS: Record<ItemId, number> = {
-  apple: 0xef4444,
-  bread: 0xf59e0b,
-  milk: 0x3b82f6,
-  electronics: 0x8b5cf6,
+  apple: VGA.red,
+  bread: VGA.yellow,
+  milk: VGA.cyan,
+  electronics: VGA.purple,
+};
+const ITEM_SHADES: Record<ItemId, number> = {
+  apple: MIX.deepMaroon,
+  bread: MIX.deepOlive,
+  milk: MIX.deepNavy,
+  electronics: MIX.deepPurple,
 };
 
-const FLOOR = 0x0d1526;
-const FLOOR_LINE = 0x1e293b;
-const SHELF = 0x1f2937;
-const BUTTON = 0x16233c;
-const BUTTON_ACTIVE = 0x1e3a5f;
-const OK = 0x10b981;
-const WARN = 0xf59e0b;
-const BAD = 0xef4444;
-const WALKER = 0x94a3b8;
+/* Cached dither tiles: wallpaper and the tiled floor are baked once. */
+const TEX_WALL = "supermarket-empire-wall";
+const TEX_FLOOR = "supermarket-empire-floor";
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ITEM_ICONS: Record<ItemId, readonly string[]> = {
+  apple: ["...#..", "..##..", ".####.", "######", ".####.", "..##.."],
+  bread: ["......", ".####.", "######", "######", ".####."],
+  milk: ["..##..", ".####.", ".#..#.", "#....#", "#.##.#", "#.##.#", "#....#"],
+  electronics: ["######", "#....#", "#.##.#", "#.##.#", "#....#", "######", ".#..#."],
+};
+
+const PERSON_ICON: readonly string[] = [
+  "..###..",
+  "..###..",
+  "...#...",
+  ".#####.",
+  "#..#..#",
+  "...#...",
+  "..###..",
+  "..#.#..",
+  "..#.#..",
+];
+
+const QUESTION_ICON: readonly string[] = [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."];
+
+const CART_ICON: readonly string[] = [
+  "#......",
+  "#.####.",
+  "#.....#",
+  "#.....#",
+  ".#####.",
+  "..#.#..",
+];
 
 interface Rect {
   left: number;
@@ -75,13 +151,17 @@ interface BarRect {
 
 interface CustomerNode {
   container: Phaser.GameObjects.Container;
-  body: Phaser.GameObjects.Arc;
-  bubble: Phaser.GameObjects.Arc;
-  mark: Phaser.GameObjects.Text;
+  body: Phaser.GameObjects.Graphics;
+  bubble: Phaser.GameObjects.Graphics;
+  artScale: number;
 }
 
 export interface SupermarketSceneHooks {
   onHelp: () => void;
+}
+
+function ellipsize(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, Math.max(1, max - 1))}…` : value;
 }
 
 export class SupermarketEmpireScene extends Phaser.Scene {
@@ -89,6 +169,7 @@ export class SupermarketEmpireScene extends Phaser.Scene {
   private readonly hooks: SupermarketSceneHooks;
   private readonly session: SupermarketSession;
   private root: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private selected: ItemId = "apple";
   private ready = false;
   private tickAccum = 0;
@@ -121,7 +202,12 @@ export class SupermarketEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
+    const wallKey = patternTexture(this, TEX_WALL, WALL, WALL_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, wallKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.root = this.add.container(0, 0);
     this.bindKeyboard();
     this.scale.on("resize", this.onResize, this);
@@ -283,15 +369,16 @@ export class SupermarketEmpireScene extends Phaser.Scene {
 
   private toast(message: string): void {
     this.toastMessage = message;
-    this.toastText?.setText(message);
+    this.toastText?.setText(message).setVisible(message.length > 0);
     this.toastTimer?.remove(false);
     this.toastTimer = this.time.delayedCall(2200, () => {
       this.toastMessage = "";
-      if (this.toastText?.active) this.toastText.setText("");
+      this.toastText?.setText("").setVisible(false);
     });
   }
 
   private onResize(): void {
+    this.wall?.setSize(this.scale.width, this.scale.height);
     this.renderAll();
   }
 
@@ -365,15 +452,20 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     const margin = 8;
     const wide = width >= 760 && width / Math.max(1, height) >= 1.05;
     if (wide) {
-      const panelWidth = Math.max(270, Math.min(380, width * 0.3));
+      const panelWidth = Math.max(300, Math.min(400, width * 0.32));
       const storeWidth = width - panelWidth - margin * 3;
       return {
         wide,
         store: { left: margin, top: margin, width: storeWidth, height: height - margin * 2 },
-        panel: { left: margin * 2 + storeWidth, top: margin, width: panelWidth, height: height - margin * 2 },
+        panel: {
+          left: margin * 2 + storeWidth,
+          top: margin,
+          width: panelWidth,
+          height: height - margin * 2,
+        },
       };
     }
-    const storeHeight = Math.max(150, Math.min(360, height * 0.46));
+    const storeHeight = Math.max(150, Math.min(340, height * 0.46));
     return {
       wide,
       store: { left: margin, top: margin, width: width - margin * 2, height: storeHeight },
@@ -386,162 +478,353 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     };
   }
 
+  /* ------------------------------- store floor ------------------------------- */
+
   private drawStore(metrics: LayoutMetrics): void {
     const store = metrics.store;
-    const g = this.add.graphics();
-    this.root?.add(g);
-    g.fillStyle(PANEL, 0.96);
-    g.fillRoundedRect(store.left, store.top, store.width, store.height, 10);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(store.left, store.top, store.width, store.height, 10);
+    const chrome = this.add.graphics();
+    this.root?.add(chrome);
 
-    const scale = Math.min(store.width / 960, store.height / 580);
-    const originX = store.left + (store.width - 960 * scale) / 2;
-    const originY = store.top + (store.height - 580 * scale) / 2;
+    hardShadow(chrome, store.left, store.top, store.width, store.height, 3, INK);
+    bevelRect(chrome, store.left, store.top, store.width, store.height, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(chrome, store.left + 2, store.top + 2, store.width - 4, 18, TITLE);
+    pixelRect(chrome, store.left + 2, store.top + 20, store.width - 4, 1, TITLE_DEEP);
+    this.label(store.left + 8, store.top + 3, "AISLE MAP", 12, TEXT, 0, 0, true);
+    this.label(
+      store.left + store.width - 8,
+      store.top + 3,
+      `LV ${this.session.levelIndex}${this.session.endless ? "+" : ""}`,
+      12,
+      TEXT,
+      1,
+      0,
+      true,
+    );
+
+    const mapX = store.left + 8;
+    const mapY = store.top + 28;
+    const mapW = store.width - 16;
+    const mapH = Math.max(60, store.height - 28 - 42);
+    wellRect(chrome, mapX, mapY, mapW, mapH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
+
+    const floorKey = patternTexture(this, TEX_FLOOR, PAPER, MIX.silverLight, DITHER.check50, 4);
+    this.root?.add(
+      this.add.tileSprite(mapX + 2, mapY + 2, mapW - 4, mapH - 4, floorKey).setOrigin(0, 0),
+    );
+
+    const scale = Math.min((mapW - 16) / 960, (mapH - 16) / 580);
+    const originX = mapX + (mapW - 960 * scale) / 2;
+    const originY = mapY + (mapH - 580 * scale) / 2;
     this.storeTransform = { originX, originY, scale };
     const px = (x: number): number => originX + x * scale;
     const py = (y: number): number => originY + y * scale;
 
-    g.fillStyle(FLOOR, 1);
-    g.fillRoundedRect(px(40), py(60), 880 * scale, 505 * scale, Math.max(3, 8 * scale));
-    g.lineStyle(1, FLOOR_LINE, 0.6);
+    const map = this.add.graphics();
+    this.root?.add(map);
+
+    /* Striped awning across the top of the shop front. */
+    const stripe = 10;
+    for (let x = mapX + 2; x < mapX + mapW - 2; x += stripe) {
+      const w = Math.min(stripe, mapX + mapW - 2 - x);
+      const color = Math.floor((x - mapX) / stripe) % 2 === 0 ? FIELD : PAPER;
+      pixelRect(map, x, mapY + 2, w, 6, color);
+      fillPolygon(
+        map,
+        [
+          [x, mapY + 8],
+          [x + w, mapY + 8],
+          [x + w / 2, mapY + 13],
+        ],
+        color,
+      );
+    }
+    pixelRect(map, mapX + 2, mapY + 2, mapW - 4, 1, FIELD_DEEP);
+
+    /* Aisle guide lines. */
     for (let row = 1; row <= 4; row += 1) {
-      g.lineBetween(px(60), py(240 + row * 60), px(900), py(240 + row * 60));
+      pixelLine(map, px(60), py(240 + row * 60), px(900), py(240 + row * 60), VGA.gray, 1);
     }
 
-    this.dayBarRect = { x: px(50), y: py(20), w: 860 * scale, h: Math.max(8, 24 * scale) };
-    this.dayBar = this.add.graphics();
-    this.root?.add(this.dayBar);
-    this.dayText = this.label(
-      px(60),
-      py(20) + this.dayBarRect.h / 2,
-      "",
-      this.fontSize(13, scale),
-      TEXT,
-      0,
-      0.5,
-    );
+    /* Entrance mat on the right, checkout counter on the left. */
+    const matW = Math.min(120, mapW * 0.26);
+    const matX = mapX + mapW - matW - 14;
+    const matY = mapY + mapH - 14;
+    ditherFill(map, matX, matY, matW, 10, SURFACE_DEEP, PAPER, DITHER.check25, 2);
+    pixelRect(map, matX, matY, 2, 10, CHROME_DARK);
+    pixelRect(map, matX + matW - 2, matY, 2, 10, CHROME_DARK);
 
+    const counterW = Math.min(150, mapW * 0.34);
+    const counterX = mapX + 12;
+    const counterY = mapY + mapH - 26;
+    hardShadow(map, counterX, counterY, counterW, 16, 2, INK);
+    bevelRect(map, counterX, counterY, counterW, 16, {
+      fill: MIX.brown,
+      light: VGA.yellow,
+      dark: MIX.deepMaroon,
+      thickness: 2,
+    });
+    stampSprite(map, CART_ICON, { "#": PAPER }, counterX + 12, counterY + 8, 1);
+    if (counterW >= 96) {
+      this.label(counterX + 26, counterY + 2, "KASIR", 12, PAPER, 0, 0, true);
+    }
+
+    /* Shelf fixtures: the planogram row. */
+    const spacing = 200 * scale;
     for (const item of ITEM_IDS) {
-      const shelfX = px(SHELF_X[item] - 75);
-      const shelfY = py(100);
-      const shelfW = 150 * scale;
-      const shelfH = 100 * scale;
-      g.fillStyle(SHELF, 1);
-      g.fillRoundedRect(shelfX, shelfY, shelfW, shelfH, Math.max(2, 6 * scale));
-      g.fillStyle(ITEM_COLORS[item], 0.28);
-      g.fillRoundedRect(shelfX, shelfY, shelfW, Math.max(2, 5 * scale), Math.max(2, 5 * scale));
+      const shelfW = Math.round(clamp(spacing * 0.8, 22, 150));
+      const shelfH = Math.round(clamp(100 * scale, 40, 100));
+      const center = px(SHELF_X[item]);
+      const x = clamp(center - shelfW / 2, mapX + 3, mapX + mapW - shelfW - 3);
+      const y = Math.max(mapY + 16, py(86));
+      const active = item === this.selected;
+      const showLabel = shelfW >= 56;
+      const showText = shelfW >= 56 && shelfH >= 54;
 
-      this.label(shelfX + 6 * scale, shelfY + 5 * scale, ITEM_LABELS[item], this.fontSize(15, scale), TEXT);
+      if (active) {
+        bevelRect(map, x - 3, y - 3, shelfW + 6, shelfH + 6, {
+          raised: true,
+          light: ACCENT,
+          dark: ACCENT,
+          thickness: 2,
+        });
+      }
+      hardShadow(map, x, y, shelfW, shelfH, 2, INK);
+      bevelRect(map, x, y, shelfW, shelfH, {
+        fill: MIX.brown,
+        light: VGA.yellow,
+        dark: MIX.deepMaroon,
+        thickness: 2,
+      });
+      pixelRect(map, x + 2, y + 2, shelfW - 4, 11, ITEM_SHADES[item]);
+      if (showLabel) {
+        this.label(
+          x + shelfW / 2,
+          y + 1,
+          ellipsize(ITEM_LABELS[item], Math.max(3, Math.floor((shelfW - 6) / 7))),
+          12,
+          TEXT,
+          0.5,
+          0,
+          true,
+        );
+      }
+
+      const innerW = shelfW - 6;
+      const cols = Math.max(1, Math.min(3, Math.floor(innerW / 8)));
+      const blockW = Math.max(3, Math.floor((innerW - (cols - 1) * 2) / cols));
+      const rows = shelfH >= 48 ? 2 : 1;
+      if (innerW >= 8) pixelRect(map, x + 3, y + 15, innerW, rows * 9 + 2, PAPER);
+      for (let row = 0; row < rows; row += 1) {
+        for (let col = 0; col < cols; col += 1) {
+          pixelRect(
+            map,
+            x + 4 + col * (blockW + 2),
+            y + 16 + row * 9,
+            blockW,
+            7,
+            ITEM_COLORS[item],
+          );
+        }
+      }
 
       const bar: BarRect = {
-        x: shelfX + 6 * scale,
-        y: shelfY + shelfH * 0.42,
-        w: shelfW - 12 * scale,
-        h: Math.max(5, shelfH * 0.2),
+        x: x + 4,
+        y: y + shelfH - (showText ? 24 : 10),
+        w: shelfW - 8,
+        h: Math.max(4, Math.min(6, Math.floor(shelfH / 8))),
       };
       this.stockBarRects.set(item, bar);
+      pixelRect(map, bar.x, bar.y, bar.w, bar.h, INK);
       const barNode = this.add.graphics();
       this.root?.add(barNode);
       this.stockBars.set(item, barNode);
 
-      this.priceTexts.set(
-        item,
-        this.label(shelfX + 6 * scale, shelfY + shelfH - 24 * scale, "", this.fontSize(12, scale), TEXT),
-      );
-      this.stockTexts.set(
-        item,
-        this.label(shelfX + 6 * scale, shelfY + shelfH - 12 * scale, "", this.fontSize(12, scale), TEXT),
-      );
+      if (showText) {
+        pixelRect(map, x + 2, y + shelfH - 16, shelfW - 4, 14, PAPER);
+        this.priceTexts.set(item, this.label(x + 4, y + shelfH - 16, "", 12, INK));
+        this.stockTexts.set(item, this.label(x + shelfW - 4, y + shelfH - 16, "", 12, INK, 1, 0));
+      }
 
       const zone = this.add
-        .zone(shelfX, shelfY, shelfW, shelfH)
+        .zone(x, y, shelfW, shelfH)
         .setOrigin(0)
         .setInteractive({ useHandCursor: true });
       zone.on("pointerdown", () => this.selectItem(item));
       this.root?.add(zone);
     }
 
-    this.toastText = this.label(px(60), py(560), this.toastMessage, this.fontSize(13, scale), "#fbbf24", 0, 0.5);
+    /* Day clock strip along the bottom of the window. */
+    this.dayText = this.label(store.left + 8, store.top + store.height - 34, "", 12, INK, 0, 0, true);
+    wellRect(chrome, store.left + 8, store.top + store.height - 20, store.width - 16, 14, INK, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.dayBarRect = { x: store.left + 10, y: store.top + store.height - 18, w: store.width - 20, h: 10 };
+    this.dayBar = this.add.graphics();
+    this.root?.add(this.dayBar);
+
+    this.toastText = this.add
+      .text(mapX + mapW / 2, mapY + mapH - 22, this.toastMessage, {
+        ...pixelTextStyle(12, hex(ACCENT), { bold: true }),
+        backgroundColor: hex(TITLE),
+        padding: { left: 8, right: 8, top: 4, bottom: 4 },
+      })
+      .setOrigin(0.5, 0.5)
+      .setVisible(this.toastMessage.length > 0);
+    this.root?.add(this.toastText);
   }
+
+  /* --------------------------------- ledger ---------------------------------- */
 
   private drawPanel(metrics: LayoutMetrics): void {
     const panel = metrics.panel;
     const level = this.session.level;
     const g = this.add.graphics();
     this.root?.add(g);
-    g.fillStyle(PANEL, 0.96);
-    g.fillRoundedRect(panel.left, panel.top, panel.width, panel.height, 10);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(panel.left, panel.top, panel.width, panel.height, 10);
+
+    hardShadow(g, panel.left, panel.top, panel.width, panel.height, 3, INK);
+    bevelRect(g, panel.left, panel.top, panel.width, panel.height, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, panel.left + 2, panel.top + 2, panel.width - 4, 18, TITLE);
+    pixelRect(g, panel.left + 2, panel.top + 20, panel.width - 4, 1, TITLE_DEEP);
+    this.label(panel.left + 8, panel.top + 3, "STORE LEDGER", 12, TEXT, 0, 0, true);
+    this.label(
+      panel.left + panel.width - 8,
+      panel.top + 3,
+      `LV ${this.session.levelIndex}${this.session.endless ? "+" : ""}`,
+      12,
+      TEXT,
+      1,
+      0,
+      true,
+    );
 
     const pad = 8;
     const left = panel.left + pad;
     const innerW = panel.width - pad * 2;
-    const compact = panel.height < 300;
-    let y = panel.top + pad;
+    const compact = panel.height < 320;
+    const tight = panel.height < 190;
+    let y = panel.top + 26;
 
-    this.label(
-      left,
-      y,
-      `LEVEL ${this.session.levelIndex}${this.session.endless ? "+" : ""} · ${level.name}`,
-      10,
-      TEXT,
-    );
-    y += 14;
-    if (!compact) {
+    if (!tight) {
       this.label(
         left,
         y,
-        `Target ${formatMoney(level.targetMoney)} · ${level.dayLimit} hari · sewa ${formatMoney(level.rent)}/hari`,
-        8,
-        MUTED,
+        ellipsize(
+          `LEVEL ${this.session.levelIndex}${this.session.endless ? "+" : ""} · ${level.name}`,
+          Math.max(8, Math.floor(innerW / 7)),
+        ),
+        14,
+        INK,
+        0,
+        0,
+        true,
       );
-      y += 13;
+      y += 20;
+      if (!compact) {
+        wellRect(g, left, y, innerW, 18, PAPER, {
+          light: CHROME_LIGHT,
+          dark: SURFACE_DEEP,
+          thickness: 1,
+        });
+        this.label(
+          left + 6,
+          y + 2,
+          ellipsize(
+            `Target ${formatMoney(level.targetMoney)} · ${level.dayLimit} hari · sewa ${formatMoney(level.rent)}/hari`,
+            Math.max(8, Math.floor((innerW - 12) / 7)),
+          ),
+          12,
+          MUTED,
+        );
+        y += 22;
+      }
     }
 
     const rowH = Math.max(
-      24,
-      Math.min(40, Math.floor((panel.height - (y - panel.top) - 40) / ITEM_IDS.length)),
+      26,
+      Math.min(
+        48,
+        Math.floor(
+          (panel.height - (y - panel.top) - (tight ? 30 : 40)) / ITEM_IDS.length,
+        ),
+      ),
     );
     for (const item of ITEM_IDS) {
       const active = item === this.selected;
-      g.fillStyle(active ? BUTTON_ACTIVE : BUTTON, 1);
-      g.fillRoundedRect(left, y, innerW, rowH - 4, 6);
-      g.lineStyle(1, active ? 0x38bdf8 : EDGE, 1);
-      g.strokeRoundedRect(left, y, innerW, rowH - 4, 6);
-      g.fillStyle(ITEM_COLORS[item], 1);
-      g.fillCircle(left + 8, y + 10, 4);
+      const rowHeight = rowH - 4;
 
-      this.label(left + 16, y + 3, ITEM_LABELS[item], 9, TEXT);
-      const detail = this.add
-        .text(left + 16, y + 15, this.itemDetail(item), {
-          fontFamily: UI_FONT,
-          fontSize: "8px",
-          color: MUTED,
-        })
-        .setOrigin(0, 0);
-      this.root?.add(detail);
-      this.panelDetails.set(item, detail);
+      bevelRect(g, left, y, innerW, rowHeight, {
+        fill: active ? PAPER : CHROME,
+        light: CHROME_LIGHT,
+        dark: active ? TITLE : CHROME_DARK,
+        thickness: active ? 2 : 1,
+      });
 
-      const buttonH = Math.max(14, rowH - 18);
-      const buttonY = y + (rowH - 4 - buttonH) / 2;
-      const smallW = 26;
-      const restockW = Math.min(88, Math.max(56, innerW * 0.3));
-      const bx = left + innerW - smallW * 2 - restockW - 8;
-      this.drawButton(
+      const plate = Math.min(18, rowHeight - 6);
+      wellRect(g, left + 4, y + 4, plate, plate, ITEM_COLORS[item], {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+      stampSprite(
         g,
-        bx,
-        buttonY,
-        restockW,
-        buttonH,
-        `Stok +${RESTOCK[item].amount}\n${formatMoney(restockCostFor(level, item))}`,
-        true,
-        false,
-        () => this.restock(item),
-        7.5,
+        ITEM_ICONS[item],
+        { "#": ITEM_SHADES[item] },
+        left + 4 + plate / 2,
+        y + 4 + plate / 2,
+        1,
       );
-      this.drawButton(g, bx + restockW + 4, buttonY, smallW, buttonH, "−", true, false, () => this.changePrice(item, -1), 10);
+      const showDetail = rowHeight >= 30;
+      this.label(
+        left + 26,
+        showDetail ? y + 1 : y + Math.max(1, Math.floor((rowHeight - 14) / 2)),
+        ITEM_LABELS[item],
+        12,
+        INK,
+        0,
+        0,
+        true,
+      );
+
+      if (showDetail) {
+        const detail = this.add
+          .text(left + 26, y + 15, this.itemDetail(item), pixelTextStyle(12, hex(MUTED)))
+          .setOrigin(0, 0);
+        this.root?.add(detail);
+        this.panelDetails.set(item, detail);
+      }
+
+      const buttonH = showDetail ? Math.max(16, rowHeight - 14) : Math.max(14, rowHeight - 10);
+      const buttonY = y + (rowHeight - buttonH) / 2;
+      const smallW = 26;
+      const restockW = Math.min(84, Math.max(56, innerW * 0.26));
+      const bx = left + innerW - smallW * 2 - restockW - 10;
+      const restockLabel =
+        buttonH >= 30
+          ? `Stok +${RESTOCK[item].amount}\n${formatMoney(restockCostFor(level, item))}`
+          : `+${RESTOCK[item].amount} ${formatMoney(restockCostFor(level, item))}`;
+      const priceSize: PixelTextSize = buttonH >= 22 ? 16 : 12;
+      this.drawButton(g, bx, buttonY, restockW, buttonH, restockLabel, true, false, () =>
+        this.restock(item),
+      );
+      this.drawButton(g, bx + restockW + 4, buttonY, smallW, buttonH, "−", true, false, () =>
+        this.changePrice(item, -1),
+      priceSize);
       this.drawButton(
         g,
         bx + restockW + 4 + smallW + 4,
@@ -552,11 +835,14 @@ export class SupermarketEmpireScene extends Phaser.Scene {
         true,
         false,
         () => this.changePrice(item, 1),
-        10,
+        priceSize,
       );
 
-      const selectW = Math.max(40, innerW - (smallW * 2 + restockW + 12));
-      const zone = this.add.zone(left, y, selectW, rowH - 4).setOrigin(0).setInteractive({ useHandCursor: true });
+      const selectW = Math.max(40, bx - left - 6);
+      const zone = this.add
+        .zone(left, y, selectW, rowHeight)
+        .setOrigin(0)
+        .setInteractive({ useHandCursor: true });
       zone.on("pointerdown", () => this.selectItem(item));
       this.root?.add(zone);
 
@@ -565,45 +851,72 @@ export class SupermarketEmpireScene extends Phaser.Scene {
 
     y += 6;
     const halfW = (innerW - 6) / 2;
-    this.drawButton(
-      g,
-      left,
-      y,
-      halfW,
-      26,
-      `Rak +50 · ${formatMoney(shelfUpgradeCost(level))}`,
-      true,
-      false,
-      () => this.upgradeShelf(),
-      8,
+    const upgradeH = tight ? 18 : 26;
+    this.drawButton(g, left, y, halfW, upgradeH, `Rak +50 · ${formatMoney(shelfUpgradeCost(level))}`, true, false, () =>
+      this.upgradeShelf(),
     );
     this.drawButton(
       g,
       left + halfW + 6,
       y,
       halfW,
-      26,
+      upgradeH,
       `Marketing · ${formatMoney(marketingUpgradeCost(level))}`,
       true,
       false,
       () => this.upgradeMarketing(),
-      8,
     );
-    y += 32;
+    y += upgradeH + 6;
 
     const remaining = panel.top + panel.height - pad - y;
-    if (remaining > 12) {
+    if (remaining >= 34) {
+      const noteH = Math.min(remaining, 72);
+      wellRect(g, left, y, innerW, noteH, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
       const hint = `Pelanggan menerima ${ITEM_LABELS[this.selected]} sampai ${formatMoney(
         maxPriceFor(level, this.selected),
       )}.`;
-      const note = this.add.text(left, y, `${level.note}\n${hint}`, {
-        fontFamily: UI_FONT,
-        fontSize: "8px",
-        color: MUTED,
-        wordWrap: { width: innerW },
+      const note = this.add.text(left + 6, y + 4, `${level.note}\n${hint}`, {
+        ...pixelTextStyle(12, hex(INK)),
+        wordWrap: { width: innerW - 12 },
       });
       this.root?.add(note);
+
+      const footerY = y + noteH + 8;
+      if (panel.top + panel.height - pad - footerY >= 40) {
+        this.drawReceiptFooter(g, left, footerY, innerW);
+      }
     }
+  }
+
+  private drawReceiptFooter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+  ): void {
+    const pattern = [2, 1, 1, 2, 1, 3, 1, 1, 2, 1, 2, 2, 1, 1, 3, 1, 1, 2, 1, 2];
+    let cursor = x;
+    let index = 0;
+    while (cursor < x + width - 2) {
+      const barW = pattern[index % pattern.length] ?? 1;
+      const visible = Math.min(barW, x + width - 2 - cursor);
+      if (index % 2 === 0) pixelRect(g, cursor, y, visible, 20, INK);
+      cursor += barW + 1;
+      index += 1;
+    }
+    this.label(
+      x + width / 2,
+      y + 22,
+      `SM-${String(this.session.levelIndex).padStart(3, "0")} · TERIMA KASIH`,
+      12,
+      MUTED,
+      0.5,
+      0,
+    );
   }
 
   private drawButton(
@@ -616,23 +929,33 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     enabled: boolean,
     active: boolean,
     onClick: () => void,
-    fontSize = 8,
+    size: PixelTextSize = 12,
   ): void {
-    g.fillStyle(active ? BUTTON_ACTIVE : BUTTON, enabled || active ? 1 : 0.45);
-    g.fillRoundedRect(x, y, width, height, 5);
-    g.lineStyle(1, active ? 0x38bdf8 : EDGE, enabled || active ? 1 : 0.35);
-    g.strokeRoundedRect(x, y, width, height, 5);
+    if (width <= 0 || height <= 0) return;
+    bevelRect(g, x, y, width, height, {
+      fill: active ? TITLE : enabled ? CHROME : SURFACE,
+      light: active ? ACCENT : CHROME_LIGHT,
+      dark: active ? TITLE_DEEP : CHROME_DARK,
+      thickness: 2,
+    });
+    if (!enabled && !active) {
+      ditherFill(g, x + 2, y + 2, width - 4, height - 4, SURFACE, SURFACE_DEEP, DITHER.check25, 2);
+    }
     this.label(
       x + width / 2,
       y + height / 2,
       labelText,
-      Math.min(fontSize, height * 0.5),
-      enabled || active ? (active ? ACCENT : TEXT) : "#64748b",
+      size,
+      active ? TEXT : enabled ? INK : MUTED,
       0.5,
       0.5,
+      true,
+      "center",
     );
     if (enabled) {
-      const zone = this.add.zone(x + width / 2, y + height / 2, width, height).setInteractive({ useHandCursor: true });
+      const zone = this.add
+        .zone(x + width / 2, y + height / 2, width, height)
+        .setInteractive({ useHandCursor: true });
       zone.on("pointerdown", onClick);
       this.root?.add(zone);
     }
@@ -642,30 +965,42 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
+    align: "left" | "center" = "left",
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6.5, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, { ...pixelTextStyle(size, hex(color), { bold }), align })
       .setOrigin(originX, originY);
     this.root?.add(node);
     return node;
   }
 
-  private fontSize(base: number, scale: number): number {
-    return Math.max(6.5, Math.min(base, base * scale));
-  }
-
   private itemDetail(item: ItemId): string {
     const state = this.session.state;
     return `stok ${state.inventory[item]} · harga ${formatMoney(state.prices[item])}`;
+  }
+
+  private segmentedBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+    empty: number,
+  ): void {
+    const seg = 6;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : empty);
+    }
   }
 
   /* ----------------------------- live (per tick) ----------------------------- */
@@ -676,12 +1011,12 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     const level = this.session.level;
 
     for (const item of ITEM_IDS) {
-      this.stockTexts.get(item)?.setText(`Stok ${state.inventory[item]}`);
+      this.stockTexts.get(item)?.setText(String(state.inventory[item]));
       const priceText = this.priceTexts.get(item);
       if (priceText) {
         const tooPricey = state.prices[item] > maxPriceFor(level, item);
-        priceText.setText(`Harga ${formatMoney(state.prices[item])}${tooPricey ? "!" : ""}`);
-        priceText.setColor(tooPricey ? "#f87171" : TEXT);
+        priceText.setText(`${formatMoney(state.prices[item])}${tooPricey ? "!" : ""}`);
+        priceText.setColor(hex(tooPricey ? VGA.maroon : INK));
       }
       this.panelDetails.get(item)?.setText(this.itemDetail(item));
 
@@ -689,30 +1024,24 @@ export class SupermarketEmpireScene extends Phaser.Scene {
       const rect = this.stockBarRects.get(item);
       if (bar && rect) {
         bar.clear();
-        bar.fillStyle(0x0b1220, 1);
-        bar.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, Math.min(3, rect.h / 2));
         const ratio = Math.min(1, state.inventory[item] / 20);
-        if (ratio > 0) {
-          bar.fillStyle(ITEM_COLORS[item], 1);
-          bar.fillRoundedRect(rect.x, rect.y, Math.max(2, rect.w * ratio), rect.h, Math.min(3, rect.h / 2));
-        }
+        this.segmentedBar(bar, rect.x, rect.y, rect.w, rect.h, ratio, ITEM_COLORS[item], MIX.deepGray);
       }
     }
 
     if (this.dayBar && this.dayBarRect.w > 0) {
       const rect = this.dayBarRect;
       this.dayBar.clear();
-      this.dayBar.fillStyle(0x0b1220, 1);
-      this.dayBar.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, Math.min(4, rect.h / 2));
       const ratio = Math.max(0, Math.min(1, state.time / 100));
-      const fillW = Math.max(2, rect.w * ratio);
-      this.dayBar.fillStyle(state.time > 80 ? WARN : OK, 1);
-      this.dayBar.fillRoundedRect(
+      this.segmentedBar(
+        this.dayBar,
         rect.x,
         rect.y,
-        fillW,
+        rect.w,
         rect.h,
-        Math.min(4, rect.h / 2, fillW / 2),
+        ratio,
+        state.time > 80 ? VGA.yellow : REWARD,
+        MIX.deepGray,
       );
     }
     this.dayText?.setText(
@@ -733,13 +1062,11 @@ export class SupermarketEmpireScene extends Phaser.Scene {
         node = this.createCustomerNode(scale);
         this.customerNodes.set(customer.id, node);
       }
-      node.container.setPosition(originX + customer.x * scale, originY + customer.y * scale);
-      const happy = customer.state === "happy";
-      const angry = customer.state === "angry";
-      node.body.setFillStyle(happy ? OK : angry ? BAD : WALKER, 1);
-      const shopping = customer.state === "walking" || customer.state === "buying";
-      node.bubble.setVisible(shopping);
-      node.mark.setVisible(shopping);
+      node.container.setPosition(
+        Math.round(originX + customer.x * scale),
+        Math.round(originY + customer.y * scale),
+      );
+      this.drawCustomer(node, customer.state);
     }
     for (const [id, node] of [...this.customerNodes]) {
       if (alive.has(id)) continue;
@@ -749,19 +1076,25 @@ export class SupermarketEmpireScene extends Phaser.Scene {
   }
 
   private createCustomerNode(scale: number): CustomerNode {
-    const radius = Math.max(3, 8 * scale);
-    const body = this.add.circle(0, 0, radius, WALKER);
-    const bubble = this.add.circle(0, -radius * 2.2, Math.max(2, radius * 0.8), 0xffffff);
-    const mark = this.add
-      .text(0, -radius * 2.2, "?", {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6, radius * 1.4)}px`,
-        color: "#000000",
-        fontStyle: "bold",
-      })
-      .setOrigin(0.5);
-    const container = this.add.container(0, 0, [body, bubble, mark]);
+    const body = this.add.graphics();
+    const bubble = this.add.graphics();
+    const container = this.add.container(0, 0, [bubble, body]);
     this.root?.add(container);
-    return { container, body, bubble, mark };
+    return { container, body, bubble, artScale: Math.max(1, Math.min(2, Math.round(scale * 3))) };
+  }
+
+  private drawCustomer(node: CustomerNode, state: CustomerState): void {
+    const s = node.artScale;
+    const color = state === "happy" ? REWARD : state === "angry" ? DANGER : PROP;
+    node.body.clear();
+    stampSprite(node.body, PERSON_ICON, { "#": color }, 0, -4 * s, s);
+
+    node.bubble.clear();
+    const shopping = state === "walking" || state === "buying";
+    if (!shopping) return;
+    const bubbleY = -9 * s - 5 * s;
+    pixelEllipse(node.bubble, 0, bubbleY, 5 * s, 3 * s, PAPER);
+    pixelRect(node.bubble, -s, bubbleY + 2 * s, 2 * s, 2 * s, PAPER);
+    stampSprite(node.bubble, QUESTION_ICON, { "#": INK }, 0, bubbleY, s);
   }
 }

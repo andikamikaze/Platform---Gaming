@@ -104,31 +104,33 @@ function helpBody(): HTMLElement {
     {},
     section("Tujuan", [
       "Brawl bola 2v2: rebut bola, hantam lawan, cetak gol ke gawang lawan.",
-      "Menangkan 2 ronde (best of 3). Gol langsung mengakhiri ronde.",
-      "Waktu habis dengan skor seri memicu Sudden Death; gol pertama menang.",
+      "Menangkan ronde sebanyak target level (1\u20132 ronde). Gol langsung mengakhiri ronde.",
+      "Waktu habis memicu Sudden Death: gol berikutnya mengakhiri ronde; setelah 30 detik barrier hancur dan bola dipercepat.",
       "Barrier di tengah bisa dihancurkan dan pulih setiap ronde.",
     ]),
-    section("Kontrol P1", [
-      "WASD gerak, mouse bidik, klik kiri serang / pukul bola.",
+    section("Kontrol pemain", [
+      "WASD gerak, mouse/sentuh bidik, klik kiri serang / pukul bola.",
       "Klik kanan skill, Spasi dash, E ambil / oper bola.",
-      "F ganti fighter, I hint, B tampilkan pad sentuh.",
+      "F ganti fighter (Shift+F mundur), I hint, B tampilkan pad sentuh.",
+      "Di room 2 pemain, tiap pemain mengendalikan satu fighter sesuai seat.",
     ]),
     section("Tombol panel", [
-      "H bantuan, C cheat, P/Esc jeda, R ulangi level.",
+      "H bantuan, C cheat, P/Esc jeda, R ulangi level (R non-room).",
       "Overlay bantuan/cheat membekukan simulasi dan timer.",
     ]),
     section("Aturan arena", [
       "KO respawn 5 detik; HP dan energi pulih setiap ronde.",
-      "Jangan diam di area gawang sendiri lebih dari 3 detik (anti-camp).",
+      "Jangan diam di area gawang sendiri lebih dari 3 detik (anti-camp; peringatan mulai 1,4 detik).",
       "RED di kiri, CYAN di kanan. Gol ke gawang sendiri untuk tim lawan.",
     ]),
     section("Campaign", [
       "100 level handcrafted dari game lama, lalu endless 101+ deterministik.",
       "Menang membuka level berikutnya; progres disimpan di gamespace.v2.arena-battle.",
-      "Slot kosong diisi bot; P1 memilih fighter sendiri dan rekan/lawan mengikuti level.",
+      "Solo: slot kosong diisi bot; P1 memilih fighter dan rekan/lawan mengikuti level.",
+      "Room 2 pemain: cheat dinonaktifkan; perilaku ronde sama seperti solo.",
     ]),
     section("Pad sentuh", [
-      "D-pad gerak dan bidik; tombol Attack, Skill, Dash, Grab, Hint dan Fighter.",
+      "D-pad gerak; sentuh arena untuk bidik; tombol Attack, Skill, Dash, Grab, Hint, Fighter.",
       "Pad muncul otomatis di perangkat sentuh (atau tekan B).",
     ]),
   );
@@ -146,6 +148,7 @@ export const arenaBattleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0 : 0" },

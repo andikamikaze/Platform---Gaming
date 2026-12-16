@@ -1,29 +1,171 @@
+/*
+ * Phaser view for dont-blink: an OS 9x "DONT BLINK.EXE" window on the teal
+ * desktop. The memorised grid is a sunken paper well of beveled tiles, the
+ * phase clock is a segmented blink meter beside a staring rival face, and the
+ * countdown is big VT323. All rules live in logic.ts/session.ts; this file
+ * only renders the session snapshot and wires pointer, keyboard and pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import type { ShapeId } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DontBlinkSession, type CheatName } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("dont-blink");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1020;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_MUTED_HEX = tokenColor("color-text-muted", "dark") ?? 0x9aa4b5;
+/* OS 9x chrome plus the staring-contest cast on top of the cartridge. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  inkMuted: MIX.inkMuted,
+  title: VGA.navy,
+  titleInk: VGA.white,
+  accent: C.accent,
+  accentDeep: C.field,
+  reward: C.reward,
+  danger: C.danger,
+  success: VGA.green,
+  successLight: VGA.lime,
+  successDeep: MIX.deepGreen,
+  warn: VGA.olive,
+  warnLight: VGA.yellow,
+  warnDeep: MIX.deepOlive,
+  rival: C.rival,
+  faceSkin: VGA.yellow,
+  faceShade: VGA.olive,
+  faceHair: MIX.brown,
+  faceMouth: VGA.maroon,
+} as const;
 
-const ACCENT_SOFT = 0x1e2a45;
-const SUCCESS_SOFT = 0x123326;
-const DANGER_SOFT = 0x3a1a1e;
-const WARNING_SOFT = 0x3a2d12;
 const HINT_MS = 1600;
+
+/** 10x6 eye stamp for the title bar. */
+const EYE_ICON = [
+  "..EEEEEE..",
+  ".EEEEEEEE.",
+  "EEEEPPEEEE",
+  "EEEEPPEEEE",
+  ".EEEEEEEE.",
+  "..EEEEEE..",
+] as const;
+
+type FaceMood = "stare" | "blink" | "happy" | "sad";
+
+const FACE_PALETTE: Record<string, number> = {
+  H: COL.faceHair,
+  S: COL.faceSkin,
+  B: COL.ink,
+  W: VGA.white,
+  P: VGA.black,
+  M: COL.faceMouth,
+  L: COL.faceShade,
+};
+
+/* 16x16 chunky faces; the rival stares, blinks with the round and reacts. */
+const FACE_STARE = [
+  "................",
+  "....HHHHHHHH....",
+  "...HHHHHHHHHH...",
+  "..HHHHHHHHHHHH..",
+  "..HHSSSSSSSSHH..",
+  "..HSSSSSSSSSSH..",
+  "..SSSSSSSSSSSS..",
+  "..SBBSSSSSSBBS..",
+  "..SWWSSSSSSWWS..",
+  "..SWPSSSSSSPWS..",
+  "..SWWSSSSSSWWS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSMMMMSSSS..",
+  "...SSSSSSSSSS...",
+  "....SSSSSSSS....",
+  "................",
+] as const;
+
+const FACE_BLINK = [
+  "................",
+  "....HHHHHHHH....",
+  "...HHHHHHHHHH...",
+  "..HHHHHHHHHHHH..",
+  "..HHSSSSSSSSHH..",
+  "..HSSSSSSSSSSH..",
+  "..SSSSSSSSSSSS..",
+  "..SBBSSSSSSBBS..",
+  "..SSSSSSSSSSSS..",
+  "..SLLSSSSSSLLS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSMMMMSSSS..",
+  "...SSSSSSSSSS...",
+  "....SSSSSSSS....",
+  "................",
+] as const;
+
+const FACE_HAPPY = [
+  "................",
+  "....HHHHHHHH....",
+  "...HHHHHHHHHH...",
+  "..HHHHHHHHHHHH..",
+  "..HHSSSSSSSSHH..",
+  "..HSSSSSSSSSSH..",
+  "..SSSSSSSSSSSS..",
+  "..SBBSSSSSSBBS..",
+  "..SWWSSSSSSWWS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSSSSSSSSS..",
+  "..SSMSSSSSSMSS..",
+  "...SMMMMMMMMS...",
+  "....SSSSSSSS....",
+  "................",
+] as const;
+
+const FACE_SAD = [
+  "................",
+  "....HHHHHHHH....",
+  "...HHHHHHHHHH...",
+  "..HHHHHHHHHHHH..",
+  "..HHSSSSSSSSHH..",
+  "..HSSSSSSSSSSH..",
+  "..SSSSSSSSSSSS..",
+  "..SBBSSSSSSBBS..",
+  "..SWWSSSSSSWWS..",
+  "..SWPSSSSSSPWS..",
+  "..SWWSSSSSSWWS..",
+  "..SSSSSSSSSSSS..",
+  "..SSSSMMMMSSSS..",
+  "...SMMSSSSMMS...",
+  "....SSSSSSSS....",
+  "................",
+] as const;
+
+const FACE_ROWS: Record<FaceMood, readonly string[]> = {
+  stare: FACE_STARE,
+  blink: FACE_BLINK,
+  happy: FACE_HAPPY,
+  sad: FACE_SAD,
+};
 
 export interface DontBlinkSceneCallbacks {
   onHelp?: () => void;
@@ -39,6 +181,22 @@ interface CellNode {
   size: number;
 }
 
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function evenClamp(value: number, min: number, max: number): number {
+  const clamped = clamp(Math.round(value), min, max);
+  return clamped - (clamped % 2);
+}
+
 /** Phaser view for dont-blink; all rules live in logic.ts/session.ts. */
 export class DontBlinkScene extends Phaser.Scene {
   private readonly shell: GameShell;
@@ -46,14 +204,27 @@ export class DontBlinkScene extends Phaser.Scene {
   private readonly session: DontBlinkSession;
 
   private cells: CellNode[] = [];
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private windowG: Phaser.GameObjects.Graphics | null = null;
+  private faceG: Phaser.GameObjects.Graphics | null = null;
+  private meterG: Phaser.GameObjects.Graphics | null = null;
   private flash: Phaser.GameObjects.Rectangle | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
   private phaseText: Phaser.GameObjects.Text | null = null;
+  private faceLabel: Phaser.GameObjects.Text | null = null;
   private messageText: Phaser.GameObjects.Text | null = null;
-  private timerTrack: Phaser.GameObjects.Rectangle | null = null;
-  private timerFill: Phaser.GameObjects.Rectangle | null = null;
   private timerText: Phaser.GameObjects.Text | null = null;
-  private timerWidth = 200;
-  private timerHeight = 8;
+
+  private win: Box & { titleH: number } = { x: 0, y: 0, w: 0, h: 0, titleH: 20 };
+  private boardBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private faceBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private timerBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private meterBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private footerTop = 0;
+  private lastFace: FaceMood | "" = "";
+  private lastMeterKey = "";
+  private lastPhaseTone = -1;
+  private lastTimerTone = -1;
 
   private cursor = 0;
   private kbMode = false;
@@ -74,31 +245,41 @@ export class DontBlinkScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
     this.input.mouse?.disableContextMenu();
 
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "dont-blink-desktop", COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+
+    this.windowG = this.add.graphics();
+    this.faceG = this.add.graphics();
+    this.meterG = this.add.graphics();
+
+    this.titleText = this.add
+      .text(0, 0, "DONT BLINK.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
     this.phaseText = this.add
-      .text(0, 0, "", {
-        fontFamily: UI_FONT,
-        fontSize: "17px",
-        color: TEXT_INK,
-        fontStyle: "bold",
-        align: "center",
-      })
+      .text(0, 0, "", pixelTextStyle(14, hex(COL.titleInk), { bold: true }))
+      .setOrigin(1, 0.5);
+    this.faceLabel = this.add
+      .text(0, 0, "RIVAL", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0.5, 0);
+    this.timerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(COL.accentDeep), { family: "display" }))
+      .setOrigin(0.5);
+    this.messageText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.inkMuted)))
       .setOrigin(0.5, 0);
 
-    this.timerTrack = this.add.rectangle(0, 0, 10, 8, EDGE).setOrigin(0, 0.5);
-    this.timerFill = this.add.rectangle(0, 0, 10, 8, ACCENT).setOrigin(0, 0.5);
-    this.timerText = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "12px", color: TEXT_INK, fontStyle: "bold" })
-      .setOrigin(0, 0.5);
-
-    this.messageText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED, align: "center" })
-      .setOrigin(0.5, 1);
-
     // White blink overlay above the grid (grid containers sit at depth 0).
-    this.flash = this.add.rectangle(0, 0, 10, 10, 0xffffff, 0).setDepth(50);
+    this.flash = this.add.rectangle(0, 0, 10, 10, VGA.white, 0).setDepth(50);
 
     this.input.keyboard?.on("keydown", this.handleKey, this);
     this.scale.on("resize", this.layout, this);
@@ -118,6 +299,7 @@ export class DontBlinkScene extends Phaser.Scene {
 
     if (this.hintUntil > 0 && time > this.hintUntil) {
       this.hintUntil = 0;
+      this.messageText?.setColor(hex(COL.inkMuted));
       this.paintCell(this.cells[this.session.round.target]);
     }
 
@@ -157,7 +339,9 @@ export class DontBlinkScene extends Phaser.Scene {
     if (!this.canPlay()) return;
     this.hintUntil = this.time.now + HINT_MS;
     this.paintCell(this.cells[this.session.round.target]);
-    this.messageText?.setText("Hint: the glowing cell is the one that changed.");
+    this.messageText
+      ?.setText("Hint: the glowing cell is the one that changed.")
+      .setColor(hex(COL.warn));
   }
 
   /* ------------------------------ rendering ------------------------------ */
@@ -174,7 +358,7 @@ export class DontBlinkScene extends Phaser.Scene {
       const bg = this.add.graphics();
       const art = this.add.graphics();
       const hit = this.add
-        .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
+        .rectangle(0, 0, 10, 10, VGA.black, 0.001)
         .setInteractive({ useHandCursor: true });
       hit.on("pointerdown", () => this.choose(index));
       hit.on("pointerover", () => {
@@ -194,40 +378,62 @@ export class DontBlinkScene extends Phaser.Scene {
     const height = this.scale.height;
     if (width <= 0 || height <= 0) return;
 
+    this.desktop?.setSize(width, height);
+
     // The shared touch pad floats over the bottom of the stage.
     const padBand = Math.min(210, Math.max(140, height * 0.3));
     const contentBottom = height - padBand;
-    const scale = Phaser.Math.Clamp(Math.min(width / 720, height / 560), 0.62, 1.15);
 
-    const phaseSize = Math.max(13, Math.round(17 * scale));
-    this.phaseText?.setPosition(width / 2, 12).setFontSize(phaseSize);
-    const phaseHeight = this.phaseText?.height ?? 22;
+    const winW = Math.max(240, Math.min(width - 16, 760));
+    const winX = Math.round((width - winW) / 2);
+    const winY = 8;
+    const winH = Math.max(140, contentBottom - winY - 8);
+    const titleH = 20;
+    const innerY = winY + 3 + titleH + 6;
+    const innerW = winW - 12;
+    const innerBottom = winY + winH - 6;
 
-    const footer = Math.max(48, 56 * scale);
-    const gridTop = 12 + phaseHeight + 8;
-    const gridBottom = contentBottom - footer;
-    const availableHeight = Math.max(80, gridBottom - gridTop);
-    const availableWidth = Math.max(160, width - 32);
+    const compact = innerBottom - innerY < 320;
+    const footerH = compact ? 48 : 76;
+    const gridTop = innerY + 10;
+    const gridBottom = innerBottom - footerH - 10;
+    const availableH = Math.max(80, gridBottom - gridTop);
+    const availableW = Math.max(160, innerW - 20);
 
     const n = this.session.round.n;
-    const gap = Phaser.Math.Clamp(Math.min(availableWidth, availableHeight) * 0.03, 6, 14);
-    const cell = Math.max(
-      36,
-      Math.min(
-        (availableWidth - gap * (n - 1)) / n,
-        (availableHeight - gap * (n - 1)) / n,
-        150,
-      ),
+    const gap = evenClamp(Math.min(availableW, availableH) * 0.03, 4, 14);
+    const rawCell = Math.min(
+      (availableW - gap * (n - 1)) / n,
+      (availableH - gap * (n - 1)) / n,
+      150,
     );
+    const cell = Math.max(18, Math.floor(rawCell / 2) * 2);
     const boardSize = n * cell + gap * (n - 1);
-    const left = width / 2 - boardSize / 2;
-    const top = gridTop + Math.max(0, (availableHeight - boardSize) / 2);
+    const left = Math.round(width / 2 - boardSize / 2);
+    const top = Math.round(gridTop + Math.max(0, (availableH - boardSize) / 2));
+
+    this.win = { x: winX, y: winY, w: winW, h: winH, titleH };
+    this.boardBox = { x: left - 8, y: top - 8, w: boardSize + 16, h: boardSize + 16 };
+    this.footerTop = innerBottom - footerH;
+
+    const faceSize = compact ? 0 : 56;
+    this.faceBox = { x: left, y: this.footerTop, w: faceSize, h: faceSize > 0 ? 56 : 0 };
+    const timerX = left + (faceSize > 0 ? faceSize + 6 : 0);
+    const timerW = Math.max(80, boardSize - (faceSize > 0 ? faceSize + 6 : 0));
+    const timerH = compact ? 28 : 56;
+    this.timerBox = { x: timerX, y: this.footerTop, w: timerW, h: timerH };
+    this.meterBox = compact
+      ? { x: timerX + 62, y: this.footerTop + 9, w: Math.max(8, timerW - 68), h: 10 }
+      : { x: timerX + 102, y: this.footerTop + 22, w: Math.max(8, timerW - 108), h: 12 };
 
     for (const node of this.cells) {
       const col = node.index % n;
       const row = Math.floor(node.index / n);
       node.size = cell;
-      node.container.setPosition(left + col * (cell + gap) + cell / 2, top + row * (cell + gap) + cell / 2);
+      node.container.setPosition(
+        left + col * (cell + gap) + cell / 2,
+        top + row * (cell + gap) + cell / 2,
+      );
       // Scale the 10x10 hit rectangle so Phaser's input area follows the cell.
       node.hit.setScale(cell / 10);
       this.paintCell(node);
@@ -235,22 +441,97 @@ export class DontBlinkScene extends Phaser.Scene {
 
     this.flash?.setPosition(width / 2, top + boardSize / 2).setSize(boardSize + gap, boardSize + gap);
 
-    this.timerWidth = Math.min(boardSize, 360);
-    this.timerHeight = Math.max(6, Math.round(8 * scale));
-    const timerY = contentBottom - Math.max(24, footer * 0.55);
-    this.timerTrack
-      ?.setPosition(width / 2 - this.timerWidth / 2, timerY)
-      .setSize(this.timerWidth, this.timerHeight);
-    this.timerFill?.setPosition(width / 2 - this.timerWidth / 2, timerY);
-    this.timerText
-      ?.setPosition(width / 2 + this.timerWidth / 2 + 10, timerY)
-      .setFontSize(Math.max(10, Math.round(12 * scale)));
+    const titleCY = winY + 3 + Math.floor(titleH / 2);
+    this.titleText?.setPosition(winX + 3 + 22, titleCY);
+    this.phaseText?.setPosition(winX + winW - 3 - 8, titleCY);
+    this.faceLabel
+      ?.setVisible(!compact)
+      .setPosition(Math.round(this.faceBox.x + this.faceBox.w / 2), this.footerTop + 3);
+    this.timerText?.setPosition(
+      compact ? timerX + 32 : timerX + 50,
+      this.footerTop + (compact ? 14 : 28),
+    );
     this.messageText
-      ?.setPosition(width / 2, contentBottom - 8)
-      .setFontSize(Math.max(10, Math.round(12 * scale)))
-      .setWordWrapWidth(Math.max(200, width - 36));
+      ?.setFontSize(12)
+      .setPosition(Math.round(width / 2), this.footerTop + (compact ? 32 : 60))
+      .setWordWrapWidth(Math.max(180, boardSize));
 
+    this.drawChrome();
+    this.lastMeterKey = "";
     this.syncTimer();
+    this.syncFace(true);
+  }
+
+  private drawChrome(): void {
+    const g = this.windowG;
+    if (!g) return;
+    g.clear();
+    const win = this.win;
+    if (win.w <= 0 || win.h <= 0) return;
+
+    hardShadow(g, win.x, win.y, win.w, win.h, 3);
+    bevelRect(g, win.x, win.y, win.w, win.h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+
+    const titleX = win.x + 3;
+    const titleY = win.y + 3;
+    const titleW = win.w - 6;
+    pixelRect(g, titleX, titleY, titleW, win.titleH, COL.title);
+    pixelRect(g, titleX, titleY + win.titleH, titleW, 1, COL.ink);
+    stampSprite(
+      g,
+      EYE_ICON,
+      { E: COL.titleInk, P: COL.ink },
+      titleX + 12,
+      titleY + Math.floor(win.titleH / 2),
+      1,
+    );
+
+    const board = this.boardBox;
+    if (board.w > 0) {
+      wellRect(g, board.x, board.y, board.w, board.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+    }
+
+    const face = this.faceBox;
+    if (face.w > 0) {
+      bevelRect(g, face.x, face.y, face.w, face.h, {
+        fill: COL.chrome,
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      pixelRect(g, face.x + 3, face.y + 3, face.w - 6, 14, COL.title);
+      wellRect(g, face.x + 4, face.y + 18, face.w - 8, 34, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 1,
+      });
+    }
+
+    const timer = this.timerBox;
+    if (timer.w > 0) {
+      bevelRect(g, timer.x, timer.y, timer.w, timer.h, {
+        fill: COL.chrome,
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      if (face.w > 0) {
+        wellRect(g, timer.x + 4, timer.y + 4, 92, timer.h - 8, COL.paper, {
+          light: COL.chromeLight,
+          dark: COL.chromeDark,
+          thickness: 2,
+        });
+      }
+    }
   }
 
   private paintAll(): void {
@@ -259,8 +540,9 @@ export class DontBlinkScene extends Phaser.Scene {
 
   private paintCell(node: CellNode | undefined): void {
     if (!node) return;
-    const size = node.size;
+    const size = Math.floor(node.size);
     if (size <= 0) return;
+    const half = size / 2;
 
     const session = this.session;
     const round = session.round;
@@ -273,34 +555,38 @@ export class DontBlinkScene extends Phaser.Scene {
     const xray = session.cheats.reveal && isTarget && session.phase === "find";
     const correct = reveal && isTarget;
     const wrong = reveal && session.picked === node.index && !session.good;
+    const cursor = this.kbMode && this.canPlay() && this.cursor === node.index;
 
-    let fill = SURFACE;
-    let border = EDGE;
-    let borderWidth = Math.max(1, size * 0.012);
+    let fill: number = COL.chrome;
+    let light: number = COL.chromeLight;
+    let dark: number = COL.chromeDark;
+    let raised = true;
     if (correct) {
-      fill = SUCCESS_SOFT;
-      border = SUCCESS;
-      borderWidth = Math.max(2, size * 0.026);
+      fill = COL.successDeep;
+      light = COL.successLight;
+      dark = COL.ink;
     } else if (wrong) {
-      fill = DANGER_SOFT;
-      border = DANGER;
-      borderWidth = Math.max(2, size * 0.026);
+      fill = MIX.deepMaroon;
+      light = VGA.red;
+      dark = COL.ink;
     } else if (hinting || xray) {
-      fill = WARNING_SOFT;
-      border = WARNING;
-      borderWidth = Math.max(2, size * 0.024);
-    } else if (this.kbMode && this.canPlay() && this.cursor === node.index) {
-      fill = ACCENT_SOFT;
-      border = ACCENT;
-      borderWidth = Math.max(2, size * 0.022);
+      fill = COL.warn;
+      light = COL.warnLight;
+      dark = COL.warnDeep;
+    } else if (cursor) {
+      fill = COL.accentDeep;
+      light = VGA.blue;
+      dark = COL.ink;
+      raised = false;
     }
 
-    const radius = Math.min(18, size * 0.14);
+    const thickness = Math.max(2, Math.round(size * 0.03));
     node.bg.clear();
-    node.bg.fillStyle(fill, 1);
-    node.bg.fillRoundedRect(-size / 2, -size / 2, size, size, radius);
-    node.bg.lineStyle(borderWidth, border, 1);
-    node.bg.strokeRoundedRect(-size / 2, -size / 2, size, size, radius);
+    bevelRect(node.bg, -half, -half, size, size, { fill, light, dark, thickness, raised });
+    if (correct || wrong || hinting || xray || cursor) {
+      // Inner well line so flagged tiles read as pressed, not just recoloured.
+      pixelRect(node.bg, -half + thickness + 1, -half + thickness + 1, size - (thickness + 1) * 2, 1, dark);
+    }
 
     node.art.clear();
     drawShape(node.art, cell.shape, cell.color, size * 0.3 * (cell.big ? 1.28 : 1));
@@ -324,6 +610,7 @@ export class DontBlinkScene extends Phaser.Scene {
 
     this.syncTexts();
     this.syncTimer();
+    this.syncFace();
     this.syncHud();
 
     if (session.over) this.showResult();
@@ -338,7 +625,14 @@ export class DontBlinkScene extends Phaser.Scene {
     if (!flash) return;
     this.tweens.killTweensOf(flash);
     flash.setAlpha(0);
-    this.tweens.add({ targets: flash, alpha: 0.9, duration: 160, yoyo: true, ease: "Sine.easeOut" });
+    // Stepped fade: three hard frames, no smooth easing.
+    this.tweens.add({
+      targets: flash,
+      alpha: 0.85,
+      duration: 160,
+      yoyo: true,
+      ease: (t: number) => Math.floor(t * 3) / 3,
+    });
   }
 
   private syncTexts(): void {
@@ -375,6 +669,22 @@ export class DontBlinkScene extends Phaser.Scene {
         break;
     }
     this.phaseText?.setText(phase);
+    const tone =
+      session.phase === "blink"
+        ? COL.warnLight
+        : session.phase === "reveal"
+          ? session.good
+            ? COL.successLight
+            : VGA.red
+          : session.phase === "over"
+            ? VGA.red
+            : COL.titleInk;
+    if (tone !== this.lastPhaseTone) {
+      this.lastPhaseTone = tone;
+      this.phaseText?.setColor(hex(tone));
+    }
+    // Keep the hint line up for its short window instead of overwriting it.
+    if (this.hintUntil > 0 && this.time.now <= this.hintUntil) return;
     this.messageText?.setText(message);
   }
 
@@ -383,22 +693,88 @@ export class DontBlinkScene extends Phaser.Scene {
     const fraction = session.phase === "over" ? 0 : session.timeFraction;
     const low = session.phase === "find" && session.remainingMs <= 5000;
     const color = session.paused
-      ? TEXT_MUTED_HEX
+      ? COL.inkMuted
       : session.phase === "reveal"
         ? session.good
-          ? SUCCESS
-          : DANGER
+          ? COL.success
+          : COL.danger
         : low
-          ? WARNING
-          : ACCENT;
-
-    this.timerFill?.setDisplaySize(Math.max(0, this.timerWidth * fraction), this.timerHeight);
-    this.timerFill?.setFillStyle(color);
+          ? VGA.maroon
+          : COL.accentDeep;
 
     let label = "";
     if (session.phase === "watch" || session.phase === "find") label = `${session.timeLeftSec}s`;
     else if (session.phase === "reveal") label = session.good ? "OK" : "X";
+
     this.timerText?.setText(label);
+    if (color !== this.lastTimerTone) {
+      this.lastTimerTone = color;
+      this.timerText?.setColor(hex(color));
+    }
+    this.drawMeter(fraction, color);
+  }
+
+  private drawMeter(fraction: number, color: number): void {
+    const g = this.meterG;
+    if (!g) return;
+    const box = this.meterBox;
+    if (box.w <= 8 || box.h <= 4) return;
+
+    const segments = Math.max(6, Math.min(24, Math.floor(box.w / 10)));
+    const gap = 2;
+    const segW = Math.floor((box.w - 4 - gap * (segments - 1)) / segments);
+    if (segW <= 0) return;
+    const filled = fraction <= 0 ? 0 : Math.max(1, Math.round(fraction * segments));
+    const key = `${box.x},${box.y},${box.w},${box.h},${segments},${filled},${color}`;
+    if (key === this.lastMeterKey) return;
+    this.lastMeterKey = key;
+
+    g.clear();
+    wellRect(g, box.x, box.y, box.w, box.h, COL.paper, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    const ix = box.x + 3;
+    const iy = box.y + 3;
+    const ih = box.h - 6;
+    for (let index = 0; index < segments; index += 1) {
+      const sx = ix + index * (segW + gap);
+      if (index < filled) {
+        pixelRect(g, sx, iy, segW, ih, color);
+        pixelRect(g, sx, iy, segW, 1, COL.chromeLight);
+      } else {
+        pixelRect(g, sx, iy, segW, ih, MIX.silverLight);
+        pixelRect(g, sx, iy, segW, 1, COL.chromeDark);
+      }
+    }
+  }
+
+  private faceMood(): FaceMood {
+    const session = this.session;
+    if (session.paused || session.phase === "blink") return "blink";
+    if (session.phase === "reveal") return session.good ? "happy" : "sad";
+    if (session.phase === "over") return "sad";
+    return "stare";
+  }
+
+  private syncFace(force = false): void {
+    const mood = this.faceMood();
+    if (!force && mood === this.lastFace) return;
+    this.lastFace = mood;
+    const g = this.faceG;
+    if (!g) return;
+    g.clear();
+    const face = this.faceBox;
+    if (face.w <= 0) return;
+    stampSprite(
+      g,
+      FACE_ROWS[mood],
+      FACE_PALETTE,
+      Math.round(face.x + face.w / 2),
+      Math.round(face.y + 18 + 17),
+      2,
+    );
   }
 
   private syncHud(): void {
@@ -582,61 +958,42 @@ export class DontBlinkScene extends Phaser.Scene {
   }
 }
 
-function polygon(g: Phaser.GameObjects.Graphics, points: ReadonlyArray<readonly [number, number]>): void {
-  const vectors = points.map(([x, y]) => new Phaser.Math.Vector2(x, y));
-  g.fillPoints(vectors, true);
-  g.strokePoints(vectors, true);
+/** Integer polygon points for the non-round cell shapes. */
+function shapePoints(
+  shape: Exclude<ShapeId, "circle" | "square">,
+  radius: number,
+): Array<readonly [number, number]> {
+  const count = shape === "triangle" ? 3 : shape === "diamond" ? 4 : shape === "star" ? 10 : 6;
+  const points: Array<readonly [number, number]> = [];
+  for (let index = 0; index < count; index += 1) {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
+    const length = shape === "star" && index % 2 === 1 ? radius * 0.45 : radius;
+    points.push([Math.round(Math.cos(angle) * length), Math.round(Math.sin(angle) * length)]);
+  }
+  return points;
 }
 
+/** Chunky cell shape: hard ink silhouette, flat VGA fill, one specular pixel. */
 function drawShape(g: Phaser.GameObjects.Graphics, shape: ShapeId, color: string, radius: number): void {
-  const fill = Number.parseInt(color.replace("#", ""), 16);
-  g.fillStyle(Number.isFinite(fill) ? fill : 0xffffff, 1);
-  g.lineStyle(Math.max(1, radius * 0.06), 0x000000, 0.16);
+  const fill = snapToPalette(color);
+  const r = Math.max(4, Math.round(radius));
 
-  switch (shape) {
-    case "circle":
-      g.fillCircle(0, 0, radius);
-      g.strokeCircle(0, 0, radius);
-      break;
-    case "square": {
-      const side = radius * 1.8;
-      g.fillRoundedRect(-side / 2, -side / 2, side, side, radius * 0.3);
-      g.strokeRoundedRect(-side / 2, -side / 2, side, side, radius * 0.3);
-      break;
-    }
-    case "triangle":
-      polygon(g, [
-        [0, -radius],
-        [radius * 0.95, radius * 0.8],
-        [-radius * 0.95, radius * 0.8],
-      ]);
-      break;
-    case "diamond":
-      polygon(g, [
-        [0, -radius],
-        [radius, 0],
-        [0, radius],
-        [-radius, 0],
-      ]);
-      break;
-    case "star": {
-      const points: Array<readonly [number, number]> = [];
-      for (let index = 0; index < 10; index += 1) {
-        const angle = -Math.PI / 2 + (index * Math.PI) / 5;
-        const length = index % 2 === 0 ? radius : radius * 0.45;
-        points.push([Math.cos(angle) * length, Math.sin(angle) * length]);
-      }
-      polygon(g, points);
-      break;
-    }
-    case "hexagon": {
-      const points: Array<readonly [number, number]> = [];
-      for (let index = 0; index < 6; index += 1) {
-        const angle = -Math.PI / 2 + (index * Math.PI) / 3;
-        points.push([Math.cos(angle) * radius, Math.sin(angle) * radius]);
-      }
-      polygon(g, points);
-      break;
-    }
+  if (shape === "circle") {
+    pixelEllipse(g, 1, 1, r, r, VGA.black);
+    pixelEllipse(g, 0, 0, r, r, fill);
+    pixelEllipse(g, -Math.round(r / 3), -Math.round(r / 3), Math.max(1, Math.round(r / 4)), Math.max(1, Math.round(r / 4)), VGA.white);
+    return;
   }
+
+  if (shape === "square") {
+    const side = r * 2;
+    pixelRect(g, -r + 1, -r + 1, side, side, VGA.black);
+    pixelRect(g, -r, -r, side, side, fill);
+    pixelRect(g, -r + 2, -r + 2, Math.max(2, Math.floor(side / 3)), 2, VGA.white);
+    return;
+  }
+
+  const points = shapePoints(shape, r);
+  fillPolygon(g, points.map(([x, y]) => [x + 1, y + 1] as const), VGA.black);
+  fillPolygon(g, points, fill);
 }

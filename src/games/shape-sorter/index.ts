@@ -149,6 +149,7 @@ export const shapeSorterGame: GameDefinition = {
     id: "shape-sorter",
     name: "Shape Sorter",
     category: "kids",
+    pixelArt: true,
     catLabel: "Kids",
     description:
       "Race a rival: solve each shape puzzle and tap the matching bin. First to 8 points wins - wrong picks cost hearts! 100 handcrafted levels, then endless 101+.",

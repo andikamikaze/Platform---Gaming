@@ -60,11 +60,15 @@ function helpBody(): HTMLElement {
     {},
     section("Goal", [
       "Stop the train inside the platform zone, as close to the station centre as possible.",
-      "Reach the level's money TARGET before TIME runs out. Stopping outside the platform, passing the station, or running out of time fails the level.",
+      "Reach the level's money TARGET before WAKTU runs out. Stopping outside the platform, passing the station, or running out of time fails the level.",
     ]),
     section("Controls", [
       "Gas / Up / W: +5 km/h. Brake / Down / S: -10 km/h, weakened by bad weather.",
-      "R restarts the level, H opens help, P pauses. The touch pad mirrors gas and brake - hold it to repeat.",
+      "R restarts the level, H opens help, B toggles the touch pad, P or Esc pauses. The pad mirrors gas and brake - hold a pad button to repeat.",
+    ]),
+    section("HUD", [
+      "LEVEL is the route, SALDO the balance you would finish with if you stopped now, TARGET the money you must reach.",
+      "WAKTU counts down the time limit, KECEPATAN is your speed, JARAK is the distance left to the station, CUACA the weather.",
     ]),
     section("Economy", [
       "Earnings = route fare + accuracy bonus + punctuality bonus, minus operating cost.",
@@ -90,6 +94,7 @@ export const trainSimulatorGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "Lv 1/100" },
       { key: "money", label: "SALDO", initial: "Rp0" },

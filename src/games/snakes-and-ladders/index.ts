@@ -138,6 +138,7 @@ export const snakesAndLaddersGame: GameDefinition = {
     name: "Snakes and Ladders",
     category: "board",
     catLabel: "Board",
+    pixelArt: true,
     description:
       "Race to 100 on handcrafted boards: ladders lift, snakes drop, and overshooting bounces you back. 100 levels, then endless.",
     modes: ["soloBot", "room"],

@@ -1,34 +1,88 @@
+/*
+ * Phaser view for pattern-party. Rules and scoring live in logic.ts and
+ * session.ts; this file draws the OS 9x pattern window - a silver frame on a
+ * dithered teal desktop, beveled sequence tiles, a blinking question well,
+ * ivory answer keys and stepped pixel confetti - and turns pointer, keyboard
+ * and touch-pad input into picks.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import type { Color, PatternTile } from "./logic";
 import { PatternPartySession, type CheatName, type RevealResult } from "./session";
 
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("pattern-party");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-/* No hex token for the soft accent; a muted blue that sits on the dark surface. */
-const ACCENT_SOFT = 0x22314d;
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  key: MIX.silverLight,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  accent: C.accent,
+  reward: C.reward,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  okDeep: MIX.deepGreen,
+  bad: VGA.maroon,
+  badLight: C.danger,
+  badDeep: MIX.deepMaroon,
+  silverLight: MIX.silverLight,
+  gray: VGA.gray,
+} as const;
 
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#ff6b6b";
+const DESKTOP_KEY = "pattern-party-desktop";
+const TITLE_H = 22;
+const DOTS = 10;
+const BLINK_MS = 450;
 
-/** Legacy tile palette. */
-const PALETTE: Record<Color, { fill: number; edge: number }> = {
-  red: { fill: 0xef4444, edge: 0xb91c1c },
-  blue: { fill: 0x3b82f6, edge: 0x1d4ed8 },
-  yellow: { fill: 0xfacc15, edge: 0xa16207 },
-  green: { fill: 0x22c55e, edge: 0x15803d },
-  purple: { fill: 0xa855f7, edge: 0x7e22ce },
+/** 10x10 title icon: four chunky pattern blocks on a navy tile. */
+const TITLE_ICON = [
+  "WWWWWWWWWW",
+  "WNNNNNNNNW",
+  "WNYYNNCCNW",
+  "WNYYNNCCNW",
+  "WNNNNNNNNW",
+  "WNMMNNLLNW",
+  "WNMMNNLLNW",
+  "WNNNNNNNNW",
+  "WNNNNNNNNW",
+  "WWWWWWWWWW",
+] as const;
+
+/** Pattern tile colours, kept on the VGA palette with a darker outline. */
+const TILE_COLORS: Record<Color, { fill: number; edge: number }> = {
+  red: { fill: VGA.red, edge: VGA.maroon },
+  blue: { fill: VGA.blue, edge: VGA.navy },
+  yellow: { fill: VGA.yellow, edge: VGA.olive },
+  green: { fill: VGA.lime, edge: VGA.green },
+  purple: { fill: VGA.magenta, edge: VGA.purple },
 };
 
 const PRAISE = [
@@ -60,6 +114,8 @@ type TileVariant =
   | "selected"
   | "dim";
 
+type ShapeMode = "color" | "muted" | "inverse";
+
 interface TileNode {
   container: Phaser.GameObjects.Container;
   bg: Phaser.GameObjects.Graphics;
@@ -70,9 +126,75 @@ interface TileNode {
 }
 
 interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
   tile: number;
   option: number;
   gap: number;
+  stripX: number;
+  stripY: number;
+  stripW: number;
+  stripH: number;
+  promptY: number;
+  feedbackX: number;
+  feedbackY: number;
+  feedbackW: number;
+  feedbackH: number;
+  dotsTrackX: number;
+  dotsTrackY: number;
+  dotsTrackW: number;
+  dotsTrackH: number;
+  dotsX: number;
+  dotsY: number;
+  toastY: number;
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    tile: 64,
+    option: 80,
+    gap: 8,
+    stripX: 0,
+    stripY: 0,
+    stripW: 0,
+    stripH: 0,
+    promptY: 0,
+    feedbackX: 0,
+    feedbackY: 0,
+    feedbackW: 0,
+    feedbackH: 0,
+    dotsTrackX: 0,
+    dotsTrackY: 0,
+    dotsTrackW: 0,
+    dotsTrackH: 0,
+    dotsX: 0,
+    dotsY: 0,
+    toastY: 0,
+  };
 }
 
 export interface PatternPartySceneCallbacks {
@@ -87,13 +209,20 @@ export class PatternPartyScene extends Phaser.Scene {
   private readonly session: PatternPartySession;
   private readonly seqTiles: TileNode[] = [];
   private readonly optionTiles: TileNode[] = [];
-  private readonly dots: Phaser.GameObjects.Arc[] = [];
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private faces: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
   private prompt: Phaser.GameObjects.Text | null = null;
   private feedback: Phaser.GameObjects.Text | null = null;
   private toast: Phaser.GameObjects.Text | null = null;
-  private metrics: Metrics = { tile: 64, option: 80, gap: 8 };
+  private metrics: Metrics = defaultMetrics();
+  private padsVisible = false;
   private selection = 0;
   private selectionVisible = false;
+  private blinkMs = 0;
+  private blinkOn = true;
   private advanceTimer: Phaser.Time.TimerEvent | null = null;
   private autoTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -108,7 +237,14 @@ export class PatternPartyScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    this.padsVisible = padVisible;
     this.buildBoard();
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -126,6 +262,7 @@ export class PatternPartyScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.pollPad();
+    this.stepBlink(delta);
     if (this.isFrozen()) return;
 
     if (this.session.phase === "playing") {
@@ -148,6 +285,7 @@ export class PatternPartyScene extends Phaser.Scene {
     this.session.restart();
     this.selection = 0;
     this.selectionVisible = false;
+    this.resetBlink();
     this.sync();
     this.updateHud();
   }
@@ -173,23 +311,43 @@ export class PatternPartyScene extends Phaser.Scene {
   /* ------------------------------- board ------------------------------- */
 
   private buildBoard(): void {
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+    this.chrome = this.add.graphics();
+    this.faces = this.add.graphics();
+
+    this.titleText = this.add
+      .text(0, 0, "PATTERN.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5);
+
     for (let index = 0; index < 5; index += 1) this.seqTiles.push(this.makeTile("seq", index));
     for (let index = 0; index < 3; index += 1) this.optionTiles.push(this.makeTile("opt", index));
 
     this.prompt = this.add
-      .text(0, 0, "Which tile comes next?", { fontFamily: MONO_FONT, color: TEXT_MUTED })
+      .text(0, 0, "WHICH TILE COMES NEXT?", pixelTextStyle(14, hex(COL.muted), { bold: true }))
       .setOrigin(0.5);
 
     this.feedback = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, color: TEXT_MUTED, align: "center", fontStyle: "bold" })
-      .setOrigin(0.5);
-
-    for (let index = 0; index < 10; index += 1) {
-      this.dots.push(this.add.circle(0, 0, 4, EDGE));
-    }
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5);
 
     this.toast = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, color: TEXT, fontStyle: "bold" })
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(COL.title),
+        padding: { left: 8, right: 8, top: 4, bottom: 4 },
+        align: "center",
+      })
       .setOrigin(0.5)
       .setAlpha(0);
   }
@@ -198,10 +356,10 @@ export class PatternPartyScene extends Phaser.Scene {
     const bg = this.add.graphics();
     const icon = this.add.graphics();
     const badge = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, color: TEXT_MUTED, fontStyle: "bold" })
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
       .setOrigin(0.5);
     const mark = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, color: TEXT_ACCENT, fontStyle: "bold" })
+      .text(0, 0, "", pixelTextStyle(24, hex(COL.accent), { family: "display" }))
       .setOrigin(0.5);
 
     const children: Phaser.GameObjects.GameObject[] = [bg, icon, badge, mark];
@@ -221,60 +379,193 @@ export class PatternPartyScene extends Phaser.Scene {
   private layout(): void {
     const width = this.scale.width;
     const height = this.scale.height;
-    const padBand = Math.min(150, Math.max(84, height * 0.18));
-    const availableHeight = Math.max(180, height - padBand - 12);
-    const availableWidth = Math.max(200, width - 24);
-    const gap = Math.max(6, Math.min(12, width * 0.014));
-    const tile = Math.max(34, Math.min(84, (availableWidth - gap * 4) / 5, availableHeight * 0.2));
-    const option = Math.max(40, Math.min(104, (availableWidth - gap * 4) / 3, availableHeight * 0.26));
-    this.metrics = { tile, option, gap };
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = this.padsVisible ? Math.min(150, Math.max(84, height * 0.18)) : 8;
+    const availH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(availH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
 
-    const promptSize = Phaser.Math.Clamp(Math.round(tile * 0.2), 11, 14);
-    const feedbackSize = Phaser.Math.Clamp(Math.round(tile * 0.17), 10, 13);
-    const promptHeight = promptSize + 8;
-    const feedbackHeight = feedbackSize + 8;
-    const dotsHeight = 10;
-    const contentHeight = tile + promptHeight + option + feedbackHeight + dotsHeight + gap * 4;
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
 
-    let y = Math.max(6, (availableHeight - contentHeight) / 2);
-    const centerX = width / 2;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = winY + winH - 10 - innerY;
 
-    const seqY = y + tile / 2;
-    y += tile + gap;
-    const promptY = y + promptHeight / 2;
-    y += promptHeight + gap;
-    const optionY = y + option / 2;
+    const gap = Math.max(6, Math.min(12, Math.round(innerW * 0.012)));
+    const stripPad = 8;
+    const tile = Math.max(
+      28,
+      Math.min(
+        96,
+        Math.floor((innerW - stripPad * 2 - gap * 4) / 5),
+        Math.floor(innerH * 0.18),
+      ),
+    );
+    const option = Math.max(
+      36,
+      Math.min(120, Math.floor((innerW - gap * 4) / 3), Math.floor(innerH * 0.24)),
+    );
+
+    const compact = innerH < 240;
+    const promptH = compact ? 16 : 20;
+    const feedbackH = compact ? 16 : 20;
+    const dotsBlock = 8;
+    const dotsTrackH = dotsBlock + 6;
+    const toastH = compact ? 16 : 20;
+    const stripH = tile + stripPad * 2;
+    const contentH = stripH + promptH + option + feedbackH + dotsTrackH + toastH + gap * 5;
+    let y = innerY + Math.max(2, Math.floor((innerH - contentH) / 2));
+
+    const stripW = tile * 5 + gap * 4 + stripPad * 2;
+    const stripX = Math.round(width / 2 - stripW / 2);
+    const stripY = y;
+    y += stripH + gap;
+    const promptY = y + Math.floor(promptH / 2);
+    y += promptH + gap;
+    const optionY = y + Math.floor(option / 2);
     y += option + gap;
-    const feedbackY = y + feedbackHeight / 2;
-    y += feedbackHeight + gap;
-    const dotsY = y + dotsHeight / 2;
+    const feedbackX = innerX;
+    const feedbackY = y;
+    const feedbackW = innerW;
+    y += feedbackH + gap;
+    const dotsTrackW = DOTS * dotsBlock + (DOTS - 1) * 2 + 8;
+    const dotsTrackX = Math.round(width / 2 - dotsTrackW / 2);
+    const dotsTrackY = y;
+    y += dotsTrackH + gap;
+    const toastY = y + Math.floor(toastH / 2);
 
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      tile,
+      option,
+      gap,
+      stripX,
+      stripY,
+      stripW,
+      stripH,
+      promptY,
+      feedbackX,
+      feedbackY,
+      feedbackW,
+      feedbackH,
+      dotsTrackX,
+      dotsTrackY,
+      dotsTrackW,
+      dotsTrackH,
+      dotsX: dotsTrackX + 4,
+      dotsY: dotsTrackY + 3,
+      toastY,
+    };
+
+    const centerX = Math.round(width / 2);
+    const stripCenterY = stripY + Math.floor(stripH / 2);
     const seqSpan = tile * 5 + gap * 4;
     this.seqTiles.forEach((node, index) => {
-      node.container.setPosition(centerX - seqSpan / 2 + tile / 2 + index * (tile + gap), seqY);
+      node.container.setPosition(
+        Math.round(centerX - seqSpan / 2 + tile / 2 + index * (tile + gap)),
+        stripCenterY,
+      );
     });
 
-    const optionGap = gap * 1.6;
+    const optionGap = gap * 2;
     const optionSpan = option * 3 + optionGap * 2;
     this.optionTiles.forEach((node, index) => {
-      node.container.setPosition(centerX - optionSpan / 2 + option / 2 + index * (option + optionGap), optionY);
+      node.container.setPosition(
+        Math.round(centerX - optionSpan / 2 + option / 2 + index * (option + optionGap)),
+        optionY,
+      );
       node.hit?.setScale(option / 10);
     });
 
-    this.prompt?.setPosition(centerX, promptY).setFontSize(promptSize);
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+    this.prompt?.setPosition(centerX, promptY);
     this.feedback
-      ?.setPosition(centerX, feedbackY)
-      .setFontSize(feedbackSize)
-      .setWordWrapWidth(availableWidth);
-    this.toast?.setPosition(centerX, Math.max(12, dotsY + dotsHeight + 14)).setFontSize(11);
+      ?.setPosition(feedbackX + 22, feedbackY + Math.floor(feedbackH / 2))
+      .setWordWrapWidth(Math.max(60, feedbackW - 30), true);
+    this.toast?.setPosition(centerX, toastY);
 
-    const dotGap = 8;
-    const dotsSpan = 9 * dotGap;
-    this.dots.forEach((dot, index) => {
-      dot.setPosition(centerX - dotsSpan / 2 + index * dotGap, dotsY);
+    this.drawChrome();
+    this.sync();
+  }
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
     });
 
-    this.sync();
+    // Navy title bar with a stamped mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      {
+        W: VGA.white,
+        N: COL.title,
+        Y: VGA.yellow,
+        C: VGA.cyan,
+        M: VGA.magenta,
+        L: VGA.lime,
+      },
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Sequence strip, feedback strip and progress track are sunken wells.
+    wellRect(g, m.stripX, m.stripY, m.stripW, m.stripH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    wellRect(g, m.feedbackX, m.feedbackY, m.feedbackW, m.feedbackH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    wellRect(g, m.dotsTrackX, m.dotsTrackY, m.dotsTrackW, m.dotsTrackH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
   }
 
   private sync(): void {
@@ -307,7 +598,8 @@ export class PatternPartyScene extends Phaser.Scene {
 
     const feedback = this.feedbackText();
     this.feedback?.setText(feedback.text).setColor(feedback.color);
-    this.syncDots();
+    this.prompt?.setText(reveal ? "THE NEXT TILE IS IN THE STRIP" : "WHICH TILE COMES NEXT?");
+    this.redrawFaces();
   }
 
   private feedbackText(): { text: string; color: string } {
@@ -315,7 +607,7 @@ export class PatternPartyScene extends Phaser.Scene {
     if (session.phase !== "reveal") {
       return {
         text: session.timeTotal > 0 ? "Watch the timer - one pick per try" : "One pick per try",
-        color: TEXT_MUTED,
+        color: hex(COL.muted),
       };
     }
     if (session.ok) {
@@ -323,7 +615,7 @@ export class PatternPartyScene extends Phaser.Scene {
       const praise = PRAISE[Math.max(0, session.levelIndex - 1) % PRAISE.length] ?? "Great job!";
       return {
         text: milestone ? "Level 100 complete! Endless mode unlocked!" : praise,
-        color: TEXT_SUCCESS,
+        color: hex(COL.ok),
       };
     }
     return {
@@ -331,20 +623,76 @@ export class PatternPartyScene extends Phaser.Scene {
         session.picked === -1
           ? "Time's up! Look at the green tile."
           : "Oops! The green tile was next.",
-      color: TEXT_DANGER,
+      color: hex(COL.bad),
     };
   }
 
-  private syncDots(): void {
+  private redrawFaces(): void {
+    const g = this.faces;
+    if (!g) return;
+    g.clear();
+    this.drawDots(g);
+    this.drawFeedbackIcon(g);
+  }
+
+  private drawDots(g: Phaser.GameObjects.Graphics): void {
+    const m = this.metrics;
+    const block = 8;
+    const step = block + 2;
     const level = this.session.levelIndex;
     const start = Math.max(1, level - 4);
-    this.dots.forEach((dot, index) => {
+    for (let index = 0; index < DOTS; index += 1) {
       const n = start + index;
-      if (n < level) dot.setFillStyle(SUCCESS, 1);
-      else if (n === level) dot.setFillStyle(ACCENT, 1);
-      else dot.setFillStyle(EDGE, 1);
-    });
+      const x = m.dotsX + index * step;
+      const y = m.dotsY;
+      if (n < level) {
+        pixelRect(g, x, y, block, block, COL.ok);
+        pixelRect(g, x, y, block, 1, COL.okLight);
+      } else if (n === level) {
+        pixelRect(g, x, y, block, block, COL.title);
+        pixelRect(g, x, y, block, 1, COL.accent);
+      } else {
+        pixelRect(g, x, y, block, block, COL.frameDark);
+        pixelRect(g, x + 1, y + 1, block - 2, block - 2, COL.silverLight);
+      }
+    }
   }
+
+  private drawFeedbackIcon(g: Phaser.GameObjects.Graphics): void {
+    const m = this.metrics;
+    const session = this.session;
+    let tone: number = COL.title;
+    let kind: "info" | "check" | "cross" | "hint" = "info";
+    if (session.phase === "reveal") {
+      if (session.ok) {
+        tone = COL.ok;
+        kind = "check";
+      } else {
+        tone = COL.bad;
+        kind = "cross";
+      }
+    } else if (session.cheats.hint) {
+      tone = VGA.olive;
+      kind = "hint";
+    }
+
+    const x = m.feedbackX + 8;
+    const y = m.feedbackY + Math.floor((m.feedbackH - 10) / 2);
+    pixelRect(g, x, y, 10, 10, tone);
+
+    if (kind === "check") {
+      pixelLine(g, x + 2, y + 5, x + 4, y + 7, VGA.white, 2);
+      pixelLine(g, x + 4, y + 7, x + 8, y + 2, VGA.white, 2);
+    } else if (kind === "cross") {
+      pixelLine(g, x + 2, y + 2, x + 7, y + 7, VGA.white, 2);
+      pixelLine(g, x + 7, y + 2, x + 2, y + 7, VGA.white, 2);
+    } else {
+      pixelRect(g, x + 4, y + 2, 2, 4, VGA.white);
+      pixelRect(g, x + 4, y + 7, 2, 2, VGA.white);
+    }
+  }
+
+  /* ------------------------------- tiles ------------------------------- */
 
   private drawTile(
     node: TileNode,
@@ -358,135 +706,177 @@ export class PatternPartyScene extends Phaser.Scene {
     node.icon.clear();
     node.badge.setVisible(false);
     node.mark.setVisible(false);
-    node.container.setAlpha(variant === "cut" ? 0.3 : variant === "dim" ? 0.4 : 1);
 
-    const half = size / 2;
-    const radius = Math.min(16, size * 0.2);
-
-    const fill =
-      variant === "right"
-        ? SUCCESS
-        : variant === "wrong"
-          ? DANGER
-          : variant === "hole"
-            ? ACCENT_SOFT
-            : SURFACE;
-    bg.fillStyle(fill, variant === "right" || variant === "wrong" ? 0.18 : 1);
-    bg.fillRoundedRect(-half, -half, size, size, radius);
-
-    let border = EDGE;
-    let borderWidth = Math.max(1, size * 0.03);
-    if (variant === "hole" || variant === "answer" || variant === "selected") border = ACCENT;
-    if (variant === "hint" || variant === "right") border = SUCCESS;
-    if (variant === "wrong") border = DANGER;
-    if (variant === "hint" || variant === "selected") borderWidth = Math.max(2, size * 0.05);
+    const s = Math.max(8, Math.round(size));
+    const half = Math.floor(s / 2);
 
     if (variant === "hole") {
-      bg.lineStyle(Math.max(2, size * 0.035), ACCENT, 0.9);
-      drawDashedRoundedRect(bg, -half + 1, -half + 1, size - 2, size - 2, radius);
-    } else {
-      bg.lineStyle(borderWidth, border, 1);
-      bg.strokeRoundedRect(-half, -half, size, size, radius);
-    }
-
-    if (variant === "hint" || variant === "selected") {
-      bg.lineStyle(
-        Math.max(2, size * 0.035),
-        variant === "hint" ? SUCCESS : ACCENT,
-        0.35,
-      );
-      bg.strokeRoundedRect(-half - 4, -half - 4, size + 8, size + 8, radius + 4);
-    }
-
-    if (variant === "hole") {
+      // The question slot is a dark sunken well with a blinking prompt.
+      wellRect(bg, -half, -half, s, s, COL.titleDeep, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
+      ditherFill(bg, -half + 2, -half + 2, s - 4, s - 4, COL.titleDeep, COL.title, DITHER.check50, 4);
       node.mark
-        .setVisible(true)
+        .setVisible(this.blinkOn)
         .setText("?")
         .setPosition(0, 0)
-        .setFontSize(Math.round(size * 0.42))
-        .setColor(TEXT_ACCENT);
+        .setFontSize(s >= 56 ? 32 : 24)
+        .setColor(hex(COL.accent));
       return;
     }
 
-    if (value) this.drawShape(node.icon, value, size);
+    let fill: number = COL.frame;
+    let light: number = COL.frameLight;
+    let dark: number = COL.frameDark;
+    let raised = true;
+    let shapeMode: ShapeMode = "color";
 
-    if (variant === "right") {
-      node.mark
-        .setVisible(true)
-        .setText("\u2713")
-        .setPosition(half - size * 0.13, -half + size * 0.13)
-        .setFontSize(Math.round(size * 0.24))
-        .setColor(TEXT_SUCCESS);
+    if (variant === "option" || variant === "selected" || variant === "hint") {
+      fill = COL.key;
+    } else if (variant === "answer" || variant === "right") {
+      fill = COL.ok;
+      light = COL.okLight;
+      dark = COL.okDeep;
+      shapeMode = "inverse";
     } else if (variant === "wrong") {
-      node.mark
-        .setVisible(true)
-        .setText("\u2715")
-        .setPosition(half - size * 0.13, -half + size * 0.13)
-        .setFontSize(Math.round(size * 0.22))
-        .setColor(TEXT_DANGER);
+      fill = COL.bad;
+      light = COL.badLight;
+      dark = COL.badDeep;
+      shapeMode = "inverse";
+    } else if (variant === "cut" || variant === "dim") {
+      fill = COL.silverLight;
+      light = COL.frame;
+      dark = COL.frameDark;
+      raised = false;
+      shapeMode = "muted";
     }
 
-    if (optionIndex >= 0) {
-      const badgeWidth = Math.max(16, size * 0.24);
-      const badgeHeight = Math.max(14, size * 0.2);
-      const badgeX = -half + size * 0.06;
-      const badgeY = -half + size * 0.06;
-      bg.fillStyle(0x0b1220, 0.85);
-      bg.fillRoundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5);
-      bg.lineStyle(1, EDGE, 0.9);
-      bg.strokeRoundedRect(badgeX, badgeY, badgeWidth, badgeHeight, 5);
-      node.badge
-        .setVisible(true)
-        .setText(String(optionIndex + 1))
-        .setPosition(badgeX + badgeWidth / 2, badgeY + badgeHeight / 2)
-        .setFontSize(Math.max(9, Math.round(size * 0.12)))
-        .setColor(TEXT_MUTED);
+    bevelRect(bg, -half, -half, s, s, { fill, light, dark, raised, thickness: 2 });
+
+    if (variant === "cut") {
+      ditherFill(bg, -half + 2, -half + 2, s - 4, s - 4, fill, COL.gray, DITHER.check25, 4);
     }
+
+    if (value) this.drawShape(node.icon, value, s, shapeMode);
+    if (optionIndex >= 0) this.drawBadge(node, s, variant, optionIndex);
+
+    if (variant === "right") this.drawMark(bg, s, "check");
+    else if (variant === "wrong") this.drawMark(bg, s, "cross");
+
+    if (variant === "selected") this.drawBrackets(bg, s, COL.title);
+    else if (variant === "hint") this.drawBrackets(bg, s, COL.reward);
   }
 
-  private drawShape(g: Phaser.GameObjects.Graphics, value: PatternTile, size: number): void {
-    const palette = PALETTE[value.color];
-    const radius = size * 0.24;
-    g.fillStyle(palette.fill, 1);
-    g.lineStyle(Math.max(2, size * 0.03), palette.edge, 1);
+  private drawShape(
+    g: Phaser.GameObjects.Graphics,
+    value: PatternTile,
+    size: number,
+    mode: ShapeMode,
+  ): void {
+    const palette = TILE_COLORS[value.color];
+    const fill =
+      mode === "inverse" ? VGA.white : mode === "muted" ? MIX.silverLight : palette.fill;
+    const edge = mode === "inverse" ? VGA.black : mode === "muted" ? COL.gray : palette.edge;
+    const radius = Math.max(5, Math.floor(size * 0.25));
 
     switch (value.shape) {
       case "circle":
-        g.fillCircle(0, 0, radius);
-        g.strokeCircle(0, 0, radius);
+        pixelEllipse(g, 0, 0, radius, radius, edge);
+        if (radius > 3) pixelEllipse(g, 0, 0, radius - 2, radius - 2, fill);
         break;
       case "square":
-        g.fillRoundedRect(-radius, -radius, radius * 2, radius * 2, radius * 0.3);
-        g.strokeRoundedRect(-radius, -radius, radius * 2, radius * 2, radius * 0.3);
+        pixelRect(g, -radius, -radius, radius * 2, radius * 2, edge);
+        pixelRect(g, -radius + 2, -radius + 2, radius * 2 - 4, radius * 2 - 4, fill);
         break;
-      case "triangle": {
-        const points = [
-          new Phaser.Math.Vector2(0, -radius),
-          new Phaser.Math.Vector2(radius * 0.95, radius * 0.8),
-          new Phaser.Math.Vector2(-radius * 0.95, radius * 0.8),
-        ];
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
+      case "triangle":
+        fillPolygon(g, shapePoints("triangle", radius + 1), edge);
+        fillPolygon(g, shapePoints("triangle", radius - 1), fill);
         break;
-      }
-      case "diamond": {
-        const points = [
-          new Phaser.Math.Vector2(0, -radius),
-          new Phaser.Math.Vector2(radius, 0),
-          new Phaser.Math.Vector2(0, radius),
-          new Phaser.Math.Vector2(-radius, 0),
-        ];
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
+      case "diamond":
+        fillPolygon(g, shapePoints("diamond", radius + 1), edge);
+        fillPolygon(g, shapePoints("diamond", radius - 1), fill);
         break;
-      }
-      case "star": {
-        const points = starPoints(radius);
-        g.fillPoints(points, true);
-        g.strokePoints(points, true);
+      case "star":
+        fillPolygon(g, shapePoints("star", radius + 1), edge);
+        fillPolygon(g, shapePoints("star", radius - 1), fill);
         break;
-      }
     }
+  }
+
+  private drawBadge(
+    node: TileNode,
+    size: number,
+    variant: TileVariant,
+    optionIndex: number,
+  ): void {
+    const half = Math.floor(size / 2);
+    const width = Math.max(16, Math.floor(size * 0.26));
+    const height = Math.max(14, Math.floor(size * 0.22));
+    const x = -half + 4;
+    const y = -half + 4;
+    const filled = variant === "right" || variant === "wrong";
+    const face = filled ? (variant === "right" ? COL.okDeep : COL.badDeep) : COL.paper;
+
+    wellRect(node.icon, x, y, width, height, face, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+    node.badge
+      .setVisible(true)
+      .setText(String(optionIndex + 1))
+      .setPosition(x + Math.floor(width / 2), y + Math.floor(height / 2))
+      .setColor(hex(filled ? VGA.white : COL.muted));
+  }
+
+  private drawMark(g: Phaser.GameObjects.Graphics, size: number, kind: "check" | "cross"): void {
+    const half = Math.floor(size / 2);
+    const x = half - Math.max(9, Math.floor(size * 0.2));
+    const y = -half + Math.max(5, Math.floor(size * 0.14));
+    if (kind === "check") {
+      pixelLine(g, x, y + 3, x + 2, y + 5, VGA.white, 2);
+      pixelLine(g, x + 2, y + 5, x + 7, y, VGA.white, 2);
+    } else {
+      pixelLine(g, x, y, x + 6, y + 6, VGA.white, 2);
+      pixelLine(g, x + 6, y, x, y + 6, VGA.white, 2);
+    }
+  }
+
+  private drawBrackets(g: Phaser.GameObjects.Graphics, size: number, color: number): void {
+    const half = Math.floor(size / 2);
+    const t = 2;
+    const offset = 2;
+    const len = Math.max(6, Math.min(10, Math.floor(size * 0.18)));
+    const x0 = -half - offset;
+    const y0 = -half - offset;
+    const x1 = half + offset;
+    const y1 = half + offset;
+    pixelRect(g, x0, y0, len, t, color);
+    pixelRect(g, x0, y0, t, len, color);
+    pixelRect(g, x1 - len, y0, len, t, color);
+    pixelRect(g, x1 - t, y0, t, len, color);
+    pixelRect(g, x0, y1 - t, len, t, color);
+    pixelRect(g, x0, y1 - len, t, len, color);
+    pixelRect(g, x1 - len, y1 - t, len, t, color);
+    pixelRect(g, x1 - t, y1 - len, t, len, color);
+  }
+
+  /* ------------------------------- blink ------------------------------- */
+
+  private stepBlink(delta: number): void {
+    if (this.session.phase !== "playing") return;
+    this.blinkMs += Math.max(0, delta);
+    if (this.blinkMs < BLINK_MS) return;
+    this.blinkMs -= BLINK_MS;
+    this.blinkOn = !this.blinkOn;
+    this.seqTiles[4]?.mark.setVisible(this.blinkOn);
+  }
+
+  private resetBlink(): void {
+    this.blinkMs = 0;
+    this.blinkOn = true;
   }
 
   /* ------------------------------- flow ------------------------------- */
@@ -547,6 +937,7 @@ export class PatternPartyScene extends Phaser.Scene {
     this.selection = 0;
     this.selectionVisible = false;
     this.cancelAuto();
+    this.resetBlink();
     this.sync();
     this.updateHud();
     if (this.session.levelIndex === CAMPAIGN_LEVELS + 1) {
@@ -693,6 +1084,7 @@ export class PatternPartyScene extends Phaser.Scene {
       "best",
       session.bestLevel > 0 ? `L${session.bestLevel} \u00b7 ${session.bestScore}` : String(session.bestScore),
     );
+    this.titleMeta?.setText(`LV ${session.levelLabel}`);
   }
 
   private announce(text: string): void {
@@ -700,86 +1092,72 @@ export class PatternPartyScene extends Phaser.Scene {
     if (!toast) return;
     toast.setText(text).setAlpha(1);
     this.tweens.killTweensOf(toast);
-    this.tweens.add({ targets: toast, alpha: 0, delay: 1200, duration: 450 });
+    this.tweens.add({
+      targets: toast,
+      alpha: 0,
+      delay: 1200,
+      duration: 450,
+      ease: steppedEase,
+    });
   }
 
+  /** Stepped pixel confetti: square pieces, discrete frames, no easing curve. */
   private burst(): void {
     const hole = this.seqTiles[4];
     if (!hole) return;
-    const x = hole.container.x;
-    const y = hole.container.y;
-    const colors = ["#fbbf24", "#f472b6", "#34d399", "#60a5fa", "#a78bfa"];
-    for (let index = 0; index < 10; index += 1) {
-      const angle = (Math.PI / 5) * index + 0.31;
-      const distance = 58 + (index % 3) * 24;
-      const star = this.add
-        .text(x, y, "\u2605", {
-          fontFamily: MONO_FONT,
-          fontSize: "18px",
-          color: colors[index % colors.length] ?? "#fbbf24",
-        })
+    const x = Math.round(hole.container.x);
+    const y = Math.round(hole.container.y);
+    const colors = [VGA.yellow, VGA.magenta, VGA.lime, VGA.cyan, VGA.red, VGA.white];
+    for (let index = 0; index < 16; index += 1) {
+      const size = 4 + (index % 3) * 2;
+      const piece = this.add
+        .rectangle(x, y, size, size, colors[index % colors.length] ?? VGA.yellow)
         .setOrigin(0.5);
+      const angle = (Math.PI * 2 * index) / 16 + 0.2;
+      const distance = 58 + (index % 4) * 22;
       this.tweens.add({
-        targets: star,
-        x: x + Math.cos(angle) * distance,
-        y: y + Math.sin(angle) * distance,
+        targets: piece,
+        x: Math.round(x + Math.cos(angle) * distance),
+        y: Math.round(y + Math.sin(angle) * distance + 28),
         alpha: 0,
-        duration: 850,
-        ease: "Cubic.easeOut",
-        onComplete: () => star.destroy(),
+        duration: 700 + (index % 3) * 120,
+        ease: steppedEase,
+        onComplete: () => piece.destroy(),
       });
     }
   }
 }
 
-function starPoints(radius: number): Phaser.Math.Vector2[] {
-  const points: Phaser.Math.Vector2[] = [];
+function steppedEase(t: number): number {
+  return Math.floor(t * 5) / 5;
+}
+
+/** Outer points for the shape sprites; radius is measured in pixels. */
+function shapePoints(
+  shape: "triangle" | "diamond" | "star",
+  radius: number,
+): Array<[number, number]> {
+  if (shape === "triangle") {
+    const side = Math.round(radius * 0.95);
+    return [
+      [0, -radius],
+      [side, Math.round(radius * 0.8)],
+      [-side, Math.round(radius * 0.8)],
+    ];
+  }
+  if (shape === "diamond") {
+    return [
+      [0, -radius],
+      [radius, 0],
+      [0, radius],
+      [-radius, 0],
+    ];
+  }
+  const points: Array<[number, number]> = [];
   for (let index = 0; index < 10; index += 1) {
     const angle = -Math.PI / 2 + (index * Math.PI) / 5;
-    const length = index % 2 === 0 ? radius : radius * 0.45;
-    points.push(new Phaser.Math.Vector2(Math.cos(angle) * length, Math.sin(angle) * length));
+    const length = index % 2 === 0 ? radius : Math.round(radius * 0.45);
+    points.push([Math.round(Math.cos(angle) * length), Math.round(Math.sin(angle) * length)]);
   }
   return points;
-}
-
-function dashedLine(
-  g: Phaser.GameObjects.Graphics,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  dash: number,
-  gap: number,
-): void {
-  const length = Math.hypot(x2 - x1, y2 - y1);
-  if (length <= 0) return;
-  const ux = (x2 - x1) / length;
-  const uy = (y2 - y1) / length;
-  for (let position = 0; position < length; position += dash + gap) {
-    const end = Math.min(position + dash, length);
-    g.lineBetween(x1 + ux * position, y1 + uy * position, x1 + ux * end, y1 + uy * end);
-  }
-}
-
-function drawDashedRoundedRect(
-  g: Phaser.GameObjects.Graphics,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  const dash = Math.max(4, radius * 0.75);
-  const gap = dash * 0.8;
-  dashedLine(g, x + radius, y, x + width - radius, y, dash, gap);
-  dashedLine(g, x + width, y + radius, x + width, y + height - radius, dash, gap);
-  dashedLine(g, x + width - radius, y + height, x + radius, y + height, dash, gap);
-  dashedLine(g, x, y + height - radius, x, y + radius, dash, gap);
-
-  g.beginPath();
-  g.arc(x + width - radius, y + radius, radius, -Math.PI / 2, 0);
-  g.arc(x + width - radius, y + height - radius, radius, 0, Math.PI / 2);
-  g.arc(x + radius, y + height - radius, radius, Math.PI / 2, Math.PI);
-  g.arc(x + radius, y + radius, radius, Math.PI, Math.PI * 1.5);
-  g.strokePath();
 }

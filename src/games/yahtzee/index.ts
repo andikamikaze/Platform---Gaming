@@ -182,6 +182,7 @@ export const yahtzeeGame: GameDefinition = {
     name: "Yahtzee",
     category: "casino",
     catLabel: "Casino",
+    pixelArt: true,
     description:
       "Roll up to 3 times, hold your best dice and fill 13 boxes against the bot. +35 upper bonus, +100 Yahtzee bonus and Joker rules. 100 levels, then endless 101+.",
     modes: ["soloBot", "room"],

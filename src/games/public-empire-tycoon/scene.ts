@@ -1,11 +1,37 @@
 /*
  * Phaser view for Public Empire Tycoon. Rules live in logic.ts and campaign
- * state in session.ts; this file draws the transit map, the economy panels and
- * the touch buttons, and turns pointer, keyboard and pad input into actions.
- * HUD, pause and dialogs come from the shared GameShell.
+ * state in session.ts; this file draws the city-services board, the ledger
+ * panels and the action buttons, and turns pointer, keyboard and pad input into
+ * actions. HUD, pause and dialogs come from the shared GameShell.
+ *
+ * Visuals follow the shared pixel kit: a city hall office on a dithered teal
+ * desktop. The transit map is a paper plan with service counters and stamped
+ * buses, the ledger panels are raised silver with numbers in sunken wells, the
+ * satisfaction panel carries the public-trust meter, and the permit docket
+ * tracks the level. Colours are VGA/MIX steps from the cartridge; no alpha,
+ * no gradients, no rounded chrome.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { cheatAction, cheatSection } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -15,28 +41,49 @@ import {
   routeDemand,
   upgradeCostOf,
   type SimBus,
+  type SimState,
+  type SimStop,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { PublicEmpireSession, type CheatKind, type PublicEmpireResult } from "./session";
 
 const VIEW_W = 960;
 const VIEW_H = 540;
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
-/* Shell theme tokens for panels, bars and labels. */
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x0f172a;
-const EDGE = tokenColor("color-border", "dark") ?? 0x1e293b;
-const TEXT = tokenValue("color-text", "dark") || "#e2e8f0";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT = tokenValue("accent", "dark") || "#38bdf8";
-const ACCENT_HEX = tokenColor("accent", "dark") ?? 0x38bdf8;
-const SUCCESS = tokenValue("color-success", "dark") || "#4ade80";
-const SUCCESS_HEX = tokenColor("color-success", "dark") ?? 0x4ade80;
-const DANGER_HEX = tokenColor("color-danger", "dark") ?? 0xf87171;
-const WARN = tokenValue("color-warning", "dark") || "#fbbf24";
-const WARN_HEX = tokenColor("color-warning", "dark") ?? 0xfbbf24;
+/* Cartridge roles: navy field, white surface, yellow accent. */
+const C = cartridge("public-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const RIVAL = C.rival;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
+/* OS 9x chrome for the city hall office. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const DESK = VGA.teal;
+const DESK_DEEP = MIX.deepTeal;
+
+/* Cached dither tiles: the desktop and the paper map are baked once. */
+const TEX_DESK = "public-empire-desk";
+const TEX_PAPER = "public-empire-paper";
+
+/* Office geometry, in world space. */
+const LEDGER = { x: 8, y: 8, w: 306, h: 96 } as const;
+const SATISFACTION = { x: 322, y: 8, w: 226, h: 96 } as const;
+const DOCKET = { x: 556, y: 8, w: 396, h: 96 } as const;
+const MAP_WIN = { x: 8, y: 108, w: 944, h: 344 } as const;
+const MAP_VIEW = { x: 14, y: 126, w: 932, h: 320 } as const;
 const BUTTON_TOP = 466;
 const BUTTON_HEIGHT = 58;
 const BUTTON_MARGIN = 12;
@@ -48,6 +95,62 @@ const ROUTE_ACTIONS = [
   { control: "route2", routeId: 2, title: "BLUE ROUTE" },
   { control: "route3", routeId: 3, title: "GREEN ROUTE" },
 ] as const;
+
+/* City blocks drawn on the plan; the park replaces one of them. */
+const PARK = { x: 40, y: 312, w: 130, h: 56 } as const;
+const MAP_BLOCKS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [40, 204, 168, 44],
+  [232, 204, 120, 44],
+  [576, 204, 140, 44],
+  [760, 204, 120, 44],
+  [40, 256, 120, 44],
+  [704, 256, 116, 44],
+  [200, 312, 150, 56],
+  [520, 312, 150, 56],
+  [700, 312, 110, 56],
+  [840, 312, 80, 56],
+];
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  /* City hall: dome, pediment and a colonnade. */
+  hall: [
+    "........#........",
+    ".......###.......",
+    "......#####......",
+    ".....#######.....",
+    "....#########....",
+    "...###########...",
+    "..#############..",
+    "..#.#.#.#.#.#.#..",
+    "..#.#.#.#.#.#.#..",
+    "..#.#.#.#.#.#.#..",
+    "..#############..",
+    "..#############..",
+  ],
+  /* Municipal seal: a four-point star inside a ring. */
+  seal: [
+    "....#....",
+    "...###...",
+    "#########",
+    ".#######.",
+    "..#####..",
+    ".#######.",
+    "#########",
+    "...###...",
+    "....#....",
+  ],
+  /* Upgrade: an up arrow. */
+  up: [
+    "...#...",
+    "..###..",
+    ".#####.",
+    "#######",
+    "...#...",
+    "...#...",
+    "...#...",
+  ],
+} as const;
 
 interface Rect {
   x: number;
@@ -68,9 +171,15 @@ export interface PublicEmpireSceneHooks {
 
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
-function hexColor(value: string): number {
-  const parsed = Number.parseInt(value.replace("#", ""), 16);
-  return Number.isFinite(parsed) ? parsed : 0x94a3b8;
+function clip(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/* Route identity on the map and on the buttons stays one colour family. */
+function routeColor(routeId: number): number {
+  if (routeId === 1) return VGA.red;
+  if (routeId === 2) return VGA.blue;
+  return VGA.green;
 }
 
 function buttonRect(index: number): Rect {
@@ -84,6 +193,7 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
   private readonly session: PublicEmpireSession;
 
   private world: Phaser.GameObjects.Container | null = null;
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private mapG: Phaser.GameObjects.Graphics | null = null;
   private uiG: Phaser.GameObjects.Graphics | null = null;
 
@@ -100,6 +210,7 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
   private reputationText: Phaser.GameObjects.Text | null = null;
   private bestText: Phaser.GameObjects.Text | null = null;
   private fleetText: Phaser.GameObjects.Text | null = null;
+  private progressText: Phaser.GameObjects.Text | null = null;
   private statusText: Phaser.GameObjects.Text | null = null;
   private statusTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -124,11 +235,29 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESK_DEEP);
+    const deskKey = patternTexture(this, TEX_DESK, DESK, DESK_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, deskKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
     this.world = this.add.container(0, 0);
-    this.mapG = this.add.graphics();
-    this.uiG = this.add.graphics();
-    this.world.add([this.mapG, this.uiG]);
+
+    /* Chrome first, then the paper plan over the map well, then the plan ink. */
+    const uiG = this.add.graphics();
+    this.uiG = uiG;
+    this.world.add(uiG);
+
+    const paperKey = patternTexture(this, TEX_PAPER, SURFACE, SURFACE_DEEP, DITHER.check25, 2);
+    this.world.add(
+      this.add.tileSprite(MAP_VIEW.x, MAP_VIEW.y, MAP_VIEW.w, MAP_VIEW.h, paperKey).setOrigin(0, 0),
+    );
+
+    const mapG = this.add.graphics();
+    this.mapG = mapG;
+    this.world.add(mapG);
+
     this.createStopTexts();
     this.createHeaderTexts();
     this.createButtonTexts();
@@ -272,6 +401,7 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     if (!this.world) return;
     const width = this.scale.width;
     const height = this.scale.height;
+    this.wall?.setSize(width, height);
     this.fit = Math.min(width / VIEW_W, height / VIEW_H);
     this.offset = { x: (width - VIEW_W * this.fit) / 2, y: (height - VIEW_H * this.fit) / 2 };
     this.world.setScale(this.fit).setPosition(this.offset.x, this.offset.y);
@@ -378,52 +508,68 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     g.clear();
     const state = this.session.state;
 
-    g.fillStyle(PANEL, 0.65);
-    g.fillRoundedRect(24, 118, VIEW_W - 48, 330, 10);
-    g.lineStyle(1, EDGE, 0.9);
-    g.strokeRoundedRect(24, 118, VIEW_W - 48, 330, 10);
+    this.drawBlocks(g);
+    this.drawStreets(g, state);
+    this.drawRoutes(g, state);
+    for (const stop of state.stops) this.drawStop(g, stop);
+    for (const bus of state.buses) this.drawBus(g, bus);
+    this.drawCompass(g);
+  }
 
-    /* Routes: dashed loop through their stops, like the legacy canvas. */
+  private drawBlocks(g: Phaser.GameObjects.Graphics): void {
+    MAP_BLOCKS.forEach(([x, y, w, h], index) => {
+      pixelRect(g, x, y, w, h, MIX.silverLight);
+      if (index % 3 === 0) ditherFill(g, x, y, w, h, SURFACE, SURFACE_DEEP, DITHER.check25, 2);
+      bevelRect(g, x, y, w, h, { light: PAPER, dark: PROP, thickness: 1 });
+    });
+
+    ditherFill(g, PARK.x, PARK.y, PARK.w, PARK.h, RIVAL, MIX.deepGreen, DITHER.check50, 4);
+    bevelRect(g, PARK.x, PARK.y, PARK.w, PARK.h, { light: PAPER, dark: PROP, thickness: 1 });
+    pixelRect(g, PARK.x + 6, PARK.y + 30, PARK.w - 12, 6, PAPER);
+    const trees: ReadonlyArray<readonly [number, number]> = [
+      [PARK.x + 22, PARK.y + 18],
+      [PARK.x + 46, PARK.y + 14],
+      [PARK.x + 98, PARK.y + 16],
+      [PARK.x + 112, PARK.y + 40],
+    ];
+    for (const [x, y] of trees) {
+      pixelEllipse(g, x, y + 2, 8, 5, MIX.deepGreen);
+      pixelEllipse(g, x, y, 6, 4, VGA.green);
+      pixelRect(g, x - 1, y + 4, 2, 4, MIX.brown);
+    }
+  }
+
+  private drawStreets(g: Phaser.GameObjects.Graphics, state: SimState): void {
     for (const route of state.routes) {
-      const color = hexColor(route.color);
-      g.lineStyle(4, color, 0.95);
-      const points = route.stopIds
-        .map((id) => state.stops.find((stop) => stop.id === id))
-        .filter((stop): stop is NonNullable<typeof stop> => Boolean(stop));
+      const points = this.routePoints(route);
       for (let index = 0; index < points.length; index += 1) {
         const from = points[index];
         const to = points[(index + 1) % points.length];
-        if (from && to) this.dashedLine(g, from.x, from.y, to.x, to.y, 10, 10);
+        if (!from || !to) continue;
+        pixelLine(g, from.x, from.y, to.x, to.y, VGA.gray, 8);
+        pixelLine(g, from.x, from.y, to.x, to.y, PAPER, 6);
       }
     }
+  }
 
-    /* Stops and overflow rings. */
-    for (const stop of state.stops) {
-      g.fillStyle(0x334155, 1);
-      g.fillCircle(stop.x, stop.y, 13);
-      g.lineStyle(2, 0x94a3b8, 1);
-      g.strokeCircle(stop.x, stop.y, 13);
-      if (stop.passengers / stop.capacity >= 0.85) {
-        g.lineStyle(2, DANGER_HEX, 1);
-        g.strokeCircle(stop.x, stop.y, 18);
-      }
-      if (stop.passengers > 0) {
-        g.fillStyle(WARN_HEX, 1);
-        g.fillCircle(stop.x, stop.y - 26, 6 + Math.min(stop.passengers, 8));
+  private drawRoutes(g: Phaser.GameObjects.Graphics, state: SimState): void {
+    for (const route of state.routes) {
+      const color = routeColor(route.id);
+      const points = this.routePoints(route);
+      for (let index = 0; index < points.length; index += 1) {
+        const from = points[index];
+        const to = points[(index + 1) % points.length];
+        if (!from || !to) continue;
+        this.dashedLine(g, from.x, from.y, to.x, to.y, 10, 8, color);
       }
     }
+  }
 
-    /* Buses on top of the routes. */
-    for (const bus of state.buses) {
-      const position = this.busPosition(bus);
-      if (!position) continue;
-      const route = state.routes.find((item) => item.id === bus.routeId);
-      const color = route ? hexColor(route.color) : 0x94a3b8;
-      g.fillStyle(color, 1);
-      g.fillRoundedRect(position.x - 15, position.y - 11, 30, 22, 5);
-      g.lineStyle(2, 0xffffff, 0.9);
-      g.strokeRoundedRect(position.x - 15, position.y - 11, 30, 22, 5);
-    }
+  private routePoints(route: { stopIds: readonly number[] }): SimStop[] {
+    const stops = this.session.state.stops;
+    return route.stopIds
+      .map((id) => stops.find((stop) => stop.id === id))
+      .filter((stop): stop is SimStop => Boolean(stop));
   }
 
   private dashedLine(
@@ -434,6 +580,7 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     by: number,
     dash: number,
     gap: number,
+    color: number,
   ): void {
     const dx = bx - ax;
     const dy = by - ay;
@@ -443,8 +590,87 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     const uy = dy / length;
     for (let distance = 0; distance < length; distance += dash + gap) {
       const end = Math.min(length, distance + dash);
-      g.lineBetween(ax + ux * distance, ay + uy * distance, ax + ux * end, ay + uy * end);
+      pixelLine(g, ax + ux * distance, ay + uy * distance, ax + ux * end, ay + uy * end, color, 2);
     }
+  }
+
+  /** One stop: a service counter with its queue and an overflow ring. */
+  private drawStop(g: Phaser.GameObjects.Graphics, stop: SimStop): void {
+    const x = Math.round(stop.x);
+    const y = Math.round(stop.y);
+    const w = 44;
+    const h = 28;
+    const left = x - w / 2;
+    const top = y - h / 2;
+    const pressure = stop.passengers / Math.max(1, stop.capacity);
+    const overflowing = pressure >= 0.85;
+
+    hardShadow(g, left, top, w, h, 2, INK);
+    bevelRect(g, left, top, w, h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, left + 2, top + 2, w - 4, 5, TITLE);
+    const pediment: ReadonlyArray<readonly [number, number]> = [
+      [left + 8, top + 2],
+      [x, top - 5],
+      [left + w - 8, top + 2],
+    ];
+    fillPolygon(g, pediment, TITLE);
+    pixelRect(g, x - 13, y - 4, 26, 8, ACCENT);
+    pixelRect(g, x - 13, y - 4, 26, 2, PAPER);
+    pixelRect(g, x - 4, y + 8, 8, 6, FIELD);
+    pixelRect(g, left + 4, y + 5, 3, 8, PROP);
+    pixelRect(g, left + w - 7, y + 5, 3, 8, PROP);
+
+    if (overflowing) pixelEllipseOutline(g, x, y, 30, 22, DANGER, 2);
+
+    const queue = Math.min(stop.passengers, 6);
+    for (let index = 0; index < queue; index += 1) {
+      pixelRect(g, x - queue * 3 + index * 6, y - 22, 3, 3, ACCENT);
+    }
+  }
+
+  /** One bus: a route-coloured coach with a destination sign for its load. */
+  private drawBus(g: Phaser.GameObjects.Graphics, bus: SimBus): void {
+    const position = this.busPosition(bus);
+    if (!position) return;
+    const route = this.session.state.routes.find((item) => item.id === bus.routeId);
+    const color = route ? routeColor(route.id) : PROP;
+    const x = Math.round(position.x);
+    const y = Math.round(position.y);
+
+    hardShadow(g, x - 17, y - 10, 34, 20, 1, INK);
+    bevelRect(g, x - 17, y - 10, 34, 20, {
+      fill: color,
+      light: CHROME_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    pixelRect(g, x - 15, y - 6, 5, 6, PAPER);
+    pixelRect(g, x - 15, y + 2, 5, 4, TITLE_DEEP);
+    wellRect(g, x - 9, y - 7, 18, 14, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    pixelRect(g, x - 11, y + 10, 5, 3, INK);
+    pixelRect(g, x + 6, y + 10, 5, 3, INK);
+  }
+
+  private drawCompass(g: Phaser.GameObjects.Graphics): void {
+    const cx = 906;
+    const cy = 150;
+    pixelEllipseOutline(g, cx, cy, 13, 13, VGA.gray, 1);
+    const needle: ReadonlyArray<readonly [number, number]> = [
+      [cx, cy - 9],
+      [cx - 4, cy + 2],
+      [cx + 4, cy + 2],
+    ];
+    fillPolygon(g, needle, TITLE);
+    pixelRect(g, cx - 1, cy + 2, 2, 7, PROP);
   }
 
   private busPosition(bus: SimBus): { x: number; y: number } | null {
@@ -468,44 +694,159 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     const state = this.session.state;
     const level = this.session.level;
 
-    /* Header cards. */
-    g.fillStyle(PANEL, 0.92);
-    g.fillRoundedRect(12, 10, 440, 96, 8);
-    g.fillRoundedRect(468, 10, 480, 96, 8);
-    g.lineStyle(1, EDGE, 1);
-    g.strokeRoundedRect(12, 10, 440, 96, 8);
-    g.strokeRoundedRect(468, 10, 480, 96, 8);
+    /* Header windows. */
+    this.panelFrame(g, LEDGER.x, LEDGER.y, LEDGER.w, LEDGER.h);
+    this.panelFrame(g, SATISFACTION.x, SATISFACTION.y, SATISFACTION.w, SATISFACTION.h);
+    this.panelFrame(g, DOCKET.x, DOCKET.y, DOCKET.w, DOCKET.h);
 
-    /* Money progress and reputation bars. */
-    const moneyPct = clamp(state.money / level.targetMoney, 0, 1);
-    g.fillStyle(0xffffff, 0.12);
-    g.fillRect(482, 46, 344, 8);
-    g.fillStyle(SUCCESS_HEX, 1);
-    g.fillRect(482, 46, 344 * moneyPct, 8);
+    /* Tax ledger wells. */
+    const rows = [20, 42, 62, 82];
+    rows.forEach((rowY, index) => {
+      wellRect(g, LEDGER.x + 72, LEDGER.y + rowY, LEDGER.w - 80, index === 0 ? 20 : 18, PAPER, {
+        light: CHROME_LIGHT,
+        dark: SURFACE_DEEP,
+        thickness: 1,
+      });
+    });
 
+    /* Public satisfaction: rating well and trust meter. */
+    wellRect(g, SATISFACTION.x + 72, SATISFACTION.y + 24, SATISFACTION.w - 80, 20, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    wellRect(g, SATISFACTION.x + 72, SATISFACTION.y + 48, SATISFACTION.w - 80, 14, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
     const repPct = clamp(state.reputation / 100, 0, 1);
-    g.fillStyle(0xffffff, 0.12);
-    g.fillRect(570, 60, 160, 8);
-    g.fillStyle(repPct > 0.6 ? SUCCESS_HEX : repPct > 0.3 ? WARN_HEX : DANGER_HEX, 1);
-    g.fillRect(570, 60, 160 * repPct, 8);
+    this.segmentedBar(
+      g,
+      SATISFACTION.x + 76,
+      SATISFACTION.y + 51,
+      SATISFACTION.w - 88,
+      8,
+      repPct,
+      repPct > 0.6 ? REWARD : repPct > 0.3 ? VGA.yellow : DANGER,
+    );
+    stampSprite(g, ICONS.seal, { "#": ACCENT }, SATISFACTION.x + SATISFACTION.w - 14, SATISFACTION.y + 76, 1);
 
-    /* Action buttons. */
-    for (let index = 0; index < BUTTON_COUNT; index += 1) {
-      const rect = buttonRect(index);
-      const enabled = this.buttonEnabled(index);
-      g.fillStyle(enabled ? PANEL : 0x111827, enabled ? 1 : 0.55);
-      g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-      g.lineStyle(1, index === 3 ? ACCENT_HEX : EDGE, enabled ? 1 : 0.5);
-      g.strokeRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-      if (index < 3) {
-        const routeId = ROUTE_ACTIONS[index]?.routeId;
-        const route = state.routes.find((item) => item.id === routeId);
-        if (route) {
-          g.fillStyle(hexColor(route.color), enabled ? 1 : 0.45);
-          g.fillRoundedRect(rect.x + 10, rect.y + 12, 5, rect.h - 24, 2);
-        }
-      }
+    /* Permit docket: money progress. */
+    wellRect(g, DOCKET.x + 72, DOCKET.y + 76, DOCKET.w - 88, 14, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    const moneyPct = clamp(state.money / Math.max(1, level.targetMoney), 0, 1);
+    this.segmentedBar(
+      g,
+      DOCKET.x + 76,
+      DOCKET.y + 79,
+      DOCKET.w - 96,
+      8,
+      moneyPct,
+      moneyPct >= 1 ? REWARD : ACCENT,
+    );
+    stampSprite(g, ICONS.seal, { "#": ACCENT }, DOCKET.x + DOCKET.w - 14, DOCKET.y + 12, 1);
+
+    /* Transit map window and paper well. */
+    this.mapWindow(g);
+
+    /* Action bar. */
+    for (let index = 0; index < BUTTON_COUNT; index += 1) this.drawButton(g, index);
+  }
+
+  /** Raised silver window with a navy title bar and a sunken content well. */
+  private panelFrame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    hardShadow(g, x, y, w, h, 3, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, w - 4, 18, TITLE);
+    pixelRect(g, x + 2, y + 20, w - 4, 1, TITLE_DEEP);
+  }
+
+  private mapWindow(g: Phaser.GameObjects.Graphics): void {
+    hardShadow(g, MAP_WIN.x, MAP_WIN.y, MAP_WIN.w, MAP_WIN.h, 3, INK);
+    bevelRect(g, MAP_WIN.x, MAP_WIN.y, MAP_WIN.w, MAP_WIN.h, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, MAP_WIN.x + 2, MAP_WIN.y + 2, MAP_WIN.w - 4, 14, TITLE);
+    pixelRect(g, MAP_WIN.x + 2, MAP_WIN.y + 16, MAP_WIN.w - 4, 1, TITLE_DEEP);
+    bevelRect(g, MAP_VIEW.x - 2, MAP_VIEW.y - 2, MAP_VIEW.w + 4, MAP_VIEW.h + 4, {
+      raised: false,
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
+  }
+
+  private drawButton(g: Phaser.GameObjects.Graphics, index: number): void {
+    const rect = buttonRect(index);
+    const enabled = this.buttonEnabled(index);
+    const primary = index === 3;
+
+    hardShadow(g, rect.x, rect.y, rect.w, rect.h, 2, INK);
+    bevelRect(g, rect.x, rect.y, rect.w, rect.h, {
+      fill: primary ? TITLE : SURFACE,
+      light: primary ? ACCENT : CHROME_LIGHT,
+      dark: primary ? TITLE_DEEP : CHROME_DARK,
+      thickness: 2,
+    });
+    if (!enabled) {
+      ditherFill(
+        g,
+        rect.x + 2,
+        rect.y + 2,
+        rect.w - 4,
+        rect.h - 4,
+        primary ? TITLE : SURFACE,
+        primary ? TITLE_DEEP : SURFACE_DEEP,
+        DITHER.check25,
+        2,
+      );
     }
+
+    wellRect(g, rect.x + 8, rect.y + 10, 12, 38, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    if (index < 3) {
+      const action = ROUTE_ACTIONS[index];
+      if (action) pixelRect(g, rect.x + 10, rect.y + 12, 8, 34, routeColor(action.routeId));
+    } else {
+      stampSprite(g, ICONS.up, { "#": enabled ? ACCENT : MUTED }, rect.x + 14, rect.y + 29, 2);
+    }
+
+    wellRect(g, rect.x + rect.w - 28, rect.y + 8, 20, 18, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+
+    /* A small state lamp: ready, waiting on money, or closed. */
+    pixelRect(
+      g,
+      rect.x + rect.w - 12,
+      rect.y + rect.h - 14,
+      6,
+      6,
+      enabled ? (primary ? REWARD : VGA.green) : this.session.over ? DANGER : SURFACE_DEEP,
+    );
   }
 
   private buttonEnabled(index: number): boolean {
@@ -520,24 +861,51 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     return state.money >= dispatchCostOf(state) && !busy;
   }
 
+  /** Blocky meter: discrete segments on a 2px grid, never a smooth gradient. */
+  private segmentedBar(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = 6;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : PROP);
+    }
+  }
+
   private syncTexts(): void {
     const state = this.session.state;
     const level = this.session.level;
     const endless = this.session.endless;
 
-    this.setText(this.eyebrowText, endless ? `LEVEL ${this.session.levelIndex} · ENDLESS` : `LEVEL ${this.session.levelIndex}/${CAMPAIGN_LEVELS}`);
+    this.setText(
+      this.eyebrowText,
+      endless ? `LEVEL ${this.session.levelIndex} · ENDLESS` : `LEVEL ${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
     this.setText(this.titleText, level.name);
-    this.setText(this.noteText, level.note ?? "");
+    this.setText(this.noteText, clip(level.note ?? "", 52));
     this.setText(this.moneyText, formatMoney(state.money));
     this.setText(this.timeText, formatTime(this.session.timeLeftSec));
-    this.setText(this.targetText, `TARGET ${formatMoney(level.targetMoney)}`);
-    this.setText(this.reputationText, `${clamp(Math.round(state.reputation), 0, 100)}%`);
+    this.setText(this.targetText, formatMoney(level.targetMoney));
     const best = this.session.best;
-    this.setText(this.bestText, `BEST ${best === null ? "—" : formatMoney(best)}`);
+    this.setText(this.bestText, best === null ? "—" : formatMoney(best));
+    this.setText(this.reputationText, `${clamp(Math.round(state.reputation), 0, 100)}%`);
     this.setText(this.fleetText, `FLEET ${state.buses.length} · UPGRADES ${state.upgrades}`);
+    const moneyPct = clamp(state.money / Math.max(1, level.targetMoney), 0, 1);
+    this.setText(this.progressText, `WIN ${Math.round(moneyPct * 100)}%`);
 
     for (const stop of state.stops) {
-      this.setText(this.stopCounts.get(stop.id) ?? null, `${stop.passengers}/${stop.capacity}`);
+      const count = this.stopCounts.get(stop.id);
+      if (!count) continue;
+      this.setText(count, `${stop.passengers}/${stop.capacity}`);
+      count.setColor(stop.passengers / Math.max(1, stop.capacity) >= 0.85 ? hex(DANGER) : hex(MUTED));
     }
 
     ROUTE_ACTIONS.forEach((action, index) => {
@@ -546,11 +914,17 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
       const cost = dispatchCostOf(state);
       this.setText(pair.title, action.title);
       this.setText(pair.detail, `${formatMoney(cost)} · ${routeDemand(state, action.routeId)} waiting`);
+      const enabled = this.buttonEnabled(index);
+      pair.title.setColor(hex(enabled ? INK : MUTED));
+      pair.detail.setColor(hex(enabled ? TITLE : MUTED));
     });
     const upgradePair = this.buttonTexts[3];
     if (upgradePair) {
       this.setText(upgradePair.title, "UPGRADE STOPS");
       this.setText(upgradePair.detail, `${formatMoney(upgradeCostOf(state))} · capacity +15`);
+      const enabled = this.buttonEnabled(3);
+      upgradePair.title.setColor(hex(enabled ? TEXT : MUTED));
+      upgradePair.detail.setColor(hex(enabled ? ACCENT : MUTED));
     }
 
     this.syncBusLabels();
@@ -561,7 +935,10 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     buses.forEach((bus, index) => {
       let label = this.busLabels[index];
       if (!label) {
-        label = this.text(0, 0, "", 10, "#ffffff", 0.5, 0.5);
+        label = this.add
+          .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+          .setOrigin(0.5, 0.5);
+        this.world?.add(label);
         this.busLabels[index] = label;
       }
       const position = this.busPosition(bus);
@@ -570,7 +947,7 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
         return;
       }
       this.setText(label, String(bus.passengers));
-      label.setPosition(position.x, position.y).setVisible(true);
+      label.setPosition(Math.round(position.x), Math.round(position.y)).setVisible(true);
     });
     for (let index = buses.length; index < this.busLabels.length; index += 1) {
       this.busLabels[index]?.setVisible(false);
@@ -587,18 +964,14 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${size}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.world?.add(node);
     return node;
@@ -606,33 +979,70 @@ export class PublicEmpireTycoonScene extends Phaser.Scene {
 
   private createStopTexts(): void {
     for (const stop of this.session.state.stops) {
-      this.text(stop.x, stop.y + 20, stop.name, 12, TEXT, 0.5, 0);
-      this.stopCounts.set(stop.id, this.text(stop.x, stop.y + 36, "0/0", 11, MUTED, 0.5, 0));
+      this.text(stop.x, stop.y + 18, stop.name, 12, INK, 0.5, 0, true);
+      this.stopCounts.set(stop.id, this.text(stop.x, stop.y + 32, "0/0", 12, MUTED, 0.5, 0));
     }
   }
 
   private createHeaderTexts(): void {
-    this.eyebrowText = this.text(26, 18, "", 10, MUTED);
-    this.titleText = this.text(26, 32, "", 17, TEXT);
-    this.noteText = this.text(26, 56, "", 11, MUTED);
-    this.noteText.setWordWrapWidth(412);
+    /* Window titles. */
+    this.text(LEDGER.x + 8, LEDGER.y + 3, "CITY HALL LEDGER", 12, TEXT, 0, 0, true);
+    this.text(SATISFACTION.x + 8, SATISFACTION.y + 3, "PUBLIC SATISFACTION", 12, TEXT, 0, 0, true);
+    this.text(DOCKET.x + 8, DOCKET.y + 3, "PERMIT DOCKET", 12, TEXT, 0, 0, true);
+    this.text(MAP_WIN.x + 8, MAP_WIN.y + 2, "CITY SERVICES · TRANSIT MAP", 12, TEXT, 0, 0, true);
+    this.statusText = this.text(
+      MAP_WIN.x + MAP_WIN.w - 8,
+      MAP_WIN.y + 2,
+      "",
+      12,
+      ACCENT,
+      1,
+      0,
+      true,
+    ).setVisible(false);
 
-    this.moneyText = this.text(482, 16, "", 20, SUCCESS);
-    this.timeText = this.text(934, 16, "", 16, TEXT, 1, 0);
-    this.targetText = this.text(700, 22, "", 10, MUTED);
-    this.reputationText = this.text(790, 56, "", 10, TEXT);
-    this.text(482, 58, "REPUTATION", 9, MUTED);
-    this.bestText = this.text(482, 76, "", 10, MUTED);
-    this.fleetText = this.text(640, 76, "", 10, ACCENT);
-    this.statusText = this.text(934, 90, "", 10, WARN, 1, 0).setVisible(false);
+    /* Ledger rows. */
+    const ledgerLabels = ["CASH", "TARGET", "TIME", "BEST"];
+    const ledgerRows = [20, 42, 62, 82];
+    ledgerLabels.forEach((label, index) => {
+      const rowY = LEDGER.y + (ledgerRows[index] ?? 20);
+      this.text(LEDGER.x + 8, rowY + 4, label, 12, MUTED);
+    });
+    this.moneyText = this.text(LEDGER.x + LEDGER.w - 14, LEDGER.y + 22, "", 16, REWARD, 1, 0, true);
+    this.targetText = this.text(LEDGER.x + LEDGER.w - 14, LEDGER.y + 44, "", 14, TITLE, 1, 0, true);
+    this.timeText = this.text(LEDGER.x + LEDGER.w - 14, LEDGER.y + 64, "", 14, INK, 1, 0, true);
+    this.bestText = this.text(LEDGER.x + LEDGER.w - 14, LEDGER.y + 84, "", 14, MUTED, 1, 0, true);
+
+    /* Satisfaction panel. */
+    this.text(SATISFACTION.x + 8, SATISFACTION.y + 27, "RATING", 12, MUTED);
+    this.reputationText = this.text(
+      SATISFACTION.x + SATISFACTION.w - 13,
+      SATISFACTION.y + 27,
+      "",
+      14,
+      TITLE,
+      1,
+      0,
+      true,
+    );
+    this.text(SATISFACTION.x + 8, SATISFACTION.y + 50, "TRUST", 12, MUTED);
+    this.fleetText = this.text(SATISFACTION.x + 8, SATISFACTION.y + 70, "", 12, INK, 0, 0, true);
+
+    /* Docket panel. */
+    this.eyebrowText = this.text(DOCKET.x + 8, DOCKET.y + 24, "", 12, MUTED);
+    this.titleText = this.text(DOCKET.x + 8, DOCKET.y + 38, "", 16, INK, 0, 0, true);
+    this.noteText = this.text(DOCKET.x + 8, DOCKET.y + 58, "", 12, MUTED);
+    this.progressText = this.text(DOCKET.x + 8, DOCKET.y + 79, "", 12, INK, 0, 0, true);
   }
 
   private createButtonTexts(): void {
     for (let index = 0; index < BUTTON_COUNT; index += 1) {
       const rect = buttonRect(index);
-      const title = this.text(rect.x + rect.w / 2, rect.y + 12, "", 12, TEXT, 0.5, 0);
-      const detail = this.text(rect.x + rect.w / 2, rect.y + 32, "", 10, MUTED, 0.5, 0);
+      const title = this.text(rect.x + 30, rect.y + 8, "", 12, INK, 0, 0, true);
+      const detail = this.text(rect.x + 30, rect.y + 27, "", 12, TITLE);
       this.buttonTexts.push({ title, detail });
+      const hint = index === 3 ? "U" : String(index + 1);
+      this.text(rect.x + rect.w - 18, rect.y + 11, hint, 12, INK, 0.5, 0, true);
     }
   }
 

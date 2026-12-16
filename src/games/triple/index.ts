@@ -100,14 +100,16 @@ export const tripleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
-      { key: "level", label: "LEVEL", initial: "1" },
+      { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0" },
-      { key: "strikes", label: "STRIKES", initial: "\u2665\u2665\u2665" },
+      { key: "strikes", label: "STRIKES", initial: "3/3" },
       { key: "time", label: "TIME", initial: "2:00" },
       { key: "sets", label: "SETS", initial: "0/3" },
       { key: "hints", label: "HINTS", initial: "3" },
       { key: "deck", label: "DECK", initial: "69" },
+      { key: "slots", label: "SLOTS", initial: "12/21" },
     ],
     pad: {
       dpad: false,

@@ -6,19 +6,14 @@ Vite + TypeScript + Phaser 3 + Zustand + GSAP, wrapped by Capacitor (mobile) and
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | Vite dev server (regenerates data, tokens, textures first) |
+| `npm run dev` | Vite dev server |
 | `npm run build` | Typecheck + production build |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Full Vitest suite |
-| `npm run generate` | Rebuild game data, CSS tokens and icon atlas |
-| `npm run verify:game -- <id>` | Per-game migration gate |
-| `npm run check:bundle` | Entry-chunk budget check (run after `npm run build`) |
 | `npm run release:check` | Typecheck + full test suite + production build |
 | `npm run cap:sync` | Build the web bundle and copy it into the native project |
 | `npm run cap:add:android` | Generate the Android project (once) |
 | `npm run cap:android` | Sync and open Android Studio |
-
-`verify:game` flags: `--smoke` (Playwright audit test, skipped if not installed), `--skip-typecheck`, `--no-write`.
 
 ## Structure
 
@@ -32,8 +27,7 @@ src/
   core/      Zustand stores (profile, library, stats, settings, room),
              Firebase, community client, room adapter, platform adapter
   assets/    token bridge + generated icon names
-tools/       data/token/texture generators, verify-game CLI
-public/      generated icon atlas
+public/      generated icon atlas (frozen snapshots, see footer note)
 ```
 
 ## Game module contract
@@ -54,7 +48,7 @@ Games render gameplay in Phaser; chrome, HUD, pause/cheat/help overlays and touc
 2. Create `src/games/<id>/` with `meta.ts`, `logic.ts`, `scene.ts`, `levels.ts`, `levels.test.ts`.
 3. `levels.ts` exports 100 static levels + a deterministic generator for 101+. `levels.test.ts` calls `validateCampaign()` from `src/engine/levels`.
 4. Keep every legacy feature: help, cheats, pause, hint, level, score, best score, stats, audio, touch + keyboard.
-5. Run `npm run verify:game -- <id>`. The script writes `src/app/migration-status.generated.json` (gitignored); read the CLI output. Never edit that file by hand.
+5. Validate with `npm run typecheck` and `npx vitest run src/games/<id>`. The generated data files under `src/data/` and `src/assets/generated/` are frozen snapshots (the former generator scripts were retired) - edit them directly only when a catalog entry must change.
 6. Definition of done: typecheck, game tests, level validation and an optional smoke test.
 
 Only one agent may edit a given `src/games/<id>/` folder at a time. Shared engine/shell files are frozen during parallel migration.
@@ -107,9 +101,9 @@ The Tauri CLI is blocked by Application Control on some machines, so `src-tauri/
 
 `npm run build` emits an installable PWA: `manifest.webmanifest`, icons generated from `public/favicon.svg`, and `sw.js` via `vite-plugin-pwa`. The service worker precaches the app shell (entry JS/CSS, HTML, icons) and caches game chunks on demand, so the dashboard opens offline after the first visit; a game is available offline once it has been opened online. Firebase rooms still need the network.
 
-`npm run check:bundle` enforces a 250 kB entry-chunk budget; Firebase, GSAP, Phaser and the games stay in their own lazy chunks.
+Firebase, GSAP, Phaser and the games stay in their own lazy chunks.
 
-CI (`.github/workflows/ci.yml`) runs typecheck, the full Vitest suite, and the production build with the bundle budget on every push/PR. The Playwright E2E scripts are run locally because they need Firebase config and a browser.
+CI (`.github/workflows/ci.yml`) runs typecheck, the full Vitest suite, and the production build on every push/PR.
 
 ## Dev routes
 

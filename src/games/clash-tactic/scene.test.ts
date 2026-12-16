@@ -18,6 +18,8 @@ vi.mock("phaser", () => {
     setY(): this { return this; }
     setStrokeStyle(): this { return this; }
     setFillStyle(): this { return this; }
+    fillStyle(): this { return this; }
+    fillRect(): this { return this; }
     setSize(): this { return this; }
     setVisible(value = true): this { this.visible = value; return this; }
     setColor(): this { return this; }
@@ -37,6 +39,14 @@ vi.mock("phaser", () => {
       text: () => new Stub(),
       rectangle: () => new Stub(),
       circle: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: () => false,
+      createCanvas: () => ({
+        context: { fillStyle: "", fillRect: () => undefined },
+        refresh: () => undefined,
+      }),
     };
     tweens = { add: () => ({ stop: () => undefined }), killAll: () => undefined };
     scale = { width: 900, height: 640, on: () => undefined, off: () => undefined };

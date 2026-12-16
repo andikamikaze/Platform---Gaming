@@ -54,9 +54,11 @@ function helpBody(): HTMLElement {
       "Elektronik marginnya besar tetapi stoknya mahal; sembako cepat laku.",
     ]),
     section("Kontrol", [
-      "Klik tombol di panel atau rak; 1-4 pilih barang, Kiri/Kanan ganti barang, Atas/Bawah atur harga.",
+      "Klik rak atau baris di panel untuk memilih barang; 1-4 memilih langsung.",
+      "Kiri/Kanan (A/D) ganti barang, Atas/Bawah (W/S) atur harga.",
       "Space/Enter menambah stok, U upgrade rak, M upgrade marketing.",
       "H bantuan, P/Esc jeda, R ulang level, N lanjut setelah menang.",
+      "Layar sentuh: d-pad kiri/kanan pilih barang, atas/bawah atur harga; tombol Stok, Rak, Promo.",
     ]),
     section("Campaign", [
       "Menang membuka level berikutnya dan menyimpan rekor uang.",
@@ -77,6 +79,7 @@ export const supermarketEmpireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "money", label: "UANG", initial: "$400" },

@@ -4,6 +4,8 @@ import { RiseOfEmpiresScene } from "./scene";
 /**
  * Rise of Empires - turn-based empire duel against the bot.
  * 100 handcrafted campaign levels from the legacy game, endless maps after.
+ * The scene renders through the shared pixel kit, so the shell switches to
+ * nearest-neighbour scaling for crisp pixels.
  */
 export const riseOfEmpiresGame: GameDefinition = {
   meta: {
@@ -17,6 +19,7 @@ export const riseOfEmpiresGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "round", label: "ROUND", initial: "1" },

@@ -139,6 +139,7 @@ export const checkersGame: GameDefinition = {
     layouts: ["single", "hotseat"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
       { key: "status", label: "STATUS", initial: "Red to move" },

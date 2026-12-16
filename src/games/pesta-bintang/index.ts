@@ -120,7 +120,7 @@ class PestaBintangGame implements GameInstance {
           },
         },
         {
-          label: `P${seat + 1} ${character?.emoji ?? ""} ${character?.name ?? ""}`,
+          label: `P${seat + 1}: ${character?.name ?? ""}`,
           close: false,
           onClick: () => {
             scene.cycleCharacter(seat);
@@ -143,12 +143,12 @@ class PestaBintangGame implements GameInstance {
         }),
         h("p", {
           class: "shell-cheat-note",
-          text: "Toggle seats between Human (hotseat) and CPU. Swap characters with the emoji buttons. Progress is saved in gamespace.v2.pesta-bintang.",
+          text: "Toggle seats between Human (hotseat) and CPU. Swap characters with the character buttons; the board pawn shows the same character as a pixel stamp. Progress is saved in gamespace.v2.pesta-bintang.",
         }),
       ),
       actions: [
         {
-          label: `\u25C0 Level ${Math.max(1, scene.levelNum - 1)}`,
+          label: `< Level ${Math.max(1, scene.levelNum - 1)}`,
           close: false,
           onClick: () => {
             scene.setLevel(Math.max(1, scene.levelNum - 1));
@@ -156,7 +156,7 @@ class PestaBintangGame implements GameInstance {
           },
         },
         {
-          label: `Level ${Math.min(scene.unlocked, scene.levelNum + 1)} \u25B6`,
+          label: `Level ${Math.min(scene.unlocked, scene.levelNum + 1)} >`,
           close: false,
           onClick: () => {
             scene.setLevel(Math.min(scene.unlocked, scene.levelNum + 1));
@@ -184,7 +184,7 @@ class PestaBintangGame implements GameInstance {
           text: `Level ${result.level} \u00b7 ${result.name}: ${passed ? "target reached" : result.reason}`,
         }),
         h("p", {
-          text: `You finished with \u2B50 ${result.stars} and \u{1FA99} ${result.coins}. Best: \u2B50 ${result.bestStars} \u00b7 ${result.bestWins} wins.`,
+          text: `You finished with ${result.stars} stars and ${result.coins} coins. Best: ${result.bestStars} stars \u00b7 ${result.bestWins} wins.`,
         }),
         result.cheated ? h("p", { class: "shell-cheat-note", text: "Cheat used \u2014 best score not saved." }) : null,
       ),
@@ -224,7 +224,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Board", [
       "Each turn: use at most 1 item, then roll 1-10 and move. At the fork you pick the outer track or the shortcut.",
-      "Blue +3 coins \u00b7 Red -3 \u00b7 ! random event \u00b7 gift item (max 3) \u00b7 flag is a safe start.",
+      "Blue +3 coins \u00b7 Red -3 \u00b7 ! random event \u00b7 gift item (max 3) \u00b7 flag start is safe. Each space carries its own pixel stamp.",
       "Land on or pass the Star spot to buy a Star for 20 coins. The Star then moves.",
       "After every round all players play a minigame: winner +10 coins, runner-up +5 (winning team +10 each).",
     ]),
@@ -240,7 +240,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Desktop", [
       "Space / Enter rolls the dice; click the board buttons for choices.",
-      "Minigame keys: P1 = A, P2 = L, P3 = \u2190, P4 = \u2192.",
+      "Minigame keys: P1 = A, P2 = L, P3 = Left arrow, P4 = Right arrow.",
       "H help, C cheats, I hint, L lobby, R restart, P pause, Esc closes dialogs.",
     ]),
     section("Mobile", [
@@ -267,6 +267,7 @@ export const pestaBintangGame: GameDefinition = {
     layouts: ["hotseat"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "round", label: "ROUND", initial: "0/10" },
       { key: "turn", label: "TURN", initial: "\u2014" },
@@ -274,7 +275,7 @@ export const pestaBintangGame: GameDefinition = {
       { key: "coins", label: "COINS", initial: "10" },
       { key: "status", label: "STATUS", initial: "Ready" },
       { key: "level", label: "LEVEL", initial: "1/100" },
-      { key: "best", label: "BEST", initial: "\u2B500 \u00B7 0W" },
+      { key: "best", label: "BEST", initial: "0 stars \u00b7 0W" },
     ],
     pad: {
       dpad: true,

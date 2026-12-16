@@ -22,12 +22,17 @@ vi.mock("phaser", () => {
     setVisible(value = true): this { this.visible = value; return this; }
     setColor(): this { return this; }
     setFontSize(): this { return this; }
+    setWordWrapWidth(): this { return this; }
     setInteractive(): this { return this; }
     on(): this { return this; }
     add(): this { return this; }
     removeAll(): this { return this; }
     destroy(): void {}
     clear(): void {}
+    fillStyle(): this { return this; }
+    fillRect(): this { return this; }
+    lineStyle(): this { return this; }
+    strokeRect(): this { return this; }
   }
 
   class Scene {
@@ -37,6 +42,14 @@ vi.mock("phaser", () => {
       text: () => new Stub(),
       rectangle: () => new Stub(),
       circle: () => new Stub(),
+      tileSprite: () => new Stub(),
+    };
+    textures = {
+      exists: () => false,
+      createCanvas: () => ({
+        context: { fillStyle: "", fillRect: () => undefined },
+        refresh: () => undefined,
+      }),
     };
     tweens = { add: () => ({ stop: () => undefined }), killAll: () => undefined };
     scale = { width: 900, height: 640, on: () => undefined, off: () => undefined };

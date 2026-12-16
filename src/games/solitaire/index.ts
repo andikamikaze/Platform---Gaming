@@ -112,6 +112,7 @@ export const solitaireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: true,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "turn", label: "TURN", initial: "You" },

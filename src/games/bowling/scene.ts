@@ -1,10 +1,27 @@
 /*
  * Phaser view for Bowling. Rules, physics, scoring and campaign state live in
- * logic.ts/session.ts; this file renders the lane in perspective and turns
- * pointer, keyboard and touch-pad input into rolls.
+ * logic.ts/session.ts; this file draws the lane table with the shared pixel kit
+ * and turns pointer, keyboard and touch-pad input into rolls.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell, PadEvent } from "../../shell/GameShell";
 import { BowlingAudio } from "./audio";
 import {
@@ -35,10 +52,46 @@ import {
   type RollBanner,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x121116;
+const C = cartridge("bowling");
+const BACKGROUND = MIX.night;
 
-const INK = 0xf2efe9;
-const SEAT_COLOR: readonly [number, number] = [0x8b93ff, 0xff8fa3];
+/* Lane table: wooden boards, sunken gutters, stamped pins, yellow aim. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const LANE = C.surface;
+const LANE_DEEP = C.surfaceDeep;
+const LANE_SHADE = MIX.deepMaroon;
+const APPROACH = MIX.brown;
+const RAIL = MIX.brown;
+const RAIL_DARK = MIX.deepMaroon;
+const RAIL_LIGHT = MIX.deepOlive;
+const GUTTER = MIX.deepGray;
+const GUTTER_DEEP = VGA.black;
+const GUTTER_LIP = VGA.gray;
+const PLAYER = C.accent;
+const RIVAL = C.rival;
+const GOOD = C.reward;
+const WARN = C.accent;
+const HOT = C.danger;
+const MUTED = MIX.silverLight;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+
+const SEAT_COLOR: readonly [number, number] = [PLAYER, RIVAL];
+
+const TEXT = {
+  white: hex(PAPER),
+  muted: hex(MUTED),
+  accent: hex(WARN),
+  spare: hex(RIVAL),
+  warn: hex(VGA.yellow),
+  black: hex(INK),
+} as const;
+
+/* Deterministic seed range used by every roll; kept as a decimal constant. */
+const SEED_MAX = 2_147_483_647;
+
 const HUD_INTERVAL_MS = 150;
 const RESULT_DELAY_MS = 700;
 const CHARGE_PERIOD = 0.55;
@@ -47,6 +100,60 @@ type PinVisual = Pick<
   SimPin,
   "i" | "x" | "z" | "active" | "down" | "tilt" | "tx" | "tz" | "wob" | "ph"
 >;
+
+interface Confetti {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  size: number;
+  color: number;
+}
+
+/* 9x18 ten-pin stamp: white body, red neck bands, hard black outline. */
+const PIN_ROWS: readonly string[] = [
+  "...kkk...",
+  "..kwwwk..",
+  ".kwwwwwk.",
+  ".kwwwwwk.",
+  "..kwwwk..",
+  "...kwk...",
+  "...kwk...",
+  "..kwwwk..",
+  "..kwwwk..",
+  ".kwrrrwk.",
+  ".kwrrrwk.",
+  ".kwwwwwk.",
+  ".kwwwwwk.",
+  ".kwwwwwk.",
+  ".kwwwwwk.",
+  "..kwwwk..",
+  "..kwwwk..",
+  "...kkk...",
+];
+const PIN_INK: Record<string, number> = {
+  k: INK,
+  w: PAPER,
+  r: VGA.red,
+};
+
+/* 3x5 stamp glyphs for frame marks: chunky at any well width. */
+const MARK_ROWS: Readonly<Record<string, readonly string[]>> = {
+  "0": ["111", "101", "101", "101", "111"],
+  "1": ["010", "110", "010", "010", "111"],
+  "2": ["111", "001", "111", "100", "111"],
+  "3": ["111", "001", "111", "001", "111"],
+  "4": ["101", "101", "111", "001", "001"],
+  "5": ["111", "100", "111", "001", "111"],
+  "6": ["111", "100", "111", "101", "111"],
+  "7": ["111", "001", "010", "010", "010"],
+  "8": ["111", "101", "111", "101", "111"],
+  "9": ["111", "101", "111", "001", "111"],
+  X: ["101", "101", "010", "101", "101"],
+  "/": ["001", "001", "010", "100", "100"],
+  "-": ["000", "000", "111", "000", "000"],
+};
 
 export interface BowlingSceneHooks {
   onHelp: () => void;
@@ -58,13 +165,20 @@ export class BowlingScene extends Phaser.Scene {
   private readonly hooks: BowlingSceneHooks;
   readonly session: BowlingSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private laneGfx: Phaser.GameObjects.Graphics | null = null;
+  private foulGfx: Phaser.GameObjects.Graphics | null = null;
   private pinGfx: Phaser.GameObjects.Graphics | null = null;
   private ballGfx: Phaser.GameObjects.Graphics | null = null;
   private guideGfx: Phaser.GameObjects.Graphics | null = null;
+  private meterGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
+  private confettiGfx: Phaser.GameObjects.Graphics | null = null;
   private scoreLayer: Phaser.GameObjects.Container | null = null;
   private bannerWord: Phaser.GameObjects.Text | null = null;
   private bannerSub: Phaser.GameObjects.Text | null = null;
+  private aimText: Phaser.GameObjects.Text | null = null;
+  private powerText: Phaser.GameObjects.Text | null = null;
 
   private readonly audio: BowlingAudio;
   private offPad: (() => void) | null = null;
@@ -92,7 +206,9 @@ export class BowlingScene extends Phaser.Scene {
   private lastTurnKey = "";
   private hudAccumulator = 0;
   private lastScoreKey = "";
+  private laneKey = "";
   private trail: Vec2[] = [];
+  private confetti: Confetti[] = [];
   private sweepAt = 0;
   private guideCache: { key: string; path: GuidePath } = {
     key: "",
@@ -118,20 +234,43 @@ export class BowlingScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        1,
+        1,
+        patternTexture(this, "bowling-alley", BACKGROUND, MIX.deepGray, DITHER.check25, 2),
+      )
+      .setOrigin(0);
     this.laneGfx = this.add.graphics();
+    this.foulGfx = this.add.graphics();
     this.pinGfx = this.add.graphics();
     this.ballGfx = this.add.graphics();
     this.guideGfx = this.add.graphics();
+    this.meterGfx = this.add.graphics();
+    this.hudGfx = this.add.graphics();
+    this.confettiGfx = this.add.graphics();
     this.scoreLayer = this.add.container(0, 0);
     this.bannerWord = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "26px", color: "#f2efe9", fontStyle: "bold" })
+      .text(0, 0, "", pixelTextStyle(24, TEXT.white, { family: "display", bold: true }))
       .setOrigin(0.5)
       .setDepth(20)
       .setVisible(false);
     this.bannerSub = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "10px", color: "#9b98a6", letterSpacing: 3 })
+      .text(0, 0, "", pixelTextStyle(12, TEXT.muted))
       .setOrigin(0.5)
       .setDepth(20)
+      .setVisible(false);
+    this.aimText = this.add
+      .text(0, 0, "", pixelTextStyle(12, TEXT.accent, { bold: true }))
+      .setOrigin(0.5, 1)
+      .setDepth(6)
+      .setVisible(false);
+    this.powerText = this.add
+      .text(0, 0, "", pixelTextStyle(12, TEXT.white, { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(6)
       .setVisible(false);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -185,6 +324,7 @@ export class BowlingScene extends Phaser.Scene {
     this.renderBall();
     this.renderGuide();
     this.renderScoreboard();
+    this.renderConfetti(dt);
     this.hudAccumulator += delta;
     if (this.hudAccumulator >= HUD_INTERVAL_MS) {
       this.hudAccumulator = 0;
@@ -277,6 +417,7 @@ export class BowlingScene extends Phaser.Scene {
 
   private resetVisuals(): void {
     this.trail = [];
+    this.confetti = [];
     this.sweepAt = 0;
     this.guideCache.key = "";
     this.seenImpact = 0;
@@ -531,7 +672,7 @@ export class BowlingScene extends Phaser.Scene {
     this.power = 0;
     if (!this.canAct()) return;
     this.audio.click();
-    const seed = (Math.random() * 0x7fffffff) | 0;
+    const seed = (Math.random() * SEED_MAX) | 0;
     if (
       this.session.roll({
         x0: this.aimX,
@@ -598,7 +739,8 @@ export class BowlingScene extends Phaser.Scene {
     this.viewH = height;
     const padReserve = this.padVisible ? Math.min(170, height * 0.28) : 0;
     const usable = Math.max(160, height - padReserve);
-    this.scoreH = clamp(usable * 0.13, 44, 64);
+    /* The ledger wells need 12px type: 14px header + two rows of marks + total. */
+    this.scoreH = clamp(usable * 0.14, 56, 72);
     this.laneH = usable - this.scoreH;
     this.cam = {
       cx: width / 2,
@@ -609,6 +751,8 @@ export class BowlingScene extends Phaser.Scene {
     };
     this.bannerWord?.setPosition(width / 2, this.scoreH + this.laneH * 0.32);
     this.bannerSub?.setPosition(width / 2, this.scoreH + this.laneH * 0.32 + 34);
+    this.wall?.setSize(width, height);
+    this.laneKey = "";
     this.lastScoreKey = "";
     this.guideCache.key = "";
   }
@@ -625,97 +769,209 @@ export class BowlingScene extends Phaser.Scene {
   /* -------------------------------- rendering ------------------------------- */
 
   private renderLane(): void {
+    const key = `${this.viewW}x${this.viewH}`;
+    if (key !== this.laneKey) {
+      this.laneKey = key;
+      this.drawLaneTable();
+    }
+    this.foulGfx?.clear();
+    if (this.foulGfx) this.drawFoulLine(this.foulGfx);
+    const g = this.meterGfx;
+    if (!g) return;
+    g.clear();
+    this.drawMeters(g);
+  }
+
+  /** Static lane table: drawn once per layout, never per frame. */
+  private drawLaneTable(): void {
     const g = this.laneGfx;
     if (!g) return;
     g.clear();
-    g.fillStyle(0x121116, 1);
-    g.fillRect(0, 0, this.viewW, this.viewH);
 
-    /* pit + surround */
-    this.quad(g, -LANE_HALF - 28, -20, LANE_HALF + 28, -20, LANE_HALF + 28, 520, -LANE_HALF - 28, 520, 0x0b0a0e);
-    /* approach */
-    this.quad(g, -LANE_HALF, -20, LANE_HALF, -20, LANE_HALF, 0, -LANE_HALF, 0, 0xb3a284);
-    /* lane: warm maple, oiled sheen toward the pins */
-    const strips = 16;
-    for (let i = 0; i < strips; i += 1) {
-      const z0 = (510 * i) / strips;
-      const z1 = (510 * (i + 1)) / strips;
-      this.quad(
-        g,
-        -LANE_HALF,
-        z0,
-        LANE_HALF,
-        z0,
-        LANE_HALF,
-        z1,
-        -LANE_HALF,
-        z1,
-        lerpColor(0xcdbb98, 0xe6d9bd, (i + 1) / strips),
-      );
+    /* Pit and surround behind the lane. */
+    this.quad(g, -LANE_HALF - 30, -20, LANE_HALF + 30, -20, LANE_HALF + 30, 520, -LANE_HALF - 30, 520, MIX.deepGray);
+    this.quad(g, -LANE_HALF - 30, 505, LANE_HALF + 30, 505, LANE_HALF + 30, 545, -LANE_HALF - 30, 545, INK);
+
+    /* Approach boards, a step darker than the lane. */
+    this.quad(g, -LANE_HALF, -20, LANE_HALF, -20, LANE_HALF, 0, -LANE_HALF, 0, APPROACH);
+    this.line3(g, -LANE_HALF, -18, -LANE_HALF, 0, RAIL_DARK, 2);
+    this.line3(g, LANE_HALF, -18, LANE_HALF, 0, RAIL_DARK, 2);
+
+    /* Lane: ten longitudinal boards alternating two VGA wood steps. */
+    const boards = 10;
+    for (let i = 0; i < boards; i += 1) {
+      const x0 = -LANE_HALF + (2 * LANE_HALF * i) / boards;
+      const x1 = -LANE_HALF + (2 * LANE_HALF * (i + 1)) / boards;
+      this.quad(g, x0, 0, x1, 0, x1, 510, x0, 510, i % 2 === 0 ? LANE : LANE_DEEP);
     }
-    for (let x = -80; x <= 80; x += 20) this.line3(g, x, 0, x, 505, 0x604a2c, 1, 0.1);
-    /* pin deck tint + spots */
-    this.quad(g, -LANE_HALF, 330, LANE_HALF, 330, LANE_HALF, 505, -LANE_HALF, 505, 0xfffcf4, 0.1);
+    /* Oiled sheen toward the pins: cached dither, not a per-frame gradient. */
+    this.ditherQuad(g, -LANE_HALF, 240, LANE_HALF, 240, LANE_HALF, 510, -LANE_HALF, 510, PAPER, 6, 12, 1);
+    for (let x = -80; x <= 80; x += 20) this.line3(g, x, 0, x, 505, LANE_SHADE, 1);
+
+    /* Pin deck: lighter boards with stamped spots. */
+    this.ditherQuad(g, -LANE_HALF, 330, LANE_HALF, 330, LANE_HALF, 505, -LANE_HALF, 505, MUTED, 4, 10, 2);
     for (const spot of PIN_POS) {
       const p = this.project(spot.x, spot.z);
-      g.fillStyle(0x604a2c, 0.16);
-      g.fillCircle(p.x, p.y, Math.max(1, 2.4 * p.s));
+      pixelEllipse(g, p.x, p.y, Math.max(1, 2.4 * p.s), Math.max(1, 1.2 * p.s), LANE_SHADE);
     }
-    /* gutters */
-    this.quad(g, -LANE_HALF - 18, 0, -LANE_HALF, 0, -LANE_HALF, 505, -LANE_HALF - 18, 505, 0x141318);
-    this.quad(g, LANE_HALF, 0, LANE_HALF + 18, 0, LANE_HALF + 18, 505, LANE_HALF, 505, 0x141318);
-    /* range-finder arrows (7, in a V) + approach dots */
+
+    /* Gutters: sunken channels (dark floor, hard lip) on both sides. */
+    this.drawGutter(g, -1);
+    this.drawGutter(g, 1);
+    this.drawRail(g, -1);
+    this.drawRail(g, 1);
+
+    /* Range-finder arrows in a V, then approach dots. */
     for (let k = -3; k <= 3; k += 1) {
       const x = k * 20;
       const z = 128 + (3 - Math.abs(k)) * 14;
       const p = this.project(x, z);
       const s = Math.max(1.6, p.s);
-      g.fillStyle(0x604a2c, 0.34);
-      g.fillTriangle(p.x, p.y + 5 * s, p.x - 3.6 * s, p.y - 4 * s, p.x + 3.6 * s, p.y - 4 * s);
+      fillPolygon(
+        g,
+        [
+          [p.x, p.y + 5 * s],
+          [p.x - 3.6 * s, p.y - 4 * s],
+          [p.x + 3.6 * s, p.y - 4 * s],
+        ],
+        LANE_SHADE,
+      );
     }
     for (let k = -3; k <= 3; k += 1) {
       const p = this.project(k * 20, 46);
-      g.fillStyle(0x604a2c, 0.28);
-      g.fillCircle(p.x, p.y, Math.max(1, 1.7 * p.s));
+      pixelEllipse(g, p.x, p.y, Math.max(1, 1.7 * p.s), Math.max(1, 1.2 * p.s), LANE_SHADE);
     }
-    /* foul line - glows while charging */
-    this.line3(
-      g,
-      -LANE_HALF,
-      0,
-      LANE_HALF,
-      0,
-      this.charging ? 0x8b93ff : INK,
-      this.charging ? 2 : 1.5,
-      this.charging ? 0.35 + this.power * 0.5 : 0.35,
-    );
 
-    this.drawMeters(g);
+    /* Kickback walls at the pin deck edges. */
+    this.line3(g, -LANE_HALF - 18, 330, -LANE_HALF - 18, 505, GUTTER_LIP, 2);
+    this.line3(g, LANE_HALF + 18, 330, LANE_HALF + 18, 505, GUTTER_LIP, 2);
   }
 
-  private drawMeters(g: Phaser.GameObjects.Graphics): void {
+  private drawGutter(g: Phaser.GameObjects.Graphics, side: -1 | 1): void {
+    const inner = side * LANE_HALF;
+    const outer = side * (LANE_HALF + 18);
+    this.quad(g, inner, 0, outer, 0, outer, 505, inner, 505, GUTTER);
+    /* Channel floor next to the lane, then the dark seam at the outside. */
+    this.quad(g, inner, 0, inner + side * 6, 0, inner + side * 6, 505, inner, 505, GUTTER_DEEP);
+    this.line3(g, outer, 0, outer, 505, GUTTER_LIP, 1);
+    this.line3(g, inner, 0, inner, 505, INK, 1);
+  }
+
+  private drawRail(g: Phaser.GameObjects.Graphics, side: -1 | 1): void {
+    const inner = side * (LANE_HALF + 18);
+    const outer = side * (LANE_HALF + 30);
+    this.quad(g, inner, 0, outer, 0, outer, 505, inner, 505, RAIL);
+    this.line3(g, outer, 0, outer, 505, RAIL_LIGHT, 2);
+    this.line3(g, inner, 0, inner, 505, RAIL_DARK, 1);
+  }
+
+  private drawFoulLine(g: Phaser.GameObjects.Graphics): void {
+    const a = this.project(-LANE_HALF, 0);
+    const b = this.project(LANE_HALF, 0);
     if (this.charging) {
-      const w = Math.min(220, this.viewW * 0.5);
-      const x = this.viewW / 2 - w / 2;
-      const y = this.scoreH + this.laneH - 16;
-      g.fillStyle(INK, 0.1);
-      g.fillRoundedRect(x, y, w, 5, 2.5);
-      g.fillStyle(0x8b93ff, 0.25);
-      g.fillRoundedRect(x + w * 0.68, y, w * 0.24, 5, 2.5);
-      const sweet = this.power >= 0.68 && this.power <= 0.92;
-      g.fillStyle(sweet ? 0xe0e7ff : 0x8b93ff, 1);
-      g.fillRoundedRect(x, y, Math.max(1, w * this.power), 5, 2.5);
+      pixelLine(g, a.x, a.y, b.x, b.y, WARN, 3);
+      pixelLine(g, a.x, a.y - 3, b.x, b.y - 3, PAPER, 1);
+    } else {
+      pixelLine(g, a.x, a.y, b.x, b.y, PAPER, 2);
     }
+  }
+
+  /** Segmented power, spin and steer meters: VGA blocks, never a gradient. */
+  private drawMeters(g: Phaser.GameObjects.Graphics): void {
+    const baseY = this.scoreH + this.laneH;
+
+    if (this.charging) {
+      const w = Math.min(240, this.viewW * 0.62);
+      const segments = 16;
+      const gap = 1;
+      const segW = Math.max(3, Math.floor((w - (segments - 1) * gap) / segments));
+      const totalW = segments * segW + (segments - 1) * gap;
+      const left = Math.round(this.viewW / 2 - totalW / 2);
+      const y = Math.round(baseY - 26);
+      wellRect(g, left - 4, y - 4, totalW + 8, 20, MIX.night, {
+        thickness: 1,
+        light: CHROME,
+        dark: INK,
+      });
+      const lit = Math.round(clamp(this.power, 0, 1) * segments);
+      for (let i = 0; i < segments; i += 1) {
+        const sx = left + i * (segW + gap);
+        const fraction = (i + 0.5) / segments;
+        if (i < lit) {
+          const color = fraction < 0.55 ? GOOD : fraction < 0.8 ? WARN : HOT;
+          pixelRect(g, sx, y, segW, 12, color);
+          pixelRect(g, sx, y, segW, 2, PAPER);
+        } else {
+          pixelRect(g, sx, y, segW, 12, MIX.deepGray);
+          pixelRect(g, sx, y + 10, segW, 2, INK);
+        }
+      }
+      /* Sweet-spot bracket: the band the help dialog calls the bright band. */
+      const bandFrom = Math.round(left + 0.68 * totalW);
+      const bandTo = Math.round(left + 0.92 * totalW);
+      pixelRect(g, bandFrom, y - 6, bandTo - bandFrom, 2, PAPER);
+      pixelRect(g, bandFrom, y + 14, 2, 2, PAPER);
+      pixelRect(g, bandTo - 2, y + 14, 2, 2, PAPER);
+      if (this.hintPower !== null) {
+        const hx = Math.round(left + clamp(this.hintPower, 0, 1) * totalW);
+        pixelRect(g, hx, y - 2, 2, 16, GOOD);
+      }
+      this.powerText
+        ?.setText(`${Math.round(clamp(this.power, 0, 1) * 100)}%`)
+        .setPosition(left + totalW + 8, y + 6)
+        .setVisible(true);
+    } else {
+      this.powerText?.setVisible(false);
+    }
+
+    if (this.session.canAct && !this.frozen()) {
+      const cell = 14;
+      const gap = 2;
+      const bx = 8;
+      const by = Math.round(baseY - 26);
+      for (let i = 0; i < 3; i += 1) {
+        const active = i - 1 === this.hook;
+        const cx = bx + i * (cell + gap);
+        pixelRect(g, cx, by, cell, cell, active ? WARN : MIX.deepGray);
+        pixelRect(g, cx, by, cell, 2, active ? PAPER : VGA.gray);
+        pixelRect(g, cx, by + cell - 2, cell, 2, INK);
+        pixelRect(g, cx, by, 2, cell, active ? PAPER : VGA.gray);
+        pixelRect(g, cx + cell - 2, by, 2, cell, INK);
+        this.spinGlyph(g, cx + 4, by + 4, i, active ? INK : MUTED);
+      }
+    }
+
     if (this.session.state.phase === "rolling") {
       const tw = Math.min(150, this.viewW * 0.34);
       const cx = this.viewW / 2;
-      const by = this.scoreH + this.laneH - 8;
-      g.fillStyle(INK, 0.16);
-      g.fillRect(cx - tw / 2, by, tw, 2);
-      g.fillStyle(INK, 0.35);
-      g.fillRect(cx - 0.5, by - 3, 1, 8);
-      g.fillStyle(SEAT_COLOR[this.session.state.turn], 1);
-      g.fillCircle(cx + (this.steer * tw) / 2, by + 1, 3.4);
+      const by = Math.round(baseY - 12);
+      wellRect(g, cx - tw / 2 - 2, by - 4, tw + 4, 12, MIX.night, {
+        thickness: 1,
+        light: CHROME,
+        dark: INK,
+      });
+      pixelRect(g, cx - 1, by - 1, 2, 6, PAPER);
+      const mx = cx + (this.steer * tw) / 2;
+      pixelRect(g, Math.round(mx) - 2, by - 3, 5, 10, SEAT_COLOR[this.session.state.turn]);
+    }
+  }
+
+  private spinGlyph(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    index: number,
+    color: number,
+  ): void {
+    if (index === 0) {
+      pixelLine(g, x, y, x, y + 5, color, 1);
+      pixelLine(g, x, y + 5, x + 4, y + 5, color, 1);
+    } else if (index === 1) {
+      pixelRect(g, x + 1, y + 2, 3, 3, color);
+    } else {
+      pixelLine(g, x, y, x, y + 5, color, 1);
+      pixelLine(g, x, y, x + 4, y + 2, color, 1);
+      pixelLine(g, x + 4, y + 2, x, y + 5, color, 1);
     }
   }
 
@@ -732,9 +988,7 @@ export class BowlingScene extends Phaser.Scene {
         : 0;
     const sorted = [...pins].sort((a, b) => b.z - a.z);
     for (const pin of sorted) {
-      const alpha = pin.down ? 1 - sweep : 1;
-      if (alpha <= 0) continue;
-      this.drawPin(g, pin, alpha);
+      this.drawPin(g, pin, sweep);
     }
   }
 
@@ -758,49 +1012,42 @@ export class BowlingScene extends Phaser.Scene {
     });
   }
 
-  private drawPin(g: Phaser.GameObjects.Graphics, pin: PinVisual, alpha: number): void {
+  /** Stamped pin when upright; a stepped, shrinking run when knocked/swept. */
+  private drawPin(g: Phaser.GameObjects.Graphics, pin: PinVisual, sweep: number): void {
     if (!pin.active) return;
     const lying = pin.down;
-    const tilt = pin.tilt || 1;
+    if (lying && sweep >= 0.95) return;
+    const tilt = pin.tilt || (lying ? 1 : 0);
     const ax = lying ? pin.tx || 0 : 0;
     const az = lying ? pin.tz || 0.2 : 0;
     const len = PIN_H * (lying ? tilt : 1);
-    const h0 = lying ? PIN_R * 0.8 : 2;
-    const h1 = lying ? PIN_R * 0.8 : PIN_H;
     const wob = lying ? 0 : pin.wob * Math.sin(this.time.now * 0.02 + pin.ph) * 5;
-
     const base = this.project(pin.x, pin.z, 0);
-    g.fillStyle(0x000000, 0.3 * alpha);
+
     if (lying) {
       const mid = this.project(pin.x + ax * len * 0.5, pin.z + az * len * 0.5, 0);
-      g.fillEllipse(
-        mid.x,
-        mid.y,
-        Math.max(3, PIN_H * mid.s * 0.5),
-        Math.max(1.5, 3 * mid.s),
-      );
-    } else {
-      g.fillEllipse(
-        base.x,
-        base.y,
-        Math.max(2, 6.6 * base.s * 2),
-        Math.max(1, 2.4 * base.s * 2),
-      );
+      pixelEllipse(g, mid.x, mid.y, Math.max(2, PIN_H * mid.s * 0.24), Math.max(1, 1.4 * mid.s), INK);
+      const steps = Math.max(1, Math.round(8 * (1 - sweep)));
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        const c = this.project(pin.x + ax * len * t, pin.z + az * len * t, PIN_R * 0.8);
+        const w = Math.max(1, pinRadius(t) * c.s * 0.55);
+        const band = (t > 0.6 && t < 0.72) || (t > 0.76 && t < 0.86);
+        pixelEllipse(g, c.x, c.y, w, Math.max(1, w * 0.7), band ? VGA.red : PAPER);
+      }
+      return;
     }
 
-    const segments = 16;
-    for (let i = 0; i <= segments; i += 1) {
-      const t = i / segments;
-      const c = this.project(
-        pin.x + wob * t + ax * len * t,
-        pin.z + az * len * t,
-        h0 + (h1 - h0) * t,
-      );
-      const width = Math.max(0.7, pinRadius(t) * c.s);
-      const band = (t > 0.64 && t < 0.71) || (t > 0.74 && t < 0.81);
-      g.fillStyle(band ? 0xd84848 : 0xfaf7f0, alpha);
-      g.fillCircle(c.x, c.y, width);
-    }
+    pixelEllipse(g, base.x, base.y, Math.max(2, 5 * base.s), Math.max(1, 1.6 * base.s), INK);
+    const scale = clamp(Math.round((PIN_H * base.s) / PIN_ROWS.length), 1, 4);
+    stampSprite(
+      g,
+      PIN_ROWS,
+      PIN_INK,
+      base.x + wob,
+      base.y - (PIN_ROWS.length * scale) / 2,
+      scale,
+    );
   }
 
   private renderBall(): void {
@@ -831,19 +1078,25 @@ export class BowlingScene extends Phaser.Scene {
     const ground = this.project(x, z, 0);
     const center = this.project(x, z, h);
     const rad = Math.max(2, radius * center.s);
-    g.fillStyle(0x000000, 0.34);
-    g.fillEllipse(ground.x, ground.y, rad * 1.9, rad * 0.72);
-    g.fillStyle(SEAT_COLOR[seat === 1 ? 1 : 0], 1);
-    g.fillCircle(center.x, center.y, rad);
-    g.fillStyle(0xffffff, 0.45);
-    g.fillCircle(center.x - rad * 0.3, center.y - rad * 0.35, Math.max(1, rad * 0.28));
-    g.fillStyle(0x0f172a, 0.55);
+    const body = SEAT_COLOR[seat === 1 ? 1 : 0];
+    pixelEllipse(g, ground.x + 1, ground.y, Math.max(2, rad * 1.05), Math.max(1, rad * 0.32), INK);
+    pixelEllipse(g, center.x, center.y, rad, rad, body);
+    pixelEllipseOutline(g, center.x, center.y, rad, rad, INK, Math.max(1, Math.round(rad / 10)));
+    pixelEllipse(
+      g,
+      center.x - rad * 0.35,
+      center.y - rad * 0.4,
+      Math.max(1, rad * 0.3),
+      Math.max(1, rad * 0.22),
+      PAPER,
+    );
+    const hole = Math.max(1, Math.round(rad * 0.14));
     for (const [dx, dy] of [
       [-0.28, -0.3],
       [0.05, -0.42],
       [0.28, -0.12],
     ] as const) {
-      g.fillCircle(center.x + dx * rad, center.y + dy * rad, Math.max(0.8, rad * 0.09));
+      pixelRect(g, Math.round(center.x + dx * rad), Math.round(center.y + dy * rad), hole, hole, MIX.deepGray);
     }
   }
 
@@ -853,47 +1106,68 @@ export class BowlingScene extends Phaser.Scene {
     g.clear();
     const s = this.session;
     if (s.state.phase === "rolling") {
+      this.aimText?.setVisible(false);
       for (let i = 0; i < this.trail.length; i += 1) {
         const point = this.trail[i];
         if (!point) continue;
         const p = this.project(point.x, point.z, BALL_R * 0.6);
-        g.fillStyle(SEAT_COLOR[0], (i / Math.max(1, this.trail.length)) * 0.3);
-        g.fillCircle(p.x, p.y, Math.max(1, 2.4 * p.s));
+        const bucket = Math.floor((i / Math.max(1, this.trail.length)) * 3);
+        const color = bucket === 2 ? WARN : bucket === 1 ? LANE : LANE_SHADE;
+        const size = bucket === 2 ? 3 : 2;
+        pixelRect(g, p.x - size / 2, p.y - size / 2, size, size, color);
       }
       return;
     }
-    if (!s.canAct) return;
+    if (!s.canAct || this.frozen()) {
+      this.aimText?.setVisible(false);
+      return;
+    }
     if (s.cheats.guide) {
       const path = this.guidePath();
-      if (!path) return;
+      if (!path) {
+        this.aimText?.setVisible(false);
+        return;
+      }
       let previous = this.project(path.pts[0]?.x ?? 0, path.pts[0]?.z ?? 0);
       for (let i = 1; i < path.pts.length; i += 1) {
         const point = path.pts[i];
         if (!point) continue;
         const current = this.project(point.x, point.z);
-        this.dashedLine(g, previous.x, previous.y, current.x, current.y, 0x8b93ff, 1.5, 5, 7);
+        this.dashedLine(g, previous.x, previous.y, current.x, current.y, WARN, 2, 5, 7);
         previous = current;
       }
       const end = path.pts[path.pts.length - 1];
-      if (!end) return;
-      const p = this.project(end.x, end.z);
-      if (path.hit) {
-        g.lineStyle(1.5, 0x8b93ff, 0.9);
-        g.strokeCircle(p.x, p.y, Math.max(3, 5 * p.s));
-      } else if (path.gutter) {
-        const r = Math.max(3, 4 * p.s);
-        g.lineStyle(1.5, 0x9b98a6, 0.8);
-        g.lineBetween(p.x - r, p.y - r, p.x + r, p.y + r);
-        g.lineBetween(p.x + r, p.y - r, p.x - r, p.y + r);
+      if (end) {
+        const p = this.project(end.x, end.z);
+        if (path.hit) {
+          pixelEllipseOutline(g, p.x, p.y, Math.max(3, 5 * p.s), Math.max(2, 3 * p.s), WARN, 2);
+        } else if (path.gutter) {
+          const r = Math.max(3, 4 * p.s);
+          pixelLine(g, p.x - r, p.y - r, p.x + r, p.y + r, MUTED, 2);
+          pixelLine(g, p.x + r, p.y - r, p.x - r, p.y + r, MUTED, 2);
+        }
       }
+      this.aimText?.setVisible(false);
       return;
     }
+
     const a = this.project(this.aimX, 4);
     const b = this.project(this.aimX, 78);
-    g.lineStyle(1.5, INK, 0.22);
-    g.lineBetween(a.x, a.y, b.x, b.y);
-    g.fillStyle(INK, 0.3);
-    g.fillTriangle(b.x, b.y - 4, b.x - 3.5, b.y + 3, b.x + 3.5, b.y + 3);
+    pixelLine(g, a.x, a.y, b.x, b.y, PAPER, 2);
+    fillPolygon(
+      g,
+      [
+        [b.x, b.y - 7],
+        [b.x - 5, b.y + 3],
+        [b.x + 5, b.y + 3],
+      ],
+      WARN,
+    );
+    const deg = Math.round((Math.atan2(this.aimX, HEAD_Z) * 180) / Math.PI);
+    this.aimText
+      ?.setText(`${deg >= 0 ? "+" : ""}${deg}\u00b0`)
+      .setPosition(Math.round(b.x), Math.round(b.y - 10))
+      .setVisible(true);
   }
 
   private guidePath(): GuidePath | null {
@@ -909,92 +1183,114 @@ export class BowlingScene extends Phaser.Scene {
     return path;
   }
 
+  /** Scorecard as a ledger: silver plate, one sunken well per frame cell. */
   private renderScoreboard(): void {
     const layer = this.scoreLayer;
-    if (!layer) return;
+    const g = this.hudGfx;
+    if (!layer || !g) return;
     const s = this.session.state;
     const key = JSON.stringify([s.rolls, s.frame, s.turn, s.phase, s.names]);
     if (key === this.lastScoreKey) return;
     this.lastScoreKey = key;
     layer.removeAll(true);
-    const nameW = clamp(this.viewW * 0.16, 44, 80);
-    const totalW = clamp(this.viewW * 0.07, 24, 44);
+    g.clear();
+
+    bevelRect(g, 0, 0, this.viewW, this.scoreH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const nameW = clamp(this.viewW * 0.14, 40, 72);
+    const totalW = clamp(this.viewW * 0.07, 28, 44);
     const frameW = Math.max(18, (this.viewW - nameW - totalW) / 10);
-    const headerH = Math.min(14, this.scoreH * 0.22);
-    const rowH = (this.scoreH - headerH) / 2;
-    const headerStyle = this.textStyle(Math.min(8, headerH * 0.7), "#9b98a6");
-    const rollSize = Math.min(9, rowH * 0.32);
-    const cumSize = Math.min(10, rowH * 0.38);
+    const headerH = 14;
+    const rowH = Math.max(18, (this.scoreH - headerH - 4) / 2);
+    const textY = Math.round(headerH / 2);
+
     for (let f = 0; f < 10; f += 1) {
       layer.add(
         this.add
-          .text(nameW + frameW * (f + 0.5), headerH / 2, String(f + 1), headerStyle)
+          .text(nameW + frameW * (f + 0.5), textY, String(f + 1), pixelTextStyle(12, TEXT.black))
           .setOrigin(0.5),
       );
     }
     layer.add(
       this.add
-        .text(nameW + frameW * 10 + totalW / 2, headerH / 2, "TOT", headerStyle)
+        .text(nameW + frameW * 10 + totalW / 2, textY, "TOT", pixelTextStyle(12, TEXT.black))
         .setOrigin(0.5),
     );
+
     for (let seat = 0; seat < 2; seat += 1) {
-      const y = headerH + rowH * seat;
+      const y = Math.round(headerH + rowH * seat);
       const score = scoreGame(s.rolls[seat] ?? []);
+      wellRect(g, 3, y + 1, nameW - 5, rowH - 2, PAPER, {
+        thickness: 1,
+        light: PAPER,
+        dark: CHROME_DARK,
+      });
       layer.add(
         this.add
-          .text(3, y + rowH / 2, s.names[seat] ?? `P${seat + 1}`, this.textStyle(cumSize, "#f2efe9", true))
-          .setOrigin(0, 0.5),
+          .text((nameW - 2) / 2 + 1, y + rowH / 2, s.names[seat] ?? `P${seat + 1}`, pixelTextStyle(12, TEXT.black, { bold: true }))
+          .setOrigin(0.5),
       );
       score.frames.forEach((frame: FrameScore, f: number) => {
         const x = nameW + frameW * f;
         const current = s.phase !== "over" && f === s.frame && seat === s.turn;
-        if (current) {
+        wellRect(g, x + 1, y + 1, frameW - 2, rowH - 2, current ? VGA.navy : PAPER, {
+          thickness: 1,
+          light: current ? VGA.blue : PAPER,
+          dark: CHROME_DARK,
+        });
+        const markColor = current ? PAPER : VGA.maroon;
+        let mx = x + 2;
+        for (const mark of frameMarks(frame)) {
+          const glyph = mark.t === "\u2013" ? "-" : mark.t;
+          const rows = MARK_ROWS[glyph];
+          if (rows) {
+            stampSprite(
+              g,
+              rows,
+              { "1": mark.c === "x" || mark.c === "sp" ? markColor : current ? PAPER : INK },
+              mx + 1.5,
+              y + 4,
+              1,
+            );
+          }
+          mx += 4;
+        }
+        if (rowH >= 20) {
           layer.add(
             this.add
-              .rectangle(x + 1, y + 1, frameW - 2, rowH - 2, 0x8b93ff, 0.12)
-              .setOrigin(0, 0),
+              .text(
+                x + frameW / 2,
+                y + rowH - 2,
+                frame.cum === null ? "" : String(frame.cum),
+                pixelTextStyle(12, current ? TEXT.white : TEXT.black, { bold: true }),
+              )
+              .setOrigin(0.5, 1),
           );
         }
-        const marks = frameMarks(frame)
-          .map((mark) => mark.t)
-          .join(" ");
-        layer.add(
-          this.add
-            .text(x + frameW - 3, y + 2, marks, this.textStyle(rollSize, "#cbd5e1"))
-            .setOrigin(1, 0),
-        );
-        layer.add(
-          this.add
-            .text(
-              x + frameW / 2,
-              y + rowH - 1,
-              frame.cum === null ? "" : String(frame.cum),
-              this.textStyle(cumSize, "#f2efe9", true),
-            )
-            .setOrigin(0.5, 1),
-        );
+      });
+      wellRect(g, nameW + frameW * 10 + 1, y + 1, totalW - 2, rowH - 2, PAPER, {
+        thickness: 1,
+        light: PAPER,
+        dark: CHROME_DARK,
       });
       layer.add(
         this.add
           .text(
-            nameW + frameW * 10 + totalW / 2,
+            nameW + frameW * 10 + totalW / 2 + 1,
             y + rowH / 2,
             String(score.total),
-            this.textStyle(Math.min(11, rowH * 0.4), "#f2efe9", true),
+            pixelTextStyle(12, TEXT.black, { bold: true }),
           )
           .setOrigin(0.5),
       );
     }
   }
 
-  private textStyle(size: number, color: string, bold = false): Phaser.Types.GameObjects.Text.TextStyle {
-    return {
-      fontFamily: "monospace",
-      fontSize: `${Math.max(6, Math.round(size))}px`,
-      color,
-      fontStyle: bold ? "bold" : "normal",
-    };
-  }
+  /* ------------------------------ pixel helpers ----------------------------- */
 
   private quad(
     g: Phaser.GameObjects.Graphics,
@@ -1007,20 +1303,53 @@ export class BowlingScene extends Phaser.Scene {
     x4: number,
     z4: number,
     color: number,
-    alpha = 1,
   ): void {
     const a = this.project(x1, z1);
     const b = this.project(x2, z2);
     const c = this.project(x3, z3);
     const d = this.project(x4, z4);
-    g.fillStyle(color, alpha);
-    g.beginPath();
-    g.moveTo(a.x, a.y);
-    g.lineTo(b.x, b.y);
-    g.lineTo(c.x, c.y);
-    g.lineTo(d.x, d.y);
-    g.closePath();
-    g.fillPath();
+    fillPolygon(
+      g,
+      [
+        [a.x, a.y],
+        [b.x, b.y],
+        [c.x, c.y],
+        [d.x, d.y],
+      ],
+      color,
+    );
+  }
+
+  private ditherQuad(
+    g: Phaser.GameObjects.Graphics,
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    x3: number,
+    z3: number,
+    x4: number,
+    z4: number,
+    color: number,
+    rowStep: number,
+    period: number,
+    duty: number,
+  ): void {
+    const a = this.project(x1, z1);
+    const b = this.project(x2, z2);
+    const c = this.project(x3, z3);
+    const d = this.project(x4, z4);
+    ditherPolygon(
+      g,
+      [
+        [a.x, a.y],
+        [b.x, b.y],
+        [c.x, c.y],
+        [d.x, d.y],
+      ],
+      color,
+      { rowStep, period, duty },
+    );
   }
 
   private line3(
@@ -1030,13 +1359,11 @@ export class BowlingScene extends Phaser.Scene {
     x2: number,
     z2: number,
     color: number,
-    width = 1,
-    alpha = 1,
+    size = 1,
   ): void {
     const a = this.project(x1, z1);
     const b = this.project(x2, z2);
-    g.lineStyle(width, color, alpha);
-    g.lineBetween(a.x, a.y, b.x, b.y);
+    pixelLine(g, a.x, a.y, b.x, b.y, color, size);
   }
 
   private dashedLine(
@@ -1054,11 +1381,10 @@ export class BowlingScene extends Phaser.Scene {
     if (length <= 0) return;
     const ux = (x2 - x1) / length;
     const uy = (y2 - y1) / length;
-    g.lineStyle(width, color, 1);
     let travelled = 0;
     while (travelled < length) {
       const end = Math.min(length, travelled + dash);
-      g.lineBetween(x1 + ux * travelled, y1 + uy * travelled, x1 + ux * end, y1 + uy * end);
+      pixelLine(g, x1 + ux * travelled, y1 + uy * travelled, x1 + ux * end, y1 + uy * end, color, width);
       travelled = end + gap;
     }
   }
@@ -1109,35 +1435,35 @@ export class BowlingScene extends Phaser.Scene {
         sub = "down";
         break;
     }
-    wordEl.setText(word).setColor(tone === "strike" ? "#c7d2fe" : "#f2efe9");
+    wordEl.setText(word).setColor(tone === "strike" ? TEXT.accent : TEXT.white);
     subEl
       .setText(sub)
       .setColor(
         tone === "strike"
-          ? "#8b93ff"
+          ? TEXT.accent
           : tone === "spare"
-            ? "#ff8fa3"
+            ? TEXT.spare
             : tone === "warn"
-              ? "#fbbf24"
-              : "#9b98a6",
+              ? TEXT.warn
+              : TEXT.muted,
       );
     this.tweens.killTweensOf([wordEl, subEl]);
-    wordEl.setVisible(true).setAlpha(1).setScale(0.92);
-    subEl.setVisible(true).setAlpha(1);
-    this.tweens.add({ targets: wordEl, scaleX: 1, scaleY: 1, duration: 180, ease: "Back.Out" });
+    wordEl.setVisible(true).setScale(0.92);
+    subEl.setVisible(true);
+    this.tweens.add({
+      targets: wordEl,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 160,
+      ease: "Stepped",
+      easeParams: [4],
+    });
     this.bannerTimer?.remove(false);
     const hold = tone === "strike" ? 1400 : tone === "spare" ? 1150 : 900;
     this.bannerTimer = this.time.delayedCall(hold, () => {
       this.bannerTimer = null;
-      this.tweens.add({
-        targets: [wordEl, subEl],
-        alpha: 0,
-        duration: 260,
-        onComplete: () => {
-          wordEl.setVisible(false);
-          subEl.setVisible(false);
-        },
-      });
+      wordEl.setVisible(false);
+      subEl.setVisible(false);
     });
   }
 
@@ -1156,28 +1482,49 @@ export class BowlingScene extends Phaser.Scene {
 
   private burstConfetti(count: number): void {
     const origin = this.project(0, HEAD_Z + 10, 26);
-    const colors = [0x8b93ff, 0xf2efe9, 0xff8fa3, 0x9b98a6];
+    const colors = [PLAYER, PAPER, RIVAL, VGA.gray];
     for (let i = 0; i < count && i < 40; i += 1) {
-      const color = colors[Math.floor(Math.random() * colors.length)] ?? 0x8b93ff;
-      const rect = this.add.rectangle(
-        origin.x + (Math.random() - 0.5) * 40,
-        origin.y + (Math.random() - 0.5) * 12,
-        2 + Math.random() * 3,
-        3 + Math.random() * 4,
-        color,
-      );
-      rect.setDepth(5);
-      this.tweens.add({
-        targets: rect,
-        x: rect.x + (Math.random() - 0.5) * 200,
-        y: rect.y + 120 + Math.random() * 120,
-        angle: (Math.random() - 0.5) * 360,
-        alpha: 0,
-        duration: 700 + Math.random() * 500,
-        ease: "Quad.In",
-        onComplete: () => rect.destroy(),
+      this.confetti.push({
+        x: origin.x + (Math.random() - 0.5) * 40,
+        y: origin.y + (Math.random() - 0.5) * 12,
+        vx: (Math.random() - 0.5) * 220,
+        vy: 40 + Math.random() * 120,
+        life: 0.7 + Math.random() * 0.5,
+        size: 2 + Math.floor(Math.random() * 3),
+        color: colors[Math.floor(Math.random() * colors.length)] ?? PLAYER,
       });
     }
+    if (this.confetti.length > 60) this.confetti.splice(0, this.confetti.length - 60);
+  }
+
+  /** Stepped pixel confetti; blinks out instead of fading (no alpha). */
+  private renderConfetti(dt: number): void {
+    const g = this.confettiGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.confetti.length) return;
+    const alive: Confetti[] = [];
+    for (const particle of this.confetti) {
+      particle.life -= dt;
+      if (particle.life <= 0) continue;
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vy += 260 * dt;
+      if (particle.life < 0.2 && Math.floor(particle.life * 40) % 2 === 0) {
+        alive.push(particle);
+        continue;
+      }
+      pixelRect(
+        g,
+        particle.x,
+        particle.y,
+        particle.size,
+        Math.max(1, Math.round(particle.size * 0.6)),
+        particle.color,
+      );
+      alive.push(particle);
+    }
+    this.confetti = alive;
   }
 
   /* --------------------------------- audio ---------------------------------- */
@@ -1289,17 +1636,4 @@ export class BowlingScene extends Phaser.Scene {
     actions.push({ label: "Replay", onClick: () => this.restartLevel() });
     this.shell.showDialog("result", { title, body: parts.join(" "), actions });
   }
-}
-
-function lerpColor(from: number, to: number, t: number): number {
-  const fr = (from >> 16) & 0xff;
-  const fg = (from >> 8) & 0xff;
-  const fb = from & 0xff;
-  const tr = (to >> 16) & 0xff;
-  const tg = (to >> 8) & 0xff;
-  const tb = to & 0xff;
-  const r = Math.round(fr + (tr - fr) * t);
-  const g = Math.round(fg + (tg - fg) * t);
-  const b = Math.round(fb + (tb - fb) * t);
-  return (r << 16) | (g << 8) | b;
 }

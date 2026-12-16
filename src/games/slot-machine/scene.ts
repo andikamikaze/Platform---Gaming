@@ -1,10 +1,32 @@
 /*
  * Phaser view for Slot Machine. Rules, paytable and the duel state machine
  * live in logic.ts; campaign/progress in levels.ts/session.ts. This file draws
- * the cabinet, reels, seats and controls, animates the reels and turns
+ * the cabinet as an OS 9x window, the reels as sunken wells with stamped VGA
+ * symbol sprites, and the seats and controls as beveled chrome, then turns
  * pointer, keyboard and touch-pad input into duel actions.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  integerScale,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BET_VALUES,
@@ -21,11 +43,194 @@ import {
 import { THEMES, type SlotTheme } from "./levels";
 import { SlotMachineSession, type SlotLevelResult } from "./session";
 
+const C = cartridge("slot-machine");
+
+/* Cabinet chrome, reel bay and VGA symbol inks. */
+const WALL = MIX.deepTeal;
+const WALL_DEEP = MIX.night;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const SILVER_LIGHT = MIX.silverLight;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const NAVY = VGA.navy;
+const NAVY_LIGHT = VGA.blue;
+const NAVY_DARK = MIX.deepNavy;
+const GOLD = C.reward;
+
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  red: hex(VGA.red),
+  maroon: hex(VGA.maroon),
+  green: hex(VGA.green),
+  gold: hex(VGA.yellow),
+  silver: hex(MIX.silverLight),
+  cyan: hex(VGA.cyan),
+} as const;
+
 const FALLBACK_SYMBOLS: SpinSyms = ["lemon", "bell", "diamond"];
 
 function fallbackReels(): SpinSyms {
   return [FALLBACK_SYMBOLS[0], FALLBACK_SYMBOLS[1], FALLBACK_SYMBOLS[2]];
 }
+
+/** Clamp arbitrary layout sizes onto the tested pixel-font steps. */
+function snapTextSize(size: number): PixelTextSize {
+  if (size <= 13) return 12;
+  if (size <= 15) return 14;
+  if (size <= 20) return 16;
+  if (size <= 28) return 24;
+  return 32;
+}
+
+/** Trim a line to the well it has to live in; "..." keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
+}
+
+/* --------------------------------------------------------------------------
+ * Reel symbols: 16x16 character grids stamped into the reel wells. Each grid
+ * keeps its own VGA palette so the same sprite reads at every integer scale.
+ * ------------------------------------------------------------------------ */
+
+interface SymbolArt {
+  palette: Record<string, number>;
+  rows: readonly string[];
+}
+
+const SYMBOL_ART: Record<SymbolId, SymbolArt> = {
+  cherry: {
+    palette: { G: VGA.green, D: MIX.deepGreen, R: VGA.red, M: VGA.maroon, W: VGA.white },
+    rows: [
+      "................",
+      ".......GG.......",
+      "......G..G......",
+      ".....G....G.....",
+      "....G......G....",
+      "...G........G...",
+      "..G..........G..",
+      ".RRW........RRW.",
+      "RRRRR......RRRRR",
+      "RRRRR......RRRRR",
+      ".RRMR......RRMR.",
+      "..MM........MM..",
+      "................",
+      "................",
+      "................",
+      "................",
+    ],
+  },
+  lemon: {
+    palette: { Y: VGA.yellow, O: VGA.olive, W: VGA.white, G: VGA.green, D: MIX.deepGreen },
+    rows: [
+      "................",
+      "................",
+      "..........GG....",
+      ".........GGG....",
+      "........GG......",
+      "...OOOOOOOO.....",
+      "..OYYYYYYYYO....",
+      ".OYYWWYYYYYYO...",
+      ".OYYWWYYYYYYO...",
+      ".OYYYYYYYYYYO...",
+      ".OYYYYYYYYYO....",
+      "..OYYYYYYYO.....",
+      "...OOOOOOO......",
+      "................",
+      "................",
+      "................",
+    ],
+  },
+  bell: {
+    palette: { Y: VGA.yellow, O: MIX.brown, D: MIX.deepOlive, W: VGA.white, K: VGA.black },
+    rows: [
+      "................",
+      ".......YY.......",
+      "......YYYY......",
+      "......YYYY......",
+      ".....YYYYYY.....",
+      ".....YYWYYY.....",
+      "....YYYWYYYY....",
+      "....YYYWYYYY....",
+      "...YYYYYYYYYY...",
+      "...YYYYYYYYYY...",
+      "..YYYYYYYYYYYY..",
+      "..OOOOOOOOOOOO..",
+      "..YYYYYYYYYYYY..",
+      ".......OO.......",
+      "......OOOO......",
+      "................",
+    ],
+  },
+  star: {
+    palette: { Y: VGA.yellow, W: VGA.white, O: VGA.olive },
+    rows: [
+      "................",
+      ".......YY.......",
+      ".......YY.......",
+      "......YYYY......",
+      "......YWYY......",
+      ".....YWYYYY.....",
+      ".....YYYYYY.....",
+      "YYYYYYYYYYYYYYYY",
+      ".YYYYYYYYYYYYYY.",
+      "..YYYYYYYYYYYY..",
+      "...YYYYYYYYYY...",
+      "....YYYYYYYY....",
+      "....YYYYYYYY....",
+      "...YYYYYYYYYY...",
+      "...YYY....YYY...",
+      "..YY........YY..",
+    ],
+  },
+  diamond: {
+    palette: { N: VGA.navy, C: VGA.cyan, B: VGA.blue, W: VGA.white },
+    rows: [
+      "................",
+      "................",
+      ".......NN.......",
+      "......NCCN......",
+      ".....NCCCCN.....",
+      "....NCCWCCCN....",
+      "...NCCWWCCCCN...",
+      "..NCCCCCCCCCCN..",
+      "..NCCCCCCBBCCN..",
+      "...NCCCCBBCCN...",
+      "....NCCBBCCN....",
+      ".....NCBCCN.....",
+      "......NBBN......",
+      ".......NN.......",
+      "................",
+      "................",
+    ],
+  },
+  seven: {
+    palette: { R: VGA.red, M: VGA.maroon, W: VGA.white },
+    rows: [
+      "................",
+      "................",
+      "...WWWWWWWWWW...",
+      "...RRRRRRRRRR...",
+      "...MMMMMMMMMM...",
+      "........RRRRM...",
+      "........RRRRM...",
+      ".......RRRRM....",
+      ".......RRRRM....",
+      "......RRRRM.....",
+      "......RRRRM.....",
+      ".....RRRRM......",
+      ".....RRRRM......",
+      "....RRRRM.......",
+      "....RRRRM.......",
+      "................",
+    ],
+  },
+};
 
 export interface SlotSceneHooks {
   onHelp: () => void;
@@ -51,8 +256,9 @@ interface ButtonOptions {
   size?: number;
 }
 
-function toColor(value: string): number {
-  return Phaser.Display.Color.HexStringToColor(value).color;
+interface TextOptions {
+  family?: "ui" | "display";
+  bold?: boolean;
 }
 
 export class SlotMachineScene extends Phaser.Scene {
@@ -60,6 +266,7 @@ export class SlotMachineScene extends Phaser.Scene {
   private readonly hooks: SlotSceneHooks;
   private readonly session: SlotMachineSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private chromeLayer: Phaser.GameObjects.Container | null = null;
   private machineLayer: Phaser.GameObjects.Container | null = null;
   private symbolLayer: Phaser.GameObjects.Container | null = null;
@@ -68,7 +275,8 @@ export class SlotMachineScene extends Phaser.Scene {
   private reelSymbols: Array<Phaser.GameObjects.Container | null> = [null, null, null];
   private reels: SpinSyms = fallbackReels();
   private metricsCache: Metrics | null = null;
-  private theme: SlotTheme = THEMES[0];
+  private flashTween: Phaser.Tweens.Tween | null = null;
+  private flashedSeq = -1;
 
   private ready = false;
   private spinning = false;
@@ -100,7 +308,17 @@ export class SlotMachineScene extends Phaser.Scene {
   /* -------------------------------- lifecycle ----------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(0x0b1120);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "slot-machine-wall", WALL_DEEP, WALL, DITHER.check25, 2),
+      )
+      .setOrigin(0)
+      .setDepth(0);
     this.machineLayer = this.add.container(0, 0).setDepth(1);
     this.chromeLayer = this.add.container(0, 0).setDepth(2);
     this.symbolLayer = this.add.container(0, 0).setDepth(3);
@@ -116,7 +334,10 @@ export class SlotMachineScene extends Phaser.Scene {
       this.tossTimer = null;
       this.toastTimer?.remove(false);
       this.toastTimer = null;
+      this.flashTween?.stop();
+      this.flashTween = null;
       this.input.keyboard?.removeAllListeners();
+      this.wall = null;
     });
 
     this.ready = true;
@@ -427,14 +648,14 @@ export class SlotMachineScene extends Phaser.Scene {
     if (!this.ready) return;
     const state = this.session.state;
     if (!state) return;
+    this.wall?.setSize(this.scale.width, this.scale.height);
     const metrics = this.metrics();
     this.metricsCache = metrics;
     const themeIndex = ((this.themeOverride ?? state.level.themeIndex) % THEMES.length + THEMES.length) % THEMES.length;
     const theme = THEMES[themeIndex] ?? THEMES[0];
-    this.theme = theme;
 
-    this.cameras.main.setBackgroundColor(toColor(theme.bg));
-
+    this.flashTween?.stop();
+    this.flashTween = null;
     this.chromeLayer?.removeAll(true);
     this.machineLayer?.removeAll(true);
     this.symbolLayer?.removeAll(true);
@@ -443,6 +664,7 @@ export class SlotMachineScene extends Phaser.Scene {
 
     if (state.roundId !== this.seenRound) {
       this.seenRound = state.roundId;
+      this.flashedSeq = -1;
       this.cancelAnim();
       this.cancelBot();
       this.pendingSpin = false;
@@ -453,10 +675,11 @@ export class SlotMachineScene extends Phaser.Scene {
     this.renderMachine(state, theme, metrics);
     this.renderSeats(state, theme, metrics);
     this.renderControls(state, theme, metrics);
-    this.renderOverlays(state, theme, metrics);
+    this.renderOverlays(state, metrics);
   }
 
-  private label(
+  /** One text factory so every label snaps to the tested pixel-font steps. */
+  private text(
     layer: Phaser.GameObjects.Container,
     x: number,
     y: number,
@@ -465,67 +688,148 @@ export class SlotMachineScene extends Phaser.Scene {
     color: string,
     originX = 0,
     originY = 0,
-    bold = false,
+    options: TextOptions = {},
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(8, Math.round(size))}px`,
-        color,
-        fontStyle: bold ? "bold" : "normal",
-      })
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(snapTextSize(size), color, options))
       .setOrigin(originX, originY);
     layer.add(node);
     return node;
   }
 
+  /* -------------------------------- machine -------------------------------- */
+
   private renderMachine(state: SlotRoundState, theme: SlotTheme, metrics: Metrics): void {
     const layer = this.machineLayer;
     if (!layer) return;
     const unit = metrics.unit;
-    const x = metrics.margin;
-    const y = metrics.machineTop;
-    const width = metrics.width - metrics.margin * 2;
-    const height = metrics.machineBottom - metrics.machineTop;
+    const x = Math.round(metrics.margin);
+    const y = Math.round(metrics.machineTop);
+    const width = Math.round(metrics.width - metrics.margin * 2);
+    const height = Math.round(metrics.machineBottom - metrics.machineTop);
+    if (width < 48 || height < 48) return;
+    const accent = snapToPalette(theme.accent);
+    const cx = Math.round(metrics.width / 2);
 
-    const cabinet = this.add.graphics();
-    layer.add(cabinet);
-    cabinet.fillStyle(toColor(theme.panel), 1);
-    cabinet.fillRoundedRect(x, y, width, height, 14 * unit);
-    cabinet.lineStyle(1.4, toColor(theme.line), 1);
-    cabinet.strokeRoundedRect(x, y, width, height, 14 * unit);
+    const g = this.add.graphics();
+    layer.add(g);
 
-    this.label(
+    /* Cabinet: raised silver OS window with a hard offset shadow. */
+    hardShadow(g, x, y, width, height, 3, INK);
+    bevelRect(g, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    const titleH = Math.max(16, Math.min(24, Math.round(20 * unit)));
+    pixelRect(g, x + 2, y + 2, width - 4, titleH, NAVY);
+    pixelRect(g, x + 2, y + 2, width - 4, 1, NAVY_LIGHT);
+    pixelRect(g, x + 2, y + titleH, width - 4, 2, NAVY_DARK);
+
+    /* Marquee: the level's machine name in the window title bar. */
+    const marquee = state.level.marquee.toUpperCase();
+    this.text(
       layer,
-      metrics.width / 2,
-      y + 13 * unit,
-      state.level.marquee.toUpperCase(),
-      10 * unit,
-      theme.gold,
+      cx,
+      y + 2 + titleH / 2,
+      fitText(marquee, Math.floor((width - 60) / 7)),
+      titleH >= 20 ? 16 : 12,
+      TEXT.white,
       0.5,
-      0,
-      true,
+      0.5,
+      { family: titleH >= 20 ? "display" : "ui" },
     );
+    pixelRect(g, x + width - 14, y + 7, 6, 6, accent);
+    pixelRect(g, x + width - 14, y + 7, 6, 1, CHROME_LIGHT);
 
-    const gap = 10 * unit;
+    /* Bulb strip under the title bar, alternating gold and the theme lamp. */
+    const lampY = y + titleH + 4;
+    for (let index = 0; x + 8 + index * 10 + 4 <= x + width - 8; index += 1) {
+      pixelRect(g, x + 8 + index * 10, lampY, 4, 3, index % 2 === 0 ? GOLD : accent);
+    }
+
+    /* Reel bay: sunken dark well with a dithered backdrop. */
+    const bayPad = Math.round(10 * unit);
+    const bayX = x + bayPad;
+    const bayW = width - bayPad * 2;
+    const bayH = Math.round(metrics.reelSize + 20 * unit);
+    const winH = 20;
+    const hudH = 18;
+    const payH = 16;
+    const contentH = bayH + 8 + winH + 6 + hudH + 4 + payH;
+    const bodyTop = y + titleH + 10;
+    const bodyBottom = y + height - 18;
+    const bayY = bodyTop + Math.max(0, Math.floor((bodyBottom - bodyTop - contentH) / 2));
+
+    wellRect(g, bayX, bayY, bayW, bayH, MIX.night, {
+      thickness: 2,
+      light: MIX.inkMuted,
+      dark: INK,
+    });
+    ditherFill(g, bayX + 2, bayY + 2, bayW - 4, bayH - 4, MIX.night, NAVY_DARK, DITHER.check25, 4);
+    pixelRect(g, bayX + 2, bayY + 2, bayW - 4, 2, accent);
+    pixelRect(g, bayX + 2, bayY + bayH - 4, bayW - 4, 2, MIX.deepGray);
+
+    /* The help promises a clickable cabinet, so the bay doubles as a spin target. */
+    const bayZone = this.add.zone(bayX, bayY, bayW, bayH).setOrigin(0).setInteractive({ useHandCursor: true });
+    bayZone.on("pointerdown", () => this.doSpin());
+    layer.add(bayZone);
+
+    const gap = Math.round(10 * unit);
     const total = metrics.reelSize * 3 + gap * 2;
-    const startX = (metrics.width - total) / 2;
-    const top = y + 28 * unit;
-    const bottom = y + height - 24 * unit;
-    const reelY = top + Math.max(0, (bottom - top - metrics.reelSize) / 2);
+    const startX = Math.round((metrics.width - total) / 2);
+    const reelY = bayY + Math.round((bayH - metrics.reelSize) / 2);
+    const midY = Math.round(reelY + metrics.reelSize / 2);
+    const winning = Boolean(state.last && state.last.win > 0 && !this.spinning);
 
-    cabinet.lineStyle(1.5, toColor(theme.gold), 0.45);
-    cabinet.beginPath();
-    cabinet.moveTo(startX - 6 * unit, reelY + metrics.reelSize / 2);
-    cabinet.lineTo(startX + total + 6 * unit, reelY + metrics.reelSize / 2);
-    cabinet.strokePath();
+    /* Payline: a hairline through the gaps and arrow markers at both ends. */
+    const tri = Math.max(4, Math.round(6 * unit));
+    pixelRect(g, startX - tri - 2, midY, total + tri * 2 + 4, 1, GOLD);
+    fillPolygon(
+      g,
+      [
+        [startX - tri - 3, midY - tri],
+        [startX - tri - 3, midY + tri],
+        [startX - 3, midY],
+      ],
+      GOLD,
+    );
+    fillPolygon(
+      g,
+      [
+        [startX + total + tri + 3, midY - tri],
+        [startX + total + tri + 3, midY + tri],
+        [startX + total + 3, midY],
+      ],
+      GOLD,
+    );
 
     for (const reel of [0, 1, 2] as const) {
       const wx = startX + reel * (metrics.reelSize + gap);
-      cabinet.fillStyle(toColor(theme.reel), 1);
-      cabinet.fillRoundedRect(wx, reelY, metrics.reelSize, metrics.reelSize, 10 * unit);
-      cabinet.lineStyle(1.4, toColor(theme.line), 1);
-      cabinet.strokeRoundedRect(wx, reelY, metrics.reelSize, metrics.reelSize, 10 * unit);
+      wellRect(g, wx, reelY, metrics.reelSize, metrics.reelSize, MIX.night, {
+        thickness: 2,
+        light: MIX.inkMuted,
+        dark: INK,
+      });
+      ditherFill(
+        g,
+        wx + 2,
+        reelY + 2,
+        metrics.reelSize - 4,
+        metrics.reelSize - 4,
+        MIX.night,
+        NAVY_DARK,
+        DITHER.check25,
+        4,
+      );
+      if (winning) {
+        pixelRect(g, wx + 2, reelY + 2, metrics.reelSize - 4, 1, GOLD);
+        pixelRect(g, wx + 2, reelY + metrics.reelSize - 3, metrics.reelSize - 4, 1, GOLD);
+        pixelRect(g, wx + 2, reelY + 2, 1, metrics.reelSize - 4, GOLD);
+        pixelRect(g, wx + metrics.reelSize - 3, reelY + 2, 1, metrics.reelSize - 4, GOLD);
+      }
 
       const cell = this.add.container(wx + metrics.reelSize / 2, reelY + metrics.reelSize / 2);
       this.symbolLayer?.add(cell);
@@ -533,102 +837,256 @@ export class SlotMachineScene extends Phaser.Scene {
       this.drawSymbol(cell, this.reels[reel] ?? "cherry", 0, 0, metrics.reelSize * 0.7);
     }
 
+    /* Result line: navy plaque with a paper well, like an OS message box. */
+    const winY = bayY + bayH + 8;
+    const winW = Math.min(bayW - 16, Math.round(300 * unit));
+    const winX = Math.round((metrics.width - winW) / 2);
+    bevelRect(g, winX, winY, winW, winH, {
+      fill: NAVY,
+      light: NAVY_LIGHT,
+      dark: NAVY_DARK,
+      thickness: 2,
+    });
+    wellRect(g, winX + 3, winY + 3, winW - 6, winH - 6, PAPER, {
+      thickness: 1,
+      light: PAPER,
+      dark: CHROME_DARK,
+    });
+
     const last = state.last;
-    let winText = "Place your bet";
-    let winColor = theme.muted;
+    let winText = "PLACE YOUR BET";
+    let winColor = TEXT.navy;
     if (this.spinning) {
-      winText = "Spinning\u2026";
+      winText = "SPINNING...";
+      winColor = TEXT.muted;
     } else if (last) {
       if (last.win > 0) {
         winText = `WIN +${last.win}  (x${comboMult(last.syms)})`;
-        winColor = theme.accent;
+        winColor = TEXT.maroon;
       } else {
-        winText = "No win";
+        winText = "NO WIN";
+        winColor = TEXT.muted;
       }
     }
-    this.label(
+    const winNode = this.text(
       layer,
-      metrics.width / 2,
-      reelY + metrics.reelSize + 12 * unit,
-      winText,
-      13 * unit,
+      cx,
+      winY + winH / 2,
+      fitText(winText, Math.floor((winW - 16) / 7)),
+      12,
       winColor,
       0.5,
-      0,
-      true,
+      0.5,
+      { bold: true },
     );
 
-    const hint = this.add
-      .text(
-        metrics.width / 2,
-        y + height - 11 * unit,
-        "SPACE spin \u00b7 \u2191/\u2193 bet \u00b7 1-3 chips \u00b7 M max \u00b7 T turbo \u00b7 V theme \u00b7 H/C help",
-        {
-          fontFamily: "monospace",
-          fontSize: `${Math.max(8, Math.round(8.5 * unit))}px`,
-          color: theme.muted,
-          align: "center",
-          wordWrap: { width: width - 20 * unit },
+    /* Credits / bet / payout dashboard in sunken wells. */
+    const hudY = winY + winH + 6;
+    const hudGap = 4;
+    const hudW = Math.floor((bayW - hudGap * 2) / 3);
+    const mine = state.seats[this.session.mySeat];
+    const payout = last && !this.spinning ? last.win : 0;
+    const hudItems: ReadonlyArray<readonly [string, string, string]> = [
+      ["CREDIT", String(mine.credits), TEXT.black],
+      ["BET", String(mine.bet), TEXT.black],
+      ["PAYOUT", payout > 0 ? `+${payout}` : "0", payout > 0 ? TEXT.maroon : TEXT.muted],
+    ];
+    hudItems.forEach(([label, value, color], index) => {
+      const hx = bayX + index * (hudW + hudGap);
+      wellRect(g, hx, hudY, hudW, hudH, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+      const room = Math.max(3, Math.floor((hudW - 10) / 7));
+      const valueRoom = Math.min(value.length, Math.max(1, room - 4));
+      const short = hudW < 80 ? label.slice(0, 3) : label;
+      this.text(
+        layer,
+        hx + 4,
+        hudY + hudH / 2,
+        fitText(short, Math.max(1, room - valueRoom - 1)),
+        12,
+        TEXT.navy,
+        0,
+        0.5,
+      );
+      this.text(
+        layer,
+        hx + hudW - 4,
+        hudY + hudH / 2,
+        fitText(value, valueRoom),
+        12,
+        color,
+        1,
+        0.5,
+        { bold: true },
+      );
+    });
+
+    /* Paytable strip: triple pays, kept short enough to fit the bay. */
+    const payY = hudY + hudH + 4;
+    wellRect(g, bayX, payY, bayW, payH, MIX.deepOlive, {
+      thickness: 1,
+      light: GOLD,
+      dark: INK,
+    });
+    this.text(
+      layer,
+      cx,
+      payY + payH / 2,
+      fitText("TRIPLE 7 x100  DIAMOND x50  BELL x25  STAR x15", Math.floor((bayW - 12) / 7)),
+      12,
+      TEXT.gold,
+      0.5,
+      0.5,
+    );
+
+    /* Key legend along the cabinet's bottom edge. */
+    this.text(
+      layer,
+      cx,
+      y + height - 7,
+      fitText(
+        "SPACE SPIN \u00b7 \u2191\u2193 BET \u00b7 1-3 CHIPS \u00b7 M MAX \u00b7 T TURBO \u00b7 V THEME \u00b7 H/C HELP",
+        Math.floor((width - 24) / 7),
+      ),
+      12,
+      TEXT.muted,
+      0.5,
+      1,
+    );
+
+    /* Stepped bounce on a winning payout line, once per spin. */
+    if (last && last.win > 0 && !this.spinning && last.seq !== this.flashedSeq) {
+      this.flashedSeq = last.seq;
+      const node = winNode;
+      const baseY = node.y;
+      this.flashTween = this.tweens.add({
+        targets: node,
+        y: baseY - 3,
+        duration: 360,
+        ease: (t: number) => Math.floor(t * 3) / 3,
+        yoyo: true,
+        onComplete: () => {
+          node.y = baseY;
+          this.flashTween = null;
         },
-      )
-      .setOrigin(0.5, 1);
-    layer.add(hint);
+      });
+    }
   }
+
+  /* --------------------------------- seats --------------------------------- */
 
   private renderSeats(state: SlotRoundState, theme: SlotTheme, metrics: Metrics): void {
     const layer = this.chromeLayer;
     if (!layer) return;
     const unit = metrics.unit;
-    const gap = 8 * unit;
-    const cardWidth = (metrics.width - metrics.margin * 2 - gap) / 2;
-    const cardHeight = metrics.seatHeight;
+    const gap = Math.round(8 * unit);
+    const cardWidth = Math.round((metrics.width - metrics.margin * 2 - gap) / 2);
+    const cardHeight = Math.round(metrics.seatHeight);
+    const accent = snapToPalette(theme.accent);
 
     for (const seat of [0, 1] as const) {
       const player = state.seats[seat];
-      const x = metrics.margin + seat * (cardWidth + gap);
-      const y = metrics.seatTop;
+      const x = Math.round(metrics.margin + seat * (cardWidth + gap));
+      const y = Math.round(metrics.seatTop);
       const mine = seat === this.session.mySeat;
       const active = state.phase === "playing" && state.turn === seat;
-      const graphics = this.add.graphics();
-      layer.add(graphics);
-      graphics.fillStyle(toColor(theme.panel), 1);
-      graphics.fillRoundedRect(x, y, cardWidth, cardHeight, 12 * unit);
-      graphics.lineStyle(active ? 2 : 1.2, active ? toColor(theme.accent) : toColor(theme.line), 1);
-      graphics.strokeRoundedRect(x, y, cardWidth, cardHeight, 12 * unit);
-      if (active) {
-        graphics.lineStyle(1, toColor(theme.accent), 0.3);
-        graphics.strokeRoundedRect(x - 2, y - 2, cardWidth + 4, cardHeight + 4, 14 * unit);
-      }
 
-      const pad = 10 * unit;
-      this.label(layer, x + pad, y + 7 * unit, mine ? "YOU" : "BOT", 10 * unit, mine ? theme.accent : theme.ink, 0, 0, true);
+      const g = this.add.graphics();
+      layer.add(g);
+      hardShadow(g, x, y, cardWidth, cardHeight, 2, INK);
+      bevelRect(g, x, y, cardWidth, cardHeight, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+
+      const titleH = Math.max(14, Math.min(18, Math.round(cardHeight * 0.26)));
+      pixelRect(g, x + 2, y + 2, cardWidth - 4, titleH, active ? NAVY : MIX.inkMuted);
+      pixelRect(g, x + 2, y + 2, cardWidth - 4, 1, active ? NAVY_LIGHT : SILVER_LIGHT);
+      pixelRect(g, x + 6, y + 2 + Math.floor((titleH - 6) / 2), 6, 6, active ? GOLD : mine ? accent : MIX.deepGray);
+      this.text(layer, x + 17, y + 2 + titleH / 2, mine ? "YOU" : "BOT", 12, TEXT.white, 0, 0.5, {
+        bold: true,
+      });
       if (seat === state.firstSeat) {
-        this.label(layer, x + cardWidth - pad, y + 7 * unit, "FIRST", 8 * unit, theme.gold, 1, 0, true);
+        this.text(layer, x + cardWidth - 6, y + 2 + titleH / 2, "FIRST", 12, TEXT.gold, 1, 0.5, {
+          bold: true,
+        });
       }
-      this.label(layer, x + pad, y + 20 * unit, String(player.credits), 20 * unit, theme.ink, 0, 0, true);
-      this.label(
-        layer,
-        x + cardWidth - pad,
-        y + 26 * unit,
-        player.bust ? "BUST" : player.done ? "DONE" : `SPIN ${player.spinsLeft}`,
-        9 * unit,
-        player.bust ? "#dc2626" : theme.muted,
-        1,
-      );
 
-      const barY = y + cardHeight - 20 * unit;
-      const barWidth = cardWidth - pad * 2;
-      graphics.fillStyle(toColor(theme.reel), 1);
-      graphics.fillRoundedRect(x + pad, barY, barWidth, 4 * unit, 2 * unit);
-      const ratio = Math.max(0, Math.min(1, player.credits / Math.max(1, state.level.target)));
-      if (ratio > 0) {
-        graphics.fillStyle(toColor(theme.accent), 1);
-        graphics.fillRoundedRect(x + pad, barY, Math.max(3, barWidth * ratio), 4 * unit, 2 * unit);
+      const wellX = x + 4;
+      const wellY = y + titleH + 4;
+      const wellW = cardWidth - 8;
+      const wellH = cardHeight - titleH - 8;
+      wellRect(g, wellX, wellY, wellW, wellH, PAPER, {
+        thickness: 1,
+        light: PAPER,
+        dark: CHROME_DARK,
+      });
+
+      const pad = 4;
+      const barH = 4;
+      const barY = wellY + wellH - barH - 2;
+      const barX = wellX + pad;
+      const barW = Math.max(0, wellW - pad * 2);
+
+      if (wellH >= 34) {
+        this.text(layer, wellX + pad, wellY + 1, "CREDITS", 12, TEXT.navy);
+        this.text(layer, wellX + pad, wellY + 10, String(player.credits), 24, TEXT.black, 0, 0, {
+          family: "display",
+        });
+        this.text(layer, wellX + wellW - pad, wellY + 3, `BET ${player.bet}`, 12, TEXT.black, 1, 0);
+        this.text(
+          layer,
+          wellX + wellW - pad,
+          wellY + 16,
+          player.bust ? "BUST" : player.done ? "DONE" : `SPINS ${player.spinsLeft}`,
+          12,
+          player.bust ? TEXT.red : TEXT.muted,
+          1,
+          0,
+        );
+      } else {
+        this.text(layer, wellX + pad, wellY + 2, `CR ${player.credits}`, 12, TEXT.black, 0, 0, {
+          bold: true,
+        });
+        this.text(
+          layer,
+          wellX + wellW - pad,
+          wellY + 2,
+          player.bust ? "BUST" : `B${player.bet} S${player.spinsLeft}`,
+          12,
+          player.bust ? TEXT.red : TEXT.muted,
+          1,
+          0,
+        );
       }
-      this.label(layer, x + pad, barY + 7 * unit, `bet ${player.bet}`, 8.5 * unit, theme.muted);
-      this.label(layer, x + cardWidth - pad, barY + 7 * unit, `target ${state.level.target}`, 8.5 * unit, theme.muted, 1);
+
+      if (barW > 8) {
+        wellRect(g, barX, barY, barW, barH, SILVER_LIGHT, {
+          thickness: 1,
+          light: PAPER,
+          dark: CHROME_DARK,
+        });
+        const target = Math.max(1, state.level.target);
+        const ratio = Math.max(0, Math.min(1, player.credits / target));
+        const segments = Math.max(4, Math.min(12, Math.floor(barW / 10)));
+        const segmentW = Math.floor((barW - 2) / segments);
+        const filled = Math.round(ratio * segments);
+        for (let index = 0; index < Math.min(segments, filled); index += 1) {
+          pixelRect(
+            g,
+            barX + 1 + index * segmentW,
+            barY + 1,
+            Math.max(1, segmentW - 1),
+            barH - 2,
+            ratio >= 1 ? VGA.green : NAVY,
+          );
+        }
+      }
     }
   }
+
+  /* -------------------------------- controls -------------------------------- */
 
   private renderControls(state: SlotRoundState, theme: SlotTheme, metrics: Metrics): void {
     const layer = this.chromeLayer;
@@ -640,6 +1098,22 @@ export class SlotMachineScene extends Phaser.Scene {
     const height = 28 * unit;
     const stepWidth = 30 * unit;
     const gap = 4 * unit;
+
+    /* Control deck: a second OS panel carrying the chunky buttons. */
+    const deck = this.add.graphics();
+    layer.add(deck);
+    const deckX = Math.round(metrics.margin);
+    const deckY = Math.round(metrics.controlsTop + 1);
+    const deckW = Math.round(metrics.width - metrics.margin * 2);
+    const deckH = Math.round(metrics.height - metrics.controlsTop - 3);
+    bevelRect(deck, deckX, deckY, deckW, deckH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(deck, deckX + deckW - 10, deckY + 4, 6, 6, snapToPalette(theme.accent));
+
     let x = metrics.margin + gap;
 
     this.button(layer, x, y1, stepWidth, height, "\u2212", () => this.session.betStep(-1), {
@@ -649,7 +1123,7 @@ export class SlotMachineScene extends Phaser.Scene {
     x += stepWidth + gap;
 
     const betWidth = 56 * unit;
-    this.box(layer, x, y1, betWidth, height, `BET ${player.bet}`, theme);
+    this.box(layer, x, y1, betWidth, height, `BET ${player.bet}`);
     x += betWidth + gap;
 
     this.button(layer, x, y1, stepWidth, height, "+", () => this.session.betStep(1), {
@@ -697,7 +1171,7 @@ export class SlotMachineScene extends Phaser.Scene {
       y2,
       spinWidth,
       height2,
-      this.spinning ? "SPINNING\u2026" : "SPIN",
+      this.spinning ? "SPINNING..." : "SPIN",
       () => this.doSpin(),
       {
         enabled: this.session.canSpin && !this.tossActive && !this.spinning,
@@ -717,53 +1191,95 @@ export class SlotMachineScene extends Phaser.Scene {
     );
   }
 
-  private renderOverlays(state: SlotRoundState, theme: SlotTheme, metrics: Metrics): void {
+  /* -------------------------------- overlays -------------------------------- */
+
+  private renderOverlays(state: SlotRoundState, metrics: Metrics): void {
     const layer = this.overlayLayer;
     if (!layer) return;
     const unit = metrics.unit;
 
     if (this.tossActive) {
-      const width = Math.min(metrics.width - metrics.margin * 2, 330 * unit);
-      const height = 56 * unit;
-      const x = (metrics.width - width) / 2;
-      const y = metrics.machineTop + (metrics.machineBottom - metrics.machineTop) / 2 - height / 2;
-      const graphics = this.add.graphics();
-      layer.add(graphics);
-      graphics.fillStyle(toColor(theme.panel), 0.98);
-      graphics.fillRoundedRect(x, y, width, height, 12 * unit);
-      graphics.lineStyle(1.5, toColor(theme.gold), 1);
-      graphics.strokeRoundedRect(x, y, width, height, 12 * unit);
-      graphics.fillStyle(toColor(theme.gold), 1);
-      graphics.fillCircle(x + 24 * unit, y + height / 2, 12 * unit);
-      graphics.lineStyle(1.5, toColor(theme.panel), 0.75);
-      graphics.strokeCircle(x + 24 * unit, y + height / 2, 7 * unit);
+      const width = Math.max(260, Math.min(metrics.width - metrics.margin * 2, Math.round(340 * unit)));
+      const height = Math.max(66, Math.round(66 * unit));
+      const x = Math.round((metrics.width - width) / 2);
+      const y = Math.round(
+        metrics.machineTop + (metrics.machineBottom - metrics.machineTop) / 2 - height / 2,
+      );
+      const titleH = 16;
+      const g = this.add.graphics();
+      layer.add(g);
+      hardShadow(g, x, y, width, height, 3, INK);
+      bevelRect(g, x, y, width, height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, width - 4, titleH, NAVY);
+      pixelRect(g, x + 2, y + 2, width - 4, 1, NAVY_LIGHT);
+      this.text(layer, x + width / 2, y + 2 + titleH / 2, "COIN TOSS", 12, TEXT.white, 0.5, 0.5, {
+        bold: true,
+      });
+
+      const wellX = x + 4;
+      const wellY = y + titleH + 4;
+      const wellW = width - 8;
+      const wellH = height - titleH - 8;
+      wellRect(g, wellX, wellY, wellW, wellH, PAPER, {
+        thickness: 1,
+        light: PAPER,
+        dark: CHROME_DARK,
+      });
+
+      const coinX = wellX + 18;
+      const coinY = Math.round(wellY + wellH / 2);
+      pixelEllipse(g, coinX, coinY, 9, 9, GOLD);
+      pixelEllipseOutline(g, coinX, coinY, 9, 9, VGA.olive, 2);
+      this.text(layer, coinX, coinY, "1", 12, TEXT.maroon, 0.5, 0.5, { bold: true });
 
       const first = state.firstSeat === this.session.mySeat ? "You go first" : "Bot goes first";
-      this.label(layer, x + 44 * unit, y + 11 * unit, "COIN TOSS", 8.5 * unit, theme.muted, 0, 0, true);
-      this.label(layer, x + 44 * unit, y + 23 * unit, first, 12 * unit, theme.ink, 0, 0, true);
-      this.label(
+      const seatName = this.session.mySeat === 0 ? "P1" : "P2";
+      this.text(layer, wellX + 36, wellY + 4, first, 14, TEXT.navy, 0, 0, { bold: true });
+      this.text(
         layer,
-        x + 44 * unit,
-        y + 39 * unit,
-        `Your seat: ${this.session.mySeat === 0 ? "P1" : "P2"} (seats swap each round)`,
-        8.5 * unit,
-        theme.muted,
+        wellX + 36,
+        wellY + 20,
+        fitText(`Your seat: ${seatName} \u00b7 seats swap each round`, Math.floor((wellW - 44) / 7)),
+        12,
+        TEXT.muted,
       );
     }
 
     if (this.toastText) {
       const width = Math.min(
         metrics.width - metrics.margin * 2,
-        this.toastText.length * 6.4 * unit + 26 * unit,
+        Math.max(140, this.toastText.length * 7 + 36),
       );
-      const height = 24 * unit;
-      const x = (metrics.width - width) / 2;
-      const y = metrics.machineBottom - height - 8 * unit;
-      const graphics = this.add.graphics();
-      layer.add(graphics);
-      graphics.fillStyle(toColor(theme.ink), 0.92);
-      graphics.fillRoundedRect(x, y, width, height, height / 2);
-      this.label(layer, metrics.width / 2, y + height / 2, this.toastText, 9.5 * unit, theme.bg, 0.5, 0.5, true);
+      const height = 22;
+      const x = Math.round((metrics.width - width) / 2);
+      const y = Math.round(metrics.machineBottom - height - 8 * unit);
+      const g = this.add.graphics();
+      layer.add(g);
+      hardShadow(g, x, y, width, height, 2, INK);
+      bevelRect(g, x, y, width, height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, x + 5, y + 8, 6, 6, GOLD);
+      pixelRect(g, x + 5, y + 8, 6, 1, CHROME_LIGHT);
+      this.text(
+        layer,
+        x + width / 2 + 5,
+        y + height / 2,
+        fitText(this.toastText, Math.floor((width - 28) / 7)),
+        12,
+        TEXT.black,
+        0.5,
+        0.5,
+        { bold: true },
+      );
     }
   }
 
@@ -776,15 +1292,25 @@ export class SlotMachineScene extends Phaser.Scene {
     width: number,
     height: number,
     text: string,
-    theme: SlotTheme,
   ): void {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(toColor(theme.panel), 1);
-    graphics.fillRoundedRect(x, y, width, height, 8);
-    graphics.lineStyle(1.2, toColor(theme.line), 1);
-    graphics.strokeRoundedRect(x, y, width, height, 8);
-    layer.add(graphics);
-    this.label(layer, x + width / 2, y + height / 2, text, 10, theme.ink, 0.5, 0.5, true);
+    const g = this.add.graphics();
+    layer.add(g);
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.max(4, Math.round(width));
+    const h = Math.max(4, Math.round(height));
+    wellRect(g, px, py, w, h, PAPER, { thickness: 2, light: PAPER, dark: CHROME_DARK });
+    this.text(
+      layer,
+      px + w / 2,
+      py + h / 2,
+      fitText(text, Math.max(3, Math.floor((w - 8) / 7))),
+      12,
+      TEXT.navy,
+      0.5,
+      0.5,
+      { bold: true },
+    );
   }
 
   private button(
@@ -793,43 +1319,68 @@ export class SlotMachineScene extends Phaser.Scene {
     y: number,
     width: number,
     height: number,
-    text: string,
+    label: string,
     onClick: () => void,
     options: ButtonOptions = {},
-  ): void {
+  ): Phaser.GameObjects.Text {
     const enabled = options.enabled ?? true;
     const variant = options.variant ?? "ghost";
-    const theme = this.theme;
-    const fill =
-      variant === "primary" ? toColor(theme.accent) : variant === "soft" ? toColor(theme.soft) : toColor(theme.panel);
-    const edge =
-      variant === "primary" ? toColor(theme.accent) : variant === "soft" ? toColor(theme.accent) : toColor(theme.line);
-    const ink = variant === "primary" ? "#ffffff" : variant === "soft" ? theme.accent : theme.ink;
+    const g = this.add.graphics();
+    layer.add(g);
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.max(4, Math.round(width));
+    const h = Math.max(4, Math.round(height));
 
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, enabled ? 1 : 0.4);
-    graphics.fillRoundedRect(x, y, width, height, 8);
-    graphics.lineStyle(1.2, edge, enabled ? 1 : 0.35);
-    graphics.strokeRoundedRect(x, y, width, height, 8);
-    layer.add(graphics);
+    if (variant === "primary") {
+      bevelRect(g, px, py, w, h, {
+        fill: enabled ? NAVY : CHROME,
+        light: enabled ? NAVY_LIGHT : CHROME_LIGHT,
+        dark: enabled ? NAVY_DARK : CHROME_DARK,
+        thickness: 2,
+      });
+      if (enabled) {
+        bevelRect(g, px + 3, py + 3, w - 6, h - 6, {
+          raised: false,
+          fill: NAVY,
+          light: NAVY_DARK,
+          dark: NAVY_LIGHT,
+          thickness: 1,
+        });
+      }
+    } else if (variant === "soft") {
+      wellRect(g, px, py, w, h, PAPER, { thickness: 2, light: CHROME_LIGHT, dark: CHROME_DARK });
+      pixelRect(g, px + 3, py + 3, w - 6, 2, NAVY);
+    } else {
+      bevelRect(g, px, py, w, h, {
+        fill: enabled ? CHROME : SILVER_LIGHT,
+        light: enabled ? CHROME_LIGHT : CHROME,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      if (enabled) pixelRect(g, px + 2, py + 2, w - 4, 1, CHROME_LIGHT);
+    }
 
-    const label = this.label(
+    const color =
+      !enabled ? TEXT.muted : variant === "primary" ? TEXT.white : variant === "soft" ? TEXT.navy : TEXT.black;
+    const node = this.text(
       layer,
-      x + width / 2,
-      y + height / 2,
-      text,
-      options.size ?? 11,
-      enabled ? ink : theme.muted,
+      px + w / 2,
+      py + h / 2,
+      fitText(label, Math.max(3, Math.floor((w - 8) / 7))),
+      options.size ?? 12,
+      color,
       0.5,
       0.5,
-      true,
+      { bold: true },
     );
-    if (!enabled) label.setAlpha(0.65);
+    if (!enabled) node.setAlpha(0.6);
     else {
-      const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
+      const zone = this.add.zone(px, py, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
       zone.on("pointerdown", onClick);
       layer.add(zone);
     }
+    return node;
   }
 
   /* -------------------------------- symbols -------------------------------- */
@@ -841,116 +1392,11 @@ export class SlotMachineScene extends Phaser.Scene {
     y: number,
     size: number,
   ): void {
-    const radius = size / 2;
-    if (id === "seven") {
-      const text = this.add
-        .text(x, y, "7", {
-          fontFamily: "monospace",
-          fontSize: `${Math.max(12, Math.round(size * 0.86))}px`,
-          fontStyle: "bold",
-          color: "#ef4444",
-          stroke: "#7f1d1d",
-          strokeThickness: Math.max(1, Math.round(size * 0.025)),
-        })
-        .setOrigin(0.5);
-      container.add(text);
-      return;
-    }
-
-    const graphics = this.add.graphics();
-    container.add(graphics);
-
-    switch (id) {
-      case "cherry": {
-        graphics.lineStyle(Math.max(1.2, size * 0.045), 0x4ade80, 1);
-        graphics.beginPath();
-        graphics.moveTo(x - radius * 0.25, y + radius * 0.1);
-        graphics.lineTo(x - radius * 0.05, y - radius * 0.55);
-        graphics.strokePath();
-        graphics.beginPath();
-        graphics.moveTo(x + radius * 0.2, y + radius * 0.15);
-        graphics.lineTo(x + radius * 0.05, y - radius * 0.55);
-        graphics.strokePath();
-        graphics.fillStyle(0xef4444, 1);
-        graphics.fillCircle(x - radius * 0.32, y + radius * 0.3, radius * 0.3);
-        graphics.fillStyle(0xdc2626, 1);
-        graphics.fillCircle(x + radius * 0.28, y + radius * 0.38, radius * 0.27);
-        graphics.fillStyle(0xfca5a5, 0.9);
-        graphics.fillCircle(x - radius * 0.4, y + radius * 0.2, radius * 0.07);
-        break;
-      }
-      case "lemon": {
-        graphics.fillStyle(0xfde047, 1);
-        graphics.fillEllipse(x, y, size * 0.72, size * 0.52);
-        graphics.lineStyle(Math.max(1, size * 0.03), 0xa16207, 1);
-        graphics.strokeEllipse(x, y, size * 0.72, size * 0.52);
-        graphics.fillStyle(0x4ade80, 1);
-        graphics.fillEllipse(x + radius * 0.25, y - radius * 0.35, size * 0.22, size * 0.1);
-        break;
-      }
-      case "bell": {
-        graphics.fillStyle(0xf59e0b, 1);
-        graphics.beginPath();
-        graphics.moveTo(x - radius * 0.55, y + radius * 0.45);
-        graphics.lineTo(x - radius * 0.42, y - radius * 0.1);
-        graphics.lineTo(x - radius * 0.2, y - radius * 0.55);
-        graphics.lineTo(x + radius * 0.2, y - radius * 0.55);
-        graphics.lineTo(x + radius * 0.42, y - radius * 0.1);
-        graphics.lineTo(x + radius * 0.55, y + radius * 0.45);
-        graphics.closePath();
-        graphics.fillPath();
-        graphics.fillStyle(0x92400e, 1);
-        graphics.fillCircle(x, y + radius * 0.52, radius * 0.12);
-        graphics.fillCircle(x, y - radius * 0.6, radius * 0.09);
-        break;
-      }
-      case "star": {
-        const points: Phaser.Math.Vector2[] = [];
-        for (let point = 0; point < 10; point += 1) {
-          const angle = -Math.PI / 2 + (point * Math.PI) / 5;
-          const distance = point % 2 === 0 ? radius * 0.68 : radius * 0.3;
-          points.push(new Phaser.Math.Vector2(x + Math.cos(angle) * distance, y + Math.sin(angle) * distance));
-        }
-        graphics.fillStyle(0xfbbf24, 1);
-        graphics.fillPoints(points, true);
-        graphics.lineStyle(Math.max(1, size * 0.03), 0x92400e, 1);
-        graphics.strokePoints(points, true);
-        break;
-      }
-      case "diamond": {
-        graphics.fillStyle(0x38bdf8, 1);
-        graphics.fillPoints(
-          [
-            new Phaser.Math.Vector2(x, y - radius * 0.68),
-            new Phaser.Math.Vector2(x + radius * 0.55, y),
-            new Phaser.Math.Vector2(x, y + radius * 0.68),
-            new Phaser.Math.Vector2(x - radius * 0.55, y),
-          ],
-          true,
-        );
-        graphics.lineStyle(Math.max(1, size * 0.03), 0x0369a1, 1);
-        graphics.strokePoints(
-          [
-            new Phaser.Math.Vector2(x, y - radius * 0.68),
-            new Phaser.Math.Vector2(x + radius * 0.55, y),
-            new Phaser.Math.Vector2(x, y + radius * 0.68),
-            new Phaser.Math.Vector2(x - radius * 0.55, y),
-          ],
-          true,
-        );
-        graphics.fillStyle(0x7dd3fc, 0.75);
-        graphics.fillPoints(
-          [
-            new Phaser.Math.Vector2(x, y - radius * 0.34),
-            new Phaser.Math.Vector2(x + radius * 0.26, y),
-            new Phaser.Math.Vector2(x, y + radius * 0.34),
-            new Phaser.Math.Vector2(x - radius * 0.26, y),
-          ],
-          true,
-        );
-        break;
-      }
-    }
+    const art = SYMBOL_ART[id];
+    const g = this.add.graphics();
+    container.add(g);
+    const scale = Math.max(1, Math.min(5, integerScale(size / 16)));
+    stampSprite(g, art.rows, art.palette, x, y, scale);
   }
 
   /* --------------------------------- toss ---------------------------------- */

@@ -66,11 +66,13 @@ export const cityTakeOverGame: GameDefinition = {
     name: "City Take Over",
     category: "strategy",
     catLabel: "Strategy",
-    description: "Duel 1v1: grow your cities, upgrade them, and wipe the rival off the map.",
+    description:
+      "Duel 1v1 against the bot or a friend in a private room: grow your cities, upgrade them, and wipe the rival off the map.",
     modes: ["soloBot", "room"],
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "map", label: "MAP", initial: "Boot Camp" },
@@ -86,9 +88,9 @@ export const cityTakeOverGame: GameDefinition = {
       actions: [
         { id: "cycle", label: "Next" },
         { id: "recruit", label: "+12" },
-        { id: "upgrade", label: "Up" },
+        { id: "upgrade", label: "Upgrade" },
         { id: "send", label: "Send", variant: "primary" },
-        { id: "pct", label: "50%" },
+        { id: "pct", label: "50/100" },
         { id: "hint", label: "Hint", variant: "ghost" },
       ],
     },

@@ -154,6 +154,7 @@ export const pokerGame: GameDefinition = {
     name: "Poker",
     category: "cards",
     catLabel: "Cards",
+    pixelArt: true,
     description:
       "Texas Hold'em campaign against bots. Clear 100 handcrafted table scenarios, then endless 101+.",
     modes: ["soloBot", "room"],

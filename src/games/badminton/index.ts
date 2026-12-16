@@ -70,18 +70,18 @@ function helpBody(): HTMLElement {
     section("Goal", [
       "Win the level's target score (win by 2, cap varies by level).",
       "Beat 100 handcrafted levels, then continue into endless challenges from level 101+.",
-      "The server wins points only; a coin toss decides who serves first.",
+      "Rally scoring: every point goes to the rally winner, who serves next; a coin toss decides who serves first.",
       "Clear, drop or smash past your opponent and keep the shuttle in court.",
     ]),
     section("Controls", [
-      "The ring shows where the shuttle is predicted to land.",
-      "Mouse: move to aim, left click swing, right click smash.",
+      "The ring shows where the shuttle is predicted to land: a plus is in court, a cross is out.",
+      "Mouse: move to aim; a quick click swings, right click smashes.",
       "Touch: drag on the court to move and aim, tap to swing.",
     ]),
     section("Keys", [
       "Arrows/WASD move; hold a direction while swinging to aim.",
       "Space/Enter/J swing \u00b7 Q clear \u00b7 E drop \u00b7 X smash.",
-      "I hint \u00b7 H help \u00b7 C cheats \u00b7 P pause \u00b7 R rematch \u00b7 [ ] level \u00b7 B pad.",
+      "I hint \u00b7 H help \u00b7 C cheats \u00b7 P pause \u00b7 R restart \u00b7 [ ] level \u00b7 B pad.",
     ]),
     section("Touch pad", [
       "Appears automatically on touch devices (or press B / the pad button).",
@@ -90,7 +90,8 @@ function helpBody(): HTMLElement {
     section("Levels & scores", [
       "Levels 1-100 are the handcrafted legacy campaign; 101+ is the deterministic endless generator.",
       "Win a level to advance. Your best level reached is saved in the gamespace.v2.badminton namespace.",
-      "Some levels start you behind or change the shuttle's drag and gravity - read the level note.",
+      "Some levels start you behind or change the shuttle's drag and gravity - the level note is shown under the court.",
+      "HUD: SCORE you : bot \u00b7 SERVE who serves \u00b7 MP match point \u00b7 SHOT last swing \u00b7 BEST best level.",
     ]),
   );
 }
@@ -107,6 +108,7 @@ export const badmintonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0 : 0" },

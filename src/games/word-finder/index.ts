@@ -275,10 +275,10 @@ function helpBody(): HTMLElement {
       "Hints cost coins: reveal one letter or one word. Hints can never make coins negative.",
     ]),
     section("Controls", [
-      "Swipe or tap the wheel letters. Tap the last letter again (or ⌫) to undo.",
+      "Swipe or tap the wheel letters. Tap the last letter again (or Del) to undo.",
       "The centre button shuffles the wheel for free.",
-      "Type letters, Backspace to undo and Enter to submit. The Submit and backspace buttons cover tap play.",
-      "The pad has Shuffle, Hint, Submit and Menu (levels, bonus list, settings).",
+      "Type letters, Backspace to undo and Enter to submit. The Submit and Del buttons cover tap play.",
+      "The pad has Shuffle, Hint, Submit and Menu; Menu opens levels, bonus words, settings, help and cheats.",
     ]),
     section("Campaign", [
       "Levels 1-100 are handcrafted wheels; 101+ is a deterministic endless generator.",
@@ -297,6 +297,7 @@ export const wordFinderGame: GameDefinition = {
       "Swipe letters on the wheel to fill the crossword. 100 handcrafted levels, then endless 101+.",
     modes: ["solo"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 1,
     hiddenInfo: false,
     hud: [

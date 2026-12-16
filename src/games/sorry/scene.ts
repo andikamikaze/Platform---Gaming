@@ -1,10 +1,31 @@
 /*
  * Phaser view for Sorry. Rules and campaign state live in logic.ts /
  * levels.ts / session.ts; this file rebuilds the legacy 13x9 board, draws the
- * pawns and card panel, and wires pointer, keyboard and touch-pad input.
+ * pawns and card rack, and wires pointer, keyboard and touch-pad input.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a dithered desktop, a silver board
+ * window with beveled track cells, four VGA team home areas, a mini card rack
+ * and chunky beveled pawns. Rules, scoring and AI stay in the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_HEIGHT,
@@ -14,13 +35,12 @@ import {
   LOOP,
   PAWNS_PER_SEAT,
   PEN,
-  SEAT_CSS_COLORS,
-  SEAT_DARK_CSS,
   SEAT_LABELS,
   SEAT_START,
   cardHint,
   cardName,
   homeCount,
+  homeSlot,
   locationKey,
   progressPos,
   stackOffsets,
@@ -37,35 +57,47 @@ import {
   type SorryResult,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const MUTED_TEXT = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const TEXT_COLOR = tokenValue("color-text", "dark") || "#e2e8f0";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf59e0b;
+/* Sorry has no cartridge entry in the shared palette yet, so this keeps the
+ * neutral fallback while the four seats layer the VGA team colours on top. */
+const C = cartridge("sorry");
 
-const BOARD_BG = 0x0b1220;
-const CELL_FILL = 0x111a2e;
-const CELL_LINE = 0x263349;
-const INK = 0xf8fafc;
-const RED = 0xef4444;
-const BLUE = 0x3b82f6;
-const GREEN = 0x22c55e;
-const GOLD = 0xeab308;
-const RED_PALE = 0x2a1418;
-const BLUE_PALE = 0x14213d;
-const GREEN_PALE = 0x122a1b;
-const GOLD_PALE = 0x2a2410;
-const RED_DARK = 0xb91c1c;
-const BLUE_DARK = 0x1d4ed8;
-const GREEN_DARK = 0x15803d;
-const GOLD_DARK = 0xa16207;
-const PEN_BG = 0x0e1830;
+const DESKTOP = C.field;
+const DESKTOP_DEEP = C.fieldDeep;
 
-const SEAT_FILL = [RED, BLUE, GREEN, GOLD] as const;
-const SEAT_PALE = [RED_PALE, BLUE_PALE, GREEN_PALE, GOLD_PALE] as const;
-const SEAT_DARK = [RED_DARK, BLUE_DARK, GREEN_DARK, GOLD_DARK] as const;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+
+interface TeamStyle {
+  main: number;
+  dark: number;
+  /** Readable marker/text on the team colour. */
+  ink: number;
+}
+
+const RED_TEAM: TeamStyle = { main: VGA.red, dark: MIX.deepMaroon, ink: VGA.white };
+const BLUE_TEAM: TeamStyle = { main: VGA.blue, dark: MIX.deepNavy, ink: VGA.white };
+const GREEN_TEAM: TeamStyle = { main: VGA.green, dark: MIX.deepGreen, ink: VGA.white };
+const GOLD_TEAM: TeamStyle = { main: VGA.yellow, dark: MIX.deepOlive, ink: VGA.black };
+const TEAMS = [RED_TEAM, BLUE_TEAM, GREEN_TEAM, GOLD_TEAM] as const;
+
+function teamFor(seat: Seat): TeamStyle {
+  return TEAMS[seat] ?? RED_TEAM;
+}
+
+/* Pennant stamped at the end of each home branch; `#` takes the seat ink. */
+const FLAG = [
+  "#.....",
+  "###...",
+  "#####.",
+  "###...",
+  "#.....",
+  "#.....",
+  "#.....",
+  "#.....",
+] as const;
 
 const HOP_MS = 170;
 const HOP_LEAD_MS = 140;
@@ -87,7 +119,16 @@ interface BoardMetrics {
 
 interface PawnNode {
   container: Phaser.GameObjects.Container;
-  ring: Phaser.GameObjects.Arc;
+}
+
+interface CellStyle {
+  fill: number;
+  dark: number;
+  light?: number;
+  arrow?: boolean;
+  arrowColor?: number;
+  arrowDx?: number;
+  arrowDy?: number;
 }
 
 export class SorryScene extends Phaser.Scene {
@@ -95,6 +136,7 @@ export class SorryScene extends Phaser.Scene {
   private readonly hooks: SorrySceneHooks;
   readonly session: SorrySession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardGraphics: Phaser.GameObjects.Graphics | null = null;
   private cardGraphics: Phaser.GameObjects.Graphics | null = null;
   private labelLayer: Phaser.GameObjects.Container | null = null;
@@ -133,45 +175,35 @@ export class SorryScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "sorry-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.boardGraphics = this.add.graphics().setDepth(0);
     this.cardGraphics = this.add.graphics().setDepth(1);
     this.labelLayer = this.add.container(0, 0).setDepth(2);
     this.pawnLayer = this.add.container(0, 0).setDepth(4);
 
     this.cardGlyph = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "18px",
-        fontStyle: "bold",
-        color: TEXT_COLOR,
-      })
+      .text(0, 0, "", pixelTextStyle(32, hex(INK), { family: "display" }))
       .setOrigin(0.5)
       .setDepth(2);
     this.cardTitleText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "13px",
-        fontStyle: "bold",
-        color: TEXT_COLOR,
-      })
+      .text(0, 0, "", pixelTextStyle(14, hex(INK), { bold: true }))
       .setDepth(2);
     this.cardHintText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "11px",
-        color: MUTED_TEXT,
-        lineSpacing: 2,
-      })
+      .text(0, 0, "", { ...pixelTextStyle(12, hex(MIX.inkMuted)), lineSpacing: 2 })
       .setDepth(2);
     this.cardButtonText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: `#${ACCENT.toString(16).padStart(6, "0")}`,
-      })
-      .setOrigin(1, 0.5)
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5)
       .setDepth(2);
     this.cardZone = this.add
       .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
@@ -614,6 +646,15 @@ export class SorryScene extends Phaser.Scene {
     const base = progressPos(entry.pl, entry.pi, target);
     const point = this.toScreen(base.x, base.y);
     node.container.setPosition(point.x, point.y);
+    // Stepped hop: a quick pop on each cell instead of a smooth glide.
+    node.container.setScale(1.14);
+    this.tweens.add({
+      targets: node.container,
+      scaleX: 1,
+      scaleY: 1,
+      duration: Math.max(60, HOP_MS - 30),
+      ease: (t: number) => Math.floor(t * 3) / 3,
+    });
     this.animTimer = this.time.delayedCall(index === 0 ? HOP_LEAD_MS : HOP_MS, () => {
       this.animTimer = null;
       this.hopEntry(entry, index + 1, done, token);
@@ -650,6 +691,8 @@ export class SorryScene extends Phaser.Scene {
     this.cardH = cardH;
     this.cardY = Math.min(top + boardH + 10, height - padReserve - cardH);
 
+    this.desktop?.setSize(width, height);
+
     this.drawBoard();
     this.paintPawns();
     this.drawCardPanel();
@@ -660,186 +703,378 @@ export class SorryScene extends Phaser.Scene {
     return { x: left + boardX * scale, y: top + boardY * scale };
   }
 
+  /** Nearest tested pixel-font step for UI labels. */
+  private uiTextSize(): 12 | 14 | 16 {
+    const scale = this.metrics.scale;
+    if (scale >= 1.5) return 16;
+    if (scale >= 0.95) return 14;
+    return 12;
+  }
+
+  /** Nearest tested pixel-font step for the display face. */
+  private displayTextSize(): 16 | 24 | 32 {
+    const scale = this.metrics.scale;
+    if (scale >= 1.5) return 32;
+    if (scale >= 0.95) return 24;
+    return 16;
+  }
+
   private drawBoard(): void {
     const graphics = this.boardGraphics;
     if (!graphics) return;
     this.labelLayer?.removeAll(true);
     const { left, top, scale } = this.metrics;
-    const px = (value: number): number => left + value * scale;
-    const py = (value: number): number => top + value * scale;
+    const px = (value: number): number => Math.round(left + value * scale);
+    const py = (value: number): number => Math.round(top + value * scale);
+    const span = (value: number): number => Math.max(1, Math.round(value * scale));
     graphics.clear();
 
-    graphics.fillStyle(PANEL, 0.96);
-    graphics.fillRoundedRect(px(-6), py(-6), (BOARD_WIDTH + 12) * scale, (BOARD_HEIGHT + 12) * scale, 14 * scale);
-    graphics.lineStyle(Math.max(1, scale), BORDER, 1);
-    graphics.strokeRoundedRect(px(-6), py(-6), (BOARD_WIDTH + 12) * scale, (BOARD_HEIGHT + 12) * scale, 14 * scale);
+    const boardW = Math.round(BOARD_WIDTH * scale);
+    const boardH = Math.round(BOARD_HEIGHT * scale);
+    const pad = 5;
 
-    graphics.fillStyle(BOARD_BG, 1);
-    graphics.fillRoundedRect(px(1), py(1), (BOARD_WIDTH - 2) * scale, (BOARD_HEIGHT - 2) * scale, 10 * scale);
-    graphics.lineStyle(Math.max(1, 1.2 * scale), BORDER, 1);
-    graphics.strokeRoundedRect(px(1), py(1), (BOARD_WIDTH - 2) * scale, (BOARD_HEIGHT - 2) * scale, 10 * scale);
+    // Silver application frame with a hard shadow, then a sunken black well.
+    hardShadow(graphics, px(0) - pad, py(0) - pad, boardW + pad * 2, boardH + pad * 2, 3);
+    bevelRect(graphics, px(0) - pad, py(0) - pad, boardW + pad * 2, boardH + pad * 2, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(graphics, px(0) - pad + 2, py(0) - pad + 2, boardW + pad * 2 - 4, boardH + pad * 2 - 4, {
+      raised: false,
+      fill: INK,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    for (const [column, row] of LOOP) this.drawCell(graphics, px, py, scale, column, row, CELL_FILL);
+    // Paper playing surface with a faint dither so large white areas breathe.
+    pixelRect(graphics, px(0), py(0), boardW, boardH, PAPER);
+    ditherFill(graphics, px(0), py(0), boardW, boardH, PAPER, MIX.silverLight, DITHER.check25, 4);
 
-    for (let seat = 0; seat < SEAT_FILL.length; seat += 1) {
-      const start = LOOP[SEAT_START[seat] ?? 0];
-      if (start) {
-        this.drawCell(graphics, px, py, scale, start[0], start[1], SEAT_PALE[seat] ?? CELL_FILL);
-      }
-      const marker = LOOP[((SEAT_START[seat] ?? 0) - 1 + 40) % 40];
-      if (marker) {
-        this.drawCell(graphics, px, py, scale, marker[0], marker[1], CELL_FILL, SEAT_FILL[seat] ?? RED, 2.5);
-      }
-    }
-
-    BRANCH.forEach((cells, seat) => {
-      cells.forEach(([column, row], index) => {
-        if (index < 2) {
-          this.drawCell(graphics, px, py, scale, column, row, SEAT_PALE[seat] ?? CELL_FILL, SEAT_FILL[seat] ?? RED, 1.2);
-        } else {
-          this.drawCell(graphics, px, py, scale, column, row, SEAT_FILL[seat] ?? RED, SEAT_DARK[seat] ?? RED_DARK, 2);
-        }
+    // Shared loop: beveled cells, team start squares and direction arrows.
+    LOOP.forEach((coord, index) => {
+      const [column, row] = coord;
+      const startSeat = SEAT_START.indexOf(index);
+      const team = startSeat >= 0 ? teamFor(startSeat as Seat) : null;
+      const next = LOOP[(index + 1) % LOOP.length] ?? coord;
+      this.drawTrackCell(graphics, px, py, column, row, {
+        fill: team ? team.main : CHROME,
+        dark: team ? team.dark : CHROME_DARK,
+        arrow: startSeat >= 0 || index % 5 === 0,
+        arrowColor: team ? team.ink : CHROME_DARK,
+        arrowDx: next[0] - column,
+        arrowDy: next[1] - row,
       });
     });
 
-    BRANCH.forEach((cells) => {
-      const cell = cells[2];
-      if (!cell) return;
-      this.drawFlag(graphics, px(cell[0] * CELL + CELL / 2), py(cell[1] * CELL + CELL / 2), scale);
+    // Home branches: two team cells then a dark flag cell.
+    BRANCH.forEach((cells, seatIndex) => {
+      const team = teamFor(seatIndex as Seat);
+      cells.forEach(([column, row], index) => {
+        const last = index === cells.length - 1;
+        const next = cells[index + 1];
+        this.drawTrackCell(graphics, px, py, column, row, {
+          fill: last ? team.dark : team.main,
+          dark: last ? INK : team.dark,
+          light: last ? team.main : CHROME_LIGHT,
+          arrow: next !== undefined,
+          arrowColor: team.ink,
+          arrowDx: next ? next[0] - column : 0,
+          arrowDy: next ? next[1] - row : 0,
+        });
+      });
     });
 
-    // Pen trays and parking spots.
-    this.tray(graphics, px(126), py(216), 192 * scale, 36 * scale, 10 * scale, RED_PALE, RED);
-    this.tray(graphics, px(174), py(72), 168 * scale, 36 * scale, 10 * scale, BLUE_PALE, BLUE);
-    this.tray(graphics, px(246), py(252), 192 * scale, 36 * scale, 10 * scale, GREEN_PALE, GREEN);
-    this.tray(graphics, px(54), py(36), 168 * scale, 36 * scale, 10 * scale, GOLD_PALE, GOLD);
-    PEN.forEach((spots, seat) => {
-      for (const spot of spots) {
-        graphics.fillStyle(PEN_BG, 1);
-        graphics.fillCircle(px(spot.x), py(spot.y), 12 * scale);
-        graphics.lineStyle(Math.max(1, 1.4 * scale), SEAT_FILL[seat] ?? RED, 0.9);
-        graphics.strokeCircle(px(spot.x), py(spot.y), 12 * scale);
+    // Flags and three finish berths around each branch end.
+    BRANCH.forEach((cells, seatIndex) => {
+      const cell = cells[cells.length - 1];
+      if (!cell) return;
+      const seat = seatIndex as Seat;
+      const team = teamFor(seat);
+      const cx = px(cell[0] * CELL + CELL / 2);
+      const cy = py(cell[1] * CELL + CELL / 2);
+      stampSprite(graphics, FLAG, { "#": team.ink }, cx, cy, Math.max(1, Math.round(scale)));
+      for (let pawn = 0; pawn < PAWNS_PER_SEAT; pawn += 1) {
+        const slot = homeSlot(seat, pawn);
+        const sx = px(slot.x);
+        const sy = py(slot.y);
+        const r = Math.max(2, Math.round(3 * scale));
+        pixelRect(graphics, sx - r, sy - r, r * 2, r * 2, INK);
+        pixelRect(graphics, sx - r + 1, sy - r + 1, r * 2 - 2, r * 2 - 2, team.main);
       }
     });
 
-    // Centre plaque.
-    graphics.fillStyle(0x111a2e, 1);
-    graphics.fillRoundedRect(px(144), py(108), 180 * scale, 108 * scale, 14 * scale);
-    graphics.lineStyle(Math.max(1, 1.2 * scale), BORDER, 1);
-    graphics.strokeRoundedRect(px(144), py(108), 180 * scale, 108 * scale, 14 * scale);
+    // Four team home areas (pen parking) in VGA colours.
+    for (let seat = 0; seat < TEAMS.length; seat += 1) {
+      this.drawHome(graphics, px, py, scale, seat as Seat);
+    }
 
-    const level = this.session.level;
-    this.boardLabel(px(234), py(146), "SORRY", 26 * scale, TEXT_COLOR, 800, 0.5);
-    this.boardLabel(px(234), py(170), "Ludo meets cards", 9.5 * scale, MUTED_TEXT, 400, 0.5);
-    this.boardLabel(px(234), py(192), `Level ${this.session.levelIndex} \u00b7 ${level.scenario}`, 9 * scale, MUTED_TEXT, 600, 0.5);
-    this.boardLabel(px(234), py(206), `deck ${level.deck.length} \u00b7 solvable`, 8.5 * scale, MUTED_TEXT, 400, 0.5);
-
-    // Start / home signs and direction arrows.
-    this.boardLabel(px(18), py(296), "START", 6.5 * scale, SEAT_DARK_CSS[0], 700, 0.5);
-    this.chevron(graphics, px(18), py(309), 0, RED_DARK, scale);
-    this.boardLabel(px(450), py(10), "START", 6.5 * scale, SEAT_DARK_CSS[1], 700, 0.5);
-    this.chevron(graphics, px(450), py(23), Math.PI, BLUE_DARK, scale);
-    this.boardLabel(px(18), py(258), "HOME", 6 * scale, SEAT_DARK_CSS[0], 700, 0.5);
-    this.chevron(graphics, px(18), py(271), 0, RED_DARK, scale);
-    this.boardLabel(px(450), py(44), "HOME", 6 * scale, SEAT_DARK_CSS[1], 700, 0.5);
-    this.chevron(graphics, px(450), py(57), Math.PI, BLUE_DARK, scale);
-    this.chevron(graphics, px(234), py(306), 0, 0x64748b, scale);
-    this.chevron(graphics, px(450), py(162), -Math.PI / 2, 0x64748b, scale);
-    this.chevron(graphics, px(234), py(18), Math.PI, 0x64748b, scale);
-    this.chevron(graphics, px(18), py(162), Math.PI / 2, 0x64748b, scale);
-
-    this.boardLabel(px(118), py(238), "RED", 9 * scale, SEAT_CSS_COLORS[0], 800, 0.5);
-    this.boardLabel(px(166), py(94), "BLUE", 9 * scale, SEAT_CSS_COLORS[1], 800, 0.5);
-    this.boardLabel(px(238), py(274), "GREEN", 9 * scale, SEAT_CSS_COLORS[2], 800, 0.5);
-    this.boardLabel(px(46), py(58), "GOLD", 9 * scale, SEAT_CSS_COLORS[3], 800, 0.5);
+    this.drawCenter(graphics, px, py, span);
   }
 
-  private drawCell(
+  private drawTrackCell(
+    graphics: Phaser.GameObjects.Graphics,
+    px: (value: number) => number,
+    py: (value: number) => number,
+    column: number,
+    row: number,
+    style: CellStyle,
+  ): void {
+    // Derive both edges from the board transform so neighbouring cells tile.
+    const x = px(column * CELL);
+    const y = py(row * CELL);
+    const width = px((column + 1) * CELL) - x;
+    const height = py((row + 1) * CELL) - y;
+    if (width <= 2 || height <= 2) return;
+    const inset = 1;
+    bevelRect(graphics, x + inset, y + inset, width - inset * 2, height - inset * 2, {
+      fill: style.fill,
+      light: style.light ?? CHROME_LIGHT,
+      dark: style.dark,
+      thickness: 2,
+    });
+    if (style.arrow && (style.arrowDx || style.arrowDy)) {
+      this.drawArrow(
+        graphics,
+        x + Math.floor(width / 2),
+        y + Math.floor(height / 2),
+        style.arrowDx ?? 0,
+        style.arrowDy ?? 0,
+        style.arrowColor ?? CHROME_DARK,
+        Math.max(2, Math.round(Math.min(width, height) * 0.14)),
+      );
+    }
+  }
+
+  /** Solid pixel triangle pointing along (dx, dy). */
+  private drawArrow(
+    graphics: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number,
+    color: number,
+    size: number,
+  ): void {
+    const len = Math.max(2, Math.round(size));
+    const half = Math.max(1, Math.round(size * 0.75));
+    const tipX = Math.round(cx + dx * len);
+    const tipY = Math.round(cy + dy * len);
+    const baseX = Math.round(cx - dx * len * 0.5);
+    const baseY = Math.round(cy - dy * len * 0.5);
+    const perpX = -dy * half;
+    const perpY = dx * half;
+    fillPolygon(
+      graphics,
+      [
+        [tipX, tipY],
+        [Math.round(baseX + perpX), Math.round(baseY + perpY)],
+        [Math.round(baseX - perpX), Math.round(baseY - perpY)],
+      ],
+      color,
+    );
+  }
+
+  private drawHome(
     graphics: Phaser.GameObjects.Graphics,
     px: (value: number) => number,
     py: (value: number) => number,
     scale: number,
-    column: number,
-    row: number,
-    fill: number,
-    stroke?: number,
-    strokeWidth = 1,
+    seat: Seat,
   ): void {
-    const x = px(column * CELL);
-    const y = py(row * CELL);
-    const size = CELL * scale;
-    graphics.fillStyle(fill, 1);
-    graphics.fillRect(x, y, size, size);
-    graphics.lineStyle(Math.max(1, strokeWidth * scale * 0.6), stroke ?? CELL_LINE, 1);
-    graphics.strokeRect(x, y, size, size);
+    const team = teamFor(seat);
+    const spots = PEN[seat] ?? [];
+    if (!spots.length) return;
+    const xs = spots.map((point) => px(point.x));
+    const ys = spots.map((point) => py(point.y));
+    const r = Math.max(4, Math.round(7 * scale));
+    const pad = r + 3;
+    const x0 = Math.min(...xs) - pad;
+    const y0 = Math.min(...ys) - pad;
+    const w = Math.max(24, Math.max(...xs) + pad - x0);
+    const h = Math.max(20, Math.max(...ys) + pad - y0);
+
+    // Team window: raised frame with a dithered field and parking pads.
+    bevelRect(graphics, x0, y0, w, h, {
+      fill: team.main,
+      light: CHROME_LIGHT,
+      dark: team.dark,
+      thickness: 2,
+    });
+    if (w > 12 && h > 12) {
+      ditherFill(graphics, x0 + 2, y0 + 2, w - 4, h - 4, team.main, team.dark, DITHER.check25, 2);
+    }
+    for (const point of spots) {
+      const cx = px(point.x);
+      const cy = py(point.y);
+      const socket = Math.max(3, Math.round(5 * scale));
+      bevelRect(graphics, cx - socket, cy - socket, socket * 2, socket * 2, {
+        raised: false,
+        fill: team.dark,
+        light: team.main,
+        dark: INK,
+        thickness: 1,
+      });
+    }
   }
 
-  private tray(
+  private drawCenter(
+    graphics: Phaser.GameObjects.Graphics,
+    px: (value: number) => number,
+    py: (value: number) => number,
+    span: (value: number) => number,
+  ): void {
+    const x = px(144);
+    const y = py(108);
+    const w = span(180);
+    const h = span(108);
+    if (w < 60 || h < 44) return;
+
+    // Mini OS window: silver frame, navy title strip, sunken content well.
+    bevelRect(graphics, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const titleSize = this.displayTextSize();
+    const titleH = Math.max(18, titleSize + 4);
+    pixelRect(graphics, x + 2, y + 2, w - 4, titleH, VGA.navy);
+    pixelRect(graphics, x + 2, y + 2 + titleH, w - 4, 1, MIX.deepNavy);
+
+    const wellX = x + 4;
+    const wellY = y + 4 + titleH;
+    const wellW = w - 8;
+    const wellH = h - titleH - 8;
+    wellRect(graphics, wellX, wellY, wellW, wellH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    ditherFill(graphics, wellX + 2, wellY + 2, wellW - 4, wellH - 4, PAPER, MIX.silverLight, DITHER.check25, 2);
+
+    const title = this.add
+      .text(x + 6, y + 2 + Math.floor(titleH / 2), "SORRY!", pixelTextStyle(titleSize, hex(VGA.white), { family: "display" }))
+      .setOrigin(0, 0.5);
+    this.labelLayer?.add(title);
+    const levelTag = this.add
+      .text(x + w - 6, y + 2 + Math.floor(titleH / 2), `LV ${this.session.levelIndex}`, pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(1, 0.5);
+    this.labelLayer?.add(levelTag);
+
+    const ui = this.uiTextSize();
+    const cx = wellX + 4;
+    const cw = wellW - 8;
+    const top = wellY + 4;
+
+    // Turn field: sunken strip with the active seat's colour tick.
+    const turnH = ui + 10;
+    wellRect(graphics, cx, top, cw, turnH, CHROME_LIGHT, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const turnTeam = teamFor(this.session.state.turn);
+    pixelRect(graphics, cx + 3, top + 4, 4, turnH - 8, turnTeam.main);
+    const status = this.add
+      .text(cx + 10, top + 5, this.plaqueText(), pixelTextStyle(ui, hex(INK), { bold: true }))
+      .setOrigin(0, 0);
+    status.setWordWrapWidth(cw - 14);
+    this.labelLayer?.add(status);
+
+    const scenarioY = top + turnH + 5;
+    const scoreH = 18;
+    const scoreY = wellY + wellH - scoreH - 4;
+    if (scoreY - scenarioY >= 16) {
+      const scenario = this.add
+        .text(cx, scenarioY, `L${this.session.levelIndex} \u00b7 ${this.session.level.scenario}`, pixelTextStyle(12, hex(MIX.inkMuted)))
+        .setOrigin(0, 0);
+      scenario.setWordWrapWidth(cw);
+      this.labelLayer?.add(scenario);
+    }
+
+    if (wellH >= 120) {
+      this.drawScoreRows(graphics, cx, scenarioY + 16, cw);
+    } else if (scoreY > scenarioY + 4) {
+      this.drawScoreChips(graphics, cx, scoreY, cw);
+    }
+  }
+
+  /** Compact seat chips for small plaques. */
+  private drawScoreChips(
     graphics: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
     width: number,
-    height: number,
-    radius: number,
-    fill: number,
-    stroke: number,
   ): void {
-    graphics.fillStyle(fill, 1);
-    graphics.fillRoundedRect(x, y, width, height, radius);
-    graphics.lineStyle(Math.max(1, radius * 0.15), stroke, 0.7);
-    graphics.strokeRoundedRect(x, y, width, height, radius);
+    const seats = this.session.seats;
+    const full = width >= seats.length * 34;
+    seats.forEach((seat, index) => {
+      const team = teamFor(seat);
+      const bx = x + index * (full ? 34 : 20);
+      pixelRect(graphics, bx, y + 3, 8, 8, team.main);
+      pixelRect(graphics, bx, y + 10, 8, 1, team.dark);
+      const count = homeCount(this.session.state.pawns[seat] ?? []);
+      const label = this.add
+        .text(bx + 10, y, full ? `${count}/3` : String(count), pixelTextStyle(12, hex(INK)))
+        .setOrigin(0, 0);
+      this.labelLayer?.add(label);
+    });
   }
 
-  private drawFlag(graphics: Phaser.GameObjects.Graphics, x: number, y: number, scale: number): void {
-    graphics.lineStyle(Math.max(1, 2 * scale), INK, 1);
-    graphics.lineBetween(x, y - 7 * scale, x, y + 7 * scale);
-    graphics.fillStyle(INK, 1);
-    graphics.fillTriangle(x, y - 7 * scale, x, y - 1 * scale, x + 7 * scale, y - 4 * scale);
-  }
-
-  private chevron(
+  /** Full scoreboard rows for large plaques: team name and three home slots. */
+  private drawScoreRows(
     graphics: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
-    rotation: number,
-    color: number,
-    scale: number,
+    width: number,
   ): void {
-    const cos = Math.cos(rotation);
-    const sin = Math.sin(rotation);
-    const points = [
-      [-4, -4.5],
-      [3.5, 0],
-      [-4, 4.5],
-    ].map(([dx = 0, dy = 0]) => ({ x: x + (dx * cos - dy * sin) * scale, y: y + (dx * sin + dy * cos) * scale }));
-    const [first, second, third] = points;
-    if (!first || !second || !third) return;
-    graphics.lineStyle(Math.max(1, 2.2 * scale), color, 1);
-    graphics.beginPath();
-    graphics.moveTo(first.x, first.y);
-    graphics.lineTo(second.x, second.y);
-    graphics.lineTo(third.x, third.y);
-    graphics.strokePath();
+    const rowH = 18;
+    for (let seat = 0; seat < TEAMS.length; seat += 1) {
+      const team = teamFor(seat as Seat);
+      const ry = y + seat * rowH;
+      const active = this.session.seats.includes(seat as Seat);
+      pixelRect(graphics, x, ry + 3, 8, 8, active ? team.main : CHROME);
+      if (active) pixelRect(graphics, x, ry + 10, 8, 1, team.dark);
+      const name = this.add
+        .text(x + 12, ry, SEAT_LABELS[seat] ?? "", pixelTextStyle(12, hex(active ? INK : CHROME_DARK), { bold: active }))
+        .setOrigin(0, 0);
+      this.labelLayer?.add(name);
+      const count = homeCount(this.session.state.pawns[seat as Seat] ?? []);
+      const segW = Math.max(6, Math.floor((width - 96) / PAWNS_PER_SEAT) - 2);
+      for (let slot = 0; slot < PAWNS_PER_SEAT; slot += 1) {
+        const sx = x + width - (PAWNS_PER_SEAT - slot) * (segW + 2);
+        bevelRect(graphics, sx, ry + 2, segW, 9, {
+          raised: false,
+          fill: slot < count ? team.main : PAPER,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 1,
+        });
+      }
+    }
   }
 
-  private boardLabel(
-    x: number,
-    y: number,
-    text: string,
-    size: number,
-    color: string,
-    weight: number,
-    originX: number,
-  ): void {
-    const label = this.add
-      .text(x, y, text, {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(7, Math.round(size))}px`,
-        color,
-        fontStyle: weight >= 600 ? "bold" : "normal",
-      })
-      .setOrigin(originX, 0.5);
-    this.labelLayer?.add(label);
+  /** Short turn line for the board plaque. */
+  private plaqueText(): string {
+    const state = this.session.state;
+    if (this.session.over) return state.winner === 0 ? "YOU WIN" : "GAME OVER";
+    const turn = (SEAT_LABELS[state.turn] ?? "?").toUpperCase();
+    const phase =
+      state.phase === "choose"
+        ? "PICK PAWN"
+        : state.phase === "splitpick"
+          ? "PICK SPLIT"
+          : state.phase === "reveal"
+            ? "PLAY CARD"
+            : state.phase === "discard"
+              ? "PASS"
+              : state.phase === "anim"
+                ? "MOVING"
+                : "DRAW";
+    return `${turn} \u00b7 ${phase}`;
   }
 
   /* ---------------------------------- pawns --------------------------------- */
@@ -878,50 +1113,97 @@ export class SorryScene extends Phaser.Scene {
 
   private makePawn(seat: Seat, pawn: number, x: number, y: number): PawnNode {
     const scale = this.metrics.scale;
-    const color = SEAT_FILL[seat] ?? RED;
-    const ring = this.add
-      .circle(0, 0, 14 * scale)
-      .setStrokeStyle(Math.max(1, 2.6 * scale), color, 1)
-      .setVisible(false);
-    const body = this.add
-      .circle(0, 0, 10.5 * scale, color)
-      .setStrokeStyle(Math.max(1, 2.2 * scale), INK, 1);
-    const inner = this.add.circle(0, 0, 3.4 * scale, 0xffffff, 0.9);
-    const label = this.add
-      .text(0, 3.4 * scale, String(pawn + 1), {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(6, 9 * scale)}px`,
-        fontStyle: "bold",
-        color: "#ffffff",
-      })
-      .setOrigin(0.5);
-    const container = this.add.container(x, y, [ring, body, inner, label]);
-    container.setInteractive(
-      new Phaser.Geom.Circle(0, 0, Math.max(10, 15 * scale)),
-      Phaser.Geom.Circle.Contains,
-    );
-    container.on("pointerdown", () => this.tryPickPawn(seat, pawn));
+    const team = teamFor(seat);
+    const r = Math.max(5, Math.floor(CELL * scale * 0.3));
+
+    const ring = this.add.graphics();
+    const body = this.add.graphics();
+    this.drawPawn(body, r, team);
 
     const targets = this.session.targets();
     const target = targets.some((entry) => entry.pl === seat && entry.pi === pawn && entry.kind === "target");
     const movable = targets.some((entry) => entry.pl === seat && entry.pi === pawn && entry.kind === "movable");
     const hinted = this.hint?.kind === "pawn" && this.hint.pl === seat && this.hint.pi === pawn;
     if (target || movable || hinted) {
-      ring.setVisible(true);
-      ring.setStrokeStyle(
-        Math.max(1, 2.6 * scale),
-        target ? WARNING : hinted ? ACCENT : color,
-        1,
-      );
+      pixelEllipseOutline(ring, 0, 0, r + 3, r + 3, target ? VGA.yellow : hinted ? VGA.lime : CHROME_LIGHT, 2);
       this.tweens.add({
         targets: ring,
         alpha: { from: 1, to: 0.35 },
-        duration: 700,
+        duration: 640,
+        ease: (t: number) => Math.floor(t * 3) / 3,
         yoyo: true,
         repeat: -1,
       });
     }
-    return { container, ring };
+
+    const container = this.add.container(x, y, [ring, body]);
+    container.setInteractive(
+      new Phaser.Geom.Circle(0, 0, Math.max(10, 15 * scale)),
+      Phaser.Geom.Circle.Contains,
+    );
+    container.on("pointerdown", () => this.tryPickPawn(seat, pawn));
+    return { container };
+  }
+
+  /** Chunky beveled pawn: outlined base, tapered body and a round head. */
+  private drawPawn(graphics: Phaser.GameObjects.Graphics, r: number, team: TeamStyle): void {
+    const baseY = Math.round(r * 0.5);
+    const headY = -Math.round(r * 0.55);
+    const headR = Math.max(2, Math.round(r * 0.46));
+    const baseRy = Math.max(2, Math.round(r * 0.34));
+    const neck = Math.max(2, Math.round(r * 0.34));
+
+    // Ink silhouette first so the pawn pops off any socket colour.
+    fillPolygon(
+      graphics,
+      [
+        [-Math.round(r * 0.78), baseY],
+        [-neck - 1, headY + headR - 1],
+        [neck + 1, headY + headR - 1],
+        [Math.round(r * 0.78), baseY],
+      ],
+      INK,
+    );
+    pixelEllipse(graphics, 0, baseY, r + 1, baseRy + 1, INK);
+    pixelEllipse(graphics, 0, headY, headR + 1, headR + 1, INK);
+
+    // Base.
+    pixelEllipse(graphics, 0, baseY, r, baseRy, team.dark);
+    pixelEllipse(graphics, 0, baseY - 1, Math.max(2, r - 1), baseRy, team.main);
+
+    // Body: dark bevel first, then the bright face shifted up-left.
+    fillPolygon(
+      graphics,
+      [
+        [-Math.round(r * 0.66), baseY - 1],
+        [-neck, headY + headR],
+        [neck, headY + headR],
+        [Math.round(r * 0.66), baseY - 1],
+      ],
+      team.dark,
+    );
+    fillPolygon(
+      graphics,
+      [
+        [-Math.round(r * 0.56), baseY - 2],
+        [-neck + 1, headY + headR - 1],
+        [neck - 1, headY + headR - 1],
+        [Math.round(r * 0.56), baseY - 2],
+      ],
+      team.main,
+    );
+
+    // Head with a one-pixel bevel and a gloss chip.
+    pixelEllipse(graphics, 0, headY, headR, headR, team.dark);
+    pixelEllipse(graphics, -1, headY - 1, Math.max(1, headR - 1), Math.max(1, headR - 1), team.main);
+    pixelRect(
+      graphics,
+      -Math.max(1, headR - 3),
+      headY - Math.max(2, headR - 1),
+      3,
+      2,
+      CHROME_LIGHT,
+    );
   }
 
   /* -------------------------------- card panel ------------------------------ */
@@ -931,9 +1213,9 @@ export class SorryScene extends Phaser.Scene {
     if (!graphics) return;
     const width = this.scale.width;
     const panelW = Math.min(width - 24, 760);
-    const x = (width - panelW) / 2;
-    const y = this.cardY;
-    const height = this.cardH;
+    const x = Math.round((width - panelW) / 2);
+    const y = Math.round(this.cardY);
+    const height = Math.round(this.cardH);
     const state = this.session.state;
     const seat = this.session.onlineSeat;
     const canAct =
@@ -943,46 +1225,57 @@ export class SorryScene extends Phaser.Scene {
       (state.phase === "draw" || state.phase === "reveal" || state.phase === "discard");
 
     graphics.clear();
-    graphics.fillStyle(PANEL, 0.96);
-    graphics.fillRoundedRect(x, y, panelW, height, 12);
-    graphics.lineStyle(Math.max(1, 1.2), canAct ? ACCENT : BORDER, 1);
-    graphics.strokeRoundedRect(x, y, panelW, height, 12);
 
-    const glyphSize = Math.min(42, height - 22);
-    const glyphX = x + 12;
-    const glyphY = y + (height - glyphSize) / 2;
-    graphics.fillStyle(0x1e293b, 1);
-    graphics.fillRoundedRect(glyphX, glyphY, glyphSize, glyphSize, 10);
-    graphics.lineStyle(1, BORDER, 1);
-    graphics.strokeRoundedRect(glyphX, glyphY, glyphSize, glyphSize, 10);
+    // Raised silver card rack with a hard shadow.
+    hardShadow(graphics, x, y, panelW, height, 2);
+    bevelRect(graphics, x, y, panelW, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    const card = state.card;
-    this.cardGlyph
-      ?.setPosition(glyphX + glyphSize / 2, glyphY + glyphSize / 2)
-      .setFontSize(Math.max(12, glyphSize * 0.44))
-      .setText(card ? glyphFor(card) : "?");
+    const innerX = x + 4;
+    const innerY = y + 4;
+    const innerW = panelW - 8;
+    const innerH = height - 8;
 
-    const title = card
-      ? `${cardName(card)}${
-          state.cardBy === seat
-            ? " \u00b7 you"
-            : ` \u00b7 ${state.cardBy === null ? "" : SEAT_LABELS[state.cardBy]}`
-        }`
-      : state.phase === "over"
-        ? "Game over"
-        : "Draw a card";
-    this.cardTitleText
-      ?.setPosition(glyphX + glyphSize + 12, y + 10)
-      .setFontSize(Math.max(11, Math.min(14, height * 0.2)))
-      .setText(title);
+    // Team strip marks whose rack this is.
+    const team = teamFor(state.turn);
+    pixelRect(graphics, innerX, innerY, innerW, 3, team.main);
+    pixelRect(graphics, innerX, innerY + 3, innerW, 1, team.dark);
 
-    const hint = this.notice ?? (card ? cardHint(card) : "Tap this panel, Draw or Space.");
-    this.cardHintText
-      ?.setPosition(glyphX + glyphSize + 12, y + 30)
-      .setFontSize(Math.max(9, Math.min(11, height * 0.15)))
-      .setWordWrapWidth(Math.max(80, panelW - glyphSize - 130))
-      .setText(hint);
+    const wellSize = Math.max(32, Math.min(innerH - 10, 64));
+    const wellX = innerX + 2;
+    const wellY = innerY + 8 + Math.floor((innerH - 10 - wellSize) / 2);
 
+    // Card stack edge behind the face, then the sunken face well.
+    pixelRect(graphics, wellX + 2, wellY + 2, wellSize, wellSize, CHROME_DARK);
+    wellRect(graphics, wellX, wellY, wellSize, wellSize, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Pixel suit: a team-coloured diamond in the card corner.
+    const suit = teamFor(state.cardBy ?? seat).main;
+    const suitX = wellX + 4;
+    const suitY = wellY + 4;
+    pixelRect(graphics, suitX + 1, suitY, 3, 1, suit);
+    pixelRect(graphics, suitX, suitY + 1, 5, 3, suit);
+    pixelRect(graphics, suitX + 1, suitY + 4, 3, 1, suit);
+
+    this.drawCardGlyph(
+      wellX + Math.floor(wellSize / 2),
+      wellY + Math.floor(wellSize / 2) + 1,
+      wellSize,
+      state.card,
+    );
+
+    const buttonW = 72;
+    const buttonH = 24;
+    const buttonX = x + panelW - buttonW - 8;
+    const buttonY = wellY + Math.floor((wellSize - buttonH) / 2);
     const button =
       state.phase === "draw" && state.turn === seat
         ? "DRAW"
@@ -993,11 +1286,64 @@ export class SorryScene extends Phaser.Scene {
             : state.turn !== seat
               ? SEAT_LABELS[state.turn].toUpperCase()
               : "";
-    this.cardButtonText?.setPosition(x + panelW - 12, y + height / 2).setText(button);
+    if (button) {
+      if (canAct) {
+        pixelRect(graphics, buttonX, buttonY, buttonW, buttonH, VGA.navy);
+        pixelRect(graphics, buttonX, buttonY, buttonW, 2, VGA.blue);
+        pixelRect(graphics, buttonX, buttonY + buttonH - 2, buttonW, 2, MIX.deepNavy);
+        pixelRect(graphics, buttonX, buttonY, 2, buttonH, VGA.blue);
+        pixelRect(graphics, buttonX + buttonW - 2, buttonY, 2, buttonH, MIX.deepNavy);
+      } else {
+        bevelRect(graphics, buttonX, buttonY, buttonW, buttonH, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+      this.cardButtonText
+        ?.setPosition(buttonX + buttonW / 2, buttonY + buttonH / 2)
+        .setColor(hex(canAct ? VGA.white : MIX.inkMuted))
+        .setText(button);
+    } else {
+      this.cardButtonText?.setText("");
+    }
+
+    const textX = wellX + wellSize + 10;
+    const textW = Math.max(60, buttonX - textX - 8);
+    const card = state.card;
+    const title = card
+      ? `${cardName(card)}${
+          state.cardBy === seat
+            ? " \u00b7 you"
+            : ` \u00b7 ${state.cardBy === null ? "" : SEAT_LABELS[state.cardBy]}`
+        }`
+      : state.phase === "over"
+        ? "Game over"
+        : "Draw a card";
+    this.cardTitleText?.setPosition(textX, wellY + 1).setText(title);
+
+    const hint = this.notice ?? (card ? cardHint(card) : "Tap this panel, Draw or Space.");
+    this.cardHintText
+      ?.setPosition(textX, wellY + 19)
+      .setWordWrapWidth(textW)
+      .setText(hint);
 
     this.cardZone?.setPosition(x + panelW / 2, y + height / 2).setSize(panelW, height);
     const input = this.cardZone?.input;
     if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(panelW, height);
+  }
+
+  private drawCardGlyph(cx: number, cy: number, wellSize: number, card: SorryCard | null): void {
+    const glyph = this.cardGlyph;
+    if (!glyph) return;
+    const text = card ? glyphFor(card) : "?";
+    const display = !card || card.t === "n" || card.t === "sorry" || card.t === "split";
+    const size = display ? (wellSize >= 56 ? 32 : 24) : 12;
+    glyph
+      .setStyle(pixelTextStyle(size, hex(INK), { family: display ? "display" : "ui", bold: !display }))
+      .setPosition(cx, cy)
+      .setText(text);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -1098,7 +1444,7 @@ export class SorryScene extends Phaser.Scene {
 
 function glyphFor(card: SorryCard): string {
   if (card.t === "n") return String(card.v);
-  if (card.t === "swipe") return "\u21c4";
+  if (card.t === "swipe") return "SWAP";
   if (card.t === "sorry") return "!";
-  return "4";
+  return "+";
 }

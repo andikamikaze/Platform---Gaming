@@ -1,9 +1,29 @@
 /*
- * Phaser view for Farming. All rules live in logic.ts/session.ts; this
- * file draws the farm, the crops and the farmer, and turns pointer, keyboard
+ * Phaser view for Farming. All rules live in logic.ts/session.ts; this file
+ * draws the farm as a drafting table - a dithered field, sunken plot wells,
+ * stamped crops, a raised tool bar at the edge - and turns pointer, keyboard
  * and touch-pad input into tool actions.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import {
@@ -18,6 +38,7 @@ import {
   frontTile,
   inBounds,
   mulberry32,
+  type CropId,
   type FarmPlot,
   type MoveInput,
   type ToolId,
@@ -25,26 +46,44 @@ import {
 import { FarmSession, type FarmResultInfo } from "./session";
 
 const TILE = 36;
+const C = cartridge("farming");
 
-const GRASS_A = 0xb3d49b;
-const GRASS_B = 0xabd094;
-const FLOWER_PINK = 0xfdf2f8;
-const FLOWER_YELLOW = 0xfde68a;
-const DIRT_PATH = 0xe7dcc3;
-const DIRT_DOT = 0xd9cbaa;
-const WATER = 0x8fd0ee;
-const WATER_WAVE = 0xb8e4f7;
-const SOIL_WET = 0x9a744a;
-const SOIL_DRY = 0xc8a06b;
-const FURROW = 0x000000;
-const PLAYER_COLOR = 0x3b82f6;
-const INK = "#3b4252";
+/*
+ * OS 9x chrome. Text always sits on paper wells; status colour is carried by
+ * filled marks, never by tinted text.
+ */
+const PAPER = VGA.white;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
 
-const FX_COLORS: Record<ToolId, number> = {
-  hoe: 0xa9825f,
-  seed: 0x65a30d,
-  can: 0x38bdf8,
-  hand: 0xf59e0b,
+/* Farm palette: VGA meadow, pond, path and soil steps. */
+const GRASS_DEEP = MIX.deepGreen;
+const WATER = VGA.blue;
+const WATER_LIGHT = VGA.cyan;
+const WATER_DEEP = MIX.deepTeal;
+const DIRT = MIX.brownLight;
+const DIRT_DOT = MIX.brown;
+const FLOWER = VGA.white;
+const FLOWER_CENTER = VGA.yellow;
+const SOIL_DRY = MIX.brown;
+const SOIL_WET = MIX.deepMaroon;
+
+/* Seasons are four discrete palette steps of the same field, never alpha. */
+const FIELD_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [C.field, C.fieldDeep],
+  [C.field, VGA.olive],
+  [VGA.olive, C.surfaceDeep],
+  [C.surfaceDeep, C.fieldDeep],
+];
+
+const TOOL_COLORS: Record<ToolId, number> = {
+  hoe: MIX.brownLight,
+  seed: VGA.green,
+  can: VGA.cyan,
+  hand: VGA.yellow,
 };
 
 const TOOL_NAMES: Record<ToolId, string> = {
@@ -53,6 +92,76 @@ const TOOL_NAMES: Record<ToolId, string> = {
   can: "Water",
   hand: "Harvest",
 };
+
+/* Fixed UI metrics on the 2px grid. */
+const MARGIN = 10;
+const TOOL_KEY = 24;
+const TOOL_GAP = 4;
+const TOOL_PAD = 4;
+const TOOLBAR_W = TOOL_IDS.length * TOOL_KEY + (TOOL_IDS.length - 1) * TOOL_GAP + TOOL_PAD * 2;
+const TOOLBAR_H = TOOL_KEY + TOOL_PAD * 2;
+const SEASON_SEGMENTS = 8;
+const SEASON_SEG_W = 5;
+const SEASON_SEG_H = 6;
+const SEASON_W = SEASON_SEGMENTS * (SEASON_SEG_W + 1) - 1;
+
+/* Stamped pixel art: character grids with a palette per prop. */
+const TREE_ART = [
+  "....GGGG....",
+  "...GGGGGG...",
+  "..GGgGGGGg..",
+  ".GGgGGGGgGG.",
+  ".GGGGgGGGGG.",
+  "GGgGGGGGgGGG",
+  "GGGGGgGGGGGG",
+  ".GGgGGGGGgG.",
+  "..GGGGgGGG..",
+  "...GGGGGG...",
+  "....BBBB....",
+  "....BBBB....",
+  "....BBBB....",
+  ".....BB.....",
+] as const;
+const TREE_PALETTE = { G: VGA.green, g: MIX.deepGreen, B: MIX.brown };
+
+const ROCK_ART = ["..SSSS..", ".SssSSS.", "SSssSSSS", "SsSSSSsS", ".ssssss."] as const;
+const ROCK_PALETTE = { S: VGA.silver, s: VGA.gray };
+
+const BIN_ART = [
+  "BBBBBBBBBB",
+  "BLLLLLLLLB",
+  "BLBBBBBBLB",
+  "BLBYYYYBLB",
+  "BLBYBBYBLB",
+  "BLBYYYYBLB",
+  "BLBBBBBBLB",
+  "BLLLLLLLLB",
+  "BBBBBBBBBB",
+] as const;
+const BIN_PALETTE = { B: MIX.brown, L: MIX.brownLight, Y: VGA.yellow };
+
+const PLAYER_ART = [
+  "...HH...",
+  "..HHHH..",
+  "..FFFF..",
+  ".FFFFFF.",
+  ".FDFFDF.",
+  ".FFFFFF.",
+  "..SSSS..",
+  ".SSSSSS.",
+  ".SSSSSS.",
+  "..S..S..",
+  "..K..K..",
+] as const;
+const PLAYER_PALETTE = { H: VGA.yellow, F: MIX.brownLight, D: VGA.black, S: VGA.blue, K: MIX.deepNavy };
+
+const SEED_ART = ["w.w", ".w."] as const;
+const SPROUT_ART = ["..l..", "l.l.l", ".lll.", "..s..", "..s.."] as const;
+const LEAF_ART = [".l...l.", "lll.lll", ".lllll.", "..lll..", "...s...", "...s..."] as const;
+const WITHERED_ART = ["..x..", "x.x.x", ".x.x.", "..x..", "..x.."] as const;
+const CARROT_ART = ["..l.l..", ".lllll.", "..ccc..", "..ccc..", "...c...", "...c..."] as const;
+const TOMATO_ART = ["..ggg..", ".g.rrr.", ".rrrrr.", ".rrrrr.", "..rrr..", "...g..."] as const;
+const PUMPKIN_ART = ["...g...", ".ppppp.", "ppppppp", "ppppppp", "ppppppp", ".ppppp."] as const;
 
 export interface FarmSceneHooks {
   onHelp: () => void;
@@ -74,15 +183,26 @@ function hash2(x: number, y: number): number {
   return ((x * 73856093) ^ (y * 19349663)) >>> 0;
 }
 
+function fieldPair(stage: number): readonly [number, number] {
+  return FIELD_STEPS[clamp(stage, 0, FIELD_STEPS.length - 1)] ?? [C.field, C.fieldDeep];
+}
+
+function cropPalette(crop: CropId): Record<string, number> {
+  const tint = snapToPalette(CROPS[crop].color);
+  return { l: VGA.lime, s: MIX.deepGreen, g: MIX.deepGreen, x: VGA.gray, c: tint, r: tint, p: tint };
+}
+
 /** Phaser view for Farming; rules and campaign state live elsewhere. */
 export class FarmScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: FarmSceneHooks;
   private readonly session: FarmSession;
 
+  private field: Phaser.GameObjects.TileSprite | null = null;
   private baseGfx!: Phaser.GameObjects.Graphics;
   private propGfx!: Phaser.GameObjects.Graphics;
   private dynGfx!: Phaser.GameObjects.Graphics;
+  private uiGfx!: Phaser.GameObjects.Graphics;
   private playerLabel!: Phaser.GameObjects.Text;
   private caption!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
@@ -96,9 +216,12 @@ export class FarmScene extends Phaser.Scene {
   private hover: [number, number] | null = null;
   private disp = { x: 0, y: 0, init: false };
   private camInit = false;
-  private toastTween: Phaser.Tweens.Tween | null = null;
+  private toastTimer: Phaser.Time.TimerEvent | null = null;
+  private toastTone: number = INK_MUTED;
   private hudSignature = "";
   private hintSignature = "";
+  private uiSignature = "";
+  private seasonStageValue = -1;
   private visualRng = mulberry32(0x5eed);
 
   constructor(shell: GameShell, hooks: FarmSceneHooks) {
@@ -112,58 +235,44 @@ export class FarmScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(GRASS_A);
+    this.cameras.main.setBackgroundColor(MIX.deepTeal);
+    this.field = this.add
+      .tileSprite(
+        0,
+        0,
+        WORLD_W * TILE,
+        WORLD_H * TILE,
+        patternTexture(this, this.fieldKey(0), ...fieldPair(0), DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.baseGfx = this.add.graphics().setDepth(0);
     this.propGfx = this.add.graphics().setDepth(1);
     this.dynGfx = this.add.graphics().setDepth(2);
+    this.uiGfx = this.add.graphics().setScrollFactor(0).setDepth(49);
     this.playerLabel = this.add
       .text(0, 0, "", {
-        fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-        fontSize: "11px",
-        fontStyle: "bold",
-        color: INK,
-        stroke: "#ffffff",
-        strokeThickness: 3,
+        ...pixelTextStyle(12, hex(INK), { bold: true }),
+        backgroundColor: hex(PAPER),
+        padding: { left: 2, right: 2, top: 1, bottom: 1 },
       })
       .setOrigin(0.5, 1)
       .setDepth(3);
-    const fixed = { scrollFactor: 0, depth: 50 } as const;
     this.caption = this.add
-      .text(12, 10, "", {
-        fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: INK,
-        backgroundColor: "#f7f5f0dd",
-        padding: { left: 8, right: 8, top: 4, bottom: 4 },
-      })
-      .setScrollFactor(fixed.scrollFactor)
-      .setDepth(fixed.depth);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setScrollFactor(0)
+      .setDepth(50);
     this.hintText = this.add
-      .text(12, 0, "", {
-        fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-        fontSize: "11px",
-        fontStyle: "bold",
-        color: INK,
-        backgroundColor: "#f7f5f0dd",
-        padding: { left: 8, right: 8, top: 4, bottom: 4 },
-      })
-      .setScrollFactor(fixed.scrollFactor)
-      .setDepth(fixed.depth);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK)))
+      .setScrollFactor(0)
+      .setDepth(50)
+      .setVisible(false);
     this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color: INK,
-        backgroundColor: "#fffdf5f2",
-        padding: { left: 10, right: 10, top: 6, bottom: 6 },
-        align: "center",
-      })
+      .text(0, 0, "", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0.5, 0)
-      .setScrollFactor(fixed.scrollFactor)
-      .setDepth(fixed.depth + 1)
-      .setAlpha(0);
+      .setScrollFactor(0)
+      .setDepth(51)
+      .setVisible(false);
 
     const keyboard = this.input.keyboard;
     this.cursors = keyboard?.createCursorKeys() ?? null;
@@ -193,6 +302,8 @@ export class FarmScene extends Phaser.Scene {
     this.syncCamera(dt);
     this.updateHud();
     this.updateHint();
+    this.syncSeason();
+    this.drawUi();
     this.consumePad();
   }
 
@@ -251,8 +362,8 @@ export class FarmScene extends Phaser.Scene {
     this.input.off("pointermove", this.onPointerMove, this);
     this.input.off("gameout", this.onPointerLeave, this);
     this.input.keyboard?.removeAllListeners();
-    this.toastTween?.remove();
-    this.toastTween = null;
+    this.toastTimer?.remove();
+    this.toastTimer = null;
   }
 
   private rebuildLevel(): void {
@@ -261,7 +372,9 @@ export class FarmScene extends Phaser.Scene {
     this.hover = null;
     this.hudSignature = "";
     this.hintSignature = "";
+    this.uiSignature = "";
     this.camInit = false;
+    this.seasonStageValue = -1;
     const player = this.session.state.player;
     this.disp = { x: player.x, y: player.y, init: true };
     this.playerLabel.setText(player.name);
@@ -273,6 +386,7 @@ export class FarmScene extends Phaser.Scene {
     this.updateCaption();
     this.updateHud();
     this.updateHint();
+    this.syncSeason();
     this.redrawDynamic();
     this.syncCamera(0, true);
     this.toast(this.session.level.note || this.session.level.name, 2600);
@@ -284,13 +398,38 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private layoutUi(): void {
-    const { width, height } = this.scale;
-    this.caption.setPosition(12, 10);
-    this.hintText.setPosition(12, height - 30);
-    this.toastText.setPosition(width / 2, 38);
+    const width = this.scale.width;
+    this.caption.setWordWrapWidth(Math.max(120, width - MARGIN * 2 - SEASON_W - 14), true);
+    this.hintText.setWordWrapWidth(Math.max(120, width - MARGIN * 2 - TOOLBAR_W - 10), true);
+    this.toastText.setWordWrapWidth(Math.max(120, width - MARGIN * 2 - 24), true);
+    this.uiSignature = "";
+    this.drawUi(true);
   }
 
   /* -------------------------------- drawing -------------------------------- */
+
+  private fieldKey(stage: number): string {
+    return `farming-field-${stage}`;
+  }
+
+  private seasonStage(): number {
+    const state = this.session.state;
+    const ratio = state.seasonMs > 0 ? clamp(state.remain / state.seasonMs, 0, 1) : 0;
+    if (ratio > 0.75) return 0;
+    if (ratio > 0.5) return 1;
+    if (ratio > 0.25) return 2;
+    return 3;
+  }
+
+  /** Swaps the cached field texture when the season crosses a palette step. */
+  private syncSeason(): void {
+    const stage = this.seasonStage();
+    if (stage === this.seasonStageValue) return;
+    this.seasonStageValue = stage;
+    const [base, alt] = fieldPair(stage);
+    this.field?.setTexture(patternTexture(this, this.fieldKey(stage), base, alt, DITHER.check50, 2));
+    this.drawUi(true);
+  }
 
   private drawBase(): void {
     const g = this.baseGfx;
@@ -300,28 +439,46 @@ export class FarmScene extends Phaser.Scene {
         const px = x * TILE;
         const py = y * TILE;
         const h = hash2(x, y);
-        g.fillStyle(h & 1 ? GRASS_A : GRASS_B, 1);
-        g.fillRect(px, py, TILE + 1, TILE + 1);
         const tile = tiles[y * WORLD_W + x] ?? "G";
         if (tile === "F") {
-          g.fillStyle(FLOWER_PINK, 1);
-          g.fillCircle(px + TILE * 0.3, py + TILE * 0.35, TILE * 0.05);
-          g.fillStyle(FLOWER_YELLOW, 1);
-          g.fillCircle(px + TILE * 0.68, py + TILE * 0.62, TILE * 0.05);
+          const fx = px + 6 + (h % 3) * 7;
+          const fy = py + 8 + ((h >>> 3) % 3) * 7;
+          pixelRect(g, fx + 2, fy - 2, 2, 8, GRASS_DEEP);
+          pixelRect(g, fx, fy, 6, 2, FLOWER);
+          pixelRect(g, fx + 2, fy - 2, 2, 6, FLOWER);
+          pixelRect(g, fx + 2, fy, 2, 2, FLOWER_CENTER);
+          pixelRect(g, fx + 13, fy + 9, 4, 2, FLOWER);
+          pixelRect(g, fx + 14, fy + 8, 2, 4, FLOWER);
         } else if (tile === "D") {
-          g.fillStyle(DIRT_PATH, 1);
-          g.fillRect(px, py, TILE + 1, TILE + 1);
-          g.fillStyle(DIRT_DOT, 1);
-          g.fillCircle(px + TILE * (0.25 + (h % 3) * 0.2), py + TILE * 0.5, TILE * 0.035);
+          pixelRect(g, px, py, TILE, TILE, DIRT);
+          for (let dot = 0; dot < 3; dot += 1) {
+            const dx = px + 4 + ((h >>> (dot * 3)) % 26);
+            const dy = py + 5 + ((h >>> (dot * 4 + 2)) % 24);
+            pixelRect(g, dx, dy, 2, 2, DIRT_DOT);
+          }
         } else if (tile === "W") {
-          g.fillStyle(WATER, 1);
-          g.fillRect(px, py, TILE + 1, TILE + 1);
-          g.lineStyle(1.6, WATER_WAVE, 1);
-          g.lineBetween(px + TILE * 0.25, py + TILE * 0.35, px + TILE * 0.45, py + TILE * 0.35);
-          g.lineBetween(px + TILE * 0.55, py + TILE * 0.7, px + TILE * 0.75, py + TILE * 0.7);
+          pixelRect(g, px, py, TILE, TILE, WATER);
+          ditherFill(g, px, py + 10, TILE, 4, WATER, WATER_LIGHT, DITHER.check25, 2);
+          pixelLine(g, px + 6, py + 22, px + 16, py + 22, WATER_LIGHT, 1);
+          pixelLine(g, px + 20, py + 27, px + 30, py + 27, WATER_LIGHT, 1);
+          if (!this.isWater(x, y - 1)) pixelRect(g, px, py, TILE, 2, WATER_DEEP);
+          if (!this.isWater(x, y + 1)) pixelRect(g, px, py + TILE - 2, TILE, 2, WATER_DEEP);
+          if (!this.isWater(x - 1, y)) pixelRect(g, px, py, 2, TILE, WATER_DEEP);
+          if (!this.isWater(x + 1, y)) pixelRect(g, px + TILE - 2, py, 2, TILE, WATER_DEEP);
+        } else if (tile === "G" && h % 7 === 0) {
+          const tx = px + 8 + (h % 16);
+          const ty = py + 8 + ((h >>> 5) % 16);
+          pixelRect(g, tx, ty, 2, 5, GRASS_DEEP);
+          pixelRect(g, tx - 3, ty + 2, 2, 3, GRASS_DEEP);
+          pixelRect(g, tx + 3, ty + 1, 2, 4, GRASS_DEEP);
         }
       }
     }
+  }
+
+  private isWater(x: number, y: number): boolean {
+    if (!inBounds(x, y)) return false;
+    return (this.session.state.tiles[y * WORLD_W + x] ?? "G") === "W";
   }
 
   private drawProps(): void {
@@ -341,57 +498,63 @@ export class FarmScene extends Phaser.Scene {
   }
 
   private drawTree(g: Phaser.GameObjects.Graphics, px: number, py: number): void {
-    const t = TILE;
-    g.fillStyle(0x000000, 0.1);
-    g.fillEllipse(px + t / 2, py + t * 0.82, t * 0.6, t * 0.2);
-    g.fillStyle(0x8a6b4f, 1);
-    g.fillRect(px + t * 0.44, py + t * 0.6, t * 0.12, t * 0.24);
-    g.fillStyle(0x79b07f, 1);
-    g.fillCircle(px + t / 2, py + t * 0.42, t * 0.38);
-    g.fillStyle(0x8cc08e, 1);
-    g.fillCircle(px + t * 0.42, py + t * 0.34, t * 0.2);
+    pixelEllipse(g, px + TILE / 2, py + TILE - 8, 12, 4, GRASS_DEEP);
+    stampSprite(g, TREE_ART, TREE_PALETTE, px + TILE / 2, py + TILE / 2 + 2, 2);
   }
 
   private drawRock(g: Phaser.GameObjects.Graphics, px: number, py: number): void {
-    const t = TILE;
-    g.fillStyle(0x000000, 0.1);
-    g.fillEllipse(px + t / 2, py + t * 0.78, t * 0.52, t * 0.18);
-    g.fillStyle(0xc6cbd2, 1);
-    g.fillRoundedRect(px + t * 0.2, py + t * 0.3, t * 0.6, t * 0.48, t * 0.16);
-    g.fillStyle(0xb3b9c2, 1);
-    g.fillRoundedRect(px + t * 0.3, py + t * 0.42, t * 0.28, t * 0.2, t * 0.08);
+    pixelEllipse(g, px + TILE / 2, py + TILE - 10, 11, 4, GRASS_DEEP);
+    stampSprite(g, ROCK_ART, ROCK_PALETTE, px + TILE / 2, py + TILE / 2 + 2, 3);
   }
 
   private drawBin(g: Phaser.GameObjects.Graphics, px: number, py: number): void {
-    const t = TILE;
-    g.fillStyle(0x000000, 0.12);
-    g.fillEllipse(px + t / 2, py + t * 0.86, t * 0.68, t * 0.2);
-    g.fillStyle(0xc08a52, 1);
-    g.fillRoundedRect(px + t * 0.12, py + t * 0.24, t * 0.76, t * 0.6, 4);
-    g.fillStyle(0xa9743f, 1);
-    g.fillRoundedRect(px + t * 0.08, py + t * 0.16, t * 0.84, t * 0.2, 4);
-    g.fillStyle(0x5f452c, 1);
-    g.fillRoundedRect(px + t * 0.26, py + t * 0.22, t * 0.48, t * 0.07, 2);
-    g.fillStyle(0xf59e0b, 1);
-    g.fillCircle(px + t * 0.5, py + t * 0.58, t * 0.09);
+    pixelEllipse(g, px + TILE / 2, py + TILE - 8, 13, 4, GRASS_DEEP);
+    stampSprite(g, BIN_ART, BIN_PALETTE, px + TILE / 2, py + TILE / 2, 3);
   }
 
   private drawHouse(g: Phaser.GameObjects.Graphics, px: number, py: number): void {
     const w = TILE * 2;
     const h = TILE * 2;
-    g.fillStyle(0x000000, 0.12);
-    g.fillEllipse(px + w / 2, py + h * 0.96, w * 0.84, h * 0.14);
-    g.fillStyle(0xf3ead8, 1);
-    g.fillRoundedRect(px + w * 0.08, py + h * 0.4, w * 0.84, h * 0.55, 5);
-    g.fillStyle(0xe2795b, 1);
-    g.fillRoundedRect(px + w * 0.02, py + h * 0.06, w * 0.96, h * 0.48, 8);
-    g.lineStyle(2, 0xc9603f, 1);
-    g.lineBetween(px + w * 0.08, py + h * 0.3, px + w * 0.92, py + h * 0.3);
-    g.fillStyle(0xa9825f, 1);
-    g.fillRoundedRect(px + w * 0.42, py + h * 0.62, w * 0.16, h * 0.33, 3);
-    g.fillStyle(0xbfe3f2, 1);
-    g.fillRoundedRect(px + w * 0.16, py + h * 0.6, w * 0.14, h * 0.14, 2);
-    g.fillRoundedRect(px + w * 0.7, py + h * 0.6, w * 0.14, h * 0.14, 2);
+    const wallTop = py + Math.round(h * 0.44);
+    pixelEllipse(g, px + w / 2, py + h - 5, Math.round(w * 0.42), 6, GRASS_DEEP);
+    bevelRect(g, px + 6, wallTop, w - 12, h - Math.round(h * 0.44) - 4, {
+      fill: MIX.brownLight,
+      light: CHROME_LIGHT,
+      dark: MIX.brown,
+      thickness: 2,
+    });
+    fillPolygon(
+      g,
+      [
+        [px + 2, wallTop + 2],
+        [px + w - 2, wallTop + 2],
+        [px + w / 2, py + 2],
+      ] as const,
+      MIX.deepMaroon,
+    );
+    fillPolygon(
+      g,
+      [
+        [px + 6, wallTop],
+        [px + w - 6, wallTop],
+        [px + w / 2, py + 9],
+      ] as const,
+      VGA.maroon,
+    );
+    pixelLine(g, px + w / 2, py + 9, px + 7, wallTop - 1, VGA.red, 2);
+    pixelRect(g, px + 4, wallTop, w - 8, 2, CHROME_LIGHT);
+    wellRect(g, px + w / 2 - 8, py + h - 24, 16, 20, MIX.brown, {
+      light: CHROME_LIGHT,
+      dark: INK,
+      thickness: 1,
+    });
+    pixelRect(g, px + w / 2 + 3, py + h - 13, 2, 2, VGA.yellow);
+    wellRect(g, px + 12, wallTop + 8, 12, 10, VGA.cyan, { light: CHROME_LIGHT, dark: INK, thickness: 1 });
+    wellRect(g, px + w - 24, wallTop + 8, 12, 10, VGA.cyan, {
+      light: CHROME_LIGHT,
+      dark: INK,
+      thickness: 1,
+    });
   }
 
   private redrawDynamic(): void {
@@ -411,31 +574,34 @@ export class FarmScene extends Phaser.Scene {
         const wet = Boolean(plot && plot.water > 0 && plot.st !== "withered");
         const px = x * TILE;
         const py = y * TILE;
-        g.fillStyle(wet ? SOIL_WET : SOIL_DRY, 1);
-        g.fillRoundedRect(px + 2, py + 2, TILE - 4, TILE - 4, 5);
-        g.lineStyle(1.5, FURROW, 0.1);
-        g.lineBetween(px + 6, py + TILE * 0.4, px + TILE - 6, py + TILE * 0.4);
-        g.lineBetween(px + 6, py + TILE * 0.65, px + TILE - 6, py + TILE * 0.65);
+        wellRect(g, px + 2, py + 2, TILE - 4, TILE - 4, wet ? SOIL_WET : SOIL_DRY, {
+          light: MIX.brownLight,
+          dark: INK,
+          thickness: 2,
+        });
+        pixelLine(g, px + 6, py + Math.round(TILE * 0.4), px + TILE - 6, py + Math.round(TILE * 0.4), INK, 1);
+        pixelLine(g, px + 6, py + Math.round(TILE * 0.65), px + TILE - 6, py + Math.round(TILE * 0.65), INK, 1);
         if (plot) this.drawCrop(g, plot, px, py);
       }
     }
 
     const target = this.hover ?? frontTile(state);
     const player = state.player;
-    const near = Math.hypot(player.x - (target[0] + 0.5), player.y - (target[1] + 0.5)) <= USE_REACH;
+    const near =
+      Math.hypot(player.x - (target[0] + 0.5), player.y - (target[1] + 0.5)) <= USE_REACH;
     if (state.phase === "play" && near) {
-      g.lineStyle(2, 0xffffff, 0.9);
-      g.strokeRoundedRect(target[0] * TILE + 1.5, target[1] * TILE + 1.5, TILE - 3, TILE - 3, 6);
+      this.cornerBrackets(g, target[0] * TILE + 1, target[1] * TILE + 1, TILE - 2, TILE - 2, PAPER);
     }
 
     this.drawPlayer(g);
     for (const particle of this.particles) {
-      const alpha = clamp(particle.life / particle.max, 0, 1);
-      g.fillStyle(particle.color, alpha);
-      g.fillCircle(particle.x * TILE, particle.y * TILE, Math.max(1.5, particle.r * TILE));
+      const ratio = clamp(particle.life / particle.max, 0, 1);
+      const size = ratio > 0.66 ? 6 : ratio > 0.33 ? 4 : 2;
+      const color = ratio > 0.33 ? particle.color : CHROME_LIGHT;
+      pixelRect(g, Math.round(particle.x * TILE - size / 2), Math.round(particle.y * TILE - size / 2), size, size, color);
     }
 
-    this.playerLabel.setPosition(this.disp.x * TILE, this.disp.y * TILE - 20);
+    this.playerLabel.setPosition(Math.round(this.disp.x * TILE), Math.round(this.disp.y * TILE) - 20);
   }
 
   private drawCrop(g: Phaser.GameObjects.Graphics, plot: FarmPlot, px: number, py: number): void {
@@ -443,95 +609,199 @@ export class FarmScene extends Phaser.Scene {
     const cy = py + TILE / 2;
     const stage = cropStage(plot);
     const crop = CROPS[plot.crop];
-    const color = Number.parseInt(crop.color.slice(1), 16);
+    const palette = cropPalette(plot.crop);
 
     if (stage === -1) {
-      g.lineStyle(2, 0x8d8d86, 1);
-      g.lineBetween(cx, cy + 7, cx, cy - 4);
-      g.lineBetween(cx, cy + 1, cx - 5, cy - 4);
-      g.lineBetween(cx, cy + 1, cx + 5, cy - 4);
+      stampSprite(g, WITHERED_ART, { x: VGA.gray }, cx, cy, 2);
     } else if (stage === 0) {
-      g.fillStyle(0xe7e5e4, 1);
-      g.fillCircle(cx - 3, cy + 2, 1.6);
-      g.fillCircle(cx + 3, cy + 3, 1.6);
+      stampSprite(g, SEED_ART, { w: MIX.silverLight }, cx, cy + 2, 2);
     } else if (stage === 1) {
-      g.lineStyle(2, 0x22c55e, 1);
-      g.lineBetween(cx, cy + 6, cx, cy - 2);
-      g.fillStyle(0x4ade80, 1);
-      g.fillEllipse(cx - 3.4, cy - 2, 6.4, 3.8);
-      g.fillEllipse(cx + 3.4, cy - 3, 6.4, 3.8);
+      stampSprite(g, SPROUT_ART, palette, cx, cy + 1, 2);
+    } else if (stage === 2) {
+      stampSprite(g, LEAF_ART, palette, cx, cy, 2);
     } else {
-      if (plot.crop === "carrot") {
-        g.fillStyle(0x4ade80, 1);
-        g.fillEllipse(cx - 4, cy - 4, 8, 4.8);
-        g.fillEllipse(cx + 4, cy - 4, 8, 4.8);
-        g.fillStyle(color, 1);
-        g.fillCircle(cx, cy + 2, stage === 3 ? 5.5 : 3.2);
-      } else if (plot.crop === "tomato") {
-        g.fillStyle(0x3f9d55, 1);
-        g.fillCircle(cx, cy, stage === 3 ? 8 : 6);
-        if (stage === 3) {
-          g.fillStyle(color, 1);
-          g.fillCircle(cx - 3.5, cy - 1, 2.4);
-          g.fillCircle(cx + 3, cy + 2.5, 2.4);
-          g.fillCircle(cx + 1.5, cy - 4, 2.2);
-        } else {
-          g.fillStyle(0xa3c962, 1);
-          g.fillCircle(cx - 2.5, cy, 1.8);
-          g.fillCircle(cx + 2.5, cy - 2, 1.8);
-        }
-      } else if (stage === 3) {
-        g.fillStyle(color, 1);
-        g.fillEllipse(cx, cy + 1, 17, 13);
-        g.lineStyle(1.4, 0xc2410c, 1);
-        g.lineBetween(cx - 3.5, cy - 4.5, cx - 3.5, cy + 6);
-        g.lineBetween(cx + 3.5, cy - 4.5, cx + 3.5, cy + 6);
-        g.lineStyle(2, 0x16a34a, 1);
-        g.lineBetween(cx, cy - 5.5, cx + 2, cy - 8.5);
-      } else {
-        g.fillStyle(0x65a30d, 1);
-        g.fillCircle(cx, cy, 4.5);
-        g.lineStyle(1.8, 0x16a34a, 1);
-        g.lineBetween(cx - 6, cy + 5, cx + 6, cy + 5);
-      }
-      if (stage === 3) {
-        g.lineStyle(2, 0xf59e0b, 0.55);
-        g.strokeRoundedRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5, 5);
-      }
+      const art = plot.crop === "carrot" ? CARROT_ART : plot.crop === "tomato" ? TOMATO_ART : PUMPKIN_ART;
+      stampSprite(g, art, palette, cx, cy + 1, 3);
+      this.cornerBrackets(g, px + 3, py + 3, TILE - 6, TILE - 6, VGA.yellow);
     }
 
     if (stage >= 0 && stage < 3) {
       const growthPct = clamp(plot.growth / crop.growMs, 0, 1);
       const waterPct = clamp(plot.water / crop.waterMs, 0, 1);
-      g.fillStyle(0xffffff, 0.55);
-      g.fillRoundedRect(px + 5, py + 3, TILE - 10, 2.6, 1.3);
-      g.fillStyle(0x22c55e, 1);
-      if (growthPct > 0.02) g.fillRoundedRect(px + 5, py + 3, (TILE - 10) * growthPct, 2.6, 1.3);
-      g.fillStyle(0xffffff, 0.55);
-      g.fillRoundedRect(px + 5, py + TILE - 5.6, TILE - 10, 2.6, 1.3);
-      g.fillStyle(plot.water <= 0 ? 0xef4444 : 0x38bdf8, 1);
-      if (waterPct > 0.02) g.fillRoundedRect(px + 5, py + TILE - 5.6, (TILE - 10) * waterPct, 2.6, 1.3);
-      if (plot.water <= 0) {
-        g.lineStyle(2, 0xef4444, 0.6);
-        g.strokeRoundedRect(px + 2, py + 2, TILE - 4, TILE - 4, 5);
-      }
+      const barW = TILE - 10;
+      pixelRect(g, px + 5, py + 3, barW, 3, INK);
+      pixelRect(g, px + 5, py + 3, Math.round(barW * growthPct), 3, VGA.lime);
+      pixelRect(g, px + 5, py + TILE - 6, barW, 3, INK);
+      pixelRect(g, px + 5, py + TILE - 6, Math.round(barW * waterPct), 3, plot.water > 0 ? WATER_LIGHT : VGA.red);
+      if (plot.water <= 0) this.cornerBrackets(g, px + 2, py + 2, TILE - 4, TILE - 4, VGA.red);
     }
   }
 
   private drawPlayer(g: Phaser.GameObjects.Graphics): void {
     const player = this.session.state.player;
-    const px = this.disp.x * TILE;
-    const py = this.disp.y * TILE;
-    g.fillStyle(0x000000, 0.12);
-    g.fillEllipse(px, py + 10, 16, 6.8);
-    g.fillStyle(0xfbfbf7, 1);
-    g.fillRoundedRect(px - 6.5, py - 4, 13, 15, 5);
-    g.fillStyle(0xf2c9a0, 1);
-    g.fillCircle(px, py - 8, 6);
-    g.fillStyle(PLAYER_COLOR, 1);
-    g.slice(px, py - 9.5, 6.2, Math.PI, 0, false);
-    g.fillPath();
-    g.fillEllipse(px + player.dir[0] * 4, py - 9 + player.dir[1] * 2.5, 10, 4.4);
+    const px = Math.round(this.disp.x * TILE);
+    const py = Math.round(this.disp.y * TILE);
+    pixelEllipse(g, px, py + 10, 10, 4, GRASS_DEEP);
+    stampSprite(g, PLAYER_ART, PLAYER_PALETTE, px, py, 2);
+    const hx = px + player.dir[0] * 11;
+    const hy = py - 2 + player.dir[1] * 9;
+    pixelRect(g, hx - 1, hy - 1, 4, 4, TOOL_COLORS[this.session.tool]);
+    pixelRect(g, hx, hy, 2, 2, PAPER);
+  }
+
+  /** Two-pixel corner ticks: readable focus without a rounded ring. */
+  private cornerBrackets(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    const t = 2;
+    const len = 6;
+    pixelRect(g, x, y, len, t, color);
+    pixelRect(g, x, y, t, len, color);
+    pixelRect(g, x + w - len, y, len, t, color);
+    pixelRect(g, x + w - t, y, t, len, color);
+    pixelRect(g, x, y + h - t, len, t, color);
+    pixelRect(g, x, y + h - len, t, len, color);
+    pixelRect(g, x + w - len, y + h - t, len, t, color);
+    pixelRect(g, x + w - t, y + h - len, t, len, color);
+  }
+
+  /* -------------------------------- fixed UI -------------------------------- */
+
+  private drawUi(force = false): void {
+    const width = this.scale.width;
+    const height = this.scale.height;
+    const state = this.session.state;
+    const ratio = state.seasonMs > 0 ? clamp(state.remain / state.seasonMs, 0, 1) : 0;
+    const filled = Math.ceil(ratio * SEASON_SEGMENTS);
+    const signature = [
+      this.caption.text,
+      this.hintText.text,
+      this.toastText.text,
+      this.session.tool,
+      this.seasonStageValue,
+      filled,
+      width,
+      height,
+    ].join("|");
+    if (!force && signature === this.uiSignature) return;
+    this.uiSignature = signature;
+
+    const g = this.uiGfx;
+    g.clear();
+    const bottom = height - MARGIN;
+
+    // Caption well with the segmented season meter.
+    const capX = MARGIN;
+    const capY = MARGIN;
+    const capW = Math.min(width - MARGIN * 2, Math.round(this.caption.width) + 12 + SEASON_W + 8);
+    const capH = Math.round(this.caption.height) + 8;
+    wellRect(g, capX, capY, capW, capH, PAPER, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+    this.caption.setPosition(capX + 6, capY + 4);
+    const stripX = capX + capW - SEASON_W - 6;
+    const stripY = capY + Math.floor((capH - SEASON_SEG_H) / 2);
+    for (let index = 0; index < SEASON_SEGMENTS; index += 1) {
+      const x = stripX + index * (SEASON_SEG_W + 1);
+      pixelRect(g, x, stripY, SEASON_SEG_W, SEASON_SEG_H, INK);
+      const tone =
+        index < filled ? (ratio > 0.6 ? VGA.lime : ratio > 0.3 ? VGA.yellow : VGA.red) : MIX.silverLight;
+      pixelRect(g, x + 1, stripY + 1, SEASON_SEG_W - 2, SEASON_SEG_H - 2, tone);
+    }
+
+    // Toast: raised paper box with a hard shadow and a status square.
+    const toastY = capY + capH + 6;
+    if (this.toastText.text) {
+      const toastW = Math.round(this.toastText.width) + 16;
+      const toastH = Math.round(this.toastText.height) + 8;
+      const toastX = Math.round(width / 2 - toastW / 2);
+      hardShadow(g, toastX, toastY, toastW, toastH, 2, INK);
+      bevelRect(g, toastX, toastY, toastW, toastH, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, toastX + 4, toastY + 4, 4, toastH - 8, this.toastTone);
+      this.toastText.setPosition(Math.round(width / 2), toastY + 4);
+    }
+
+    // Hint well, bottom-left.
+    const hintH = Math.round(this.hintText.height) + 8;
+    const hintY = bottom - hintH;
+    if (this.hintText.text) {
+      const hintW = Math.min(width - MARGIN * 2 - TOOLBAR_W - 10, Math.round(this.hintText.width) + 12);
+      wellRect(g, MARGIN, hintY, hintW, hintH, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      this.hintText.setPosition(MARGIN + 6, hintY + 4);
+    }
+
+    // Raised tool bar at the edge: active key is a sunken well with an accent rule.
+    const barX = width - MARGIN - TOOLBAR_W;
+    const barY = bottom - TOOLBAR_H;
+    hardShadow(g, barX, barY, TOOLBAR_W, TOOLBAR_H, 2, INK);
+    bevelRect(g, barX, barY, TOOLBAR_W, TOOLBAR_H, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    TOOL_IDS.forEach((tool, index) => {
+      const x = barX + TOOL_PAD + index * (TOOL_KEY + TOOL_GAP);
+      const y = barY + TOOL_PAD;
+      const active = tool === this.session.tool;
+      if (active) {
+        wellRect(g, x, y, TOOL_KEY, TOOL_KEY, PAPER, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+      } else {
+        bevelRect(g, x, y, TOOL_KEY, TOOL_KEY, {
+          fill: CHROME,
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 1,
+        });
+      }
+      this.drawToolGlyph(g, tool, x, y, TOOL_COLORS[tool]);
+      if (active) pixelRect(g, x + 4, y + TOOL_KEY - 4, TOOL_KEY - 8, 2, C.accent);
+    });
+  }
+
+  private drawToolGlyph(
+    g: Phaser.GameObjects.Graphics,
+    tool: ToolId,
+    x: number,
+    y: number,
+    color: number,
+  ): void {
+    const cx = x + Math.floor(TOOL_KEY / 2);
+    const cy = y + Math.floor(TOOL_KEY / 2);
+    if (tool === "hoe") {
+      pixelLine(g, cx - 5, cy + 6, cx + 4, cy - 5, color, 2);
+      pixelRect(g, cx + 2, cy - 8, 6, 4, VGA.silver);
+      pixelRect(g, cx + 6, cy - 6, 4, 2, VGA.gray);
+    } else if (tool === "seed") {
+      pixelEllipse(g, cx, cy - 3, 3, 2, VGA.lime);
+      pixelRect(g, cx - 2, cy - 2, 4, 6, color);
+      pixelRect(g, cx - 5, cy + 4, 2, 2, MIX.brown);
+      pixelRect(g, cx + 4, cy + 5, 2, 2, MIX.brown);
+    } else if (tool === "can") {
+      pixelRect(g, cx - 6, cy - 1, 10, 7, color);
+      pixelRect(g, cx - 7, cy - 3, 4, 3, VGA.silver);
+      pixelLine(g, cx + 4, cy - 3, cx + 8, cy - 7, color, 2);
+      pixelRect(g, cx - 4, cy + 6, 6, 2, MIX.deepTeal);
+    } else {
+      pixelRect(g, cx - 5, cy - 1, 10, 7, color);
+      pixelRect(g, cx - 5, cy - 6, 2, 6, color);
+      pixelRect(g, cx - 2, cy - 7, 2, 7, color);
+      pixelRect(g, cx + 1, cy - 7, 2, 7, color);
+      pixelRect(g, cx + 4, cy - 6, 2, 6, color);
+      pixelRect(g, cx - 5, cy + 5, 10, 2, MIX.brown);
+    }
   }
 
   /* -------------------------------- effects -------------------------------- */
@@ -567,34 +837,31 @@ export class FarmScene extends Phaser.Scene {
   private floatText(x: number, y: number, text: string, color: string): void {
     const label = this.add
       .text(x * TILE, y * TILE, text, {
-        fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-        fontSize: "12px",
-        fontStyle: "bold",
-        color,
-        stroke: "#ffffff",
-        strokeThickness: 3,
+        ...pixelTextStyle(12, hex(snapToPalette(color)), { bold: true }),
+        backgroundColor: hex(PAPER),
+        padding: { left: 2, right: 2, top: 1, bottom: 1 },
       })
       .setOrigin(0.5)
       .setDepth(4);
     this.tweens.add({
       targets: label,
       y: label.y - 26,
-      alpha: 0,
       duration: 900,
-      ease: "Power2",
+      ease: "Linear",
       onComplete: () => label.destroy(),
     });
   }
 
-  private toast(text: string, ms = 1900, color = INK): void {
-    this.toastTween?.remove();
-    this.toastTween = null;
-    this.toastText.setText(text).setColor(color).setAlpha(1);
-    this.toastTween = this.tweens.add({
-      targets: this.toastText,
-      alpha: 0,
-      delay: ms,
-      duration: 240,
+  private toast(text: string, ms = 1900, color = hex(INK)): void {
+    this.toastTimer?.remove();
+    this.toastTimer = null;
+    this.toastTone = snapToPalette(color);
+    this.toastText.setText(text).setVisible(true);
+    this.drawUi(true);
+    this.toastTimer = this.time.delayedCall(ms, () => {
+      this.toastTimer = null;
+      this.toastText.setText("").setVisible(false);
+      this.drawUi(true);
     });
   }
 
@@ -774,11 +1041,11 @@ export class FarmScene extends Phaser.Scene {
       return;
     }
     if (result.msg) this.toast(result.msg);
-    this.spawnPuff(tx + 0.5, ty + 0.5, FX_COLORS[this.session.tool]);
-    if (result.fx === "harvest") this.floatText(tx + 0.5, ty + 0.2, "+1", "#16a34a");
+    this.spawnPuff(tx + 0.5, ty + 0.5, TOOL_COLORS[this.session.tool]);
+    if (result.fx === "harvest") this.floatText(tx + 0.5, ty + 0.2, "+1", hex(VGA.green));
     if (result.sold) {
       const state = this.session.state;
-      this.floatText(state.bin[0] + 0.5, state.bin[1] + 0.2, `+${result.sold}`, "#b45309");
+      this.floatText(state.bin[0] + 0.5, state.bin[1] + 0.2, `+${result.sold}`, hex(MIX.brown));
     }
     this.updateHud();
   }

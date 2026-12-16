@@ -1,9 +1,30 @@
 /*
  * Phaser view for Arena Battle. All rules, physics and bot AI live in
- * logic.ts/session.ts; this file draws the arena, fighters, ball and effects,
- * and turns keyboard, pointer and touch-pad input into seat commands.
+ * logic.ts/session.ts; this file paints the night VGA duel arena, the
+ * fighters, ball and effects through the shared pixel kit, and turns
+ * keyboard, pointer and touch-pad input into seat commands.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -25,26 +46,38 @@ import { fromCommand } from "./online";
 import { ArenaSession, type ArenaMatchResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
+const STANDS_KEY = "arena-battle-stands";
 
+const C = cartridge("arena-battle");
+
+/* Cartridge identity plus the OS 9x chrome the arena frame is built from. */
 const COL = {
-  bgTop: 0x070b18,
-  bgBottom: 0x04060d,
-  white: 0xffffff,
-  ink: 0xe2e8f0,
-  muted: 0x94a3b8,
-  ball: 0xffc857,
-  ballLight: 0xfff7e0,
-  ballDark: 0xb45309,
-  barrierSide: 0x16213b,
-  barrierTop: 0x334155,
-  barrierTop2: 0x1e293b,
-  green: 0x34d399,
-  amber: 0xfbbf24,
-  danger: 0xf87171,
-  shadow: 0x000000,
+  night: C.field,
+  nightDeep: C.fieldDeep,
+  floor: C.surface,
+  floorDeep: C.surfaceDeep,
+  ink: C.ink,
+  paper: C.paper,
+  accent: C.accent,
+  rival: C.rival,
+  danger: C.danger,
+  reward: C.reward,
+  prop: C.prop,
+  text: C.text,
+  wall: VGA.navy,
+  wallMid: MIX.deepNavy,
+  wallDark: MIX.night,
+  grid: VGA.navy,
+  ball: VGA.yellow,
+  ballDeep: MIX.brown,
+  hp: VGA.lime,
+  energy: VGA.cyan,
+  warn: VGA.yellow,
 } as const;
 
 type BannerVariant = "normal" | "count" | "small";
+
+type PointList = Array<[number, number]>;
 
 interface Projection {
   s: number;
@@ -113,15 +146,44 @@ interface BannerState {
   variant: BannerVariant;
 }
 
+interface FighterArt {
+  body: number;
+  shade: number;
+  face: number;
+  detail: number;
+}
+
 export interface ArenaSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
 }
 
-function hexColor(value: string): number {
-  const clean = value.replace("#", "");
-  const parsed = Number.parseInt(clean, 16);
-  return Number.isFinite(parsed) ? parsed : 0xffffff;
+/* Fighter silhouettes stay shape-coded: hood, hexagon, octagon, horned bruiser. */
+const FIGHTER_ART: readonly FighterArt[] = [
+  { body: VGA.magenta, shade: MIX.deepPurple, face: MIX.deepPurple, detail: VGA.white },
+  { body: VGA.yellow, shade: MIX.brown, face: VGA.yellow, detail: VGA.maroon },
+  { body: VGA.cyan, shade: MIX.deepNavy, face: MIX.deepNavy, detail: VGA.white },
+  { body: VGA.white, shade: VGA.gray, face: VGA.silver, detail: VGA.navy },
+];
+
+/* Seven-pixel ball stamped at an integer scale so it stays crisp. */
+const BALL_SPRITE: readonly string[] = [
+  "..YYY..",
+  ".YWWYY.",
+  "YWWYYYD",
+  "YWYYYDD",
+  "YYYYYDD",
+  ".YYYDD.",
+  "..YYD..",
+];
+const BALL_PALETTE: Record<string, number> = { Y: VGA.yellow, W: VGA.white, D: MIX.brown };
+
+function teamColor(team: number): number {
+  return snapToPalette(teamAt(team).col);
+}
+
+function teamDeep(team: number): number {
+  return team === 1 ? MIX.deepTeal : MIX.deepMaroon;
 }
 
 function pointInPoly(x: number, y: number, poly: readonly Vec[]): boolean {
@@ -136,9 +198,76 @@ function pointInPoly(x: number, y: number, poly: readonly Vec[]): boolean {
   return inside;
 }
 
-/** Phaser 4's Graphics point helpers want real Vector2 instances. */
-function v2(points: ReadonlyArray<{ x: number; y: number }>): Phaser.Math.Vector2[] {
-  return points.map((p) => new Phaser.Math.Vector2(p.x, p.y));
+function quadPoints(
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+  steps = 6,
+): PointList {
+  const out: PointList = [];
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const mt = 1 - t;
+    out.push([
+      mt * mt * x0 + 2 * mt * t * cx + t * t * x1,
+      mt * mt * y0 + 2 * mt * t * cy + t * t * y1,
+    ]);
+  }
+  return out;
+}
+
+function fighterOutline(f: number, x: number, y: number, r: number): PointList {
+  if (f === 0) {
+    const pts: PointList = [[x, y - r * 1.16]];
+    pts.push(...quadPoints(x, y - r * 1.16, x + r * 1.12, y - r * 0.24, x + r * 0.86, y + r * 0.72));
+    pts.push(...quadPoints(x + r * 0.86, y + r * 0.72, x, y + r * 1.12, x - r * 0.86, y + r * 0.72));
+    pts.push(...quadPoints(x - r * 0.86, y + r * 0.72, x - r * 1.12, y - r * 0.24, x, y - r * 1.16));
+    return pts;
+  }
+  if (f === 1) {
+    const pts: PointList = [];
+    for (let i = 0; i < 6; i += 1) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 3;
+      pts.push([x + Math.cos(a) * r, y + Math.sin(a) * r]);
+    }
+    return pts;
+  }
+  if (f === 2) {
+    const pts: PointList = [];
+    for (let i = 0; i < 8; i += 1) {
+      const a = Math.PI / 8 + (i * Math.PI) / 4;
+      pts.push([x + Math.cos(a) * r * 1.04, y + Math.sin(a) * r * 1.04]);
+    }
+    return pts;
+  }
+  return [
+    [x - r * 0.6, y - r * 0.74],
+    [x - r * 1.02, y - r * 1.32],
+    [x - r * 0.5, y - r * 0.96],
+    ...quadPoints(x - r * 0.5, y - r * 0.96, x, y - r * 1.18, x + r * 0.5, y - r * 0.96),
+    [x + r * 1.02, y - r * 1.32],
+    [x + r * 0.6, y - r * 0.74],
+    ...quadPoints(x + r * 0.6, y - r * 0.74, x + r * 1.14, y + r * 0.22, x + r * 0.72, y + r * 0.82),
+    ...quadPoints(x + r * 0.72, y + r * 0.82, x, y + r * 1.16, x - r * 0.72, y + r * 0.82),
+    ...quadPoints(x - r * 0.72, y + r * 0.82, x - r * 1.14, y + r * 0.22, x - r * 0.6, y - r * 0.74),
+  ];
+}
+
+function outlinePoints(
+  g: Phaser.GameObjects.Graphics,
+  pts: PointList,
+  color: number,
+  size = 2,
+): void {
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (!a || !b) continue;
+    pixelLine(g, a[0], a[1], b[0], b[1], color, size);
+  }
 }
 
 export class ArenaBattleScene extends Phaser.Scene {
@@ -147,6 +276,7 @@ export class ArenaBattleScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: ArenaSceneHooks;
 
+  private backdrop: Phaser.GameObjects.TileSprite | null = null;
   private floorG: Phaser.GameObjects.Graphics | null = null;
   private entityG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
@@ -183,30 +313,57 @@ export class ArenaBattleScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COL.bgTop);
+    this.cameras.main.setBackgroundColor(COL.night);
+    this.backdrop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, STANDS_KEY, COL.night, COL.nightDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
     this.floorG = this.add.graphics();
     this.entityG = this.add.graphics();
     this.fxG = this.add.graphics();
 
-    const textStyle = {
-      fontFamily: "system-ui, sans-serif",
-      fontStyle: "bold",
-      color: "#e2e8f0",
-    } as const;
-    this.bannerText = this.add.text(0, 0, "", { ...textStyle, fontSize: "44px" }).setOrigin(0.5, 0.5).setAlpha(0);
+    this.bannerText = this.add
+      .text(0, 0, "", pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }))
+      .setOrigin(0.5, 0.5)
+      .setVisible(false);
     this.toastText = this.add
-      .text(0, 0, "", { ...textStyle, fontSize: "12px", backgroundColor: "rgba(15,23,42,0.9)", padding: { x: 12, y: 5 } })
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(MIX.night),
+        padding: { x: 12, y: 5 },
+      })
       .setOrigin(0.5, 1)
-      .setAlpha(0);
-    this.hintText = this.add.text(0, 0, "", { ...textStyle, fontSize: "10px", color: "#94a3b8" }).setAlpha(0.9);
+      .setVisible(false);
+    this.hintText = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(MIX.silverLight)),
+        backgroundColor: hex(MIX.night),
+        padding: { x: 4, y: 2 },
+      })
+      .setOrigin(0, 1)
+      .setVisible(false);
     for (let i = 0; i < 4; i += 1) {
       this.labelTexts.push(
-        this.add.text(0, 0, "", { ...textStyle, fontSize: "10px" }).setOrigin(0.5, 1),
+        this.add
+          .text(0, 0, "", {
+            ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+            backgroundColor: hex(MIX.night),
+            padding: { x: 3, y: 1 },
+          })
+          .setOrigin(0.5, 1),
       );
     }
     for (let i = 0; i < 10; i += 1) {
       this.floatTexts.push(
-        this.add.text(0, 0, "", { ...textStyle, fontSize: "14px" }).setOrigin(0.5, 1).setAlpha(0),
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(VGA.white), { family: "display", bold: true }))
+          .setOrigin(0.5, 1)
+          .setVisible(false),
       );
     }
 
@@ -498,6 +655,9 @@ export class ArenaBattleScene extends Phaser.Scene {
     const s = clamp(Math.min(availableW / 1480, availableH / 660), 0.1, 2.5);
     this.projection = { s, cx: width / 2, cy: margin + availableH / 2 + 10 };
     this.floorKey = "";
+    this.backdrop?.setSize(width, height);
+    this.hintText?.setWordWrapWidth(Math.max(120, width - 20));
+    this.toastText?.setWordWrapWidth(Math.max(120, width - 24));
   }
 
   private px(x: number): number {
@@ -526,40 +686,64 @@ export class ArenaBattleScene extends Phaser.Scene {
     this.floorKey = key;
     g.clear();
 
-    const { width, height } = this.scale;
-    g.fillGradientStyle(COL.bgTop, COL.bgTop, COL.bgBottom, COL.bgBottom, 1);
-    g.fillRect(0, 0, width, height);
-
     const s = this.projection.s;
     const poly = layout.poly;
-    const points = poly.map((v) => new Phaser.Math.Vector2(this.px(v.x), this.py(v.y)));
+    const pts: PointList = poly.map((v) => [this.px(v.x), this.py(v.y)]);
+    const first = pts[0] ?? [0, 0];
+    const bounds = pts.reduce(
+      (acc, p) => ({
+        x0: Math.min(acc.x0, p[0]),
+        y0: Math.min(acc.y0, p[1]),
+        x1: Math.max(acc.x1, p[0]),
+        y1: Math.max(acc.y1, p[1]),
+      }),
+      { x0: first[0], y0: first[1], x1: first[0], y1: first[1] },
+    );
 
-    // crowd dots outside the arena
-    const rng = mulberrySeeded(1337);
-    const dotColors = [0x334155, 0x475569, 0x7c3aed, 0x0891b2, 0xbe123c, 0xa16207];
-    for (let i = 0; i < 260; i += 1) {
-      const x = (rng() * 2 - 1) * (layout.A + 130);
-      const y = (rng() * 2 - 1) * (layout.B + 120);
-      if (pointInPoly(x, y, poly)) continue;
-      const col = dotColors[(rng() * dotColors.length) | 0] ?? 0x334155;
-      g.fillStyle(col, 0.25 + rng() * 0.5);
-      g.fillCircle(this.px(x), this.py(y) - 6 * s, (1.4 + rng() * 1.8) * s);
+    // Stepped stands around the field: three dithered bands, darkest outside.
+    for (let ring = 3; ring >= 1; ring -= 1) {
+      const off = ring * 22;
+      const base = ring === 1 ? MIX.deepPurple : ring === 2 ? COL.floorDeep : COL.night;
+      const alt = ring === 1 ? COL.floorDeep : ring === 2 ? COL.night : COL.nightDeep;
+      ditherFill(
+        g,
+        bounds.x0 - off,
+        bounds.y0 - off,
+        bounds.x1 - bounds.x0 + off * 2,
+        bounds.y1 - bounds.y0 + off * 2,
+        base,
+        alt,
+        DITHER.check25,
+        4,
+      );
     }
 
-    // arena floor
-    const def = layout.def;
-    g.fillStyle(hexColor(def.floor[1]), 1);
-    g.fillPoints(points, true);
+    // Crowd: structured rows of solid VGA spectator pixels instead of
+    // translucent circles. Deterministic so a resize redraws the same stands.
+    const crowd = [VGA.magenta, VGA.cyan, VGA.yellow, VGA.silver, VGA.red, VGA.green] as const;
+    for (let wy = -layout.B - 100; wy <= layout.B + 100; wy += 26) {
+      for (let wx = -layout.A - 120; wx <= layout.A + 120; wx += 16) {
+        if (pointInPoly(wx, wy, poly)) continue;
+        const pick = Math.abs((wx * 31 + wy * 17) | 0) % crowd.length;
+        const col = crowd[pick] ?? VGA.gray;
+        const sx = this.px(wx);
+        const sy = this.py(wy) - 4 * s;
+        pixelRect(g, sx, sy, 4, 2, col);
+        if ((Math.abs(wx + wy) | 0) % 3 === 0) pixelRect(g, sx, sy - 2, 2, 2, VGA.gray);
+      }
+    }
 
-    // grid clipped by sampling inside the polygon
-    const gridColor = hexColor(def.edge);
+    // Arena floor: flat cartridge surface with a stepped dither texture.
+    fillPolygon(g, pts, COL.floor);
+    ditherPolygon(g, pts, VGA.purple, { rowStep: 10, period: 10, duty: 3 });
+
+    // Grid sampled inside the polygon, one pixel line at a time.
     for (let x = -layout.A; x <= layout.A; x += 80) {
       let inside = pointInPoly(x, -layout.B, poly);
       for (let y = -layout.B + 8; y <= layout.B; y += 8) {
         const now = pointInPoly(x, y, poly);
         if (inside && now) {
-          g.lineStyle(1, gridColor, 0.09);
-          g.lineBetween(this.px(x), this.py(y - 8), this.px(x), this.py(y));
+          pixelLine(g, this.px(x), this.py(y - 8), this.px(x), this.py(y), COL.grid, 1);
         }
         inside = now;
       }
@@ -569,112 +753,142 @@ export class ArenaBattleScene extends Phaser.Scene {
       for (let x = -layout.A + 8; x <= layout.A; x += 8) {
         const now = pointInPoly(x, y, poly);
         if (inside && now) {
-          g.lineStyle(1, gridColor, 0.09);
-          g.lineBetween(this.px(x - 8), this.py(y), this.px(x), this.py(y));
+          pixelLine(g, this.px(x - 8), this.py(y), this.px(x), this.py(y), COL.grid, 1);
         }
         inside = now;
       }
     }
 
-    // centre line and circle
-    g.lineStyle(2, 0x94a3b8, 0.18);
+    // Centre line, rings and a raised medallion.
     for (let y = -layout.B; y < layout.B; y += 18) {
-      g.lineBetween(this.px(0), this.py(y), this.px(0), this.py(Math.min(layout.B, y + 10)));
+      pixelLine(
+        g,
+        this.px(0),
+        this.py(y),
+        this.px(0),
+        this.py(Math.min(layout.B, y + 10)),
+        VGA.gray,
+        1,
+      );
     }
-    g.lineStyle(3 * s, 0x29d8e5, 0.4);
-    g.strokeEllipse(this.px(0), this.py(0), 240 * s, 240 * s * K);
-    g.lineStyle(2 * s, 0x29d8e5, 0.25);
-    g.strokeEllipse(this.px(0), this.py(0), 92 * s, 92 * s * K);
-    g.fillStyle(0x29d8e5, 0.5);
-    g.fillEllipse(this.px(0), this.py(0), 10 * s, 10 * s * K);
+    pixelEllipseOutline(
+      g,
+      this.px(0),
+      this.py(0),
+      Math.max(8, 120 * s),
+      Math.max(5, 120 * s * K),
+      COL.accent,
+      Math.max(2, Math.round(3 * s)),
+    );
+    pixelEllipseOutline(
+      g,
+      this.px(0),
+      this.py(0),
+      Math.max(4, 46 * s),
+      Math.max(3, 46 * s * K),
+      COL.accent,
+      Math.max(1, Math.round(2 * s)),
+    );
+    bevelRect(g, this.px(0) - 10, this.py(0) - 7, 20, 14, {
+      fill: COL.floorDeep,
+      light: COL.accent,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    pixelRect(g, this.px(0) - 2, this.py(0) - 2, 4, 4, COL.accent);
 
-    // goal mouths, nets, posts, anti-camp zones
+    // Goal mouths, nets, posts and the anti-camp zone.
     for (const side of [-1, 1] as const) {
-      const team = teamAt(side === -1 ? 0 : 1);
-      const col = hexColor(team.col);
+      const teamIndex = side === -1 ? 0 : 1;
+      const col = teamColor(teamIndex);
+      const deep = teamDeep(teamIndex);
       const x0 = side * layout.A;
       const x1 = side * (layout.A + layout.GD);
-      g.fillStyle(col, 0.1);
-      g.fillPoints(
-        v2([
-          { x: this.px(x0), y: this.py(-layout.GH) },
-          { x: this.px(x1), y: this.py(-layout.GH) },
-          { x: this.px(x1), y: this.py(layout.GH) },
-          { x: this.px(x0), y: this.py(layout.GH) },
-        ]),
-        true,
-      );
-      g.lineStyle(1, col, 0.35);
+      const mouth: PointList = [
+        [this.px(x0), this.py(-layout.GH)],
+        [this.px(x1), this.py(-layout.GH)],
+        [this.px(x1), this.py(layout.GH)],
+        [this.px(x0), this.py(layout.GH)],
+      ];
+      fillPolygon(g, mouth, deep);
+      ditherPolygon(g, mouth, col, { rowStep: 6, period: 8, duty: 4 });
+      pixelLine(g, this.px(x0), this.py(-layout.GH), this.px(x0), this.py(layout.GH), col, 2);
       for (let i = 1; i < 5; i += 1) {
         const yy = -layout.GH + (i * layout.GH * 2) / 5;
-        g.lineBetween(this.px(x0), this.py(yy), this.px(x1), this.py(yy));
+        pixelLine(g, this.px(x0), this.py(yy), this.px(x1), this.py(yy), col, 1);
       }
       for (let i = 1; i < 4; i += 1) {
         const xx = x0 + ((x1 - x0) * i) / 4;
-        g.lineBetween(this.px(xx), this.py(-layout.GH), this.px(xx), this.py(layout.GH));
+        pixelLine(g, this.px(xx), this.py(-layout.GH), this.px(xx), this.py(layout.GH), col, 1);
       }
-      // anti-camp zone
-      g.fillStyle(col, 0.05);
-      const zx = side === -1 ? -layout.A : layout.A - 150;
-      g.fillRect(this.px(zx), this.py(-layout.GH - 40), 150 * s, (layout.GH * 2 + 80) * s * K);
 
-      // 3D goal posts
+      const zx = side === -1 ? -layout.A : layout.A - 150;
+      ditherFill(
+        g,
+        this.px(zx),
+        this.py(-layout.GH - 40),
+        150 * s,
+        (layout.GH * 2 + 80) * s * K,
+        deep,
+        COL.floor,
+        DITHER.check25,
+        8,
+      );
+
       const ph = 46 * s;
-      const pw = 5 * s;
+      const pw = Math.max(2, 5 * s);
       for (const yy of [-layout.GH, layout.GH]) {
         const gx = this.px(x0);
         const gy = this.py(yy);
-        g.fillStyle(col, 0.22);
-        g.fillEllipse(gx, gy, 22 * s, 10 * s);
-        g.fillStyle(col, 0.55);
-        g.fillPoints(
-          v2([
-            { x: gx - pw, y: gy },
-            { x: gx, y: gy - 2 * s },
-            { x: gx, y: gy - 2 * s - ph },
-            { x: gx - pw, y: gy - ph },
-          ]),
-          true,
+        pixelEllipse(g, gx, gy, Math.max(2, 11 * s), Math.max(1, 5 * s), deep);
+        fillPolygon(
+          g,
+          [
+            [gx - pw, gy],
+            [gx, gy - 2 * s],
+            [gx, gy - 2 * s - ph],
+            [gx - pw, gy - ph],
+          ],
+          col,
         );
-        g.fillStyle(col, 1);
-        g.fillRect(gx - pw * 0.3, gy - ph - 2 * s, pw * 1.3, ph);
-        g.fillStyle(COL.white, 0.7);
-        g.fillRect(gx - pw * 0.3, gy - ph - 2 * s, pw * 0.4, ph);
+        pixelRect(g, gx - pw * 0.3, gy - ph - 2 * s, Math.max(1, pw * 1.3), ph, col);
+        pixelRect(g, gx - pw * 0.3, gy - ph - 2 * s, Math.max(1, pw * 0.4), ph, VGA.white);
       }
-      g.lineStyle(3.5 * s, col, 1);
-      g.lineBetween(
+      pixelLine(
+        g,
         this.px(x0),
         this.py(-layout.GH) - ph - 2 * s,
         this.px(x0),
         this.py(layout.GH) - ph - 2 * s,
+        col,
+        Math.max(2, Math.round(3.5 * s)),
       );
     }
 
-    // walls (extruded), drawn far-to-near
+    // Walls: extruded quads, far to near, shaded by facing.
     const wallH = 30 * s;
     const walls = layout.edges
       .filter((edge) => !edge.goal)
       .map((edge) => ({ edge, y: (edge.a.y + edge.b.y) / 2 }))
       .sort((a, b) => a.y - b.y);
-    const edgeCol = hexColor(def.edge);
     for (const { edge } of walls) {
       const ax = this.px(edge.a.x);
       const ay = this.py(edge.a.y);
       const bx = this.px(edge.b.x);
       const by = this.py(edge.b.y);
-      const shade = clamp(0.5 + 0.4 * -edge.ny, 0.25, 0.9);
-      g.fillStyle(edgeCol, 0.14 + shade * 0.18);
-      g.fillPoints(
-        v2([
-          { x: ax, y: ay },
-          { x: bx, y: by },
-          { x: bx, y: by - wallH },
-          { x: ax, y: ay - wallH },
-        ]),
-        true,
+      const lit = clamp(0.5 + 0.4 * -edge.ny, 0.25, 0.9);
+      const face = lit > 0.7 ? VGA.purple : lit > 0.45 ? VGA.navy : MIX.deepNavy;
+      fillPolygon(
+        g,
+        [
+          [ax, ay],
+          [bx, by],
+          [bx, by - wallH],
+          [ax, ay - wallH],
+        ],
+        face,
       );
-      g.lineStyle(2 * s, edgeCol, 0.65);
-      g.lineBetween(ax, ay - wallH, bx, by - wallH);
+      pixelLine(g, ax, ay - wallH, bx, by - wallH, COL.accent, Math.max(1, Math.round(2 * s)));
     }
   }
 
@@ -687,8 +901,14 @@ export class ArenaBattleScene extends Phaser.Scene {
 
     for (const bar of st.barriers) {
       if (bar.hp > 0) {
-        g.fillStyle(COL.shadow, 0.3);
-        g.fillEllipse(this.px(bar.x), this.py(bar.y), bar.w * 1.1 * this.projection.s, bar.h * 2.2 * this.projection.s * K);
+        pixelEllipse(
+          g,
+          this.px(bar.x),
+          this.py(bar.y),
+          Math.max(3, bar.w * 0.55 * this.projection.s),
+          Math.max(2, bar.h * 1.1 * this.projection.s * K),
+          VGA.black,
+        );
       }
     }
 
@@ -701,198 +921,180 @@ export class ArenaBattleScene extends Phaser.Scene {
       if (bar.hp > 0) items.push({ y: bar.y, draw: () => this.drawBarrier(g, bar) });
     }
     for (const p of st.players) items.push({ y: p.y, draw: () => this.drawPlayer(g, p, t) });
-    items.push({ y: st.ball.y + 2, draw: () => this.drawBall(g, st.ball, t) });
+    items.push({ y: st.ball.y + 2, draw: () => this.drawBall(g, st.ball) });
     items.sort((a, b) => a.y - b.y);
     for (const item of items) item.draw();
 
-    // goal mouth pulse
+    // Goal mouth pulse as a discrete two-step blink.
     for (const side of [-1, 1] as const) {
-      const team = teamAt(side === -1 ? 0 : 1);
-      const pulse = 0.12 + 0.08 * Math.sin(t * 0.004 + side);
-      g.fillStyle(hexColor(team.col), pulse);
-      g.fillRect(
+      const teamIndex = side === -1 ? 0 : 1;
+      const on = Math.sin(t * 0.004 + side) > 0;
+      pixelRect(
+        g,
         this.px(side * st.arena.A) - 3 * this.projection.s,
         this.py(-st.arena.GH),
         6 * this.projection.s,
         st.arena.GH * 2 * this.projection.s * K,
+        on ? teamColor(teamIndex) : teamDeep(teamIndex),
       );
     }
   }
 
   private drawPlayer(g: Phaser.GameObjects.Graphics, p: PlayerState, tNow: number): void {
     const s = this.projection.s;
-    const team = teamAt(p.team);
-    const teamCol = hexColor(team.col);
-    const fighter = fighterAt(p.f);
+    const col = teamColor(p.team);
+    const deep = teamDeep(p.team);
+    const art = FIGHTER_ART[p.f] ?? FIGHTER_ART[0]!;
+
     if (p.koT > 0) {
       const sp = this.session.state.arena.spawns[p.slot] ?? { x: 0, y: 0 };
       const frac = 1 - p.koT / 5;
-      g.lineStyle(3 * s, teamCol, 0.35);
-      g.strokeEllipse(this.px(sp.x), this.py(sp.y), 52 * s, 52 * s * K);
-      g.lineStyle(3 * s, teamCol, 1);
-      g.beginPath();
-      g.arc(this.px(sp.x), this.py(sp.y), 26 * s, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2, false, 0.02);
-      g.strokePath();
+      const cx = this.px(sp.x);
+      const cy = this.py(sp.y);
+      const rx = Math.max(6, 26 * s);
+      const ry = Math.max(4, 26 * s * K);
+      pixelEllipseOutline(g, cx, cy, rx, ry, deep, Math.max(1, Math.round(3 * s)));
+      const segments = 24;
+      for (let i = 0; i < Math.round(segments * frac); i += 1) {
+        const a = -Math.PI / 2 + (i / segments) * Math.PI * 2;
+        pixelRect(g, cx + Math.cos(a) * rx - 1, cy + Math.sin(a) * ry - 1, 3, 3, col);
+      }
       return;
     }
 
-    // team marker under the fighter
-    const mr = 32 * s;
     const mx = this.px(p.x);
     const my = this.py(p.y);
-    g.fillStyle(teamCol, 0.16);
-    g.lineStyle(2 * s, teamCol, 0.9);
-    g.beginPath();
-    if (team.shape === "tri") {
-      g.moveTo(mx, my - mr * K);
-      g.lineTo(mx + mr * 0.9, my + mr * K * 0.7);
-      g.lineTo(mx - mr * 0.9, my + mr * K * 0.7);
-    } else {
-      g.moveTo(mx, my - mr * K);
-      g.lineTo(mx + mr, my);
-      g.lineTo(mx, my + mr * K);
-      g.lineTo(mx - mr, my);
-    }
-    g.closePath();
-    g.fillPath();
-    g.strokePath();
 
-    // shadow
-    g.fillStyle(COL.shadow, 0.4);
-    g.fillEllipse(this.px(p.x), this.py(p.y), PR * 1.9 * s, PR * 0.95 * s);
+    // Team marker: triangle or diamond, always paired with text.
+    const marker = Math.max(8, 32 * s);
+    const markerH = marker * K;
+    const markerPts: PointList =
+      teamAt(p.team).shape === "tri"
+        ? [
+            [mx, my - markerH],
+            [mx + marker * 0.9, my + markerH * 0.7],
+            [mx - marker * 0.9, my + markerH * 0.7],
+          ]
+        : [
+            [mx, my - markerH],
+            [mx + marker, my],
+            [mx, my + markerH],
+            [mx - marker, my],
+          ];
+    fillPolygon(g, markerPts, deep);
+    outlinePoints(g, markerPts, col, 2);
 
-    const bx = this.px(p.x);
-    const by = this.py(p.y) - 20 * s;
-    const r = PR * s;
+    // Ground shadow.
+    pixelEllipse(
+      g,
+      mx,
+      my,
+      Math.max(5, PR * 0.95 * s),
+      Math.max(3, PR * 0.475 * s),
+      VGA.black,
+    );
+
+    const bx = mx;
+    const by = my - 20 * s;
+    const r = Math.max(5, PR * s);
     const topY = by - FH * s;
-    // dash / rush afterimage
-    if (p.dashT > 0 || p.rushT > 0) {
-      g.fillStyle(hexColor(fighter.col), 0.25);
-      g.fillCircle(bx - p.vx * 0.03 * s, topY - p.vy * 0.03 * s * K, r);
-    }
-    const alpha = p.invulnT > 0 ? 0.55 + 0.3 * Math.sin(tNow * 0.02) : 1;
-    // extruded body
-    const steps = 6;
     const sideH = FH * s;
-    g.fillStyle(hexColor(fighter.col2), alpha);
-    for (let i = 1; i <= steps; i += 1) {
-      this.fighterBodyPath(g, p.f, bx, by - (sideH * i) / steps, r);
-      g.fillPath();
-    }
-    // top surface
-    this.fighterBodyPath(g, p.f, bx, topY, r);
-    g.fillStyle(hexColor(fighter.col), alpha);
-    g.fillPath();
-    g.lineStyle(2.6 * s, teamCol, alpha);
-    this.fighterBodyPath(g, p.f, bx, topY, r);
-    g.strokePath();
-    this.drawFace(g, p.f, bx, topY, r * 0.8, alpha);
+    const visible = p.invulnT <= 0 || Math.floor(tNow / 90) % 2 === 0;
 
-    // aim wedge
+    if (visible) {
+      // Extruded body: stacked silhouettes, then the lit top surface.
+      for (let i = 6; i >= 1; i -= 1) {
+        fillPolygon(g, fighterOutline(p.f, bx, topY + (sideH * i) / 6, r), art.shade);
+      }
+      const body = fighterOutline(p.f, bx, topY, r);
+      fillPolygon(g, body, art.body);
+      outlinePoints(g, body, col, Math.max(1, Math.round(2.6 * s)));
+      this.drawFace(g, p.f, bx, topY, r * 0.8);
+    }
+
+    // Aim telegraph: solid wedge plus a dashed line in team colour.
     const dx = Math.cos(p.aim);
     const dy = Math.sin(p.aim) * K;
     const dl = Math.hypot(dx, dy) || 1;
     const ux = dx / dl;
     const uy = dy / dl;
-    g.fillStyle(COL.white, 0.9);
-    g.fillPoints(
-      v2([
-        { x: bx + ux * (r + 9 * s), y: topY + uy * (r + 9 * s) },
-        { x: bx + ux * r * 0.8 - uy * 5 * s, y: topY + uy * r * 0.8 + ux * 5 * s },
-        { x: bx + ux * r * 0.8 + uy * 5 * s, y: topY + uy * r * 0.8 - ux * 5 * s },
-      ]),
-      true,
+    const aimLen = r + 9 * s;
+    fillPolygon(
+      g,
+      [
+        [bx + ux * aimLen, topY + uy * aimLen],
+        [bx + ux * r * 0.8 - uy * 5 * s, topY + uy * r * 0.8 + ux * 5 * s],
+        [bx + ux * r * 0.8 + uy * 5 * s, topY + uy * r * 0.8 - ux * 5 * s],
+      ],
+      VGA.white,
     );
+    for (let d = r + 14 * s; d < r + 52 * s; d += 10) {
+      pixelRect(g, bx + ux * d - 1, topY + uy * d - 1, 2, 2, col);
+    }
 
     if (p.flashT > 0) {
-      g.fillStyle(COL.white, (p.flashT / 0.12) * 0.8);
-      g.fillCircle(bx, topY, r + 2);
+      outlinePoints(g, fighterOutline(p.f, bx, topY, r + 2), VGA.white, 2);
     }
     if (p.stunT > 0) {
-      g.fillStyle(0xfde047, 1);
+      const star = Math.max(2, Math.round(4.8 * s));
       for (let i = 0; i < 3; i += 1) {
         const a = tNow * 0.008 + i * 2.1;
-        g.fillCircle(bx + Math.cos(a) * r * 0.9, topY - r - 6 * s + Math.sin(a) * 3 * s, 2.4 * s);
+        pixelRect(
+          g,
+          bx + Math.cos(a) * r * 0.9 - star / 2,
+          topY - r - 6 * s + Math.sin(a) * 3 * s - star / 2,
+          star,
+          star,
+          VGA.yellow,
+        );
       }
     }
 
-    // small HP bar above the head
-    const w = 36 * s;
+    // Segmented HP and energy meters in sunken wells.
+    const w = Math.max(24, Math.round(36 * s));
     const hpFrac = clamp(p.hp / Math.max(1, p.maxHp), 0, 1);
-    g.fillStyle(COL.shadow, 0.55);
-    g.fillRect(bx - w / 2, topY - r - 12 * s, w, 4 * s);
-    g.fillStyle(hpFrac > 0.35 ? teamCol : COL.danger, 1);
-    g.fillRect(bx - w / 2, topY - r - 12 * s, w * hpFrac, 4 * s);
+    const barY = topY - r - 16 * s;
+    wellRect(g, bx - w / 2 - 1, barY - 1, w + 2, 8, VGA.black, {
+      thickness: 1,
+      light: VGA.gray,
+      dark: MIX.deepGray,
+    });
+    const segs = 8;
+    const segW = Math.floor(w / segs);
+    for (let i = 0; i < segs; i += 1) {
+      if (hpFrac < (i + 0.5) / segs) continue;
+      pixelRect(g, bx - w / 2 + i * segW, barY + 1, segW - 1, 6, hpFrac > 0.35 ? col : COL.danger);
+    }
+    const enFrac = clamp(p.en / 100, 0, 1);
+    wellRect(g, bx - w / 2 - 1, barY + 8, w + 2, 6, VGA.black, {
+      thickness: 1,
+      light: VGA.gray,
+      dark: MIX.deepGray,
+    });
+    for (let i = 0; i < segs; i += 1) {
+      if (enFrac < (i + 0.5) / segs) continue;
+      pixelRect(g, bx - w / 2 + i * segW, barY + 9, segW - 1, 4, COL.energy);
+    }
 
-    // label
     const label = this.labelTexts[p.slot];
     if (label) {
       label
         .setVisible(true)
         .setText(p.bot ? "BOT" : `P${p.slot + 1}`)
-        .setColor(team.col)
-        .setFontSize(10 * s)
-        .setPosition(bx, topY - r - 14 * s);
+        .setColor(hex(col))
+        .setPosition(bx, barY - 6);
     }
 
-    // anti-camp warning ring
-    if (p.campT > 1.2) {
-      g.lineStyle(2.5 * s, COL.danger, 0.4 + 0.4 * Math.sin(tNow * 0.02));
-      g.strokeEllipse(this.px(p.x), this.py(p.y), 80 * s, 80 * s * K);
-    }
-  }
-
-  private fighterBodyPath(g: Phaser.GameObjects.Graphics, f: number, x: number, y: number, r: number): void {
-    g.beginPath();
-    if (f === 0) {
-      g.moveTo(x, y - r * 1.16);
-      this.quad(g, x, y - r * 1.16, x + r * 1.12, y - r * 0.24, x + r * 0.86, y + r * 0.72);
-      this.quad(g, x + r * 0.86, y + r * 0.72, x, y + r * 1.12, x - r * 0.86, y + r * 0.72);
-      this.quad(g, x - r * 0.86, y + r * 0.72, x - r * 1.12, y - r * 0.24, x, y - r * 1.16);
-    } else if (f === 1) {
-      for (let i = 0; i < 6; i += 1) {
-        const a = -Math.PI / 2 + (i * Math.PI) / 3;
-        const vx = x + Math.cos(a) * r;
-        const vy = y + Math.sin(a) * r;
-        if (i) g.lineTo(vx, vy);
-        else g.moveTo(vx, vy);
-      }
-    } else if (f === 2) {
-      for (let i = 0; i < 8; i += 1) {
-        const a = Math.PI / 8 + (i * Math.PI) / 4;
-        const vx = x + Math.cos(a) * r * 1.04;
-        const vy = y + Math.sin(a) * r * 1.04;
-        if (i) g.lineTo(vx, vy);
-        else g.moveTo(vx, vy);
-      }
-    } else {
-      g.moveTo(x - r * 0.6, y - r * 0.74);
-      g.lineTo(x - r * 1.02, y - r * 1.32);
-      g.lineTo(x - r * 0.5, y - r * 0.96);
-      this.quad(g, x - r * 0.5, y - r * 0.96, x, y - r * 1.18, x + r * 0.5, y - r * 0.96);
-      g.lineTo(x + r * 1.02, y - r * 1.32);
-      g.lineTo(x + r * 0.6, y - r * 0.74);
-      this.quad(g, x + r * 0.6, y - r * 0.74, x + r * 1.14, y + r * 0.22, x + r * 0.72, y + r * 0.82);
-      this.quad(g, x + r * 0.72, y + r * 0.82, x, y + r * 1.16, x - r * 0.72, y + r * 0.82);
-      this.quad(g, x - r * 0.72, y + r * 0.82, x - r * 1.14, y + r * 0.22, x - r * 0.6, y - r * 0.74);
-    }
-    g.closePath();
-  }
-
-  private quad(
-    g: Phaser.GameObjects.Graphics,
-    x0: number,
-    y0: number,
-    cx: number,
-    cy: number,
-    x1: number,
-    y1: number,
-    steps = 7,
-  ): void {
-    for (let i = 1; i <= steps; i += 1) {
-      const t = i / steps;
-      const mt = 1 - t;
-      g.lineTo(mt * mt * x0 + 2 * mt * t * cx + t * t * x1, mt * mt * y0 + 2 * mt * t * cy + t * t * y1);
+    if (p.campT > 1.2 && Math.sin(tNow * 0.02) > 0) {
+      pixelEllipseOutline(
+        g,
+        mx,
+        my,
+        Math.max(8, 40 * s),
+        Math.max(5, 40 * s * K),
+        COL.danger,
+        Math.max(1, Math.round(2.5 * s)),
+      );
     }
   }
 
@@ -902,62 +1104,38 @@ export class ArenaBattleScene extends Phaser.Scene {
     x: number,
     y: number,
     r: number,
-    alpha: number,
   ): void {
     if (f === 0) {
-      g.fillStyle(0x312e81, alpha);
-      g.beginPath();
-      g.moveTo(x, y - r * 1.05);
-      this.quad(g, x, y - r * 1.05, x + r * 1.1, y - r * 0.2, x + r * 0.7, y + r * 0.6);
-      g.lineTo(x - r * 0.7, y + r * 0.6);
-      this.quad(g, x - r * 0.7, y + r * 0.6, x - r * 1.1, y - r * 0.2, x, y - r * 1.05);
-      g.fillPath();
-      g.fillStyle(0xc4b5fd, alpha);
-      g.fillCircle(x - r * 0.26, y, r * 0.12);
-      g.fillCircle(x + r * 0.26, y, r * 0.12);
+      fillPolygon(
+        g,
+        [
+          [x, y - r * 1.05],
+          ...quadPoints(x, y - r * 1.05, x + r * 1.1, y - r * 0.2, x + r * 0.7, y + r * 0.6),
+          [x - r * 0.7, y + r * 0.6],
+          ...quadPoints(x - r * 0.7, y + r * 0.6, x - r * 1.1, y - r * 0.2, x, y - r * 1.05),
+        ],
+        COL.floorDeep,
+      );
+      pixelRect(g, x - r * 0.35, y - r * 0.1, 3, 3, VGA.white);
+      pixelRect(g, x + r * 0.2, y - r * 0.1, 3, 3, VGA.white);
     } else if (f === 1) {
-      g.fillStyle(0x7c2d12, alpha);
-      g.fillCircle(x, y, r * 0.82);
-      g.fillStyle(0xfde047, alpha);
-      g.fillEllipse(x - r * 0.3, y - r * 0.12, r * 0.44, r * 0.28);
-      g.fillEllipse(x + r * 0.3, y - r * 0.12, r * 0.44, r * 0.28);
-      g.lineStyle(r * 0.1, 0xfde047, alpha);
-      g.lineBetween(x - r * 0.3, y + r * 0.34, x + r * 0.3, y + r * 0.34);
+      pixelEllipse(g, x, y, Math.max(3, r * 0.82), Math.max(3, r * 0.82), MIX.brown);
+      pixelRect(g, x - r * 0.62, y - r * 0.3, r * 1.24, Math.max(2, r * 0.34), VGA.yellow);
+      pixelRect(g, x - r * 0.3, y - r * 0.24, 3, 3, VGA.black);
+      pixelRect(g, x + r * 0.2, y - r * 0.24, 3, 3, VGA.black);
+      pixelRect(g, x - r * 0.3, y + r * 0.34, r * 0.6, 2, VGA.yellow);
     } else if (f === 2) {
-      g.fillStyle(0x0c4a6e, alpha);
-      g.fillRect(x - r * 0.72, y - r * 0.34, r * 1.44, r * 0.5);
-      g.fillStyle(0x7dd3fc, alpha);
-      g.fillRect(x - r * 0.56, y - r * 0.2, r * 1.12, r * 0.22);
-      g.fillStyle(0x38bdf8, alpha);
-      g.fillRect(x - r * 0.2, y + r * 0.3, r * 0.4, r * 0.14);
+      pixelRect(g, x - r * 0.72, y - r * 0.34, r * 1.44, Math.max(2, r * 0.5), MIX.deepNavy);
+      pixelRect(g, x - r * 0.56, y - r * 0.2, r * 1.12, Math.max(2, r * 0.22), VGA.cyan);
+      pixelRect(g, x - r * 0.2, y + r * 0.3, r * 0.4, Math.max(2, r * 0.14), VGA.cyan);
     } else {
-      g.fillStyle(0xf8fafc, alpha);
       for (let i = 0; i < 8; i += 1) {
         const a = (i / 8) * Math.PI * 2;
-        g.fillCircle(x + Math.cos(a) * r * 0.72, y + Math.sin(a) * r * 0.72, r * 0.3);
+        pixelRect(g, x + Math.cos(a) * r * 0.72 - 1, y + Math.sin(a) * r * 0.72 - 1, 3, 3, VGA.white);
       }
-      g.fillStyle(0x94a3b8, alpha);
-      g.fillPoints(
-        v2([
-          { x: x - r * 0.55, y: y - r * 0.62 },
-          { x: x - r * 0.85, y: y - r * 1.1 },
-          { x: x - r * 0.25, y: y - r * 0.8 },
-        ]),
-        true,
-      );
-      g.fillPoints(
-        v2([
-          { x: x + r * 0.55, y: y - r * 0.62 },
-          { x: x + r * 0.85, y: y - r * 1.1 },
-          { x: x + r * 0.25, y: y - r * 0.8 },
-        ]),
-        true,
-      );
-      g.fillStyle(0x0f172a, alpha);
-      g.fillCircle(x - r * 0.26, y - r * 0.05, r * 0.11);
-      g.fillCircle(x + r * 0.26, y - r * 0.05, r * 0.11);
-      g.fillStyle(0xe2e8f0, alpha);
-      g.fillEllipse(x, y + r * 0.34, r * 0.6, r * 0.36);
+      pixelRect(g, x - r * 0.5, y - r * 0.5, 3, 3, VGA.navy);
+      pixelRect(g, x + r * 0.3, y - r * 0.5, 3, 3, VGA.navy);
+      pixelEllipse(g, x, y + r * 0.34, Math.max(2, r * 0.3), Math.max(1, r * 0.18), VGA.silver);
     }
   }
 
@@ -976,92 +1154,92 @@ export class ArenaBattleScene extends Phaser.Scene {
     }));
     const hpFrac = bar.hp / Math.max(1, bar.max);
     const bhh = bar.hh * s;
-    const edge = hpFrac > 0.6 ? COL.green : hpFrac > 0.3 ? COL.amber : COL.danger;
+    const edge = hpFrac > 0.6 ? VGA.green : hpFrac > 0.3 ? VGA.yellow : COL.danger;
     for (let i = 0; i < 4; i += 1) {
       const a = corners[i];
       const b = corners[(i + 1) % 4];
       if (!a || !b) continue;
       if ((a.y + b.y) / 2 < bar.y - 2) continue;
-      g.fillStyle(COL.barrierSide, 1);
-      g.fillPoints(
-        v2([
-          { x: this.px(a.x), y: this.py(a.y) },
-          { x: this.px(b.x), y: this.py(b.y) },
-          { x: this.px(b.x), y: this.py(b.y) - bhh },
-          { x: this.px(a.x), y: this.py(a.y) - bhh },
-        ]),
-        true,
-      );
-      g.lineStyle(1, 0x38bdf8, 0.2);
-      g.strokePoints(
-        v2([
-          { x: this.px(a.x), y: this.py(a.y) },
-          { x: this.px(b.x), y: this.py(b.y) },
-          { x: this.px(b.x), y: this.py(b.y) - bhh },
-          { x: this.px(a.x), y: this.py(a.y) - bhh },
-        ]),
-        true,
+      fillPolygon(
+        g,
+        [
+          [this.px(a.x), this.py(a.y)],
+          [this.px(b.x), this.py(b.y)],
+          [this.px(b.x), this.py(b.y) - bhh],
+          [this.px(a.x), this.py(a.y) - bhh],
+        ],
+        COL.wallMid,
       );
     }
-    const top = corners.map((v) => new Phaser.Math.Vector2(this.px(v.x), this.py(v.y) - bhh));
-    g.fillStyle(COL.barrierTop, 1);
-    g.fillPoints(top, true);
+    const top: PointList = corners.map((v) => [this.px(v.x), this.py(v.y) - bhh]);
+    fillPolygon(g, top, MIX.inkMuted);
     const topCenter = { x: this.px(bar.x), y: this.py(bar.y) - bhh };
-    g.fillStyle(COL.barrierTop2, 0.9);
-    g.fillPoints(
-      v2(
-        top.map((v) => ({
-          x: topCenter.x + (v.x - topCenter.x) * 0.68,
-          y: topCenter.y + (v.y - topCenter.y) * 0.68,
-        })),
-      ),
-      true,
+    fillPolygon(
+      g,
+      top.map((v): [number, number] => [
+        topCenter.x + (v[0] - topCenter.x) * 0.68,
+        topCenter.y + (v[1] - topCenter.y) * 0.68,
+      ]),
+      COL.floorDeep,
     );
-    g.lineStyle(2 * s, edge, 1);
-    g.strokePoints(top, true);
-    g.lineStyle(3 * s, edge, 0.7);
-    g.lineBetween(
+    outlinePoints(g, top, edge, Math.max(1, Math.round(2 * s)));
+    pixelLine(
+      g,
       this.px(bar.x - co * bar.w * 0.36),
       this.py(bar.y - si * bar.w * 0.36) - bhh,
       this.px(bar.x + co * bar.w * 0.36),
       this.py(bar.y + si * bar.w * 0.36) - bhh,
+      edge,
+      Math.max(1, Math.round(3 * s)),
     );
     if (hpFrac < 0.55) {
-      g.lineStyle(1.6 * s, 0x020610, 0.8);
-      g.beginPath();
-      g.moveTo(this.px(bar.x - co * 20 + si * 8), this.py(bar.y - si * 20 - co * 8) - bhh);
-      g.lineTo(this.px(bar.x + si * 4), this.py(bar.y - co * 4) - bhh);
-      g.lineTo(this.px(bar.x + co * 24 - si * 6), this.py(bar.y + si * 24 + co * 6) - bhh);
-      g.strokePath();
+      pixelLine(
+        g,
+        this.px(bar.x - co * 20 + si * 8),
+        this.py(bar.y - si * 20 - co * 8) - bhh,
+        this.px(bar.x + si * 4),
+        this.py(bar.y - co * 4) - bhh,
+        VGA.black,
+        2,
+      );
+      pixelLine(
+        g,
+        this.px(bar.x + si * 4),
+        this.py(bar.y - co * 4) - bhh,
+        this.px(bar.x + co * 24 - si * 6),
+        this.py(bar.y + si * 24 + co * 6) - bhh,
+        VGA.black,
+        2,
+      );
     }
   }
 
-  private drawBall(g: Phaser.GameObjects.Graphics, b: BallLike, _t: number): void {
+  private drawBall(g: Phaser.GameObjects.Graphics, b: BallLike): void {
     const s = this.projection.s;
-    if (b.trail.length > 1) {
-      for (let i = 0; i < b.trail.length; i += 1) {
-        const t = b.trail[i];
-        if (!t) continue;
-        const a = ((i + 1) / b.trail.length) * 0.25;
-        g.fillStyle(COL.ball, a);
-        g.fillCircle(this.px(t.x), this.py(t.y) - 10 * s, BR * s * (0.4 + (0.6 * (i + 1)) / b.trail.length));
-      }
+    for (let i = 0; i < b.trail.length; i += 1) {
+      const t = b.trail[i];
+      if (!t) continue;
+      const frac = (i + 1) / b.trail.length;
+      const col = frac > 0.66 ? VGA.yellow : frac > 0.33 ? VGA.olive : MIX.brown;
+      pixelEllipse(
+        g,
+        this.px(t.x),
+        this.py(t.y) - 10 * s,
+        Math.max(1, BR * s * 0.2 * frac),
+        Math.max(1, BR * s * 0.12 * frac),
+        col,
+      );
     }
-    g.fillStyle(COL.shadow, 0.4);
-    g.fillEllipse(this.px(b.x), this.py(b.y), BR * 1.8 * s, BR * 0.9 * s);
-    const bx = this.px(b.x);
-    const by = this.py(b.y) - 10 * s;
-    const r = BR * s;
-    g.fillStyle(COL.ball, 1);
-    g.fillCircle(bx, by, r);
-    g.fillStyle(COL.ballLight, 0.9);
-    g.fillCircle(bx - r * 0.3, by - r * 0.35, r * 0.45);
-    g.fillStyle(COL.ballDark, 0.65);
-    g.fillCircle(bx + r * 0.25, by + r * 0.3, r * 0.5);
-    g.lineStyle(1.2 * s, COL.white, 0.5);
-    g.beginPath();
-    g.arc(bx, by, r * 0.55, -0.6, 1.4, false, 0.02);
-    g.strokePath();
+    pixelEllipse(
+      g,
+      this.px(b.x),
+      this.py(b.y),
+      Math.max(3, BR * 0.9 * s),
+      Math.max(2, BR * 0.45 * s),
+      VGA.black,
+    );
+    const scale = Math.max(1, Math.round((BR * s) / 3.5));
+    stampSprite(g, BALL_SPRITE, BALL_PALETTE, this.px(b.x), this.py(b.y) - 10 * s, scale);
   }
 
   private drawFx(): void {
@@ -1071,55 +1249,65 @@ export class ArenaBattleScene extends Phaser.Scene {
     const s = this.projection.s;
     const st = this.session.state;
 
-    // decals: cracks
     for (const crack of this.cracks) this.drawCrack(g, crack.x, crack.y);
 
-    // projectiles
     for (const pr of st.proj) {
       const bx = this.px(pr.x);
       const by = this.py(pr.y) - 18 * s;
-      g.lineStyle(pr.r * s * 0.9, hexColor(pr.col), 0.5);
-      g.lineBetween(bx - pr.vx * 0.02 * s, by - pr.vy * 0.02 * s * K, bx, by);
-      g.fillStyle(COL.white, 1);
-      g.fillCircle(bx, by, pr.r * s * 0.6);
-      g.fillStyle(hexColor(pr.col), 0.6);
-      g.fillCircle(bx, by, pr.r * s);
+      const col = snapToPalette(pr.col);
+      pixelLine(
+        g,
+        bx - pr.vx * 0.02 * s,
+        by - pr.vy * 0.02 * s * K,
+        bx,
+        by,
+        col,
+        Math.max(1, Math.round(pr.r * s * 0.9)),
+      );
+      pixelEllipse(g, bx, by, Math.max(2, pr.r * s * 0.6), Math.max(2, pr.r * s * 0.6), VGA.white);
+      pixelEllipseOutline(g, bx, by, Math.max(3, pr.r * s), Math.max(3, pr.r * s), col, 2);
     }
 
-    // beams
     for (const beam of this.beams) {
       const a = beam.life / beam.max;
       const x1 = this.px(beam.x1);
       const y1 = this.py(beam.y1) - 20 * s;
       const x2 = this.px(beam.x2);
       const y2 = this.py(beam.y2) - 20 * s;
-      g.lineStyle(22 * s * a, beam.col, a * 0.35);
-      g.lineBetween(x1, y1, x2, y2);
-      g.lineStyle(6 * s * a, beam.col, a);
-      g.lineBetween(x1, y1, x2, y2);
-      g.lineStyle(2 * s * a, COL.white, a);
-      g.lineBetween(x1, y1, x2, y2);
+      pixelLine(g, x1, y1, x2, y2, beam.col, Math.max(1, Math.round(22 * s * a)));
+      pixelLine(g, x1, y1, x2, y2, VGA.white, Math.max(1, Math.round(6 * s * a)));
+      pixelLine(g, x1, y1, x2, y2, VGA.white, Math.max(1, Math.round(2 * s * a)));
     }
 
-    // rings
     for (const ring of this.rings) {
       const t = 1 - ring.life / ring.max;
       const r = ring.r0 + (ring.r1 - ring.r0) * t;
-      g.lineStyle(3 * s, ring.col, (1 - t) * 0.8);
-      g.strokeEllipse(this.px(ring.x), this.py(ring.y), r * 2 * s, r * 2 * s * K);
+      pixelEllipseOutline(
+        g,
+        this.px(ring.x),
+        this.py(ring.y),
+        Math.max(2, r * s),
+        Math.max(2, r * s * K),
+        ring.col,
+        Math.max(1, Math.round(3 * s * (1 - t) + 1)),
+      );
     }
 
-    // particles
     for (const p of this.parts) {
       const a = clamp(p.life / p.max, 0, 1);
       const x = this.px(p.x);
       const y = this.py(p.y) - p.z * s;
       if (p.rect) {
-        g.fillStyle(p.col, a);
-        g.fillRect(x - (p.size * s) / 2, y - (p.size * s) / 2, p.size * s, p.size * s * 0.7);
+        pixelRect(
+          g,
+          x - (p.size * s) / 2,
+          y - (p.size * s) / 2,
+          Math.max(1, p.size * s),
+          Math.max(1, p.size * s * 0.7),
+          p.col,
+        );
       } else {
-        g.fillStyle(p.col, a);
-        g.fillCircle(x, y, p.size * s * a);
+        pixelEllipse(g, x, y, Math.max(1, p.size * s * a), Math.max(1, p.size * s * a), p.col);
       }
     }
   }
@@ -1127,91 +1315,86 @@ export class ArenaBattleScene extends Phaser.Scene {
   private drawCrack(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
     const s = this.projection.s;
     const rng = mulberrySeeded((x * 13 + y * 7) | 0);
-    g.lineStyle(2.2 * s, 0x020610, 0.75);
     for (let i = 0; i < 7; i += 1) {
       const a = rng() * Math.PI * 2;
       let cx0 = x;
       let cy0 = y;
-      g.beginPath();
-      g.moveTo(this.px(cx0), this.py(cy0));
       const segs = 3 + ((rng() * 3) | 0);
       for (let seg = 0; seg < segs; seg += 1) {
-        cx0 += Math.cos(a + (rng() * 2 - 1) * 0.5) * (14 + rng() * 20);
-        cy0 += Math.sin(a + (rng() * 2 - 1) * 0.5) * (14 + rng() * 20);
-        g.lineTo(this.px(cx0), this.py(cy0));
+        const nx = cx0 + Math.cos(a + (rng() * 2 - 1) * 0.5) * (14 + rng() * 20);
+        const ny = cy0 + Math.sin(a + (rng() * 2 - 1) * 0.5) * (14 + rng() * 20);
+        pixelLine(g, this.px(cx0), this.py(cy0), this.px(nx), this.py(ny), VGA.black, 2);
+        cx0 = nx;
+        cy0 = ny;
       }
-      g.strokePath();
     }
-    g.lineStyle(4 * s, 0x7dd3fc, 0.12);
-    g.strokeEllipse(this.px(x), this.py(y), 80 * s, 80 * s * K);
+    pixelEllipseOutline(
+      g,
+      this.px(x),
+      this.py(y),
+      Math.max(6, 40 * s),
+      Math.max(4, 40 * s * K),
+      VGA.cyan,
+      2,
+    );
   }
 
   private drawTexts(): void {
-    const s = this.projection.s;
-    const { width } = this.scale;
-    // banner
+    const { width, height } = this.scale;
+
     if (this.banner && this.clockMs < this.banner.until) {
       const node = this.bannerText;
       if (node) {
-        const remaining = this.banner.until - this.clockMs;
-        const alpha = clamp(remaining / 220, 0, 1);
         const variant = this.banner.variant;
+        const size = variant === "count" ? 40 : variant === "small" ? 24 : width < 520 ? 24 : 32;
         node
           .setVisible(true)
           .setText(this.banner.text)
-          .setColor(`#${this.banner.col.toString(16).padStart(6, "0")}`)
-          .setFontSize((variant === "count" ? 88 : variant === "small" ? 24 : 44) * s)
-          .setPosition(width / 2, this.scale.height * 0.24)
-          .setAlpha(alpha);
+          .setColor(hex(snapToPalette(this.banner.col)))
+          .setFontSize(size)
+          .setPosition(width / 2, height * 0.24);
       }
-    } else if (this.bannerText) {
-      this.bannerText.setVisible(false);
+    } else {
+      this.bannerText?.setVisible(false);
     }
-    // toast
+
     if (this.toast && this.clockMs < this.toast.until) {
-      const node = this.toastText;
-      if (node) {
-        const alpha = clamp((this.toast.until - this.clockMs) / 200, 0, 1);
-        node
-          .setVisible(true)
-          .setText(this.toast.text)
-          .setFontSize(12 * Math.max(0.8, s))
-          .setPosition(width / 2, this.scale.height - 12)
-          .setAlpha(alpha);
-      }
-    } else if (this.toastText) {
-      this.toastText.setVisible(false);
+      this.toastText
+        ?.setVisible(true)
+        .setText(this.toast.text)
+        .setFontSize(12)
+        .setPosition(width / 2, height - 12);
+    } else {
+      this.toastText?.setVisible(false);
     }
-    // hint
+
     const hint = this.hintText;
     if (hint) {
       const text = this.session.hintOn ? this.hintLine() : "";
-      hint
-        .setVisible(Boolean(text))
-        .setText(text)
-        .setFontSize(10 * Math.max(0.85, Math.min(1.4, s)))
-        .setPosition(10, this.scale.height - 10)
-        .setOrigin(0, 1);
+      hint.setVisible(Boolean(text)).setText(text).setFontSize(12).setPosition(10, height - 10);
     }
-    // floating combat text
+
     for (let i = 0; i < this.floatTexts.length; i += 1) {
       const node = this.floatTexts[i];
       const entry = this.floatPool[i];
       if (!node) continue;
       if (!entry) {
-        node.setAlpha(0);
+        node.setVisible(false);
         continue;
       }
       const a = clamp(entry.life / entry.max, 0, 1);
+      const size = entry.size >= 20 ? 24 : entry.size >= 14 ? 16 : 14;
       node
         .setVisible(true)
         .setText(entry.txt)
-        .setColor(`#${entry.col.toString(16).padStart(6, "0")}`)
-        .setFontSize(entry.size * Math.max(0.8, s))
-        .setPosition(this.px(entry.x), this.py(entry.y) - (1 - a) * 40 * s - 30 * s)
-        .setAlpha(a);
+        .setColor(hex(snapToPalette(entry.col)))
+        .setFontSize(size)
+        .setPosition(
+          this.px(entry.x),
+          this.py(entry.y) - (1 - a) * 40 * this.projection.s - 30 * this.projection.s,
+        );
     }
-    // hide labels of KO players (drawPlayer shows respawn ring only)
+
     for (const p of this.session.state.players) {
       if (p.koT > 0) this.labelTexts[p.slot]?.setVisible(false);
     }
@@ -1238,37 +1421,45 @@ export class ArenaBattleScene extends Phaser.Scene {
   private handleEvent(event: ArenaEvent, _dt: number): void {
     switch (event.type) {
       case "count":
-        this.showBanner(String(event.n ?? ""), COL.amber, 850, "count");
+        this.showBanner(String(event.n ?? ""), VGA.yellow, 850, "count");
         break;
       case "go":
-        this.showBanner("GO!", COL.green, 700, "count");
+        this.showBanner("GO!", VGA.lime, 700, "count");
         break;
       case "muzzle":
         this.addParts(
           (event.x ?? 0) + Math.cos(event.ang ?? 0) * 28,
           (event.y ?? 0) + Math.sin(event.ang ?? 0) * 28,
           3,
-          hexColor(event.col ?? "#ffffff"),
+          snapToPalette(event.col ?? hex(VGA.white)),
           150,
           0.22,
           26,
         );
         break;
       case "spark":
-        this.addParts(event.x ?? 0, event.y ?? 0, 5, hexColor(event.col ?? "#ffffff"), 220, 0.3, 22);
+        this.addParts(
+          event.x ?? 0,
+          event.y ?? 0,
+          5,
+          snapToPalette(event.col ?? hex(VGA.white)),
+          220,
+          0.3,
+          22,
+        );
         break;
       case "hit":
         this.addParts(
           event.x ?? 0,
           event.y ?? 0,
           event.big ? 14 : 8,
-          hexColor(event.col ?? "#ffffff"),
+          snapToPalette(event.col ?? hex(VGA.white)),
           event.big ? 380 : 260,
           0.4,
           30,
         );
         if (event.big) {
-          this.addText(event.x ?? 0, event.y ?? 0, `-${event.dmg ?? 0}`, COL.white, 14);
+          this.addText(event.x ?? 0, event.y ?? 0, `-${event.dmg ?? 0}`, COL.text, 14);
           this.shake(4, 0.15);
         }
         break;
@@ -1280,7 +1471,7 @@ export class ArenaBattleScene extends Phaser.Scene {
           r1: (event.range ?? 70) + 14,
           life: 0.16,
           max: 0.16,
-          col: hexColor(event.col ?? "#ffffff"),
+          col: snapToPalette(event.col ?? hex(VGA.white)),
         });
         break;
       case "ballhit":
@@ -1291,7 +1482,7 @@ export class ArenaBattleScene extends Phaser.Scene {
         this.shake(3, 0.12);
         break;
       case "bounce":
-        this.addParts(event.x ?? 0, event.y ?? 0, 3, 0x7dd3fc, 160, 0.25, 12);
+        this.addParts(event.x ?? 0, event.y ?? 0, 3, VGA.cyan, 160, 0.25, 12);
         break;
       case "grab":
         this.rings.push({
@@ -1305,7 +1496,15 @@ export class ArenaBattleScene extends Phaser.Scene {
         });
         break;
       case "dash":
-        this.addParts(event.x ?? 0, event.y ?? 0, 7, hexColor(event.col ?? "#ffffff"), 180, 0.3, 14);
+        this.addParts(
+          event.x ?? 0,
+          event.y ?? 0,
+          7,
+          snapToPalette(event.col ?? hex(VGA.white)),
+          180,
+          0.3,
+          14,
+        );
         break;
       case "beam":
         this.beams.push({
@@ -1313,7 +1512,7 @@ export class ArenaBattleScene extends Phaser.Scene {
           y1: event.y1 ?? 0,
           x2: event.x2 ?? 0,
           y2: event.y2 ?? 0,
-          col: hexColor(event.col ?? "#ffffff"),
+          col: snapToPalette(event.col ?? hex(VGA.white)),
           life: 0.22,
           max: 0.22,
         });
@@ -1327,20 +1526,36 @@ export class ArenaBattleScene extends Phaser.Scene {
           r1: event.r ?? 180,
           life: 0.35,
           max: 0.35,
-          col: hexColor(event.col ?? "#ffffff"),
+          col: snapToPalette(event.col ?? hex(VGA.white)),
         });
-        this.addParts(event.x ?? 0, event.y ?? 0, 18, hexColor(event.col ?? "#ffffff"), 420, 0.5, 26);
+        this.addParts(
+          event.x ?? 0,
+          event.y ?? 0,
+          18,
+          snapToPalette(event.col ?? hex(VGA.white)),
+          420,
+          0.5,
+          26,
+        );
         this.cracks.push({ x: event.x ?? 0, y: event.y ?? 0 });
         this.shake(9, 0.3);
         break;
       case "rush":
-        this.addParts(event.x ?? 0, event.y ?? 0, 8, hexColor(event.col ?? "#ffffff"), 200, 0.35, 18);
+        this.addParts(
+          event.x ?? 0,
+          event.y ?? 0,
+          8,
+          snapToPalette(event.col ?? hex(VGA.white)),
+          200,
+          0.35,
+          18,
+        );
         break;
       case "crack":
         this.cracks.push({ x: event.x ?? 0, y: event.y ?? 0 });
         break;
       case "break":
-        this.addParts(event.x ?? 0, event.y ?? 0, 16, 0x94a3b8, 340, 0.6, 40, 500);
+        this.addParts(event.x ?? 0, event.y ?? 0, 16, VGA.silver, 340, 0.6, 40, 500);
         this.shake(4, 0.18);
         break;
       case "ko":
@@ -1348,13 +1563,13 @@ export class ArenaBattleScene extends Phaser.Scene {
           event.x ?? 0,
           event.y ?? 0,
           22,
-          hexColor(teamAt(event.team ?? 0).col),
+          teamColor(event.team ?? 0),
           420,
           0.7,
           36,
           300,
         );
-        this.addText(event.x ?? 0, event.y ?? 0, "KO!", hexColor(teamAt(event.team ?? 0).col), 22);
+        this.addText(event.x ?? 0, event.y ?? 0, "KO!", teamColor(event.team ?? 0), 22);
         this.shake(6, 0.25);
         break;
       case "respawn":
@@ -1365,27 +1580,27 @@ export class ArenaBattleScene extends Phaser.Scene {
           r1: 60,
           life: 0.4,
           max: 0.4,
-          col: hexColor(teamAt(event.team ?? 0).col),
+          col: teamColor(event.team ?? 0),
         });
         break;
       case "goal": {
-        const col = hexColor(teamAt(event.team ?? 0).col);
+        const col = teamColor(event.team ?? 0);
         const x = (event.x ?? 0) * 0.92;
         this.addParts(x, 0, 70, col, 620, 1.1, 90, 420);
         this.addParts(x, 0, 30, COL.ball, 520, 1, 80, 420);
-        this.addParts(x, 0, 24, COL.white, 460, 0.9, 70, 420);
+        this.addParts(x, 0, 24, VGA.white, 460, 0.9, 70, 420);
         this.showBanner(event.own ? "OWN GOAL!" : "GOAL!", col, 2100, "normal");
         this.shake(16, 0.5);
         break;
       }
       case "roundwin": {
         const team = teamAt(event.team ?? 0);
-        this.showBanner(`${team.name} MENANG RONDE ${event.round ?? 1}`, hexColor(team.col), 1700, "normal");
+        this.showBanner(`${team.name} MENANG RONDE ${event.round ?? 1}`, teamColor(event.team ?? 0), 1700, "normal");
         break;
       }
       case "matchwin": {
         const team = teamAt(event.team ?? 0);
-        this.showBanner(`${team.name} MENANG!`, hexColor(team.col), 2300, "normal");
+        this.showBanner(`${team.name} MENANG!`, teamColor(event.team ?? 0), 2300, "normal");
         this.shake(10, 0.5);
         break;
       }
@@ -1470,7 +1685,11 @@ export class ArenaBattleScene extends Phaser.Scene {
 
   private shake(_mag: number, dur: number): void {
     this.shakeUntil = Math.max(this.shakeUntil, this.clockMs + dur * 1000);
-    this.cameras.main.shake(dur * 1000, 0.004);
+    if (!this.reducedMotion()) this.cameras.main.shake(dur * 1000, 0.004);
+  }
+
+  private reducedMotion(): boolean {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   private stepEffects(dt: number): void {

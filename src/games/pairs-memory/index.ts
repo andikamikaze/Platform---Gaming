@@ -110,6 +110,7 @@ export const pairsMemoryGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: true,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "pairs", label: "PAIRS", initial: "0/2" },

@@ -101,10 +101,36 @@ vi.mock("phaser", () => {
     }
   }
 
+  class TileSpriteStub {
+    setOrigin(..._args: unknown[]): this {
+      return this;
+    }
+    setDepth(..._args: unknown[]): this {
+      return this;
+    }
+    setSize(..._args: unknown[]): this {
+      return this;
+    }
+  }
+
   class SceneStub {
+    private readonly made = new Set<string>();
     add = {
       graphics: (..._args: unknown[]): NodeStub => new NodeStub(),
       text: (..._args: unknown[]): NodeStub => new NodeStub(),
+      tileSprite: (..._args: unknown[]): TileSpriteStub => new TileSpriteStub(),
+    };
+    textures = {
+      exists: (key: string): boolean => this.made.has(key),
+      createCanvas: (
+        key: string,
+      ): { context: { fillStyle: string; fillRect: () => void }; refresh: () => void } => {
+        this.made.add(key);
+        return {
+          context: { fillStyle: "", fillRect: () => undefined },
+          refresh: () => undefined,
+        };
+      },
     };
     scale = {
       width: 960,
@@ -264,6 +290,37 @@ describe("poly-tribes scene", () => {
     data.state.active = 1;
     for (let i = 0; i < 10; i += 1) scene.update(i * 100, 100);
     expect(data.state.phase === "playing" || data.state.phase === "over").toBe(true);
+    shell.destroy();
+  });
+
+  it("lays out the compact 360px view without overflow", () => {
+    const { shell, scene } = mount();
+    shell.hideDialog("levels");
+    const scale = (scene as unknown as { scale: { width: number; height: number } }).scale;
+    scale.width = 360;
+    scale.height = 443;
+    scene.restartLevel();
+    const data = scene as unknown as {
+      cellSize: number;
+      boardW: number;
+      boardH: number;
+      viewW: number;
+      viewH: number;
+      viewX: number;
+      viewY: number;
+      panX: number;
+      panY: number;
+      resY(): number;
+      infoY(): number;
+    };
+    expect(data.cellSize).toBeGreaterThanOrEqual(8);
+    expect(data.boardW).toBeLessThanOrEqual(data.viewW);
+    expect(data.boardH).toBeLessThanOrEqual(data.viewH);
+    expect(data.panX).toBeGreaterThanOrEqual(data.viewX);
+    expect(data.panY).toBeGreaterThanOrEqual(data.viewY);
+    // Toolbar and info panel stay above the shared touch-pad reserve.
+    expect(data.resY() + 22).toBeLessThanOrEqual(data.infoY());
+    expect(data.infoY() + 34).toBeLessThanOrEqual(443 - 108);
     shell.destroy();
   });
 });

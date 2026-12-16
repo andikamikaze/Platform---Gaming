@@ -2,60 +2,101 @@
  * Phaser view for dice-roller. Rules and campaign state live in logic.ts and
  * session.ts; this file draws the table and turns pointer, keyboard and
  * touch-pad input into rolls.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, silver
+ * seat panels, a chrome dice tray over green felt, beveled ivory dice with
+ * pixel pips and an OS-button roll control. Game rules stay in the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { MAX_DICE, type CheatKind, type LastRoll, createSeededRandom } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DiceRollerSession, type DiceRollerResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_SOFT = tokenColor("color-surface-soft", "dark") ?? 0x1d2330;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x6366f1;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const TEXT = tokenValue("color-text", "dark") || "#e7ecf5";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ON_PRIMARY = tokenValue("color-on-primary", "dark") || "#0b1020";
-const ACCENT_HEX = tokenValue("color-primary", "dark") || "#6366f1";
-const SUCCESS_HEX = tokenValue("color-success", "dark") || "#3ecf8e";
-const WARNING_HEX = tokenValue("color-warning", "dark") || "#f0b357";
-const TEXT_HEX_NUM = tokenColor("color-text", "dark") ?? 0xe7ecf5;
+/* Dice has no cartridge entry yet: the fallback set supplies the accent roles. */
+const C = cartridge("dice-roller");
 
+/* Table, tray, chrome and ivory in discrete VGA steps - no tints, no gradients. */
+const WALL = MIX.deepTeal;
+const WALL_DEEP = MIX.night;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const IVORY = VGA.white;
+const NAVY = VGA.navy;
+const NAVY_LIGHT = VGA.blue;
+const NAVY_DARK = MIX.deepNavy;
+const MAROON = VGA.maroon;
+const GOLD = C.reward;
+
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  maroon: hex(VGA.maroon),
+  gold: hex(VGA.yellow),
+  lime: hex(VGA.lime),
+  cyan: hex(VGA.cyan),
+  silver: hex(MIX.silverLight),
+} as const;
+
+/**
+ * Pip positions on a 3x3 grid (-1, 0, 1). The face size decides the actual
+ * spacing, so the same table works for full dice and the mini dice.
+ */
 const PIP_LAYOUT: Readonly<Record<number, ReadonlyArray<readonly [number, number]>>> = {
   0: [],
-  1: [[0.5, 0.5]],
+  1: [[0, 0]],
   2: [
-    [0.3, 0.3],
-    [0.7, 0.7],
+    [-1, -1],
+    [1, 1],
   ],
   3: [
-    [0.3, 0.3],
-    [0.5, 0.5],
-    [0.7, 0.7],
+    [-1, -1],
+    [0, 0],
+    [1, 1],
   ],
   4: [
-    [0.3, 0.3],
-    [0.7, 0.3],
-    [0.3, 0.7],
-    [0.7, 0.7],
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
   ],
   5: [
-    [0.3, 0.3],
-    [0.7, 0.3],
-    [0.5, 0.5],
-    [0.3, 0.7],
-    [0.7, 0.7],
+    [-1, -1],
+    [1, -1],
+    [0, 0],
+    [-1, 1],
+    [1, 1],
   ],
   6: [
-    [0.3, 0.25],
-    [0.7, 0.25],
-    [0.3, 0.5],
-    [0.7, 0.5],
-    [0.3, 0.75],
-    [0.7, 0.75],
+    [-1, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [1, 1],
   ],
 };
 
@@ -88,15 +129,38 @@ interface SceneMetrics {
   statusY: number;
 }
 
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface LabelOptions {
+  bold?: boolean;
+  family?: "ui" | "display";
+  originX?: number;
+  originY?: number;
+}
+
+interface HistoryEntry {
+  id: number;
+  seat: 0 | 1;
+  dice: number[];
+  total: number;
+}
+
 export class DiceRollerScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: DiceRollerSceneHooks;
   private readonly session: DiceRollerSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private uiLayer: Phaser.GameObjects.Container | null = null;
   private diceLayer: Phaser.GameObjects.Container | null = null;
   private metrics: SceneMetrics | null = null;
   private diceFaces: number[] = [0, 0, 0, 0, 0];
+  private history: HistoryEntry[] = [];
   private status: string | null = null;
   private hintCount: number | null = null;
 
@@ -117,7 +181,17 @@ export class DiceRollerScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "dice-wall", WALL, WALL_DEEP, DITHER.check25, 4),
+      )
+      .setOrigin(0)
+      .setDepth(-1);
     this.diceLayer = this.add.container(0, 0);
     this.uiLayer = this.add.container(0, 0);
     this.layout();
@@ -196,6 +270,7 @@ export class DiceRollerScene extends Phaser.Scene {
 
   private resetView(): void {
     this.diceFaces = [0, 0, 0, 0, 0];
+    this.history = [];
     this.status = null;
     this.hintCount = null;
     this.rolling = false;
@@ -330,6 +405,10 @@ export class DiceRollerScene extends Phaser.Scene {
       this.fxTimer = null;
       this.rolling = false;
       this.diceFaces = [...last.dice];
+      if (this.history[0]?.id !== last.id) {
+        this.history.unshift({ id: last.id, seat: last.seat, dice: [...last.dice], total: last.total });
+        this.history = this.history.slice(0, 6);
+      }
       this.render();
     };
     this.fxTimer = this.time.delayedCall(70, tick);
@@ -379,6 +458,7 @@ export class DiceRollerScene extends Phaser.Scene {
       rollH,
       statusY,
     };
+    this.wall?.setSize(width, height);
     this.render();
   }
 
@@ -396,6 +476,7 @@ export class DiceRollerScene extends Phaser.Scene {
     this.drawPicker(metrics);
     this.drawRollButton(metrics);
     this.drawStatus(metrics);
+    this.drawHistory(metrics);
     this.renderDice();
     this.updateHud();
   }
@@ -404,21 +485,23 @@ export class DiceRollerScene extends Phaser.Scene {
     x: number,
     y: number,
     text: string,
-    size: number,
+    size: PixelTextSize,
     color: string,
-    bold = false,
+    options: LabelOptions = {},
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, text, {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        fontSize: `${size}px`,
-        fontStyle: bold ? "bold" : "normal",
-        color,
-      })
-      .setOrigin(0, 0);
+      .text(
+        Math.round(x),
+        Math.round(y),
+        text,
+        pixelTextStyle(size, color, { bold: options.bold, family: options.family }),
+      )
+      .setOrigin(options.originX ?? 0, options.originY ?? 0);
     this.uiLayer?.add(node);
     return node;
   }
+
+  /* --------------------------------- seats ---------------------------------- */
 
   private drawSeat(seat: 0 | 1, x: number): void {
     const metrics = this.metrics;
@@ -427,51 +510,134 @@ export class DiceRollerScene extends Phaser.Scene {
     const match = this.session.match;
     const { seatY, seatW, seatH } = metrics;
     const active = match.phase === "play" && match.turn === seat;
+    const left = Math.round(x);
+    const top = Math.round(seatY);
+    const width = Math.round(seatW);
+    const height = Math.round(seatH);
 
-    const frame = this.add.graphics();
-    frame.fillStyle(active ? ACCENT : SURFACE, active ? 0.18 : 1);
-    frame.fillRoundedRect(x, seatY, seatW, seatH, 12);
-    frame.lineStyle(1.5, active ? ACCENT : BORDER, 1);
-    frame.strokeRoundedRect(x, seatY, seatW, seatH, 12);
-    layer.add(frame);
+    const panel = this.add.graphics();
+    layer.add(panel);
+    hardShadow(panel, left, top, width, height, 2);
+    bevelRect(panel, left, top, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    if (active) {
+      pixelRect(panel, left + 3, top + 3, width - 6, 2, GOLD);
+      pixelRect(panel, left + 3, top + height - 5, width - 6, 2, GOLD);
+      pixelRect(panel, left + 3, top + 3, 2, height - 6, GOLD);
+      pixelRect(panel, left + width - 5, top + 3, 2, height - 6, GOLD);
+    }
 
-    this.label(x + 12, seatY + 9, seat === 0 ? "YOU" : "BOT", 11, active ? ACCENT_HEX : MUTED, true);
-    this.label(x + seatW - 12, seatY + 9, `${match.left[seat]} left`, 10, MUTED).setOrigin(1, 0);
+    // Navy nameplate strip with a cartridge marker and the rolls-left cell.
+    const stripX = left + 4;
+    const stripY = top + 4;
+    const stripW = width - 8;
+    pixelRect(panel, stripX, stripY, stripW, 20, NAVY);
+    pixelRect(panel, stripX, stripY + 20, stripW, 1, NAVY_DARK);
 
-    const score = this.label(x + 12, seatY + 27, String(match.scores[seat]), 24, TEXT, true);
-    this.label(score.x + score.width + 5, seatY + 37, `/ ${match.target}`, 10, MUTED);
+    const markerX = stripX + 6;
+    pixelRect(panel, markerX, stripY + 6, 8, 8, seat === 0 ? C.accent : C.rival);
+    pixelRect(panel, markerX, stripY + 6, 8, 1, CHROME_LIGHT);
+    pixelRect(panel, markerX, stripY + 6, 1, 8, CHROME_LIGHT);
 
-    const barW = seatW - 24;
-    const barY = seatY + seatH - 14;
-    frame.fillStyle(BORDER, 1);
-    frame.fillRoundedRect(x + 12, barY, barW, 4, 2);
+    let nameX = markerX + 16;
+    if (active) {
+      fillPolygon(
+        panel,
+        [
+          [nameX, stripY + 6],
+          [nameX + 6, stripY + 10],
+          [nameX, stripY + 14],
+        ],
+        GOLD,
+      );
+      nameX += 10;
+    }
+    this.label(nameX, stripY + 4, seat === 0 ? "YOU" : "BOT", 12, TEXT.white, { bold: true });
+
+    const leftW = 60;
+    const leftX = stripX + stripW - leftW - 4;
+    wellRect(panel, leftX, stripY + 2, leftW, 16, PAPER, {
+      thickness: 1,
+      dark: CHROME_DARK,
+      light: PAPER,
+    });
+    this.label(leftX + leftW / 2, stripY + 4, `${match.left[seat]} left`, 12, TEXT.black, {
+      originX: 0.5,
+    });
+
+    const scoreSize: PixelTextSize = metrics.compact ? 24 : 32;
+    const scoreY = top + (metrics.compact ? 28 : 30);
+    this.label(left + 10, scoreY, String(match.scores[seat]), scoreSize, TEXT.black, {
+      family: "display",
+    });
+    this.label(left + width - 10, scoreY + (scoreSize === 32 ? 18 : 12), `/ ${match.target}`, 12, TEXT.muted, {
+      originX: 1,
+    });
+
+    // Segmented progress track: sunken paper well, navy (you) or maroon (bot).
+    const barX = left + 10;
+    const barY = top + height - 14;
+    const barW = width - 20;
+    wellRect(panel, barX, barY, barW, 8, PAPER, { thickness: 1, dark: CHROME_DARK, light: PAPER });
     const ratio = Phaser.Math.Clamp(match.scores[seat] / Math.max(1, match.target), 0, 1);
-    if (ratio > 0) {
-      frame.fillStyle(seat === 0 ? ACCENT : WARNING, 1);
-      frame.fillRoundedRect(x + 12, barY, barW * ratio, 4, 2);
+    const segment = 6;
+    const step = segment + 2;
+    const cells = Math.max(1, Math.floor((barW - 4) / step));
+    const filled = Math.round(cells * ratio);
+    const fillColor = ratio >= 1 ? GOLD : seat === 0 ? NAVY : MAROON;
+    for (let index = 0; index < filled; index += 1) {
+      pixelRect(panel, barX + 2 + index * step, barY + 2, segment, 4, fillColor);
     }
   }
 
+  /* --------------------------------- result --------------------------------- */
+
   private drawResult(metrics: SceneMetrics): void {
     const last = this.session.match.last;
-    if (!last) return;
-    const captionY = metrics.resultY - 14;
-    this.label(
-      metrics.width / 2,
-      captionY,
-      `${this.session.seatName(last.seat)} rolled`,
-      10,
-      MUTED,
-    ).setOrigin(0.5, 0);
-    const total = this.label(0, metrics.resultY, `+${last.total}`, 22, SUCCESS_HEX, true).setOrigin(0.5, 0);
+    const layer = this.uiLayer;
+    if (!last || !layer) return;
+
+    const tray = this.trayRect(metrics);
+    const pickTop = Math.round(metrics.pickY - metrics.chipH / 2);
+    const space = pickTop - (tray.top + tray.height);
+    if (space < 18) return;
+    const totalSize: PixelTextSize = space >= 40 ? 32 : space >= 32 ? 24 : 16;
+
+    const total = this.label(0, 0, `+${last.total}`, totalSize, last.seat === 0 ? TEXT.lime : TEXT.gold, {
+      family: "display",
+    });
     const bonus =
       last.bonus > 0
-        ? this.label(0, metrics.resultY + 5, `+${last.bonus} ${last.bonusName}`, 11, WARNING_HEX, true)
+        ? this.label(0, 0, `+${last.bonus} ${last.bonusName}`, 12, TEXT.cyan, { bold: true })
         : null;
-    const groupWidth = total.width + (bonus ? 10 + bonus.width : 0);
-    total.setX(metrics.width / 2 - groupWidth / 2 + total.width / 2);
-    if (bonus) bonus.setX(total.x + total.width / 2 + 10);
+
+    const totalW = total.width;
+    const bonusW = bonus?.width ?? 0;
+    const gap = bonus ? 10 : 0;
+    const groupW = totalW + gap + bonusW;
+    const groupLeft = Math.round(metrics.width / 2 - groupW / 2);
+    const groupTop = Math.round(tray.top + tray.height + Math.max(0, Math.floor((space - totalSize) / 2)));
+
+    total.setPosition(groupLeft, groupTop);
+    if (bonus) bonus.setPosition(groupLeft + totalW + gap, groupTop + (totalSize >= 24 ? 8 : 4));
+
+    const marker = this.add.graphics();
+    layer.add(marker);
+    pixelRect(
+      marker,
+      groupLeft - 12,
+      groupTop + Math.round(totalSize / 2) - 4,
+      8,
+      8,
+      last.seat === 0 ? C.accent : C.rival,
+    );
   }
+
+  /* --------------------------------- picker --------------------------------- */
 
   private drawPicker(metrics: SceneMetrics): void {
     const layer = this.uiLayer;
@@ -485,17 +651,58 @@ export class DiceRollerScene extends Phaser.Scene {
     for (let face = 1; face <= 6; face += 1) {
       const x = startX + (face - 1) * (metrics.chipW + metrics.pickGap) + metrics.chipW / 2;
       const y = metrics.pickY;
+      const cx = Math.round(x);
+      const cy = Math.round(y);
       const on = face === selected;
       const hinted = face === this.hintCount;
+      const chipW = Math.round(metrics.chipW);
+      const chipH = Math.round(metrics.chipH);
+      const left = cx - Math.floor(chipW / 2);
+      const top = cy - Math.floor(chipH / 2);
 
       const chip = this.add.graphics();
-      chip.fillStyle(on ? ACCENT : SURFACE_SOFT, on ? 1 : enabled ? 0.9 : 0.45);
-      chip.fillRoundedRect(x - metrics.chipW / 2, y - metrics.chipH / 2, metrics.chipW, metrics.chipH, 8);
-      chip.lineStyle(1.5, hinted ? WARNING : on ? ACCENT : BORDER, enabled || on ? 1 : 0.5);
-      chip.strokeRoundedRect(x - metrics.chipW / 2, y - metrics.chipH / 2, metrics.chipW, metrics.chipH, 8);
       layer.add(chip);
+      if (on) {
+        bevelRect(chip, left, top, chipW, chipH, {
+          raised: false,
+          fill: NAVY,
+          light: NAVY_LIGHT,
+          dark: NAVY_DARK,
+          thickness: 2,
+        });
+      } else {
+        bevelRect(chip, left, top, chipW, chipH, {
+          fill: enabled ? CHROME : MIX.silverLight,
+          light: CHROME_LIGHT,
+          dark: enabled ? CHROME_DARK : VGA.gray,
+          thickness: 2,
+        });
+      }
+      if (hinted) {
+        pixelRect(chip, left + 2, top + 2, chipW - 4, 2, GOLD);
+        pixelRect(chip, left + 2, top + chipH - 4, chipW - 4, 2, GOLD);
+        pixelRect(chip, left + 2, top + 2, 2, chipH - 4, GOLD);
+        pixelRect(chip, left + chipW - 4, top + 2, 2, chipH - 4, GOLD);
+      }
 
-      this.label(x, y, String(face), 14, on ? ON_PRIMARY : enabled ? TEXT : MUTED, true).setOrigin(0.5);
+      // Each chip is a miniature die face plus its count, so the row reads
+      // as "how many dice", not as six anonymous numbers.
+      const dieSize = Math.max(12, Math.round((chipH - 12) / 2) * 2);
+      const dieCx = left + 5 + dieSize / 2;
+      bevelRect(chip, Math.round(dieCx - dieSize / 2), cy - dieSize / 2, dieSize, dieSize, {
+        fill: IVORY,
+        light: CHROME_LIGHT,
+        dark: VGA.gray,
+        thickness: 2,
+      });
+      this.drawPips(chip, dieCx, cy, dieSize, face, INK);
+
+      const numX = left + 5 + dieSize + (chipW - 5 - dieSize) / 2;
+      this.label(numX, cy, String(face), 14, on ? TEXT.white : enabled ? TEXT.black : TEXT.muted, {
+        bold: true,
+        originX: 0.5,
+        originY: 0.5,
+      });
 
       const zone = this.add.zone(x, y, metrics.chipW, metrics.chipH).setInteractive({ useHandCursor: enabled });
       zone.on("pointerdown", () => this.tryCount(face));
@@ -503,30 +710,68 @@ export class DiceRollerScene extends Phaser.Scene {
     }
   }
 
+  /* --------------------------------- button --------------------------------- */
+
   private drawRollButton(metrics: SceneMetrics): void {
     const layer = this.uiLayer;
     if (!layer) return;
     const enabled = this.session.canRoll && !this.rolling;
     const x = metrics.width / 2;
     const y = metrics.rollY;
+    const left = Math.round(x - metrics.rollW / 2);
+    const top = Math.round(y - metrics.rollH / 2);
+    const width = Math.round(metrics.rollW);
+    const height = Math.round(metrics.rollH);
+
     const button = this.add.graphics();
-    button.fillStyle(enabled ? ACCENT : SURFACE_SOFT, enabled ? 1 : 0.55);
-    button.fillRoundedRect(x - metrics.rollW / 2, y - metrics.rollH / 2, metrics.rollW, metrics.rollH, metrics.rollH / 2);
-    button.lineStyle(1.5, enabled ? ACCENT : BORDER, 1);
-    button.strokeRoundedRect(x - metrics.rollW / 2, y - metrics.rollH / 2, metrics.rollW, metrics.rollH, metrics.rollH / 2);
     layer.add(button);
+    hardShadow(button, left, top, width, height, 2);
+    if (enabled) {
+      bevelRect(button, left, top, width, height, {
+        fill: NAVY,
+        light: NAVY_LIGHT,
+        dark: NAVY_DARK,
+        thickness: 3,
+      });
+    } else if (this.rolling) {
+      bevelRect(button, left, top, width, height, {
+        raised: false,
+        fill: NAVY,
+        light: NAVY_LIGHT,
+        dark: NAVY_DARK,
+        thickness: 3,
+      });
+    } else {
+      bevelRect(button, left, top, width, height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 3,
+      });
+    }
 
     const count = this.session.match.counts[0];
-    this.label(x, y, `ROLL ${count} ${count === 1 ? "DIE" : "DICE"}`, 14, enabled ? ON_PRIMARY : MUTED, true).setOrigin(0.5);
+    const caption = this.rolling ? "ROLLING..." : `ROLL ${count} ${count === 1 ? "DIE" : "DICE"}`;
+    this.label(x, y, caption, 16, enabled || this.rolling ? TEXT.white : TEXT.muted, {
+      bold: true,
+      originX: 0.5,
+      originY: 0.5,
+    });
 
     const zone = this.add.zone(x, y, metrics.rollW, metrics.rollH).setInteractive({ useHandCursor: enabled });
     zone.on("pointerdown", () => this.tryRoll());
     layer.add(zone);
   }
 
+  /* --------------------------------- status --------------------------------- */
+
   private drawStatus(metrics: SceneMetrics): void {
     const text = this.status ?? this.derivedStatus();
-    this.label(metrics.width / 2, metrics.statusY, text, 11, MUTED).setOrigin(0.5, 0);
+    const maxChars = Math.max(8, Math.floor((metrics.width - metrics.margin * 2) / 7));
+    this.label(metrics.width / 2, metrics.statusY, fitText(text, maxChars), 12, this.hintCount ? TEXT.gold : TEXT.silver, {
+      bold: true,
+      originX: 0.5,
+    });
   }
 
   private derivedStatus(): string {
@@ -539,22 +784,125 @@ export class DiceRollerScene extends Phaser.Scene {
     return match.turn === 0 ? "Your turn - pick dice and roll" : "Bot's turn";
   }
 
+  /* -------------------------------- history --------------------------------- */
+
+  private drawHistory(metrics: SceneMetrics): void {
+    const layer = this.uiLayer;
+    if (!layer) return;
+    const rows = metrics.compact ? 2 : 4;
+    const entries = this.history.slice(0, rows);
+    const panelW = Math.min(metrics.width - metrics.margin * 2, 430);
+    const rowH = 16;
+    const bodyH = Math.max(1, entries.length) * rowH + 6;
+    const top = Math.round(metrics.statusY + 22);
+    if (top + 15 + bodyH > metrics.height - 4) return;
+    const left = Math.round((metrics.width - panelW) / 2);
+
+    this.label(left + 2, top, "RECENT ROLLS", 12, TEXT.silver, { bold: true });
+
+    const well = this.add.graphics();
+    layer.add(well);
+    wellRect(well, left, top + 15, panelW, bodyH, PAPER, {
+      thickness: 2,
+      light: PAPER,
+      dark: CHROME_DARK,
+    });
+
+    if (entries.length === 0) {
+      this.label(left + 8, top + 19, "No rolls yet.", 12, TEXT.muted);
+      return;
+    }
+
+    const maxDice = Math.max(1, Math.floor((panelW - 110) / 14));
+    entries.forEach((entry, index) => {
+      const rowY = top + 18 + index * rowH;
+      this.label(left + 8, rowY, entry.seat === 0 ? "YOU" : "BOT", 12, entry.seat === 0 ? TEXT.navy : TEXT.maroon, {
+        bold: true,
+      });
+      let diceX = left + 42;
+      for (const face of entry.dice.slice(0, maxDice)) {
+        this.drawMiniDie(well, diceX, rowY + 2, face);
+        diceX += 14;
+      }
+      this.label(left + panelW - 8, rowY, `+${entry.total}`, 12, TEXT.black, {
+        bold: true,
+        originX: 1,
+      });
+    });
+  }
+
+  /* ---------------------------------- dice ---------------------------------- */
+
+  private trayRect(metrics: SceneMetrics): Rect {
+    const size = Math.round(metrics.diceSize);
+    const gap = Math.max(6, Math.round(size * 0.18));
+    const width = Math.min(
+      metrics.width - metrics.margin * 2,
+      Math.max(200, 6 * size + 5 * gap + (metrics.compact ? 24 : 40)),
+    );
+    const height = size + (metrics.compact ? 16 : 28);
+    return {
+      left: Math.round((metrics.width - width) / 2),
+      top: Math.round(metrics.diceY - height / 2),
+      width: Math.round(width),
+      height: Math.round(height),
+    };
+  }
+
   private renderDice(): void {
     const layer = this.diceLayer;
     const metrics = this.metrics;
     if (!layer || !metrics) return;
     layer.removeAll(true);
 
-    const faces = this.diceFaces;
-    const size = metrics.diceSize;
-    const gap = size * 0.18;
+    this.drawTray(metrics);
+
+    const idle = !this.rolling && !this.session.match.last;
+    const faces = idle
+      ? Array.from({ length: this.session.match.counts[0] }, () => 0)
+      : this.diceFaces;
+    const size = Math.round(metrics.diceSize);
+    const gap = Math.max(6, Math.round(size * 0.18));
     const totalW = faces.length * size + (faces.length - 1) * gap;
-    const startX = metrics.width / 2 - totalW / 2;
+    const startX = Math.round(metrics.width / 2 - totalW / 2);
 
     faces.forEach((face, index) => {
       const x = startX + index * (size + gap) + size / 2;
-      this.drawDie(layer, x, metrics.diceY, size, face);
+      const jitter = this.rolling ? (index % 2 === 0 ? -1 : 1) : 0;
+      this.drawDie(layer, x, Math.round(metrics.diceY) + jitter, size, face);
     });
+  }
+
+  private drawTray(metrics: SceneMetrics): void {
+    const layer = this.diceLayer;
+    if (!layer) return;
+    const tray = this.trayRect(metrics);
+    const g = this.add.graphics();
+    layer.add(g);
+
+    hardShadow(g, tray.left, tray.top, tray.width, tray.height, 3);
+    bevelRect(g, tray.left, tray.top, tray.width, tray.height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, tray.left + 6, tray.top + 6, tray.width - 12, tray.height - 12, FELT, {
+      thickness: 2,
+      light: MIX.silverLight,
+      dark: FELT_DEEP,
+    });
+    ditherFill(
+      g,
+      tray.left + 8,
+      tray.top + 8,
+      tray.width - 16,
+      tray.height - 16,
+      FELT,
+      FELT_DEEP,
+      DITHER.check25,
+      4,
+    );
   }
 
   private drawDie(
@@ -565,16 +913,52 @@ export class DiceRollerScene extends Phaser.Scene {
     face: number,
   ): void {
     const die = this.add.graphics();
-    die.fillStyle(SURFACE, 1);
-    die.fillRoundedRect(x - size / 2, y - size / 2, size, size, size * 0.2);
-    die.lineStyle(2, BORDER, 1);
-    die.strokeRoundedRect(x - size / 2, y - size / 2, size, size, size * 0.2);
-    die.fillStyle(TEXT_HEX_NUM, 1);
-    const pipRadius = Math.max(1.6, size * 0.07);
-    for (const [fx, fy] of PIP_LAYOUT[face] ?? []) {
-      die.fillCircle(x - size / 2 + fx * size, y - size / 2 + fy * size, pipRadius);
-    }
     layer.add(die);
+    const s = Math.max(12, Math.round(size));
+    const left = Math.round(x - s / 2);
+    const top = Math.round(y - s / 2);
+    const bevel = Math.max(2, Math.round(s * 0.12));
+
+    hardShadow(die, left, top, s, s, Math.max(1, Math.round(s * 0.06)));
+    bevelRect(die, left, top, s, s, {
+      fill: face === 0 ? MIX.silverLight : IVORY,
+      light: CHROME_LIGHT,
+      dark: VGA.gray,
+      thickness: bevel,
+    });
+    this.drawPips(die, x, y, s, face, INK);
+  }
+
+  private drawMiniDie(g: Phaser.GameObjects.Graphics, x: number, y: number, face: number): void {
+    const size = 12;
+    pixelRect(g, x, y, size, size, IVORY);
+    pixelRect(g, x, y, size, 1, CHROME_LIGHT);
+    pixelRect(g, x, y, 1, size, CHROME_LIGHT);
+    pixelRect(g, x, y + size - 1, size, 1, VGA.gray);
+    pixelRect(g, x + size - 1, y, 1, size, VGA.gray);
+    this.drawPips(g, x + size / 2, y + size / 2, size, face, INK);
+  }
+
+  private drawPips(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    size: number,
+    face: number,
+    color: number,
+  ): void {
+    const spread = Math.max(2, Math.round(size * 0.24));
+    const pip = size >= 20 ? Math.max(2, Math.round(size * 0.1)) : 2;
+    for (const [gx, gy] of PIP_LAYOUT[face] ?? []) {
+      pixelRect(
+        g,
+        Math.round(cx + gx * spread - pip / 2),
+        Math.round(cy + gy * spread - pip / 2),
+        pip,
+        pip,
+        color,
+      );
+    }
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -647,4 +1031,10 @@ export class DiceRollerScene extends Phaser.Scene {
     }
     this.shell.showDialog("result", { title, body: parts.join(" "), actions });
   }
+}
+
+/** Trims a line to the well it has to live in; "..." keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
 }

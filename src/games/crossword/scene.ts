@@ -1,26 +1,72 @@
+/*
+ * Phaser view for crossword: a "kartu isian silang" OS 9x window on a navy
+ * dithered desk. The 5x5 grid sits on a paper card with patterned black
+ * squares; the active slot and cell are framed and arrow-stamped, clue lists
+ * live on a high-contrast paper well, and the QWERTY keyboard is a plate of
+ * raised cards. Rules and progress live in logic.ts/session.ts; this file
+ * renders a session snapshot and forwards pointer, keyboard and pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { GRID_SIZE, type CrosswordSlot, type Direction } from "./logic";
 import { CrosswordMiniSession, type PlaceResult, type WinResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("crossword");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
-/* No hex token for the soft accent; a muted blue that sits on the dark surface. */
-const ACCENT_SOFT = 0x22314d;
+/* Cartridge desk plus OS 9x chrome: silver window, navy title bar, paper. */
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const SLOT_FACE = MIX.silverLight;
+const GOOD = VGA.green;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_ON_ACCENT = tokenValue("color-on-primary", "dark") || "#0b1120";
+const TITLE_H = 22;
+const DESKTOP_KEY = "crossword-desktop";
+
+/** 3x3 mini-grid stamped into the navy title bar (black squares as dots). */
+const TITLE_ICON: readonly string[] = [
+  "###########",
+  "#...#...#.#",
+  "#...#...###",
+  "###########",
+  "#...#####.#",
+  "###.#...#.#",
+  "#...#.#.###",
+  "###########",
+  "#.#...#...#",
+  "###.#####.#",
+  "###########",
+];
 
 const KEY_ROWS: readonly (readonly string[])[] = [
   [..."QWERTYUIOP"],
@@ -33,37 +79,136 @@ export interface CrosswordSceneHooks {
   onCheats: () => void;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface CellNode {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
+  g: Phaser.GameObjects.Graphics;
   letter: Phaser.GameObjects.Text;
   num: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Zone;
+  size: number;
 }
 
 interface ClueNode {
   slot: CrosswordSlot;
   text: Phaser.GameObjects.Text;
+  rect: Rect;
 }
 
 interface KeyNode {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Zone;
   key: string;
+  width: number;
+  height: number;
 }
 
 interface Metrics {
-  cell: number;
-  gridLeft: number;
-  gridTop: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  statusRect: Rect;
+  hudWells: Rect[];
+  showHudWells: boolean;
+  gridPanel: Rect;
+  cluePanel: Rect;
+  kbPlate: Rect;
+  gridX: number;
+  gridY: number;
   gridSize: number;
-  clueX: number;
-  clueY: number;
-  clueWidth: number;
-  clueHeight: number;
-  keyTop: number;
-  keyHeight: number;
-  boardH: number;
+  cell: number;
+  keyH: number;
+  sideBySide: boolean;
+}
+
+type UiSize = PixelTextSize;
+type FeedbackTone = "info" | "good" | "bad";
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/** Cell letter size is picked from the tested pixel steps only. */
+function letterSizeForCell(cell: number): UiSize {
+  if (cell >= 40) return 24;
+  if (cell >= 30) return 16;
+  if (cell >= 24) return 14;
+  return 12;
+}
+
+/** Green check stamp drawn with square pixel runs. */
+function drawCheck(g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number): void {
+  pixelLine(g, cx - 4, cy, cx - 1, cy + 3, color, 2);
+  pixelLine(g, cx - 1, cy + 3, cx + 4, cy - 4, color, 2);
+}
+
+/** White cross stamp used on a wrong-cell flash. */
+function drawCross(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+): void {
+  const inset = Math.max(4, Math.floor(Math.min(w, h) * 0.18));
+  pixelLine(g, x + inset, y + inset, x + w - inset, y + h - inset, color, 2);
+  pixelLine(g, x + w - inset, y + inset, x + inset, y + h - inset, color, 2);
+}
+
+/** Direction arrow stamp: right for across, down for down. */
+function drawDirectionArrow(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  dir: Direction,
+  color: number,
+): void {
+  const arm = 6;
+  if (dir === "across") {
+    pixelLine(g, cx - arm, cy, cx + arm - 2, cy, color, 2);
+    pixelLine(g, cx + arm - 4, cy - 4, cx + arm, cy, color, 2);
+    pixelLine(g, cx + arm - 4, cy + 4, cx + arm, cy, color, 2);
+  } else {
+    pixelLine(g, cx, cy - arm, cx, cy + arm - 2, color, 2);
+    pixelLine(g, cx - 4, cy + arm - 4, cx, cy + arm, color, 2);
+    pixelLine(g, cx + 4, cy + arm - 4, cx, cy + arm, color, 2);
+  }
+}
+
+/** Corner brackets framing a hinted cell. */
+function cornerBrackets(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  size: number,
+  color: number,
+): void {
+  const t = 2;
+  const len = Math.max(4, Math.min(10, Math.floor(size * 0.28)));
+  const x1 = x + size - 1;
+  const y1 = y + size - 1;
+  pixelRect(g, x, y, len, t, color);
+  pixelRect(g, x, y, t, len, color);
+  pixelRect(g, x1 - len, y, len, t, color);
+  pixelRect(g, x1 - t, y, t, len, color);
+  pixelRect(g, x, y1 - t, len, t, color);
+  pixelRect(g, x, y1 - len, t, len, color);
+  pixelRect(g, x1 - len, y1 - t, len, t, color);
+  pixelRect(g, x1 - t, y1 - len, t, len, color);
 }
 
 /** Phaser view for crossword; rules and progress live in logic.ts/session.ts. */
@@ -72,32 +217,57 @@ export class CrosswordMiniScene extends Phaser.Scene {
   private readonly hooks: CrosswordSceneHooks;
   private readonly session: CrosswordMiniSession;
 
-  private boardGfx: Phaser.GameObjects.Graphics | null = null;
-  private toastText: Phaser.GameObjects.Text | null = null;
-  private readonly cellNodes: CellNode[] = [];
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private clueMarkG: Phaser.GameObjects.Graphics | null = null;
+  private feedbackG: Phaser.GameObjects.Graphics | null = null;
+
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
+
   private clueHeaders: Partial<Record<Direction, Phaser.GameObjects.Text>> = {};
+  private headerRects: Partial<Record<Direction, Rect>> = {};
   private clueNodes: Record<Direction, ClueNode[]> = { across: [], down: [] };
+  private readonly cellNodes: CellNode[] = [];
   private readonly keyNodes: KeyNode[] = [];
 
   private keyboardVisible = false;
+  private padsVisible = false;
+  private hoveredKey: string | null = null;
   private flashIndex: number | null = null;
+  private hintIndex: number | null = null;
   private flashTimer: Phaser.Time.TimerEvent | null = null;
+  private hintTimer: Phaser.Time.TimerEvent | null = null;
   private peekTimer: Phaser.Time.TimerEvent | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+  private toastActive = false;
+  private toastTone: FeedbackTone = "info";
 
   private metrics: Metrics = {
-    cell: 56,
-    gridLeft: 0,
-    gridTop: 0,
-    gridSize: 280,
-    clueX: 0,
-    clueY: 0,
-    clueWidth: 200,
-    clueHeight: 120,
-    keyTop: 0,
-    keyHeight: 34,
-    boardH: 0,
+    winX: 0,
+    winY: 0,
+    winW: 0,
+    winH: 0,
+    innerX: 0,
+    innerY: 0,
+    innerW: 0,
+    innerH: 0,
+    statusRect: { x: 0, y: 0, width: 0, height: 0 },
+    hudWells: [],
+    showHudWells: false,
+    gridPanel: { x: 0, y: 0, width: 0, height: 0 },
+    cluePanel: { x: 0, y: 0, width: 0, height: 0 },
+    kbPlate: { x: 0, y: 0, width: 0, height: 0 },
+    gridX: 0,
+    gridY: 0,
+    gridSize: 0,
+    cell: 0,
+    keyH: 0,
+    sideBySide: false,
   };
 
   constructor(shell: GameShell, hooks: CrosswordSceneHooks) {
@@ -111,20 +281,49 @@ export class CrosswordMiniScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.keyboardVisible =
-      typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+    this.cameras.main.setBackgroundColor(FIELD);
+    this.input.mouse?.disableContextMenu();
 
-    this.boardGfx = this.add.graphics();
+    const coarse =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches === true;
+    this.keyboardVisible = coarse;
+    this.padsVisible = coarse;
+    this.shell.setPadsVisible(coarse);
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, FIELD, FIELD_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
+
+    this.chromeG = this.add.graphics().setDepth(0);
+    this.clueMarkG = this.add.graphics().setDepth(1);
+    this.feedbackG = this.add.graphics().setDepth(3);
+
+    this.windowTitleText = this.makeText("CROSSWORD.EXE", 12, TITLE_INK, { bold: true });
+    this.windowMetaText = this.makeText("", 12, TITLE_INK, { bold: true, originX: 1 });
+    this.statusText = this.makeText("", 12, INK, { bold: true, originY: 0.5 }).setDepth(4);
+
+    for (const label of ["LETTERS", "MISSES", "LEFT"]) {
+      this.hudLabels.push(
+        this.makeText(label, 12, INK_MUTED, { bold: true }).setDepth(2),
+      );
+      this.hudValues.push(
+        this.makeText("0", 16, INK, { family: "display", bold: true }).setDepth(2),
+      );
+    }
+
     this.buildCells();
     this.buildKeyboard();
-    this.toastText = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "11px", color: TEXT_INK, fontStyle: "bold" })
-      .setOrigin(0.5)
-      .setAlpha(0)
-      .setDepth(20);
-
     this.bindInput();
+
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -253,6 +452,67 @@ export class CrosswordMiniScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /* ------------------------------ construction ---------------------------- */
+
+  private makeText(
+    content: string,
+    size: UiSize,
+    color: number,
+    options: {
+      family?: "ui" | "display";
+      bold?: boolean;
+      originX?: number;
+      originY?: number;
+    } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      0,
+      0,
+      content,
+      pixelTextStyle(size, hex(color), { family: options.family, bold: options.bold }),
+    );
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
+  private buildCells(): void {
+    for (let index = 0; index < GRID_SIZE * GRID_SIZE; index += 1) {
+      const g = this.add.graphics();
+      const letter = this.makeText("", 24, INK, {
+        family: "display",
+        bold: true,
+        originX: 0.5,
+        originY: 0.5,
+      });
+      const num = this.makeText("", 12, INK_MUTED, { bold: true });
+      const zone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true });
+      zone.on("pointerdown", () => this.handleCellPointer(index));
+      const container = this.add.container(0, 0, [g, letter, num, zone]).setDepth(2);
+      this.cellNodes.push({ container, g, letter, num, zone, size: 10 });
+    }
+  }
+
+  private buildKeyboard(): void {
+    for (const row of KEY_ROWS) {
+      for (const key of row) {
+        const g = this.add.graphics();
+        const label = this.makeText(
+          key === "word" ? "Word" : key === "del" ? "Del" : key,
+          key === "word" || key === "del" ? 12 : 14,
+          INK,
+          { bold: true, originX: 0.5, originY: 0.5 },
+        );
+        const zone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true });
+        zone.on("pointerdown", () => this.pressKey(key));
+        zone.on("pointerover", () => this.hoverKey(key, true));
+        zone.on("pointerout", () => this.hoverKey(key, false));
+        const container = this.add.container(0, 0, [g, label, zone]).setDepth(2);
+        container.setVisible(this.keyboardVisible);
+        this.keyNodes.push({ container, g, label, zone, key, width: 10, height: 10 });
+      }
+    }
+  }
+
   /* ------------------------------ rendering ------------------------------ */
 
   private rebuildLevel(): void {
@@ -264,33 +524,27 @@ export class CrosswordMiniScene extends Phaser.Scene {
     for (const header of Object.values(this.clueHeaders)) header?.destroy();
     for (const node of [...this.clueNodes.across, ...this.clueNodes.down]) node.text.destroy();
     this.clueHeaders = {};
+    this.headerRects = {};
     this.clueNodes = { across: [], down: [] };
 
     for (const dir of ["across", "down"] as const) {
-      this.clueHeaders[dir] = this.add
-        .text(0, 0, dir === "across" ? "ACROSS" : "DOWN", {
-          fontFamily: MONO_FONT,
-          fontSize: "11px",
-          color: TEXT_ACCENT,
-          fontStyle: "bold",
-        })
-        .setOrigin(0, 0);
+      const header = this.makeText(dir === "across" ? "ACROSS" : "DOWN", 12, TITLE, {
+        bold: true,
+      }).setDepth(3);
+      this.clueHeaders[dir] = header;
       for (const slot of this.session.puzzle[dir]) {
-        const text = this.add
-          .text(0, 0, `${slot.n}. ${slot.clue}`, {
-            fontFamily: UI_FONT,
-            fontSize: "12px",
-            color: TEXT_INK,
-            wordWrap: { width: 160 },
-          })
-          .setOrigin(0, 0)
-          .setInteractive({ useHandCursor: true });
+        const text = this.makeText(`${slot.n}. ${slot.clue}`, 12, INK).setDepth(3);
+        text.setInteractive({ useHandCursor: true });
         text.on("pointerdown", () => {
           if (!this.canPlay()) return;
           this.session.selectCell(this.session.firstEmptyOf(slot), dir);
           this.render();
         });
-        this.clueNodes[dir].push({ slot, text });
+        this.clueNodes[dir].push({
+          slot,
+          text,
+          rect: { x: 0, y: 0, width: 0, height: 0 },
+        });
       }
     }
 
@@ -301,150 +555,215 @@ export class CrosswordMiniScene extends Phaser.Scene {
       this.session.levelIndex > CAMPAIGN_LEVELS
         ? `Endless ${this.session.levelIndex} - solve the 5x5 grid`
         : `Level ${this.session.levelIndex}/${CAMPAIGN_LEVELS} - solve the 5x5 grid`,
+      "info",
     );
   }
 
   private render(): void {
+    this.cellNodes.forEach((node, index) => this.paintCell(node, index));
+
     const session = this.session;
     const slot = session.currentSlot();
-    const wordCells = new Set<number>(slot ? slot.cells : []);
-    const peeking = session.isPeeking();
-    const playable = !session.over;
-
-    for (let i = 0; i < this.cellNodes.length; i += 1) {
-      const node = this.cellNodes[i];
-      if (!node) continue;
-      const black = session.puzzle.solution[i] === null;
-      if (black) {
-        node.bg.setFillStyle(BACKGROUND, 1).setStrokeStyle(1, BACKGROUND, 0);
-        node.letter.setText("");
-        node.num.setText("");
-        continue;
+    for (const dir of ["across", "down"] as const) {
+      const headerActive = slot !== null && slot.dir === dir && !session.over;
+      this.clueHeaders[dir]?.setColor(hex(headerActive ? TITLE : INK_MUTED));
+      for (const node of this.clueNodes[dir]) {
+        const done = node.slot.cells.every((cell) => session.filled[cell]);
+        const active = slot !== null && slot.dir === dir && slot.n === node.slot.n;
+        node.text.setColor(hex(active ? TITLE : done ? INK_MUTED : INK));
       }
+    }
+    this.drawClueMarks(slot);
+    for (const node of this.keyNodes) this.paintKey(node);
+    this.renderStatus();
+  }
 
-      const selected = i === session.sel && playable;
-      const inWord = wordCells.has(i) && i !== session.sel && playable;
-      const value = session.filled[i] ?? "";
-      const ghost = !value && peeking;
-      const flaring = this.flashIndex === i;
+  /**
+   * One grid cell. Shape-coding, never colour alone: the active slot carries
+   * a trailing bar in the slot direction, the selected cell gets a raised
+   * frame plus a direction arrow, filled letters get a tick stamp, a peeked
+   * ghost letter gets corner dots, and a miss gets a cross stamp.
+   */
+  private paintCell(node: CellNode, index: number): void {
+    const session = this.session;
+    const g = node.g;
+    const w = node.size;
+    const h = node.size;
+    g.clear();
+    if (w < 4 || h < 4) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
 
-      node.letter.setText(value || (ghost ? session.puzzle.solution[i] ?? "" : ""));
-      node.letter.setAlpha(ghost ? 0.4 : 1);
-      node.letter.setFontStyle(ghost ? "italic" : "bold");
-      node.letter.setColor(selected ? TEXT_ON_ACCENT : TEXT_INK);
-      node.num.setText(session.puzzle.numbers[i] ? String(session.puzzle.numbers[i]) : "");
-      node.num.setColor(selected ? TEXT_ON_ACCENT : TEXT_MUTED);
+    if (session.puzzle.solution[index] === null) {
+      ditherFill(g, x, y, w, h, INK, MIX.deepGray, DITHER.check25, 2);
+      pixelRect(g, x, y, w, 2, MIX.deepGray);
+      pixelRect(g, x, y, 2, h, MIX.deepGray);
+      if (w >= 40) pixelEllipseOutline(g, 0, 1, 4, 4, VGA.gray, 1);
+      node.letter.setText("");
+      node.num.setText("");
+      return;
+    }
 
-      node.bg.setFillStyle(
-        flaring ? DANGER : selected ? ACCENT : inWord ? ACCENT_SOFT : SURFACE,
-        1,
-      );
-      node.bg.setStrokeStyle(selected ? 2 : 1, flaring ? DANGER : selected ? ACCENT : EDGE, 1);
+    const slot = session.currentSlot();
+    const playable = !session.over;
+    const selected = playable && index === session.sel;
+    const inWord = playable && slot !== null && slot.cells.includes(index) && !selected;
+    const value = session.filled[index] ?? "";
+    const ghost = !value && session.isPeeking();
+    const wrongFlash = this.flashIndex === index;
+    const hintFlash = this.hintIndex === index && !wrongFlash;
+
+    if (wrongFlash) {
+      ditherFill(g, x + 1, y + 1, w - 2, h - 2, VGA.maroon, DANGER, DITHER.check50, 2);
+      drawCross(g, x, y, w, h, VGA.white);
+      bevelRect(g, x, y, w, h, { light: DANGER, dark: MIX.deepMaroon, thickness: 2 });
+    } else if (selected) {
+      bevelRect(g, x, y, w, h, {
+        fill: ACCENT,
+        light: CHROME_LIGHT,
+        dark: TITLE,
+        thickness: 2,
+      });
+      drawDirectionArrow(g, x + w - 8, y + h - 8, session.dir, VGA.white);
+      if (hintFlash) cornerBrackets(g, x, y, w, VGA.white);
+    } else {
+      wellRect(g, x, y, w, h, inWord ? SLOT_FACE : PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: w >= 40 ? 2 : 1,
+      });
+      if (inWord && slot) {
+        if (slot.dir === "across") {
+          pixelRect(g, x + 2, y + h - 6, w - 4, 4, ACCENT);
+        } else {
+          pixelRect(g, x + w - 6, y + 2, 4, h - 4, ACCENT);
+        }
+      }
+      if (hintFlash) {
+        ditherFill(g, x + 2, y + 2, w - 4, h - 4, VGA.white, GOOD, DITHER.check25, 2);
+        cornerBrackets(g, x, y, w, GOOD);
+      }
+    }
+
+    if (!selected && !wrongFlash && value) {
+      const tickX = x + w - (w >= 40 ? 9 : 7);
+      const tickY = y + (w >= 40 ? 9 : 7);
+      drawCheck(g, tickX, tickY, GOOD);
+    }
+    if (ghost && !selected && !wrongFlash) {
+      const dot = 3;
+      const inset = 3;
+      pixelRect(g, x + inset, y + inset, dot, dot, VGA.gray);
+      pixelRect(g, x + w - inset - dot, y + inset, dot, dot, VGA.gray);
+      pixelRect(g, x + inset, y + h - inset - dot, dot, dot, VGA.gray);
+      pixelRect(g, x + w - inset - dot, y + h - inset - dot, dot, dot, VGA.gray);
+    }
+
+    node.letter.setText(value || (ghost ? session.puzzle.solution[index] ?? "" : ""));
+    node.letter.setColor(hex(selected ? VGA.white : ghost ? INK_MUTED : INK));
+    node.num.setText(session.puzzle.numbers[index] ? String(session.puzzle.numbers[index]) : "");
+    node.num.setColor(hex(selected ? VGA.white : INK_MUTED));
+  }
+
+  /** Frame + arrow for the active clue, tick stamp for a completed clue. */
+  private drawClueMarks(slot: CrosswordSlot | null): void {
+    const g = this.clueMarkG;
+    if (!g) return;
+    g.clear();
+    const session = this.session;
+
+    if (slot && !session.over) {
+      const header = this.headerRects[slot.dir];
+      if (header && header.width > 4) {
+        pixelRect(g, header.x, header.y + header.height + 1, header.width, 3, ACCENT);
+      }
     }
 
     for (const dir of ["across", "down"] as const) {
       for (const node of this.clueNodes[dir]) {
+        const rect = node.rect;
+        if (rect.width <= 4 || rect.height <= 4 || !node.text.visible) continue;
+        const active = slot !== null && !session.over && slot.dir === dir && slot.n === node.slot.n;
         const done = node.slot.cells.every((cell) => session.filled[cell]);
-        const active = slot !== null && slot.dir === dir && slot.n === node.slot.n;
-        node.text.setColor(active ? TEXT_ACCENT : TEXT_INK);
-        node.text.setAlpha(done ? 0.5 : 1);
-      }
-    }
-
-    for (const node of this.keyNodes) {
-      node.bg.setAlpha(playable ? 1 : 0.4);
-      node.label.setAlpha(playable ? 1 : 0.4);
-    }
-  }
-
-  private drawBoard(): void {
-    const gfx = this.boardGfx;
-    if (!gfx) return;
-    const { gridLeft, gridTop, gridSize } = this.metrics;
-    gfx.clear();
-    gfx.fillStyle(SURFACE_MUTED, 1);
-    gfx.fillRoundedRect(gridLeft - 6, gridTop - 6, gridSize + 12, gridSize + 12, 12);
-    gfx.lineStyle(1, EDGE, 1);
-    gfx.strokeRoundedRect(gridLeft - 6, gridTop - 6, gridSize + 12, gridSize + 12, 12);
-  }
-
-  private positionCells(): void {
-    const { cell, gridLeft, gridTop } = this.metrics;
-    const inner = Math.max(8, cell - 4);
-    this.cellNodes.forEach((node, index) => {
-      const row = Math.floor(index / GRID_SIZE);
-      const col = index % GRID_SIZE;
-      node.container.setPosition(gridLeft + (col + 0.5) * cell, gridTop + (row + 0.5) * cell);
-      node.bg.setSize(inner, inner);
-      node.letter.setFontSize(Math.max(10, Math.floor(cell * 0.42)));
-      node.num
-        .setFontSize(Math.max(7, Math.floor(cell * 0.16)))
-        .setPosition(-inner / 2 + 3, -inner / 2 + 2);
-    });
-  }
-
-  private layoutClues(): void {
-    const { clueX, clueY, clueWidth, clueHeight } = this.metrics;
-    const gap = 10;
-    const columnWidth = Math.max(60, (clueWidth - gap) / 2);
-    const blocks: Array<{ dir: Direction; header: Phaser.GameObjects.Text | undefined; nodes: ClueNode[] }> = [
-      { dir: "across", header: this.clueHeaders.across, nodes: this.clueNodes.across },
-      { dir: "down", header: this.clueHeaders.down, nodes: this.clueNodes.down },
-    ];
-
-    const estimate = (text: string, font: number): number => {
-      const charsPerLine = Math.max(8, Math.floor(columnWidth / (font * 0.58)));
-      const lines = Math.max(1, Math.ceil(text.length / charsPerLine));
-      return lines * (font + 3);
-    };
-
-    let font = Phaser.Math.Clamp(Math.round(clueWidth * 0.03), 9, 13);
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      let needed = 0;
-      for (const block of blocks) {
-        let height = 18;
-        for (const node of block.nodes) height += estimate(node.text.text, font) + 5;
-        needed = Math.max(needed, height);
-      }
-      if (needed <= clueHeight || font <= 8) break;
-      font -= 1;
-    }
-
-    blocks.forEach((block, column) => {
-      const x = clueX + column * (columnWidth + gap);
-      let y = clueY;
-      block.header?.setPosition(x, y).setFontSize(Math.max(9, font - 1));
-      y += 18;
-      for (const node of block.nodes) {
-        node.text.setPosition(x, y).setFontSize(font).setWordWrapWidth(columnWidth).setLineSpacing(2);
-        node.text.setVisible(y < clueY + clueHeight + font);
-        y += estimate(node.text.text, font) + 5;
-      }
-    });
-  }
-
-  private layoutKeyboard(): void {
-    if (!this.keyboardVisible) return;
-    const width = this.scale.width;
-    const { keyTop, keyHeight } = this.metrics;
-    const gap = 4;
-    const unit = Math.min(46, (width - 28 - gap * 9) / 10);
-    KEY_ROWS.forEach((row, rowIndex) => {
-      const widths = row.map((key) => (key === "word" || key === "del" ? unit * 1.6 : unit));
-      const total = widths.reduce((sum, value) => sum + value, 0) + gap * (row.length - 1);
-      let x = width / 2 - total / 2;
-      const y = keyTop + rowIndex * (keyHeight + gap);
-      row.forEach((key, index) => {
-        const node = this.keyNodes.find((entry) => entry.key === key);
-        const keyWidth = widths[index] ?? unit;
-        if (node) {
-          node.container.setPosition(x + keyWidth / 2, y + keyHeight / 2);
-          node.bg.setSize(keyWidth, keyHeight);
-          node.label.setFontSize(Math.max(9, Math.round(keyHeight * 0.34)));
+        const midY = rect.y + Math.floor(rect.height / 2);
+        if (active) {
+          bevelRect(g, rect.x - 2, rect.y - 2, rect.width + 4, rect.height + 4, {
+            fill: SLOT_FACE,
+            light: CHROME_LIGHT,
+            dark: TITLE,
+            thickness: 2,
+            raised: false,
+          });
+          drawDirectionArrow(g, rect.x + 8, midY, dir, TITLE);
+        } else if (done) {
+          drawCheck(g, rect.x + rect.width - 8, midY, GOOD);
         }
-        x += keyWidth + gap;
-      });
-    });
+      }
+    }
+  }
+
+  private paintKey(node: KeyNode): void {
+    const g = node.g;
+    const w = node.width;
+    const h = node.height;
+    if (w <= 4 || h <= 4) return;
+    const playing = !this.session.over;
+    const hovered = playing && this.hoveredKey === node.key;
+
+    let face: number = CHROME;
+    let light: number = CHROME_LIGHT;
+    let dark: number = CHROME_DARK;
+    let labelColor: number = INK;
+    if (!playing) {
+      face = SLOT_FACE;
+      light = CHROME_LIGHT;
+      dark = VGA.silver;
+      labelColor = INK_MUTED;
+    } else if (node.key === "word") {
+      face = TITLE;
+      light = VGA.cyan;
+      dark = INK;
+      labelColor = TITLE_INK;
+    } else if (node.key === "del") {
+      face = VGA.maroon;
+      light = DANGER;
+      dark = MIX.deepMaroon;
+      labelColor = VGA.white;
+    } else if (hovered) {
+      face = PAPER;
+      light = CHROME_LIGHT;
+      dark = TITLE;
+    }
+
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    g.clear();
+    bevelRect(g, x, y, w, h, { fill: face, light, dark, thickness: 2 });
+    if (hovered && node.key !== "word" && node.key !== "del") {
+      pixelRect(g, x + 4, y + h - 6, w - 8, 2, ACCENT);
+    }
+    node.label.setColor(hex(labelColor));
+  }
+
+  /* --------------------------------- layout -------------------------------- */
+
+  private clueLines(textLength: number, columnWidth: number): number {
+    const charsPerLine = Math.max(8, Math.floor((columnWidth - 16) / 7.2));
+    return Math.max(1, Math.ceil(textLength / charsPerLine));
+  }
+
+  /** Height the two-column clue panel needs at a given column width. */
+  private estimateCluePanelHeight(columnWidth: number): number {
+    let needed = 18;
+    for (const dir of ["across", "down"] as const) {
+      let height = 0;
+      for (const slot of this.session.puzzle[dir]) {
+        const textLength = `${slot.n}. ${slot.clue}`.length;
+        height += this.clueLines(textLength, columnWidth) * 15 + 8;
+      }
+      needed = Math.max(needed, height);
+    }
+    return needed + 34;
   }
 
   private layout(): void {
@@ -452,62 +771,324 @@ export class CrosswordMiniScene extends Phaser.Scene {
     const height = this.scale.height;
     if (width < 2 || height < 2) return;
 
-    const margin = Phaser.Math.Clamp(Math.round(width * 0.02), 10, 18);
-    /* The shared touch pad floats over the bottom of the stage. */
-    const padBand = Math.min(150, Math.max(84, height * 0.17));
-    const contentH = Math.max(180, height - padBand);
-    const keyboardH = this.keyboardVisible ? Math.min(138, contentH * 0.32) : 0;
-    const boardH = Math.max(140, contentH - keyboardH);
-    const sideBySide = width >= 760 && width / height >= 1.05;
+    const padBand = this.padsVisible ? clampInt(height * 0.17, 84, 150) : 12;
+    const margin = width < 480 ? 8 : 16;
+    const availW = Math.max(240, width - margin * 2);
+    const availH = Math.max(220, height - padBand - margin * 2);
+    const winW = Math.min(availW, 880);
+    const winH = Math.min(availH, 720);
+    const winX = Math.floor((width - winW) / 2);
+    const winY = Math.max(margin, Math.floor((height - padBand - winH) / 2));
 
-    const gridSize = sideBySide
-      ? Math.max(160, Math.min(boardH - margin * 2, width * 0.5, 480))
-      : Math.max(140, Math.min(width - margin * 2, boardH * 0.54, 400));
-    const cell = gridSize / GRID_SIZE;
+    const innerX = winX + 9;
+    const innerY = winY + TITLE_H + 9;
+    const innerW = Math.max(160, winW - 18);
+    const innerH = Math.max(120, winH - TITLE_H - 18);
+    const gap = 6;
+    const statusH = 26;
 
-    let gridLeft: number;
-    let gridTop: number;
-    let clueX: number;
-    let clueY: number;
-    let clueWidth: number;
-    let clueHeight: number;
-
-    if (sideBySide) {
-      gridLeft = margin;
-      gridTop = Math.max(margin, (boardH - gridSize) / 2);
-      clueX = gridLeft + gridSize + margin;
-      clueY = margin;
-      clueWidth = Math.max(120, width - clueX - margin);
-      clueHeight = Math.max(80, boardH - margin * 2);
-    } else {
-      gridLeft = (width - gridSize) / 2;
-      gridTop = margin;
-      clueX = margin;
-      clueY = gridTop + gridSize + margin;
-      clueWidth = Math.max(120, width - margin * 2);
-      clueHeight = Math.max(60, boardH - clueY - margin);
+    let kbPlateH = 0;
+    let keyH = 0;
+    if (this.keyboardVisible) {
+      keyH = clampInt(innerH >= 520 ? 48 : innerH >= 400 ? 44 : 36, 32, 48);
+      kbPlateH = keyH * 3 + 8 + 12;
     }
 
+    const showHudWells = !this.keyboardVisible && innerH >= 430;
+    const hudH = showHudWells ? 40 : 0;
+
+    const statusRect: Rect = { x: innerX, y: innerY, width: innerW, height: statusH };
+    const hudY = innerY + statusH + gap;
+    const mainY = hudY + (hudH > 0 ? hudH + gap : 0);
+    const kbTop = innerY + innerH - kbPlateH;
+    const mainBottom = kbPlateH > 0 ? kbTop - gap : innerY + innerH;
+    const mainH = Math.max(120, mainBottom - mainY);
+
+    const hudWells: Rect[] = [];
+    if (showHudWells) {
+      const wellGap = 6;
+      const wellW = Math.floor((innerW - wellGap * 2) / 3);
+      for (let i = 0; i < 3; i += 1) {
+        hudWells.push({ x: innerX + i * (wellW + wellGap), y: hudY, width: wellW, height: hudH });
+      }
+    }
+
+    const sideBySide = innerW >= 620 && width >= 760 && width / Math.max(1, height) >= 1.05;
+
+    let gridPanel: Rect;
+    let cluePanel: Rect;
+    if (sideBySide) {
+      const gridPanelW = Math.floor((innerW - gap) * 0.54);
+      gridPanel = { x: innerX, y: mainY, width: gridPanelW, height: mainH };
+      cluePanel = {
+        x: innerX + gridPanelW + gap,
+        y: mainY,
+        width: innerW - gridPanelW - gap,
+        height: mainH,
+      };
+    } else {
+      const columnWidth = Math.max(80, Math.floor((innerW - 16 - gap) / 2));
+      const needed = this.estimateCluePanelHeight(columnWidth);
+      let clueH = clampInt(Math.min(needed, 176), 92, 176);
+      clueH = Math.min(clueH, Math.max(72, mainH - 150));
+      const gridPanelH = Math.max(80, mainH - gap - clueH);
+      gridPanel = { x: innerX, y: mainY, width: innerW, height: gridPanelH };
+      cluePanel = { x: innerX, y: mainY + gridPanelH + gap, width: innerW, height: mainH - gridPanelH - gap };
+    }
+
+    const rawGrid = Math.min(gridPanel.width - 18, gridPanel.height - 18, 560);
+    const cell = Math.max(20, Math.floor(rawGrid / GRID_SIZE));
+    const gridSize = cell * GRID_SIZE;
+    const gridX = gridPanel.x + Math.floor((gridPanel.width - gridSize) / 2);
+    const gridY = gridPanel.y + Math.floor((gridPanel.height - gridSize) / 2);
+
+    const kbPlate: Rect =
+      kbPlateH > 0
+        ? { x: innerX, y: kbTop, width: innerW, height: kbPlateH }
+        : { x: innerX, y: mainBottom, width: innerW, height: 0 };
+
     this.metrics = {
-      cell,
-      gridLeft,
-      gridTop,
+      winX,
+      winY,
+      winW,
+      winH,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      statusRect,
+      hudWells,
+      showHudWells,
+      gridPanel,
+      cluePanel,
+      kbPlate,
+      gridX,
+      gridY,
       gridSize,
-      clueX,
-      clueY,
-      clueWidth,
-      clueHeight,
-      keyTop: boardH + 4,
-      keyHeight: Math.max(24, (keyboardH - 16) / 3 - 4),
-      boardH,
+      cell,
+      keyH,
+      sideBySide,
     };
 
-    this.drawBoard();
+    this.desktop?.setSize(width, height);
+    this.windowTitleText?.setPosition(winX + 23, winY + 6);
+    this.windowMetaText?.setPosition(winX + winW - 9, winY + 6);
+    this.statusText?.setPosition(statusRect.x + 28, statusRect.y + Math.floor(statusH / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = hudWells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 3);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = hudWells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 16);
+    });
+
+    this.drawChrome();
     this.positionCells();
     this.layoutClues();
     this.layoutKeyboard();
-    this.toastText?.setPosition(width / 2, Math.max(20, boardH - 12));
     this.render();
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    const m = this.metrics;
+    const width = this.scale.width;
+    g.clear();
+
+    pixelEllipseOutline(g, 22, 22, 10, 10, FIELD_DEEP, 2);
+    pixelEllipseOutline(g, Math.max(0, width - 22), 22, 10, 10, FIELD_DEEP, 2);
+
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3, INK);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    const titleX = m.winX + 3;
+    const titleY = m.winY + 3;
+    const titleW = m.winW - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 2, INK);
+    stampSprite(g, TITLE_ICON, { "#": TITLE_INK }, titleX + 11, titleY + Math.floor(TITLE_H / 2), 1);
+
+    wellRect(g, m.statusRect.x, m.statusRect.y, m.statusRect.width, m.statusRect.height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    for (const well of m.hudWells) {
+      wellRect(g, well.x, well.y, well.width, well.height, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+
+    const gp = m.gridPanel;
+    bevelRect(g, gp.x, gp.y, gp.width, gp.height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    if (gp.width > 24 && gp.height > 24) {
+      ditherFill(g, gp.x + 2, gp.y + 2, gp.width - 4, gp.height - 4, CHROME, SLOT_FACE, DITHER.check25, 8);
+      fillPolygon(
+        g,
+        [
+          [gp.x + 6, gp.y + 6],
+          [gp.x + 22, gp.y + 6],
+          [gp.x + 6, gp.y + 22],
+        ],
+        ACCENT,
+      );
+      fillPolygon(
+        g,
+        [
+          [gp.x + gp.width - 6, gp.y + gp.height - 6],
+          [gp.x + gp.width - 22, gp.y + gp.height - 6],
+          [gp.x + gp.width - 6, gp.y + gp.height - 22],
+        ],
+        ACCENT,
+      );
+      ditherPolygon(
+        g,
+        [
+          [gp.x + 4, gp.y + gp.height - 4],
+          [gp.x + 36, gp.y + gp.height - 4],
+          [gp.x + 4, gp.y + gp.height - 36],
+        ],
+        CHROME_DARK,
+        { rowStep: 4, period: 8, duty: 4 },
+      );
+    }
+    wellRect(g, m.gridX - 6, m.gridY - 6, m.gridSize + 12, m.gridSize + 12, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    const cp = m.cluePanel;
+    wellRect(g, cp.x, cp.y, cp.width, cp.height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, cp.x + 8, cp.y + 4, cp.width - 16, 2, SLOT_FACE);
+
+    const kb = m.kbPlate;
+    if (kb.height > 16 && this.keyboardVisible) {
+      ditherFill(g, kb.x, kb.y, kb.width, kb.height, SLOT_FACE, CHROME, DITHER.check25, 2);
+      bevelRect(g, kb.x, kb.y, kb.width, kb.height, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+  }
+
+  private positionCells(): void {
+    const { cell, gridX, gridY } = this.metrics;
+    const inner = Math.max(8, cell - 4);
+    const letterSize = letterSizeForCell(cell);
+    this.cellNodes.forEach((node, index) => {
+      const row = Math.floor(index / GRID_SIZE);
+      const col = index % GRID_SIZE;
+      node.container.setPosition(gridX + (col + 0.5) * cell, gridY + (row + 0.5) * cell);
+      node.size = inner;
+      this.syncZone(node.zone, inner, inner);
+      node.letter.setFontSize(letterSize);
+      node.num.setFontSize(12).setPosition(-inner / 2 + 3, -inner / 2 + 2);
+    });
+  }
+
+  private layoutClues(): void {
+    const panel = this.metrics.cluePanel;
+    const gap = 10;
+    const pad = 8;
+    const availW = Math.max(80, panel.width - pad * 2);
+    const columnWidth = Math.max(60, Math.floor((availW - gap) / 2));
+    const headerH = 20;
+
+    const blocks = [
+      { dir: "across" as const, header: this.clueHeaders.across, nodes: this.clueNodes.across },
+      { dir: "down" as const, header: this.clueHeaders.down, nodes: this.clueNodes.down },
+    ];
+
+    blocks.forEach((block, column) => {
+      const x = panel.x + pad + column * (columnWidth + gap);
+      const y = panel.y + pad + 4;
+      block.header?.setPosition(x, y);
+      this.headerRects[block.dir] = {
+        x,
+        y,
+        width: block.dir === "across" ? 48 : 32,
+        height: 12,
+      };
+      let cy = y + headerH;
+      for (const node of block.nodes) {
+        const lines = this.clueLines(node.text.text.length, columnWidth);
+        const estH = lines * 15 + 3;
+        const rect: Rect = { x: x + 14, y: cy, width: columnWidth - 14, height: estH };
+        node.rect = rect;
+        const visible = rect.y + rect.height <= panel.y + panel.height - 4;
+        node.text.setVisible(visible);
+        node.text
+          .setPosition(rect.x + 4, cy)
+          .setFontSize(12)
+          .setWordWrapWidth(Math.max(40, rect.width - 20))
+          .setLineSpacing(2);
+        cy += estH + 5;
+      }
+    });
+  }
+
+  private layoutKeyboard(): void {
+    if (!this.keyboardVisible) return;
+    const plate = this.metrics.kbPlate;
+    const { keyH } = this.metrics;
+    const gap = 4;
+    const availW = Math.max(120, plate.width - 12);
+    const unit = clampInt(Math.min(46, (availW - gap * 9) / 10), 18, 46);
+    KEY_ROWS.forEach((row, rowIndex) => {
+      const widths = row.map((key) => (key === "word" || key === "del" ? Math.round(unit * 1.6) : unit));
+      const total = widths.reduce((sum, value) => sum + value, 0) + gap * (row.length - 1);
+      let x = plate.x + Math.floor((plate.width - total) / 2);
+      const y = plate.y + 6 + rowIndex * (keyH + gap);
+      row.forEach((key, index) => {
+        const node = this.keyNodes.find((entry) => entry.key === key);
+        const keyWidth = widths[index] ?? unit;
+        if (node) {
+          node.width = keyWidth;
+          node.height = keyH;
+          node.container.setPosition(x + Math.floor(keyWidth / 2), y + Math.floor(keyH / 2));
+          this.syncZone(node.zone, keyWidth, keyH);
+          node.label.setFontSize(
+            key === "word" || key === "del" || unit < 30 ? 12 : 14,
+          );
+        }
+        x += keyWidth + gap;
+      });
+    });
+  }
+
+  private syncZone(zone: Phaser.GameObjects.Zone, w: number, h: number): void {
+    zone.setSize(w, h);
+    const hitArea = zone.input?.hitArea;
+    if (hitArea instanceof Phaser.Geom.Rectangle) hitArea.setSize(w, h);
   }
 
   private updateHud(): void {
@@ -518,6 +1099,17 @@ export class CrosswordMiniScene extends Phaser.Scene {
     this.shell.setChip("left", String(session.left()));
     this.shell.setChip("best", session.bestLabel);
     this.shell.setChip("status", session.statusLabel);
+
+    const values = [String(session.score), String(session.misses), String(session.left())];
+    this.hudValues.forEach((text, index) => {
+      const value = values[index];
+      if (value !== undefined) text.setText(value);
+    });
+    this.windowMetaText?.setText(
+      session.levelIndex > CAMPAIGN_LEVELS
+        ? `ENDLESS ${session.levelIndex}`
+        : `LV ${session.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
   }
 
   /* -------------------------------- effects ------------------------------- */
@@ -534,39 +1126,89 @@ export class CrosswordMiniScene extends Phaser.Scene {
     });
   }
 
+  private flashHint(index: number): void {
+    this.cancelFlash();
+    this.hintIndex = index;
+    this.render();
+    this.hintTimer = this.time.delayedCall(1240, () => {
+      this.hintTimer = null;
+      if (this.hintIndex !== index) return;
+      this.hintIndex = null;
+      this.render();
+    });
+  }
+
   private cancelFlash(): void {
     this.flashTimer?.remove(false);
     this.flashTimer = null;
     this.flashIndex = null;
+    this.hintTimer?.remove(false);
+    this.hintTimer = null;
+    this.hintIndex = null;
   }
 
-  private flashHint(index: number): void {
-    const { cell, gridLeft, gridTop } = this.metrics;
-    const row = Math.floor(index / GRID_SIZE);
-    const col = index % GRID_SIZE;
-    const rect = this.add
-      .rectangle(gridLeft + col * cell + 2, gridTop + row * cell + 2, cell - 4, cell - 4)
-      .setOrigin(0, 0)
-      .setStrokeStyle(3, ACCENT, 1);
-    this.tweens.add({
-      targets: rect,
-      alpha: 0.15,
-      duration: 220,
-      yoyo: true,
-      repeat: 3,
-      onComplete: () => rect.destroy(),
-    });
-  }
-
-  private showToast(message: string): void {
-    const toast = this.toastText;
+  private showToast(message: string, tone: FeedbackTone = "info"): void {
+    const toast = this.statusText;
     if (!toast) return;
-    toast.setText(message).setAlpha(1);
+    this.toastActive = true;
+    this.toastTone = tone;
+    toast.setText(message);
+    this.paintStatusMark();
     this.toastTimer?.remove(false);
     this.toastTimer = this.time.delayedCall(1700, () => {
       this.toastTimer = null;
-      toast.setAlpha(0);
+      this.toastActive = false;
+      this.toastTone = "info";
+      this.renderStatus();
     });
+  }
+
+  private renderStatus(): void {
+    const text = this.statusText;
+    if (!text) return;
+    if (!this.toastActive) {
+      const session = this.session;
+      const slot = session.currentSlot();
+      if (session.over) {
+        text.setText("COMPLETE - ENTER FOR NEXT LEVEL");
+      } else if (slot) {
+        text.setText(`${slot.n} ${slot.dir.toUpperCase()} - ${slot.len} LETTERS`);
+      } else {
+        text.setText("TAP A CELL TO START");
+      }
+      text.setColor(hex(session.over ? GOOD : INK));
+    }
+    this.paintStatusMark();
+  }
+
+  /** Tone stamp at the left of the status well: check, cross or info bar. */
+  private paintStatusMark(): void {
+    const g = this.feedbackG;
+    if (!g) return;
+    g.clear();
+    const rect = this.metrics.statusRect;
+    if (rect.width <= 16 || rect.height <= 8) return;
+    const session = this.session;
+    const tone: FeedbackTone = this.toastActive
+      ? this.toastTone
+      : session.over
+        ? "good"
+        : "info";
+    const size = 16;
+    const x = rect.x + 5;
+    const y = rect.y + Math.floor((rect.height - size) / 2);
+    const cx = x + Math.floor(size / 2);
+    const cy = rect.y + Math.floor(rect.height / 2);
+    const face = tone === "good" ? GOOD : tone === "bad" ? VGA.maroon : TITLE;
+    pixelRect(g, x, y, size, size, face);
+    if (tone === "good") {
+      drawCheck(g, cx, cy, VGA.white);
+    } else if (tone === "bad") {
+      drawCross(g, x, y, size, size, VGA.white);
+    } else {
+      pixelRect(g, cx - 1, cy - 1, 2, 6, VGA.white);
+      pixelRect(g, cx - 1, cy - 5, 2, 2, VGA.white);
+    }
   }
 
   /* -------------------------------- result -------------------------------- */
@@ -604,7 +1246,7 @@ export class CrosswordMiniScene extends Phaser.Scene {
           onClick: () => this.nextLevel(),
         },
       ];
-      this.shell.showDialog("result", { title, body: parts.join(" · "), actions });
+      this.shell.showDialog("result", { title, body: parts.join(" \u00b7 "), actions });
     });
   }
 
@@ -623,45 +1265,6 @@ export class CrosswordMiniScene extends Phaser.Scene {
   }
 
   /* -------------------------------- input -------------------------------- */
-
-  private buildCells(): void {
-    for (let index = 0; index < GRID_SIZE * GRID_SIZE; index += 1) {
-      const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-      bg.setInteractive({ useHandCursor: true });
-      bg.on("pointerdown", () => this.handleCellPointer(index));
-      const letter = this.add
-        .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "18px", color: TEXT_INK, fontStyle: "bold" })
-        .setOrigin(0.5);
-      const num = this.add
-        .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "8px", color: TEXT_MUTED, fontStyle: "bold" })
-        .setOrigin(0, 0);
-      const container = this.add.container(0, 0, [bg, letter, num]);
-      this.cellNodes.push({ container, bg, letter, num });
-    }
-  }
-
-  private buildKeyboard(): void {
-    for (const row of KEY_ROWS) {
-      for (const key of row) {
-        const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-        bg.setInteractive({ useHandCursor: true });
-        bg.on("pointerdown", () => this.pressKey(key));
-        bg.on("pointerover", () => this.hoverKey(key, true));
-        bg.on("pointerout", () => this.hoverKey(key, false));
-        const label = this.add
-          .text(0, 0, key === "word" ? "Word" : key === "del" ? "Del" : key, {
-            fontFamily: UI_FONT,
-            fontSize: "12px",
-            color: TEXT_INK,
-            fontStyle: "bold",
-          })
-          .setOrigin(0.5);
-        const container = this.add.container(0, 0, [bg, label]);
-        container.setVisible(this.keyboardVisible);
-        this.keyNodes.push({ container, bg, label, key });
-      }
-    }
-  }
 
   private bindInput(): void {
     this.input.keyboard?.on("keydown", this.handleKey, this);
@@ -799,9 +1402,9 @@ export class CrosswordMiniScene extends Phaser.Scene {
   }
 
   private hoverKey(key: string, over: boolean): void {
+    this.hoveredKey = over ? key : this.hoveredKey === key ? null : this.hoveredKey;
     const node = this.keyNodes.find((entry) => entry.key === key);
-    if (!node || !this.canPlay()) return;
-    node.bg.setFillStyle(over ? SURFACE_MUTED : SURFACE);
+    if (node) this.paintKey(node);
   }
 
   private tryPlace(letter: string): void {
@@ -809,9 +1412,9 @@ export class CrosswordMiniScene extends Phaser.Scene {
     this.render();
     if (result.kind === "wrong") {
       this.flashCell(result.index);
-      this.showToast("Not quite - try another letter");
+      this.showToast("Not quite - try another letter", "bad");
     } else if (result.kind === "correct") {
-      this.showToast("Correct - keep going");
+      this.showToast("Correct - keep going", "good");
     }
   }
 

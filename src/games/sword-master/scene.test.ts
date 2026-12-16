@@ -82,9 +82,14 @@ vi.mock("phaser", () => {
       text: () => new Stub(),
       rectangle: () => new Stub(),
       circle: () => new Stub(),
+      tileSprite: () => new Stub(),
       zone: () => new Stub(),
     };
-    tweens = { add: () => ({ stop: () => undefined }) };
+    textures = {
+      exists: () => false,
+      createCanvas: () => null,
+    };
+    tweens = { add: () => ({ stop: () => undefined }), killAll: () => undefined };
     scale = { width: 960, height: 640, on: () => undefined, off: () => undefined };
     input = {
       keyboard: { on: () => undefined, removeAllListeners: () => undefined },
@@ -114,6 +119,7 @@ import type { SwordSession } from "./session";
 
 describe("sword-master scene", () => {
   it("renders the start, map, combat, reward and dialogs without a canvas", () => {
+    expect(swordMasterGame.meta.pixelArt).toBe(true);
     const shell = new GameShell({
       title: swordMasterGame.meta.name,
       chips: swordMasterGame.meta.hud?.map((chip) => ({

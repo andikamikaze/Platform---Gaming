@@ -106,7 +106,7 @@ class PeriodicQuizGame implements GameInstance {
       min: "1",
       max: String(unlocked),
       value: String(current),
-      style: "width:96px;padding:8px;border-radius:8px",
+      style: "width:96px;padding:8px",
     });
     const play = (index: number): void => {
       this.shell.hideDialog("levels");
@@ -198,6 +198,7 @@ export const periodicQuizGame: GameDefinition = {
     catLabel: "Educational",
     description:
       "Campaign periodic-table quiz: 100 handcrafted element levels, then endless generated element packs from level 101+.",
+    pixelArt: true,
     modes: ["solo", "room"],
     layouts: ["single"],
     maxPlayers: 4,

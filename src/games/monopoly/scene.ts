@@ -3,8 +3,30 @@
  * live in logic.ts; campaign progress lives in session.ts/levels.ts. This file
  * draws the 40-tile city board, tokens, dice and centre panel, and turns
  * pointer, keyboard and touch-pad input into actions.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, a silver
+ * board window over a sunken well, beveled deed cards with VGA group bars and
+ * stamped icons, chunky beveled tokens, pixel dice and sunken HUD wells. All
+ * rules, economy and AI stay in the session/logic modules.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
@@ -18,7 +40,6 @@ import {
   GROUPS,
   JAIL_TILE,
   MAX_PLAYER_SEATS,
-  SEAT_COLORS,
   canBuild,
   canSellHouse,
   canSellProp,
@@ -26,6 +47,7 @@ import {
   rentOf,
   type MonopolyAction,
   type MonopolyState,
+  type Tile,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
 import { MonopolySession, type MonopolyResult } from "./session";
@@ -33,25 +55,137 @@ import { MonopolySession, type MonopolyResult } from "./session";
 const BOARD_PX = 760;
 const CORNER_PX = 110;
 const EDGE_PX = 60;
+/** Silver frame drawn around the playfield, in board space. */
+const FRAME_PX = 10;
 
-const COLOR = {
-  bg: "#0b1120",
-  panel: "#0d1322",
-  tile: "#111827",
-  corner: "#141d33",
-  line: "#232c40",
-  ink: "#dbe1ea",
-  muted: "#8b93a7",
-  faint: "#5b6478",
-  accent: "#818cf8",
-  good: "#34d399",
-  bad: "#fca5a5",
-  amber: "#fbbf24",
-  blue: "#60a5fa",
-  pot: "#fcd34d",
+/* Monopoly has no cartridge entry yet, so this is the neutral fallback set. */
+const C = cartridge("monopoly");
+const ACCENT = C.accent;
+const REWARD = C.reward;
+
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+
+/* VGA reading of the eight property groups, in board order. */
+const GROUP_COLORS: readonly number[] = [
+  MIX.brown,
+  VGA.cyan,
+  VGA.magenta,
+  VGA.yellow,
+  VGA.red,
+  VGA.olive,
+  VGA.green,
+  VGA.blue,
+];
+
+/* VGA reading of the four seat colours (indigo, pink, amber, emerald). */
+const SEAT_VGA: readonly number[] = [VGA.blue, VGA.magenta, VGA.yellow, VGA.green];
+const SEAT_DARK: readonly number[] = [MIX.deepNavy, MIX.deepPurple, MIX.deepOlive, MIX.deepGreen];
+
+/* Chunky 1-bit deed and corner icons, stamped through stampSprite(). */
+const ICONS = {
+  track: [
+    "#########",
+    "#.......#",
+    "#########",
+    "..#...#..",
+    "..#...#..",
+    "#########",
+    "#.......#",
+    "#########",
+  ],
+  drop: [
+    "...#...",
+    "..###..",
+    "..###..",
+    ".#####.",
+    ".#####.",
+    "#######",
+    "#######",
+    ".#####.",
+    "..###..",
+  ],
+  bolt: [
+    "...###",
+    "..###.",
+    ".###..",
+    "####..",
+    "..###.",
+    "..###.",
+    ".###..",
+    "###...",
+    "##....",
+  ],
+  chest: [
+    "#########",
+    "#.......#",
+    "#.#####.#",
+    "#.#...#.#",
+    "#.#.#.#.#",
+    "#.#####.#",
+    "#.......#",
+    "#########",
+  ],
+  query: [
+    "..####..",
+    ".##..##.",
+    ".....##.",
+    "....##..",
+    "...##...",
+    "...##...",
+    "........",
+    "...##...",
+  ],
+  cash: [
+    "...##...",
+    "..####..",
+    ".#.#..#.",
+    ".#.#....",
+    "..###...",
+    "...#.#..",
+    ".#.#..#.",
+    "..####..",
+    "...##...",
+  ],
+  bars: [
+    "##########",
+    "#.##.##.##",
+    "#.##.##.##",
+    "##########",
+    "#.##.##.##",
+    "#.##.##.##",
+    "##########",
+    "#.##.##.##",
+    "#.##.##.##",
+    "##########",
+  ],
+  arrow: [
+    "........#",
+    ".......##",
+    "......###",
+    "#########",
+    "#########",
+    "......###",
+    ".......##",
+    "........#",
+  ],
+  car: [
+    "...#####...",
+    "..#######..",
+    ".#########.",
+    "##.##.##.##",
+    "###########",
+    ".#.......#.",
+  ],
 } as const;
-
-const SEAT_HEX = SEAT_COLORS.map((value) => Number.parseInt(value.slice(1), 16));
 
 const TOKEN_OFFSETS: readonly (readonly [number, number])[] = [
   [-14, -14],
@@ -115,8 +249,12 @@ function geo(i: number): TileRect {
   return { x: 650, y: CORNER_PX + (i - 31) * EDGE_PX, w: CORNER_PX, h: EDGE_PX, s: 3, corner: false };
 }
 
-function hexNumber(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16);
+/** Text area of an edge tile, excluding the group bar, owner strip and bevel. */
+function contentRect(r: TileRect): { x: number; y: number; w: number; h: number } {
+  if (r.s === 0) return { x: r.x + 1, y: r.y + 17, w: r.w - 2, h: r.h - 22 };
+  if (r.s === 2) return { x: r.x + 1, y: r.y + 6, w: r.w - 2, h: r.h - 23 };
+  if (r.s === 1) return { x: r.x + 4, y: r.y + 1, w: r.w - 14, h: r.h - 2 };
+  return { x: r.x + 11, y: r.y + 1, w: r.w - 16, h: r.h - 2 };
 }
 
 function money(n: number): string {
@@ -133,9 +271,11 @@ export class MonopolyScene extends Phaser.Scene {
   private readonly hooks: MonopolySceneHooks;
   readonly session: MonopolySession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardRoot: Phaser.GameObjects.Container | null = null;
   private tileGfx: Phaser.GameObjects.Graphics | null = null;
   private decorGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
   private diceGfx: Phaser.GameObjects.Graphics | null = null;
   private potText: Phaser.GameObjects.Text | null = null;
   private sumText: Phaser.GameObjects.Text | null = null;
@@ -143,6 +283,7 @@ export class MonopolyScene extends Phaser.Scene {
   private cityText: Phaser.GameObjects.Text | null = null;
   private cardText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private readonly seatTexts: Phaser.GameObjects.Text[] = [];
   private readonly tokens: Phaser.GameObjects.Container[] = [];
 
   private autoTimer: Phaser.Time.TimerEvent | null = null;
@@ -175,7 +316,9 @@ export class MonopolyScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COLOR.bg);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    const desktopKey = patternTexture(this, "monopoly-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2);
+    this.desktop = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, desktopKey).setOrigin(0, 0).setDepth(-1);
     this.boardRoot = this.add.container(0, 0);
     this.buildBoard();
     this.bindInput();
@@ -499,10 +642,13 @@ export class MonopolyScene extends Phaser.Scene {
   private layout(): void {
     if (!this.boardRoot) return;
     const { width, height } = this.scale;
+    this.desktop?.setSize(width, height);
     const reserve = Math.min(110, Math.max(64, height * 0.16));
-    const size = Math.max(220, Math.min(width - 12, height - reserve - 12));
-    const scale = size / BOARD_PX;
-    this.boardRoot.setPosition((width - size) / 2, Math.max(4, (height - reserve - size) / 2)).setScale(scale);
+    const outer = Math.max(220, Math.min(width - 12, height - reserve - 12));
+    const scale = outer / (BOARD_PX + FRAME_PX * 2);
+    const left = Math.max(4, (width - outer) / 2) + FRAME_PX * scale;
+    const top = Math.max(4, (height - reserve - outer) / 2) + FRAME_PX * scale;
+    this.boardRoot.setPosition(left, top).setScale(scale);
   }
 
   /* ---------------------------------- board --------------------------------- */
@@ -511,19 +657,19 @@ export class MonopolyScene extends Phaser.Scene {
     x: number,
     y: number,
     text: string,
-    size: number,
+    size: PixelTextSize,
     color: string,
     originX = 0.5,
     originY = 0.5,
     wrap = 0,
+    family: "ui" | "display" = "ui",
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
       .text(x, y, text, {
-        fontFamily: "ui-monospace, monospace",
-        fontSize: `${size}px`,
-        color,
+        ...pixelTextStyle(size, color, { family, bold }),
         align: "center",
-        ...(wrap > 0 ? { wordWrap: { width: wrap, useAdvancedWrap: true } } : {}),
+        ...(wrap > 0 ? { wordWrap: { width: wrap } } : {}),
       })
       .setOrigin(originX, originY);
     this.boardRoot?.add(node);
@@ -535,6 +681,7 @@ export class MonopolyScene extends Phaser.Scene {
     if (!root) return;
     root.removeAll(true);
     this.tokens.length = 0;
+    this.seatTexts.length = 0;
     this.tileGfx = this.add.graphics();
     root.add(this.tileGfx);
     this.drawTiles();
@@ -560,118 +707,233 @@ export class MonopolyScene extends Phaser.Scene {
     const g = this.tileGfx;
     if (!g) return;
     g.clear();
+    this.drawBoardFrame(g);
     const s = this.session.state;
     for (let i = 0; i < BOARD_TILES; i += 1) {
       const r = geo(i);
       const tile = s.tiles[i];
-      g.fillStyle(r.corner ? hexNumber(COLOR.corner) : hexNumber(COLOR.tile), 1);
-      g.fillRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 4);
-      g.lineStyle(1.2, hexNumber(COLOR.line), 1);
-      g.strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 4);
+      bevelRect(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, {
+        fill: r.corner ? CHROME : PAPER,
+        light: CHROME_LIGHT,
+        dark: r.corner ? CHROME_DARK : VGA.gray,
+        thickness: 2,
+      });
       if (!tile) continue;
-      const cx = r.x + r.w / 2;
-      const cy = r.y + r.h / 2;
-      const centerX = r.corner ? cx : r.s === 1 ? r.x + 47 : r.s === 3 ? r.x + 63 : cx;
       if (tile.t === "prop" && tile.g !== undefined) {
-        const color = hexNumber(GROUPS[tile.g]?.c ?? "#a1887f");
-        g.fillStyle(color, 0.9);
-        if (r.s === 0) g.fillRect(r.x + 1, r.y + 1, r.w - 2, 14);
-        else if (r.s === 2) g.fillRect(r.x + 1, r.y + r.h - 15, r.w - 2, 14);
-        else if (r.s === 1) g.fillRect(r.x + r.w - 15, r.y + 1, 14, r.h - 2);
-        else g.fillRect(r.x + 1, r.y + 1, 14, r.h - 2);
+        this.drawGroupBar(g, r, GROUP_COLORS[tile.g] ?? VGA.gray);
       }
-      if (r.corner) {
-        this.drawCorner(i, cx, cy);
-        continue;
-      }
-      const vertical = r.s === 0 || r.s === 2;
-      const words = (tile.name ?? "").split(" ");
-      if (tile.t === "prop") {
-        const nameSize = vertical ? 9 : 9.5;
-        if (vertical && words.length > 1) {
-          this.mkText(centerX, r.s === 0 ? r.y + 54 : r.y + 40, words[0] ?? "", nameSize, COLOR.ink);
-          this.mkText(centerX, r.s === 0 ? r.y + 66 : r.y + 52, words.slice(1).join(" "), nameSize, COLOR.ink);
-        } else {
-          this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 60 : r.y + 46) : cy - 5, tile.name ?? "", nameSize, COLOR.ink);
-        }
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 94 : r.y + 78) : cy + 12, money(tile.price ?? 0), 8, COLOR.muted);
-      } else if (tile.t === "rail" || tile.t === "util") {
-        const icon = tile.t === "rail" ? "\u2261" : /Water/.test(tile.name ?? "") ? "\u2248" : "\u26a1";
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 40 : r.y + 28) : cy - 18, icon, 17, tile.t === "rail" ? "#9fb4d9" : "#fde047");
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 64 : r.y + 50) : cy + 2, tile.name ?? "", 8, COLOR.ink);
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 82 : r.y + 64) : cy + 16, money(tile.price ?? 0), 8, COLOR.muted);
-      } else if (tile.t === "chance") {
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 36 : r.y + 24) : cy - 16, "?", 24, COLOR.amber);
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 66 : r.y + 48) : cy + 6, "CHANCE", 8, COLOR.muted);
-      } else if (tile.t === "chest") {
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 38 : r.y + 26) : cy - 16, "\u25a3", 20, COLOR.blue);
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 66 : r.y + 48) : cy + 6, "CHEST", 8, COLOR.muted);
-      } else if (tile.t === "tax") {
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 36 : r.y + 24) : cy - 16, "$", 18, COLOR.bad);
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 60 : r.y + 44) : cy + 2, tile.name ?? "", 8, COLOR.ink);
-        this.mkText(centerX, vertical ? (r.s === 0 ? r.y + 80 : r.y + 60) : cy + 16, `pay ${money(tile.amt ?? 0)}`, 8, COLOR.muted);
-      }
+      if (r.corner) this.drawCorner(g, i, r);
+      else this.drawEdgeTile(g, r, tile);
     }
   }
 
-  private drawCorner(i: number, cx: number, cy: number): void {
+  /** Silver board window with a hard shadow around a black sunken well. */
+  private drawBoardFrame(g: Phaser.GameObjects.Graphics): void {
+    const span = BOARD_PX + FRAME_PX * 2;
+    hardShadow(g, -FRAME_PX, -FRAME_PX, span, span, 3);
+    bevelRect(g, -FRAME_PX, -FRAME_PX, span, span, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+    bevelRect(g, -FRAME_PX + 3, -FRAME_PX + 3, span - 6, span - 6, {
+      raised: false,
+      fill: INK,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  /** Group colour strip on the inner edge of a property card. */
+  private drawGroupBar(g: Phaser.GameObjects.Graphics, r: TileRect, color: number): void {
+    const style = { fill: color, light: CHROME_LIGHT, dark: INK, thickness: 1 };
+    if (r.s === 0) bevelRect(g, r.x + 2, r.y + 2, r.w - 4, 14, style);
+    else if (r.s === 2) bevelRect(g, r.x + 2, r.y + r.h - 16, r.w - 4, 14, style);
+    else if (r.s === 1) bevelRect(g, r.x + r.w - 10, r.y + 2, 8, r.h - 4, style);
+    else bevelRect(g, r.x + 2, r.y + 2, 8, r.h - 4, style);
+  }
+
+  private drawEdgeTile(g: Phaser.GameObjects.Graphics, r: TileRect, tile: Tile): void {
+    const area = contentRect(r);
+    const cx = area.x + area.w / 2;
+
+    if (tile.t === "prop") {
+      this.mkText(cx, area.y + 1, tile.name ?? "", 12, hex(INK), 0.5, 0, area.w);
+      this.mkText(cx, area.y + area.h - 1, money(tile.price ?? 0), 12, hex(MUTED), 0.5, 1);
+      return;
+    }
+
+    const icon = this.tileIcon(tile);
+    const iconY = area.y + Math.round(area.h * 0.28);
+    if (icon) stampSprite(g, icon.rows, icon.palette, cx, iconY, 2);
+    this.mkText(cx, iconY + 14, icon?.label ?? (tile.name ?? ""), 12, hex(INK), 0.5, 0, area.w);
+    const bottom =
+      tile.t === "tax"
+        ? `pay ${money(tile.amt ?? 0)}`
+        : tile.t === "rail" || tile.t === "util"
+          ? money(tile.price ?? 0)
+          : "";
+    if (bottom) this.mkText(cx, area.y + area.h - 1, bottom, 12, hex(MUTED), 0.5, 1);
+  }
+
+  private tileIcon(
+    tile: Tile,
+  ): { rows: readonly string[]; palette: Record<string, number>; label: string } | null {
+    if (tile.t === "rail") return { rows: ICONS.track, palette: { "#": VGA.navy }, label: tile.name ?? "RAIL" };
+    if (tile.t === "util") {
+      return /Water/.test(tile.name ?? "")
+        ? { rows: ICONS.drop, palette: { "#": VGA.blue }, label: "WATER" }
+        : { rows: ICONS.bolt, palette: { "#": VGA.olive }, label: "POWER" };
+    }
+    if (tile.t === "chance") return { rows: ICONS.query, palette: { "#": VGA.olive }, label: "CHANCE" };
+    if (tile.t === "chest") return { rows: ICONS.chest, palette: { "#": VGA.green }, label: "CHEST" };
+    if (tile.t === "tax") return { rows: ICONS.cash, palette: { "#": VGA.maroon }, label: tile.name ?? "TAX" };
+    return null;
+  }
+
+  private drawCorner(g: Phaser.GameObjects.Graphics, i: number, r: TileRect): void {
+    const headerH = 18;
+    pixelRect(g, r.x + 3, r.y + 3, r.w - 6, headerH, TITLE);
+    pixelRect(g, r.x + 3, r.y + 3 + headerH, r.w - 6, 1, TITLE_DEEP);
+    const cx = r.x + r.w / 2;
+    const header =
+      i === 0
+        ? "GO"
+        : i === JAIL_TILE
+          ? "JAIL"
+          : i === FREE_PARKING_TILE
+            ? "FREE PARKING"
+            : i === GO_TO_JAIL_TILE
+              ? "GO TO JAIL"
+              : "";
+    this.mkText(cx, r.y + 3 + headerH / 2, header, 12, hex(VGA.white), 0.5, 0.5, 0, "ui", true);
+
+    const bodyY = r.y + 3 + headerH + 4;
     if (i === 0) {
-      this.mkText(cx, cy - 6, "GO", 26, COLOR.good);
-      this.mkText(cx, cy + 16, "collect $200", 8, COLOR.muted);
+      stampSprite(g, ICONS.arrow, { "#": VGA.green }, cx, bodyY + 20, 2);
+      this.mkText(cx, bodyY + 44, "collect $200", 12, hex(INK));
+      this.mkText(cx, bodyY + 62, "on passing", 12, hex(MUTED));
     } else if (i === JAIL_TILE) {
-      this.mkText(cx, cy - 16, "JAIL", 15, COLOR.bad);
-      this.mkText(cx, cy + 2, "just visiting", 8, COLOR.muted);
-      this.mkText(cx, cy + 22, "roll doubles / $50", 7.5, COLOR.faint);
+      stampSprite(g, ICONS.bars, { "#": VGA.maroon }, cx, bodyY + 20, 2);
+      this.mkText(cx, bodyY + 44, "just visiting", 12, hex(INK));
+      this.mkText(cx, bodyY + 62, "or pay $50", 12, hex(MUTED));
     } else if (i === FREE_PARKING_TILE) {
-      this.mkText(cx, cy - 16, "FREE", 14, "#93c5fd");
-      this.mkText(cx, cy + 1, "PARKING", 14, "#93c5fd");
-      this.mkText(cx, cy + 20, "wins the pot", 8, COLOR.muted);
-    } else if (i === GO_TO_JAIL_TILE) {
-      this.mkText(cx, cy - 14, "GO TO", 11, COLOR.bad);
-      this.mkText(cx, cy + 5, "JAIL", 17, COLOR.bad);
-      this.mkText(cx, cy + 26, "no GO salary", 7.5, COLOR.faint);
+      stampSprite(g, ICONS.car, { "#": VGA.navy }, cx, bodyY + 20, 2);
+      this.mkText(cx, bodyY + 44, "wins the pot", 12, hex(INK));
+      this.mkText(cx, bodyY + 62, "land here", 12, hex(MUTED));
+    } else {
+      stampSprite(g, ICONS.bars, { "#": VGA.maroon }, cx, bodyY + 20, 2);
+      this.mkText(cx, bodyY + 44, "no GO salary", 12, hex(INK));
+      this.mkText(cx, bodyY + 62, "straight in", 12, hex(MUTED));
     }
   }
 
   private drawCenter(): void {
+    // Silver window around a sunken well.
+    const frame = this.add.graphics();
+    this.boardRoot?.add(frame);
+    hardShadow(frame, 116, 116, 528, 528, 3);
+    bevelRect(frame, 116, 116, 528, 528, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(frame, 120, 120, 520, 520, {
+      raised: false,
+      fill: INK,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Dithered wallpaper field, tiled from the same pattern as the desktop.
+    const fieldKey = patternTexture(this, "monopoly-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2);
+    this.boardRoot?.add(this.add.tileSprite(122, 122, 516, 516, fieldKey).setOrigin(0, 0));
+
     const g = this.add.graphics();
     this.boardRoot?.add(g);
-    g.fillStyle(hexNumber(COLOR.panel), 1);
-    g.fillRoundedRect(116, 116, 528, 528, 18);
-    g.lineStyle(1.2, hexNumber(COLOR.line), 1);
-    g.strokeRoundedRect(116, 116, 528, 528, 18);
 
-    this.mkText(380, 206, "MONOPOLY", 32, "#ffffff");
-    this.mkText(380, 230, "RANDOM CITY EDITION", 10, COLOR.muted);
-    this.potText = this.mkText(380, 268, "", 15, COLOR.pot);
+    // Navy title bar with the wordmark.
+    pixelRect(g, 122, 122, 516, 52, TITLE);
+    pixelRect(g, 122, 172, 516, 2, TITLE_DEEP);
+
+    // Money and status wells: pot, seat ledger, roll readout, turn, message.
+    wellRect(g, 140, 186, 480, 26, PAPER);
+    for (let k = 0; k < MAX_PLAYER_SEATS; k += 1) {
+      if (!this.session.state.players[k]) continue;
+      wellRect(g, 140 + (k % 2) * 244, 220 + Math.floor(k / 2) * 30, 236, 26, PAPER);
+    }
+    wellRect(g, 140, 352, 480, 20, PAPER);
+    wellRect(g, 140, 378, 480, 30, PAPER);
+    wellRect(g, 140, 434, 480, 108, PAPER);
+    wellRect(g, 140, 576, 480, 28, CHROME, { light: CHROME_LIGHT, dark: CHROME_DARK });
+
+    this.mkText(380, 138, "MONOPOLY", 32, hex(VGA.white), 0.5, 0.5, 0, "display");
+    this.mkText(380, 162, "RANDOM CITY EDITION", 12, hex(MIX.silverLight));
+    this.mkText(380, 590, "TAP A TILE FOR ITS DEED \u00b7 TAP HERE FOR STANDINGS", 12, hex(MUTED));
+    this.potText = this.mkText(380, 199, "", 14, hex(VGA.maroon), 0.5, 0.5, 0, "ui", true);
+
+    this.hudGfx = this.add.graphics();
+    this.boardRoot?.add(this.hudGfx);
+    for (let k = 0; k < MAX_PLAYER_SEATS; k += 1) {
+      const x = 140 + (k % 2) * 244;
+      const y = 220 + Math.floor(k / 2) * 30;
+      this.seatTexts.push(this.mkText(x + 20, y + 13, "", 12, hex(INK), 0, 0.5));
+    }
 
     const zone = this.add.rectangle(380, 380, 520, 520, 0xffffff, 0.001).setInteractive({ useHandCursor: true });
     zone.on("pointerdown", () => this.onCenterClick());
     this.boardRoot?.add(zone);
 
+    this.sumText = this.mkText(380, 362, "", 12, hex(INK));
+    this.turnText = this.mkText(380, 393, "", 14, hex(INK), 0.5, 0.5, 0, "ui", true);
+    this.cityText = this.mkText(380, 420, "", 12, hex(MIX.silverLight));
+
     this.diceGfx = this.add.graphics();
     this.boardRoot?.add(this.diceGfx);
-    this.sumText = this.mkText(380, 416, "", 12, COLOR.muted);
-    this.turnText = this.mkText(380, 452, "", 16, "#c3cde2");
-    this.cityText = this.mkText(380, 478, "", 10, COLOR.faint);
-    this.cardText = this.mkText(380, 570, "", 12, "#c3cde2", 0.5, 0.5, 470);
-    this.toastText = this.mkText(380, 640, "", 11, COLOR.amber);
-    this.toastText.setAlpha(0);
+
+    this.cardText = this.mkText(380, 442, "", 12, hex(MUTED), 0.5, 0, 464);
+    this.toastText = this.add
+      .text(380, 560, "", {
+        ...pixelTextStyle(12, hex(INK), { bold: true }),
+        backgroundColor: hex(VGA.yellow),
+        padding: { left: 10, right: 10, top: 4, bottom: 4 },
+        align: "center",
+      })
+      .setOrigin(0.5)
+      .setAlpha(0);
+    this.boardRoot?.add(this.toastText);
   }
 
   private makeToken(seat: number): Phaser.GameObjects.Container {
-    const color = SEAT_HEX[seat] ?? 0x818cf8;
-    const circle = this.add.circle(0, 0, 10, color).setStrokeStyle(2.5, 0x0b0f17);
-    const name = this.session.state.names[seat] ?? "?";
-    const label = this.add
-      .text(0, 0.5, name.trim().charAt(0).toUpperCase() || "?", {
-        fontFamily: "ui-monospace, monospace",
-        fontSize: "10px",
-        fontStyle: "bold",
-        color: "#101828",
-      })
-      .setOrigin(0.5);
-    const token = this.add.container(0, 0, [circle, label]).setDepth(20);
+    const color = SEAT_VGA[seat] ?? VGA.blue;
+    const dark = SEAT_DARK[seat] ?? MIX.deepNavy;
+    const g = this.add.graphics();
+
+    // Chunky beveled pawn: hard ground shadow, stepped base, glossed body, head.
+    pixelEllipse(g, 1, 9, 9, 3, INK);
+    pixelEllipse(g, 0, 7, 8, 3, dark);
+    pixelEllipse(g, 0, 6, 7, 2, color);
+    fillPolygon(
+      g,
+      [
+        [-6, 7],
+        [6, 7],
+        [4, -4],
+        [-4, -4],
+      ],
+      color,
+    );
+    pixelRect(g, -6, 6, 13, 2, dark);
+    pixelRect(g, -4, -3, 2, 9, CHROME_LIGHT);
+    pixelEllipse(g, 0, -8, 5, 5, dark);
+    pixelEllipse(g, 0, -9, 4, 4, color);
+    pixelRect(g, -2, -12, 2, 2, CHROME_LIGHT);
+
+    const token = this.add.container(0, 0, [g]).setDepth(20);
     this.boardRoot?.add(token);
     return token;
   }
@@ -745,42 +1007,65 @@ export class MonopolyScene extends Phaser.Scene {
     s.tiles.forEach((t, i) => {
       const r = geo(i);
       if (t.owner !== null && (t.t === "prop" || t.t === "rail" || t.t === "util")) {
-        g.fillStyle(SEAT_HEX[t.owner] ?? 0x818cf8, 1);
-        if (r.s === 0) g.fillRoundedRect(r.x + 2, r.y + r.h - 5, r.w - 4, 3, 1.5);
-        else if (r.s === 2) g.fillRoundedRect(r.x + 2, r.y + 2, r.w - 4, 3, 1.5);
-        else if (r.s === 1) g.fillRoundedRect(r.x + 2, r.y + 2, 3, r.h - 4, 1.5);
-        else g.fillRoundedRect(r.x + r.w - 5, r.y + 2, 3, r.h - 4, 1.5);
+        const color = SEAT_VGA[t.owner] ?? VGA.blue;
+        if (r.s === 0) {
+          pixelRect(g, r.x + 1, r.y + r.h - 5, r.w - 2, 4, color);
+          pixelRect(g, r.x + 1, r.y + r.h - 5, r.w - 2, 1, CHROME_LIGHT);
+        } else if (r.s === 2) {
+          pixelRect(g, r.x + 1, r.y + 1, r.w - 2, 4, color);
+          pixelRect(g, r.x + 1, r.y + 4, r.w - 2, 1, CHROME_LIGHT);
+        } else if (r.s === 1) {
+          pixelRect(g, r.x + 1, r.y + 1, 4, r.h - 2, color);
+          pixelRect(g, r.x + 1, r.y + 1, 1, r.h - 2, CHROME_LIGHT);
+        } else {
+          pixelRect(g, r.x + r.w - 5, r.y + 1, 4, r.h - 2, color);
+          pixelRect(g, r.x + r.w - 5, r.y + 1, 1, r.h - 2, CHROME_LIGHT);
+        }
       }
       if (t.t === "prop" && t.level > 0) {
         const hotel = t.level === 5;
         const count = hotel ? 1 : t.level;
+        const size = hotel ? 7 : 5;
         for (let k = 0; k < count; k += 1) {
           const ratio = (k + 0.5) / count;
           let x: number;
           let y: number;
           if (r.s === 0) {
             x = r.x + ratio * r.w;
-            y = r.y + 8;
+            y = r.y + 9;
           } else if (r.s === 2) {
             x = r.x + ratio * r.w;
-            y = r.y + r.h - 8;
+            y = r.y + r.h - 9;
           } else if (r.s === 1) {
-            x = r.x + r.w - 8;
+            x = r.x + r.w - 6;
             y = r.y + ratio * r.h;
           } else {
-            x = r.x + 8;
+            x = r.x + 6;
             y = r.y + ratio * r.h;
           }
-          g.fillStyle(hotel ? 0xf87171 : 0x4ade80, 1);
-          g.fillRect(x - (hotel ? 4 : 2.5), y - (hotel ? 3.5 : 2.5), hotel ? 8 : 5, hotel ? 7 : 5);
+          const bx = Math.round(x - size / 2);
+          const by = Math.round(y - size / 2);
+          pixelRect(g, bx + 1, by + 1, size, size, INK);
+          pixelRect(g, bx, by, size, size, hotel ? VGA.red : VGA.green);
+          pixelRect(g, bx, by, size, 1, CHROME_LIGHT);
         }
       }
     });
-    if (this.selected !== null) {
-      const r = geo(this.selected);
-      g.lineStyle(2.5, hexNumber(COLOR.accent), 1);
-      g.strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 5);
-    }
+    if (this.selected !== null) this.outlineTile(g, geo(this.selected));
+  }
+
+  /** Double selection frame: black OS outline with a cyan inner marquee. */
+  private outlineTile(g: Phaser.GameObjects.Graphics, r: TileRect): void {
+    const o = 1;
+    pixelRect(g, r.x + o, r.y + o, r.w - 2 * o, 2, INK);
+    pixelRect(g, r.x + o, r.y + r.h - o - 2, r.w - 2 * o, 2, INK);
+    pixelRect(g, r.x + o, r.y + o, 2, r.h - 2 * o, INK);
+    pixelRect(g, r.x + r.w - o - 2, r.y + o, 2, r.h - 2 * o, INK);
+    const i = o + 2;
+    pixelRect(g, r.x + i, r.y + i, r.w - 2 * i, 2, ACCENT);
+    pixelRect(g, r.x + i, r.y + r.h - i - 2, r.w - 2 * i, 2, ACCENT);
+    pixelRect(g, r.x + i, r.y + i, 2, r.h - 2 * i, ACCENT);
+    pixelRect(g, r.x + r.w - i - 2, r.y + i, 2, r.h - 2 * i, ACCENT);
   }
 
   private placeToken(seat: number): void {
@@ -872,24 +1157,60 @@ export class MonopolyScene extends Phaser.Scene {
     const g = this.diceGfx;
     if (!g) return;
     g.clear();
-    this.drawDie(g, 330, 352, a);
-    this.drawDie(g, 430, 352, b);
+    const s = this.session.state;
+    const armed =
+      !this.shell.isPaused() &&
+      s.turn === this.session.humanSeat &&
+      (s.phase === "roll" || s.phase === "buy" || s.phase === "card");
+    this.drawDie(g, 330, 320, a, armed);
+    this.drawDie(g, 430, 320, b, armed);
   }
 
-  private drawDie(g: Phaser.GameObjects.Graphics, cx: number, cy: number, value: number): void {
-    g.fillStyle(0xf1f5f9, 1);
-    g.fillRoundedRect(cx - 28, cy - 28, 56, 56, 10);
-    g.lineStyle(2, 0x64748b, 1);
-    g.strokeRoundedRect(cx - 28, cy - 28, 56, 56, 10);
+  /** Raised silver die with a sunken paper face and chunky pit pips. */
+  private drawDie(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    value: number,
+    armed = false,
+  ): void {
+    const size = 52;
+    const x = cx - size / 2;
+    const y = cy - size / 2;
+    hardShadow(g, x, y, size, size, 2);
+    bevelRect(g, x, y, size, size, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+    wellRect(g, x + 4, y + 4, size - 8, size - 8, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME,
+      thickness: 1,
+    });
     for (const [px, py] of PIPS[value] ?? PIPS[1] ?? []) {
-      g.fillStyle(0x1e293b, 1);
-      g.fillCircle(cx + px * 11.5, cy + py * 11.5, 5.4);
+      const pipX = Math.round(cx + px * 13);
+      const pipY = Math.round(cy + py * 13);
+      wellRect(g, pipX - 4, pipY - 4, 8, 8, INK, {
+        light: CHROME,
+        dark: MIX.deepGray,
+        thickness: 1,
+      });
+    }
+    if (armed) {
+      const t = 2;
+      const o = 1;
+      pixelRect(g, x + o, y + o, size - o * 2, t, REWARD);
+      pixelRect(g, x + o, y + size - o - t, size - o * 2, t, REWARD);
+      pixelRect(g, x + o, y + o, t, size - o * 2, REWARD);
+      pixelRect(g, x + size - o - t, y + o, t, size - o * 2, REWARD);
     }
   }
 
   private syncCenter(): void {
     const s = this.session.state;
-    this.potText?.setText(s.pot > 0 ? `FREE PARKING POT ${money(s.pot)}` : "FREE PARKING POT EMPTY");
+    this.potText?.setText(s.pot > 0 ? `FREE PARKING POT  ${money(s.pot)}` : "FREE PARKING POT  EMPTY");
     this.turnText?.setText(
       s.phase === "over"
         ? s.winner !== null
@@ -904,26 +1225,63 @@ export class MonopolyScene extends Phaser.Scene {
       `Lv ${s.levelNum} \u00b7 ${s.levelName} \u00b7 ${DIFFS[s.difficulty].label.toLowerCase()}${s.cheat.free ? " \u00b7 free-build" : ""}`,
     );
     let text = "";
-    let color = "#c3cde2";
+    let color = hex(MUTED);
     if (s.phase === "card" && s.card) {
       const def = (s.card.deck === "C" ? CHANCE : CHEST)[s.card.i];
       text = `${s.card.deck === "C" ? "CHANCE" : "COMMUNITY CHEST"}: ${def?.txt ?? ""}`;
-      color = s.card.deck === "C" ? COLOR.amber : COLOR.blue;
+      color = s.card.deck === "C" ? hex(VGA.olive) : hex(VGA.navy);
     } else if (s.phase === "buy" && s.pending !== null) {
       const t = s.tiles[s.pending];
       text = `Buy ${t?.name ?? "this deed"} for ${money(t?.price ?? 0)}? Tap the tile or use Buy / Pass.`;
+      color = hex(INK);
     } else if (s.phase === "over") {
       text = `${s.winner !== null ? `${s.names[s.winner] ?? "Player"} wins` : "Game over"} \u2014 ${s.reason}`;
-      color = s.campaignResult === "win" ? COLOR.good : COLOR.bad;
+      color = s.campaignResult === "win" ? hex(VGA.green) : hex(VGA.maroon);
     } else if (s.turn === this.session.humanSeat && s.phase === "roll" && (s.players[this.session.humanSeat]?.jail ?? 0) > 0) {
       const p = s.players[this.session.humanSeat];
       text = `In Jail (${p?.jail ?? 0} tries) \u2014 roll doubles, or tap here to pay $50 / use a card.`;
-      color = COLOR.amber;
+      color = hex(VGA.maroon);
     } else {
       text = s.log[0]?.t ?? "";
-      color = COLOR.muted;
+      color = hex(MUTED);
     }
     this.cardText?.setText(text).setColor(color);
+    this.syncSeats();
+  }
+
+  /** Seat ledger: colour chip, cash and state flags in sunken cells. */
+  private syncSeats(): void {
+    const s = this.session.state;
+    const g = this.hudGfx;
+    g?.clear();
+    this.seatTexts.forEach((text, k) => {
+      const p = s.players[k];
+      if (!p) {
+        text.setText("");
+        return;
+      }
+      const x = 140 + (k % 2) * 244;
+      const y = 220 + Math.floor(k / 2) * 30;
+      const color = SEAT_VGA[k] ?? VGA.blue;
+      const dark = SEAT_DARK[k] ?? MIX.deepNavy;
+      if (g) {
+        pixelRect(g, x + 6, y + 8, 12, 10, dark);
+        pixelRect(g, x + 6, y + 8, 12, 2, CHROME_LIGHT);
+        pixelRect(g, x + 6, y + 8, 2, 10, CHROME_LIGHT);
+        pixelRect(g, x + 7, y + 10, 10, 6, color);
+        if (s.turn === k && s.phase !== "over") {
+          const t = 2;
+          pixelRect(g, x + 2, y + 2, 232, t, REWARD);
+          pixelRect(g, x + 2, y + 22, 232, t, REWARD);
+          pixelRect(g, x + 2, y + 2, t, 22, REWARD);
+          pixelRect(g, x + 232, y + 2, t, 22, REWARD);
+        }
+      }
+      const flags = p.bankrupt ? " OUT" : p.jail > 0 ? " JAIL" : "";
+      const name = (s.names[k] ?? `P${k + 1}`).slice(0, 10);
+      text.setText(`${name}  ${money(p.cash)}${flags}`);
+      text.setColor(hex(p.bankrupt ? MUTED : INK));
+    });
   }
 
   private syncToastAndFx(): void {
@@ -938,6 +1296,7 @@ export class MonopolyScene extends Phaser.Scene {
           alpha: 0,
           delay: 1500,
           duration: 500,
+          ease: (t: number) => Math.floor(t * 4) / 4,
         });
       }
     }
@@ -948,12 +1307,12 @@ export class MonopolyScene extends Phaser.Scene {
       if (!p || !this.boardRoot) continue;
       const r = geo(p.pos);
       const label = this.add
-        .text(r.x + r.w / 2, r.y + r.h / 2, `${effect.delta >= 0 ? "+" : "-"}${money(Math.abs(effect.delta))}`, {
-          fontFamily: "ui-monospace, monospace",
-          fontSize: "14px",
-          fontStyle: "bold",
-          color: effect.delta >= 0 ? COLOR.good : COLOR.bad,
-        })
+        .text(
+          r.x + r.w / 2,
+          r.y + r.h / 2,
+          `${effect.delta >= 0 ? "+" : "-"}${money(Math.abs(effect.delta))}`,
+          pixelTextStyle(14, hex(effect.delta >= 0 ? VGA.green : VGA.maroon), { bold: true }),
+        )
         .setOrigin(0.5);
       this.boardRoot.add(label);
       this.tweens.add({
@@ -961,7 +1320,7 @@ export class MonopolyScene extends Phaser.Scene {
         y: label.y - 42,
         alpha: 0,
         duration: 1000,
-        ease: "Cubic.easeOut",
+        ease: (t: number) => Math.floor(t * 4) / 4,
         onComplete: () => label.destroy(),
       });
     }
@@ -1070,10 +1429,16 @@ export class MonopolyScene extends Phaser.Scene {
         });
       }
     }
+    const swatch =
+      t.t === "prop" && t.g !== undefined
+        ? h("span", {
+            style: `display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;background:${hex(GROUP_COLORS[t.g] ?? VGA.gray)};border:1px solid #000`,
+          })
+        : null;
     const body = h(
       "div",
       {},
-      h("p", { text: `Owner: ${owner}${t.level > 0 ? ` \u00b7 ${t.level === 5 ? "hotel" : `${t.level} house(s)`}` : ""}` }),
+      h("p", {}, swatch, `Owner: ${owner}${t.level > 0 ? ` \u00b7 ${t.level === 5 ? "hotel" : `${t.level} house(s)`}` : ""}`),
       ...rows.map(([k, v]) => h("p", {}, h("b", { text: `${k}: ` }), v)),
     );
     this.shell.showDialog("deed", { title: `${t.name ?? "Tile"} (#${i})`, body, actions });

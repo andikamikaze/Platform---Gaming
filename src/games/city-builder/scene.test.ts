@@ -71,12 +71,39 @@ vi.mock("phaser", () => {
     }
   }
 
+  class TileSprite {
+    setOrigin(): this {
+      return this;
+    }
+    setDepth(): this {
+      return this;
+    }
+    setSize(): this {
+      return this;
+    }
+    setTexture(): this {
+      return this;
+    }
+  }
+
   class Scene {
+    private readonly made = new Set<string>();
     add = {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new TileSprite(),
       zone: () => new Stub(),
+    };
+    textures = {
+      exists: (key: string) => this.made.has(key),
+      createCanvas: (key: string) => {
+        this.made.add(key);
+        return {
+          context: { fillStyle: "", fillRect: () => undefined },
+          refresh: () => undefined,
+        };
+      },
     };
     scale = { width: 960, height: 600, on: () => undefined, off: () => undefined };
     input = {

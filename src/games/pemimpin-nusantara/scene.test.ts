@@ -32,6 +32,9 @@ vi.mock("phaser", () => {
     setAlpha(): this {
       return this;
     }
+    setDepth(): this {
+      return this;
+    }
     setInteractive(): this {
       return this;
     }
@@ -47,6 +50,9 @@ vi.mock("phaser", () => {
     setScale(): this {
       return this;
     }
+    setSize(): this {
+      return this;
+    }
     strokeRoundedRect(): this {
       return this;
     }
@@ -58,7 +64,10 @@ vi.mock("phaser", () => {
       graphics: () => new Stub(),
       rectangle: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
+      zone: () => new Stub(),
     };
+    textures = { exists: () => true, createCanvas: () => null };
     scale = { width: 800, height: 600, on: () => undefined, off: () => undefined };
     input = {
       keyboard: { on: () => undefined, off: () => undefined, addCapture: () => undefined },
@@ -186,6 +195,17 @@ describe("pemimpin-nusantara scene", () => {
     }
     view.tab = "desk";
     view.build();
+    shell.destroy();
+  });
+
+  it("renders the compact layout on short canvases", () => {
+    const { shell, scene } = mount();
+    const view = scene as unknown as SceneInternals;
+    const scale = (scene as unknown as { scale: { width: number; height: number } }).scale;
+    scale.width = 360;
+    scale.height = 360;
+    view.build();
+    expect(scene.session.state.phase).toBe("janji");
     shell.destroy();
   });
 

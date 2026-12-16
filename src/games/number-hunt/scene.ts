@@ -2,41 +2,71 @@
  * Phaser view for Number Hunt. All rules live in logic.ts/session.ts; this
  * file draws the secret-range console and turns keypad/keyboard/pad input
  * into guesses.
+ *
+ * Visuals follow the retro OS 9x system: a silver application panel floating
+ * on the teal desktop dither, paper wells for the number display, range and
+ * keypad, and bevel direction (raised keys, sunken cells) carrying depth.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./logic";
 import { NumberHuntSession, type HuntResult, levelLabel } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace";
+const C = cartridge("number-hunt");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const KEY = 0xffffff;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#f0b357";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#ff6b6b";
+/** Console colours: silver OS chrome around paper wells, navy/yellow hunt. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: C.paper,
+  ink: C.ink,
+  muted: MIX.inkMuted,
+  brand: C.field,
+  brandDeep: C.fieldDeep,
+  accent: C.reward,
+  ok: VGA.green,
+  warn: VGA.olive,
+  danger: C.danger,
+  maroon: VGA.maroon,
+  silverLight: MIX.silverLight,
+  gray: VGA.gray,
+} as const;
 
 type Tone = "neutral" | "up" | "down" | "ok" | "bad";
 
 interface KeyNode {
-  bg: Phaser.GameObjects.Rectangle;
+  /** Invisible interactive rectangle; the face is drawn in the graphics layer. */
+  hit: Phaser.GameObjects.Rectangle;
   label: Phaser.GameObjects.Text;
   key: string;
 }
 
 interface HistoryNode {
-  bg: Phaser.GameObjects.Rectangle;
   label: Phaser.GameObjects.Text;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 export interface NumberHuntSceneHooks {
@@ -60,6 +90,7 @@ const KEYPAD: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const MAX_DOTS = 16;
+const KEY_FLASH_MS = 140;
 
 /** Phaser view for Number Hunt; rules and campaign state live elsewhere. */
 export class NumberHuntScene extends Phaser.Scene {
@@ -67,27 +98,42 @@ export class NumberHuntScene extends Phaser.Scene {
   private readonly hooks: NumberHuntSceneHooks;
   private readonly session: NumberHuntSession;
 
-  private panel: Phaser.GameObjects.Rectangle | null = null;
+  private backdrop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private faces: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
   private displayText: Phaser.GameObjects.Text | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
-  private bar: Phaser.GameObjects.Graphics | null = null;
   private loText: Phaser.GameObjects.Text | null = null;
   private hiText: Phaser.GameObjects.Text | null = null;
-  private readonly dots: Phaser.GameObjects.Arc[] = [];
   private readonly historyNodes: HistoryNode[] = [];
   private readonly keys: KeyNode[] = [];
 
   private entry = "";
   private lastGuess: number | null = null;
   private pausedView = false;
+  private hoverKey: string | null = null;
+  private lastKey: string | null = null;
+  private flashTimer: Phaser.Time.TimerEvent | null = null;
 
   private centerX = 0;
+  private compact = false;
+  private gap = 8;
+  private panelBox: Box = { left: 0, top: 0, width: 0, height: 0 };
+  private headerBox: Box = { left: 0, top: 0, width: 0, height: 0 };
+  private displayBox: Box = { left: 0, top: 0, width: 0, height: 0 };
+  private hintBox: Box = { left: 0, top: 0, width: 0, height: 0 };
   private barLeft = 0;
   private barWidth = 0;
   private barY = 0;
+  private barTrackH = 16;
   private dotsY = 0;
   private histY = 0;
   private historyVisible = true;
+  private keyTop = 0;
+  private keypadH = 0;
+  private keyW = 0;
+  private keyH = 0;
 
   constructor(shell: GameShell, hooks: NumberHuntSceneHooks) {
     super("number-hunt");
@@ -100,35 +146,45 @@ export class NumberHuntScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.panel = this.add.rectangle(0, 0, 10, 10, PANEL, 0.9).setStrokeStyle(1, EDGE);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.backdrop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, "number-hunt-desktop", COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+    this.chrome = this.add.graphics();
+    this.faces = this.add.graphics();
+
+    this.titleText = this.add
+      .text(0, 0, "NUMBER HUNT", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5);
     this.displayText = this.add
-      .text(0, 0, "--", { fontFamily: MONO_FONT, fontSize: "48px", fontStyle: "bold", color: TEXT })
+      .text(0, 0, "--", pixelTextStyle(32, hex(COL.brand), { family: "display" }))
       .setOrigin(0.5);
     this.hintText = this.add
-      .text(0, 0, "", {
-        fontFamily: UI_FONT,
-        fontSize: "13px",
-        color: TEXT_MUTED,
-        align: "center",
-      })
-      .setOrigin(0.5);
-    this.bar = this.add.graphics();
-    this.loText = this.add
-      .text(0, 0, "1", { fontFamily: MONO_FONT, fontSize: "11px", fontStyle: "bold", color: TEXT })
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
       .setOrigin(0, 0.5);
+    this.loText = this.add
+      .text(0, 0, "1", pixelTextStyle(12, hex(COL.accent), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setShadow(1, 1, "#000000", 0, true, true);
     this.hiText = this.add
-      .text(0, 0, "100", { fontFamily: MONO_FONT, fontSize: "11px", fontStyle: "bold", color: TEXT })
-      .setOrigin(1, 0.5);
-    for (let index = 0; index < MAX_DOTS; index += 1) {
-      this.dots.push(this.add.circle(0, 0, 5, KEY, 0.12).setStrokeStyle(1, KEY, 0.2));
-    }
+      .text(0, 0, "100", pixelTextStyle(12, hex(COL.accent), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setShadow(1, 1, "#000000", 0, true, true);
+
     this.buildKeypad();
     this.layout();
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
+      this.flashTimer?.remove(false);
+      this.flashTimer = null;
       this.input.keyboard?.removeAllListeners();
     });
     this.resetHint();
@@ -194,7 +250,7 @@ export class NumberHuntScene extends Phaser.Scene {
 
   refillTriesCheat(): void {
     if (!this.session.refillTries()) return;
-    this.renderDots();
+    this.render();
     this.setHint("Tries refilled - keep guessing", "neutral");
   }
 
@@ -216,7 +272,7 @@ export class NumberHuntScene extends Phaser.Scene {
     this.setHint(`Find ${min}-${max} in ${attempts} tries`, "neutral");
   }
 
-  /* -------------------------------- rendering -------------------------------- */
+  /* --------------------------------- layout ---------------------------------- */
 
   private layout(): void {
     const { width, height } = this.scale;
@@ -225,73 +281,145 @@ export class NumberHuntScene extends Phaser.Scene {
     const padBand = Math.min(150, Math.max(92, height * 0.18));
     const usable = Math.max(200, height - padBand - 8);
     const contentW = Math.max(220, Math.min(width - margin * 2, 460));
-    const left = width / 2 - contentW / 2;
-    // Short landscape stages drop the history row and tighten every band.
-    const compact = usable < 380;
+    const left = Math.floor(width / 2 - contentW / 2);
+    // Short landscape stages drop the title bar and the history row.
+    const compact = usable < 420;
     const gap = compact ? 5 : 8;
+    const headerH = compact ? 0 : 20;
 
-    const displayH = compact
-      ? Math.max(30, Math.min(44, usable * 0.12))
-      : Math.max(40, Math.min(72, usable * 0.13));
-    const hintH = compact ? 16 : 22;
+    const displayH = Math.round(
+      compact ? Math.max(30, Math.min(44, usable * 0.12)) : Math.max(40, Math.min(72, usable * 0.13)),
+    );
+    const hintH = compact ? 20 : 24;
     const barH = compact ? 22 : 30;
     const dotsH = compact ? 10 : 16;
     const histH = compact ? 0 : 28;
     const fixed = displayH + hintH + barH + dotsH + histH + gap * 5;
-    const keypadH = Math.min(compact ? 220 : 260, Math.max(88, usable - fixed - 12));
-    const keyH = Math.max(compact ? 18 : 24, (keypadH - gap * 3) / 4);
-    const keyW = (contentW - gap * 2) / 3;
-    const totalH = fixed + keypadH;
-    const top = Math.max(6, (usable - totalH) / 2);
+    const keypadH = Math.min(compact ? 220 : 260, Math.max(88, Math.floor(usable - fixed - headerH - 12)));
+    const keyH = Math.max(compact ? 18 : 24, Math.floor((keypadH - gap * 3) / 4));
+    const keyW = Math.floor((contentW - gap * 2) / 3);
+    const totalH = headerH + fixed + keypadH;
+    const top = Math.max(10, Math.floor((usable - totalH) / 2));
 
-    let y = top;
-    const displayY = y + displayH / 2;
+    this.compact = compact;
+    this.gap = gap;
+    this.centerX = Math.floor(width / 2);
+    this.panelBox = { left: left - 10, top: top - 10, width: contentW + 20, height: totalH + 20 };
+    this.headerBox =
+      headerH > 0 ? { left: left - 6, top: top - 6, width: contentW + 12, height: 16 } : { left, top, width: 0, height: 0 };
+
+    let y = top + headerH;
+    this.displayBox = { left, top: y, width: contentW, height: displayH };
     y += displayH + gap;
-    const hintY = y + hintH / 2;
+    this.hintBox = { left, top: y, width: contentW, height: hintH };
     y += hintH + gap;
-    const barY = y + barH / 2;
+    this.barLeft = left + 8;
+    this.barWidth = contentW - 16;
+    this.barY = y + Math.floor(barH / 2);
+    this.barTrackH = Math.min(20, barH);
     y += barH + gap;
-    const dotsY = y + dotsH / 2;
+    this.dotsY = y + Math.floor(dotsH / 2);
     y += dotsH + gap;
-    const histY = y + histH / 2;
-    y += histH + gap;
-    const keypadTop = y;
-
-    this.centerX = width / 2;
-    this.barLeft = left + 4;
-    this.barWidth = contentW - 8;
-    this.barY = barY;
-    this.dotsY = dotsY;
-    this.histY = histY;
+    this.histY = y + Math.floor(histH / 2);
     this.historyVisible = histH > 0;
+    y += histH + gap;
+    this.keyTop = y;
+    this.keypadH = keypadH;
+    this.keyW = keyW;
+    this.keyH = keyH;
 
+    this.backdrop?.setPosition(0, 0).setSize(width, height);
+    this.titleText
+      ?.setVisible(!compact)
+      .setPosition(this.headerBox.left + 20, this.headerBox.top + Math.floor(this.headerBox.height / 2));
     this.displayText
-      ?.setPosition(this.centerX, displayY)
-      .setFontSize(Math.max(26, Math.min(58, displayH * 0.8)));
+      ?.setFontSize(compact ? 24 : 32)
+      .setPosition(this.centerX, this.displayBox.top + Math.floor(this.displayBox.height / 2));
     this.hintText
-      ?.setPosition(this.centerX, hintY)
-      .setFontSize(compact ? 11 : 13)
-      .setWordWrapWidth(contentW - 8);
-    this.loText?.setPosition(this.barLeft + 8, barY);
-    this.hiText?.setPosition(this.barLeft + this.barWidth - 8, barY);
-
-    this.panel?.setPosition(this.centerX, top + totalH / 2).setSize(contentW + 20, totalH + 20);
+      ?.setFontSize(12)
+      .setPosition(this.hintBox.left + 8, this.hintBox.top + Math.floor(this.hintBox.height / 2))
+      .setWordWrapWidth(this.hintBox.width - 16);
+    this.loText?.setPosition(this.barLeft + 6, this.barY);
+    this.hiText?.setPosition(this.barLeft + this.barWidth - 6, this.barY);
 
     for (let index = 0; index < this.keys.length; index += 1) {
       const node = this.keys[index];
       if (!node) continue;
       const row = Math.floor(index / 3);
       const col = index % 3;
-      node.bg
-        .setPosition(left + col * (keyW + gap) + keyW / 2, keypadTop + row * (keyH + gap) + keyH / 2)
-        .setSize(keyW, keyH);
-      node.label.setFontSize(Math.max(11, Math.min(22, keyH * 0.42)));
+      const cx = left + col * (keyW + gap) + Math.floor(keyW / 2);
+      const cy = this.keyTop + row * (keyH + gap) + Math.floor(keyH / 2);
+      node.hit.setPosition(cx, cy).setSize(keyW, keyH);
+      // Shape.setSize does not resize the interactive hit area, so sync it.
+      const input = node.hit.input;
+      if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(keyW, keyH);
+      node.label.setPosition(cx, cy).setFontSize(compact ? 12 : 16);
     }
 
+    this.drawChrome();
     this.render();
   }
 
+  /* --------------------------------- chrome ---------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    g.clear();
+
+    const panel = this.panelBox;
+    hardShadow(g, panel.left + 2, panel.top + 2, panel.width, panel.height, 2);
+    bevelRect(g, panel.left, panel.top, panel.width, panel.height, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, panel.left + 2, panel.top + 2, panel.width - 4, panel.height - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    const header = this.headerBox;
+    if (header.height > 0) {
+      pixelRect(g, header.left, header.top, header.width, header.height, COL.brand);
+      pixelRect(g, header.left, header.top + header.height - 1, header.width, 1, COL.brandDeep);
+      // 8x8 target mark: yellow ring over the navy strip.
+      const ix = header.left + 6;
+      const iy = header.top + Math.floor((header.height - 8) / 2);
+      pixelRect(g, ix, iy, 8, 8, COL.accent);
+      pixelRect(g, ix + 2, iy + 2, 4, 4, COL.brand);
+      pixelRect(g, ix + 3, iy + 3, 2, 2, COL.accent);
+    }
+
+    // Paper wells: number display, hint line, range track and keypad tray.
+    wellRect(g, this.displayBox.left, this.displayBox.top, this.displayBox.width, this.displayBox.height, COL.paper);
+    pixelRect(
+      g,
+      this.displayBox.left + 2,
+      this.displayBox.top + this.displayBox.height - 3,
+      this.displayBox.width - 4,
+      1,
+      COL.silverLight,
+    );
+    wellRect(g, this.hintBox.left, this.hintBox.top, this.hintBox.width, this.hintBox.height, COL.paper);
+    wellRect(
+      g,
+      this.barLeft,
+      this.barY - Math.floor(this.barTrackH / 2),
+      this.barWidth,
+      this.barTrackH,
+      COL.paper,
+    );
+    wellRect(g, this.displayBox.left - 4, this.keyTop - 4, this.displayBox.width + 8, this.keypadH + 8, COL.paper);
+  }
+
+  /* --------------------------------- render ---------------------------------- */
+
   private render(): void {
+    this.faces?.clear();
     this.renderDisplay();
     this.renderBar();
     this.renderDots();
@@ -302,104 +430,176 @@ export class NumberHuntScene extends Phaser.Scene {
 
   private renderDisplay(): void {
     const shown = this.entry || (this.lastGuess === null ? "--" : String(this.lastGuess));
-    this.displayText?.setText(shown).setColor(this.entry ? TEXT : TEXT_MUTED);
+    const color = this.entry ? COL.brand : this.lastGuess === null ? COL.gray : COL.muted;
+    this.displayText?.setText(shown).setColor(hex(color));
+
+    // Terminal-style caret under the typed digits, drawn as a pixel run.
+    const text = this.displayText;
+    const g = this.faces;
+    if (!text || !g || !this.entry) return;
+    const caretX = Math.round(text.x + text.width / 2 + 6);
+    const caretY = Math.round(text.y + text.height / 2 - 4);
+    pixelRect(g, caretX, caretY, 10, 3, COL.accent);
   }
 
   private renderBar(): void {
-    const graphics = this.bar;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.faces;
+    if (!g) return;
     const { min, max, range } = this.session.state;
     const span = Math.max(1, max - min);
-    const x0 = this.barLeft + ((range[0] - min) / span) * this.barWidth;
-    const rawW = ((range[1] - range[0] + 1) / span) * this.barWidth;
-    const offset = Math.max(0, Math.min(this.barWidth - 6, x0 - this.barLeft));
-    const fillW = Math.max(6, Math.min(this.barWidth - offset, rawW));
+    const innerX = this.barLeft + 2;
+    const innerY = this.barY - Math.floor(this.barTrackH / 2) + 2;
+    const innerW = this.barWidth - 4;
+    const innerH = this.barTrackH - 4;
+    if (innerW <= 0 || innerH <= 0) return;
 
-    graphics.fillStyle(KEY, 0.08);
-    graphics.fillRoundedRect(this.barLeft, this.barY - 8, this.barWidth, 16, 8);
-    graphics.fillStyle(ACCENT, 0.85);
-    graphics.fillRoundedRect(this.barLeft + offset, this.barY - 8, fillW, 16, 8);
+    // Ruled-out numbers stay as a paper dither; the live range is solid navy.
+    ditherFill(g, innerX, innerY, innerW, innerH, COL.paper, COL.silverLight, DITHER.check25, 2);
+    const x0 = innerX + Math.round(((range[0] - min) / span) * innerW);
+    const rawW = Math.round(((range[1] - range[0] + 1) / span) * innerW);
+    const offset = Math.max(0, Math.min(innerW - 4, x0 - innerX));
+    const fillW = Math.max(4, Math.min(innerW - offset, rawW));
+    pixelRect(g, innerX + offset, innerY, fillW, innerH, COL.brand);
+    pixelRect(g, innerX + offset, innerY + innerH - 1, fillW, 1, COL.brandDeep);
 
-    this.loText
-      ?.setText(String(range[0]))
-      .setX(Math.min(this.barLeft + this.barWidth - 8, Math.max(this.barLeft + 8, x0 + 4)));
-    this.hiText
-      ?.setText(String(range[1]))
-      .setX(Math.max(this.barLeft + 8, Math.min(this.barLeft + this.barWidth - 8, x0 + fillW - 4)));
+    if (this.lastGuess !== null && this.lastGuess >= min && this.lastGuess <= max) {
+      const tickX = innerX + Math.round(((this.lastGuess - min) / span) * (innerW - 2));
+      pixelRect(g, Math.max(innerX, Math.min(innerX + innerW - 2, tickX)), innerY, 2, innerH, COL.accent);
+    }
+
+    // One centred label once the live range is too narrow for two end labels.
+    const narrow = range[1] - range[0] <= 0 || fillW < 48;
+    if (narrow) {
+      this.loText
+        ?.setText(range[0] === range[1] ? String(range[0]) : `${range[0]}-${range[1]}`)
+        .setOrigin(0.5, 0.5)
+        .setX(Math.min(this.barLeft + this.barWidth - 20, Math.max(this.barLeft + 20, x0 + Math.floor(fillW / 2))));
+      this.hiText?.setVisible(false).setText(String(range[1]));
+    } else {
+      this.loText
+        ?.setText(String(range[0]))
+        .setOrigin(0, 0.5)
+        .setX(Math.min(this.barLeft + this.barWidth - 8, Math.max(this.barLeft + 8, x0 + 4)));
+      this.hiText
+        ?.setVisible(true)
+        .setText(String(range[1]))
+        .setX(Math.max(this.barLeft + 8, Math.min(this.barLeft + this.barWidth - 8, x0 + fillW - 4)));
+    }
   }
 
   private renderDots(): void {
-    const attempts = Math.min(this.dots.length, this.session.state.attempts);
+    const g = this.faces;
+    if (!g) return;
+    const attempts = Math.min(MAX_DOTS, this.session.state.attempts);
     const tries = this.session.state.tries;
-    const spacing = 16;
-    const startX = this.centerX - ((attempts - 1) * spacing) / 2;
-    for (let index = 0; index < this.dots.length; index += 1) {
-      const dot = this.dots[index];
-      if (!dot) continue;
-      const visible = index < attempts;
-      dot.setVisible(visible);
-      if (!visible) continue;
+    const cell = this.compact ? 8 : 10;
+    const spacing = this.compact ? 12 : 16;
+    const startX = this.centerX - Math.floor(((attempts - 1) * spacing) / 2);
+    for (let index = 0; index < attempts; index += 1) {
+      const x = startX + index * spacing - Math.floor(cell / 2);
+      const y = this.dotsY - Math.floor(cell / 2);
       const used = index < tries;
-      dot.setPosition(startX + index * spacing, this.dotsY);
-      dot.setFillStyle(used ? WARNING : KEY, used ? 1 : 0.12);
-      dot.setStrokeStyle(1, used ? 0xb45309 : KEY, used ? 1 : 0.2);
+      bevelRect(g, x, y, cell, cell, {
+        raised: false,
+        fill: used ? COL.accent : COL.paper,
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 1,
+      });
     }
   }
 
   private renderHistory(): void {
-    for (const node of this.historyNodes) {
-      node.bg.destroy();
-      node.label.destroy();
-    }
+    for (const node of this.historyNodes) node.label.destroy();
     this.historyNodes.length = 0;
     if (!this.historyVisible) return;
-
     const history = this.session.state.history;
     if (history.length === 0) return;
+    const g = this.faces;
+    if (!g) return;
 
-    const chipH = 22;
-    const chipW = Math.max(46, 30 + String(this.session.state.max).length * 7);
+    const chipH = 20;
+    const chipW = Math.max(48, 34 + String(this.session.state.max).length * 7);
     const spacing = 6;
     const maxChips = Math.max(1, Math.floor((this.barWidth + spacing) / (chipW + spacing)));
     const shown = history.slice(-maxChips);
     const total = shown.length * (chipW + spacing) - spacing;
-    let x = this.centerX - total / 2 + chipW / 2;
+    let x = this.centerX - Math.floor(total / 2) + Math.floor(chipW / 2);
 
     for (const item of shown) {
+      const fill = item.hint === "correct" ? COL.ok : item.hint === "higher" ? COL.brand : COL.maroon;
+      const light = item.hint === "correct" ? VGA.lime : item.hint === "higher" ? VGA.blue : VGA.red;
+      bevelRect(g, x - Math.floor(chipW / 2), this.histY - Math.floor(chipH / 2), chipW, chipH, {
+        fill,
+        light,
+        dark: MIX.deepGray,
+        thickness: 2,
+      });
       const symbol = item.hint === "higher" ? "\u25b2" : item.hint === "lower" ? "\u25bc" : "\u2713";
-      const color = item.hint === "lower" ? DANGER : SUCCESS;
-      const textColor = item.hint === "lower" ? TEXT_DANGER : TEXT_SUCCESS;
-      const bg = this.add
-        .rectangle(x, this.histY, chipW, chipH, KEY, 0.06)
-        .setStrokeStyle(1, color, 0.5);
       const label = this.add
-        .text(x, this.histY, `${item.n} ${symbol}`, {
-          fontFamily: MONO_FONT,
-          fontSize: "11px",
-          fontStyle: "bold",
-          color: textColor,
-        })
+        .text(
+          x,
+          this.histY,
+          `${item.n} ${symbol}`,
+          pixelTextStyle(12, hex(item.hint === "higher" ? COL.accent : VGA.white), { bold: true }),
+        )
         .setOrigin(0.5);
-      this.historyNodes.push({ bg, label });
+      this.historyNodes.push({ label });
       x += chipW + spacing;
     }
   }
 
   private renderKeys(): void {
-    for (const node of this.keys) {
-      if (node.key === "ok") {
-        const active = this.entry.length > 0;
-        node.bg
-          .setFillStyle(active ? ACCENT : 0x1e293b, 1)
-          .setStrokeStyle(1, active ? ACCENT : EDGE, 1);
-        node.label.setColor(active ? "#04121f" : TEXT_MUTED);
-      } else {
-        node.bg.setFillStyle(KEY, 0.08).setStrokeStyle(1, EDGE, 1);
-        node.label.setColor(TEXT);
+    const g = this.faces;
+    if (!g) return;
+    for (let index = 0; index < this.keys.length; index += 1) {
+      const node = this.keys[index];
+      if (!node) continue;
+      const row = Math.floor(index / 3);
+      const col = index % 3;
+      const x = this.displayBox.left + col * (this.keyW + this.gap);
+      const y = this.keyTop + row * (this.keyH + this.gap);
+
+      const isOk = node.key === "ok";
+      const isDel = node.key === "del";
+      const okArmed = isOk && this.entry.length > 0;
+      const pressed = this.lastKey === node.key;
+      const hover = this.hoverKey === node.key;
+
+      let fill: number = COL.frame;
+      let light: number = COL.frameLight;
+      let dark: number = COL.frameDark;
+      let raised = true;
+      let labelColor: number = COL.ink;
+
+      if (pressed) {
+        fill = COL.accent;
+        light = COL.frameLight;
+        dark = COL.frameDark;
+        raised = false;
+        labelColor = COL.ink;
+      } else if (isOk) {
+        if (okArmed) {
+          fill = COL.brand;
+          light = VGA.blue;
+          dark = COL.brandDeep;
+          labelColor = VGA.white;
+        } else {
+          fill = COL.silverLight;
+          labelColor = COL.muted;
+        }
+      } else if (hover) {
+        fill = COL.silverLight;
+      } else if (isDel) {
+        labelColor = COL.maroon;
       }
+
+      bevelRect(g, x, y, this.keyW, this.keyH, { fill, light, dark, raised, thickness: 2 });
+      node.label.setColor(hex(labelColor));
     }
   }
+
+  /* ---------------------------------- HUD ------------------------------------ */
 
   private updateHud(): void {
     const session = this.session;
@@ -409,25 +609,14 @@ export class NumberHuntScene extends Phaser.Scene {
     this.shell.setChip("range", `${session.state.range[0]}-${session.state.range[1]}`);
     this.shell.setChip("secret", session.reveal ? String(session.state.secret) : "?");
     this.shell.setChip("best", session.bestTries === null ? "\u2014" : String(session.bestTries));
-    this.shell.setChip(
-      "status",
-      this.pausedView ? "PAUSED" : session.over ? (session.win ? "WON" : "LOST") : "PLAY",
-    );
+    this.shell.setChip("status", this.pausedView ? "PAUSED" : session.over ? (session.win ? "WON" : "LOST") : "PLAY");
   }
 
   private setHint(text: string, tone: Tone): void {
-    const color =
-      tone === "up" || tone === "ok"
-        ? TEXT_SUCCESS
-        : tone === "down"
-          ? TEXT_DANGER
-          : tone === "bad"
-            ? TEXT_WARNING
-            : TEXT_MUTED;
-    this.hintText?.setText(text).setColor(color);
+    this.hintText?.setText(text).setColor(hex(toneColor(tone)));
   }
 
-  /* --------------------------------- input ---------------------------------- */
+  /* --------------------------------- input ----------------------------------- */
 
   private bindInput(): void {
     const keyboard = this.input.keyboard;
@@ -542,25 +731,27 @@ export class NumberHuntScene extends Phaser.Scene {
     const limit = Math.max(3, String(this.session.state.max).length);
     if (this.entry.length >= limit) return;
     this.entry += digit;
-    this.renderDisplay();
-    this.renderKeys();
+    this.flashKey(digit);
+    this.render();
   }
 
   private backspace(): void {
     if (this.isFrozen()) return;
     if (this.entry.length === 0) return;
     this.entry = this.entry.slice(0, -1);
-    this.renderDisplay();
-    this.renderKeys();
+    this.flashKey("del");
+    this.render();
   }
 
   private submit(): void {
     if (this.isFrozen() || !this.entry) return;
     const n = Number.parseInt(this.entry, 10);
     const ev = this.session.submit(n);
+    this.flashKey("ok");
     if (ev === "bad") {
       this.setHint(`Pick a whole number from ${this.session.state.min} to ${this.session.state.max}`, "bad");
       this.cameras.main.shake(140, 0.004);
+      this.render();
       return;
     }
 
@@ -568,6 +759,7 @@ export class NumberHuntScene extends Phaser.Scene {
     this.lastGuess = n;
     this.render();
     if (ev === "correct") {
+      this.popDisplay();
       this.setHint(`\u2713 ${n} is the secret number!`, "ok");
       return;
     }
@@ -583,13 +775,34 @@ export class NumberHuntScene extends Phaser.Scene {
       }
       return;
     }
-    this.setHint(
-      `${ev === "higher" ? "\u25b2" : "\u25bc"} The secret is ${ev} than ${n}`,
-      ev === "higher" ? "up" : "down",
-    );
+    this.setHint(`${ev === "higher" ? "\u25b2" : "\u25bc"} The secret is ${ev} than ${n}`, ev === "higher" ? "up" : "down");
   }
 
-  /* --------------------------------- result --------------------------------- */
+  /** Short stepped pop on the big number; no easing curves, just 3 frames. */
+  private popDisplay(): void {
+    const text = this.displayText;
+    if (!text) return;
+    this.tweens.add({
+      targets: text,
+      scale: { from: 1, to: 1.12 },
+      duration: 160,
+      yoyo: true,
+      ease: (t: number) => Math.floor(t * 3) / 3,
+    });
+  }
+
+  /** Lights a key for a moment after it is pressed (visual feedback only). */
+  private flashKey(key: string): void {
+    this.lastKey = key;
+    this.flashTimer?.remove(false);
+    this.flashTimer = this.time.delayedCall(KEY_FLASH_MS, () => {
+      this.flashTimer = null;
+      this.lastKey = null;
+      this.renderKeys();
+    });
+  }
+
+  /* --------------------------------- result ---------------------------------- */
 
   private handleResult(result: HuntResult): void {
     this.updateHud();
@@ -620,15 +833,36 @@ export class NumberHuntScene extends Phaser.Scene {
 
   private buildKeypad(): void {
     for (const [key, label] of KEYPAD) {
-      const bg = this.add
-        .rectangle(0, 0, 10, 10, KEY, 0.08)
-        .setStrokeStyle(1, EDGE)
+      const hit = this.add
+        .rectangle(0, 0, 10, 10, VGA.black, 0)
         .setInteractive({ useHandCursor: true });
-      const text = this.add
-        .text(0, 0, label, { fontFamily: UI_FONT, fontSize: "18px", fontStyle: "bold", color: TEXT })
-        .setOrigin(0.5);
-      bg.on("pointerdown", () => this.pressKey(key));
-      this.keys.push({ bg, label: text, key });
+      const text = this.add.text(0, 0, label, pixelTextStyle(16, hex(COL.ink), { bold: true })).setOrigin(0.5);
+      hit.on("pointerdown", () => this.pressKey(key));
+      hit.on("pointerover", () => {
+        this.hoverKey = key;
+        this.renderKeys();
+      });
+      hit.on("pointerout", () => {
+        if (this.hoverKey !== key) return;
+        this.hoverKey = null;
+        this.renderKeys();
+      });
+      this.keys.push({ hit, label: text, key });
     }
+  }
+}
+
+function toneColor(tone: Tone): number {
+  switch (tone) {
+    case "up":
+      return COL.brand;
+    case "down":
+      return COL.maroon;
+    case "ok":
+      return COL.ok;
+    case "bad":
+      return COL.warn;
+    default:
+      return COL.muted;
   }
 }

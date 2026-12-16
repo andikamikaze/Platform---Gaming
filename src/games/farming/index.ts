@@ -89,23 +89,29 @@ function helpBody(): HTMLElement {
     {},
     section("Goal", [
       "Campaign mode: 100 handcrafted daily scenarios, then endless 101+ with a seeded generator. Every level has its own coin target, season length, budget and weather events.",
-      "Reach the coin target before the season ends. Harvested crops go to your bag - sell everything at the wooden bin near the house.",
+      "Reach the coin target before the season ends. Harvested crops go to your bag - stand near the wooden bin by the house and use the tool to sell everything.",
       `Crops only grow while the soil is wet. ${WITHER_MS / 1000} seconds dry and the crop withers. Refill the watering can at the pond.`,
       "Single player: no bots and no online opponents. Find your own rhythm before the season runs out.",
     ]),
     section("Desktop (keyboard & mouse)", [
-      "WASD / arrows: walk · click a tile: use the tool · E / Space: use the tool ahead.",
+      "WASD / arrows: walk · click a tile: use the selected tool there · E / Space: use the tool on the tile ahead.",
       "1-4: pick a tool · Tab / Q: change seed · H: help · C: cheats · P: pause · R: restart the level · Esc: close panels.",
+      "Enter / N / Space on the result dialog: next level · R: replay it.",
     ]),
     section("Mobile (touch)", [
-      "Pad arrows: walk · Use: act on the tile ahead · tap a tile to use the tool there.",
+      "Pad arrows: walk · Use: act on the tile ahead · tap a tile to use the selected tool there.",
       "Tool and Seed cycle the selected tool and seed; Hint explains what is in reach.",
     ]),
     section("Tools", [
       "Hoe: turn grass into tilled soil (and clear withered crops).",
       "Seed: plant on an empty tilled plot (coins are deducted automatically).",
       "Water: water planted crops; use it on the pond to refill the can.",
-      "Harvest: pick ripe crops; standing near the bin sells the whole bag.",
+      "Harvest: pick ripe crops. Near the wooden bin, Use sells the whole bag - any tool works there.",
+    ]),
+    section("HUD", [
+      "LEVEL: campaign level or endless E-number · COINS: your money · TIME: seconds left this season.",
+      "WATER: can charges left (or ∞ with the cheat) · TOOL: current tool · seed.",
+      "TARGET: coins needed to win · BAG: harvested carrot/tomato/pumpkin · BEST: your best time.",
     ]),
     section("Crops", cropLines),
     section("Campaign", [
@@ -128,6 +134,7 @@ export const farmingMiniGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "coins", label: "COINS", initial: "20" },

@@ -1,5 +1,29 @@
+/*
+ * Phaser view for virtual-piano. Rules and campaign state live in
+ * logic.ts/session.ts; this file draws the OS 9x piano window - a silver frame
+ * on a dithered teal desktop, beveled ivory and black keys, a black note lane,
+ * chunky octave buttons and a VT323 active-note well - and wires pointer,
+ * keyboard and touch-pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipseOutline,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BASE_MAX,
@@ -30,21 +54,49 @@ import {
   type CheatName,
 } from "./session";
 
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
-const UI_FONT = '"Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const C = cartridge("virtual-piano");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0a0a12;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0xb9a8ff;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const TEXT = tokenValue("color-text", "dark") || "#ecebf5";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const ACCENT = C.accent;
+const HINT = C.reward;
 
-const WHITE_KEY = 0xf1ece1;
-const BLACK_KEY = 0x15141b;
-const WHITE_DOWN = 0xc7d2fe;
-const BLACK_DOWN = 0x4f46e5;
+/* Keyboard faces: ivory slabs, black blocks, sunken pressed states. */
+const IVORY = MIX.silverLight;
+const IVORY_LIGHT = VGA.white;
+const IVORY_DARK = VGA.gray;
+const BLACK_FACE = VGA.black;
+const BLACK_LIGHT = VGA.gray;
+const PRESS_FACE = VGA.navy;
+const PRESS_LIGHT = ACCENT;
+const PRESS_DARK = VGA.black;
+const WRONG_FACE = VGA.red;
+const WRONG_DARK = VGA.maroon;
+
+const TITLE_H = 22;
+const FRAME = 4;
+
+/** Small stamped music note for the title bar. */
+const TITLE_ICON = [
+  "....XX....",
+  "....XX....",
+  "....XX....",
+  "....XX....",
+  "...XXX....",
+  ".XXXX..XX.",
+  "XXXXX.XXXX",
+  "XXXX..XXXX",
+  ".XX....XX.",
+] as const;
 
 const MODES = ["challenge", "free", "listen", "learn"] as const;
 type PianoMode = (typeof MODES)[number];
@@ -88,6 +140,80 @@ interface Burst {
   max: number;
 }
 
+interface PianoLayout {
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  headerX: number;
+  headerY: number;
+  headerW: number;
+  headerH: number;
+  laneX: number;
+  laneY: number;
+  laneW: number;
+  laneH: number;
+  keyX: number;
+  keyY: number;
+  keyW: number;
+  keyH: number;
+  footerY: number;
+  footerH: number;
+  statusX: number;
+  statusY: number;
+  statusW: number;
+  statusH: number;
+  noteWellX: number;
+  noteWellY: number;
+  noteWellW: number;
+  noteWellH: number;
+  octX: number;
+  octY: number;
+  octW: number;
+  octH: number;
+}
+
+function defaultLayout(): PianoLayout {
+  return {
+    winX: 0,
+    winY: 0,
+    winW: 640,
+    winH: 480,
+    titleX: 0,
+    titleY: 0,
+    titleW: 640,
+    headerX: 0,
+    headerY: 0,
+    headerW: 640,
+    headerH: 18,
+    laneX: 0,
+    laneY: 0,
+    laneW: 640,
+    laneH: 200,
+    keyX: 0,
+    keyY: 200,
+    keyW: 640,
+    keyH: 120,
+    footerY: 0,
+    footerH: 30,
+    statusX: 0,
+    statusY: 0,
+    statusW: 640,
+    statusH: 18,
+    noteWellX: 0,
+    noteWellY: 0,
+    noteWellW: 100,
+    noteWellH: 22,
+    octX: 0,
+    octY: 0,
+    octW: 44,
+    octH: 22,
+  };
+}
+
 const FALLBACK_SONG: Song = { title: "Free melody", by: "", bpm: 100, ev: [], len: 0 };
 
 export interface VirtualPianoSceneCallbacks {
@@ -111,9 +237,21 @@ export class VirtualPianoScene extends Phaser.Scene {
   private readonly trails: Trail[] = [];
   private readonly bursts: Burst[] = [];
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private keysG: Phaser.GameObjects.Graphics | null = null;
   private lane: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMode: Phaser.GameObjects.Text | null = null;
   private headline: Phaser.GameObjects.Text | null = null;
   private subline: Phaser.GameObjects.Text | null = null;
+  private noteText: Phaser.GameObjects.Text | null = null;
+  private octDownText: Phaser.GameObjects.Text | null = null;
+  private octUpText: Phaser.GameObjects.Text | null = null;
+  private octDownHit: Phaser.GameObjects.Rectangle | null = null;
+  private octUpHit: Phaser.GameObjects.Rectangle | null = null;
+  private metrics: PianoLayout = defaultLayout();
+
   private mode: PianoMode = "challenge";
   private base = 4;
   private sustain = false;
@@ -129,10 +267,16 @@ export class VirtualPianoScene extends Phaser.Scene {
   private learnFirstTry = true;
   private learnDone = false;
   private hintKey = -1;
+  private hintTone = HINT;
+  private pulseMidi = -1;
+  private octaveFlash = 0;
   private wrongKey = -1;
   private keyboardTop = 0;
+  private keyboardHeight = 120;
   private laneTop = 0;
   private lastNote = "\u2013";
+  private headlineRaw = "";
+  private statusRaw = "";
 
   constructor(shell: GameShell, callbacks: VirtualPianoSceneCallbacks = {}) {
     super("virtual-piano");
@@ -146,21 +290,57 @@ export class VirtualPianoScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
     this.input.addPointer(3);
     this.challengeKeys.clear();
     for (const [letter, midi] of challengeKeyMap()) this.challengeKeys.set(letter, midi);
 
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "virtual-piano-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-2);
+    this.chrome = this.add.graphics().setDepth(0);
+    this.lane = this.add.graphics().setDepth(1);
+    this.keysG = this.add.graphics().setDepth(2);
+
     this.buildKeys();
-    this.lane = this.add.graphics().setDepth(0);
+
+    this.titleText = this.add
+      .text(0, 0, "VIRTUAL PIANO", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(5);
+    this.titleMode = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(1, 0.5)
+      .setDepth(5);
     this.headline = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, color: TEXT, fontStyle: "bold" })
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(12, hex(TITLE), { bold: true }))
+      .setOrigin(0, 0)
       .setDepth(5);
     this.subline = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, color: MUTED, align: "center" })
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(12, hex(MUTED)))
+      .setOrigin(0, 0)
       .setDepth(5);
+    this.noteText = this.add
+      .text(0, 0, this.lastNote, pixelTextStyle(24, hex(TITLE), { family: "display" }))
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.octDownText = this.add
+      .text(0, 0, "OCT-", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.octUpText = this.add
+      .text(0, 0, "OCT+", pixelTextStyle(12, hex(INK), { bold: true }))
+      .setOrigin(0.5)
+      .setDepth(5);
+    this.octDownHit = this.makeOctaveHit(-1);
+    this.octUpHit = this.makeOctaveHit(1);
 
     this.bindInput();
     this.layout();
@@ -288,6 +468,7 @@ export class VirtualPianoScene extends Phaser.Scene {
     this.applyLabels();
     this.paintAllKeys();
     this.paintHeadline();
+    this.updateOctaveControls();
     this.updateHud();
     this.drawLane();
   }
@@ -297,27 +478,43 @@ export class VirtualPianoScene extends Phaser.Scene {
   private buildKeys(): void {
     for (let midi = LOW; midi <= HIGH; midi += 1) {
       const black = isBlackMidi(midi);
+      // Invisible hit strip: the key faces are drawn in the pixel graphics layer.
       const rect = this.add
-        .rectangle(0, 0, 10, 10, black ? BLACK_KEY : WHITE_KEY)
+        .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
         .setOrigin(0.5, 0)
-        .setStrokeStyle(1, BORDER, 0.8)
         .setInteractive({ useHandCursor: true });
       rect.on("pointerdown", (pointer: Phaser.Input.Pointer) => this.onPointerDown(pointer, midi));
       rect.on("pointerup", (pointer: Phaser.Input.Pointer) => this.onPointerUp(pointer));
       rect.on("pointerout", (pointer: Phaser.Input.Pointer) => this.onPointerUp(pointer));
 
       const label = this.add
-        .text(0, 0, "", {
-          fontFamily: MONO_FONT,
-          color: black ? "#b9b6cc" : "#5b5548",
-          fontStyle: "bold",
-        })
+        .text(0, 0, "", pixelTextStyle(12, hex(black ? MIX.silverLight : INK), { bold: true }))
         .setOrigin(0.5, 1);
 
       const node: KeyNode = { midi, black, rect, label, x: 0, width: 0, height: 0 };
       this.keys.push(node);
       this.keyNodes.set(midi, node);
     }
+  }
+
+  private makeOctaveHit(delta: number): Phaser.GameObjects.Rectangle {
+    const rect = this.add
+      .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
+      .setInteractive({ useHandCursor: true })
+      .setDepth(6);
+    rect.on("pointerdown", () => this.pressOctave(delta));
+    return rect;
+  }
+
+  private pressOctave(delta: number): void {
+    this.octaveFlash = delta;
+    this.drawChrome();
+    this.time.delayedCall(140, () => {
+      if (this.octaveFlash !== delta) return;
+      this.octaveFlash = 0;
+      this.drawChrome();
+    });
+    this.shiftOctave(delta);
   }
 
   private layout(): void {
@@ -327,61 +524,315 @@ export class VirtualPianoScene extends Phaser.Scene {
        keyboard above it so the pad buttons never cover playable keys. */
     const padReserve = clamp(height * 0.12, 76, 110);
     const availableHeight = Math.max(160, height - padReserve);
-    const keyboardHeight = clamp(availableHeight * 0.34, 96, 220);
-    this.keyboardTop = availableHeight - keyboardHeight;
-    this.laneTop = 64;
+    const margin = 6;
+    const winX = margin;
+    const winY = margin;
+    const winW = Math.max(200, width - margin * 2);
+    const winH = Math.max(140, availableHeight - margin * 2);
+
+    const titleX = winX + FRAME;
+    const titleY = winY + FRAME;
+    const titleW = winW - FRAME * 2;
+    const innerX = titleX;
+    const innerW = titleW;
+
+    const headerH = 18;
+    const footerH = 32;
+    const statusH = 18;
+
+    const headerY = titleY + TITLE_H + 4;
+    const statusY = winY + winH - FRAME - statusH;
+    const footerY = statusY - 4 - footerH;
+    const bodyTop = headerY + headerH + 4;
+    const bodyBottom = footerY - 4;
+    const bodyH = Math.max(60, bodyBottom - bodyTop);
+
+    let keyWell = clamp(Math.round(bodyH * 0.46), 76, 224);
+    keyWell = Math.min(keyWell, Math.max(40, bodyH - 40));
+    const laneH = Math.max(16, bodyH - keyWell - 4);
+    const laneY = bodyTop;
+    const keyY = laneY + laneH + 4;
+    const keyWellH = Math.max(24, bodyH - laneH - 4);
+
+    this.keyboardTop = keyY + 2;
+    this.keyboardHeight = Math.max(24, keyWellH - 4);
+    this.laneTop = laneY + 6;
+
+    const noteWellW = Math.min(120, Math.max(76, Math.round(innerW * 0.24)));
+    const noteWellH = 24;
+    const octW = Math.min(52, Math.max(38, Math.round(innerW * 0.09)));
+    const octH = 22;
+    const noteWellX = innerX + innerW - noteWellW;
+
+    this.metrics = {
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      headerX: innerX,
+      headerY,
+      headerW: innerW,
+      headerH,
+      laneX: innerX,
+      laneY,
+      laneW: innerW,
+      laneH,
+      keyX: innerX,
+      keyY,
+      keyW: innerW,
+      keyH: keyWellH,
+      footerY,
+      footerH,
+      statusX: innerX,
+      statusY,
+      statusW: innerW,
+      statusH,
+      noteWellX,
+      noteWellY: footerY + Math.floor((footerH - noteWellH) / 2),
+      noteWellW,
+      noteWellH,
+      octX: innerX,
+      octY: footerY + Math.floor((footerH - octH) / 2),
+      octW,
+      octH,
+    };
+
+    const m = this.metrics;
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMode?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+    this.headline?.setPosition(innerX + 6, headerY + 3);
+    this.subline?.setPosition(innerX + 6, statusY + 3);
+    this.noteText?.setPosition(
+      m.noteWellX + Math.floor(m.noteWellW / 2),
+      m.noteWellY + Math.floor(m.noteWellH / 2),
+    );
+    this.octDownText?.setPosition(m.octX + Math.floor(m.octW / 2), m.octY + Math.floor(m.octH / 2));
+    this.octUpText?.setPosition(
+      m.octX + m.octW + 4 + Math.floor(m.octW / 2),
+      m.octY + Math.floor(m.octH / 2),
+    );
+    this.octDownHit?.setPosition(m.octX + m.octW / 2, m.octY + m.octH / 2).setDisplaySize(m.octW, m.octH + 8);
+    this.octUpHit
+      ?.setPosition(m.octX + m.octW + 4 + m.octW / 2, m.octY + m.octH / 2)
+      .setDisplaySize(m.octW, m.octH + 8);
 
     const whites = this.keys.filter((node) => !node.black).length || 1;
-    const whiteWidth = width / whites;
+    const whiteWidth = innerW / whites;
     let whiteIndex = 0;
 
     for (const node of this.keys) {
       if (!node.black) {
-        node.x = whiteIndex * whiteWidth + whiteWidth / 2;
+        node.x = innerX + whiteIndex * whiteWidth + whiteWidth / 2;
         node.width = Math.max(8, whiteWidth - 2);
-        node.height = keyboardHeight;
-        node.rect.setPosition(node.x, this.keyboardTop).setDisplaySize(node.width, keyboardHeight);
-        node.label.setPosition(node.x, this.keyboardTop + keyboardHeight - 7);
+        node.height = this.keyboardHeight;
+        node.rect.setPosition(node.x, this.keyboardTop).setDisplaySize(node.width, node.height);
+        node.label.setPosition(Math.round(node.x), this.keyboardTop + node.height - 5);
         whiteIndex += 1;
       } else {
         const w = Math.max(5, whiteWidth * 0.62);
-        node.x = whiteIndex * whiteWidth + (BOFF[pc(node.midi)] ?? 0) * whiteWidth;
+        node.x = innerX + whiteIndex * whiteWidth + (BOFF[pc(node.midi)] ?? 0) * whiteWidth;
         node.width = w;
-        node.height = keyboardHeight * 0.62;
+        node.height = this.keyboardHeight * 0.62;
         node.rect.setPosition(node.x, this.keyboardTop).setDisplaySize(w, node.height);
-        node.label.setPosition(node.x, this.keyboardTop + node.height - 5);
+        node.label.setPosition(Math.round(node.x), this.keyboardTop + node.height - 4);
       }
       node.rect.setDepth(node.black ? 3 : 1);
       node.label.setDepth(node.black ? 4 : 2);
-      node.label.setFontSize(clamp(Math.round(whiteWidth * 0.34), 8, 12));
     }
 
-    this.headline
-      ?.setPosition(width / 2, 10)
-      .setFontSize(clamp(Math.round(width * 0.024), 13, 18))
-      .setWordWrapWidth(Math.max(80, width - 24));
-    this.subline
-      ?.setPosition(width / 2, 36)
-      .setFontSize(clamp(Math.round(width * 0.016), 10, 13))
-      .setWordWrapWidth(Math.max(80, width - 24));
-
+    this.drawChrome();
+    this.drawKeys();
+    this.syncHeader();
     this.drawLane();
+  }
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(this.scale.width, this.scale.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped note and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, TITLE);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, TITLE_DEEP);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, CHROME_DARK);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, CHROME_LIGHT);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { X: VGA.yellow },
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Headline strip groove.
+    pixelRect(g, m.headerX, m.headerY + m.headerH - 2, m.headerW, 1, CHROME_DARK);
+    pixelRect(g, m.headerX, m.headerY + m.headerH - 1, m.headerW, 1, CHROME_LIGHT);
+
+    // Note lane: black sunken well with a sparse guide grid and a hit line.
+    wellRect(g, m.laneX, m.laneY, m.laneW, m.laneH, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    for (let y = m.laneY + 24; y < m.laneY + m.laneH - 2; y += 24) {
+      pixelRect(g, m.laneX + 2, y, m.laneW - 4, 1, MIX.deepGray);
+    }
+    pixelRect(g, m.laneX + 2, m.laneY + m.laneH - 3, m.laneW - 4, 1, ACCENT);
+
+    // Keyboard well behind the keys.
+    wellRect(g, m.keyX, m.keyY, m.keyW, m.keyH, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Chunky octave buttons.
+    for (let index = 0; index < 2; index += 1) {
+      const delta = index === 0 ? -1 : 1;
+      const pressed = this.octaveFlash === delta;
+      bevelRect(g, m.octX + index * (m.octW + 4), m.octY, m.octW, m.octH, {
+        raised: !pressed,
+        fill: pressed ? MIX.silverLight : CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+
+    // Active-note well and status well.
+    wellRect(g, m.noteWellX, m.noteWellY, m.noteWellW, m.noteWellH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, m.statusX, m.statusY, m.statusW, m.statusH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+  }
+
+  private drawKeys(): void {
+    const g = this.keysG;
+    if (!g) return;
+    g.clear();
+    for (const node of this.keys) if (!node.black) this.drawKeyFace(g, node);
+    for (const node of this.keys) if (node.black) this.drawKeyFace(g, node);
+  }
+
+  private drawKeyFace(g: Phaser.GameObjects.Graphics, node: KeyNode): void {
+    const x = Math.round(node.x - node.width / 2);
+    const y = Math.round(this.keyboardTop);
+    const w = Math.max(2, Math.round(node.width));
+    const h = Math.max(4, Math.round(node.height));
+    const active = this.downKeys.has(node.midi) || this.songLit.has(node.midi);
+    const wrong = this.wrongKey === node.midi;
+    const hint = this.hintKey === node.midi;
+    const pulse = this.pulseMidi === node.midi;
+
+    if (!node.black) {
+      if (active || wrong) {
+        bevelRect(g, x, y, w, h, {
+          raised: false,
+          fill: wrong ? WRONG_FACE : PRESS_FACE,
+          light: wrong ? VGA.white : PRESS_LIGHT,
+          dark: wrong ? WRONG_DARK : PRESS_DARK,
+          thickness: 2,
+        });
+        if (h > 12) pixelRect(g, x + 2, y + 2, w - 4, 2, wrong ? VGA.white : PRESS_LIGHT);
+      } else {
+        bevelRect(g, x, y, w, h, {
+          raised: true,
+          fill: IVORY,
+          light: IVORY_LIGHT,
+          dark: IVORY_DARK,
+          thickness: 2,
+        });
+        if (h > 10) pixelRect(g, x + 2, y + h - 5, w - 4, 1, IVORY_DARK);
+      }
+    } else if (active || wrong) {
+      bevelRect(g, x, y, w, h, {
+        raised: false,
+        fill: wrong ? WRONG_DARK : PRESS_FACE,
+        light: wrong ? WRONG_FACE : PRESS_LIGHT,
+        dark: PRESS_DARK,
+        thickness: 1,
+      });
+    } else {
+      bevelRect(g, x, y, w, h, {
+        raised: true,
+        fill: BLACK_FACE,
+        light: BLACK_LIGHT,
+        dark: VGA.black,
+        thickness: 1,
+      });
+    }
+
+    if (hint) this.keyOutline(g, x, y, w, h, this.hintTone, node.black ? 1 : 2);
+    if (pulse) this.keyOutline(g, x + 2, y + 2, w - 4, h - 4, CHROME_LIGHT, 1);
+  }
+
+  private keyOutline(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    thickness = 2,
+  ): void {
+    const t = Math.max(1, Math.round(thickness));
+    if (w < t * 3 || h < t * 3) return;
+    pixelRect(g, x, y, w, t, color);
+    pixelRect(g, x, y + h - t, w, t, color);
+    pixelRect(g, x, y, t, h, color);
+    pixelRect(g, x + w - t, y, t, h, color);
   }
 
   private paintKey(midi: number): void {
     const node = this.keyNodes.get(midi);
     if (!node) return;
-    const active = this.downKeys.has(midi) || this.songLit.has(midi);
-    let fill = node.black ? BLACK_KEY : WHITE_KEY;
-    if (active) fill = node.black ? BLACK_DOWN : WHITE_DOWN;
-    if (this.wrongKey === midi) fill = DANGER;
-    node.rect.setFillStyle(fill, 1);
-    const hint = this.hintKey === midi;
-    node.rect.setStrokeStyle(hint ? 2 : 1, hint ? HINT : BORDER, hint ? 1 : 0.7);
+    this.drawKeys();
+    this.colorLabel(node);
   }
 
   private paintAllKeys(): void {
-    for (const node of this.keys) this.paintKey(node.midi);
+    this.drawKeys();
+    for (const node of this.keys) this.colorLabel(node);
+  }
+
+  private colorLabel(node: KeyNode): void {
+    const active = this.downKeys.has(node.midi) || this.songLit.has(node.midi);
+    const wrong = this.wrongKey === node.midi;
+    const color = node.black
+      ? active || wrong
+        ? ACCENT
+        : MIX.silverLight
+      : active || wrong
+        ? VGA.white
+        : INK;
+    node.label.setColor(hex(color));
   }
 
   private applyLabels(): void {
@@ -393,13 +844,16 @@ export class VirtualPianoScene extends Phaser.Scene {
         node.label.setVisible(false);
         continue;
       }
-      const text =
+      let text =
         style === "keys"
           ? (LABEL[node.midi] ?? "")
           : node.black
             ? (PITCH_NAMES[pc(node.midi)] ?? "")
             : nameOf(node.midi);
-      node.label.setText(text).setVisible(text.length > 0);
+      // Black keys are narrow: keep the glyph, drop the letter when it would spill.
+      if (node.black && node.width < 16 && text.length > 1) text = "\u266f";
+      node.label.setText(text).setVisible(text.length > 0 && node.width >= 9);
+      this.colorLabel(node);
     }
   }
 
@@ -615,6 +1069,13 @@ export class VirtualPianoScene extends Phaser.Scene {
     this.setStatus(`Computer keyboard octave: C${this.base} to B${this.base + 1}`);
   }
 
+  private updateOctaveControls(): void {
+    const locked = this.mode === "challenge";
+    const color = hex(locked ? VGA.gray : INK);
+    this.octDownText?.setColor(color);
+    this.octUpText?.setColor(color);
+  }
+
   private toggleSustain(): void {
     this.sustain = !this.sustain;
     this.setStatus(`Sustain ${this.sustain ? "on" : "off"}`);
@@ -737,26 +1198,25 @@ export class VirtualPianoScene extends Phaser.Scene {
     });
   }
 
+  /** Blinks a key outline a few times without touching the fill colour. */
   private pulseKey(midi: number): void {
-    const node = this.keyNodes.get(midi);
-    if (!node || midi < 0) return;
-    this.tweens.add({
-      targets: node.rect,
-      alpha: { from: 1, to: 0.4 },
-      duration: 130,
-      yoyo: true,
-      repeat: 3,
-      onComplete: () => node.rect.setAlpha(1),
+    if (midi < 0 || !this.keyNodes.has(midi)) return;
+    this.pulseMidi = midi;
+    this.drawKeys();
+    this.time.delayedCall(420, () => {
+      if (this.pulseMidi !== midi) return;
+      this.pulseMidi = -1;
+      this.drawKeys();
     });
   }
 
   /** Keeps the hint outline breathing without touching the fill colour. */
   private pulseHint(time: number): void {
     if (this.mode !== "challenge" || this.hintKey < 0) return;
-    const node = this.keyNodes.get(this.hintKey);
-    if (!node) return;
-    const pulse = 0.65 + 0.35 * Math.sin(time / 180);
-    node.rect.setStrokeStyle(2, HINT, pulse);
+    const tone = Math.sin(time / 180) > 0 ? HINT : VGA.white;
+    if (tone === this.hintTone) return;
+    this.hintTone = tone;
+    this.drawKeys();
   }
 
   /* -------------------------------- songs --------------------------------- */
@@ -954,65 +1414,135 @@ export class VirtualPianoScene extends Phaser.Scene {
       if (bottom < this.laneTop - 4) break;
       const node = this.keyNodes.get(event.n);
       if (!node) continue;
-      const width = Math.max(4, node.width * (node.black ? 0.86 : 0.7));
-      const color = hslToColor(hueOf(event.n), 95, 64);
-      const alpha = event.mel ? (event.hit ? 0.35 : 0.9) : 0.55;
-      graphics.fillStyle(color, alpha * 0.22);
-      graphics.fillRoundedRect(node.x - width / 2 - 3, top - 3, width + 6, height + 6, 8);
-      graphics.fillStyle(color, alpha);
-      graphics.fillRoundedRect(node.x - width / 2, top, width, height, 6);
-      graphics.fillStyle(0xffffff, alpha * 0.35);
-      graphics.fillRoundedRect(
-        node.x - width * 0.09,
-        top + 3,
-        width * 0.18,
-        Math.max(0, height - 6),
-        Math.max(1, width * 0.09),
-      );
+      const width = Math.max(4, Math.round(node.width * (node.black ? 0.86 : 0.7)));
+      const x = Math.round(node.x - width / 2);
+      const y = Math.round(top);
+      const h = Math.max(3, Math.round(height));
+      const color = snapToPalette(hslToColor(hueOf(event.n), 95, 64));
+      const cap = Math.min(8, h);
+
+      if (event.hit) {
+        // Already played: a hollow, dimmed outline.
+        pixelRect(graphics, x, y, 1, h, color);
+        pixelRect(graphics, x + width - 1, y, 1, h, color);
+        pixelRect(graphics, x, y, width, 1, color);
+        ditherFill(graphics, x + 1, y + 1, width - 2, cap, VGA.black, color, DITHER.check25, 2);
+        continue;
+      }
+
+      if (event.mel) {
+        pixelRect(graphics, x - 1, y - 1, width + 2, h + 2, VGA.black);
+        pixelRect(graphics, x, y, width, h, color);
+        pixelRect(graphics, x, y, width, 2, VGA.white);
+        pixelRect(graphics, x, y, 1, h, VGA.white);
+        pixelRect(graphics, x + width - 1, y, 1, h, MIX.deepGray);
+        pixelRect(graphics, x, y + h - 1, width, 1, MIX.deepGray);
+        ditherFill(graphics, x, y + h - cap, width, cap, color, VGA.black, DITHER.check25, 2);
+      } else {
+        // Backing note: hollow frame with a dithered head.
+        pixelRect(graphics, x, y, width, 1, color);
+        pixelRect(graphics, x, y, 1, h, color);
+        pixelRect(graphics, x + width - 1, y, 1, h, color);
+        ditherFill(graphics, x + 1, y + 1, width - 2, cap, VGA.black, color, DITHER.check50, 2);
+      }
     }
   }
 
   private drawChallengeStrip(graphics: Phaser.GameObjects.Graphics): void {
     const notes = this.session.level.notes;
     if (notes.length === 0) return;
-    const width = this.scale.width;
-    const step = clamp((width - 40) / 9, 22, 48);
-    const maxVisible = Math.max(3, Math.floor((width - 40) / step));
+    const m = this.metrics;
+    const usable = Math.max(40, m.laneW - 20);
+    const step = clamp(Math.round(usable / 9), 18, 46);
+    const maxVisible = Math.max(3, Math.floor(usable / step));
     const from = Math.max(0, this.session.progress - Math.floor(maxVisible / 2));
     const to = Math.min(notes.length, from + maxVisible);
-    const center = width / 2;
-    const y = (this.laneTop + this.keyboardTop) / 2;
+    const center = m.laneX + Math.floor(m.laneW / 2);
+    const y = Math.round((this.laneTop + this.keyboardTop) / 2);
+    const size = Math.max(10, Math.min(20, step - 8));
+
+    // Track groove.
+    pixelRect(graphics, m.laneX + 6, y - 1, m.laneW - 12, 2, MIX.deepGray);
 
     for (let index = from; index < to; index += 1) {
       const note = notes[index];
       if (!note) continue;
       const midi = noteToMidi(note);
       if (midi === null) continue;
-      const x = center + (index - this.session.progress) * step;
+      const x = Math.round(center + (index - this.session.progress) * step - size / 2);
+      const tileY = y - Math.floor(size / 2);
       const active = index === this.session.progress && !this.session.over;
       const done = index < this.session.progress;
-      const color = hslToColor(hueOf(midi), 95, done ? 42 : active ? 70 : 55);
-      graphics.fillStyle(color, done ? 0.28 : active ? 0.95 : 0.5);
-      graphics.fillRoundedRect(x - step * 0.32, y - 12, step * 0.64, 24, 7);
-      if (active) {
-        graphics.lineStyle(2, ACCENT, 0.9);
-        graphics.strokeRoundedRect(x - step * 0.32 - 2, y - 14, step * 0.64 + 4, 28, 9);
+      const color = snapToPalette(hslToColor(hueOf(midi), 90, done ? 40 : active ? 66 : 54));
+
+      if (done) {
+        bevelRect(graphics, x, tileY, size, size, {
+          raised: false,
+          fill: MIX.deepGray,
+          light: MIX.inkMuted,
+          dark: VGA.black,
+          thickness: 1,
+        });
+        ditherFill(graphics, x + 1, tileY + 1, size - 2, size - 2, MIX.deepGray, color, DITHER.check50, 2);
+      } else if (active) {
+        bevelRect(graphics, x - 2, tileY - 2, size + 4, size + 4, {
+          fill: VGA.black,
+          light: HINT,
+          dark: HINT,
+          thickness: 1,
+        });
+        bevelRect(graphics, x, tileY, size, size, {
+          raised: true,
+          fill: color,
+          light: VGA.white,
+          dark: TITLE_DEEP,
+          thickness: 1,
+        });
+      } else {
+        bevelRect(graphics, x, tileY, size, size, {
+          raised: true,
+          fill: color,
+          light: VGA.white,
+          dark: MIX.deepGray,
+          thickness: 1,
+        });
+        ditherFill(graphics, x + 2, tileY + 2, size - 4, size - 4, color, VGA.black, DITHER.check25, 2);
       }
     }
+
+    // Chunky pointer above the active tile.
+    const cx = center;
+    const tipY = y - Math.floor(size / 2) - (this.session.over ? 4 : 8);
+    fillPolygon(
+      graphics,
+      [
+        [cx - 4, tipY - 6],
+        [cx + 4, tipY - 6],
+        [cx, tipY],
+      ],
+      HINT,
+    );
   }
 
   private drawTrails(graphics: Phaser.GameObjects.Graphics): void {
     for (const trail of this.trails) {
       const node = this.keyNodes.get(trail.midi);
       if (!node) continue;
-      const width = Math.max(4, node.width * 0.7);
-      const height = Math.max(0, trail.bottom - trail.top);
-      if (height < 1) continue;
-      const color = hslToColor(hueOf(trail.midi), 95, 66);
-      graphics.fillStyle(color, 0.18);
-      graphics.fillRoundedRect(node.x - width / 2 - 2, trail.top, width + 4, height, 8);
-      graphics.fillStyle(color, 0.8);
-      graphics.fillRoundedRect(node.x - width / 2, trail.top, width, height, 6);
+      const width = Math.max(3, Math.round(node.width * 0.62));
+      const x = Math.round(node.x - width / 2);
+      const y = Math.round(trail.top);
+      const height = Math.max(0, Math.round(trail.bottom - trail.top));
+      if (height < 2) continue;
+      const color = snapToPalette(hslToColor(hueOf(trail.midi), 95, 66));
+
+      ditherFill(graphics, x - 2, y, 2, height, VGA.black, color, DITHER.check25, 2);
+      pixelRect(graphics, x, y, width, height, color);
+      pixelRect(graphics, x, y, 1, height, VGA.white);
+      pixelRect(graphics, x + width - 1, y, 1, height, MIX.deepGray);
+      if (!trail.live) {
+        const tail = Math.min(8, height);
+        ditherFill(graphics, x, y + height - tail, width, tail, color, VGA.black, DITHER.check50, 2);
+      }
     }
   }
 
@@ -1021,9 +1551,22 @@ export class VirtualPianoScene extends Phaser.Scene {
       const node = this.keyNodes.get(burst.midi);
       if (!node) continue;
       const progress = burst.life / burst.max;
-      const radius = 8 + 34 * progress;
-      graphics.fillStyle(hslToColor(hueOf(burst.midi), 100, 80), 0.5 * (1 - progress));
-      graphics.fillCircle(node.x, this.keyboardTop, radius);
+      const radius = 6 + Math.round(26 * progress);
+      const color = snapToPalette(hslToColor(hueOf(burst.midi), 100, 78));
+      const cx = Math.round(node.x);
+      const cy = Math.round(this.keyboardTop);
+      pixelEllipseOutline(graphics, cx, cy, radius, Math.max(2, Math.round(radius * 0.38)), color, 2);
+      if (radius > 8) {
+        pixelEllipseOutline(
+          graphics,
+          cx,
+          cy,
+          radius - 5,
+          Math.max(1, Math.round((radius - 5) * 0.38)),
+          MIX.deepNavy,
+          1,
+        );
+      }
     }
   }
 
@@ -1031,22 +1574,30 @@ export class VirtualPianoScene extends Phaser.Scene {
 
   private paintHeadline(): void {
     if (this.mode === "challenge") {
-      this.headline?.setText(
-        `Challenge \u00b7 Level ${this.session.levelIndex} \u00b7 ${this.session.level.name}`,
-      );
+      this.headlineRaw = `Challenge \u00b7 Level ${this.session.levelIndex} \u00b7 ${this.session.level.name}`;
     } else if (this.mode === "free") {
-      this.headline?.setText("Free play");
+      this.headlineRaw = "Free play";
     } else {
-      this.headline?.setText(`${MODE_LABELS[this.mode]} \u00b7 ${this.currentSong().title}`);
+      this.headlineRaw = `${MODE_LABELS[this.mode]} \u00b7 ${this.currentSong().title}`;
     }
+    this.syncHeader();
   }
 
   private setStatus(text: string): void {
-    this.subline?.setText(text);
+    this.statusRaw = text;
     this.paintHeadline();
+    this.syncHeader();
+  }
+
+  private syncHeader(): void {
+    const m = this.metrics;
+    this.titleMode?.setText(MODE_LABELS[this.mode].toUpperCase());
+    this.headline?.setText(clipLine(this.headlineRaw, Math.max(8, m.headerW - 12)));
+    this.subline?.setText(clipLine(this.statusRaw, Math.max(8, m.statusW - 12)));
   }
 
   private updateHud(): void {
+    this.noteText?.setText(this.lastNote);
     this.shell.setChip("mode", MODE_LABELS[this.mode].toUpperCase());
     if (this.mode === "challenge") {
       const session = this.session;
@@ -1082,7 +1633,12 @@ export class VirtualPianoScene extends Phaser.Scene {
     this.shell.setChip("accuracy", "\u2013");
     this.shell.setChip("best", `${this.session.bestScore}%`);
   }
+}
 
+/** Trims a line to the pixel width of a 12px Departure Mono cell. */
+function clipLine(text: string, width: number): string {
+  const max = Math.max(4, Math.floor(width / 7));
+  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
 }
 
 function displayNote(note: string | null): string {

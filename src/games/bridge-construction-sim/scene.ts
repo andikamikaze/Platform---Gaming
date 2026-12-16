@@ -1,27 +1,48 @@
 /*
  * Phaser view for Bridge Construction Simulator. Rules, physics and campaign
- * state live in logic.ts/session.ts; this file draws the 960x540 board and
- * turns pointer, keyboard and pad input into session actions.
+ * state live in logic.ts/session.ts; this file draws the 960x540 board with the
+ * shared pixel kit and turns pointer, keyboard and pad input into session
+ * actions.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  cartridge,
+  ditherFill,
+  hex,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, type BridgeState } from "./logic";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, WATER_Y, type BridgeState } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { BridgeSession, formatTime, levelLabel, type BridgeResult } from "./session";
 
-/* Legacy board palette: the canvas is a scene, not shell chrome. */
-const SKY = 0x87ceeb;
-const WATER = 0x1e90ff;
-const BANK = 0x8b4513;
-const BEAM = 0x1f2937;
-const NODE_FREE = 0xffffff;
-const NODE_PINNED = 0x475569;
-const NODE_LOAD = 0xff4500;
-const NODE_SELECTED = 0x22c55e;
-const NODE_EDGE = 0x0f172a;
+const C = cartridge("bridge-construction-sim");
 
-const INFO_COLOR = "#0f172a";
-const LOAD_COLOR = "#7f1d1d";
+/* Board roles: sky, water and banks come from the cartridge. */
+const SKY = C.field;
+const SKY_LIGHT = C.text;
+const WATER = C.fieldDeep;
+const WATER_LIGHT = C.rival;
+const BANK = C.surface;
+const BANK_DEEP = C.surfaceDeep;
+const BEAM = C.ink;
+const NODE_FREE = C.paper;
+const NODE_PINNED = C.prop;
+const NODE_LOAD = C.danger;
+const NODE_SELECTED = C.reward;
+const NODE_EDGE = C.ink;
+
+const INFO_COLOR = hex(C.ink);
+const LOAD_COLOR = hex(C.danger);
+const TOAST_COLOR = hex(C.text);
+const TOAST_BG = hex(C.fieldDeep);
 
 /** Fixed physics step: one frame of the legacy requestAnimationFrame loop. */
 const STEP_MS = 1000 / 60;
@@ -62,28 +83,16 @@ export class BridgeConstructionScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(0x0b1120);
+    this.cameras.main.setBackgroundColor(hex(MIX.night));
     this.board = this.add.graphics();
-    this.infoText = this.add.text(0, 0, "", {
-      fontFamily: "monospace",
-      fontSize: "12px",
-      fontStyle: "bold",
-      color: INFO_COLOR,
-    });
+    this.infoText = this.add.text(0, 0, "", pixelTextStyle(12, INFO_COLOR, { bold: true }));
     this.loadText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "11px",
-        fontStyle: "bold",
-        color: LOAD_COLOR,
-      })
+      .text(0, 0, "", pixelTextStyle(12, LOAD_COLOR, { bold: true }))
       .setOrigin(0.5, 1);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#f8fafc",
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, TOAST_COLOR),
+        backgroundColor: TOAST_BG,
         padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
@@ -266,7 +275,7 @@ export class BridgeConstructionScene extends Phaser.Scene {
     this.view.scale = Math.max(0.1, scale);
     this.view.ox = (width - CANVAS_WIDTH * this.view.scale) / 2;
     this.view.oy = (height - CANVAS_HEIGHT * this.view.scale) / 2;
-    this.toastText?.setPosition(width / 2, height - 8).setFontSize(Math.max(10, Math.floor(12 * this.view.scale)));
+    this.toastText?.setPosition(width / 2, height - 8);
     this.render();
   }
 
@@ -278,57 +287,101 @@ export class BridgeConstructionScene extends Phaser.Scene {
     const state = this.session.state;
     const { scale, ox, oy } = this.view;
     const scaled = (value: number): number => value * scale;
+    const boardW = scaled(CANVAS_WIDTH);
+    const boardH = scaled(CANVAS_HEIGHT);
 
     graphics.clear();
 
-    // Sky, water and shores.
-    graphics.fillStyle(SKY, 1).fillRect(ox, oy, scaled(CANVAS_WIDTH), scaled(CANVAS_HEIGHT));
-    graphics
-      .fillStyle(WATER, 1)
-      .fillRect(ox, oy + scaled(480), scaled(CANVAS_WIDTH), scaled(CANVAS_HEIGHT - 480));
-    graphics
-      .fillStyle(BANK, 1)
-      .fillRect(ox, oy + scaled(200), scaled(state.leftX), scaled(CANVAS_HEIGHT - 200));
-    graphics
-      .fillStyle(BANK, 1)
-      .fillRect(ox + scaled(state.rightX), oy + scaled(200), scaled(CANVAS_WIDTH - state.rightX), scaled(CANVAS_HEIGHT - 200));
+    // Sky: cyan desktop with a sparse cloud dither, then water and shores.
+    pixelRect(graphics, ox, oy, boardW, boardH, SKY);
+    ditherFill(graphics, ox, oy, boardW, scaled(200), SKY, SKY_LIGHT, DITHER.check25, 4);
+    pixelRect(graphics, ox, oy + scaled(WATER_Y), boardW, boardH - scaled(WATER_Y), WATER);
+    for (let x = 6; x < boardW - 6; x += 24) {
+      pixelRect(graphics, ox + x, oy + scaled(WATER_Y) + 6, 10, 2, WATER_LIGHT);
+      pixelRect(graphics, ox + x + 6, oy + scaled(WATER_Y) + 14, 6, 2, WATER_LIGHT);
+    }
+    pixelRect(graphics, ox, oy + scaled(200), scaled(state.leftX), boardH - scaled(200), BANK);
+    pixelRect(
+      graphics,
+      ox + scaled(state.rightX),
+      oy + scaled(200),
+      boardW - scaled(state.rightX),
+      boardH - scaled(200),
+      BANK,
+    );
+    ditherFill(graphics, ox, oy + scaled(200), scaled(state.leftX), scaled(24), BANK, BANK_DEEP, DITHER.check50, 4);
+    ditherFill(
+      graphics,
+      ox + scaled(state.rightX),
+      oy + scaled(200),
+      boardW - scaled(state.rightX),
+      scaled(24),
+      BANK,
+      BANK_DEEP,
+      DITHER.check50,
+      4,
+    );
 
-    // Beams.
-    graphics.lineStyle(Math.max(1.5, scaled(4)), BEAM, 1);
+    // Beams: square Bresenham runs so the truss stays on the pixel grid.
+    const beamSize = Math.max(2, Math.round(scaled(4)));
     for (const beam of state.beams) {
       const a = state.nodes[beam.n1];
       const b = state.nodes[beam.n2];
       if (!a || !b) continue;
-      graphics.lineBetween(ox + scaled(a.x), oy + scaled(a.y), ox + scaled(b.x), oy + scaled(b.y));
+      pixelLine(
+        graphics,
+        ox + scaled(a.x),
+        oy + scaled(a.y),
+        ox + scaled(b.x),
+        oy + scaled(b.y),
+        BEAM,
+        beamSize,
+      );
     }
 
-    // Nodes.
+    // Nodes: hard-shadowed pixel discs, selected nodes ringed in the reward colour.
     for (let index = 0; index < state.nodes.length; index += 1) {
       const node = state.nodes[index];
       if (!node) continue;
       const selected = state.selectedNode === index;
-      const radius = Math.max(3, scaled(selected ? 8 : 5));
+      const radius = Math.max(3, Math.round(scaled(selected ? 8 : 5)));
       const x = ox + scaled(node.x);
       const y = oy + scaled(node.y);
-      graphics.fillStyle(node.pinned ? NODE_PINNED : node.isLoad ? NODE_LOAD : NODE_FREE, 1);
-      graphics.fillCircle(x, y, radius);
-      graphics.lineStyle(selected ? Math.max(2, scaled(3)) : 1, selected ? NODE_SELECTED : NODE_EDGE, 1);
-      graphics.strokeCircle(x, y, radius);
+      pixelEllipse(graphics, x + 2, y + 2, radius, radius, MIX.deepGray);
+      pixelEllipse(
+        graphics,
+        x,
+        y,
+        radius,
+        radius,
+        node.pinned ? NODE_PINNED : node.isLoad ? NODE_LOAD : NODE_FREE,
+      );
+      pixelEllipseOutline(
+        graphics,
+        x,
+        y,
+        radius,
+        radius,
+        selected ? NODE_SELECTED : NODE_EDGE,
+        selected ? Math.max(2, Math.round(scaled(3))) : 1,
+      );
     }
+
+    // Info well: keeps the legacy readout readable over the dithered sky.
+    const panelWidth = Math.min(boardW - 8, 470);
+    wellRect(graphics, ox + 4, oy + 4, panelWidth, 22, C.paper, { light: C.text, dark: C.prop });
 
     // Load indicator.
     const load = state.nodes.find((node) => node.isLoad);
     this.loadText
       ?.setPosition(ox + scaled(load?.x ?? CANVAS_WIDTH / 2), oy + scaled((load?.y ?? 150) - 14))
-      .setFontSize(Math.max(9, Math.floor(scaled(11))))
       .setText(`LOAD ${state.maxLoad.toFixed(1)}x`);
 
     // Legacy info panel: budget, phase, beams, load.
     const phase =
       state.phase === "testing" ? `TESTING ${state.simFrame}/${state.target}` : state.phase.toUpperCase();
     this.infoText
-      ?.setPosition(ox + scaled(10), oy + scaled(6))
-      .setFontSize(Math.max(9, Math.floor(scaled(12))))
+      ?.setPosition(ox + 8, oy + 6)
       .setText(
         `BUDGET $${state.budget}   PHASE ${phase}   BEAMS ${state.beams.length}   LOAD ${state.maxLoad.toFixed(1)}x`,
       );

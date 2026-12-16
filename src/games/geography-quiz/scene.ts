@@ -1,29 +1,86 @@
+/*
+ * Phaser view for Geography Quiz: an OS 9x quiz window with a paper question
+ * card, beveled answer buttons, a segmented progress well and a score HUD.
+ * Rules, scoring and progress live in logic.ts/session.ts; this file renders a
+ * session snapshot and forwards pointer, keyboard and pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, flagDesign, type FlagDesign, type GqQuestion } from "./logic";
 import { GqSession, type GqCheatAction, type GqPhase, type GqResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("geography-quiz");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x22262e;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf59e0b;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const SUCCESS_TEXT = tokenValue("color-success", "dark") || "#3ecf8e";
-const WARNING_TEXT = tokenValue("color-warning", "dark") || "#f59e0b";
-const DANGER_TEXT = tokenValue("color-danger", "dark") || "#f87171";
+/* OS 9x chrome: teal desktop, silver window, navy title bar, white paper. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const ACCENT_DEEP = VGA.navy;
+const SUCCESS = VGA.green;
+const SUCCESS_LIGHT = VGA.lime;
+const SUCCESS_DEEP = MIX.deepGreen;
+const DANGER = VGA.maroon;
+const DANGER_LIGHT = VGA.red;
+const DANGER_DEEP = MIX.deepMaroon;
+const WARN = VGA.olive;
+const WARN_LIGHT = VGA.yellow;
+
+const TITLE_H = 22;
+
+type UiSize = 12 | 14 | 16 | 24 | 32;
+type FeedbackTone = "info" | "good" | "bad" | "warn";
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface OptionButton {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   hotkey: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Rectangle;
+  width: number;
+  height: number;
+}
+
+interface OptionPaint {
+  face: number;
+  light: number;
+  dark: number;
+  text: number;
+  hotkey: number;
+  alpha: number;
+  mark: "none" | "check" | "cross";
+  markColor: number;
 }
 
 export interface GeographyQuizSceneHooks {
@@ -31,8 +88,37 @@ export interface GeographyQuizSceneHooks {
   onCheats: () => void;
 }
 
-function hexColor(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16);
+/** Small pixel globe: sea disc, blocky continents, meridian and equator. */
+function drawGlobe(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  radius: number,
+  sea: number,
+  land: number,
+  line: number,
+): void {
+  const r = Math.max(3, Math.round(radius));
+  const x = Math.round(cx);
+  const y = Math.round(cy);
+  pixelEllipse(g, x, y, r, r, sea);
+  pixelRect(g, x - r + 2, y - Math.floor(r / 2), Math.max(2, r - 2), Math.max(2, Math.floor(r / 2)), land);
+  pixelRect(g, x + 1, y, Math.max(2, r - 2), Math.max(2, Math.floor(r / 2) + 1), land);
+  pixelRect(
+    g,
+    x - Math.floor(r / 2),
+    y + Math.floor(r / 2),
+    Math.max(2, Math.floor(r / 2)),
+    Math.max(1, r - Math.floor(r / 2) - 1),
+    land,
+  );
+  pixelEllipseOutline(g, x, y, Math.max(1, Math.round(r * 0.45)), r, line, 1);
+  pixelRect(g, x - r, y, r * 2 + 1, 1, line);
+  pixelEllipseOutline(g, x, y, r, r, line, 1);
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
 }
 
 /** Phaser view for Geography Quiz; rules live in logic.ts and session.ts. */
@@ -45,20 +131,47 @@ export class GeographyQuizScene extends Phaser.Scene {
   private padsVisible = false;
   private wasBlocked = false;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private progressG: Phaser.GameObjects.Graphics | null = null;
+  private timerG: Phaser.GameObjects.Graphics | null = null;
+  private cardG: Phaser.GameObjects.Graphics | null = null;
+  private flagG: Phaser.GameObjects.Graphics | null = null;
+  private feedbackG: Phaser.GameObjects.Graphics | null = null;
+  private wellsG: Phaser.GameObjects.Graphics | null = null;
+
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
   private titleText: Phaser.GameObjects.Text | null = null;
   private metaText: Phaser.GameObjects.Text | null = null;
   private secsText: Phaser.GameObjects.Text | null = null;
   private promptText: Phaser.GameObjects.Text | null = null;
   private feedbackText: Phaser.GameObjects.Text | null = null;
-  private timerBg: Phaser.GameObjects.Rectangle | null = null;
-  private timerFill: Phaser.GameObjects.Rectangle | null = null;
-  private flagGraphics: Phaser.GameObjects.Graphics | null = null;
+  private scoreLabel: Phaser.GameObjects.Text | null = null;
+  private scoreValue: Phaser.GameObjects.Text | null = null;
+  private passLabel: Phaser.GameObjects.Text | null = null;
+  private passValue: Phaser.GameObjects.Text | null = null;
+  private bestLabel: Phaser.GameObjects.Text | null = null;
+  private bestValue: Phaser.GameObjects.Text | null = null;
+
   private readonly optionButtons: OptionButton[] = [];
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+
+  private winRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private progressRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private timerRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private cardRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private feedbackRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private scoreWell: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private passWell: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private bestWell: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   private flagX = 0;
   private flagY = 0;
   private flagWidth = 0;
+  private feedbackTone: FeedbackTone = "info";
+  private secsTone: "calm" | "urgent" = "calm";
+  private lastMotionKey = "";
 
   constructor(shell: GameShell, hooks: GeographyQuizSceneHooks) {
     super("geography-quiz");
@@ -71,20 +184,38 @@ export class GeographyQuizScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "geography-quiz-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
 
-    this.titleText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "13px", color: TEXT });
-    this.metaText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: TEXT_MUTED });
-    this.secsText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: TEXT_MUTED });
-    this.promptText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "20px", color: TEXT, align: "center", fontStyle: "bold" })
-      .setOrigin(0.5, 0);
-    this.feedbackText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED, align: "center" })
-      .setOrigin(0.5, 0);
-    this.timerBg = this.add.rectangle(0, 0, 10, 8, SURFACE_MUTED).setOrigin(0, 0.5);
-    this.timerFill = this.add.rectangle(0, 0, 10, 8, SUCCESS).setOrigin(0, 0.5);
-    this.flagGraphics = this.add.graphics();
+    this.chromeG = this.add.graphics();
+    this.progressG = this.add.graphics();
+    this.timerG = this.add.graphics();
+    this.cardG = this.add.graphics();
+    this.flagG = this.add.graphics();
+    this.feedbackG = this.add.graphics();
+    this.wellsG = this.add.graphics();
+
+    this.windowTitleText = this.makeText("GEOGRAPHY.EXE", 12, hex(TITLE_INK), { bold: true });
+    this.windowMetaText = this.makeText("LV 1", 12, hex(TITLE_INK), { originX: 1 });
+    this.titleText = this.makeText("", 14, hex(INK), { bold: true });
+    this.metaText = this.makeText("", 12, hex(INK_MUTED), { originX: 1 });
+    this.secsText = this.makeText("", 12, hex(ACCENT_DEEP), { bold: true, originX: 1, originY: 0.5 });
+    this.promptText = this.makeText("", 24, hex(INK), { family: "display", originX: 0.5 });
+    this.feedbackText = this.makeText("", 12, hex(INK_MUTED), { originY: 0.5 });
+    this.scoreLabel = this.makeText("SCORE", 12, hex(INK_MUTED), { bold: true });
+    this.scoreValue = this.makeText("0", 24, hex(ACCENT_DEEP), { family: "display", originY: 0.5 });
+    this.passLabel = this.makeText("PASS", 12, hex(INK_MUTED), { bold: true });
+    this.passValue = this.makeText("0", 16, hex(INK), { family: "display", originY: 0.5 });
+    this.bestLabel = this.makeText("BEST", 12, hex(INK_MUTED), { bold: true });
+    this.bestValue = this.makeText("\u2014", 16, hex(INK), { family: "display", originY: 0.5 });
 
     for (let index = 0; index < 4; index += 1) {
       this.optionButtons.push(this.createOptionButton(index));
@@ -155,6 +286,22 @@ export class GeographyQuizScene extends Phaser.Scene {
 
   /* -------------------------------- rendering ------------------------------ */
 
+  private makeText(
+    content: string,
+    size: UiSize,
+    color: string,
+    options: { family?: "ui" | "display"; bold?: boolean; originX?: number; originY?: number } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      0,
+      0,
+      content,
+      pixelTextStyle(size, color, { family: options.family, bold: options.bold }),
+    );
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
   private handleChange(): void {
     if (!this.ready) return;
     this.render();
@@ -167,76 +314,39 @@ export class GeographyQuizScene extends Phaser.Scene {
     const item = session.question;
     const phase = session.phase;
 
-    this.titleText?.setText(`Level ${session.levelIndex} \u00b7 ${session.level.name}`);
-    this.metaText?.setText(
-      `${session.level.topic} \u00b7 Pass ${session.passMark}/${session.total}${session.level.endless ? " \u00b7 Endless" : ""}`,
-    );
-
+    this.windowMetaText?.setText(`LV ${session.levelIndex}`);
+    this.titleText?.setText(session.level.name);
+    this.metaText?.setText(`PASS ${session.passMark}/${session.total}`);
     this.promptText?.setText(phase === "over" ? "Level selesai." : (item?.prompt ?? ""));
 
-    this.renderOptions(item, phase);
     this.renderFeedback(item, phase);
+    this.pulsePrompt();
   }
 
-  private renderOptions(item: GqQuestion | null, phase: GqPhase): void {
-    this.optionButtons.forEach((button, index) => {
-      const option = item?.options[index];
-      if (option === undefined) {
-        button.container.setVisible(false);
-        return;
-      }
-      button.container.setVisible(true);
-      button.label.setText(option);
-
-      const isAnswer = item !== null && option === item.answer;
-      let stroke = EDGE;
-      let strokeWidth = 1;
-      let fill = SURFACE;
-      let fillAlpha = 1;
-      let labelColor = TEXT;
-      let alpha = 1;
-
-      if (phase === "reveal") {
-        if (isAnswer) {
-          stroke = SUCCESS;
-          strokeWidth = 2;
-          fill = SUCCESS;
-          fillAlpha = 0.18;
-          labelColor = SUCCESS_TEXT;
-        } else if (this.session.picked === index) {
-          stroke = DANGER;
-          strokeWidth = 2;
-          fill = DANGER;
-          fillAlpha = 0.18;
-          labelColor = DANGER_TEXT;
-        } else {
-          alpha = 0.45;
-        }
-      } else if (phase === "ask") {
-        if (this.session.hintVisible && isAnswer) {
-          stroke = WARNING;
-          strokeWidth = 3;
-          labelColor = WARNING_TEXT;
-        }
-      } else {
-        alpha = 0.5;
-      }
-
-      button.bg.setFillStyle(fill, fillAlpha).setStrokeStyle(strokeWidth, stroke);
-      button.container.setAlpha(alpha);
-      button.label.setColor(labelColor);
-      button.hotkey.setColor(labelColor);
-      if (button.bg.input) button.bg.input.enabled = phase === "ask";
+  /** Stepped fade on the prompt whenever the question or phase changes. */
+  private pulsePrompt(): void {
+    const prompt = this.promptText;
+    if (!prompt) return;
+    const key = `${this.session.levelIndex}:${this.session.questionIndex}:${this.session.phase}`;
+    if (this.lastMotionKey === key) return;
+    this.lastMotionKey = key;
+    this.tweens.add({
+      targets: prompt,
+      alpha: { from: 0, to: 1 },
+      duration: 160,
+      ease: (t: number) => Math.floor(t * 4) / 4,
     });
   }
 
   private renderFeedback(item: GqQuestion | null, phase: GqPhase): void {
     const feedback = this.feedbackText;
     if (!feedback) return;
-    feedback.setColor(TEXT_MUTED);
+    this.feedbackTone = "info";
+    feedback.setColor(hex(INK_MUTED));
     if (phase === "ask") {
       if (this.session.hintVisible && item) {
-        feedback.setText(`Hint: ${item.hint}`).setColor(WARNING_TEXT);
+        feedback.setText(`Hint: ${item.hint}`).setColor(hex(MIX.deepOlive));
+        this.feedbackTone = "warn";
       } else {
         feedback.setText("Pick an answer before the timer runs out!");
       }
@@ -249,24 +359,115 @@ export class GeographyQuizScene extends Phaser.Scene {
           : this.session.lastGood
             ? "Correct!"
             : `Wrong - answer: ${item.answer}.`;
-      feedback
-        .setText(`${prefix} ${item.explain}`)
-        .setColor(this.session.lastGood ? SUCCESS_TEXT : DANGER_TEXT);
+      feedback.setText(`${prefix} ${item.explain}`).setColor(hex(this.session.lastGood ? SUCCESS : DANGER));
+      this.feedbackTone = this.session.lastGood ? "good" : "bad";
       return;
     }
     feedback
       .setText(this.session.passed ? "Level cleared. Choose the next level." : "Not passed. Try the level again.")
-      .setColor(this.session.passed ? SUCCESS_TEXT : DANGER_TEXT);
+      .setColor(hex(this.session.passed ? SUCCESS : DANGER));
+    this.feedbackTone = this.session.passed ? "good" : "bad";
   }
 
-  private drawTimer(): void {
-    if (!this.timerFill) return;
-    const active = this.session.phase === "ask";
-    const ratio = active ? Math.max(0, Math.min(1, this.session.remainingMs / this.session.timeLimitMs)) : 0;
-    this.timerFill.setScale(ratio, 1);
-    this.timerFill.setFillStyle(ratio > 0.6 ? SUCCESS : ratio > 0.3 ? WARNING : DANGER);
-    this.timerFill.setAlpha(active ? 1 : 0.35);
-    this.secsText?.setText(active ? `${this.session.remainingSec}s` : "\u2013");
+  private renderOptions(): void {
+    const item = this.session.question;
+    const phase = this.session.phase;
+    this.optionButtons.forEach((button, index) => {
+      const option = item?.options[index];
+      if (option === undefined) {
+        button.container.setVisible(false);
+        if (button.zone.input) button.zone.input.enabled = false;
+        return;
+      }
+      button.container.setVisible(true);
+      button.label.setText(option);
+
+      const paint = this.optionPaint(index, option, item, phase);
+      this.paintOption(button, paint);
+      button.label.setColor(hex(paint.text));
+      button.hotkey.setColor(hex(paint.hotkey));
+      button.container.setAlpha(paint.alpha);
+      if (button.zone.input) button.zone.input.enabled = phase === "ask";
+    });
+  }
+
+  private optionPaint(index: number, option: string, item: GqQuestion | null, phase: GqPhase): OptionPaint {
+    const base: OptionPaint = {
+      face: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      text: INK,
+      hotkey: INK_MUTED,
+      alpha: 1,
+      mark: "none",
+      markColor: INK_MUTED,
+    };
+    if (phase === "reveal" && item) {
+      if (option === item.answer) {
+        return {
+          ...base,
+          face: SUCCESS,
+          light: SUCCESS_LIGHT,
+          dark: SUCCESS_DEEP,
+          text: VGA.white,
+          hotkey: VGA.white,
+          mark: "check",
+          markColor: VGA.white,
+        };
+      }
+      if (this.session.picked === index) {
+        return {
+          ...base,
+          face: DANGER,
+          light: DANGER_LIGHT,
+          dark: DANGER_DEEP,
+          text: VGA.white,
+          hotkey: VGA.white,
+          mark: "cross",
+          markColor: VGA.white,
+        };
+      }
+      return { ...base, text: INK_MUTED, hotkey: INK_MUTED, alpha: 0.55 };
+    }
+    if (phase === "ask") {
+      if (this.session.hintVisible && item && option === item.answer) {
+        return { ...base, face: WARN_LIGHT, light: VGA.white, dark: WARN, hotkey: MIX.deepOlive };
+      }
+      return base;
+    }
+    return { ...base, text: INK_MUTED, hotkey: INK_MUTED, alpha: 0.5 };
+  }
+
+  private paintOption(button: OptionButton, paint: OptionPaint): void {
+    const g = button.g;
+    const w = button.width;
+    const h = button.height;
+    if (w <= 4 || h <= 4) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    g.clear();
+    bevelRect(g, x, y, w, h, {
+      fill: paint.face,
+      light: paint.light,
+      dark: paint.dark,
+      thickness: 2,
+    });
+    // Second 1px bevel: the classic double-edged OS button.
+    bevelRect(g, x + 2, y + 2, w - 4, h - 4, {
+      light: paint.light,
+      dark: paint.dark,
+      thickness: 1,
+    });
+
+    const markX = x + w - 14;
+    const markY = y + Math.floor(h / 2);
+    if (paint.mark === "check") {
+      pixelLine(g, markX - 4, markY, markX - 1, markY + 3, paint.markColor, 2);
+      pixelLine(g, markX - 1, markY + 3, markX + 4, markY - 4, paint.markColor, 2);
+    } else if (paint.mark === "cross") {
+      pixelLine(g, markX - 4, markY - 4, markX + 4, markY + 4, paint.markColor, 2);
+      pixelLine(g, markX + 4, markY - 4, markX - 4, markY + 4, paint.markColor, 2);
+    }
   }
 
   private updateHud(): void {
@@ -281,6 +482,10 @@ export class GeographyQuizScene extends Phaser.Scene {
     this.shell.setChip("time", session.phase === "ask" ? `${session.remainingSec}s` : "\u2013");
     this.shell.setChip("best", session.bestLevel > 0 ? `LV ${session.bestLevel}` : "\u2014");
     this.shell.setChip("status", this.statusLabel());
+
+    this.scoreValue?.setText(String(session.correct));
+    this.passValue?.setText(`${session.correct}/${session.passMark}`);
+    this.bestValue?.setText(session.bestLevel > 0 ? `LV ${session.bestLevel}` : "\u2014");
   }
 
   private statusLabel(): string {
@@ -300,139 +505,320 @@ export class GeographyQuizScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
     const padBand = this.padsVisible ? Math.min(150, Math.max(84, height * 0.17)) : 12;
-    const usable = Math.max(240, height - padBand - 12);
-    const margin = Math.max(12, Math.min(24, width * 0.03));
-    const contentWidth = Math.max(220, Math.min(width - margin * 2, 720));
-    const left = width / 2 - contentWidth / 2;
-    const right = left + contentWidth;
-    const center = width / 2;
+    const margin = width < 480 ? 8 : 16;
+    const winW = Math.max(240, Math.min(width - margin * 2, 720));
+    const winH = Math.max(220, Math.min(height - margin * 2 - padBand, 640));
+    const winX = Math.floor((width - winW) / 2);
+    const winY = Math.max(margin, Math.floor((height - padBand - winH) / 2));
+    this.winRect = { x: winX, y: winY, width: winW, height: winH };
+    this.desktop?.setSize(width, height);
 
-    const small = Math.round(Math.max(10, Math.min(13, contentWidth * 0.019)));
-    const promptSize = Math.round(Math.max(15, Math.min(24, contentWidth * 0.032)));
-    const optionSize = Math.round(Math.max(13, Math.min(17, contentWidth * 0.023)));
-    const feedbackSize = Math.round(Math.max(11, Math.min(15, contentWidth * 0.021)));
-    const optionGap = 8;
-    const optionWidth = (contentWidth - optionGap) / 2;
-    const optionHeight = Math.max(46, Math.min(64, usable * 0.085));
-    const timerHeight = 8;
-    this.flagWidth = Math.min(180, contentWidth * 0.4);
+    const innerX = winX + 9;
+    const innerY = winY + TITLE_H + 11;
+    const innerW = winW - 18;
+    const innerH = winH - TITLE_H - 20;
+    const compact = innerH < 430;
+    const tiny = innerH < 330;
+    const gap = tiny ? 4 : 6;
 
-    this.titleText?.setFontSize(small + 1);
-    this.metaText?.setFontSize(small);
-    this.secsText?.setFontSize(small);
-    this.promptText?.setFontSize(promptSize).setWordWrapWidth(Math.max(160, contentWidth - 16));
-    this.feedbackText?.setFontSize(feedbackSize).setWordWrapWidth(Math.max(160, contentWidth - 16));
+    this.windowTitleText?.setPosition(winX + 23, winY + 6);
+    this.windowMetaText?.setPosition(winX + winW - 9, winY + 6);
 
-    for (const button of this.optionButtons) {
-      button.label.setFontSize(optionSize);
-      button.hotkey.setFontSize(Math.max(9, small - 1));
-      this.sizeOption(button, optionWidth, optionHeight);
-    }
+    const headerH = 16;
+    const progressH = tiny ? 10 : 14;
+    const timerH = tiny ? 8 : 10;
+    const feedbackH = !tiny && innerW < 520 ? 30 : 18;
+    const wellH = tiny ? 0 : compact ? 34 : 44;
+    const optionGap = tiny ? 4 : 6;
+    const optionRows = Math.ceil(Math.max(1, Math.min(4, this.session.question?.options.length ?? 4)) / 2);
+    const optionMin = this.padsVisible ? 44 : tiny ? 30 : 36;
+    const optionH = Math.max(optionMin, Math.min(56, Math.floor(innerH * 0.12)));
+    const optionsH = optionRows * optionH + (optionRows - 1) * optionGap;
 
-    const titleHeight = Math.max(16, this.titleText?.height ?? 16, this.metaText?.height ?? 16);
-    const promptHeight = this.promptText?.height ?? 0;
-    const feedbackHeight = this.feedbackText?.height ?? 0;
+    const headerY = innerY;
+    const progressY = headerY + headerH + 4;
+    const timerY = progressY + progressH + 4;
+    const cardY = timerY + timerH + gap;
+
+    const wellsY = innerY + innerH - wellH;
+    const feedbackY = (wellH > 0 ? wellsY - gap : innerY + innerH) - feedbackH;
+    const optionsTop = feedbackY - gap - optionsH;
+    const cardH = Math.max(40, optionsTop - gap - cardY);
+
+    this.progressRect = { x: innerX, y: progressY, width: innerW, height: progressH };
+    this.timerRect = { x: innerX, y: timerY, width: Math.max(60, innerW - 46), height: timerH };
+    this.cardRect = { x: innerX, y: cardY, width: innerW, height: cardH };
+    this.feedbackRect = { x: innerX, y: feedbackY, width: innerW, height: feedbackH };
+
+    this.titleText?.setPosition(innerX, headerY);
+    this.metaText?.setPosition(innerX + innerW, headerY);
+    this.secsText?.setPosition(innerX + innerW, timerY + Math.floor(timerH / 2));
+
+    /* Question card: flag stamp on top, prompt centred in what is left. */
     const design = flagDesign(this.session.question?.flag);
-    const flagHeight = design ? this.flagWidth * (40 / 60) : 0;
-    const rows = Math.ceil(Math.max(1, this.session.question?.options.length ?? 4) / 2);
-    const optionsHeight = rows * optionHeight + (rows - 1) * optionGap;
+    const maxFlagH = Math.max(0, Math.floor(cardH * 0.42));
+    const flagW = Math.min(150, Math.floor(innerW * 0.35), Math.floor(maxFlagH * 1.5));
+    this.flagWidth = flagW >= 40 ? flagW : 0;
+    const flagH = this.flagWidth > 0 ? Math.round((this.flagWidth * 40) / 60) : 0;
+    this.flagX = innerX + Math.floor((innerW - this.flagWidth) / 2);
+    this.flagY = cardY + 10;
 
-    const total =
-      titleHeight +
-      8 +
-      timerHeight +
-      10 +
-      promptHeight +
-      (flagHeight > 0 ? 10 + flagHeight : 0) +
-      12 +
-      optionsHeight +
-      10 +
-      feedbackHeight;
+    const promptTop = cardY + 10 + (flagH > 0 ? flagH + 10 : 0);
+    const promptAreaH = cardH - (promptTop - cardY) - 10;
+    this.fitPrompt(innerW - 24, promptAreaH);
+    const promptH = this.promptText?.height ?? 0;
+    this.promptText?.setPosition(
+      innerX + Math.floor(innerW / 2),
+      promptTop + Math.max(0, Math.floor((promptAreaH - promptH) / 2)),
+    );
 
-    let y = Math.max(8, (usable - total) / 2);
-
-    this.titleText?.setPosition(left, y + titleHeight / 2).setOrigin(0, 0.5);
-    this.metaText?.setPosition(right, y + titleHeight / 2).setOrigin(1, 0.5);
-    y += titleHeight + 8;
-
-    const barWidth = Math.max(80, contentWidth - 46);
-    this.timerBg?.setPosition(left, y + timerHeight / 2).setSize(barWidth, timerHeight);
-    this.timerFill?.setPosition(left, y + timerHeight / 2).setSize(barWidth, timerHeight);
-    this.secsText?.setPosition(right, y + timerHeight / 2).setOrigin(1, 0.5);
-    y += timerHeight + 10;
-
-    this.promptText?.setPosition(center, y);
-    y += promptHeight;
-
-    if (flagHeight > 0) {
-      y += 10;
-      this.flagX = center - this.flagWidth / 2;
-      this.flagY = y;
-      y += flagHeight;
-    }
-
-    y += 12;
-    const firstRowTop = y;
+    /* Answer buttons: 2x2 beveled OS buttons. */
+    const optionW = Math.floor((innerW - optionGap) / 2);
     this.optionButtons.forEach((button, index) => {
-      if (!button.container.visible) return;
       const row = Math.floor(index / 2);
       const column = index % 2;
-      const x = center + (column === 0 ? -optionGap / 2 - optionWidth / 2 : optionGap / 2 + optionWidth / 2);
-      button.container.setPosition(x, firstRowTop + row * (optionHeight + optionGap) + optionHeight / 2);
+      const x = innerX + column * (optionW + optionGap) + Math.floor(optionW / 2);
+      const y = optionsTop + row * (optionH + optionGap) + Math.floor(optionH / 2);
+      button.container.setPosition(x, y);
+      this.sizeOption(button, optionW, optionH);
     });
-    y += optionsHeight + 10;
 
-    this.feedbackText?.setPosition(center, y);
+    this.feedbackText?.setPosition(innerX + 18, feedbackY + Math.floor(feedbackH / 2));
+    this.feedbackText?.setWordWrapWidth(innerW - 26);
 
+    /* HUD wells mirror the shell chips in-canvas. */
+    const wellGap = 6;
+    const usable = innerW - wellGap * 2;
+    const scoreW = Math.floor(usable * 0.44);
+    const passW = Math.floor(usable * 0.24);
+    const bestW = usable - scoreW - passW;
+    this.scoreWell = { x: innerX, y: wellsY, width: scoreW, height: wellH };
+    this.passWell = { x: innerX + scoreW + wellGap, y: wellsY, width: passW, height: wellH };
+    this.bestWell = { x: innerX + scoreW + passW + wellGap * 2, y: wellsY, width: bestW, height: wellH };
+    const showWells = wellH > 0;
+    const valueY = wellsY + Math.floor(wellH * 0.62);
+    this.scoreLabel?.setVisible(showWells).setPosition(innerX + 6, wellsY + 2);
+    this.scoreValue
+      ?.setVisible(showWells)
+      .setPosition(innerX + 6, valueY)
+      .setFontSize(wellH >= 40 ? 24 : 16);
+    this.passLabel?.setVisible(showWells).setPosition(this.passWell.x + 6, wellsY + 2);
+    this.passValue?.setVisible(showWells).setPosition(this.passWell.x + 6, valueY);
+    this.bestLabel?.setVisible(showWells).setPosition(this.bestWell.x + 6, wellsY + 2);
+    this.bestValue?.setVisible(showWells).setPosition(this.bestWell.x + 6, valueY);
+
+    this.drawChrome();
+    this.drawCard();
     this.drawFlag(design);
+    this.drawWells();
+    this.drawProgress();
+    this.drawTimer();
+    this.renderOptions();
+    this.drawFeedback();
+  }
+
+  /** Steps the prompt down 32 -> 24 -> 16 until it fits the card. */
+  private fitPrompt(width: number, height: number): void {
+    const prompt = this.promptText;
+    if (!prompt) return;
+    prompt.setWordWrapWidth(Math.max(80, width));
+    for (const size of [32, 24, 16] as const) {
+      prompt.setFontSize(size);
+      if (prompt.height <= height || size === 16) return;
+    }
   }
 
   private sizeOption(button: OptionButton, width: number, height: number): void {
-    button.bg.setSize(width, height);
-    button.label.setWordWrapWidth(Math.max(80, width - 24));
-    button.label.setPosition(0, 2);
-    button.hotkey.setPosition(-width / 2 + 9, -height / 2 + 8).setOrigin(0, 0);
+    button.width = width;
+    button.height = height;
+    button.zone.setSize(width, height);
+    const input = button.zone.input;
+    if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(width, height);
+    button.label.setWordWrapWidth(Math.max(40, width - 32));
+    button.hotkey.setPosition(-Math.floor(width / 2) + 6, -Math.floor(height / 2) + 3);
+  }
+
+  /* --------------------------------- drawing ------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.winRect;
+    hardShadow(g, x, y, width, height, 3);
+    bevelRect(g, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const titleX = x + 3;
+    const titleY = y + 3;
+    const titleW = width - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 1, INK);
+    drawGlobe(g, titleX + 9, titleY + Math.floor(TITLE_H / 2), 5, ACCENT, VGA.lime, VGA.white);
+  }
+
+  private drawCard(): void {
+    const g = this.cardG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.cardRect;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + height - 5, width - 8, 1, MIX.silverLight);
+  }
+
+  private drawWells(): void {
+    const g = this.wellsG;
+    if (!g) return;
+    g.clear();
+    for (const well of [this.scoreWell, this.passWell, this.bestWell]) {
+      if (well.height <= 0) continue;
+      wellRect(g, well.x, well.y, well.width, well.height, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+  }
+
+  private drawProgress(): void {
+    const g = this.progressG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.progressRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = width - 6;
+    const innerH = height - 6;
+    const total = Math.max(1, this.session.total);
+    const gap = total > 24 ? 1 : 2;
+    const cellW = Math.floor((innerW - gap * (total - 1)) / total);
+    if (cellW <= 0) return;
+    const current = this.session.questionIndex;
+    const over = this.session.phase === "over";
+    for (let i = 0; i < total; i += 1) {
+      let color: number;
+      if (over) color = this.session.passed ? SUCCESS : i <= current ? DANGER : MIX.silverLight;
+      else if (i < current) color = ACCENT_DEEP;
+      else if (i === current) color = WARN_LIGHT;
+      else color = MIX.silverLight;
+      pixelRect(g, innerX + i * (cellW + gap), innerY, cellW, innerH, color);
+    }
+  }
+
+  private drawTimer(): void {
+    const g = this.timerG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.timerRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    const active = this.session.phase === "ask";
+    const ratio = active ? clamp01(this.session.remainingMs / this.session.timeLimitMs) : 0;
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = width - 6;
+    const innerH = height - 6;
+    const segments = Math.max(6, Math.min(40, Math.floor(innerW / 8)));
+    const gap = 1;
+    const cellW = Math.floor((innerW - gap * (segments - 1)) / segments);
+    if (cellW <= 0) return;
+    const filled = ratio <= 0 ? 0 : Math.max(1, Math.round(ratio * segments));
+    const color = ratio > 0.5 ? ACCENT_DEEP : ratio > 0.25 ? WARN : DANGER;
+    for (let i = 0; i < filled; i += 1) {
+      pixelRect(g, innerX + i * (cellW + gap), innerY, cellW, innerH, color);
+    }
+
+    this.secsText?.setText(active ? `${this.session.remainingSec}s` : "\u2013");
+    const urgent = active && ratio <= 0.25;
+    const tone = urgent ? "urgent" : "calm";
+    if (tone !== this.secsTone) {
+      this.secsTone = tone;
+      this.secsText?.setColor(hex(urgent ? DANGER : ACCENT_DEEP));
+    }
+  }
+
+  private drawFeedback(): void {
+    const g = this.feedbackG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.feedbackRect;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const color =
+      this.feedbackTone === "good"
+        ? SUCCESS
+        : this.feedbackTone === "bad"
+          ? DANGER
+          : this.feedbackTone === "warn"
+            ? WARN
+            : ACCENT_DEEP;
+    pixelRect(g, x + 5, y + Math.floor((height - 8) / 2), 8, 8, color);
   }
 
   private drawFlag(design: FlagDesign | null): void {
-    const graphics = this.flagGraphics;
-    if (!graphics) return;
-    graphics.clear();
-    if (!design) return;
-    const width = this.flagWidth;
-    const height = width * (40 / 60);
+    const g = this.flagG;
+    if (!g) return;
+    g.clear();
+    if (!design || this.flagWidth < 40) return;
+    const w = this.flagWidth;
+    const h = Math.round((w * 40) / 60);
     const x = this.flagX;
     const y = this.flagY;
-    const scaleX = width / 60;
-    const scaleY = height / 40;
+    const sx = w / 60;
+    const sy = h / 40;
 
-    graphics.fillStyle(hexColor(design.background), 1);
-    graphics.fillRect(x, y, width, height);
+    pixelRect(g, x - 3, y - 3, w + 6, h + 6, INK);
+    pixelRect(g, x - 1, y - 1, w + 2, h + 2, PAPER);
+    pixelRect(g, x, y, w, h, snapToPalette(design.background));
     for (const item of design.rects) {
-      graphics.fillStyle(hexColor(item.color), 1);
-      graphics.fillRect(x + item.x * scaleX, y + item.y * scaleY, item.width * scaleX, item.height * scaleY);
+      pixelRect(
+        g,
+        Math.round(x + item.x * sx),
+        Math.round(y + item.y * sy),
+        Math.max(1, Math.round(item.width * sx)),
+        Math.max(1, Math.round(item.height * sy)),
+        snapToPalette(item.color),
+      );
     }
     for (const item of design.circles) {
-      graphics.fillStyle(hexColor(item.color), 1);
-      graphics.fillCircle(x + item.cx * scaleX, y + item.cy * scaleY, item.radius * Math.min(scaleX, scaleY));
+      const r = Math.max(1, Math.round(item.radius * Math.min(sx, sy)));
+      pixelEllipse(g, Math.round(x + item.cx * sx), Math.round(y + item.cy * sy), r, r, snapToPalette(item.color));
     }
-    graphics.lineStyle(1, EDGE, 1);
-    graphics.strokeRect(x, y, width, height);
   }
 
   /* --------------------------------- widgets ------------------------------- */
 
   private createOptionButton(index: number): OptionButton {
-    const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-    const label = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "15px", color: TEXT, align: "center" })
-      .setOrigin(0.5);
-    const hotkey = this.add
-      .text(0, 0, String(index + 1), { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED })
-      .setOrigin(0, 0);
-    const container = this.add.container(0, 0, [bg, label, hotkey]);
-    bg.setInteractive({ useHandCursor: true }).on("pointerdown", () => this.choose(index));
-    return { container, bg, label, hotkey };
+    const g = this.add.graphics();
+    const label = this.add.text(0, 0, "", pixelTextStyle(14, hex(INK), { bold: true })).setOrigin(0.5);
+    const hotkey = this.add.text(0, 0, String(index + 1), pixelTextStyle(12, hex(INK_MUTED), { bold: true }));
+    const zone = this.add
+      .rectangle(0, 0, 10, 10, 0x000000, 0.001)
+      .setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", () => this.choose(index));
+    const container = this.add.container(0, 0, [g, label, hotkey, zone]);
+    return { container, g, label, hotkey, zone, width: 10, height: 10 };
   }
 
   private choose(index: number): void {

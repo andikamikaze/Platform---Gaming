@@ -1,10 +1,25 @@
 /*
  * Phaser view for block-puzzle. All rules live in logic.ts/session.ts; this
- * file draws the 8x8 board and tray and turns pointer/keyboard/pad input into
- * session actions.
+ * file draws the OS 9x puzzle window - a silver frame on a dithered teal
+ * desktop, a sunken screen board, a tray of piece mini-windows and HUD wells -
+ * and turns pointer/keyboard/pad input into session actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import {
@@ -18,32 +33,118 @@ import {
 } from "./logic";
 import { BlockPuzzleSession, formatTime, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const CELL_FILL = 0x232b38;
-const HINT = tokenColor("color-warning", "dark") ?? 0xfacc15;
-const SELECT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const MUTED = tokenValue("color-text-muted", "dark");
+const C = cartridge("block-puzzle");
 
-const PIECE_FILL: Record<PieceColor, number> = {
-  green: 0x4ade80,
-  red: 0xf87171,
-  blue: 0x60a5fa,
-  yellow: 0xfacc15,
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  well: VGA.black,
+  wellDither: C.fieldDeep,
+  grid: MIX.deepGray,
+  gridMajor: MIX.inkMuted,
+  socket: MIX.night,
+  select: VGA.yellow,
+  hint: C.reward,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  okDeep: MIX.deepGreen,
+  bad: VGA.red,
+  badLight: VGA.magenta,
+  badDeep: VGA.maroon,
+  tooltip: 0xffffe1,
+} as const;
+
+const HUD_LABELS = ["LEVEL", "SCORE", "LEFT", "TIME"] as const;
+const TITLE_H = 22;
+const TRAY_TITLE_H = 20;
+const DESKTOP_KEY = "block-puzzle-desktop";
+
+/** Per-piece VGA slab skin: face, bevel light and bevel shade. */
+interface SlabSkin {
+  base: number;
+  light: number;
+  dark: number;
+}
+
+const SLAB: Record<PieceColor, SlabSkin> = {
+  green: { base: VGA.green, light: VGA.lime, dark: MIX.deepGreen },
+  red: { base: VGA.red, light: VGA.yellow, dark: VGA.maroon },
+  blue: { base: VGA.blue, light: VGA.cyan, dark: VGA.navy },
+  yellow: { base: VGA.yellow, light: VGA.white, dark: VGA.olive },
 };
-const PIECE_DARK: Record<PieceColor, number> = {
-  green: 0x16a34a,
-  red: 0xdc2626,
-  blue: 0x2563eb,
-  yellow: 0xca8a04,
+
+/** Color-blind marks: dot, diamond, ring and square, one per piece colour. */
+const MARK: Record<PieceColor, readonly string[]> = {
+  green: [".......", "...X...", "..XXX..", ".XXXXX.", "..XXX..", "...X...", "......."],
+  red: ["...X...", "..XXX..", ".XXXXX.", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],
+  blue: ["..XXX..", ".X...X.", "X.....X", "X.....X", "X.....X", ".X...X.", "..XXX.."],
+  yellow: [".......", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", "......."],
 };
-const PIECE_EDGE: Record<PieceColor, number> = {
-  green: 0x166534,
-  red: 0x991b1b,
-  blue: 0x1e40af,
-  yellow: 0x854d0e,
-};
+
+/** Two-by-two block stamp for the title bar. */
+const TITLE_ICON: readonly string[] = [
+  "XXX.XXX",
+  "XXX.XXX",
+  "XXX.XXX",
+  ".......",
+  "XXX.XXX",
+  "XXX.XXX",
+  "XXX.XXX",
+];
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudH: number;
+  wells: WellBox[];
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudH: 36,
+    wells: [],
+  };
+}
 
 interface PieceVisualOptions {
   locked?: boolean;
@@ -90,6 +191,8 @@ export class BlockPuzzleScene extends Phaser.Scene {
   private readonly hooks: BlockPuzzleSceneHooks;
   private readonly session: BlockPuzzleSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
   private boardPanel: Phaser.GameObjects.Graphics | null = null;
   private trayPanel: Phaser.GameObjects.Graphics | null = null;
   private hintGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -98,11 +201,17 @@ export class BlockPuzzleScene extends Phaser.Scene {
   private piecesLayer: Phaser.GameObjects.Container | null = null;
   private trayLayer: Phaser.GameObjects.Container | null = null;
   private floatLayer: Phaser.GameObjects.Container | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
   private trayTitle: Phaser.GameObjects.Text | null = null;
   private trayCountText: Phaser.GameObjects.Text | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
 
+  private metrics: Metrics = defaultMetrics();
+  private winBottom = 0;
   private boardLeft = 0;
   private boardTop = 0;
   private boardCell = 40;
@@ -130,16 +239,25 @@ export class BlockPuzzleScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
 
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics().setDepth(0);
     this.boardPanel = this.add.graphics().setDepth(0);
     this.trayPanel = this.add.graphics().setDepth(0);
 
     for (let index = 0; index < BOARD_SIZE * BOARD_SIZE; index += 1) {
-      const rect = this.add
-        .rectangle(0, 0, 10, 10, CELL_FILL)
-        .setStrokeStyle(1, EDGE, 0.55)
-        .setDepth(1);
+      const rect = this.add.rectangle(0, 0, 10, 10, COL.socket).setDepth(1);
       this.cellRects.push(rect);
     }
 
@@ -149,20 +267,37 @@ export class BlockPuzzleScene extends Phaser.Scene {
     this.trayLayer = this.add.container(0, 0).setDepth(5);
     this.floatLayer = this.add.container(0, 0).setDepth(10);
 
+    this.titleText = this.add
+      .text(0, 0, "BLOCK PUZZLE.EXE", pixelTextStyle(12, hex(COL.chromeLight), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.chromeLight)))
+      .setOrigin(1, 0.5);
+
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add.text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true })).setOrigin(0, 0),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(16, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0),
+      );
+    }
+
     this.trayTitle = this.add
-      .text(0, 0, "PIECES", { fontFamily: "monospace", fontStyle: "bold", fontSize: "12px", color: MUTED })
+      .text(0, 0, "PIECES", pixelTextStyle(12, hex(COL.chromeLight), { bold: true }))
       .setDepth(6);
     this.trayCountText = this.add
-      .text(0, 0, "0 left", { fontFamily: "monospace", fontStyle: "bold", fontSize: "12px", color: MUTED })
+      .text(0, 0, "0 left", pixelTextStyle(12, hex(COL.chromeLight), { bold: true }))
       .setOrigin(1, 0)
       .setDepth(6);
+
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 12, right: 12, top: 6, bottom: 6 },
+        ...pixelTextStyle(12, hex(COL.ink), { bold: true }),
+        backgroundColor: hex(COL.tooltip),
+        padding: { left: 10, right: 10, top: 4, bottom: 4 },
         align: "center",
       })
       .setOrigin(0.5)
@@ -321,39 +456,87 @@ export class BlockPuzzleScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const pad = 10;
+    const margin = Math.max(6, Math.min(12, Math.round(Math.min(width, height) * 0.02)));
+    const winX = margin;
+    const winY = margin;
+    const winW = Math.max(240, width - margin * 2);
+    const winH = Math.max(200, height - margin * 2);
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(120, winY + winH - 10 - innerY);
+    this.winBottom = winY + winH;
+
     const wide = width >= 620 && width > height * 1.02;
     this.wide = wide;
 
-    const trayWidth = wide ? Math.max(180, Math.min(300, width * 0.3)) : Math.max(160, width - pad * 2);
-    const trayHeight = wide ? Math.max(180, height - pad * 2) : Math.max(110, Math.min(230, height * 0.3));
-    const boardAreaW = wide ? width - trayWidth - pad * 3 : width - pad * 2;
-    const boardAreaH = wide ? height - pad * 2 : height - trayHeight - pad * 3;
-    const boardSize = Math.max(120, Math.min(boardAreaW, boardAreaH, 620));
+    const gap = Math.max(4, Math.min(8, Math.round(innerH * 0.015)));
+    const hudH = innerH >= 320 ? 36 : 30;
+    const hudGap = 6;
+    const wellW = Math.max(24, Math.floor((innerW - hudGap * 3) / 4));
+    const wells: WellBox[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      wells.push({ x: innerX + index * (wellW + hudGap), y: innerY, w: wellW, h: hudH });
+    }
 
-    this.boardCell = boardSize / BOARD_SIZE;
-    this.boardLeft = wide ? pad + (boardAreaW - boardSize) / 2 : (width - boardSize) / 2;
-    this.boardTop = pad + Math.max(0, (boardAreaH - boardSize) / 2);
+    const contentY = innerY + hudH + gap;
+    const contentH = Math.max(80, innerY + innerH - contentY);
 
-    this.trayLeft = wide ? width - pad - trayWidth : pad;
-    this.trayTop = wide ? pad : height - pad - trayHeight;
+    let trayWidth: number;
+    let trayHeight: number;
+    let trayLeft: number;
+    let trayTop: number;
+    let boardAreaW: number;
+    let boardAreaH: number;
+    if (wide) {
+      trayWidth = Math.max(170, Math.min(280, Math.round(innerW * 0.3)));
+      trayHeight = contentH;
+      trayLeft = innerX + innerW - trayWidth;
+      trayTop = contentY;
+      boardAreaW = innerW - trayWidth - gap;
+      boardAreaH = contentH;
+    } else {
+      trayWidth = innerW;
+      trayHeight = Math.max(110, Math.min(230, Math.round(contentH * 0.32)));
+      trayLeft = innerX;
+      trayTop = contentY + contentH - trayHeight;
+      boardAreaW = innerW;
+      boardAreaH = contentH - trayHeight - gap;
+    }
+
+    const boardCell = Math.max(
+      15,
+      Math.floor(Math.min(boardAreaW - 16, boardAreaH - 16, 620) / BOARD_SIZE),
+    );
+    const boardSize = boardCell * BOARD_SIZE;
+    this.boardCell = boardCell;
+    this.boardLeft = Math.round(innerX + (boardAreaW - boardSize) / 2);
+    this.boardTop = Math.round(contentY + (boardAreaH - boardSize) / 2);
+    this.trayLeft = trayLeft;
+    this.trayTop = trayTop;
     this.trayWidth = trayWidth;
     this.trayHeight = trayHeight;
 
-    this.boardPanel?.clear();
-    if (this.boardPanel) {
-      this.boardPanel.fillStyle(PANEL, 1);
-      this.boardPanel.fillRoundedRect(this.boardLeft - 6, this.boardTop - 6, boardSize + 12, boardSize + 12, 12);
-      this.boardPanel.lineStyle(1, EDGE, 0.8);
-      this.boardPanel.strokeRoundedRect(this.boardLeft - 6, this.boardTop - 6, boardSize + 12, boardSize + 12, 12);
-    }
-    this.trayPanel?.clear();
-    if (this.trayPanel) {
-      this.trayPanel.fillStyle(PANEL, 1);
-      this.trayPanel.fillRoundedRect(this.trayLeft, this.trayTop, trayWidth, trayHeight, 12);
-      this.trayPanel.lineStyle(1, EDGE, 0.8);
-      this.trayPanel.strokeRoundedRect(this.trayLeft, this.trayTop, trayWidth, trayHeight, 12);
-    }
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudH,
+      wells,
+    };
 
     for (let index = 0; index < this.cellRects.length; index += 1) {
       const rect = this.cellRects[index];
@@ -361,16 +544,148 @@ export class BlockPuzzleScene extends Phaser.Scene {
       const row = Math.floor(index / BOARD_SIZE);
       const col = index % BOARD_SIZE;
       rect.setPosition(
-        this.boardLeft + (col + 0.5) * this.boardCell,
-        this.boardTop + (row + 0.5) * this.boardCell,
+        this.boardLeft + (col + 0.5) * boardCell,
+        this.boardTop + (row + 0.5) * boardCell,
       );
-      rect.setSize(Math.max(4, this.boardCell - 3), Math.max(4, this.boardCell - 3));
+      rect.setSize(Math.max(4, boardCell - 3), Math.max(4, boardCell - 3));
     }
 
-    this.trayTitle?.setPosition(this.trayLeft + 12, this.trayTop + 8);
-    this.trayCountText?.setPosition(this.trayLeft + trayWidth - 12, this.trayTop + 8);
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + 3);
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 34 ? 16 : 14);
+      text.setPosition(well.x + 6, well.y + (hudH >= 34 ? 18 : 15));
+    });
+
+    this.trayTitle?.setPosition(trayLeft + 8, trayTop + 4);
+    this.trayCountText?.setPosition(trayLeft + trayWidth - 8, trayTop + 4);
+
+    this.drawChrome();
+    this.drawBoard();
+    this.drawTrayPanel();
     this.positionToast();
     this.renderAll();
+  }
+
+  /* --------------------------------- chrome ---------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped block mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.chromeDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.chromeLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { X: COL.chromeLight },
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Sunken HUD wells: level, score, pieces left and time.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+    }
+  }
+
+  private drawBoard(): void {
+    const g = this.boardPanel;
+    if (!g) return;
+    g.clear();
+    const cell = this.boardCell;
+    const size = cell * BOARD_SIZE;
+    const x = this.boardLeft;
+    const y = this.boardTop;
+
+    // Raised silver bezel around a sunken screen well.
+    bevelRect(g, x - 6, y - 6, size + 12, size + 12, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    wellRect(g, x - 2, y - 2, size + 4, size + 4, COL.well, {
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+    ditherFill(g, x, y, size, size, COL.well, COL.wellDither, DITHER.check25, 4);
+
+    // Cell seams, heavier every four cells.
+    for (let index = 1; index < BOARD_SIZE; index += 1) {
+      const major = index % 4 === 0;
+      pixelRect(g, x + index * cell, y, 1, size, major ? COL.gridMajor : COL.grid);
+      pixelRect(g, x, y + index * cell, size, 1, major ? COL.gridMajor : COL.grid);
+    }
+  }
+
+  private drawTrayPanel(): void {
+    const g = this.trayPanel;
+    if (!g) return;
+    g.clear();
+    const x = this.trayLeft;
+    const y = this.trayTop;
+    const w = this.trayWidth;
+    const h = this.trayHeight;
+
+    bevelRect(g, x, y, w, h, {
+      fill: COL.chrome,
+      light: COL.chromeLight,
+      dark: COL.chromeDark,
+      thickness: 2,
+    });
+
+    // Navy heading strip over a light dither body.
+    pixelRect(g, x + 2, y + 2, w - 4, TRAY_TITLE_H, COL.title);
+    pixelRect(g, x + 2, y + 2 + TRAY_TITLE_H, w - 4, 1, COL.titleDeep);
+    pixelRect(g, x + 2, y + 3 + TRAY_TITLE_H, w - 4, 1, COL.chromeDark);
+    ditherFill(
+      g,
+      x + 2,
+      y + 4 + TRAY_TITLE_H,
+      w - 4,
+      Math.max(0, h - 6 - TRAY_TITLE_H),
+      COL.chrome,
+      MIX.silverLight,
+      DITHER.check25,
+      4,
+    );
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -411,18 +726,40 @@ export class BlockPuzzleScene extends Phaser.Scene {
       const tray = this.session.state.tray[id];
       const slot = slots[index];
       if (!tray || !slot || !this.trayLayer) return;
-      if (this.selectedId === id) {
-        const halo = this.add
-          .rectangle(slot.x + slot.size / 2, slot.y + slot.size / 2, slot.size - 2, slot.size - 2, 0x000000, 0)
-          .setStrokeStyle(2, SELECT);
-        this.trayLayer.add(halo);
+      const selected = this.selectedId === id;
+
+      // Each tray piece sits in its own raised mini-window with a paper well.
+      const win = this.add.graphics();
+      bevelRect(win, slot.x, slot.y, slot.size, slot.size, {
+        raised: !selected,
+        fill: COL.chrome,
+        light: COL.chromeLight,
+        dark: COL.chromeDark,
+        thickness: 2,
+      });
+      wellRect(
+        win,
+        slot.x + 3,
+        slot.y + 3,
+        slot.size - 6,
+        slot.size - 6,
+        selected ? COL.tooltip : COL.paper,
+        { light: COL.chromeLight, dark: COL.chromeDark, thickness: 1 },
+      );
+      if (selected) {
+        pixelRect(win, slot.x + 3, slot.y + 3, slot.size - 6, 2, COL.select);
+        pixelRect(win, slot.x + 3, slot.y + slot.size - 5, slot.size - 6, 2, COL.select);
+        pixelRect(win, slot.x + 3, slot.y + 3, 2, slot.size - 6, COL.select);
+        pixelRect(win, slot.x + slot.size - 5, slot.y + 3, 2, slot.size - 6, COL.select);
       }
+      this.trayLayer.add(win);
+
       const container = this.add.container(slot.x, slot.y);
       const { rows, cols } = pieceSize(cellsFor(id, tray.rot, tray.flip));
       const originX = (slot.size - cols * slot.cell) / 2;
       const originY = (slot.size - rows * slot.cell) / 2;
       this.buildPiece(container, id, tray.rot, tray.flip, slot.cell, originX, originY, {
-        selected: this.selectedId === id,
+        selected,
         patterns: this.colorBlind,
         onCell: (dr, dc, pointer) => this.pointerDown(id, "tray", dr, dc, pointer),
       });
@@ -470,61 +807,94 @@ export class BlockPuzzleScene extends Phaser.Scene {
   ): void {
     const piece = pieceById(id);
     const cells = cellsFor(id, rot, flip);
-    const fill = PIECE_FILL[piece.color];
-    const dark = PIECE_DARK[piece.color];
-    const edge = PIECE_EDGE[piece.color];
-    const size = Math.max(3, cell - 2);
+    const skin = SLAB[piece.color];
+    const size = Math.max(3, Math.floor(cell - 2));
+    const thickness = size >= 18 ? 2 : 1;
+    const g = this.add.graphics();
+    container.add(g);
 
     for (const [dr, dc] of cells) {
-      const cx = originX + dc * cell + cell / 2;
-      const cy = originY + dr * cell + cell / 2;
-      const rect = this.add
-        .rectangle(cx, cy, size, size, fill)
-        .setStrokeStyle(options.locked ? 2 : 1, options.locked ? dark : edge);
-      if (options.selected) rect.setStrokeStyle(3, SELECT);
-      container.add(rect);
-      const shine = this.add.rectangle(cx, cy - size * 0.18, size * 0.6, Math.max(1, size * 0.16), 0xffffff, 0.28);
-      container.add(shine);
+      const cx = Math.round(originX + dc * cell + cell / 2);
+      const cy = Math.round(originY + dr * cell + cell / 2);
+      const x = cx - Math.floor(size / 2);
+      const y = cy - Math.floor(size / 2);
+
+      // Beveled VGA slab with a light lip and a shaded underside.
+      bevelRect(g, x, y, size, size, {
+        fill: skin.base,
+        light: skin.light,
+        dark: skin.dark,
+        thickness,
+      });
+
+      if (options.locked) {
+        // Pre-placed pieces read as riveted, hatched plates.
+        ditherFill(g, x + 1, y + 1, size - 2, size - 2, skin.base, skin.dark, DITHER.check50, 2);
+        bevelRect(g, x, y, size, size, {
+          raised: false,
+          light: skin.dark,
+          dark: skin.light,
+          thickness: Math.min(2, thickness),
+        });
+        if (size >= 12) {
+          pixelRect(g, x + 2, y + 2, 2, 2, VGA.white);
+          pixelRect(g, x + size - 4, y + 2, 2, 2, VGA.white);
+          pixelRect(g, x + 2, y + size - 4, 2, 2, VGA.white);
+          pixelRect(g, x + size - 4, y + size - 4, 2, 2, VGA.white);
+        }
+      } else if (options.selected) {
+        this.drawSelection(g, x, y, size);
+      }
+
+      if (options.patterns) {
+        const mark = MARK[piece.color];
+        const markScale = Math.max(1, Math.min(2, Math.floor(size / 14)));
+        stampSprite(g, mark, { X: VGA.black }, cx + markScale, cy + markScale, markScale);
+        stampSprite(g, mark, { X: VGA.white }, cx, cy, markScale);
+      }
+
+      // Invisible hit area, kept at the original cell coordinates.
+      const rect = this.add.rectangle(cx, cy, size, size, skin.base, 0.001);
       if (options.onCell) {
         const onCell = options.onCell;
-        rect.setInteractive({ useHandCursor: true }).on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-          onCell(dr, dc, pointer);
-        });
+        rect
+          .setInteractive({ useHandCursor: true })
+          .on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+            onCell(dr, dc, pointer);
+          });
       }
-    }
-
-    if (!options.patterns) return;
-    for (const [dr, dc] of cells) {
-      const cx = originX + dc * cell + cell / 2;
-      const cy = originY + dr * cell + cell / 2;
-      const mark = Math.max(1.5, cell * 0.14);
-      if (piece.color === "green") {
-        container.add(this.add.circle(cx, cy, mark, 0xffffff, 0.85));
-      } else if (piece.color === "red") {
-        container.add(this.add.rectangle(cx, cy, mark * 1.7, mark * 1.7, 0xffffff, 0.85).setAngle(45));
-      } else if (piece.color === "blue") {
-        container.add(
-          this.add.circle(cx, cy, mark, 0xffffff, 0).setStrokeStyle(Math.max(1, cell * 0.05), 0xffffff, 0.85),
-        );
-      } else {
-        container.add(this.add.rectangle(cx, cy, mark * 1.7, mark * 1.7, 0xffffff, 0.85));
-      }
+      container.add(rect);
     }
   }
 
+  private drawSelection(g: Phaser.GameObjects.Graphics, x: number, y: number, size: number): void {
+    const color = COL.select;
+    pixelRect(g, x, y, size, 2, color);
+    pixelRect(g, x, y + size - 2, size, 2, color);
+    pixelRect(g, x, y, 2, size, color);
+    pixelRect(g, x + size - 2, y, 2, size, color);
+    pixelRect(g, x - 2, y - 2, 4, 2, color);
+    pixelRect(g, x - 2, y - 2, 2, 4, color);
+    pixelRect(g, x + size - 2, y + size, 4, 2, color);
+    pixelRect(g, x + size, y + size - 2, 2, 4, color);
+  }
+
   private drawHints(): void {
-    this.hintGraphics?.clear();
-    if (!this.hintGraphics) return;
+    const g = this.hintGraphics;
+    if (!g) return;
+    g.clear();
+    const cell = this.boardCell;
     for (const [row, col] of this.session.hintCells) {
       if (row < 0 || col < 0 || row >= BOARD_SIZE || col >= BOARD_SIZE) continue;
-      this.hintGraphics.fillStyle(HINT, 0.45);
-      this.hintGraphics.fillRoundedRect(
-        this.boardLeft + col * this.boardCell + 1,
-        this.boardTop + row * this.boardCell + 1,
-        this.boardCell - 2,
-        this.boardCell - 2,
-        4,
-      );
+      const x = this.boardLeft + col * cell;
+      const y = this.boardTop + row * cell;
+      ditherFill(g, x + 2, y + 2, cell - 4, cell - 4, COL.hint, VGA.olive, DITHER.check50, 2);
+      bevelRect(g, x + 1, y + 1, cell - 2, cell - 2, {
+        raised: true,
+        light: VGA.white,
+        dark: MIX.deepOlive,
+        thickness: 2,
+      });
     }
   }
 
@@ -610,20 +980,26 @@ export class BlockPuzzleScene extends Phaser.Scene {
   }
 
   private drawGhost(drag: ActiveDrag): void {
-    this.ghostGraphics?.clear();
-    if (!this.ghostGraphics) return;
+    const g = this.ghostGraphics;
+    if (!g) return;
+    g.clear();
+    const cell = this.boardCell;
+    const base = drag.valid ? COL.ok : COL.bad;
+    const light = drag.valid ? COL.okLight : COL.badLight;
+    const deep = drag.valid ? COL.okDeep : COL.badDeep;
     for (const [dr, dc] of drag.cells) {
       const row = drag.targetRow + dr;
       const col = drag.targetCol + dc;
       if (row < 0 || col < 0 || row >= BOARD_SIZE || col >= BOARD_SIZE) continue;
-      this.ghostGraphics.fillStyle(drag.valid ? 0x4ade80 : 0xf87171, 0.45);
-      this.ghostGraphics.fillRoundedRect(
-        this.boardLeft + col * this.boardCell + 1,
-        this.boardTop + row * this.boardCell + 1,
-        this.boardCell - 2,
-        this.boardCell - 2,
-        4,
-      );
+      const x = this.boardLeft + col * cell;
+      const y = this.boardTop + row * cell;
+      ditherFill(g, x + 2, y + 2, cell - 4, cell - 4, base, light, DITHER.check25, 2);
+      bevelRect(g, x + 1, y + 1, cell - 2, cell - 2, {
+        raised: true,
+        light,
+        dark: deep,
+        thickness: 2,
+      });
     }
   }
 
@@ -680,6 +1056,12 @@ export class BlockPuzzleScene extends Phaser.Scene {
     this.shell.setChip("moves", String(session.moves));
     this.shell.setChip("hints", String(session.remainingHints));
     this.shell.setChip("left", String(session.trayCount));
+
+    this.hudValues[0]?.setText(String(session.levelIndex));
+    this.hudValues[1]?.setText(String(session.score));
+    this.hudValues[2]?.setText(String(session.trayCount));
+    this.hudValues[3]?.setText(formatTime(session.timeSec));
+    this.titleMeta?.setText(`LV ${session.levelIndex}`);
   }
 
   private toast(message: string): void {
@@ -699,7 +1081,7 @@ export class BlockPuzzleScene extends Phaser.Scene {
   }
 
   private positionToast(): void {
-    const y = this.wide ? this.scale.height - 14 : this.trayTop - 12;
+    const y = this.wide ? this.winBottom - 16 : this.trayTop - 12;
     this.toastText?.setPosition(this.scale.width / 2, y);
   }
 

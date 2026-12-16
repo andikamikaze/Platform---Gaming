@@ -1,43 +1,86 @@
 /*
  * Phaser view for Sling Puck. Rules, physics and campaign state live in
- * logic.ts/session.ts; this file draws the board and turns pointer, keyboard
- * and touch-pad input into shots.
+ * logic.ts/session.ts; this file draws the pixel table and turns pointer,
+ * keyboard and touch-pad input into shots.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherEllipse,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_BOTTOM,
   ARENA_LEFT,
   ARENA_RIGHT,
+  ARENA_TOP,
   BOARD_HEIGHT,
   BOARD_WIDTH,
   GRAB_RADIUS,
   SPEED_CAP,
   WALL_BOTTOM,
   WALL_MID,
+  WALL_TOP,
   clamp,
   formatTime,
   launch,
   sideOf,
+  type Bumper,
+  type Puck,
   type Vec,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { LOCAL_SIDE, SlingPuckSession, type RoundResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
+const C = cartridge("sling-puck");
+const BACKGROUND = C.fieldDeep;
+const BACKDROP = MIX.night;
 
-const BOARD_OUTER = 0xeef2f7;
-const BOARD_FILL = 0xffffff;
-const INK = 0x0f172a;
-const MUTED = 0x64748b;
-const LINE = 0xe2e8f0;
-const BLUE = 0x2563eb;
-const BLUE_RING = 0x1e40af;
-const RED = 0xef4444;
-const RED_RING = 0xb91c1c;
-const GREEN = 0x10b981;
-const AMBER = 0xf59e0b;
+const ICE = VGA.white;
+const ICE_SHADE = MIX.silverLight;
+const ICE_LINE = VGA.gray;
+const ICE_DEEP = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+const RAIL = C.surface;
+const PLAYER = C.accent;
+const RIVAL = C.rival;
+const PLAYER_DEEP = VGA.navy;
+const RIVAL_DEEP = MIX.deepMaroon;
+const LOCKED = VGA.gray;
+const LOCKED_DEEP = MIX.inkMuted;
+const GOAL = C.reward;
+
+/* 8x8 puck glyph stamped into the score wells. */
+const SCORE_ICON = [
+  "..oooo..",
+  ".owwwwo.",
+  "owwbbwwo",
+  "owbbbbwo",
+  "owbbbbwo",
+  "owwbbwwo",
+  ".owwwwo.",
+  "..oooo..",
+];
+const ICON_PLAYER = { o: VGA.navy, w: VGA.white, b: PLAYER };
+const ICON_RIVAL = { o: MIX.deepMaroon, w: VGA.white, b: RIVAL };
 
 const HUD_INTERVAL_MS = 200;
 const RESULT_DELAY_MS = 650;
@@ -64,6 +107,7 @@ export class SlingPuckScene extends Phaser.Scene {
   private readonly hooks: SlingPuckSceneHooks;
   private readonly session: SlingPuckSession;
 
+  private backdrop: Phaser.GameObjects.TileSprite | null = null;
   private boardLayer: Phaser.GameObjects.Container | null = null;
   private staticLayer: Phaser.GameObjects.Container | null = null;
   private puckGraphics: Phaser.GameObjects.Graphics | null = null;
@@ -94,6 +138,16 @@ export class SlingPuckScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.backdrop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "sling-puck-desk", C.fieldDeep, BACKDROP, DITHER.check50, 4),
+      )
+      .setOrigin(0)
+      .setDepth(-1);
     this.boardLayer = this.add.container(0, 0);
     this.staticLayer = this.add.container(0, 0);
     this.puckGraphics = this.add.graphics();
@@ -228,6 +282,7 @@ export class SlingPuckScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
+    this.backdrop?.setSize(width, height);
     const margin = 10;
     const padReserve = this.padVisible ? Math.min(170, height * 0.28) : 0;
     const usableHeight = Math.max(120, height - padReserve);
@@ -581,83 +636,237 @@ export class SlingPuckScene extends Phaser.Scene {
   private drawStatic(force = false): void {
     const layer = this.staticLayer;
     if (!layer) return;
+    const counts = this.session.counts;
     const key = `${this.session.levelIndex}|${this.session.gap.join(",")}|${this.session.bumpers
       .map((bumper) => `${bumper.x},${bumper.y},${bumper.r}`)
-      .join(";")}`;
+      .join(";")}|${counts[0]},${counts[1]}`;
     if (!force && key === this.lastStaticKey) return;
     this.lastStaticKey = key;
     layer.removeAll(true);
 
-    const graphics = this.add.graphics();
-    graphics.fillStyle(BOARD_OUTER, 1);
-    graphics.fillRoundedRect(4, 4, 392, 552, 20);
-    graphics.lineStyle(3, INK, 1);
-    graphics.strokeRoundedRect(4, 4, 392, 552, 20);
-    graphics.fillStyle(BOARD_FILL, 1);
-    graphics.fillRoundedRect(14, 14, 372, 532, 12);
-    graphics.lineStyle(1.5, 0x94a3b8, 1);
-    graphics.strokeRoundedRect(14, 14, 372, 532, 12);
+    const frame = this.add.graphics();
+    this.drawTable(frame);
+    layer.add(frame);
 
-    this.drawDashedLine(graphics, 30, 60, 370, 60, LINE, 2, 10, 10);
-    this.drawDashedLine(graphics, 30, 500, 370, 500, LINE, 2, 10, 10);
+    // Recessed ice: a dithered surface instead of a flat white fill.
+    const ice = this.add
+      .tileSprite(
+        ARENA_LEFT,
+        ARENA_TOP,
+        ARENA_RIGHT - ARENA_LEFT,
+        ARENA_BOTTOM - ARENA_TOP,
+        patternTexture(this, "sling-puck-ice", ICE, ICE_SHADE, DITHER.check25, 4),
+      )
+      .setOrigin(0);
+    layer.add(ice);
 
-    const [gapLeft, gapRight] = this.session.gap;
-    graphics.fillStyle(INK, 1);
-    graphics.fillRect(ARENA_LEFT, 274, gapLeft - ARENA_LEFT, 12);
-    graphics.fillRect(gapRight, 274, ARENA_RIGHT - gapRight, 12);
-    graphics.fillCircle(gapLeft, WALL_MID, 6);
-    graphics.fillCircle(gapRight, WALL_MID, 6);
-    graphics.fillStyle(0xffffff, 1);
-    graphics.fillCircle(gapLeft, WALL_MID, 2.2);
-    graphics.fillCircle(gapRight, WALL_MID, 2.2);
+    const detail = this.add.graphics();
+    this.drawMarkings(detail);
+    this.drawWall(detail);
+    for (const bumper of this.session.bumpers) this.drawBumper(detail, bumper);
+    layer.add(detail);
 
-    for (const bumper of this.session.bumpers) {
-      graphics.fillStyle(LINE, 1);
-      graphics.fillCircle(bumper.x, bumper.y, bumper.r);
-      graphics.lineStyle(2, MUTED, 1);
-      graphics.strokeCircle(bumper.x, bumper.y, bumper.r);
+    this.addScoreWell(layer, 200 - 41, 20, 82, false, counts[1]);
+    this.addScoreWell(layer, 200 - 45, ARENA_BOTTOM - 28, 90, true, counts[0]);
+  }
+
+  private drawTable(g: Phaser.GameObjects.Graphics): void {
+    hardShadow(g, 3, 3, 394, 554, 3, VGA.black);
+    bevelRect(g, 3, 3, 394, 554, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 3,
+    });
+    bevelRect(g, 7, 7, 386, 546, {
+      fill: RAIL,
+      light: CHROME_LIGHT,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    bevelRect(g, 10, 10, 380, 540, {
+      raised: false,
+      fill: MIX.deepGray,
+      light: CHROME_LIGHT,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    for (const [x, y] of [
+      [6, 6],
+      [390, 6],
+      [6, 550],
+      [390, 550],
+    ] as const) {
+      pixelRect(g, x, y, 5, 5, CHROME_DARK);
+      pixelRect(g, x + 1, y + 1, 3, 3, CHROME_LIGHT);
     }
-    layer.add(graphics);
+  }
 
-    const style = {
-      fontFamily: "monospace",
-      fontSize: "10px",
-      fontStyle: "bold",
-      color: "#cbd5e1",
-    } as const;
-    layer.add(this.add.text(BOARD_WIDTH / 2, 36, "AI", style).setOrigin(0.5));
-    layer.add(this.add.text(BOARD_WIDTH / 2, 534, "YOU", style).setOrigin(0.5));
+  private drawMarkings(g: Phaser.GameObjects.Graphics): void {
+    const cx = BOARD_WIDTH / 2;
+
+    // Corner brackets, like painted rink corners.
+    for (const [x, y, dx, dy] of [
+      [ARENA_LEFT + 6, ARENA_TOP + 6, 1, 1],
+      [ARENA_RIGHT - 6, ARENA_TOP + 6, -1, 1],
+      [ARENA_LEFT + 6, ARENA_BOTTOM - 6, 1, -1],
+      [ARENA_RIGHT - 6, ARENA_BOTTOM - 6, -1, -1],
+    ] as const) {
+      pixelRect(g, dx > 0 ? x : x - 10, dy > 0 ? y : y - 1, 10, 2, ICE_SHADE);
+      pixelRect(g, dx > 0 ? x : x - 1, dy > 0 ? y : y - 10, 2, 10, ICE_SHADE);
+    }
+
+    // Centre circle and the dashed centre line either side of the wall.
+    pixelEllipseOutline(g, cx, WALL_MID, 64, 40, ICE_LINE, 2);
+    this.dashedRow(g, WALL_TOP - 8, ICE_LINE, 6, 6);
+    this.dashedRow(g, WALL_BOTTOM + 6, ICE_LINE, 6, 6);
+
+    for (const y of [150, 410] as const) {
+      pixelEllipseOutline(g, cx, y, 10, 10, ICE_LINE, 2);
+      pixelRect(g, cx - 1, y - 1, 3, 3, ICE_LINE);
+    }
+
+    this.dashedRow(g, 78, ICE_SHADE, 4, 10);
+    this.dashedRow(g, 482, ICE_SHADE, 4, 10);
+  }
+
+  private dashedRow(
+    g: Phaser.GameObjects.Graphics,
+    y: number,
+    color: number,
+    dash: number,
+    gap: number,
+  ): void {
+    const x0 = ARENA_LEFT + 10;
+    const x1 = ARENA_RIGHT - 10;
+    for (let x = x0; x < x1; x += dash + gap) {
+      pixelRect(g, x, y, Math.min(dash, x1 - x), 2, color);
+    }
+  }
+
+  private drawWall(g: Phaser.GameObjects.Graphics): void {
+    const [gapLeft, gapRight] = this.session.gap;
+    const wallH = WALL_BOTTOM - WALL_TOP;
+
+    const segment = (x: number, width: number): void => {
+      if (width < 2) return;
+      bevelRect(g, x, WALL_TOP, width, wallH, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, WALL_MID - 1, Math.max(0, width - 4), 2, VGA.gray);
+      for (let bolt = x + 8; bolt < x + width - 6; bolt += 24) {
+        pixelRect(g, bolt, WALL_TOP + 3, 2, 2, CHROME_DARK);
+        pixelRect(g, bolt, WALL_BOTTOM - 5, 2, 2, CHROME_DARK);
+      }
+    };
+    segment(ARENA_LEFT, gapLeft - ARENA_LEFT);
+    segment(gapRight, ARENA_RIGHT - gapRight);
+
+    // Goal mouth: a recessed slot with a net hatch and brass posts.
+    wellRect(g, gapLeft, WALL_TOP - 2, gapRight - gapLeft, wallH + 4, VGA.black);
+    for (let net = gapLeft + 4; net < gapRight - 2; net += 6) {
+      pixelRect(g, net, WALL_TOP + 2, 1, wallH - 4, MIX.deepGray);
+    }
+    for (const post of [gapLeft - 4, gapRight] as const) {
+      bevelRect(g, post, WALL_TOP - 1, 4, wallH + 2, {
+        fill: GOAL,
+        light: VGA.white,
+        dark: MIX.deepOlive,
+        thickness: 1,
+      });
+    }
+  }
+
+  private drawBumper(g: Phaser.GameObjects.Graphics, bumper: Bumper): void {
+    const x = Math.round(bumper.x);
+    const y = Math.round(bumper.y);
+    const r = Math.max(5, Math.round(bumper.r));
+    pixelEllipse(g, x + 1, y + 2, r, r, ICE_SHADE);
+    pixelEllipse(g, x, y, r, r, VGA.gray);
+    pixelEllipseOutline(g, x, y, r, r, MIX.deepGray, 2);
+    pixelEllipse(g, x - 1, y - 1, Math.max(1, r - 3), Math.max(1, r - 3), CHROME);
+    pixelEllipse(g, x - 2, y - 2, Math.max(1, r - 5), Math.max(1, r - 5), CHROME_LIGHT);
+    const hub = Math.max(1, Math.min(3, r - 4));
+    pixelEllipse(g, x, y, hub, hub, ICE_DEEP);
+  }
+
+  private addScoreWell(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    mine: boolean,
+    count: number,
+  ): void {
+    const g = this.add.graphics();
+    wellRect(g, x, y, width, 22, ICE);
+    pixelRect(g, x + 3, y + 4, 3, 14, mine ? PLAYER : RIVAL);
+    pixelRect(g, x + 3, y + 4, 3, 2, CHROME_LIGHT);
+    stampSprite(g, SCORE_ICON, mine ? ICON_PLAYER : ICON_RIVAL, x + 19, y + 11, 1);
+    layer.add(g);
+    layer.add(
+      this.add
+        .text(
+          x + 30,
+          y + 11,
+          `${mine ? "YOU" : "AI"} ${count}`,
+          pixelTextStyle(12, hex(INK), { bold: true }),
+        )
+        .setOrigin(0, 0.5),
+    );
   }
 
   private redrawPucks(): void {
-    const graphics = this.puckGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.puckGraphics;
+    if (!g) return;
+    g.clear();
     const selected = this.drag?.index ?? this.aim?.index ?? -1;
     this.session.pucks.forEach((puck, index) => {
-      const mine = puck.owner === LOCAL_SIDE;
-      const fill = mine ? BLUE : RED;
-      const ring = mine ? BLUE_RING : RED_RING;
       const locked =
-        this.session.phase === "playing" &&
-        this.session.elapsed < this.session.lock[sideOf(puck.y)];
-      const alpha = locked ? 0.45 : 1;
-      if (index === selected) {
-        this.drawDashedCircle(graphics, puck.x, puck.y, puck.r + 5, BLUE, 1.5);
-      }
-      graphics.fillStyle(fill, alpha);
-      graphics.fillCircle(puck.x, puck.y, puck.r);
-      graphics.lineStyle(2, ring, alpha);
-      graphics.strokeCircle(puck.x, puck.y, puck.r);
-      graphics.fillStyle(0xffffff, alpha);
-      graphics.fillCircle(puck.x, puck.y, 3.2);
+        this.session.phase === "playing" && this.session.elapsed < this.session.lock[sideOf(puck.y)];
+      if (index === selected) this.dashedRing(g, puck.x, puck.y, Math.round(puck.r) + 7, VGA.yellow, 2);
+      this.drawPuck(g, puck, locked, index === selected);
     });
   }
 
+  private drawPuck(
+    g: Phaser.GameObjects.Graphics,
+    puck: Puck,
+    locked: boolean,
+    selected: boolean,
+  ): void {
+    const r = Math.max(4, Math.round(puck.r));
+    const x = Math.round(puck.x);
+    const y = Math.round(puck.y);
+    const mine = puck.owner === LOCAL_SIDE;
+    const body = locked ? LOCKED : mine ? PLAYER : RIVAL;
+    const deep = locked ? LOCKED_DEEP : mine ? PLAYER_DEEP : RIVAL_DEEP;
+    const sheen = locked ? MIX.silverLight : VGA.white;
+
+    // Hard contact shadow on the ice, then a struck-disc bevel.
+    pixelEllipse(g, x + 1, y + 2, r, r, ICE_SHADE);
+    pixelEllipse(g, x, y, r, r, deep);
+    pixelEllipse(g, x, y, r - 1, r - 1, body);
+    pixelEllipse(g, x - 2, y - 2, r - 3, r - 3, sheen);
+    pixelEllipse(g, x, y, r - 4, r - 4, body);
+    pixelEllipse(g, x, y, 4, 4, deep);
+    pixelEllipse(g, x - 1, y - 1, 2, 2, sheen);
+    if (locked) ditherEllipse(g, x, y, r - 1, r - 1, LOCKED_DEEP, { cellX: 2, cellY: 2 });
+    if (selected) {
+      pixelRect(g, x - 1, y - r - 4, 3, 3, VGA.yellow);
+      pixelRect(g, x - 1, y + r + 2, 3, 3, VGA.yellow);
+      pixelRect(g, x - r - 4, y - 1, 3, 3, VGA.yellow);
+      pixelRect(g, x + r + 2, y - 1, 3, 3, VGA.yellow);
+    }
+  }
+
   private redrawAim(): void {
-    const graphics = this.aimGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.aimGraphics;
+    if (!g) return;
+    g.clear();
     if (this.session.phase !== "playing") return;
 
     if (this.drag) {
@@ -675,18 +884,8 @@ export class SlingPuckScene extends Phaser.Scene {
         ux = Math.cos(angle);
         uy = Math.sin(angle);
       }
-      this.drawDashedLine(
-        graphics,
-        this.drag.originX,
-        this.drag.originY,
-        puck.x,
-        puck.y,
-        0x94a3b8,
-        2.5,
-        5,
-        6,
-      );
-      this.drawArrow(graphics, puck.x, puck.y, ux, uy, 40 + (speed / SPEED_CAP) * 110, speedColor(speed));
+      this.dashedLine(g, this.drag.originX, this.drag.originY, puck.x, puck.y, VGA.gray, 2, 5, 6);
+      this.drawArrow(g, puck.x, puck.y, ux, uy, 40 + (speed / SPEED_CAP) * 110, speedColor(speed));
       return;
     }
 
@@ -696,7 +895,7 @@ export class SlingPuckScene extends Phaser.Scene {
       if (this.session.cheats.aim) this.aim.angle = this.session.angleToGap(this.aim.index);
       const speed = SPEED_CAP * this.aim.power;
       this.drawArrow(
-        graphics,
+        g,
         puck.x,
         puck.y,
         Math.cos(this.aim.angle),
@@ -705,14 +904,14 @@ export class SlingPuckScene extends Phaser.Scene {
         speedColor(speed),
       );
       if (this.session.cheats.aim) {
-        this.drawDashedLine(
-          graphics,
+        this.dashedLine(
+          g,
           puck.x,
           puck.y,
           (this.session.gap[0] + this.session.gap[1]) / 2,
           WALL_MID,
-          BLUE,
-          1.5,
+          PLAYER_DEEP,
+          2,
           3,
           5,
         );
@@ -721,7 +920,7 @@ export class SlingPuckScene extends Phaser.Scene {
   }
 
   private drawArrow(
-    graphics: Phaser.GameObjects.Graphics,
+    g: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
     ux: number,
@@ -731,13 +930,26 @@ export class SlingPuckScene extends Phaser.Scene {
   ): void {
     const ex = x + ux * length;
     const ey = y + uy * length;
-    this.drawDashedLine(graphics, x, y, ex, ey, color, 4, 10, 7);
-    graphics.fillStyle(color, 1);
-    graphics.fillCircle(ex, ey, 6.5);
+    this.dashedLine(g, x, y, ex, ey, color, 4, 10, 7);
+    const tipX = Math.round(ex + ux * 8);
+    const tipY = Math.round(ey + uy * 8);
+    const backX = Math.round(ex - ux * 2);
+    const backY = Math.round(ey - uy * 2);
+    const sideX = Math.round(-uy * 7);
+    const sideY = Math.round(ux * 7);
+    fillPolygon(
+      g,
+      [
+        [tipX, tipY],
+        [backX + sideX, backY + sideY],
+        [backX - sideX, backY - sideY],
+      ],
+      color,
+    );
   }
 
-  private drawDashedLine(
-    graphics: Phaser.GameObjects.Graphics,
+  private dashedLine(
+    g: Phaser.GameObjects.Graphics,
     x1: number,
     y1: number,
     x2: number,
@@ -751,34 +963,42 @@ export class SlingPuckScene extends Phaser.Scene {
     if (length <= 0) return;
     const ux = (x2 - x1) / length;
     const uy = (y2 - y1) / length;
-    graphics.lineStyle(width, color, 1);
     let travelled = 0;
     while (travelled < length) {
       const end = Math.min(length, travelled + dash);
-      graphics.beginPath();
-      graphics.moveTo(x1 + ux * travelled, y1 + uy * travelled);
-      graphics.lineTo(x1 + ux * end, y1 + uy * end);
-      graphics.strokePath();
+      pixelLine(
+        g,
+        x1 + ux * travelled,
+        y1 + uy * travelled,
+        x1 + ux * end,
+        y1 + uy * end,
+        color,
+        width,
+      );
       travelled = end + gap;
     }
   }
 
-  private drawDashedCircle(
-    graphics: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
+  private dashedRing(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
     radius: number,
     color: number,
-    width: number,
+    size: number,
   ): void {
-    const segments = 24;
-    graphics.lineStyle(width, color, 1);
-    for (let index = 0; index < segments; index += 2) {
-      const from = (index / segments) * Math.PI * 2;
-      const to = ((index + 1) / segments) * Math.PI * 2;
-      graphics.beginPath();
-      graphics.arc(x, y, radius, from, to);
-      graphics.strokePath();
+    const steps = Math.max(24, Math.round(radius * 5));
+    for (let step = 0; step < steps; step += 1) {
+      if (Math.floor(step / 3) % 2 === 1) continue;
+      const angle = (step / steps) * Math.PI * 2;
+      pixelRect(
+        g,
+        Math.round(cx + Math.cos(angle) * radius - size / 2),
+        Math.round(cy + Math.sin(angle) * radius - size / 2),
+        size,
+        size,
+        color,
+      );
     }
   }
 
@@ -854,7 +1074,7 @@ export class SlingPuckScene extends Phaser.Scene {
 }
 
 function speedColor(speed: number): number {
-  if (speed > 570) return RED;
-  if (speed > 340) return AMBER;
-  return GREEN;
+  if (speed > 570) return VGA.red;
+  if (speed > 340) return VGA.olive;
+  return VGA.green;
 }

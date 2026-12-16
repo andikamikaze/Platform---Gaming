@@ -65,17 +65,17 @@ function helpBody(): HTMLElement {
       "Reach the money target before the day limit runs out. Only cash in hand counts, so spending on buildings delays the target.",
     ]),
     section("How to play", [
-      "Pick a building type on the pad (or 1-3), then click an empty board cell to build it.",
+      "Pick a building type on the pad (or 1-3), then click an empty board cell to build it. Tap the same pad button again (or press 0) to cancel.",
       "Every day cases arrive and your capacity processes them. Each processed case earns money.",
-      "A courtroom processes 5 cases/day; a holding cell 3/day; an office adds +1 reputation each day.",
+      "A courtroom adds 5 case capacity, a holding cell adds 3, and an office adds +1 reputation each day. The scenario's bureaucracy factor can reduce the effective capacity.",
       "When the backlog grows past twice your capacity, reputation drops. Reputation is a score, not a win condition.",
-      "The speed button (or S) cycles 1x / 2x / 3x. Pause (P/Esc), restart (R) and help (H) are always available.",
+      "The speed button (or S) cycles 1x / 2x / 3x. Pause (P/Esc), restart (R), help (H) and cheats (C) are keyboard shortcuts.",
     ]),
     section("Buildings", [
       "Ruang Sidang ($500): +5 case capacity.",
       "Sel Tahanan ($300): +3 case capacity.",
       "Kantor ($400): +1 reputation per day.",
-      "Prices and income change per level through campaign modifiers; the pad shows the current price.",
+      "Prices and income change per level through campaign modifiers; the footer shows the current price once a building type is selected.",
     ]),
     section("Campaign & progress", [
       "Progress is stored under gamespace.v2.courthouse-empire-tycoon; the highest unlocked level continues automatically.",
@@ -88,7 +88,7 @@ function helpBody(): HTMLElement {
       "Quiet days: save cash. Busy days: capacity is king.",
     ]),
     section("Controls", [
-      "Mouse/touch: tap a pad button, then tap a board cell.",
+      "Mouse/touch: tap a pad button, then tap a board cell; tap the same button again to cancel.",
       "Keyboard: 1/2/3 pick a building, 0 cancels, S cycles speed, R restarts.",
       "H help · C cheats · P/Esc pause.",
     ]),
@@ -107,6 +107,7 @@ export const courthouseEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "money", label: "UANG", initial: "$1000" },
@@ -124,7 +125,7 @@ export const courthouseEmpireTycoonGame: GameDefinition = {
         { id: "courtroom", label: "Sidang", variant: "primary" },
         { id: "cell", label: "Sel" },
         { id: "office", label: "Kantor" },
-        { id: "speed", label: "⏩", variant: "ghost" },
+        { id: "speed", label: "Cepat", variant: "ghost" },
       ],
     },
   },

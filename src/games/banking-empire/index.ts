@@ -71,10 +71,15 @@ function helpBody(): HTMLElement {
       "Level modifiers can also lower revenue, raise costs or slow customer growth (see the level note on screen).",
       "The higher the level, the thinner the margin and the bigger the target relative to the reference bot.",
     ]),
+    section("HUD", [
+      "LEVEL is the campaign level (E1, E2... in endless) · DAY is the current day against the limit.",
+      "MONEY is your cash · TARGET is the wealth needed to win · BRANCHES and CUSTOMERS track the network.",
+      "REP is reputation and RATE is the deposit interest rate; both feed customer growth and margin.",
+    ]),
     section("Controls", [
-      "B opens a branch · - / + lowers or raises the deposit rate · M runs marketing · Space or Enter advances a day.",
+      "B opens a branch · - / + lowers or raises the deposit rate · M runs marketing · Space, Enter or N advances a day.",
       "R restarts · H help · C cheats · P/Esc pause.",
-      "On touch screens use the pad: Branch, Rate -, Rate +, Promo and Next day.",
+      "On touch screens use the pad: Branch, Rate -, Rate +, Marketing and Next day.",
     ]),
     section("Saving", [
       "Progress and best wealth are saved under gamespace.v2.banking-empire.",
@@ -95,6 +100,7 @@ export const bankingEmpireGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "day", label: "DAY", initial: "1/30" },
@@ -111,7 +117,7 @@ export const bankingEmpireGame: GameDefinition = {
         { id: "branch", label: "Branch" },
         { id: "rate-down", label: "Rate -" },
         { id: "rate-up", label: "Rate +" },
-        { id: "marketing", label: "Promo" },
+        { id: "marketing", label: "Marketing" },
         { id: "next", label: "Next day", variant: "primary" },
       ],
     },

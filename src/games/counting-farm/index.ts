@@ -149,6 +149,7 @@ export const countingFarmGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "stars", label: "STARS", initial: "0" },

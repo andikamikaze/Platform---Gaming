@@ -1,49 +1,144 @@
+/*
+ * Phaser view for petdoku. Rules, solver and campaign state live in
+ * logic.ts/levels.ts/session.ts; this file draws the OS 9x board - a silver
+ * window on a dithered teal desktop, a sunken 6x6 grid with 2px box seams,
+ * raised silver givens, white editable wells, stamped VGA pets, a pet keypad
+ * and a status well - and wires pointer, keyboard and touch-pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
-import type { GameShell } from "../../shell/GameShell";
 import {
-  BOARD_SIZE,
-  PETS,
-  PET_COUNT,
-  cellCol,
-  cellIndex,
-  cellRow,
-  coordName,
-  safeMoves,
-} from "./logic";
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
+import type { GameShell } from "../../shell/GameShell";
+import { PET_SPRITES, TITLE_MARK, petPalette } from "./art";
+import { BOARD_SIZE, PETS, PET_COUNT, cellCol, cellIndex, cellRow, coordName, safeMoves } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { PetdokuSession, formatTime, type WinResult } from "./session";
 
-const FACE_FONT = "'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("petdoku");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x22262e;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x6366f1;
-const ACCENT_SOFT = 0x312e81;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const HINT = tokenColor("color-warning", "dark") ?? 0xf59e0b;
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#f87171";
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  well: MIX.silverLight,
+  given: VGA.silver,
+  accent: C.accent,
+  select: C.reward,
+  hint: VGA.magenta,
+  ok: VGA.lime,
+  bad: VGA.maroon,
+  badEdge: C.danger,
+  gray: VGA.gray,
+} as const;
 
-/** Emoji stand-ins for the legacy SVG pet faces. */
-const FACES: readonly string[] = ["🐶", "🐻", "🐱", "🐰", "🦊", "🐼"];
+const DESKTOP_KEY = "petdoku-desktop";
+const TITLE_H = 22;
+/** 6x6 sudoku boxes: two rows by three columns. */
+const BOX_ROWS = 2;
+const BOX_COLS = 3;
+const TILE_GAP = 6;
+const TRAY_PAD = 6;
 
-interface CellNode {
-  container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
-  face: Phaser.GameObjects.Text;
-  given: Phaser.GameObjects.Rectangle;
+function steppedEase(t: number): number {
+  return Math.floor(t * 4) / 4;
 }
 
-interface TrayNode {
-  container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
-  face: Phaser.GameObjects.Text;
-  name: Phaser.GameObjects.Text;
-  key: Phaser.GameObjects.Text;
+interface Metrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  gridX: number;
+  gridY: number;
+  gridW: number;
+  cell: number;
+  pitch: number;
+  trayX: number;
+  trayY: number;
+  trayW: number;
+  trayH: number;
+  tileW: number;
+  tileH: number;
+  tilesX: number;
+  tilesY: number;
+  statusX: number;
+  statusY: number;
+  statusW: number;
+  statusH: number;
+}
+
+function defaultMetrics(): Metrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    boardX: 0,
+    boardY: 0,
+    boardW: 400,
+    boardH: 400,
+    gridX: 0,
+    gridY: 0,
+    gridW: 388,
+    cell: 60,
+    pitch: 62,
+    trayX: 0,
+    trayY: 0,
+    trayW: 800,
+    trayH: 64,
+    tileW: 100,
+    tileH: 52,
+    tilesX: 0,
+    tilesY: 0,
+    statusX: 0,
+    statusY: 0,
+    statusW: 800,
+    statusH: 34,
+  };
 }
 
 export interface PetdokuSceneHooks {
@@ -56,22 +151,29 @@ export class PetdokuScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: PetdokuSceneHooks;
   private readonly session: PetdokuSession;
-  private readonly cellNodes: CellNode[] = [];
-  private readonly trayNodes: TrayNode[] = [];
+  private readonly cellHits: Phaser.GameObjects.Rectangle[] = [];
+  private readonly trayHits: Phaser.GameObjects.Rectangle[] = [];
+  private readonly trayNames: Phaser.GameObjects.Text[] = [];
+  private readonly trayKeys: Phaser.GameObjects.Text[] = [];
   private readonly colLabels: Phaser.GameObjects.Text[] = [];
   private readonly rowLabels: Phaser.GameObjects.Text[] = [];
-  private boardLayer: Phaser.GameObjects.Container | null = null;
-  private trayLayer: Phaser.GameObjects.Container | null = null;
-  private labelLayer: Phaser.GameObjects.Container | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private boardG: Phaser.GameObjects.Graphics | null = null;
+  private trayG: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
   private msgText: Phaser.GameObjects.Text | null = null;
+  private metrics: Metrics = defaultMetrics();
   private cursor = 14;
   private selectedPet = -1;
   private msgTimer: Phaser.Time.TimerEvent | null = null;
+  private readonly flashState = { phase: 0 };
+  private flashCell = -1;
+  private readonly hintState = { phase: 0 };
   private hintTween: Phaser.Tweens.Tween | null = null;
   private xrayKey = "";
   private readonly xraySet = new Set<number>();
-  private boardLeft = 0;
-  private boardTop = 0;
 
   constructor(shell: GameShell, hooks: PetdokuSceneHooks) {
     super("petdoku");
@@ -84,14 +186,33 @@ export class PetdokuScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
     this.input.mouse?.disableContextMenu();
-    this.labelLayer = this.add.container(0, 0);
-    this.boardLayer = this.add.container(0, 0);
-    this.trayLayer = this.add.container(0, 0);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-2);
+    this.chrome = this.add.graphics().setDepth(-1);
+    this.boardG = this.add.graphics().setDepth(0);
+    this.trayG = this.add.graphics().setDepth(0);
+    this.titleText = this.add
+      .text(0, 0, "PETDOKU.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(2);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5)
+      .setDepth(2);
     this.msgText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "13px", color: TEXT_MUTED, align: "center" })
-      .setOrigin(0.5, 0);
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted)))
+      .setOrigin(0, 0)
+      .setDepth(2);
 
     this.buildBoard();
     this.buildTray();
@@ -169,7 +290,7 @@ export class PetdokuScene extends Phaser.Scene {
     this.selectedPet = move.pet;
     this.cursor = move.cell;
     this.render();
-    this.flashHint(move.cell);
+    this.flashHint();
     this.showMsg(`Hint: ${PETS[move.pet]?.name ?? "pet"} at ${coordName(move.cell)}`);
   }
 
@@ -217,115 +338,285 @@ export class PetdokuScene extends Phaser.Scene {
 
   private buildBoard(): void {
     for (let cell = 0; cell < BOARD_SIZE * BOARD_SIZE; cell += 1) {
-      const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-      const face = this.add.text(0, 0, "", { fontFamily: FACE_FONT, fontSize: "28px" }).setOrigin(0.5);
-      const given = this.add.rectangle(0, 0, 5, 5, 0xa8a29e).setOrigin(0.5).setVisible(false);
-      const container = this.add.container(0, 0, [bg, face, given]);
-      bg.setInteractive({ useHandCursor: true });
-      bg.on("pointerdown", (pointer: Phaser.Input.Pointer) => this.handleCellPointer(cell, pointer));
-      bg.on("pointerover", () => this.setCursor(cell));
-      this.boardLayer?.add(container);
-      this.cellNodes.push({ container, bg, face, given });
+      const hit = this.add
+        .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
+        .setDepth(1)
+        .setInteractive({ useHandCursor: true });
+      hit.on("pointerdown", (pointer: Phaser.Input.Pointer) => this.handleCellPointer(cell, pointer));
+      hit.on("pointerover", () => this.setCursor(cell));
+      this.cellHits.push(hit);
     }
     for (let col = 0; col < BOARD_SIZE; col += 1) {
       const label = this.add
-        .text(0, 0, "ABCDEF"[col] ?? "", { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED })
-        .setOrigin(0.5);
-      this.labelLayer?.add(label);
+        .text(0, 0, "ABCDEF"[col] ?? "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+        .setOrigin(0.5)
+        .setDepth(2);
       this.colLabels.push(label);
     }
     for (let row = 0; row < BOARD_SIZE; row += 1) {
       const label = this.add
-        .text(0, 0, String(row + 1), { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED })
-        .setOrigin(0.5);
-      this.labelLayer?.add(label);
+        .text(0, 0, String(row + 1), pixelTextStyle(12, hex(COL.muted), { bold: true }))
+        .setOrigin(0.5)
+        .setDepth(2);
       this.rowLabels.push(label);
     }
   }
 
   private buildTray(): void {
     for (let pet = 0; pet < PET_COUNT; pet += 1) {
-      const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-      const face = this.add.text(0, 0, FACES[pet] ?? "", { fontFamily: FACE_FONT, fontSize: "24px" }).setOrigin(0.5);
-      const name = this.add
-        .text(0, 0, PETS[pet]?.name ?? "", { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED })
-        .setOrigin(0.5);
-      const key = this.add
-        .text(0, 0, String(pet + 1), { fontFamily: UI_FONT, fontSize: "8px", color: TEXT_MUTED })
-        .setOrigin(0, 0);
-      const container = this.add.container(0, 0, [bg, face, name, key]);
-      bg.setInteractive({ useHandCursor: true });
-      bg.on("pointerdown", () => this.selectPet(pet));
-      this.trayLayer?.add(container);
-      this.trayNodes.push({ container, bg, face, name, key });
+      const hit = this.add
+        .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
+        .setDepth(1)
+        .setInteractive({ useHandCursor: true });
+      hit.on("pointerdown", () => this.selectPet(pet));
+      this.trayHits.push(hit);
+      this.trayNames.push(
+        this.add
+          .text(0, 0, PETS[pet]?.name ?? "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0.5)
+          .setDepth(2),
+      );
+      this.trayKeys.push(
+        this.add
+          .text(0, 0, String(pet + 1), pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setDepth(2),
+      );
     }
   }
 
   private layout(): void {
     const width = this.scale.width;
     const height = this.scale.height;
-    const padBand = Math.min(150, Math.max(84, height * 0.16));
-    const usableHeight = Math.max(220, height - padBand - 16);
-    const margin = 16;
-    const labelGap = 18;
-    const gap = Math.max(4, Math.min(9, Math.round(width * 0.01)));
-    const cell = Math.max(
-      24,
-      Math.min(
-        (width - margin * 2 - labelGap - gap * (BOARD_SIZE - 1)) / BOARD_SIZE,
-        (usableHeight * 0.64 - gap * (BOARD_SIZE - 1)) / BOARD_SIZE,
-        74,
-      ),
-    );
-    const gridSize = cell * BOARD_SIZE + gap * (BOARD_SIZE - 1);
-    const trayHeight = Math.max(46, Math.min(64, cell * 0.92));
-    const totalHeight = 16 + gridSize + 14 + trayHeight + 26;
-    const startY = Math.max(8, (usableHeight - totalHeight) / 2);
-    this.boardLeft = width / 2 - gridSize / 2;
-    this.boardTop = startY + 16;
 
-    for (let cellIndexValue = 0; cellIndexValue < this.cellNodes.length; cellIndexValue += 1) {
-      const node = this.cellNodes[cellIndexValue];
-      if (!node) continue;
-      const row = cellRow(cellIndexValue);
-      const col = cellCol(cellIndexValue);
-      node.container.setPosition(
-        this.boardLeft + col * (cell + gap) + cell / 2,
-        this.boardTop + row * (cell + gap) + cell / 2,
-      );
-      node.bg.setSize(cell, cell);
-      node.face.setFontSize(Math.max(16, Math.round(cell * 0.54)));
-      node.given.setSize(Math.max(3, cell * 0.1), Math.max(3, cell * 0.1));
-      node.given.setPosition(-cell / 2 + 6, cell / 2 - 6);
-    }
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
+
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const availH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(availH, 660);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(100, winY + winH - 10 - innerY);
+
+    const gap = Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const statusH = 34;
+    const statusY = innerY + innerH - statusH;
+    const trayH = Math.max(52, Math.min(76, Math.round(innerH * 0.17)));
+    const trayY = statusY - gap - trayH;
+
+    const labelGap = 14;
+    const wellPad = 6;
+    const boardTop = innerY;
+    const boardAvailH = Math.max(60, trayY - gap - boardTop);
+    const cell = Math.max(
+      16,
+      2 *
+        Math.floor(
+          Math.min(
+            (innerW - labelGap - wellPad * 2 - (BOARD_SIZE - 1) * 2) / BOARD_SIZE,
+            (boardAvailH - labelGap - wellPad * 2 - (BOARD_SIZE - 1) * 2) / BOARD_SIZE,
+            78,
+          ) / 2,
+        ),
+    );
+    const pitch = cell + 2;
+    const gridW = BOARD_SIZE * cell + (BOARD_SIZE - 1) * 2;
+    const boardW = gridW + wellPad * 2;
+    const boardH = gridW + wellPad * 2;
+    const boardX = Math.round(innerX + (innerW - boardW - labelGap) / 2 + labelGap);
+    const boardY = boardTop + labelGap + Math.max(0, Math.floor((boardAvailH - labelGap - boardH) / 2));
+    const gridX = boardX + wellPad;
+    const gridY = boardY + wellPad;
+
+    const trayX = innerX;
+    const trayW = innerW;
+    const tileW = Math.max(32, Math.floor((trayW - TRAY_PAD * 2 - TILE_GAP * (PET_COUNT - 1)) / PET_COUNT));
+    const tileH = Math.max(24, trayH - TRAY_PAD * 2);
+    const tilesW = PET_COUNT * tileW + (PET_COUNT - 1) * TILE_GAP;
+    const tilesX = trayX + Math.floor((trayW - tilesW) / 2);
+    const tilesY = trayY + TRAY_PAD;
+
+    const statusX = innerX;
+    const statusW = innerW;
+
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      gridX,
+      gridY,
+      gridW,
+      cell,
+      pitch,
+      trayX,
+      trayY,
+      trayW,
+      trayH,
+      tileW,
+      tileH,
+      tilesX,
+      tilesY,
+      statusX,
+      statusY,
+      statusW,
+      statusH,
+    };
+
+    this.titleText?.setPosition(titleX + 22, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+
     for (let col = 0; col < BOARD_SIZE; col += 1) {
-      this.colLabels[col]?.setPosition(this.boardLeft + col * (cell + gap) + cell / 2, startY + 8);
+      this.colLabels[col]?.setPosition(gridX + col * pitch + Math.floor(cell / 2), boardY - 7);
     }
     for (let row = 0; row < BOARD_SIZE; row += 1) {
-      this.rowLabels[row]?.setPosition(this.boardLeft - labelGap / 2 + 2, this.boardTop + row * (cell + gap) + cell / 2);
+      this.rowLabels[row]?.setPosition(boardX - 7, gridY + row * pitch + Math.floor(cell / 2));
     }
 
-    const trayTop = this.boardTop + gridSize + 14;
-    const trayGap = 6;
-    const tileWidth = (gridSize - trayGap * (PET_COUNT - 1)) / PET_COUNT;
-    for (let pet = 0; pet < this.trayNodes.length; pet += 1) {
-      const node = this.trayNodes[pet];
-      if (!node) continue;
-      node.container.setPosition(
-        this.boardLeft + pet * (tileWidth + trayGap) + tileWidth / 2,
-        trayTop + trayHeight / 2,
+    for (let cellIndexValue = 0; cellIndexValue < this.cellHits.length; cellIndexValue += 1) {
+      const hit = this.cellHits[cellIndexValue];
+      if (!hit) continue;
+      hit.setPosition(
+        gridX + cellCol(cellIndexValue) * pitch + Math.floor(cell / 2),
+        gridY + cellRow(cellIndexValue) * pitch + Math.floor(cell / 2),
       );
-      node.bg.setSize(tileWidth, trayHeight);
-      node.face.setPosition(0, -trayHeight * 0.16);
-      node.face.setFontSize(Math.max(14, Math.round(Math.min(tileWidth * 0.5, trayHeight * 0.38))));
-      node.name.setPosition(0, trayHeight * 0.27);
-      node.name.setFontSize(Math.max(8, Math.min(10, Math.round(tileWidth * 0.18))));
-      node.key.setPosition(-tileWidth / 2 + 4, -trayHeight / 2 + 3);
+      hit.setSize(cell, cell);
+      this.syncHitArea(hit, cell, cell);
     }
-    this.msgText?.setPosition(width / 2, trayTop + trayHeight + 8);
-    this.msgText?.setWordWrapWidth(Math.max(200, Math.min(width - 32, 560)));
 
+    for (let pet = 0; pet < this.trayHits.length; pet += 1) {
+      const hit = this.trayHits[pet];
+      if (!hit) continue;
+      hit.setPosition(tilesX + pet * (tileW + TILE_GAP) + Math.floor(tileW / 2), tilesY + Math.floor(tileH / 2));
+      hit.setSize(tileW, tileH);
+      this.syncHitArea(hit, tileW, tileH);
+      this.trayNames[pet]?.setPosition(
+        tilesX + pet * (tileW + TILE_GAP) + Math.floor(tileW / 2),
+        tilesY + tileH - 9,
+      );
+      this.trayNames[pet]?.setVisible(tileW >= 56);
+      this.trayKeys[pet]?.setPosition(tilesX + pet * (tileW + TILE_GAP) + 5, tilesY + 3);
+    }
+
+    this.msgText?.setPosition(statusX + 8, statusY + 4);
+    this.msgText?.setWordWrapWidth(Math.max(160, statusW - 16));
+
+    this.drawChrome();
     this.render();
+  }
+
+  /** Shape.setSize does not resize the interactive hit area, so sync it. */
+  private syncHitArea(hit: Phaser.GameObjects.Rectangle, width: number, height: number): void {
+    const input = hit.input;
+    if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(width, height);
+  }
+
+  private drawChrome(): void {
+    const g = this.chrome;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped pet mark and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_MARK.rows,
+      TITLE_MARK.palette,
+      m.titleX + 10,
+      m.titleY + Math.floor(TITLE_H / 2),
+      1,
+    );
+
+    // Board well: sunken silver with a light dither weave.
+    wellRect(g, m.boardX, m.boardY, m.boardW, m.boardH, COL.well, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.boardX + 2,
+      m.boardY + 2,
+      m.boardW - 4,
+      m.boardH - 4,
+      COL.well,
+      COL.frame,
+      DITHER.check25,
+      4,
+    );
+
+    // Pet keypad tray: sunken silver with the same weave.
+    wellRect(g, m.trayX, m.trayY, m.trayW, m.trayH, COL.well, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.trayX + 2,
+      m.trayY + 2,
+      m.trayW - 4,
+      m.trayH - 4,
+      COL.well,
+      COL.frame,
+      DITHER.check25,
+      4,
+    );
+
+    // Status line under the tray.
+    wellRect(g, m.statusX, m.statusY, m.statusW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
   }
 
   private render(): void {
@@ -335,54 +626,159 @@ export class PetdokuScene extends Phaser.Scene {
   }
 
   private renderBoard(): void {
+    const g = this.boardG;
+    if (!g) return;
     if (this.selectedPet >= 0 && this.session.board.includes(this.selectedPet)) this.selectedPet = -1;
     this.recomputeXray();
+    g.clear();
 
-    for (let cell = 0; cell < this.cellNodes.length; cell += 1) {
-      const node = this.cellNodes[cell];
-      if (!node) continue;
-      const pet = this.session.board[cell] ?? -1;
-      const given = this.session.isGiven(cell);
+    const m = this.metrics;
+    const cell = m.cell;
+    const pitch = m.pitch;
+    const scale = Math.max(1, Math.min(4, Math.round((cell - 14) / 12)));
+    const flashOn = this.flashCell >= 0 && Math.floor(this.flashState.phase) % 2 === 1;
+    const hintOn = this.hintTween === null || Math.floor(this.hintState.phase) % 2 === 0;
 
-      node.face.setText(pet >= 0 ? (FACES[pet] ?? "") : "");
-      node.given.setVisible(given);
+    for (let index = 0; index < this.cellHits.length; index += 1) {
+      const x = m.gridX + cellCol(index) * pitch;
+      const y = m.gridY + cellRow(index) * pitch;
+      const pet = this.session.board[index] ?? -1;
+      const given = this.session.isGiven(index);
 
-      let fill = SURFACE;
-      if (given) fill = SURFACE_MUTED;
-      if (this.xraySet.has(cell)) fill = ACCENT_SOFT;
-      node.bg.setFillStyle(fill);
-
-      let stroke = EDGE;
-      let strokeWidth = 1;
-      if (given) stroke = 0x57534e;
-      if (this.cursor === cell) {
-        stroke = ACCENT;
-        strokeWidth = 2;
+      if (given) {
+        bevelRect(g, x, y, cell, cell, {
+          fill: COL.given,
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+      } else {
+        wellRect(g, x, y, cell, cell, COL.paper, {
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+        if (pet < 0 && this.xraySet.has(index)) {
+          ditherFill(g, x + 2, y + 2, cell - 4, cell - 4, COL.paper, COL.accent, DITHER.check25, 2);
+        }
       }
-      if (this.session.hintCell === cell) {
-        stroke = HINT;
-        strokeWidth = 3;
+
+      if (pet >= 0) {
+        stampSprite(
+          g,
+          PET_SPRITES[pet]?.rows ?? [],
+          petPalette(pet, given ? "given" : "normal"),
+          x + Math.floor(cell / 2),
+          y + Math.floor(cell / 2),
+          scale,
+        );
       }
-      if (this.session.lastCell === cell) {
-        stroke = SUCCESS;
-        strokeWidth = 2;
+
+      if (flashOn && this.flashCell === index) {
+        pixelRect(g, x + 2, y + 2, cell - 4, cell - 4, COL.bad);
+        if (pet >= 0) {
+          stampSprite(
+            g,
+            PET_SPRITES[pet]?.rows ?? [],
+            petPalette(pet, "flash"),
+            x + Math.floor(cell / 2),
+            y + Math.floor(cell / 2),
+            scale,
+          );
+        }
+        this.drawBrackets(g, x, y, cell, cell, COL.badEdge, 1);
+      } else if (this.cursor === index && !this.session.over) {
+        this.drawBrackets(g, x, y, cell, cell, COL.select, 1);
+      } else if (this.session.hintCell === index && hintOn) {
+        this.drawBrackets(g, x, y, cell, cell, COL.hint, 3);
+      } else if (this.session.lastCell === index) {
+        this.drawBrackets(g, x, y, cell, cell, COL.ok, 3);
       }
-      node.bg.setStrokeStyle(strokeWidth, stroke);
+    }
+
+    // 2px box seams over the gutters, extended into the well padding.
+    for (let row = BOX_ROWS; row < BOARD_SIZE; row += BOX_ROWS) {
+      pixelRect(g, m.gridX - 2, m.gridY + row * pitch - 2, m.gridW + 4, 2, COL.titleDeep);
+    }
+    for (let col = BOX_COLS; col < BOARD_SIZE; col += BOX_COLS) {
+      pixelRect(g, m.gridX + col * pitch - 2, m.gridY - 2, 2, m.gridW + 4, COL.titleDeep);
     }
   }
 
   private renderTray(): void {
-    for (let pet = 0; pet < this.trayNodes.length; pet += 1) {
-      const node = this.trayNodes[pet];
-      if (!node) continue;
+    const g = this.trayG;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const scale = Math.max(1, Math.min(3, Math.round(Math.min(m.tileW * 0.5, m.tileH * 0.5) / 12)));
+
+    for (let pet = 0; pet < PET_COUNT; pet += 1) {
+      const x = m.tilesX + pet * (m.tileW + TILE_GAP);
+      const y = m.tilesY;
       const used = this.session.board.includes(pet);
       const selected = this.selectedPet === pet;
-      node.bg.setFillStyle(selected ? ACCENT_SOFT : SURFACE);
-      node.bg.setStrokeStyle(selected ? 2 : 1, selected ? ACCENT : used ? 0x3a4150 : EDGE);
-      node.bg.setAlpha(used && !selected ? 0.45 : 1);
-      node.face.setAlpha(used ? 0.35 : 1);
-      node.name.setAlpha(used ? 0.35 : 1);
+
+      if (selected) {
+        wellRect(g, x, y, m.tileW, m.tileH, COL.title, {
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+      } else if (used) {
+        bevelRect(g, x, y, m.tileW, m.tileH, {
+          fill: COL.well,
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+        ditherFill(g, x + 2, y + 2, m.tileW - 4, m.tileH - 4, COL.well, COL.gray, DITHER.check25, 2);
+      } else {
+        bevelRect(g, x, y, m.tileW, m.tileH, {
+          fill: COL.frame,
+          light: COL.frameLight,
+          dark: COL.frameDark,
+          thickness: 2,
+        });
+      }
+
+      stampSprite(
+        g,
+        PET_SPRITES[pet]?.rows ?? [],
+        petPalette(pet, selected ? "selected" : used ? "used" : "normal"),
+        x + Math.floor(m.tileW / 2),
+        y + Math.floor(m.tileH * 0.4),
+        scale,
+      );
+      if (selected) this.drawBrackets(g, x, y, m.tileW, m.tileH, COL.select, 1);
+
+      this.trayNames[pet]?.setColor(hex(selected ? COL.titleInk : used ? COL.gray : COL.muted));
+      this.trayKeys[pet]?.setColor(hex(selected ? COL.titleInk : COL.muted));
     }
+  }
+
+  private drawBrackets(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    inset = 1,
+  ): void {
+    const t = 2;
+    const len = Math.max(4, Math.min(12, Math.floor(Math.min(width, height) * 0.3)));
+    const x0 = x + inset;
+    const y0 = y + inset;
+    const x1 = x + width - inset;
+    const y1 = y + height - inset;
+    pixelRect(g, x0, y0, len, t, color);
+    pixelRect(g, x0, y0, t, len, color);
+    pixelRect(g, x1 - len, y0, len, t, color);
+    pixelRect(g, x1 - t, y0, t, len, color);
+    pixelRect(g, x0, y1 - t, len, t, color);
+    pixelRect(g, x0, y1 - len, t, len, color);
+    pixelRect(g, x1 - len, y1 - t, len, t, color);
+    pixelRect(g, x1 - t, y1 - len, t, len, color);
   }
 
   private recomputeXray(): void {
@@ -404,6 +800,9 @@ export class PetdokuScene extends Phaser.Scene {
     this.shell.setChip("time", formatTime(this.session.timeSec));
     this.shell.setChip("best", this.session.bestTimeSec > 0 ? formatTime(this.session.bestTimeSec) : "—");
     this.shell.setChip("assist", this.session.cheated ? "assisted" : "clean");
+    this.titleMeta?.setText(
+      level > CAMPAIGN_LEVELS ? `E${level - CAMPAIGN_LEVELS} · 6x6` : `LV ${level} · 6x6`,
+    );
   }
 
   private announceLevel(): void {
@@ -419,7 +818,7 @@ export class PetdokuScene extends Phaser.Scene {
     this.msgTimer?.remove(false);
     this.msgTimer = null;
     this.msgText.setText(text);
-    this.msgText.setColor(error ? TEXT_DANGER : TEXT_MUTED);
+    this.msgText.setColor(hex(error ? COL.bad : COL.muted));
     if (!text) return;
     this.msgTimer = this.time.delayedCall(3200, () => {
       this.msgTimer = null;
@@ -427,34 +826,36 @@ export class PetdokuScene extends Phaser.Scene {
     });
   }
 
+  /** Error feedback: the cell blinks maroon for a moment. */
   private flash(cell: number): void {
-    const node = this.cellNodes[cell];
-    if (!node) return;
-    this.tweens.killTweensOf(node.bg);
-    node.bg.setAlpha(1);
+    this.flashCell = cell;
+    this.flashState.phase = 0;
+    this.tweens.killTweensOf(this.flashState);
     this.tweens.add({
-      targets: node.bg,
-      alpha: 0.35,
-      duration: 110,
-      yoyo: true,
-      repeat: 2,
-      onComplete: () => node.bg.setAlpha(1),
+      targets: this.flashState,
+      phase: 3,
+      duration: 360,
+      ease: steppedEase,
+      onUpdate: () => this.renderBoard(),
+      onComplete: () => {
+        this.flashCell = -1;
+        this.flashState.phase = 0;
+        this.renderBoard();
+      },
     });
   }
 
-  private flashHint(cell: number): void {
-    const node = this.cellNodes[cell];
-    if (!node) return;
+  /** Hint feedback: the magenta brackets blink a few times. */
+  private flashHint(): void {
     this.hintTween?.stop();
-    node.bg.setAlpha(1);
+    this.hintState.phase = 0;
     this.hintTween = this.tweens.add({
-      targets: node.bg,
-      alpha: 0.35,
-      duration: 260,
-      yoyo: true,
-      repeat: 3,
+      targets: this.hintState,
+      phase: 4,
+      duration: 1000,
+      ease: steppedEase,
+      onUpdate: () => this.renderBoard(),
       onComplete: () => {
-        node.bg.setAlpha(1);
         this.hintTween = null;
       },
     });

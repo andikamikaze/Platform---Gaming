@@ -1,25 +1,67 @@
 /*
  * Phaser view for Shikaku. All rules live in logic.ts/session.ts; this file
- * draws the grid and turns pointer/keyboard/pad input into session actions.
+ * draws the OS 9x puzzle window - a silver frame on a dithered teal desktop,
+ * a sunken paper grid well with 2px seams, beveled clue chips, dithered box
+ * regions and HUD wells - and turns pointer/keyboard/pad input into session
+ * actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { type Rect, clueInRect, sameRect, validateRect } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ShikakuSession, formatTime, levelLabel, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenColor("color-text-muted", "dark") ?? 0x94a3b8;
-const SUCCESS_TEXT = tokenValue("color-success", "dark") || "#34d399";
-const WARNING_TEXT = tokenValue("color-warning", "dark") || "#fbbf24";
+const C = cartridge("shikaku");
+
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const COL = {
+  desktop: VGA.teal,
+  desktopDeep: MIX.deepTeal,
+  frame: VGA.silver,
+  frameLight: VGA.white,
+  frameDark: MIX.inkMuted,
+  paper: VGA.white,
+  paperShade: MIX.silverLight,
+  ink: VGA.black,
+  muted: MIX.inkMuted,
+  seam: VGA.gray,
+  title: VGA.navy,
+  titleDeep: MIX.deepNavy,
+  titleInk: VGA.white,
+  chip: VGA.silver,
+  active: VGA.yellow,
+  conflict: VGA.maroon,
+  conflictLight: VGA.red,
+  ok: VGA.green,
+  okLight: VGA.lime,
+  okDeep: MIX.deepGreen,
+  hint: C.accent,
+} as const;
+
+const DESKTOP_KEY = "shikaku-desktop";
+const TITLE_H = 22;
+const HUD_LABELS = ["BOXES", "TIME", "MOVES", "SCORE", "BEST"] as const;
+
+/** Tiny tiled-box emblem stamped into the title bar. */
+const TITLE_ICON: readonly string[] = ["#####", "#...#", "#.#.#", "#...#", "#####"];
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
 
 interface Cell {
   r: number;
@@ -30,6 +72,78 @@ interface BoardOrigin {
   left: number;
   top: number;
   cell: number;
+}
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface BoardMetrics {
+  width: number;
+  height: number;
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
+  hudY: number;
+  hudH: number;
+  wells: WellBox[];
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  gridX: number;
+  gridY: number;
+  cell: number;
+  statusY: number;
+  statusH: number;
+}
+
+function defaultMetrics(): BoardMetrics {
+  return {
+    width: 800,
+    height: 600,
+    winX: 0,
+    winY: 0,
+    winW: 800,
+    winH: 600,
+    titleX: 0,
+    titleY: 0,
+    titleW: 800,
+    innerX: 0,
+    innerY: 0,
+    innerW: 800,
+    innerH: 600,
+    hudY: 0,
+    hudH: 44,
+    wells: [],
+    boardX: 0,
+    boardY: 0,
+    boardW: 800,
+    boardH: 400,
+    gridX: 0,
+    gridY: 0,
+    cell: 24,
+    statusY: 0,
+    statusH: 22,
+  };
+}
+
+type StatusKind = "info" | "bad";
+
+interface FlashState {
+  rect: Rect;
+  step: number;
 }
 
 export interface ShikakuSceneHooks {
@@ -43,20 +157,29 @@ export class ShikakuScene extends Phaser.Scene {
   private readonly hooks: ShikakuSceneHooks;
   private readonly session: ShikakuSession;
 
-  private gridGraphics: Phaser.GameObjects.Graphics | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeGfx: Phaser.GameObjects.Graphics | null = null;
+  private boardGfx: Phaser.GameObjects.Graphics | null = null;
+  private chipGfx: Phaser.GameObjects.Graphics | null = null;
+  private hudGfx: Phaser.GameObjects.Graphics | null = null;
   private placedGraphics: Phaser.GameObjects.Graphics | null = null;
   private ghostGraphics: Phaser.GameObjects.Graphics | null = null;
+  private fxGfx: Phaser.GameObjects.Graphics | null = null;
+
   private readonly clueTexts: Phaser.GameObjects.Text[] = [];
-  private previewBox: Phaser.GameObjects.Rectangle | null = null;
-  private hintBox: Phaser.GameObjects.Rectangle | null = null;
-  private cursorBox: Phaser.GameObjects.Rectangle | null = null;
-  private anchorBox: Phaser.GameObjects.Rectangle | null = null;
-  private eraseBox: Phaser.GameObjects.Rectangle | null = null;
-  private flashBox: Phaser.GameObjects.Rectangle | null = null;
-  private toastText: Phaser.GameObjects.Text | null = null;
+  private readonly hudLabels: Phaser.GameObjects.Text[] = [];
+  private readonly hudValues: Phaser.GameObjects.Text[] = [];
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
+  private statusText: Phaser.GameObjects.Text | null = null;
+
+  private statusMessage = "";
+  private statusKind: StatusKind = "info";
   private toastTimer: Phaser.Time.TimerEvent | null = null;
+  private flashState: FlashState | null = null;
 
   private origin: BoardOrigin = { left: 0, top: 0, cell: 48 };
+  private metrics: BoardMetrics = defaultMetrics();
   private cursor: Cell = { r: 0, c: 0 };
   private cursorVisible = false;
   private pending: Cell | null = null;
@@ -80,31 +203,54 @@ export class ShikakuScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(COL.desktop);
+    this.input.mouse?.disableContextMenu();
 
-    this.gridGraphics = this.add.graphics().setDepth(0);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, COL.desktop, COL.desktopDeep, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    this.chromeGfx = this.add.graphics().setDepth(0);
+    this.boardGfx = this.add.graphics().setDepth(0);
     this.ghostGraphics = this.add.graphics().setDepth(1);
     this.placedGraphics = this.add.graphics().setDepth(2);
+    this.chipGfx = this.add.graphics().setDepth(3);
+    this.hudGfx = this.add.graphics().setDepth(3);
+    this.fxGfx = this.add.graphics().setDepth(5);
 
-    this.previewBox = this.add.rectangle(0, 0, 10, 10).setDepth(4).setVisible(false);
-    this.hintBox = this.add.rectangle(0, 0, 10, 10).setDepth(4).setVisible(false);
-    this.cursorBox = this.add.rectangle(0, 0, 10, 10).setDepth(4).setVisible(false);
-    this.anchorBox = this.add.rectangle(0, 0, 10, 10).setDepth(4).setVisible(false);
-    this.eraseBox = this.add.rectangle(0, 0, 10, 10).setDepth(4).setVisible(false);
-    this.flashBox = this.add.rectangle(0, 0, 10, 10, DANGER, 0.3).setDepth(5).setVisible(false);
+    this.titleText = this.add
+      .text(0, 0, "SHIKAKU.EXE", pixelTextStyle(12, hex(COL.titleInk), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.titleInk)))
+      .setOrigin(1, 0.5);
 
-    this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 12, right: 12, top: 6, bottom: 6 },
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(20)
-      .setVisible(false);
+    for (const label of HUD_LABELS) {
+      this.hudLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(COL.muted), { bold: true }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+      this.hudValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(24, hex(COL.ink), { family: "display" }))
+          .setOrigin(0, 0)
+          .setVisible(false),
+      );
+    }
+
+    this.statusText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(COL.muted), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(4);
 
     this.rebuildClues();
     this.layout();
@@ -156,6 +302,7 @@ export class ShikakuScene extends Phaser.Scene {
     this.session.pause(paused);
     if (paused) this.scene.pause();
     else this.scene.resume();
+    this.refreshStatus();
   }
 
   undo(): void {
@@ -275,44 +422,215 @@ export class ShikakuScene extends Phaser.Scene {
   /* --------------------------------- layout ---------------------------------- */
 
   private layout(): void {
-    const { width, height } = this.scale;
-    const margin = 16;
-    const { w, h } = this.session.level;
+    const width = this.scale.width;
+    const height = this.scale.height;
+    const cols = this.session.level.w;
+    const rows = this.session.level.h;
+    if (cols < 1 || rows < 1) return;
+
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
+    // The shared touch pad sits below the stage on coarse pointers.
+    const padBand = padVisible ? Math.min(150, Math.max(84, Math.round(height * 0.18))) : 8;
+
+    const margin = Math.max(6, Math.min(14, Math.round(width * 0.015)));
+    const windowAvailH = Math.max(200, height - padBand - margin * 2);
+    const winW = Math.max(240, Math.min(width - margin * 2, 760));
+    const winH = Math.min(windowAvailH, 640);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (windowAvailH - winH) / 2);
+
+    const titleX = winX + 4;
+    const titleY = winY + 4;
+    const titleW = winW - 8;
+    const innerX = winX + 10;
+    const innerY = titleY + TITLE_H + 10;
+    const innerW = winW - 20;
+    const innerH = Math.max(100, winY + winH - 10 - innerY);
+
+    const compact = innerH < 320;
+    const hudH = compact ? 36 : 44;
+    const statusH = compact ? 18 : 22;
+    const gap = Math.max(6, Math.min(10, Math.round(innerH * 0.02)));
+    const hudY = innerY;
+    const statusY = innerY + innerH - statusH;
+    const boardX = innerX;
+    const boardY = hudY + hudH + gap;
+    const boardW = innerW;
+    const boardH = Math.max(60, statusY - gap - boardY);
+
+    const wellGap = 6;
+    const wellCount = innerW >= 560 ? 5 : innerW >= 420 ? 4 : 3;
+    const wellW = Math.floor((innerW - wellGap * (wellCount - 1)) / wellCount);
+    const wells: WellBox[] = [];
+    for (let index = 0; index < wellCount; index += 1) {
+      wells.push({ x: innerX + index * (wellW + wellGap), y: hudY, w: wellW, h: hudH });
+    }
+
+    const inset = 8;
     const cell = Math.max(
-      16,
-      Math.min((width - margin * 2) / w, (height - margin * 2) / h, 72),
+      12,
+      Math.floor(Math.min((boardW - inset * 2) / cols, (boardH - inset * 2) / rows, 72)),
     );
-    const boardW = cell * w;
-    const boardH = cell * h;
-    this.origin = {
-      left: Math.floor((width - boardW) / 2),
-      top: Math.floor((height - boardH) / 2),
+    const gridW = cell * cols;
+    const gridH = cell * rows;
+    const gridX = boardX + Math.round((boardW - gridW) / 2);
+    const gridY = boardY + Math.round((boardH - gridH) / 2);
+
+    this.metrics = {
+      width,
+      height,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX,
+      titleY,
+      titleW,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
+      hudY,
+      hudH,
+      wells,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      gridX,
+      gridY,
       cell,
+      statusY,
+      statusH,
     };
-    this.drawGrid();
-    this.positionClues();
+    this.origin = { left: gridX, top: gridY, cell };
+
+    this.titleText?.setPosition(titleX + 18, titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(titleX + titleW - 6, titleY + Math.floor(TITLE_H / 2));
+
+    this.hudLabels.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (well) text.setPosition(well.x + 6, well.y + (hudH >= 40 ? 5 : 4));
+    });
+    this.hudValues.forEach((text, index) => {
+      const well = wells[index];
+      text.setVisible(Boolean(well));
+      if (!well) return;
+      text.setFontSize(hudH >= 40 ? 24 : 16);
+      text.setPosition(well.x + 6, well.y + (hudH >= 40 ? 17 : 15));
+    });
+    this.statusText?.setPosition(innerX + 8, statusY + Math.floor(statusH / 2));
+
+    this.drawChrome();
+    this.drawBoard();
     this.renderPlaced();
     this.renderGhost();
     this.updateFx();
-    this.positionToast();
+    this.drawHudContent();
+    this.refreshStatus();
   }
 
-  private drawGrid(): void {
-    const graphics = this.gridGraphics;
-    if (!graphics) return;
-    const { left, top, cell } = this.origin;
-    const { w, h } = this.session.level;
-    graphics.clear();
-    graphics.fillStyle(PANEL, 1);
-    graphics.fillRoundedRect(left - 8, top - 8, w * cell + 16, h * cell + 16, 14);
-    graphics.lineStyle(1.5, EDGE, 0.9);
-    graphics.strokeRoundedRect(left - 8, top - 8, w * cell + 16, h * cell + 16, 14);
-    graphics.lineStyle(1, EDGE, 0.55);
-    for (let col = 1; col < w; col += 1) {
-      graphics.lineBetween(left + col * cell, top, left + col * cell, top + h * cell);
+  private drawChrome(): void {
+    const g = this.chromeGfx;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(m.width, m.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 1,
+    });
+
+    // Navy title bar with a stamped grid emblem and a groove underneath.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, COL.title);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H - 1, m.titleW, 1, COL.titleDeep);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, COL.frameDark);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H + 1, m.titleW, 1, COL.frameLight);
+    stampSprite(
+      g,
+      TITLE_ICON,
+      { "#": COL.titleInk },
+      m.titleX + 9,
+      m.titleY + Math.floor(TITLE_H / 2),
+      2,
+    );
+
+    // HUD wells: boxes, time, moves, score and best.
+    for (const well of m.wells) {
+      wellRect(g, well.x, well.y, well.w, well.h, COL.paper, {
+        light: COL.frameLight,
+        dark: COL.frameDark,
+        thickness: 2,
+      });
     }
-    for (let row = 1; row < h; row += 1) {
-      graphics.lineBetween(left, top + row * cell, left + w * cell, top + row * cell);
+
+    // Status line under the board.
+    wellRect(g, m.innerX, m.statusY, m.innerW, m.statusH, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+  }
+
+  private drawBoard(): void {
+    const g = this.boardGfx;
+    if (!g) return;
+    const m = this.metrics;
+    const cols = this.session.level.w;
+    const rows = this.session.level.h;
+    const gridW = cols * m.cell;
+    const gridH = rows * m.cell;
+    g.clear();
+
+    // Silver board panel with a light dither weave.
+    bevelRect(g, m.boardX, m.boardY, m.boardW, m.boardH, {
+      fill: COL.frame,
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+    ditherFill(
+      g,
+      m.boardX + 2,
+      m.boardY + 2,
+      m.boardW - 4,
+      m.boardH - 4,
+      COL.frame,
+      COL.paperShade,
+      DITHER.check25,
+      8,
+    );
+
+    // Sunken paper well holding the grid.
+    wellRect(g, m.gridX - 6, m.gridY - 6, gridW + 12, gridH + 12, COL.paper, {
+      light: COL.frameLight,
+      dark: COL.frameDark,
+      thickness: 2,
+    });
+
+    // 2px seams between cells.
+    for (let col = 1; col < cols; col += 1) {
+      pixelRect(g, m.gridX + col * m.cell - 1, m.gridY, 2, gridH, COL.seam);
+    }
+    for (let row = 1; row < rows; row += 1) {
+      pixelRect(g, m.gridX, m.gridY + row * m.cell - 1, gridW, 2, COL.seam);
     }
   }
 
@@ -323,6 +641,10 @@ export class ShikakuScene extends Phaser.Scene {
     this.eraseMode = false;
     this.eraseHover = null;
     this.showSolution = false;
+    this.flashState = null;
+    this.toastTimer?.remove(false);
+    this.toastTimer = null;
+    this.statusMessage = "";
     this.cursor = {
       r: Math.floor(this.session.level.h / 2),
       c: Math.floor(this.session.level.w / 2),
@@ -346,27 +668,46 @@ export class ShikakuScene extends Phaser.Scene {
     this.clueTexts.length = 0;
     for (const clue of this.session.level.clues) {
       const text = this.add
-        .text(0, 0, String(clue.n), {
-          fontFamily: "monospace",
-          fontSize: "18px",
-          fontStyle: "bold",
-          color: TEXT,
-        })
+        .text(0, 0, String(clue.n), pixelTextStyle(12, hex(COL.ink), { bold: true }))
         .setOrigin(0.5)
-        .setDepth(3);
+        .setDepth(4);
       this.clueTexts.push(text);
     }
   }
 
-  private positionClues(): void {
+  /** Beveled clue chips plus their numbers; covered chips turn green/maroon. */
+  private refreshClues(): void {
+    const g = this.chipGfx;
+    if (g) g.clear();
     const { left, top, cell } = this.origin;
+    const chip = Math.max(10, Math.min(cell - 2, 30));
+    const half = Math.floor(chip / 2);
+    const fontSize = chip >= 26 ? 16 : chip >= 18 ? 14 : 12;
+
     this.session.level.clues.forEach((clue, index) => {
       const text = this.clueTexts[index];
-      if (!text) return;
-      text.setPosition(left + (clue.c + 0.5) * cell, top + (clue.r + 0.5) * cell);
-      text.setFontSize(Math.max(10, Math.round(cell * 0.42)));
+      const cx = Math.round(left + (clue.c + 0.5) * cell);
+      const cy = Math.round(top + (clue.r + 0.5) * cell);
       const covering = this.session.placed.find((rect) => clueInRect(clue, rect));
-      text.setColor(covering ? (this.isSolutionRect(covering) ? SUCCESS_TEXT : WARNING_TEXT) : TEXT);
+      const solution = covering ? this.isSolutionRect(covering) : false;
+
+      if (g) {
+        bevelRect(g, cx - half, cy - half, chip, chip, {
+          fill: covering ? (solution ? COL.ok : COL.conflict) : COL.chip,
+          light: covering
+            ? solution
+              ? COL.okLight
+              : COL.conflictLight
+            : COL.frameLight,
+          dark: covering ? (solution ? COL.okDeep : MIX.deepMaroon) : COL.frameDark,
+          thickness: 2,
+        });
+      }
+
+      if (!text) return;
+      text.setPosition(cx, cy);
+      text.setFontSize(fontSize);
+      text.setColor(hex(covering ? COL.titleInk : COL.ink));
     });
   }
 
@@ -382,92 +723,204 @@ export class ShikakuScene extends Phaser.Scene {
   }
 
   private renderPlaced(): void {
-    const graphics = this.placedGraphics;
-    if (!graphics) return;
+    const g = this.placedGraphics;
+    if (!g) return;
     const { left, top, cell } = this.origin;
-    graphics.clear();
+    const pad = cell >= 24 ? 3 : 2;
+    g.clear();
     for (const rect of this.session.placed) {
-      const color = this.isSolutionRect(rect) ? SUCCESS : WARNING;
-      const x = left + rect.x * cell + 2;
-      const y = top + rect.y * cell + 2;
-      const w = rect.w * cell - 4;
-      const h = rect.h * cell - 4;
-      graphics.fillStyle(color, 0.16);
-      graphics.fillRoundedRect(x, y, w, h, 8);
-      graphics.lineStyle(2, color, 0.95);
-      graphics.strokeRoundedRect(x, y, w, h, 8);
+      const solution = this.isSolutionRect(rect);
+      const x = left + rect.x * cell + pad;
+      const y = top + rect.y * cell + pad;
+      const w = rect.w * cell - pad * 2;
+      const h = rect.h * cell - pad * 2;
+      if (w <= 2 || h <= 2) continue;
+      ditherFill(
+        g,
+        x,
+        y,
+        w,
+        h,
+        solution ? COL.ok : COL.conflict,
+        solution ? COL.okDeep : MIX.deepMaroon,
+        DITHER.check25,
+        2,
+      );
+      bevelRect(g, x, y, w, h, {
+        light: solution ? COL.okLight : COL.conflictLight,
+        dark: solution ? COL.okDeep : MIX.deepMaroon,
+        thickness: 2,
+      });
     }
-    this.positionClues();
+    this.refreshClues();
   }
 
   private renderGhost(): void {
-    const graphics = this.ghostGraphics;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.ghostGraphics;
+    if (!g) return;
+    g.clear();
     if (!this.showSolution) return;
     const { left, top, cell } = this.origin;
     for (const rect of this.session.level.solution) {
       if (this.session.placed.some((placed) => sameRect(placed, rect))) continue;
-      graphics.lineStyle(1.5, MUTED, 0.55);
-      graphics.strokeRoundedRect(
-        left + rect.x * cell + 4,
-        top + rect.y * cell + 4,
-        rect.w * cell - 8,
-        rect.h * cell - 8,
-        6,
+      this.dashRect(
+        g,
+        left + rect.x * cell + 5,
+        top + rect.y * cell + 5,
+        rect.w * cell - 10,
+        rect.h * cell - 10,
+        COL.muted,
       );
     }
   }
 
+  /** Dotted perimeter used by the solution overlay. */
+  private dashRect(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+  ): void {
+    if (w <= 0 || h <= 0) return;
+    const dash = 3;
+    const step = 6;
+    for (let i = 0; i < w; i += step) {
+      const run = Math.min(dash, w - i);
+      pixelRect(g, x + i, y, run, 1, color);
+      pixelRect(g, x + i, y + h - 1, run, 1, color);
+    }
+    for (let j = 0; j < h; j += step) {
+      const run = Math.min(dash, h - j);
+      pixelRect(g, x, y + j, 1, run, color);
+      pixelRect(g, x + w - 1, y + j, 1, run, color);
+    }
+  }
+
   private updateFx(): void {
-    const state = this.session.state;
+    this.drawFx();
+  }
+
+  private drawFx(): void {
+    const g = this.fxGfx;
+    if (!g) return;
+    g.clear();
     const { left, top, cell } = this.origin;
 
-    const place = (box: Phaser.GameObjects.Rectangle | null, rect: Rect, pad: number): void => {
-      if (!box) return;
-      box.setPosition(
-        left + (rect.x + rect.w / 2) * cell,
-        top + (rect.y + rect.h / 2) * cell,
-      );
-      box.setSize(Math.max(2, rect.w * cell - pad * 2), Math.max(2, rect.h * cell - pad * 2));
-    };
-
     if (this.preview) {
-      const check = validateRect(state, this.preview);
-      const color = check.ok ? ACCENT : DANGER;
-      place(this.previewBox, this.preview, 2);
-      this.previewBox?.setFillStyle(color, 0.14).setStrokeStyle(2.5, color, 1).setVisible(true);
-    } else {
-      this.previewBox?.setVisible(false);
+      const check = validateRect(this.session.state, this.preview);
+      const color = check.ok ? COL.active : COL.conflict;
+      const x = left + this.preview.x * cell + 2;
+      const y = top + this.preview.y * cell + 2;
+      const w = this.preview.w * cell - 4;
+      const h = this.preview.h * cell - 4;
+      if (w > 0 && h > 0) {
+        ditherFill(
+          g,
+          x,
+          y,
+          w,
+          h,
+          COL.paper,
+          color,
+          check.ok ? DITHER.check25 : DITHER.check50,
+          2,
+        );
+        bevelRect(g, x, y, w, h, {
+          raised: false,
+          light: color,
+          dark: color,
+          thickness: 2,
+        });
+      }
     }
 
     if (this.hint) {
-      place(this.hintBox, this.hint, 3);
-      this.hintBox?.setFillStyle(SUCCESS, 0.08).setStrokeStyle(2.5, SUCCESS, 1).setVisible(true);
-    } else {
-      this.hintBox?.setVisible(false);
+      const x = left + this.hint.x * cell + 3;
+      const y = top + this.hint.y * cell + 3;
+      const w = this.hint.w * cell - 6;
+      const h = this.hint.h * cell - 6;
+      if (w > 0 && h > 0) {
+        ditherFill(g, x, y, w, h, COL.paper, COL.hint, DITHER.check25, 2);
+        bevelRect(g, x, y, w, h, {
+          raised: false,
+          light: COL.hint,
+          dark: COL.hint,
+          thickness: 2,
+        });
+      }
     }
 
     if (this.eraseHover) {
-      place(this.eraseBox, this.eraseHover, 2);
-      this.eraseBox?.setFillStyle(DANGER, 0.1).setStrokeStyle(2.5, DANGER, 1).setVisible(true);
-    } else {
-      this.eraseBox?.setVisible(false);
+      const x = left + this.eraseHover.x * cell + 2;
+      const y = top + this.eraseHover.y * cell + 2;
+      const w = this.eraseHover.w * cell - 4;
+      const h = this.eraseHover.h * cell - 4;
+      if (w > 0 && h > 0) {
+        bevelRect(g, x, y, w, h, {
+          raised: false,
+          light: COL.conflictLight,
+          dark: COL.conflict,
+          thickness: 2,
+        });
+      }
     }
 
-    if (this.pending) {
-      place(this.anchorBox, { x: this.pending.c, y: this.pending.r, w: 1, h: 1 }, 3);
-      this.anchorBox?.setFillStyle(ACCENT, 0.08).setStrokeStyle(2, ACCENT, 1).setVisible(true);
-    } else {
-      this.anchorBox?.setVisible(false);
+    if (this.pending) this.drawBrackets(g, this.pending, COL.active);
+
+    if (this.flashState) {
+      const { rect, step } = this.flashState;
+      const pattern =
+        step <= 0
+          ? DITHER.check75
+          : step === 1
+            ? DITHER.check50
+            : step === 2
+              ? DITHER.check25
+              : null;
+      const x = left + rect.x * cell + 1;
+      const y = top + rect.y * cell + 1;
+      const w = rect.w * cell - 2;
+      const h = rect.h * cell - 2;
+      if (w > 0 && h > 0) {
+        if (pattern) ditherFill(g, x, y, w, h, COL.conflict, COL.conflictLight, pattern, 2);
+        bevelRect(g, x, y, w, h, {
+          raised: true,
+          light: COL.conflictLight,
+          dark: MIX.deepMaroon,
+          thickness: 2,
+        });
+      }
     }
 
     if (this.cursorVisible && !this.isFrozen()) {
-      place(this.cursorBox, { x: this.cursor.c, y: this.cursor.r, w: 1, h: 1 }, 3);
-      this.cursorBox?.setFillStyle(0x000000, 0).setStrokeStyle(2, MUTED, 1).setVisible(true);
-    } else {
-      this.cursorBox?.setVisible(false);
+      this.drawBrackets(g, this.cursor, COL.active);
     }
+  }
+
+  /** Four corner ticks marking a single cell. */
+  private drawBrackets(
+    g: Phaser.GameObjects.Graphics,
+    cell: Cell,
+    color: number,
+  ): void {
+    const { left, top, cell: size } = this.origin;
+    const x = left + cell.c * size;
+    const y = top + cell.r * size;
+    const t = 2;
+    const len = Math.max(4, Math.min(9, Math.floor(size * 0.28)));
+    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
+      [x, y, len, t],
+      [x, y, t, len],
+      [x + size - len, y, len, t],
+      [x + size - t, y, t, len],
+      [x, y + size - t, len, t],
+      [x, y + size - len, t, len],
+      [x + size - len, y + size - t, len, t],
+      [x + size - t, y + size - len, t, len],
+    ];
+    for (const [bx, by, bw, bh] of corners) pixelRect(g, bx, by, bw, bh, color);
   }
 
   /* ---------------------------------- input ---------------------------------- */
@@ -600,7 +1053,7 @@ export class ShikakuScene extends Phaser.Scene {
     const check = validateRect(this.session.state, rect);
     if (!check.ok) {
       this.flash(rect);
-      this.toast(check.reason);
+      this.toast(check.reason, "bad");
       this.updateFx();
       return;
     }
@@ -643,21 +1096,23 @@ export class ShikakuScene extends Phaser.Scene {
   }
 
   private flash(rect: Rect): void {
-    const box = this.flashBox;
-    if (!box) return;
-    const { left, top, cell } = this.origin;
-    this.tweens.killTweensOf(box);
-    box.setPosition(
-      left + (rect.x + rect.w / 2) * cell,
-      top + (rect.y + rect.h / 2) * cell,
-    );
-    box.setSize(rect.w * cell - 4, rect.h * cell - 4);
-    box.setAlpha(1).setVisible(true);
+    if (this.flashState) this.tweens.killTweensOf(this.flashState);
+    const state: FlashState = { rect, step: 0 };
+    this.flashState = state;
+    this.drawFx();
     this.tweens.add({
-      targets: box,
-      alpha: 0,
-      duration: 500,
-      onComplete: () => box.setVisible(false),
+      targets: state,
+      step: 3,
+      duration: 420,
+      ease: steppedEase,
+      onUpdate: () => {
+        if (this.flashState === state) this.drawFx();
+      },
+      onComplete: () => {
+        if (this.flashState !== state) return;
+        this.flashState = null;
+        this.drawFx();
+      },
     });
   }
 
@@ -672,27 +1127,66 @@ export class ShikakuScene extends Phaser.Scene {
     this.shell.setChip("score", String(session.score));
     this.shell.setChip("best", session.best ? String(session.best.score) : "\u2014");
     this.shell.setChip("time", formatTime(session.timeSec));
+
+    this.hudValues[0]?.setText(`${session.placed.length}/${session.totalRects}`);
+    this.hudValues[1]?.setText(formatTime(session.timeSec));
+    this.hudValues[2]?.setText(String(session.moves));
+    this.hudValues[3]?.setText(String(session.score));
+    this.hudValues[4]?.setText(session.best ? String(session.best.score) : "\u2014");
+    this.titleMeta?.setText(`LV ${session.levelIndex} \u00b7 ${session.level.w}\u00d7${session.level.h}`);
+
+    this.drawHudContent();
+    this.refreshStatus();
   }
 
-  private toast(message: string): void {
-    const text = this.toastText;
-    if (!text || !message) return;
+  /** Segmented progress track inside the status well. */
+  private drawHudContent(): void {
+    const g = this.hudGfx;
+    if (!g) return;
+    g.clear();
+    const m = this.metrics;
+    const total = this.session.totalRects;
+    const maxSegments = Math.floor((m.innerW / 2 - 16) / 8);
+    if (m.innerW < 480 || total < 1 || total > maxSegments) return;
+    const segW = 6;
+    const gap = 2;
+    const width = total * segW + (total - 1) * gap;
+    const x0 = m.innerX + m.innerW - 6 - width;
+    const y = m.statusY + Math.floor((m.statusH - segW) / 2);
+    for (let index = 0; index < total; index += 1) {
+      const x = x0 + index * (segW + gap);
+      pixelRect(g, x, y, segW, segW, index < this.session.placed.length ? COL.ok : COL.paperShade);
+    }
+  }
+
+  private toast(message: string, kind: StatusKind = "info"): void {
+    if (!message) return;
+    this.statusMessage = message;
+    this.statusKind = kind;
     this.toastTimer?.remove(false);
-    text.setText(message).setVisible(true).setAlpha(1);
-    this.positionToast();
     this.toastTimer = this.time.delayedCall(2200, () => {
       this.toastTimer = null;
-      text.setVisible(false);
+      this.statusMessage = "";
+      this.refreshStatus();
     });
+    this.refreshStatus();
   }
 
-  private positionToast(): void {
-    const { top, cell } = this.origin;
-    const boardBottom = top + this.session.level.h * cell;
-    this.toastText?.setPosition(
-      this.scale.width / 2,
-      Math.min(this.scale.height - 16, boardBottom + 26),
-    );
+  private refreshStatus(): void {
+    const text = this.statusMessage || this.defaultStatus();
+    const kind: StatusKind = this.statusMessage ? this.statusKind : "info";
+    const color = kind === "bad" ? COL.conflict : this.statusMessage ? COL.ink : COL.muted;
+    this.statusText?.setText(text).setColor(hex(color));
+  }
+
+  private defaultStatus(): string {
+    if (this.shell.isPaused()) return "PAUSED - P TO RESUME";
+    if (this.shell.isDialogOpen()) return "DIALOG OPEN";
+    if (this.session.over) return "PUZZLE COMPLETE - N FOR NEXT LEVEL";
+    if (this.eraseMode) return "ERASE MODE - TAP ONE OF YOUR BOXES";
+    if (this.showSolution) return "SOLUTION OVERLAY ON";
+    if (this.pending) return "TAP THE OPPOSITE CORNER";
+    return "DRAG A BOX OR TAP TWO CORNERS - H FOR HELP";
   }
 
   private handleWin(result: WinResult): void {

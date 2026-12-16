@@ -167,6 +167,7 @@ export const rouletteGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "bank", label: "BANK", initial: "200" },

@@ -1,11 +1,37 @@
 /*
  * Phaser view for Battleship. Rules, AI and campaign state live in
  * logic.ts / session.ts; this scene draws the two fleets, the shop and the
- * setup bar, and turns pointer, keyboard and touch-pad input into actions.
+ * setup bar with the shared pixel kit, and turns pointer, keyboard and
+ * touch-pad input into actions.
+ *
+ * Visuals follow the retro OS 9x design system: a dithered desktop, silver
+ * window chrome around two sunken navy sea wells, chunky beveled hulls,
+ * pixel fire and ring misses, and beveled toolbar buttons. All game rules
+ * stay in the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import { tokenColor } from "../../assets/tokens";
 import type { GameShell } from "../../shell/GameShell";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import {
   type BattleEvent,
   type Buyable,
@@ -28,38 +54,88 @@ import {
 } from "./logic";
 import { BattleshipSession, type EndResult, levelLabel } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+/* ------------------------------- palette ---------------------------------- */
+
+const C = cartridge("battleship");
+
+/** Theme background snapped onto the VGA grid; the desktop dithers it darker. */
+const BACKGROUND = snapToPalette(tokenColor("color-bg", "dark") ?? 0x0a0a12);
+const DESKTOP_SHADE = MIX.deepNavy;
+
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const INK = VGA.black;
+
+const SEA = MIX.deepNavy;
+const SEA_TINT = C.field;
+const SEA_GRID = VGA.navy;
+const SEA_LABEL = VGA.cyan;
+
+const ACCENT = C.accent;
+const WARN = C.reward;
+const BAD = C.danger;
+const OK = VGA.lime;
+
+const HULL = MIX.silverLight;
+const HULL_DECK = VGA.gray;
+const HULL_LIGHT = VGA.white;
+const HULL_DARK = MIX.inkMuted;
+
+const SUNK_HULL = VGA.maroon;
+const SUNK_DECK = MIX.deepMaroon;
+const SUNK_EDGE = VGA.red;
+
+const GHOST_HULL = MIX.inkMuted;
+const GHOST_DECK = VGA.gray;
+const GHOST_EDGE = VGA.cyan;
+
+const MISS_RING = VGA.white;
+
 const PAD_RESERVE = 96;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
+/* ------------------------------- sprites ---------------------------------- */
 
-const WATER = 0x0a0f1c;
-const WATER_LINE = 0x1c2740;
-const HULL = 0x2c4a7c;
-const HULL_DECK = 0x3a5c96;
-const HULL_EDGE = 0x8fb0ff;
-const SUNK_HULL = 0x471c24;
-const SUNK_DECK = 0x571f29;
+const FLAME_ROWS = [
+  "..r..",
+  ".ryr.",
+  ".yyy.",
+  "rywyr",
+  ".ywy.",
+  "..r..",
+] as const;
+const FLAME_PALETTE = { r: VGA.red, y: VGA.yellow, w: VGA.white };
 
-const SHOP: readonly { id: Buyable; label: string }[] = [
-  { id: "mine", label: "Mine" },
-  { id: "radar", label: "Radar" },
-  { id: "strike", label: "Airstrike" },
-  { id: "torpedo", label: "Torpedo" },
-  { id: "aircraft", label: "Aircraft" },
-  { id: "submarine", label: "Sub" },
-  { id: "nuclear", label: "Nuclear" },
-  { id: "emp", label: "EMP" },
-  { id: "repair", label: "Repair" },
+const BOOM_ROWS = [
+  "...r...",
+  "..ryr..",
+  ".ryyyr.",
+  "ryywyyr",
+  ".ryyyr.",
+  "..ryr..",
+  "...r...",
+] as const;
+const BOOM_PALETTE = { r: VGA.red, y: VGA.yellow, w: VGA.white };
+
+const SHOP: readonly { id: Buyable; label: string; short: string }[] = [
+  { id: "mine", label: "Mine", short: "Mine" },
+  { id: "radar", label: "Radar", short: "Radar" },
+  { id: "strike", label: "Airstrike", short: "Strike" },
+  { id: "torpedo", label: "Torpedo", short: "Torp" },
+  { id: "aircraft", label: "Aircraft", short: "Air" },
+  { id: "submarine", label: "Sub", short: "Sub" },
+  { id: "nuclear", label: "Nuclear", short: "Nuke" },
+  { id: "emp", label: "EMP", short: "EMP" },
+  { id: "repair", label: "Repair", short: "Fix" },
 ];
+
+const SHIP_SHORT: Record<string, string> = {
+  Carrier: "Carr",
+  Battleship: "Btl",
+  Cruiser: "Cru",
+  Submarine: "Sub",
+  Destroyer: "Des",
+};
 
 type BoardKind = "you" | "foe";
 
@@ -80,6 +156,8 @@ interface Geometry {
   cell: number;
   compact: boolean;
   stacked: boolean;
+  /** Left gutter reserved for row-number labels. */
+  gutter: number;
   you: BoardRect;
   foe: BoardRect;
   setup: Rect | null;
@@ -96,6 +174,7 @@ export class BattleshipScene extends Phaser.Scene {
   private readonly hooks: BattleshipSceneHooks;
   readonly session: BattleshipSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private root: Phaser.GameObjects.Container | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastTimer: Phaser.Time.TimerEvent | null = null;
@@ -127,14 +206,24 @@ export class BattleshipScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+    const desktopKey = patternTexture(
+      this,
+      "battleship-desktop",
+      BACKGROUND,
+      DESKTOP_SHADE,
+      DITHER.check50,
+      2,
+    );
+    this.desktop = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, desktopKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.root = this.add.container(0, 0);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: UI_FONT,
-        fontSize: "11px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 10, right: 10, top: 5, bottom: 5 },
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.navy),
+        padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
         wordWrap: { width: Math.max(160, this.scale.width - 60) },
       })
@@ -335,9 +424,11 @@ export class BattleshipScene extends Phaser.Scene {
     this.drawPips("you", geometry.you);
     this.drawPips("foe", geometry.foe);
     this.drawShopBar(geometry.shop);
+    this.positionToast();
   }
 
   private handleResize(): void {
+    this.desktop?.setSize(this.scale.width, this.scale.height);
     this.rebuild();
     this.positionToast();
   }
@@ -652,31 +743,35 @@ export class BattleshipScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
     const margin = 8;
-    const compact = height < 520;
-    const headerH = compact ? 0 : 14;
-    const pipsH = compact ? 0 : 16;
+    const compact = height < 560;
+    const gutter = compact ? 2 : 18;
+    const headerH = compact ? 0 : 26;
+    const pipsH = compact ? 0 : 32;
     const setupH = this.session.state.phase === "setup" ? (compact ? 48 : 58) : 0;
     const shopH = compact ? 48 : 56;
     const top = margin + setupH + (setupH ? 4 : 0);
     const bottom = shopH + PAD_RESERVE + margin;
     const stacked = width < 620;
+    const gap = 12;
 
     let cell: number;
     if (stacked) {
       const available = height - top - bottom - 2 * (headerH + pipsH) - 8;
-      cell = Math.floor(Math.min((width - margin * 2 - 8) / 10, available / 20));
+      cell = Math.floor(Math.min((width - margin * 2 - gutter) / 10, available / 20));
     } else {
       const available = height - top - bottom - headerH - pipsH;
-      cell = Math.floor(Math.min((width - margin * 2 - 24) / 20, available / 10));
+      cell = Math.floor(
+        Math.min((width - margin * 2 - gutter * 2 - gap) / 20, available / 10),
+      );
     }
     cell = Math.max(10, Math.min(34, Number.isFinite(cell) ? cell : 10));
     const size = cell * 10;
-    const totalWidth = stacked ? size : size * 2 + 16;
+    const totalWidth = stacked ? gutter + size : gutter + size + gap + gutter + size;
     const left = Math.round((width - totalWidth) / 2);
-    const you: BoardRect = { x: left, y: top + headerH, size };
+    const you: BoardRect = { x: left + gutter, y: top + headerH, size };
     const foe: BoardRect = stacked
-      ? { x: left, y: you.y + size + pipsH + 8 + headerH, size }
-      : { x: left + size + 16, y: you.y, size };
+      ? { x: left + gutter, y: you.y + size + pipsH + 8 + headerH, size }
+      : { x: you.x + size + gap + gutter, y: you.y, size };
     const shop: Rect = {
       x: margin,
       y: height - PAD_RESERVE - shopH - 2,
@@ -686,7 +781,7 @@ export class BattleshipScene extends Phaser.Scene {
     const setup: Rect | null = setupH
       ? { x: margin, y: margin, w: width - margin * 2, h: setupH }
       : null;
-    return { cell, compact, stacked, you, foe, setup, shop };
+    return { cell, compact, stacked, gutter, you, foe, setup, shop };
   }
 
   /* --------------------------------- bars ----------------------------------- */
@@ -694,27 +789,49 @@ export class BattleshipScene extends Phaser.Scene {
   private drawSetupBar(rect: Rect): void {
     const session = this.session;
     const state = session.state;
-    const gap = 5;
-    const rowH = (rect.h - gap) / 2;
-    const colW = (rect.w - gap * 4) / 5;
+    const gap = 4;
+    const rowH = Math.floor((rect.h - gap) / 2);
+    const colW = Math.floor((rect.w - gap * 4) / 5);
     const player = state.players[session.setupSide];
 
     player.ships.forEach((ship, index) => {
       const placed = ship.cells !== null;
-      this.button(`${ship.name} ${ship.len}`, rect.x + index * (colW + gap), rect.y, colW, rowH, {
-        enabled: !placed,
-        active: index === this.selectedShip && !placed,
-        size: 9,
-        onClick: () => {
-          this.selectedShip = index;
-          this.rebuild();
+      this.button(
+        this.fitLabel(
+          `${ship.name} ${ship.len}`,
+          `${SHIP_SHORT[ship.name] ?? ship.name} ${ship.len}`,
+          colW,
+        ),
+        rect.x + index * (colW + gap),
+        rect.y,
+        colW,
+        rowH,
+        {
+          enabled: !placed,
+          active: index === this.selectedShip && !placed,
+          onClick: () => {
+            this.selectedShip = index;
+            this.rebuild();
+          },
         },
-      });
+      );
     });
 
     const row2 = rect.y + rowH + gap;
-    const actions: readonly { label: string; enabled: boolean; active?: boolean; primary?: boolean; onClick: () => void }[] = [
-      { label: `Rotate ${this.orient}`, enabled: true, onClick: () => this.rotate() },
+    const actions: readonly {
+      label: string;
+      short?: string;
+      enabled: boolean;
+      active?: boolean;
+      primary?: boolean;
+      onClick: () => void;
+    }[] = [
+      {
+        label: `Rotate ${this.orient}`,
+        short: `Rot ${this.orient}`,
+        enabled: true,
+        onClick: () => this.rotate(),
+      },
       {
         label: "Auto",
         enabled: true,
@@ -773,35 +890,61 @@ export class BattleshipScene extends Phaser.Scene {
       },
     ];
     actions.forEach((action, index) => {
-      this.button(action.label, rect.x + index * (colW + gap), row2, colW, rowH, {
-        enabled: action.enabled,
-        active: action.active,
-        primary: action.primary,
-        size: 9,
-        onClick: action.onClick,
-      });
+      this.button(
+        this.fitLabel(action.label, action.short ?? action.label, colW),
+        rect.x + index * (colW + gap),
+        row2,
+        colW,
+        rowH,
+        {
+          enabled: action.enabled,
+          active: action.active,
+          primary: action.primary,
+          onClick: action.onClick,
+        },
+      );
     });
   }
 
   private drawShopBar(rect: Rect): void {
     if (this.session.state.phase === "over") return;
     const gap = 4;
-    const rowH = (rect.h - gap) / 2;
+    const rowH = Math.floor((rect.h - gap) / 2);
+    const perRow = 5;
+    const width = Math.floor((rect.w - gap * (perRow - 1)) / perRow);
     SHOP.forEach((entry, index) => {
-      const row = Math.floor(index / 5);
-      const col = index % 5;
-      const count = row === 0 ? 5 : SHOP.length - 5;
-      const width = (rect.w - gap * (count - 1)) / count;
-      const x = rect.x + col * (width + gap);
+      const row = Math.floor(index / perRow);
+      const col = index % perRow;
+      const count = row === 0 ? perRow : SHOP.length - perRow;
+      const offset = row === 0 ? 0 : Math.floor(((perRow - count) * (width + gap)) / 2);
+      const x = rect.x + offset + col * (width + gap);
       const y = rect.y + row * (rowH + gap);
-      this.button(`${entry.label} $${COSTS[entry.id]}`, x, y, width, rowH, {
-        enabled: this.canBuy(entry.id),
-        active: this.aim === entry.id,
-        danger: entry.id === "nuclear",
-        size: 9,
-        onClick: () => this.buy(entry.id),
-      });
+      this.button(
+        this.fitLabel(
+          `${entry.label} $${COSTS[entry.id]}`,
+          `${entry.short} $${COSTS[entry.id]}`,
+          width,
+        ),
+        x,
+        y,
+        width,
+        rowH,
+        {
+          enabled: this.canBuy(entry.id),
+          active: this.aim === entry.id,
+          danger: entry.id === "nuclear",
+          onClick: () => this.buy(entry.id),
+        },
+      );
     });
+  }
+
+  /** Rough monospace fit: full label, then short label, then a hard trim. */
+  private fitLabel(full: string, short: string, width: number): string {
+    const max = Math.max(3, Math.floor((width - 8) / 8));
+    if (full.length <= max) return full;
+    if (short.length <= max) return short;
+    return `${short.slice(0, Math.max(1, max - 2))}..`;
   }
 
   private button(
@@ -815,38 +958,56 @@ export class BattleshipScene extends Phaser.Scene {
       primary?: boolean;
       active?: boolean;
       danger?: boolean;
-      size?: number;
       onClick: () => void;
     },
   ): void {
     const enabled = options.enabled ?? true;
-    const graphics = this.add.graphics();
-    const fill = options.active || options.primary ? ACCENT : SURFACE_MUTED;
-    graphics.fillStyle(fill, enabled ? 0.95 : 0.35);
-    graphics.fillRoundedRect(x, y, w, h, 6);
-    graphics.lineStyle(
-      1,
-      options.active ? WARNING : options.primary ? ACCENT : options.danger ? DANGER : EDGE,
-      enabled ? 1 : 0.35,
-    );
-    graphics.strokeRoundedRect(x, y, w, h, 6);
+    const active = options.active ?? false;
+    const primary = options.primary ?? false;
+    const danger = options.danger ?? false;
+    const bx = Math.round(x);
+    const by = Math.round(y);
+    const bw = Math.round(w);
+    const bh = Math.round(h);
+    if (bw < 8 || bh < 8) return;
+
+    const g = this.add.graphics();
+    const face = danger ? VGA.maroon : primary ? VGA.navy : active ? MIX.silverLight : CHROME;
+    const fill = enabled ? face : CHROME;
+    if (enabled && !active) hardShadow(g, bx, by, bw, bh, 2);
+    bevelRect(g, bx, by, bw, bh, {
+      fill,
+      light: enabled ? CHROME_LIGHT : CHROME,
+      dark: enabled ? CHROME_DARK : MIX.inkMuted,
+      thickness: 2,
+      raised: !active,
+    });
+    if (active) {
+      pixelRect(g, bx + 2, by + 2, bw - 4, 1, VGA.yellow);
+      pixelRect(g, bx + 2, by + bh - 3, bw - 4, 1, VGA.yellow);
+      pixelRect(g, bx + 2, by + 2, 1, bh - 4, VGA.yellow);
+      pixelRect(g, bx + bw - 3, by + 2, 1, bh - 4, VGA.yellow);
+    }
+    if (!enabled) {
+      ditherFill(g, bx + 2, by + 2, bw - 4, bh - 4, fill, CHROME_DARK, DITHER.check25, 2);
+    }
+    const color = danger || primary ? VGA.white : enabled ? INK : MIX.inkMuted;
     const text = this.add
-      .text(x + w / 2, y + h / 2, label, {
-        fontFamily: UI_FONT,
-        fontSize: `${options.size ?? 10}px`,
-        color: options.active || options.primary ? "#ffffff" : enabled ? TEXT : TEXT_MUTED,
-        fontStyle: "600",
-      })
+      .text(
+        bx + Math.floor(bw / 2),
+        by + Math.floor(bh / 2),
+        label,
+        pixelTextStyle(12, hex(color), { bold: true }),
+      )
       .setOrigin(0.5);
-    text.setAlpha(enabled ? 1 : 0.6);
     const zone = this.add
-      .zone(x + w / 2, y + h / 2, w, h)
+      .zone(bx + bw / 2, by + bh / 2, bw, bh)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: enabled });
     zone.on("pointerdown", () => {
       if (enabled) options.onClick();
     });
-    this.root?.add([graphics, text, zone]);
+    this.root?.add([g, text, zone]);
   }
 
   /* --------------------------------- boards --------------------------------- */
@@ -862,27 +1023,59 @@ export class BattleshipScene extends Phaser.Scene {
     const ownerPlayer = state.players[owner];
     const shownMarks = kind === "you" ? otherPlayer.shots : viewerPlayer.shots;
     const geometry = this.geometry;
+    const gutter = geometry?.gutter ?? 16;
 
-    if (geometry && !geometry.compact) {
-      const label =
-        kind === "you"
-          ? `${viewerPlayer.name} fleet`
-          : session.mode === "ai"
-            ? "Enemy waters"
-            : `${otherPlayer.name} waters`;
-      this.text(rect.x, rect.y - 12, label.toUpperCase(), 9, TEXT_MUTED);
-    }
+    // Silver window frame around a sunken navy sea well.
+    const frame = this.add.graphics();
+    const x0 = rect.x - gutter;
+    const y0 = rect.y - 4;
+    const frameW = rect.size + gutter + 4;
+    const frameH = rect.size + 18;
+    hardShadow(frame, x0, y0, frameW, frameH, 2);
+    bevelRect(frame, x0, y0, frameW, frameH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(frame, x0 + 2, y0 + 2, frameW - 4, frameH - 4, SEA, {
+      light: CHROME_DARK,
+      dark: CHROME_LIGHT,
+    });
+    this.root?.add(frame);
 
+    const title =
+      kind === "you"
+        ? `${viewerPlayer.name} fleet`
+        : session.mode === "ai"
+          ? "Enemy waters"
+          : `${otherPlayer.name} waters`;
+    const enemySunk = otherPlayer.ships.filter((ship) => ship.sunk).length;
+    const status = kind === "you" ? this.plaqueStatus() : `SUNK ${enemySunk}/5`;
+    this.drawBoardChrome(rect, frame, title, status);
+
+    // Dithered sea surface inside the well.
+    const sea = this.add
+      .tileSprite(
+        rect.x,
+        rect.y,
+        rect.size,
+        rect.size,
+        patternTexture(this, "battleship-sea", SEA, SEA_TINT, DITHER.check25, 2),
+      )
+      .setOrigin(0, 0);
+    this.root?.add(sea);
+
+    // 1px coordinate grid.
     const grid = this.add.graphics();
-    grid.fillStyle(WATER, 1);
-    grid.fillRoundedRect(rect.x, rect.y, rect.size, rect.size, 8);
-    grid.lineStyle(1, WATER_LINE, 1);
     for (let line = 1; line < 10; line += 1) {
-      grid.lineBetween(rect.x + line * cell, rect.y + 1, rect.x + line * cell, rect.y + rect.size - 1);
-      grid.lineBetween(rect.x + 1, rect.y + line * cell, rect.x + rect.size - 1, rect.y + line * cell);
+      pixelRect(grid, rect.x + line * cell, rect.y, 1, rect.size, SEA_GRID);
+      pixelRect(grid, rect.x, rect.y + line * cell, rect.size, 1, SEA_GRID);
     }
-    grid.lineStyle(1.4, EDGE, 0.9);
-    grid.strokeRoundedRect(rect.x, rect.y, rect.size, rect.size, 8);
+    pixelRect(grid, rect.x, rect.y, rect.size, 1, SEA_GRID);
+    pixelRect(grid, rect.x, rect.y + rect.size - 1, rect.size, 1, SEA_GRID);
+    pixelRect(grid, rect.x, rect.y, 1, rect.size, SEA_GRID);
+    pixelRect(grid, rect.x + rect.size - 1, rect.y, 1, rect.size, SEA_GRID);
     this.root?.add(grid);
 
     const ships = this.add.graphics();
@@ -905,7 +1098,7 @@ export class BattleshipScene extends Phaser.Scene {
       const [r, c] = parseCellKey(key);
       if (mark === "miss") this.paintMiss(marks, rect, r, c);
       else if (mark === "mine") this.paintMine(marks, rect, r, c);
-      else this.paintFlame(marks, rect, r, c);
+      else this.paintFlame(marks, rect, r, c, mark === "sunk");
     }
     this.root?.add(marks);
 
@@ -922,8 +1115,72 @@ export class BattleshipScene extends Phaser.Scene {
     this.addBoardInput(kind, rect);
   }
 
+  /** Navy title strip, coordinate labels and fleet plaque around one board. */
+  private drawBoardChrome(
+    rect: BoardRect,
+    frame: Phaser.GameObjects.Graphics,
+    title: string,
+    status: string,
+  ): void {
+    const geometry = this.geometry;
+    if (!geometry || geometry.compact) return;
+    const cell = rect.size / 10;
+    const x0 = rect.x - geometry.gutter;
+    const y0 = rect.y - 4;
+    const width = rect.size + geometry.gutter + 4;
+    const stripY = y0 - 22;
+
+    pixelRect(frame, x0, stripY, width, 18, VGA.navy);
+    pixelRect(frame, x0, stripY, width, 1, VGA.blue);
+    pixelRect(frame, x0, stripY + 17, width, 1, MIX.deepNavy);
+
+    const titleText = this.add
+      .text(x0 + 6, stripY + 3, title.toUpperCase(), pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0);
+    this.root?.add(titleText);
+    if (width < 180) return;
+    const statusText = this.add
+      .text(x0 + width - 6, stripY + 3, status, pixelTextStyle(12, hex(ACCENT), { bold: true }))
+      .setOrigin(1, 0);
+    this.root?.add(statusText);
+
+    if (cell < 16) return;
+    for (let r = 0; r < 10; r += 1) {
+      const label = this.add
+        .text(
+          rect.x - 4,
+          Math.round(rect.y + (r + 0.5) * cell),
+          String(r + 1),
+          pixelTextStyle(12, hex(SEA_LABEL)),
+        )
+        .setOrigin(1, 0.5);
+      this.root?.add(label);
+    }
+    const files = "ABCDEFGHIJ";
+    for (let c = 0; c < 10; c += 1) {
+      const label = this.add
+        .text(
+          Math.round(rect.x + (c + 0.5) * cell),
+          rect.y + rect.size + 1,
+          files[c] ?? "",
+          pixelTextStyle(12, hex(SEA_LABEL)),
+        )
+        .setOrigin(0.5, 0);
+      this.root?.add(label);
+    }
+  }
+
+  /** Short turn state for the board plaque; display only. */
+  private plaqueStatus(): string {
+    const state = this.session.state;
+    if (state.phase === "setup") return "DEPLOY";
+    if (state.phase === "over") return state.winner === this.session.viewer ? "WIN" : "LOSS";
+    if (this.aim) return this.aim.toUpperCase();
+    return state.turn === this.session.viewer ? "FIRE" : "WAIT";
+  }
+
   private paintShip(
-    graphics: Phaser.GameObjects.Graphics,
+    g: Phaser.GameObjects.Graphics,
     rect: BoardRect,
     ship: Ship,
     style: "own" | "sunk" | "ghost",
@@ -932,92 +1189,298 @@ export class BattleshipScene extends Phaser.Scene {
     const cells = ship.cells ?? [];
     if (cells.length === 0) return;
     const bounds = box(cells);
-    const inset = Math.max(1.5, cell * 0.08);
+    const inset = Math.max(1, Math.floor(cell * 0.06));
     const x = rect.x + bounds.c0 * cell + inset;
     const y = rect.y + bounds.r0 * cell + inset;
     const w = (bounds.c1 - bounds.c0 + 1) * cell - inset * 2;
     const h = (bounds.r1 - bounds.r0 + 1) * cell - inset * 2;
-    const radius = Math.min(7, cell * 0.3);
+    if (w < 6 || h < 6) return;
+
+    const horiz = ship.horiz;
     const sunk = style === "sunk";
     const ghost = style === "ghost";
+    const edge = sunk ? SUNK_EDGE : ghost ? GHOST_EDGE : INK;
+    const hull = sunk ? SUNK_HULL : ghost ? GHOST_HULL : HULL;
+    const deck = sunk ? SUNK_DECK : ghost ? GHOST_DECK : HULL_DECK;
+    const deckLight = sunk ? VGA.maroon : ghost ? VGA.silver : HULL_LIGHT;
+    const deckDark = sunk ? INK : ghost ? MIX.inkMuted : HULL_DARK;
 
-    graphics.fillStyle(sunk ? SUNK_HULL : HULL, ghost ? 0.22 : 1);
-    graphics.fillRoundedRect(x, y, w, h, radius);
-    graphics.lineStyle(1.4, sunk ? DANGER : HULL_EDGE, ghost ? 0.45 : 1);
-    graphics.strokeRoundedRect(x, y, w, h, radius);
+    const first = cells[0];
+    const last = cells[cells.length - 1];
+    if (!first || !last) return;
+    const bowAtFar = horiz ? last[1] > first[1] : last[0] > first[0];
+    const across = horiz ? h : w;
+    const chamfer = Math.max(2, Math.min(5, Math.floor(across / 3)));
 
-    graphics.fillStyle(sunk ? SUNK_DECK : HULL_DECK, ghost ? 0.3 : 1);
-    if (ship.horiz) {
-      graphics.fillRoundedRect(x + 5, y + h / 2 - 1.5, Math.max(4, w - 10), 3, 1.5);
-    } else {
-      graphics.fillRoundedRect(x + w / 2 - 1.5, y + 5, 3, Math.max(4, h - 10), 1.5);
+    const hullPoints = (grow: number): Array<[number, number]> => {
+      const x0 = x - grow;
+      const y0 = y - grow;
+      const x1 = x + w + grow;
+      const y1 = y + h + grow;
+      const ch = Math.max(1, chamfer - grow);
+      if (horiz) {
+        return bowAtFar
+          ? [
+              [x0, y0],
+              [x1 - ch, y0],
+              [x1, y0 + ch],
+              [x1, y1 - ch],
+              [x1 - ch, y1],
+              [x0, y1],
+            ]
+          : [
+              [x0, y0 + ch],
+              [x0 + ch, y0],
+              [x1, y0],
+              [x1, y1],
+              [x0 + ch, y1],
+              [x0, y1 - ch],
+            ];
+      }
+      return bowAtFar
+        ? [
+            [x0, y0],
+            [x1, y0],
+            [x1, y1 - ch],
+            [x1 - ch, y1],
+            [x0 + ch, y1],
+            [x0, y1 - ch],
+          ]
+        : [
+            [x0, y0 + ch],
+            [x0 + ch, y0],
+            [x1 - ch, y0],
+            [x1, y0 + ch],
+            [x1, y1],
+            [x0, y1],
+          ];
+    };
+
+    fillPolygon(g, hullPoints(0), edge);
+    fillPolygon(g, hullPoints(1), hull);
+
+    // Segmented bevel decks; the bow segment stays a plain nose.
+    const segments = cells.length;
+    const deckInset = 2;
+    for (let i = 0; i < segments - 1; i += 1) {
+      if (horiz) {
+        const sx = Math.round(x + (i * w) / segments) + deckInset;
+        const ex = Math.round(((i + 1) * w) / segments) - deckInset;
+        if (ex - sx >= 2) {
+          bevelRect(g, sx, y + deckInset, ex - sx, h - deckInset * 2, {
+            fill: deck,
+            light: deckLight,
+            dark: deckDark,
+            thickness: 1,
+          });
+        }
+      } else {
+        const sy = Math.round(y + (i * h) / segments) + deckInset;
+        const ey = Math.round(((i + 1) * h) / segments) - deckInset;
+        if (ey - sy >= 2) {
+          bevelRect(g, x + deckInset, sy, w - deckInset * 2, ey - sy, {
+            fill: deck,
+            light: deckLight,
+            dark: deckDark,
+            thickness: 1,
+          });
+        }
+      }
+    }
+
+    this.paintShipDetail(g, ship, x, y, w, h, horiz, deckLight, deckDark);
+
+    // Damage shows as hot hit specks; sunk hulls are wreckage already.
+    if (!ghost && !sunk && ship.hits > 0) {
+      const hit = Math.min(ship.hits, segments);
+      for (let i = 0; i < hit; i += 1) {
+        if (horiz) {
+          const sx = Math.round(x + ((i + 0.5) * w) / segments);
+          pixelRect(g, sx - 1, y + Math.floor(h / 2) - 1, 2, 2, BAD);
+          pixelRect(g, sx, y + Math.floor(h / 2) - 3, 1, 2, WARN);
+        } else {
+          const sy = Math.round(y + ((i + 0.5) * h) / segments);
+          pixelRect(g, x + Math.floor(w / 2) - 1, sy - 1, 2, 2, BAD);
+          pixelRect(g, x + Math.floor(w / 2) + 1, sy, 2, 1, WARN);
+        }
+      }
     }
   }
 
-  private paintMiss(graphics: Phaser.GameObjects.Graphics, rect: BoardRect, r: number, c: number): void {
-    const cell = rect.size / 10;
-    graphics.lineStyle(1.5, 0x94a3b8, 0.8);
-    graphics.strokeCircle(rect.x + c * cell + cell / 2, rect.y + r * cell + cell / 2, Math.max(1.8, cell * 0.12));
+  /** Type silhouette stamped on the deck: carrier runway, turrets, sub hump. */
+  private paintShipDetail(
+    g: Phaser.GameObjects.Graphics,
+    ship: Ship,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    horiz: boolean,
+    light: number,
+    dark: number,
+  ): void {
+    if (Math.min(w, h) < 10) return;
+    const cx = x + Math.floor(w / 2);
+    const cy = y + Math.floor(h / 2);
+    switch (ship.name) {
+      case "Carrier": {
+        if (horiz) {
+          pixelRect(g, x + 4, cy, Math.max(4, w - 8), 1, light);
+          for (let i = 0; i < 3; i += 1) {
+            const px = x + 6 + Math.round((i * Math.max(1, w - 12)) / 2);
+            pixelRect(g, px, cy - 2, 1, 5, dark);
+          }
+        } else {
+          pixelRect(g, cx, y + 4, 1, Math.max(4, h - 8), light);
+          for (let i = 0; i < 3; i += 1) {
+            const py = y + 6 + Math.round((i * Math.max(1, h - 12)) / 2);
+            pixelRect(g, cx - 2, py, 5, 1, dark);
+          }
+        }
+        break;
+      }
+      case "Battleship": {
+        const spots = horiz
+          ? [x + Math.floor(w * 0.3), x + Math.floor(w * 0.62)]
+          : [y + Math.floor(h * 0.3), y + Math.floor(h * 0.62)];
+        for (const spot of spots) {
+          if (horiz) {
+            pixelRect(g, spot - 1, cy - 2, 3, 3, dark);
+            pixelRect(g, spot + 2, cy - 1, 4, 1, light);
+          } else {
+            pixelRect(g, cx - 2, spot - 1, 3, 3, dark);
+            pixelRect(g, cx - 1, spot + 2, 1, 4, light);
+          }
+        }
+        break;
+      }
+      case "Cruiser": {
+        if (horiz) {
+          const turret = x + Math.floor(w * 0.32);
+          pixelRect(g, turret - 1, cy - 2, 3, 3, dark);
+          pixelRect(g, turret + 2, cy - 1, 3, 1, light);
+          pixelRect(g, x + Math.floor(w * 0.7) - 2, cy - 3, 4, 5, light);
+          pixelRect(g, x + Math.floor(w * 0.7) - 1, cy - 2, 2, 3, dark);
+        } else {
+          const turret = y + Math.floor(h * 0.32);
+          pixelRect(g, cx - 2, turret - 1, 3, 3, dark);
+          pixelRect(g, cx - 1, turret + 2, 1, 3, light);
+          pixelRect(g, cx - 3, y + Math.floor(h * 0.7) - 2, 5, 4, light);
+          pixelRect(g, cx - 2, y + Math.floor(h * 0.7) - 1, 3, 2, dark);
+        }
+        break;
+      }
+      case "Submarine": {
+        if (horiz) {
+          pixelEllipse(g, cx, cy, 4, 2, light);
+          pixelEllipse(g, cx, cy, 3, 1, dark);
+          pixelRect(g, cx, cy - 4, 1, 3, light);
+        } else {
+          pixelEllipse(g, cx, cy, 2, 4, light);
+          pixelEllipse(g, cx, cy, 1, 3, dark);
+          pixelRect(g, cx - 4, cy, 3, 1, light);
+        }
+        break;
+      }
+      default: {
+        if (horiz) {
+          pixelRect(g, cx - 2, cy - 2, 2, 3, dark);
+          pixelRect(g, cx + 1, cy, 3, 1, light);
+        } else {
+          pixelRect(g, cx - 2, cy - 2, 3, 2, dark);
+          pixelRect(g, cx, cy + 1, 1, 3, light);
+        }
+        break;
+      }
+    }
   }
 
-  private paintFlame(graphics: Phaser.GameObjects.Graphics, rect: BoardRect, r: number, c: number): void {
+  private paintMiss(
+    g: Phaser.GameObjects.Graphics,
+    rect: BoardRect,
+    r: number,
+    c: number,
+  ): void {
     const cell = rect.size / 10;
-    const cx = rect.x + c * cell + cell / 2;
-    const cy = rect.y + r * cell + cell / 2;
-    graphics.fillStyle(0xfb923c, 0.95);
-    graphics.fillCircle(cx, cy + cell * 0.06, Math.max(2.5, cell * 0.22));
-    graphics.fillStyle(0xfde047, 1);
-    graphics.fillCircle(cx, cy - cell * 0.04, Math.max(1.2, cell * 0.1));
+    const cx = rect.x + c * cell + Math.floor(cell / 2);
+    const cy = rect.y + r * cell + Math.floor(cell / 2);
+    const radius = Math.max(2, Math.floor(cell * 0.16));
+    pixelEllipseOutline(g, cx, cy, radius, radius, MISS_RING, 1);
+    pixelRect(g, cx, cy, 1, 1, CHROME);
   }
 
-  private paintMine(graphics: Phaser.GameObjects.Graphics, rect: BoardRect, r: number, c: number): void {
+  private paintFlame(
+    g: Phaser.GameObjects.Graphics,
+    rect: BoardRect,
+    r: number,
+    c: number,
+    sunk: boolean,
+  ): void {
     const cell = rect.size / 10;
-    const cx = rect.x + c * cell + cell / 2;
-    const cy = rect.y + r * cell + cell / 2;
-    const radius = Math.max(2, cell * 0.16);
-    graphics.lineStyle(1.2, WARNING, 0.9);
-    for (let i = 0; i < 8; i += 1) {
-      const angle = (i * Math.PI) / 4;
-      graphics.lineBetween(
-        cx + Math.cos(angle) * radius * 1.6,
-        cy + Math.sin(angle) * radius * 1.6,
-        cx + Math.cos(angle) * radius * 2.4,
-        cy + Math.sin(angle) * radius * 2.4,
+    const cx = rect.x + c * cell + Math.floor(cell / 2);
+    const cy = rect.y + r * cell + Math.floor(cell / 2);
+    const scale = cell >= 22 ? 2 : 1;
+    if (sunk) stampSprite(g, BOOM_ROWS, BOOM_PALETTE, cx, cy, scale);
+    else stampSprite(g, FLAME_ROWS, FLAME_PALETTE, cx, cy, scale);
+  }
+
+  private paintMine(
+    g: Phaser.GameObjects.Graphics,
+    rect: BoardRect,
+    r: number,
+    c: number,
+  ): void {
+    const cell = rect.size / 10;
+    const cx = rect.x + c * cell + Math.floor(cell / 2);
+    const cy = rect.y + r * cell + Math.floor(cell / 2);
+    const radius = Math.max(2, Math.floor(cell * 0.14));
+    const spikes: readonly (readonly [number, number])[] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ];
+    for (const [dx, dy] of spikes) {
+      pixelLine(
+        g,
+        cx + dx * (radius + 1),
+        cy + dy * (radius + 1),
+        cx + dx * (radius + 3),
+        cy + dy * (radius + 3),
+        WARN,
+        1,
       );
     }
-    graphics.fillStyle(0x1f2937, 1);
-    graphics.fillCircle(cx, cy, radius);
-    graphics.lineStyle(1.2, WARNING, 1);
-    graphics.strokeCircle(cx, cy, radius);
+    pixelEllipse(g, cx, cy, radius, radius, INK);
+    pixelEllipseOutline(g, cx, cy, radius, radius, WARN, 1);
+    pixelRect(g, cx, cy, 1, 1, WARN);
   }
 
   private paintScan(
-    graphics: Phaser.GameObjects.Graphics,
+    g: Phaser.GameObjects.Graphics,
     rect: BoardRect,
     r: number,
     c: number,
     value: number,
   ): void {
     const cell = rect.size / 10;
-    const cx = rect.x + c * cell + cell / 2;
-    const cy = rect.y + r * cell + cell / 2;
-    const radius = Math.max(2, cell * 0.2);
+    const cx = rect.x + c * cell + Math.floor(cell / 2);
+    const cy = rect.y + r * cell + Math.floor(cell / 2);
+    const radius = Math.max(2, Math.floor(cell * 0.2));
     if (value === 1) {
-      graphics.lineStyle(1.4, WARNING, 0.9);
-      graphics.beginPath();
-      graphics.moveTo(cx, cy - radius);
-      graphics.lineTo(cx + radius, cy);
-      graphics.lineTo(cx, cy + radius);
-      graphics.lineTo(cx - radius, cy);
-      graphics.closePath();
-      graphics.strokePath();
+      pixelLine(g, cx, cy - radius, cx + radius, cy, WARN, 1);
+      pixelLine(g, cx + radius, cy, cx, cy + radius, WARN, 1);
+      pixelLine(g, cx, cy + radius, cx - radius, cy, WARN, 1);
+      pixelLine(g, cx - radius, cy, cx, cy - radius, WARN, 1);
     } else if (value === 2) {
-      graphics.lineStyle(1.4, DANGER, 0.9);
-      graphics.lineBetween(cx - radius, cy - radius, cx + radius, cy + radius);
-      graphics.lineBetween(cx - radius, cy + radius, cx + radius, cy - radius);
+      pixelLine(g, cx - radius, cy - radius, cx + radius, cy + radius, BAD, 1);
+      pixelLine(g, cx - radius, cy + radius, cx + radius, cy - radius, BAD, 1);
     } else {
-      graphics.fillStyle(0x475569, 0.9);
-      graphics.fillCircle(cx, cy, Math.max(1, cell * 0.06));
+      pixelRect(g, cx, cy, 2, 2, MIX.inkMuted);
     }
   }
 
@@ -1030,10 +1493,7 @@ export class BattleshipScene extends Phaser.Scene {
     const point = hover ? { r: hover[0], c: hover[1] } : this.cursorOn ? this.cursor : null;
 
     if (this.hint && this.hint.board === kind) {
-      for (const [r, c] of this.hint.cells) {
-        graphics.lineStyle(2, WARNING, 1);
-        graphics.strokeRoundedRect(rect.x + c * cell + 2, rect.y + r * cell + 2, cell - 4, cell - 4, 4);
-      }
+      for (const [r, c] of this.hint.cells) this.frameCell(graphics, rect, r, c, WARN, null);
     }
 
     if (point) {
@@ -1044,22 +1504,15 @@ export class BattleshipScene extends Phaser.Scene {
           const horiz = this.orient === "H";
           const valid = canPlace(fleetGrid(player), point.r, point.c, ship.len, horiz);
           for (const [r, c] of cellsOf(point.r, point.c, ship.len, horiz) ?? []) {
-            graphics.fillStyle(valid ? SUCCESS : DANGER, 0.22);
-            graphics.fillRoundedRect(rect.x + c * cell + 2, rect.y + r * cell + 2, cell - 4, cell - 4, 4);
-            graphics.lineStyle(1.2, valid ? SUCCESS : DANGER, 1);
-            graphics.strokeRoundedRect(rect.x + c * cell + 2, rect.y + r * cell + 2, cell - 4, cell - 4, 4);
+            this.frameCell(graphics, rect, r, c, valid ? OK : BAD, SEA);
           }
         }
       } else if (this.aim === "mine" && kind === "you") {
         const ok = mineAllowed(state, session.viewer, point.r, point.c);
-        graphics.lineStyle(1.6, ok ? SUCCESS : DANGER, 1);
-        graphics.strokeRoundedRect(rect.x + point.c * cell + 2, rect.y + point.r * cell + 2, cell - 4, cell - 4, 4);
+        this.frameCell(graphics, rect, point.r, point.c, ok ? OK : BAD, SEA);
       } else if (this.aim && this.aim !== "mine" && kind === "foe") {
         for (const [r, c] of this.aimCells(this.aim, point.r, point.c)) {
-          graphics.fillStyle(this.aim === "nuclear" ? DANGER : WARNING, 0.18);
-          graphics.fillRoundedRect(rect.x + c * cell + 2, rect.y + r * cell + 2, cell - 4, cell - 4, 4);
-          graphics.lineStyle(1.2, this.aim === "nuclear" ? DANGER : WARNING, 1);
-          graphics.strokeRoundedRect(rect.x + c * cell + 2, rect.y + r * cell + 2, cell - 4, cell - 4, 4);
+          this.frameCell(graphics, rect, r, c, this.aim === "nuclear" ? BAD : WARN, SEA);
         }
       }
     }
@@ -1068,8 +1521,8 @@ export class BattleshipScene extends Phaser.Scene {
       const { r, c } = this.cursor;
       const x = rect.x + c * cell;
       const y = rect.y + r * cell;
-      const tick = Math.max(3, cell * 0.28);
-      graphics.lineStyle(1.8, WARNING, 1);
+      const tick = Math.max(3, Math.floor(cell * 0.28));
+      const t = 2;
       for (const [dx, dy, sx, sy] of [
         [0, 0, 1, 1],
         [1, 0, -1, 1],
@@ -1078,12 +1531,35 @@ export class BattleshipScene extends Phaser.Scene {
       ] as const) {
         const px = x + dx * cell;
         const py = y + dy * cell;
-        graphics.lineBetween(px, py, px + sx * tick, py);
-        graphics.lineBetween(px, py, px, py + sy * tick);
+        pixelRect(graphics, sx > 0 ? px : px - tick, py, tick, t, WARN);
+        pixelRect(graphics, px, sy > 0 ? py : py - tick, t, tick, WARN);
       }
     }
 
     this.root?.add(graphics);
+  }
+
+  /** Pixel frame (and optional dithered fill) around one board cell. */
+  private frameCell(
+    g: Phaser.GameObjects.Graphics,
+    rect: BoardRect,
+    r: number,
+    c: number,
+    color: number,
+    base: number | null,
+    thickness = 2,
+  ): void {
+    const cell = rect.size / 10;
+    const x = rect.x + c * cell;
+    const y = rect.y + r * cell;
+    if (base !== null) {
+      ditherFill(g, x + 2, y + 2, cell - 4, cell - 4, base, color, DITHER.check25, 2);
+    }
+    const t = Math.min(thickness, cell);
+    pixelRect(g, x, y, cell, t, color);
+    pixelRect(g, x, y + cell - t, cell, t, color);
+    pixelRect(g, x, y, t, cell, color);
+    pixelRect(g, x + cell - t, y, t, cell, color);
   }
 
   private aimCells(aim: Buyable, r: number, c: number): Cell[] {
@@ -1164,31 +1640,30 @@ export class BattleshipScene extends Phaser.Scene {
     const owner = kind === "you" ? viewer : opponent(viewer);
     const player = session.state.players[owner];
     const revealHits = kind === "you";
-    const y = rect.y + rect.size + 5;
+    const y = rect.y + rect.size + 24;
     const graphics = this.add.graphics();
+    const segW = rect.size >= 180 ? 5 : 4;
+    const segH = 6;
+    const segGap = 1;
+    const shipGap = 4;
     let x = rect.x;
-    let count = 0;
     for (const ship of player.ships) {
+      const w = ship.len * (segW + segGap) - segGap;
+      if (x + w > rect.x + rect.size) break;
+      wellRect(graphics, x - 1, y - 1, w + 2, segH + 2, MIX.deepNavy, {
+        light: INK,
+        dark: CHROME,
+        thickness: 1,
+      });
       for (let pip = 0; pip < ship.len; pip += 1) {
         const filled = revealHits ? pip < ship.hits : ship.sunk;
-        graphics.fillStyle(ship.sunk ? DANGER : filled ? WARNING : 0x26324a, 1);
-        graphics.fillRoundedRect(x, y, 6, 6, 2);
-        x += 8;
-        count += 1;
+        const color = ship.sunk ? SUNK_EDGE : filled ? WARN : SEA_GRID;
+        pixelRect(graphics, x + pip * (segW + segGap), y, segW, segH, color);
+        if (!filled) pixelRect(graphics, x + pip * (segW + segGap), y, segW, 1, VGA.blue);
       }
-      x += 4;
+      x += w + shipGap;
     }
-    if (count === 0) return;
     this.root?.add(graphics);
-  }
-
-  /* --------------------------------- helpers -------------------------------- */
-
-  private text(x: number, y: number, value: string, size: number, color: string): void {
-    const node = this.add
-      .text(x, y, value, { fontFamily: UI_FONT, fontSize: `${size}px`, color, fontStyle: "700" })
-      .setOrigin(0, 0);
-    this.root?.add(node);
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -1323,7 +1798,9 @@ export class BattleshipScene extends Phaser.Scene {
   }
 
   private positionToast(): void {
-    this.toastText?.setPosition(this.scale.width / 2, 78);
+    const setup = this.geometry?.setup;
+    const y = setup ? Math.round(setup.y + setup.h + 20) : 30;
+    this.toastText?.setPosition(Math.round(this.scale.width / 2), y);
   }
 
   /* --------------------------------- result --------------------------------- */

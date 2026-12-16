@@ -1,15 +1,32 @@
 /*
  * Phaser view for Roulette. Rules, payouts, the duel engine and the bot live
  * in logic.ts; campaign/progress in levels.ts/session.ts. This file draws the
- * wheel, betting table, chips and player cards, and turns pointer, keyboard
+ * wheel, betting table, chips and player cards in the shared pixel kit (OS 9x
+ * chrome, dithered felt, VT323 display numbers), and turns pointer, keyboard
  * and touch-pad input into table actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   OUTSIDE_BETS,
-  POCKET_COLORS,
   WHEEL_ORDER,
   pocketColor,
   type Bets,
@@ -19,24 +36,67 @@ import {
 } from "./logic";
 import { RouletteSession, type RouletteLevelResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x34d399;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const AMBER = 0xf59e0b;
+const C = cartridge("roulette");
 
-const FELT = 0x0f3d2e;
-const FELT_EDGE = 0x1f6f4a;
-const WHEEL_RIM = 0xd1d5db;
-const WHEEL_HUB = 0xf9fafb;
+/* Table room, felt, rail and chrome, all in discrete VGA steps. */
+const WALL = MIX.deepTeal;
+const WALL_DEEP = MIX.night;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const RAIL = MIX.brown;
+const RAIL_LIGHT = MIX.brownLight;
+const RAIL_DARK = MIX.deepMaroon;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const NAVY = VGA.navy;
+const GOLD = C.reward;
 
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  red: hex(VGA.red),
+  maroon: hex(VGA.maroon),
+  green: hex(VGA.green),
+  lime: hex(VGA.lime),
+  gold: hex(VGA.yellow),
+  silver: hex(MIX.silverLight),
+} as const;
+
+interface TileTone {
+  fill: number;
+  light: number;
+  dark: number;
+  text: string;
+}
+
+/* Pocket colours: saturated wedges on the wheel, beveled tiles on the table. */
 const POCKET_FILL: Readonly<Record<PocketColor, number>> = {
-  red: 0xdc2626,
-  black: 0x1f2937,
-  green: 0x059669,
+  red: VGA.red,
+  black: MIX.deepGray,
+  green: VGA.green,
+};
+
+const POCKET_TILE: Readonly<Record<PocketColor, TileTone>> = {
+  red: { fill: VGA.maroon, light: VGA.red, dark: MIX.deepMaroon, text: TEXT.white },
+  black: { fill: MIX.deepGray, light: MIX.inkMuted, dark: VGA.black, text: TEXT.white },
+  green: { fill: VGA.green, light: VGA.lime, dark: MIX.deepGreen, text: TEXT.white },
+};
+
+const POCKET_TEXT: Readonly<Record<PocketColor, string>> = {
+  red: TEXT.maroon,
+  black: TEXT.black,
+  green: TEXT.green,
+};
+
+const OUTSIDE_TILE: Readonly<Record<"red" | "black" | "plain", TileTone>> = {
+  red: { fill: VGA.maroon, light: VGA.red, dark: MIX.deepMaroon, text: TEXT.white },
+  black: { fill: MIX.deepGray, light: MIX.inkMuted, dark: VGA.black, text: TEXT.white },
+  plain: { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, text: TEXT.black },
 };
 
 const STEP = 360 / WHEEL_ORDER.length;
@@ -77,11 +137,50 @@ interface ButtonOptions {
   size?: number;
 }
 
+interface TextOptions {
+  family?: "ui" | "display";
+  bold?: boolean;
+  wrap?: number;
+}
+
+/** Clamp arbitrary layout sizes onto the tested pixel-font steps. */
+function snapTextSize(size: number): PixelTextSize {
+  if (size <= 13) return 12;
+  if (size <= 15) return 14;
+  if (size <= 20) return 16;
+  if (size <= 28) return 24;
+  return 32;
+}
+
+/** Trim a line to the room it has; the ellipsis keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
+}
+
+/** Casino chip colours per denomination, kept inside the VGA set. */
+function chipColor(value: number): number {
+  if (value >= 100) return VGA.black;
+  if (value >= 50) return VGA.red;
+  if (value >= 25) return VGA.green;
+  if (value >= 10) return VGA.blue;
+  return VGA.maroon;
+}
+
+function chipDark(value: number): number {
+  if (value >= 100) return MIX.deepGray;
+  if (value >= 50) return MIX.deepMaroon;
+  if (value >= 25) return MIX.deepGreen;
+  if (value >= 10) return VGA.navy;
+  return MIX.deepMaroon;
+}
+
 export class RouletteScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: RouletteSceneHooks;
   private readonly session: RouletteSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private cardsLayer: Phaser.GameObjects.Container | null = null;
   private wheelLayer: Phaser.GameObjects.Container | null = null;
   private infoLayer: Phaser.GameObjects.Container | null = null;
@@ -90,7 +189,7 @@ export class RouletteScene extends Phaser.Scene {
   private toastText: Phaser.GameObjects.Text | null = null;
 
   private wheel: Phaser.GameObjects.Container | null = null;
-  private ball: Phaser.GameObjects.Arc | null = null;
+  private ball: Phaser.GameObjects.Graphics | null = null;
   private wheelCenter = { x: 0, y: 0 };
   private wheelRadius = 60;
   private wheelAngle = 0;
@@ -125,7 +224,17 @@ export class RouletteScene extends Phaser.Scene {
   /* -------------------------------- lifecycle ----------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "roulette-wall", WALL_DEEP, WALL, DITHER.check25, 2),
+      )
+      .setOrigin(0)
+      .setDepth(0);
     this.cardsLayer = this.add.container(0, 0).setDepth(1);
     this.wheelLayer = this.add.container(0, 0).setDepth(2);
     this.infoLayer = this.add.container(0, 0).setDepth(3);
@@ -133,11 +242,9 @@ export class RouletteScene extends Phaser.Scene {
     this.controlsLayer = this.add.container(0, 0).setDepth(5);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "11px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
-        padding: { left: 10, right: 10, top: 5, bottom: 5 },
+        ...pixelTextStyle(12, TEXT.white, { bold: true }),
+        backgroundColor: hex(VGA.black),
+        padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
       .setOrigin(0.5)
@@ -154,6 +261,7 @@ export class RouletteScene extends Phaser.Scene {
       this.toastTimer?.remove(false);
       this.toastTimer = null;
       this.input.keyboard?.removeAllListeners();
+      this.wall = null;
     });
 
     this.ready = true;
@@ -272,7 +380,7 @@ export class RouletteScene extends Phaser.Scene {
     if (!text) return;
     this.toastTimer?.remove(false);
     text.setText(message).setVisible(true).setAlpha(1);
-    text.setPosition(this.scale.width / 2, this.metrics().wheelTop + 8);
+    text.setPosition(Math.round(this.scale.width / 2), Math.round(this.metrics().wheelTop + 8));
     this.toastTimer = this.time.delayedCall(2400, () => {
       this.toastTimer = null;
       text.setVisible(false);
@@ -418,11 +526,12 @@ export class RouletteScene extends Phaser.Scene {
     const unit = Math.max(0.55, Math.min(1.15, Math.min(width / 720, height / 640)));
     const margin = 8;
     const gap = 5 * unit;
-    const cardsHeight = 52 * unit;
+    const cardsHeight = Math.max(32, 52 * unit);
     const cardsTop = margin;
     const outsideCols = width >= 560 ? 6 : 3;
     const outsideRows = Math.ceil(OUTSIDE_BETS.length / outsideCols);
-    const outsideHeight = outsideRows * 24 * unit;
+    // 12px labels are the smallest tested font, so outside cells keep a floor.
+    const outsideHeight = outsideRows * Math.max(20, 24 * unit);
     const cellHeight = Math.max(20 * unit, Math.min(30 * unit, height * 0.045));
     const gridHeight = cellHeight * 3;
     const chipsHeight = 34 * unit;
@@ -466,6 +575,7 @@ export class RouletteScene extends Phaser.Scene {
   private render(): void {
     const state = this.session.state;
     if (!state || !this.ready) return;
+    this.wall?.setSize(this.scale.width, this.scale.height);
     for (const layer of [this.cardsLayer, this.wheelLayer, this.infoLayer, this.tableLayer, this.controlsLayer]) {
       layer?.removeAll(true);
     }
@@ -479,7 +589,8 @@ export class RouletteScene extends Phaser.Scene {
     this.renderControls(state, m);
   }
 
-  private label(
+  /** One text factory so every label snaps to the tested pixel-font steps. */
+  private text(
     layer: Phaser.GameObjects.Container,
     x: number,
     y: number,
@@ -488,18 +599,16 @@ export class RouletteScene extends Phaser.Scene {
     color: string,
     originX = 0,
     originY = 0,
-    wrapWidth = 0,
+    options: TextOptions = {},
   ): Phaser.GameObjects.Text {
-    const text = this.add
-      .text(x, y, value, {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(8, Math.round(size))}px`,
-        color,
-        ...(wrapWidth > 0 ? { wordWrap: { width: Math.max(40, wrapWidth) } } : {}),
-      })
-      .setOrigin(originX, originY);
-    layer.add(text);
-    return text;
+    const style = pixelTextStyle(snapTextSize(size), color, {
+      family: options.family,
+      bold: options.bold,
+    });
+    if (options.wrap && options.wrap > 0) style.wordWrap = { width: Math.max(40, Math.round(options.wrap)) };
+    const label = this.add.text(Math.round(x), Math.round(y), value, style).setOrigin(originX, originY);
+    layer.add(label);
+    return label;
   }
 
   /* --------------------------------- cards -------------------------------- */
@@ -508,33 +617,56 @@ export class RouletteScene extends Phaser.Scene {
     const layer = this.cardsLayer;
     if (!layer) return;
     const gap = m.gap;
-    const width = (m.width - m.margin * 2 - gap) / 2;
+    const width = Math.round((m.width - m.margin * 2 - gap) / 2);
+    const height = Math.round(m.cardsHeight);
+    const compact = height < 52;
     const mySeat = this.session.mySeat();
     for (let seat = 0; seat < 2; seat += 1) {
-      const x = m.margin + seat * (width + gap);
-      const y = m.cardsTop;
+      const x = Math.round(m.margin + seat * (width + gap));
+      const y = Math.round(m.cardsTop);
       const active = state.phase === "bet" && state.turn === seat;
-      const graphics = this.add.graphics();
-      graphics.fillStyle(PANEL, 0.96);
-      graphics.fillRoundedRect(x, y, width, m.cardsHeight, 8);
-      graphics.lineStyle(active ? 2 : 1, active ? AMBER : EDGE, active ? 1 : 0.8);
-      graphics.strokeRoundedRect(x, y, width, m.cardsHeight, 8);
-      layer.add(graphics);
+      const mine = seat === mySeat;
+      const g = this.add.graphics();
+      layer.add(g);
 
-      const name = seat === mySeat ? "YOU" : "BOT";
-      const tag = `P${seat + 1}`;
-      this.label(layer, x + 8, y + 5, `${name} \u00b7 ${tag}`, 9 * m.unit, active ? "#fcd34d" : MUTED);
-      this.label(layer, x + 8, y + 17, String(state.banks[seat] ?? 0), 17 * m.unit, TEXT);
-      const spins = state.spins[seat] ?? 0;
-      const onTable = Object.values(state.bets[seat] ?? {}).reduce((total, bet) => total + bet.amount, 0);
-      this.label(
-        layer,
-        x + 8,
-        y + m.cardsHeight - 13 * m.unit,
-        `Spins ${spins}/${state.level.limit} \u00b7 Table ${onTable}`,
-        8.5 * m.unit,
-        MUTED,
-      );
+      hardShadow(g, x, y, width, height, 2, INK);
+      bevelRect(g, x, y, width, height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      pixelRect(g, x + 2, y + 2, width - 4, 14, active ? VGA.blue : NAVY);
+      if (active) {
+        pixelRect(g, x + 2, y + 16, width - 4, 2, GOLD);
+      }
+
+      const name = `${mine ? "YOU" : "BOT"} \u00b7 P${seat + 1}`;
+      this.text(layer, x + 6, y + 4, fitText(name, Math.max(3, Math.floor((width - 14) / 7))), 12, TEXT.white, 0, 0, {
+        bold: true,
+      });
+
+      const wellY = compact ? y + 17 : y + 19;
+      const wellH = compact ? 12 : 14;
+      wellRect(g, x + 4, wellY, width - 8, wellH, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+      this.text(layer, x + 8, wellY, "BANK", 12, TEXT.navy);
+      this.text(layer, x + width - 8, wellY, String(state.banks[seat] ?? 0), 12, TEXT.black, 1, 0);
+
+      if (!compact) {
+        const spins = state.spins[seat] ?? 0;
+        const onTable = Object.values(state.bets[seat] ?? {}).reduce((total, bet) => total + bet.amount, 0);
+        this.text(layer, x + 6, y + height - 14, `SPINS ${spins}/${state.level.limit}`, 12, TEXT.muted);
+        this.text(
+          layer,
+          x + width - 6,
+          y + height - 14,
+          `TABLE ${onTable}`,
+          12,
+          onTable > 0 ? TEXT.maroon : TEXT.muted,
+          1,
+          0,
+        );
+      }
     }
   }
 
@@ -544,60 +676,58 @@ export class RouletteScene extends Phaser.Scene {
     const layer = this.wheelLayer;
     if (!layer) return;
     const size = m.wheelSize;
-    const cx = m.margin + size / 2;
-    const cy = m.wheelTop + size / 2;
+    const cx = Math.round(m.margin + size / 2);
+    const cy = Math.round(m.wheelTop + size / 2);
     this.wheelCenter = { x: cx, y: cy };
-    const radius = Math.max(30, size / 2 - 8);
+    const radius = Math.max(24, Math.round(size / 2 - 8));
     this.wheelRadius = radius;
 
-    const container = this.add.container(cx, cy);
-    const graphics = this.add.graphics();
-    for (let index = 0; index < WHEEL_ORDER.length; index += 1) {
-      const n = WHEEL_ORDER[index] ?? 0;
-      const color = pocketColor(n);
-      const center = (index * STEP - 90) * (Math.PI / 180);
-      const half = (STEP / 2) * (Math.PI / 180);
-      graphics.fillStyle(POCKET_FILL[color], 1);
-      graphics.beginPath();
-      graphics.slice(0, 0, radius, center - half, center + half, false, 0.001);
-      graphics.closePath();
-      graphics.fillPath();
-    }
-    graphics.lineStyle(1, 0xffffff, 0.45);
-    for (let index = 0; index < WHEEL_ORDER.length; index += 1) {
-      const angle = (index * STEP - 90 - STEP / 2) * (Math.PI / 180);
-      graphics.lineBetween(0, 0, Math.cos(angle) * radius, Math.sin(angle) * radius);
-    }
-    graphics.lineStyle(2.5, WHEEL_RIM, 1);
-    graphics.strokeCircle(0, 0, radius);
-    graphics.fillStyle(WHEEL_HUB, 1);
-    graphics.fillCircle(0, 0, radius * 0.42);
-    graphics.lineStyle(1, WHEEL_RIM, 1);
-    graphics.strokeCircle(0, 0, radius * 0.42);
-    graphics.fillStyle(AMBER, 1);
-    graphics.fillCircle(0, 0, radius * 0.12);
-    container.add(graphics);
+    /* Hard offset shade instead of a blur. */
+    const shade = this.add.graphics();
+    layer.add(shade);
+    pixelEllipse(shade, cx + 2, cy + 3, radius + 3, radius + 3, MIX.night);
 
-    if (radius >= 46) {
+    const container = this.add.container(cx, cy);
+    const g = this.add.graphics();
+    container.add(g);
+
+    /* Wooden rim, then the pocket disc. Red is the base; black wedges and the
+     * green zero are scanned on top so the disc stays pixel-stepped. */
+    pixelEllipse(g, 0, 0, radius + 3, radius + 3, RAIL);
+    pixelEllipseOutline(g, 0, 0, radius + 3, radius + 3, RAIL_LIGHT, 1);
+    pixelEllipseOutline(g, 0, 0, radius + 1, radius + 1, RAIL_DARK, 1);
+    pixelEllipse(g, 0, 0, radius, radius, POCKET_FILL.red);
+    const half = (STEP / 2) * (Math.PI / 180);
+    const samples = Math.max(2, Math.ceil(STEP / 3));
+    for (let index = 0; index < WHEEL_ORDER.length; index += 1) {
+      const color = pocketColor(WHEEL_ORDER[index] ?? 0);
+      if (color === "red") continue;
+      const center = (index * STEP - 90) * (Math.PI / 180);
+      const points: Array<[number, number]> = [[0, 0]];
+      for (let step = 0; step <= samples; step += 1) {
+        const angle = center - half + (2 * half * step) / samples;
+        points.push([Math.round(Math.cos(angle) * radius), Math.round(Math.sin(angle) * radius)]);
+      }
+      fillPolygon(g, points, POCKET_FILL[color]);
+    }
+
+    /* Pocket separators and the white zero marker. */
+    if (radius >= 40) {
       for (let index = 0; index < WHEEL_ORDER.length; index += 1) {
-        const n = WHEEL_ORDER[index] ?? 0;
-        const angle = (index * STEP - 90) * (Math.PI / 180);
-        const text = this.add
-          .text(Math.cos(angle) * radius * 0.72, Math.sin(angle) * radius * 0.72, String(n), {
-            fontFamily: "monospace",
-            fontSize: `${Math.max(5, Math.round(radius * 0.1))}px`,
-            color: "#ffffff",
-          })
-          .setOrigin(0.5);
-        container.add(text);
+        const angle = (index * STEP - 90 - STEP / 2) * (Math.PI / 180);
+        pixelLine(g, 0, 0, Math.cos(angle) * radius, Math.sin(angle) * radius, MIX.silverLight, 1);
       }
     }
-
-    // Pointer at the top of the wheel (fixed, does not rotate).
-    const pointer = this.add.graphics();
-    pointer.fillStyle(AMBER, 1);
-    pointer.fillTriangle(cx - 6, cy - radius - 15, cx + 6, cy - radius - 15, cx, cy - radius - 3);
-    layer.add(pointer);
+    const zeroAngle = (WHEEL_ORDER.indexOf(0) * STEP - 90) * (Math.PI / 180);
+    pixelLine(
+      g,
+      Math.cos(zeroAngle) * radius * 0.55,
+      Math.sin(zeroAngle) * radius * 0.55,
+      Math.cos(zeroAngle) * radius,
+      Math.sin(zeroAngle) * radius,
+      VGA.white,
+      2,
+    );
 
     if (state.phase !== "spinning" && state.last) {
       this.wheelAngle = -WHEEL_ORDER.indexOf(state.last.n) * STEP;
@@ -609,18 +739,42 @@ export class RouletteScene extends Phaser.Scene {
     layer.add(container);
     this.wheel = container;
 
-    this.ball = this.add.circle(0, 0, Math.max(3, size * 0.022), 0xffffff).setStrokeStyle(1, 0x94a3b8);
+    /* Static hub: the winning pocket reads out in the middle. */
+    const hub = this.add.graphics();
+    layer.add(hub);
+    const hubR = Math.max(10, Math.round(radius * 0.42));
+    pixelEllipse(hub, cx, cy, hubR, hubR, PAPER);
+    pixelEllipseOutline(hub, cx, cy, hubR, hubR, CHROME_DARK, 1);
+    pixelEllipseOutline(hub, cx, cy, Math.max(6, hubR - 3), Math.max(6, hubR - 3), NAVY, 2);
+    const shown = state.phase === "spinning" ? "?" : state.last ? String(state.last.n) : "\u2014";
+    const shownColor =
+      state.last && state.phase !== "spinning" ? POCKET_TEXT[pocketColor(state.last.n)] : TEXT.navy;
+    this.text(layer, cx, cy, shown, hubR >= 22 ? 24 : 12, shownColor, 0.5, 0.5, { family: "display" });
+
+    /* Fixed pointer at the top of the wheel. */
+    const pointer = this.add.graphics();
+    layer.add(pointer);
+    const tipY = cy - radius - 1;
+    const baseY = Math.max(Math.round(m.wheelTop) + 2, cy - radius - 7);
+    fillPolygon(pointer, [[cx - 6, baseY], [cx + 6, baseY], [cx, tipY]], INK);
+    fillPolygon(pointer, [[cx - 4, baseY + 1], [cx + 4, baseY + 1], [cx, tipY - 1]], GOLD);
+
+    /* Ball: a small pixel dot that keeps its own orbit. */
+    this.ball = this.add.graphics();
     layer.add(this.ball);
     this.positionBall();
   }
 
   private positionBall(): void {
-    if (!this.ball) return;
+    const ball = this.ball;
+    if (!ball) return;
     const radius = this.wheelRadius * 0.84;
-    this.ball.setPosition(
-      this.wheelCenter.x + Math.cos(this.ballAngle) * radius,
-      this.wheelCenter.y + Math.sin(this.ballAngle) * radius,
-    );
+    const x = Math.round(this.wheelCenter.x + Math.cos(this.ballAngle) * radius);
+    const y = Math.round(this.wheelCenter.y + Math.sin(this.ballAngle) * radius);
+    const r = this.wheelRadius >= 50 ? 2 : 1;
+    ball.clear();
+    pixelEllipse(ball, x, y, r + 1, r + 1, INK);
+    pixelEllipse(ball, x, y, r, r, PAPER);
   }
 
   /* --------------------------------- info --------------------------------- */
@@ -628,32 +782,78 @@ export class RouletteScene extends Phaser.Scene {
   private renderInfo(state: RouletteState, m: Metrics): void {
     const layer = this.infoLayer;
     if (!layer) return;
-    const x = m.infoLeft;
-    const y = m.wheelTop;
-    const width = Math.max(80, m.infoWidth);
-    const height = m.wheelSize;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(PANEL, 0.94);
-    graphics.fillRoundedRect(x, y, width, height, 8);
-    graphics.lineStyle(1, EDGE, 0.9);
-    graphics.strokeRoundedRect(x, y, width, height, 8);
-    layer.add(graphics);
+    const x = Math.round(m.infoLeft);
+    const y = Math.round(m.wheelTop);
+    const width = Math.max(80, Math.round(m.infoWidth));
+    const height = Math.max(40, Math.round(m.wheelSize));
+    const pad = 6;
+    const innerW = width - pad * 2;
 
-    const pad = 7;
+    const g = this.add.graphics();
+    layer.add(g);
+    hardShadow(g, x, y, width, height, 2, INK);
+    bevelRect(g, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 2, y + 2, width - 4, 14, NAVY);
+    this.text(layer, x + pad, y + 4, "ROULETTE", 12, TEXT.white, 0, 0, { bold: true });
+    if (width >= 150) {
+      this.text(layer, x + width - pad, y + 4, `LVL ${state.level.num}`, 12, TEXT.silver, 1, 0);
+    }
+
+    /* Result banner: pocket swatch plus the display number. */
+    const bannerY = y + 19;
+    const bannerH = height >= 64 ? 24 : 16;
+    wellRect(g, x + pad, bannerY, innerW, bannerH, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+    const spinning = state.phase === "spinning";
+    const last = state.last;
+    const tone = last ? POCKET_TILE[pocketColor(last.n)] : null;
+    const swatch = Boolean(tone) && !spinning && bannerH >= 24;
+    if (tone && swatch) {
+      pixelRect(g, x + pad + 4, bannerY + 6, 12, 12, tone.fill);
+      pixelRect(g, x + pad + 4, bannerY + 6, 12, 1, tone.light);
+      pixelRect(g, x + pad + 4, bannerY + 6, 1, 12, tone.light);
+    }
+    const banner = spinning ? "NO MORE BETS" : last ? `${last.n} ${pocketColor(last.n).toUpperCase()}` : "PLACE YOUR BETS";
+    const bannerColor = spinning ? TEXT.navy : last ? POCKET_TEXT[pocketColor(last.n)] : TEXT.navy;
+    const bannerX = swatch ? x + pad + 20 : x + pad + 4;
+    const bannerSize = bannerH >= 24 ? 24 : 12;
+    this.text(
+      layer,
+      bannerX,
+      bannerY + bannerH / 2,
+      fitText(banner, Math.max(4, Math.floor((x + pad + innerW - bannerX) / (bannerSize * 0.6)))),
+      bannerSize,
+      bannerColor,
+      0,
+      0.5,
+      { family: bannerSize >= 24 ? "display" : "ui" },
+    );
+
+    /* Stacked lines, bottom-capped by the results strip. */
+    const showResults = height >= 96;
+    const resultsY = showResults ? y + height - 18 : y + height + 1;
+    const bottomLimit = resultsY - 2;
+    let rowY = bannerY + bannerH + 4;
+    const row = (value: string, color: string, options: TextOptions = {}): void => {
+      if (rowY + 13 > bottomLimit) return;
+      this.text(layer, x + pad, rowY, fitText(value, Math.max(4, Math.floor(innerW / 7))), 12, color, 0, 0, options);
+      rowY += 14;
+    };
+
     const mySeat = this.session.mySeat();
     const myTurn = state.phase === "bet" && state.turn === mySeat;
-    const banner = state.phase === "spinning" ? "NO MORE BETS" : state.last ? `${state.last.n} ${pocketColor(state.last.n).toUpperCase()}` : "Place your bets";
-    const bannerColor = state.last && state.phase !== "spinning" ? POCKET_COLORS[pocketColor(state.last.n)] : TEXT;
-    this.label(layer, x + pad, y + pad, banner, 14 * m.unit, bannerColor);
-
-    const sub = state.phase === "spinning"
-      ? "The wheel is spinning\u2026"
-      : state.last
-        ? state.last.ret > 0
-          ? `Paid ${state.last.ret} (net ${state.last.delta >= 0 ? "+" : ""}${state.last.delta})`
-          : `No winning bet (stake ${state.last.stake})`
+    const sub = spinning
+      ? "The wheel is spinning..."
+      : last
+        ? last.ret > 0
+          ? `Paid ${last.ret} (net ${last.delta >= 0 ? "+" : ""}${last.delta})`
+          : `No winning bet (stake ${last.stake})`
         : "Choose a chip, tap the table, spin.";
-    this.label(layer, x + pad, y + pad + 18 * m.unit, sub, 8.5 * m.unit, MUTED, 0, 0, width - pad * 2);
+    row(sub, TEXT.muted);
 
     const status = this.shell.isPaused()
       ? "Paused"
@@ -663,41 +863,48 @@ export class RouletteScene extends Phaser.Scene {
           : state.winner === mySeat
             ? "You win!"
             : "You lose"
-        : state.phase === "spinning"
-          ? "Wheel spinning\u2026"
+        : spinning
+          ? "Wheel spinning..."
           : myTurn
             ? "Your turn - place bets"
-            : "Bot is thinking\u2026";
-    this.label(layer, x + pad, y + pad + 38 * m.unit, status, 9.5 * m.unit, myTurn ? "#a7f3d0" : TEXT);
+            : "Bot is thinking...";
+    const statusColor = this.shell.isPaused()
+      ? TEXT.maroon
+      : state.phase === "over"
+        ? state.winner === mySeat
+          ? TEXT.green
+          : state.winner === -1
+            ? TEXT.navy
+            : TEXT.maroon
+        : myTurn
+          ? TEXT.green
+          : TEXT.navy;
+    row(status, statusColor, { bold: myTurn });
 
-    if (height >= 84) {
-      this.label(
-        layer,
-        x + pad,
-        y + pad + 52 * m.unit,
-        `Draw: ${state.first === mySeat ? "you" : "bot"} start \u00b7 you are P${mySeat + 1}`,
-        8 * m.unit,
-        MUTED,
-      );
-    }
+    row(`Draw: ${state.first === mySeat ? "you" : "bot"} start - you are P${mySeat + 1}`, TEXT.muted);
+    if (this.peekOn) row(`Peek: next ${state.nextN} (${pocketColor(state.nextN)})`, TEXT.maroon);
+    row("Numbers 35:1 - outside bets 1:1", TEXT.muted);
 
-    if (this.peekOn) {
-      this.label(layer, x + pad, y + pad + 64 * m.unit, `Peek: next ${state.nextN} (${pocketColor(state.nextN)})`, 8.5 * m.unit, "#fcd34d");
-    }
-
-    const resultsY = y + height - 16 * m.unit;
-    if (height >= 96 && state.results.length > 0) {
-      this.label(layer, x + pad, resultsY, "LAST", 7.5 * m.unit, MUTED);
-      let rx = x + pad + 26 * m.unit;
-      for (const n of state.results.slice(0, 8)) {
-        const color = pocketColor(n);
-        const chipGraphics = this.add.graphics();
-        chipGraphics.fillStyle(POCKET_FILL[color], 1);
-        chipGraphics.fillRoundedRect(rx, resultsY - 2, 16 * m.unit, 12 * m.unit, 3);
-        layer.add(chipGraphics);
-        this.label(layer, rx + 8 * m.unit, resultsY + 4 * m.unit, String(n), 7.5 * m.unit, "#ffffff", 0.5, 0.5);
-        rx += 18 * m.unit;
-        if (rx > x + width - 18 * m.unit) break;
+    if (showResults) {
+      pixelRect(g, x + pad, resultsY - 4, innerW, 1, CHROME_DARK);
+      pixelRect(g, x + pad, resultsY - 3, innerW, 1, CHROME_LIGHT);
+      this.text(layer, x + pad, resultsY + 1, "LAST", 12, TEXT.navy);
+      if (state.results.length === 0) {
+        this.text(layer, x + pad + 32, resultsY + 1, "NO SPINS YET", 12, TEXT.muted);
+      } else {
+        let rx = x + pad + 32;
+        for (const n of state.results) {
+          if (rx + 18 > x + width - pad) break;
+          const pocket = POCKET_TILE[pocketColor(n)];
+          bevelRect(g, rx, resultsY, 18, 14, {
+            fill: pocket.fill,
+            light: pocket.light,
+            dark: pocket.dark,
+            thickness: 1,
+          });
+          this.text(layer, rx + 9, resultsY + 2, String(n), 12, TEXT.white, 0.5, 0);
+          rx += 20;
+        }
       }
     }
   }
@@ -710,19 +917,39 @@ export class RouletteScene extends Phaser.Scene {
     const myTurn = state.phase === "bet" && state.turn === this.session.mySeat();
     const bets: Bets = this.session.bets();
 
-    // Felt backdrop behind the outside bets and the number grid.
-    const felt = this.add.graphics();
-    const feltX = m.margin - 3;
-    const feltY = m.outsideTop - 3;
-    const feltW = m.width - feltX * 2;
-    const feltH = m.gridTop + m.cellHeight * 3 - feltY + 3;
-    felt.fillStyle(FELT, 0.5);
-    felt.fillRoundedRect(feltX, feltY, feltW, feltH, 8);
-    felt.lineStyle(1, FELT_EDGE, 0.8);
-    felt.strokeRoundedRect(feltX, feltY, feltW, feltH, 8);
+    /* Rail frame around a sunken, dithered felt well. */
+    const feltX = Math.round(m.margin - 3);
+    const feltY = Math.round(m.outsideTop - 3);
+    const feltW = Math.round(m.width - feltX * 2);
+    const feltH = Math.round(m.gridTop + m.cellHeight * 3 - feltY + 3);
+    const frame = this.add.graphics();
+    layer.add(frame);
+    hardShadow(frame, feltX, feltY, feltW, feltH, 2, INK);
+    bevelRect(frame, feltX, feltY, feltW, feltH, {
+      fill: RAIL,
+      light: RAIL_LIGHT,
+      dark: RAIL_DARK,
+      thickness: 2,
+    });
+    bevelRect(frame, feltX + 2, feltY + 2, feltW - 4, feltH - 4, {
+      raised: false,
+      fill: FELT_DEEP,
+      light: INK,
+      dark: RAIL_LIGHT,
+      thickness: 2,
+    });
+    const felt = this.add
+      .tileSprite(
+        feltX + 4,
+        feltY + 4,
+        feltW - 8,
+        feltH - 8,
+        patternTexture(this, "roulette-felt", FELT_DEEP, FELT, DITHER.check25, 4),
+      )
+      .setOrigin(0);
     layer.add(felt);
 
-    // Outside bets.
+    /* Outside bets. */
     const columns = m.outsideCols;
     const gap = 3;
     const cellWidth = (m.width - m.margin * 2 - gap * (columns - 1)) / columns;
@@ -732,18 +959,18 @@ export class RouletteScene extends Phaser.Scene {
       const row = Math.floor(index / columns);
       const x = m.margin + col * (cellWidth + gap);
       const y = m.outsideTop + row * (cellHeight + gap);
-      const fill = entry.tone === "red" ? 0xdc2626 : entry.tone === "black" ? 0x1f2937 : PANEL;
-      this.spotButton(layer, x, y, cellWidth, cellHeight, entry.label, entry.id, bets, myTurn, fill, 9 * m.unit);
+      this.spotButton(layer, x, y, cellWidth, cellHeight, entry.label, entry.id, bets, myTurn, entry.tone);
     });
 
-    // Number grid: zero spans three rows, then 12 columns x 3 rows.
+    /* Number grid: zero spans three rows, then 12 columns x 3 rows. */
     const gridWidth = m.width - m.margin * 2;
     const colWidth = gridWidth / 13;
     const cellGap = 2;
     const cursor = this.cursorSpot();
+    const winning = state.phase === "spinning" ? -1 : state.last?.n ?? -1;
     const zeroHeight = m.cellHeight * 3 - cellGap;
     this.numberCell(
-      layer, m.margin, m.gridTop, colWidth - cellGap, zeroHeight, 0, cursor, bets, myTurn, 0x059669,
+      layer, m.margin, m.gridTop, colWidth - cellGap, zeroHeight, 0, cursor, bets, myTurn, winning === 0,
     );
     for (let row = 0; row < 3; row += 1) {
       for (let col = 1; col <= 12; col += 1) {
@@ -760,7 +987,7 @@ export class RouletteScene extends Phaser.Scene {
           cursor,
           bets,
           myTurn,
-          POCKET_FILL[pocketColor(n)],
+          n === winning,
         );
       }
     }
@@ -776,18 +1003,34 @@ export class RouletteScene extends Phaser.Scene {
     spot: string,
     bets: Bets,
     enabled: boolean,
-    fill: number,
-    size: number,
+    tone: "red" | "black" | "plain",
   ): void {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, enabled ? 1 : 0.45);
-    graphics.fillRoundedRect(x, y, width, height, 5);
-    graphics.lineStyle(1, EDGE, 0.7);
-    graphics.strokeRoundedRect(x, y, width, height, 5);
-    layer.add(graphics);
-    this.label(layer, x + width / 2, y + height / 2, label, size, "#ffffff", 0.5, 0.5);
+    const g = this.add.graphics();
+    layer.add(g);
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(width);
+    const h = Math.round(height);
+    const palette = OUTSIDE_TILE[tone];
+    bevelRect(g, px, py, w, h, {
+      fill: enabled ? palette.fill : MIX.silverLight,
+      light: enabled ? palette.light : CHROME_LIGHT,
+      dark: enabled ? palette.dark : VGA.gray,
+      thickness: 2,
+    });
+    if (enabled && tone === "plain") pixelRect(g, px + 3, py + 3, w - 6, 1, CHROME_LIGHT);
+    this.text(
+      layer,
+      px + w / 2,
+      py + h / 2,
+      label,
+      12,
+      enabled ? palette.text : TEXT.muted,
+      0.5,
+      0.5,
+    );
     const bet = bets[spot];
-    if (bet && bet.amount > 0) this.badge(layer, x + width - 2, y + 1, bet.amount);
+    if (bet && bet.amount > 0) this.chipBadge(layer, px, py, w, h, bet.amount);
     if (!enabled) return;
     const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
     zone.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
@@ -807,20 +1050,48 @@ export class RouletteScene extends Phaser.Scene {
     cursor: string,
     bets: Bets,
     enabled: boolean,
-    fill: number,
+    winning: boolean,
   ): void {
     const spot = `n${n}`;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, enabled ? 1 : 0.45);
-    graphics.fillRoundedRect(x, y, width, height, 4);
-    if (cursor === spot) {
-      graphics.lineStyle(2, 0x3b82f6, 1);
-      graphics.strokeRoundedRect(x + 1, y + 1, width - 2, height - 2, 4);
+    const g = this.add.graphics();
+    layer.add(g);
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(width);
+    const h = Math.round(height);
+    const pocket = POCKET_TILE[pocketColor(n)];
+    const thickness = h >= 22 ? 2 : 1;
+    bevelRect(g, px, py, w, h, {
+      fill: enabled ? pocket.fill : MIX.silverLight,
+      light: enabled ? pocket.light : CHROME_LIGHT,
+      dark: enabled ? pocket.dark : VGA.gray,
+      thickness,
+    });
+    if (winning) {
+      pixelRect(g, px, py, w, 2, GOLD);
+      pixelRect(g, px, py + h - 2, w, 2, GOLD);
+      pixelRect(g, px, py, 2, h, GOLD);
+      pixelRect(g, px + w - 2, py, 2, h, GOLD);
+    } else if (cursor === spot) {
+      pixelRect(g, px, py, w, 2, VGA.cyan);
+      pixelRect(g, px, py + h - 2, w, 2, VGA.cyan);
+      pixelRect(g, px, py, 2, h, VGA.cyan);
+      pixelRect(g, px + w - 2, py, 2, h, VGA.cyan);
     }
-    layer.add(graphics);
-    this.label(layer, x + width / 2, y + height / 2, String(n), Math.min(10, height * 0.42), "#ffffff", 0.5, 0.5);
+
     const bet = bets[spot];
-    if (bet && bet.amount > 0) this.badge(layer, x + width - 2, y + 1, bet.amount);
+    const hasBet = Boolean(bet && bet.amount > 0);
+    this.text(
+      layer,
+      hasBet ? px + 4 : px + w / 2,
+      hasBet ? py + 2 : py + h / 2,
+      String(n),
+      h >= 26 ? 14 : 12,
+      enabled ? TEXT.white : TEXT.muted,
+      hasBet ? 0 : 0.5,
+      hasBet ? 0 : 0.5,
+    );
+    if (bet && bet.amount > 0) this.chipBadge(layer, px, py, w, h, bet.amount);
     if (!enabled) return;
     const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
     zone.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
@@ -830,12 +1101,36 @@ export class RouletteScene extends Phaser.Scene {
     layer.add(zone);
   }
 
-  private badge(layer: Phaser.GameObjects.Container, x: number, y: number, amount: number): void {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(AMBER, 1);
-    graphics.fillRoundedRect(x - 18, y - 5, 20, 10, 4);
-    layer.add(graphics);
-    this.label(layer, x - 8, y, String(amount), 7, "#ffffff", 0.5, 0.5);
+  /** Beveled chip stack in a cell corner; the amount prints when it fits. */
+  private chipBadge(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    amount: number,
+  ): void {
+    const w = Math.round(width);
+    const h = Math.round(height);
+    if (w < 10 || h < 8) return;
+    const g = this.add.graphics();
+    layer.add(g);
+    const rx = Math.max(4, Math.min(12, Math.floor(w / 2) - 1));
+    const ry = Math.max(3, Math.min(7, Math.floor(h / 2) - 1));
+    const cx = Math.round(x + w - rx - 1);
+    const cy = Math.round(y + h - ry - 1);
+    const color = chipColor(amount);
+    const dark = chipDark(amount);
+    if (ry >= 4) pixelEllipse(g, cx, cy + 1, rx, ry, dark);
+    pixelEllipse(g, cx, cy, rx, ry, color);
+    pixelEllipseOutline(g, cx, cy, rx, ry, VGA.white, 1);
+    if (rx >= 8 && ry >= 5) {
+      pixelEllipseOutline(g, cx, cy, rx - 3, Math.max(1, ry - 2), VGA.white, 1);
+    }
+    const value = String(amount);
+    if (rx * 2 >= value.length * 7 + 4 && ry >= 6) {
+      this.text(layer, cx, cy, value, 12, TEXT.white, 0.5, 0.5);
+    }
   }
 
   /* -------------------------------- controls ------------------------------- */
@@ -847,59 +1142,119 @@ export class RouletteScene extends Phaser.Scene {
     const bank = this.session.bank();
     const stake = this.session.tableTotal();
 
-    // Chips.
+    /* Chip stacks: beveled ellipses, gold brackets on the selected one. */
     const chips = state.level.chips;
     if (!chips.includes(this.chip)) this.chip = chips[0] ?? state.level.minBet;
     const radius = Math.min(13 * m.unit, (m.chipsHeight - 4) / 2);
     let x = m.margin + radius + 2;
-    const cy = m.chipsTop + m.chipsHeight / 2;
+    const cy = Math.round(m.chipsTop + m.chipsHeight / 2);
     for (const value of chips) {
-      const enabled = myTurn && value <= bank;
-      const selected = value === this.chip;
-      const color = chipColor(value);
-      const graphics = this.add.graphics();
-      graphics.fillStyle(color, enabled ? 1 : 0.35);
-      graphics.fillCircle(x, cy, radius);
-      graphics.lineStyle(selected ? 3 : 1.5, selected ? AMBER : 0xffffff, enabled ? 0.9 : 0.3);
-      graphics.strokeCircle(x, cy, selected ? radius - 1 : radius * 0.72);
-      layer.add(graphics);
-      this.label(layer, x, cy, String(value), Math.max(7, radius * 0.62), enabled ? "#ffffff" : "#94a3b8", 0.5, 0.5);
-      if (enabled) {
-        const zone = this.add.zone(x - radius, cy - radius, radius * 2, radius * 2).setOrigin(0).setInteractive({ useHandCursor: true });
-        zone.on("pointerdown", () => {
-          this.chip = value;
-          this.render();
-        });
-        layer.add(zone);
-      }
+      this.chipButton(layer, x, cy, radius, value, myTurn && value <= bank, value === this.chip, () => {
+        this.chip = value;
+        this.render();
+      });
       x += radius * 2 + 8;
     }
-    this.label(layer, m.width - m.margin, cy, `BET ${stake}`, 9 * m.unit, stake > 0 ? "#fcd34d" : MUTED, 1, 0.5);
 
-    // Action buttons.
+    /* Bet tally in a sunken well at the right of the chip row. */
+    const betW = Math.min(100, Math.max(64, Math.round(m.width * 0.16)));
+    const betX = Math.round(m.width - m.margin - betW);
+    const betY = cy - 8;
+    const betG = this.add.graphics();
+    layer.add(betG);
+    wellRect(betG, betX, betY, betW, 16, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+    this.text(layer, betX + 4, betY + 2, "BET", 12, TEXT.navy);
+    this.text(layer, betX + betW - 4, betY + 2, String(stake), 12, stake > 0 ? TEXT.maroon : TEXT.muted, 1, 0);
+
+    /* Action buttons. */
     const gap = 4;
-    const y = m.controlsTop;
-    const height = m.controlsHeight;
+    const y = Math.round(m.controlsTop);
+    const height = Math.round(m.controlsHeight);
     const smallWidth = (m.width - m.margin * 2 - gap * 3) * 0.2;
     const spinWidth = m.width - m.margin * 2 - smallWidth * 3 - gap * 3;
-    this.button(layer, m.margin, y, spinWidth, height, stake > 0 ? `Spin \u00b7 ${stake}` : "Spin", () => this.spin(), {
-      enabled: myTurn && stake > 0,
-      variant: "primary",
-      size: 10.5 * m.unit,
-    });
+    this.button(
+      layer,
+      m.margin,
+      y,
+      spinWidth,
+      height,
+      stake > 0 ? `Spin \u00b7 ${stake}` : "Spin",
+      () => this.spin(),
+      { enabled: myTurn && stake > 0, variant: "primary", size: 14 },
+    );
     this.button(layer, m.margin + spinWidth + gap, y, smallWidth, height, "Undo", () => this.undo(), {
       enabled: myTurn && stake > 0,
-      size: 9 * m.unit,
     });
     this.button(layer, m.margin + spinWidth + (smallWidth + gap) * 2, y, smallWidth, height, "Clear", () => this.clear(), {
       enabled: myTurn && stake > 0,
-      size: 9 * m.unit,
     });
-    this.button(layer, m.margin + spinWidth + (smallWidth + gap) * 3, y, smallWidth, height, "Hint", () => this.showHint(), {
-      enabled: true,
-      variant: "accent",
-      size: 9 * m.unit,
-    });
+    this.button(
+      layer,
+      m.margin + spinWidth + (smallWidth + gap) * 3,
+      y,
+      smallWidth,
+      height,
+      "Hint",
+      () => this.showHint(),
+      { enabled: true, variant: "accent" },
+    );
+  }
+
+  private chipButton(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    radius: number,
+    value: number,
+    enabled: boolean,
+    selected: boolean,
+    onClick: () => void,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    const r = Math.max(4, Math.round(radius));
+    const ry = Math.max(2, Math.round(r * 0.6));
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    const color = enabled ? chipColor(value) : MIX.silverLight;
+    const dark = enabled ? chipDark(value) : VGA.gray;
+
+    pixelEllipse(g, cx, cy + 2, r, ry, dark);
+    pixelEllipse(g, cx, cy + 1, r, ry, color);
+    pixelEllipse(g, cx, cy, r, ry, color);
+    pixelEllipseOutline(g, cx, cy, r, ry, enabled ? VGA.white : VGA.gray, 1);
+    if (r >= 8) {
+      pixelEllipseOutline(g, cx, cy, Math.max(2, r - 3), Math.max(1, ry - 1), enabled ? VGA.white : VGA.gray, 1);
+    }
+
+    if (selected) {
+      const bx = cx - r - 3;
+      const by = cy - ry - 4;
+      const spanX = r * 2 + 6;
+      const spanY = ry * 2 + 8;
+      const len = Math.max(4, Math.round(r * 0.45));
+      const t = 2;
+      pixelRect(g, bx, by, len, t, GOLD);
+      pixelRect(g, bx, by, t, len, GOLD);
+      pixelRect(g, bx + spanX - len, by, len, t, GOLD);
+      pixelRect(g, bx + spanX - t, by, t, len, GOLD);
+      pixelRect(g, bx, by + spanY - t, len, t, GOLD);
+      pixelRect(g, bx, by + spanY - len, t, len, GOLD);
+      pixelRect(g, bx + spanX - len, by + spanY - t, len, t, GOLD);
+      pixelRect(g, bx + spanX - t, by + spanY - len, t, len, GOLD);
+    }
+
+    const valueText = String(value);
+    if (r >= 9 && r * 2 >= valueText.length * 7 + 2) {
+      this.text(layer, cx, cy, valueText, 12, enabled ? TEXT.white : TEXT.muted, 0.5, 0.5);
+    }
+    if (!enabled) return;
+    const zone = this.add
+      .zone(x - radius, y - radius, radius * 2, radius * 2)
+      .setOrigin(0)
+      .setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", onClick);
+    layer.add(zone);
   }
 
   private button(
@@ -914,31 +1269,58 @@ export class RouletteScene extends Phaser.Scene {
   ): void {
     const enabled = options.enabled ?? true;
     const variant = options.variant ?? "ghost";
-    const fill =
-      variant === "primary" ? ACCENT : variant === "danger" ? 0x7f1d1d : variant === "accent" ? 0x1e3a8a : PANEL;
-    const edge = variant === "danger" ? DANGER : variant === "accent" ? ACCENT : EDGE;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, enabled ? 0.95 : 0.4);
-    graphics.fillRoundedRect(x, y, width, height, 6);
-    graphics.lineStyle(1.2, edge, enabled ? 1 : 0.4);
-    graphics.strokeRoundedRect(x, y, width, height, 6);
-    layer.add(graphics);
-    const text = this.label(
+    const g = this.add.graphics();
+    layer.add(g);
+    const fill = !enabled
+      ? CHROME
+      : variant === "primary"
+        ? NAVY
+        : variant === "danger"
+          ? VGA.maroon
+          : variant === "accent"
+            ? VGA.cyan
+            : CHROME;
+    const light = !enabled
+      ? CHROME_LIGHT
+      : variant === "primary"
+        ? VGA.blue
+        : variant === "danger"
+          ? C.danger
+          : variant === "accent"
+            ? VGA.white
+            : CHROME_LIGHT;
+    const dark = !enabled
+      ? VGA.gray
+      : variant === "primary"
+        ? MIX.deepNavy
+        : variant === "danger"
+          ? MIX.deepMaroon
+          : variant === "accent"
+            ? VGA.teal
+            : CHROME_DARK;
+    bevelRect(g, x, y, width, height, { fill, light, dark, thickness: 2 });
+    if (enabled && variant === "ghost") pixelRect(g, x + 3, y + 3, width - 6, 1, CHROME_LIGHT);
+
+    const textColor = !enabled
+      ? TEXT.muted
+      : variant === "primary" || variant === "danger"
+        ? TEXT.white
+        : TEXT.black;
+    const size = options.size ?? 12;
+    this.text(
       layer,
       x + width / 2,
       y + height / 2,
-      label,
-      options.size ?? 10,
-      enabled ? "#ffffff" : MUTED,
+      fitText(label, Math.max(3, Math.floor((width - 8) / (size * 0.6)))),
+      size,
+      textColor,
       0.5,
       0.5,
     );
-    if (!enabled) text.setAlpha(0.6);
-    if (enabled) {
-      const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
-      zone.on("pointerdown", onClick);
-      layer.add(zone);
-    }
+    if (!enabled) return;
+    const zone = this.add.zone(x, y, width, height).setOrigin(0).setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", onClick);
+    layer.add(zone);
   }
 
   /* ---------------------------------- HUD --------------------------------- */
@@ -1007,12 +1389,4 @@ export class RouletteScene extends Phaser.Scene {
         ];
     this.shell.showDialog("result", { title, body: parts.join(" "), actions });
   }
-}
-
-function chipColor(value: number): number {
-  if (value >= 100) return 0x8b5cf6;
-  if (value >= 50) return 0xf59e0b;
-  if (value >= 25) return 0x10b981;
-  if (value >= 10) return 0x3b82f6;
-  return 0xef4444;
 }

@@ -71,7 +71,13 @@ function helpBody(): HTMLElement {
     section("Controls", [
       "1-3 send a bus on the red, blue and green route · U upgrades stops · R restarts.",
       "H help · C cheats · P pause · Esc closes dialogs.",
-      "On touch screens use the pad buttons: one per route plus Upgrade.",
+      "On touch screens use the pad buttons: Red, Blue and Green send a bus on that route; Upgrade expands every stop.",
+      "The four buttons on the board mirror the pad and show the cost plus the passengers waiting on that route.",
+    ]),
+    section("HUD", [
+      "LEVEL is the current level (101+ shows ENDLESS), MONEY is your cash, TARGET is the win amount, TIME is the clock left.",
+      "REPUTATION is the city's public trust, FLEET is the number of buses running and BEST is your saved record for this level.",
+      "The satisfaction panel also shows the fleet and upgrade counts.",
     ]),
     section("Campaign", [
       "Winning unlocks the next level and saves your best money. Cheats mark the level and skip saving.",
@@ -92,6 +98,7 @@ export const publicEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "money", label: "MONEY", initial: "$0" },

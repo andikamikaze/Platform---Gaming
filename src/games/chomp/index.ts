@@ -129,6 +129,7 @@ export const chompGame: GameDefinition = {
     layouts: ["hotseat", "single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "P1" },
       { key: "status", label: "STATUS", initial: "Ready" },

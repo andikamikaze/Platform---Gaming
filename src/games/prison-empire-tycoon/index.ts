@@ -75,7 +75,7 @@ function helpBody(): HTMLElement {
       "Rekrut Penjaga untuk menjaga keamanan. Kurang penjaga berakibat denda $100 dan kepuasan turun.",
       "Perbaiki Makanan untuk menaikkan kepuasan tahanan (+15). Pendapatan bergantung pada kepuasan.",
       "Hari Berikutnya memproses pendapatan, kejadian harian, dan pengecekan target.",
-      "AI Inspektur (skill/aggression) dan modifier level memengaruhi insiden harian: inspeksi, kerusuhan, atau donasi.",
+      "AI Inspektur (chip AI INSPEKTUR: S = skill, A = aggression) dan modifier level memengaruhi insiden harian: inspeksi, kerusuhan, atau donasi.",
     ]),
     section("Modifier Level", [
       "incomeMul: pengali pendapatan harian.",
@@ -84,7 +84,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Kontrol", [
       "Klik tombol aksi atau tekan 1 bangun sel, 2 rekrut penjaga, 3 makanan, 4/Enter hari berikutnya.",
-      "Touch pad: empat tombol aksi. H bantuan, C cheat, P jeda, R ulangi.",
+      "Touch pad: empat tombol aksi. H bantuan, C cheat, P jeda, R ulangi, Esc menutup dialog.",
     ]),
     section("Progres", [
       "Progres disimpan di gamespace.v2.prison-empire-tycoon; key legacy diabaikan.",
@@ -105,6 +105,7 @@ export const prisonEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "day", label: "HARI", initial: "1/12" },

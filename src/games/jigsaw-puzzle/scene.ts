@@ -1,31 +1,68 @@
 /*
  * Phaser view for jigsaw-puzzle. All rules live in logic.ts/session.ts; this
- * file draws the board, slots and piece tray, and turns pointer, keyboard and
- * touch-pad input into session actions.
+ * file draws the OS 9x puzzle window - a silver tray frame on a dithered teal
+ * desktop, a sunken board well with a faint target picture, beveled pieces and
+ * a chrome piece tray - and turns pointer, keyboard and touch-pad input into
+ * session actions.
  *
  * Pieces are rendered as small canvas textures: the shared artwork is clipped
- * with the legacy cubic jigsaw path, so every piece carries its slice of the
- * picture and can be rotated or moved as a plain Phaser image.
+ * with the legacy cubic jigsaw path, then a pixel bevel is stamped along the
+ * outline so every piece reads as a slab with knobs and tabs.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { ARTS, ART_HEIGHT, ART_WIDTH, artDataUrl, artName } from "./art";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TAB_RATIO, flattenPath, piecePath, type JigsawPiece, type PiecePath, type Vec2 } from "./logic";
 import { JigsawSession, formatTime, type WinResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const PANEL_LIGHT = tokenColor("color-surface-muted", "dark") ?? 0x232b38;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x38bdf8;
-const HINT = tokenColor("color-warning", "dark") ?? 0xfbbf24;
-const MUTED = tokenValue("color-text-muted", "dark");
+const C = cartridge("jigsaw-puzzle");
 
+/* OS 9x chrome roles: teal desktop, silver window, navy title, paper wells. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const TRAY = MIX.deepGray;
+const TRAY_EDGE = MIX.inkMuted;
+const SELECT = C.accent;
+const HINT = C.reward;
+const SNAP = VGA.lime;
+const SNAP_DEEP = VGA.green;
+const MISS = C.danger;
+const PIECE_EDGE = VGA.black;
+const PIECE_LIGHT = VGA.white;
+const PIECE_DARK = MIX.inkMuted;
+
+const DESKTOP_KEY = "jigsaw-desktop";
 const ART_TEXTURE_PREFIX = "jigsaw-art-";
 const PIECE_TEXTURE_PREFIX = "jigsaw-piece-";
+const TITLE_H = 20;
+const WELL_H = 30;
+
+/** Four-frame stepped ease; the design system has no smooth curves. */
+const steppedEase = (t: number): number => Math.floor(t * 3) / 3;
 
 interface TraySlot {
   left: number;
@@ -39,6 +76,13 @@ interface TrayGrid {
   rows: number;
   cellW: number;
   cellH: number;
+}
+
+interface WellBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface JigsawSceneHooks {
@@ -86,17 +130,22 @@ export class JigsawScene extends Phaser.Scene {
   private readonly hooks: JigsawSceneHooks;
   private readonly session: JigsawSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardPanel!: Phaser.GameObjects.Graphics;
   private slots!: Phaser.GameObjects.Graphics;
   private trayPanel!: Phaser.GameObjects.Graphics;
   private selection!: Phaser.GameObjects.Graphics;
   private piecesLayer!: Phaser.GameObjects.Container;
+  private snapLayer!: Phaser.GameObjects.Graphics;
   private cursorLayer!: Phaser.GameObjects.Graphics;
   private peekImage!: Phaser.GameObjects.Image;
   private hintLayer!: Phaser.GameObjects.Graphics;
   private toastText!: Phaser.GameObjects.Text;
   private trayTitle: Phaser.GameObjects.Text | null = null;
   private trayCount: Phaser.GameObjects.Text | null = null;
+  private readonly wellLabels: Phaser.GameObjects.Text[] = [];
+  private readonly wellValues: Phaser.GameObjects.Text[] = [];
+  private wellBoxes: WellBox[] = [];
 
   private readonly pieceNodes = new Map<string, Phaser.GameObjects.Image>();
   private readonly traySlots = new Map<string, TraySlot>();
@@ -104,6 +153,7 @@ export class JigsawScene extends Phaser.Scene {
   private pieceKey = "";
   private boardRect = { left: 0, top: 0, width: 0, height: 0 };
   private trayRect = { left: 0, top: 0, width: 0, height: 0 };
+  private trayContent = { left: 0, top: 0, width: 0, height: 0 };
   private cellW = 1;
   private cellH = 1;
   private boardScale = 1;
@@ -111,6 +161,7 @@ export class JigsawScene extends Phaser.Scene {
   private hintTween: Phaser.Tweens.Tween | null = null;
   private hintTimer: Phaser.Time.TimerEvent | null = null;
   private toastTween: Phaser.Tweens.Tween | null = null;
+  private snapTween: Phaser.Tweens.Tween | null = null;
 
   constructor(shell: GameShell, hooks: JigsawSceneHooks) {
     super("jigsaw-puzzle");
@@ -130,22 +181,32 @@ export class JigsawScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        10,
+        10,
+        patternTexture(this, DESKTOP_KEY, DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-1);
 
     this.boardPanel = this.add.graphics().setDepth(0);
     this.slots = this.add.graphics().setDepth(1);
     this.trayPanel = this.add.graphics().setDepth(2);
     this.selection = this.add.graphics().setDepth(3);
     this.piecesLayer = this.add.container(0, 0).setDepth(4);
-    this.cursorLayer = this.add.graphics().setDepth(5);
-    this.peekImage = this.add.image(0, 0, artTextureKey(0)).setDepth(6).setVisible(false).setAlpha(0.22);
-    this.hintLayer = this.add.graphics().setDepth(7);
+    this.snapLayer = this.add.graphics().setDepth(5);
+    this.cursorLayer = this.add.graphics().setDepth(6);
+    this.peekImage = this.add.image(0, 0, artTextureKey(0)).setDepth(7).setVisible(false).setAlpha(0.12);
+    this.hintLayer = this.add.graphics().setDepth(8);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.black),
         padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
@@ -153,12 +214,29 @@ export class JigsawScene extends Phaser.Scene {
       .setDepth(20)
       .setVisible(false);
     this.trayTitle = this.add
-      .text(0, 0, "PIECES", { fontFamily: "monospace", fontSize: "11px", fontStyle: "bold", color: MUTED })
-      .setDepth(8);
+      .text(0, 0, "PIECE TRAY", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(9);
     this.trayCount = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontSize: "11px", fontStyle: "bold", color: MUTED })
-      .setOrigin(1, 0)
-      .setDepth(8);
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setDepth(9);
+    for (const label of ["PLACED", "TIME"]) {
+      this.wellLabels.push(
+        this.add
+          .text(0, 0, label, pixelTextStyle(12, hex(MUTED), { bold: true }))
+          .setOrigin(0, 0)
+          .setDepth(9)
+          .setVisible(false),
+      );
+      this.wellValues.push(
+        this.add
+          .text(0, 0, "", pixelTextStyle(14, hex(INK), { family: "display" }))
+          .setOrigin(0, 0)
+          .setDepth(9)
+          .setVisible(false),
+      );
+    }
 
     this.ensurePieces();
     this.layout();
@@ -170,6 +248,7 @@ export class JigsawScene extends Phaser.Scene {
       this.hintTween?.stop();
       this.hintTimer?.remove(false);
       this.toastTween?.stop();
+      this.snapTween?.stop();
     });
 
     this.updateHud();
@@ -285,6 +364,7 @@ export class JigsawScene extends Phaser.Scene {
       targets: this.hintLayer,
       alpha: 0.25,
       duration: 300,
+      ease: steppedEase,
       yoyo: true,
       repeat: 3,
       onComplete: () => {
@@ -375,20 +455,64 @@ export class JigsawScene extends Phaser.Scene {
     if (source instanceof HTMLImageElement || source instanceof HTMLCanvasElement) {
       context.drawImage(source, 0, 0, ART_WIDTH, ART_HEIGHT);
     } else {
-      context.fillStyle = "#334155";
+      context.fillStyle = hex(TRAY);
       context.fillRect(0, 0, ART_WIDTH, ART_HEIGHT);
     }
     context.restore();
-    traceCanvasPath(context, path);
-    context.strokeStyle = "rgba(255,255,255,0.55)";
-    context.lineWidth = 1.6;
-    context.lineJoin = "round";
-    context.stroke();
+
+    this.stampPieceBevel(context, flattenPath(path, 6));
 
     const textureKey = `${PIECE_TEXTURE_PREFIX}${this.pieceKey}-${piece.id}`;
     this.textures.addCanvas(textureKey, canvas);
     this.textureKeys.push(textureKey);
     return textureKey;
+  }
+
+  /**
+   * Pixel bevel along a flattened piece outline: ink edge all around, light
+   * runs on top/left, dark runs on bottom/right. Drawn in artwork coordinates.
+   */
+  private stampPieceBevel(context: CanvasRenderingContext2D, points: readonly Vec2[]): void {
+    const count = points.length;
+    if (count < 2) return;
+
+    context.fillStyle = hex(PIECE_EDGE);
+    for (let index = 0; index < count; index += 1) {
+      const from = points[index];
+      const to = points[(index + 1) % count];
+      if (!from || !to) continue;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+      for (let step = 0; step < steps; step += 1) {
+        const t = step / steps;
+        context.fillRect(Math.round(from.x + dx * t) - 1, Math.round(from.y + dy * t) - 1, 2, 2);
+      }
+    }
+
+    for (let index = 0; index < count; index += 1) {
+      const from = points[index];
+      const to = points[(index + 1) % count];
+      if (!from || !to) continue;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 0.5) continue;
+      const nx = dy / length;
+      const ny = -dx / length;
+      const lit = ny < -0.3 || nx < -0.3;
+      context.fillStyle = lit ? hex(PIECE_LIGHT) : hex(PIECE_DARK);
+      const steps = Math.max(1, Math.ceil(length));
+      for (let step = 0; step < steps; step += 1) {
+        const t = step / steps;
+        context.fillRect(
+          Math.round(from.x + dx * t + nx * 0.5),
+          Math.round(from.y + dy * t + ny * 0.5),
+          2,
+          2,
+        );
+      }
+    }
   }
 
   private layout(): void {
@@ -445,6 +569,7 @@ export class JigsawScene extends Phaser.Scene {
     this.cellH = this.boardRect.height / this.session.level.rows;
     this.boardScale = this.boardRect.width / ART_WIDTH;
 
+    this.desktop?.setPosition(0, 0).setSize(width, height);
     this.drawPanels();
     this.layoutPieces();
     this.drawSlots();
@@ -455,34 +580,93 @@ export class JigsawScene extends Phaser.Scene {
   }
 
   private drawPanels(): void {
+    const frame = 10;
+    const fx = Math.round(this.boardRect.left - frame);
+    const fy = Math.round(this.boardRect.top - frame);
+    const fw = Math.round(this.boardRect.width + frame * 2);
+    const fh = Math.round(this.boardRect.height + frame * 2);
+
     const panel = this.boardPanel;
     panel.clear();
-    panel.fillStyle(PANEL, 0.92);
-    panel.fillRoundedRect(
-      this.boardRect.left - 6,
-      this.boardRect.top - 6,
-      this.boardRect.width + 12,
-      this.boardRect.height + 12,
-      12,
-    );
-    panel.lineStyle(1, EDGE, 0.9);
-    panel.strokeRoundedRect(
-      this.boardRect.left - 6,
-      this.boardRect.top - 6,
-      this.boardRect.width + 12,
-      this.boardRect.height + 12,
-      12,
-    );
+    hardShadow(panel, fx, fy, fw, fh, 3);
+    bevelRect(panel, fx, fy, fw, fh, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(panel, fx + 4, fy + 4, fw - 8, fh - 8, {
+      raised: false,
+      fill: TRAY,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
     const tray = this.trayPanel;
     tray.clear();
-    tray.fillStyle(PANEL, 0.92);
-    tray.fillRoundedRect(this.trayRect.left, this.trayRect.top, this.trayRect.width, this.trayRect.height, 12);
-    tray.lineStyle(1, EDGE, 0.9);
-    tray.strokeRoundedRect(this.trayRect.left, this.trayRect.top, this.trayRect.width, this.trayRect.height, 12);
+    const tx = Math.round(this.trayRect.left);
+    const ty = Math.round(this.trayRect.top);
+    const tw = Math.round(this.trayRect.width);
+    const th = Math.round(this.trayRect.height);
+    hardShadow(tray, tx, ty, tw, th, 3);
+    bevelRect(tray, tx, ty, tw, th, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    this.trayTitle?.setPosition(this.trayRect.left + 12, this.trayRect.top + 8);
-    this.trayCount?.setPosition(this.trayRect.left + this.trayRect.width - 12, this.trayRect.top + 8);
+    const ix = tx + 4;
+    const iy = ty + 4;
+    const iw = tw - 8;
+    pixelRect(tray, ix, iy, iw, TITLE_H, TITLE);
+    pixelRect(tray, ix, iy + TITLE_H - 1, iw, 1, TITLE_DEEP);
+    pixelRect(tray, ix, iy + TITLE_H, iw, 1, CHROME_DARK);
+    pixelRect(tray, ix, iy + TITLE_H + 1, iw, 1, CHROME_LIGHT);
+
+    this.trayTitle?.setPosition(ix + 6, iy + Math.floor(TITLE_H / 2));
+    this.trayCount?.setPosition(ix + iw - 6, iy + Math.floor(TITLE_H / 2));
+
+    this.wellBoxes = [];
+    const showWells = th >= 132;
+    if (showWells) {
+      const gap = 4;
+      const wellW = Math.floor((iw - gap) / 2);
+      for (let index = 0; index < 2; index += 1) {
+        const box = {
+          x: ix + index * (wellW + gap),
+          y: iy + TITLE_H + 6,
+          w: wellW,
+          h: WELL_H,
+        };
+        this.wellBoxes.push(box);
+        wellRect(tray, box.x, box.y, box.w, box.h, PAPER, {
+          light: CHROME_LIGHT,
+          dark: CHROME_DARK,
+          thickness: 2,
+        });
+      }
+    }
+
+    this.wellLabels.forEach((text, index) => {
+      const box = this.wellBoxes[index];
+      text.setVisible(Boolean(box));
+      if (box) text.setPosition(box.x + 5, box.y + 2);
+    });
+    this.wellValues.forEach((text, index) => {
+      const box = this.wellBoxes[index];
+      text.setVisible(Boolean(box));
+      if (box) text.setPosition(box.x + 5, box.y + 13);
+    });
+
+    const contentTop = iy + TITLE_H + (showWells ? WELL_H + 12 : 6);
+    this.trayContent = {
+      left: ix + 4,
+      top: contentTop,
+      width: iw - 8,
+      height: Math.max(16, ty + th - 8 - contentTop),
+    };
   }
 
   private layoutPieces(): void {
@@ -503,27 +687,27 @@ export class JigsawScene extends Phaser.Scene {
     this.traySlots.clear();
     const grid = bestTrayGrid(
       remaining.length,
-      Math.max(1, this.trayRect.width - 16),
-      Math.max(1, this.trayRect.height - 34),
+      Math.max(1, this.trayContent.width),
+      Math.max(1, this.trayContent.height),
     );
     remaining.forEach((piece, index) => {
       const col = index % grid.cols;
       const row = Math.floor(index / grid.cols);
-      const left = this.trayRect.left + 8 + col * grid.cellW;
-      const top = this.trayRect.top + 26 + row * grid.cellH;
+      const left = this.trayContent.left + col * grid.cellW;
+      const top = this.trayContent.top + row * grid.cellH;
       this.traySlots.set(piece.id, { left, top, width: grid.cellW, height: grid.cellH });
       const image = this.pieceNodes.get(piece.id);
       if (!image) return;
       const fit = Math.min(
-        (grid.cellW * 0.82) / Math.max(1, image.width),
-        (grid.cellH * 0.82) / Math.max(1, image.height),
+        (grid.cellW * 0.78) / Math.max(1, image.width),
+        (grid.cellH * 0.78) / Math.max(1, image.height),
       );
       image.setPosition(left + grid.cellW / 2, top + grid.cellH / 2);
       image.setScale(fit);
       image.setAngle(piece.rot);
     });
 
-    this.trayCount?.setText(`${remaining.length} left`);
+    this.trayCount?.setText(`${remaining.length} LEFT`);
   }
 
   private drawSlots(): void {
@@ -533,16 +717,16 @@ export class JigsawScene extends Phaser.Scene {
     for (let row = 0; row < level.rows; row += 1) {
       for (let col = 0; col < level.cols; col += 1) {
         if (this.session.placedAt(col, row)) continue;
-        const points = flattenPath(
-          piecePath(col, row, level.cols, level.rows, level.edgeSeed),
-          10,
-        ).map((point) => this.boardPoint(point));
-        graphic.fillStyle(PANEL_LIGHT, 0.45);
-        this.trace(graphic, points);
-        graphic.fillPath();
-        graphic.lineStyle(1, EDGE, 0.9);
-        this.trace(graphic, points);
-        graphic.strokePath();
+        const points = flattenPath(piecePath(col, row, level.cols, level.rows, level.edgeSeed), 10).map(
+          (point) => this.boardPoint(point),
+        );
+        ditherPolygon(
+          graphic,
+          points.map((point) => [point.x, point.y] as const),
+          TRAY_EDGE,
+          { rowStep: 4, period: 8, duty: 3 },
+        );
+        this.pixelOutline(graphic, points, TRAY_EDGE, 1);
       }
     }
   }
@@ -556,7 +740,7 @@ export class JigsawScene extends Phaser.Scene {
       this.boardRect.top + this.boardRect.height / 2,
     );
     this.peekImage.setDisplaySize(this.boardRect.width, this.boardRect.height);
-    this.peekImage.setVisible(this.session.peek);
+    this.peekImage.setVisible(true).setAlpha(this.session.peek ? 0.85 : 0.12);
   }
 
   private drawSelection(): void {
@@ -566,10 +750,16 @@ export class JigsawScene extends Phaser.Scene {
     if (!id) return;
     const slot = this.traySlots.get(id);
     if (!slot) return;
-    graphic.fillStyle(ACCENT, 0.18);
-    graphic.fillRoundedRect(slot.left + 1, slot.top + 1, slot.width - 2, slot.height - 2, 8);
-    graphic.lineStyle(2, ACCENT, 0.95);
-    graphic.strokeRoundedRect(slot.left + 1, slot.top + 1, slot.width - 2, slot.height - 2, 8);
+    const x = Math.round(slot.left + 2);
+    const y = Math.round(slot.top + 2);
+    const w = Math.round(slot.width - 4);
+    const h = Math.round(slot.height - 4);
+    bevelRect(graphic, x, y, w, h, { raised: false, light: SELECT, dark: SELECT, thickness: 2 });
+    const tick = Math.min(8, Math.floor(w / 4));
+    pixelRect(graphic, x, y, tick, 3, SELECT);
+    pixelRect(graphic, x, y, 3, tick, SELECT);
+    pixelRect(graphic, x + w - tick, y + h - 3, tick, 3, SELECT);
+    pixelRect(graphic, x + w - 3, y + h - tick, 3, tick, SELECT);
   }
 
   private drawCursor(): void {
@@ -579,14 +769,21 @@ export class JigsawScene extends Phaser.Scene {
     const col = this.session.cursorCol;
     const row = this.session.cursorRow;
     if (this.session.placedAt(col, row)) return;
-    graphic.lineStyle(3, ACCENT, 0.95);
-    graphic.strokeRoundedRect(
-      this.boardRect.left + col * this.cellW + 2,
-      this.boardRect.top + row * this.cellH + 2,
-      this.cellW - 4,
-      this.cellH - 4,
-      6,
-    );
+    const x = this.boardRect.left + col * this.cellW;
+    const y = this.boardRect.top + row * this.cellH;
+    const t = 2;
+    const len = Math.max(4, Math.min(10, Math.floor(Math.min(this.cellW, this.cellH) * 0.28)));
+    const corners: ReadonlyArray<readonly [number, number, number, number]> = [
+      [x, y, len, t],
+      [x, y, t, len],
+      [x + this.cellW - len, y, len, t],
+      [x + this.cellW - t, y, t, len],
+      [x, y + this.cellH - t, len, t],
+      [x, y + this.cellH - len, t, len],
+      [x + this.cellW - len, y + this.cellH - t, len, t],
+      [x + this.cellW - t, y + this.cellH - len, t, len],
+    ];
+    for (const [bx, by, bw, bh] of corners) pixelRect(graphic, bx, by, bw, bh, HINT);
   }
 
   private drawHint(piece: JigsawPiece): void {
@@ -598,24 +795,60 @@ export class JigsawScene extends Phaser.Scene {
       piecePath(piece.homeCol, piece.homeRow, level.cols, level.rows, level.edgeSeed),
       12,
     ).map((point) => this.boardPoint(point));
-    graphic.fillStyle(HINT, 0.28);
-    this.trace(graphic, points);
-    graphic.fillPath();
-    graphic.lineStyle(3, HINT, 0.95);
-    this.trace(graphic, points);
-    graphic.strokePath();
+    ditherPolygon(
+      graphic,
+      points.map((point) => [point.x, point.y] as const),
+      HINT,
+      { rowStep: 4, period: 8, duty: 4 },
+    );
+    this.pixelOutline(graphic, points, HINT, 2);
   }
 
-  private trace(graphic: Phaser.GameObjects.Graphics, points: readonly Vec2[]): void {
-    const first = points[0];
-    if (!first) return;
-    graphic.beginPath();
-    graphic.moveTo(first.x, first.y);
-    for (let index = 1; index < points.length; index += 1) {
-      const point = points[index];
-      if (point) graphic.lineTo(point.x, point.y);
+  private flashSnap(piece: JigsawPiece): void {
+    const graphic = this.snapLayer;
+    this.snapTween?.stop();
+    graphic.clear();
+    graphic.setAlpha(1);
+    const level = this.session.level;
+    const points = flattenPath(
+      piecePath(piece.homeCol, piece.homeRow, level.cols, level.rows, level.edgeSeed),
+      10,
+    ).map((point) => this.boardPoint(point));
+    this.pixelOutline(graphic, points, SNAP, 3);
+    this.pixelOutline(graphic, points, SNAP_DEEP, 1);
+    this.snapTween = this.tweens.add({
+      targets: graphic,
+      alpha: 0,
+      duration: 600,
+      ease: steppedEase,
+      onComplete: () => {
+        graphic.clear();
+        graphic.setAlpha(1);
+        this.snapTween = null;
+      },
+    });
+  }
+
+  /** Chunky polygon outline: a pixel stamp every two units along the path. */
+  private pixelOutline(
+    graphic: Phaser.GameObjects.Graphics,
+    points: readonly Vec2[],
+    color: number,
+    size = 2,
+  ): void {
+    const count = points.length;
+    for (let index = 0; index < count; index += 1) {
+      const from = points[index];
+      const to = points[(index + 1) % count];
+      if (!from || !to) continue;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 2));
+      for (let step = 0; step < steps; step += 1) {
+        const t = step / steps;
+        pixelRect(graphic, Math.round(from.x + dx * t), Math.round(from.y + dy * t), size, size, color);
+      }
     }
-    graphic.closePath();
   }
 
   private boardPoint(point: Vec2): Vec2 {
@@ -677,7 +910,10 @@ export class JigsawScene extends Phaser.Scene {
     if (result === "placed") {
       const piece = this.session.placedAt(col, row);
       this.layout();
-      if (piece) this.popPiece(piece.id);
+      if (piece) {
+        this.popPiece(piece.id);
+        this.flashSnap(piece);
+      }
     } else if (result === "miss") {
       this.toast("Miss - wrong cell or angle");
       this.flashMiss();
@@ -911,7 +1147,10 @@ export class JigsawScene extends Phaser.Scene {
     image.style.maxWidth = "320px";
     image.style.display = "block";
     image.style.margin = "0 auto 12px";
-    image.style.borderRadius = "10px";
+    image.style.background = "#ffffff";
+    image.style.padding = "4px";
+    image.style.border = "2px solid #404040";
+    image.style.boxShadow = "3px 3px 0 #000000";
     return image;
   }
 
@@ -927,6 +1166,9 @@ export class JigsawScene extends Phaser.Scene {
     this.shell.setChip("grid", `${session.level.cols} x ${session.level.rows}`);
     this.shell.setChip("placed", `${session.placedCount}/${session.total}`);
     this.shell.setChip("misses", String(session.misses));
+
+    this.wellValues[0]?.setText(`${session.placedCount}/${session.total}`);
+    this.wellValues[1]?.setText(formatTime(session.timeSec));
   }
 
   private popPiece(id: string): void {
@@ -938,7 +1180,7 @@ export class JigsawScene extends Phaser.Scene {
       scaleX: this.boardScale,
       scaleY: this.boardScale,
       duration: 240,
-      ease: "Back.Out",
+      ease: steppedEase,
     });
   }
 
@@ -946,7 +1188,7 @@ export class JigsawScene extends Phaser.Scene {
     const id = this.session.selectedId;
     const image = id ? this.pieceNodes.get(id) : null;
     if (!image) return;
-    image.setTint(0xef4444);
+    image.setTint(MISS);
     this.time.delayedCall(220, () => image.clearTint());
   }
 
@@ -958,6 +1200,7 @@ export class JigsawScene extends Phaser.Scene {
       alpha: 0,
       delay: 1400,
       duration: 350,
+      ease: steppedEase,
       onComplete: () => this.toastText.setVisible(false),
     });
   }

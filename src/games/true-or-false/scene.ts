@@ -1,39 +1,102 @@
+/*
+ * Phaser view for True or False: an OS 9x verdict window with a paper
+ * statement card, two giant shape-coded BENAR/SALAH buttons, segmented
+ * timer and progress meters, pixel hearts and a "KENAPA BEGITU?" well.
+ * Rules live in logic.ts/session.ts; this file renders a session snapshot
+ * and forwards pointer, keyboard and pad input.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { DIFF_NAME, LIVES, TOTAL, type TfQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TfSession, type TfCheatKey, type TfLoseResult, type TfWinResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("true-or-false");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x22262e;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x6366f1;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf59e0b;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const ACCENT_TEXT = tokenValue("color-primary", "dark") || "#818cf8";
-const SUCCESS_TEXT = tokenValue("color-success", "dark") || "#3ecf8e";
-const DANGER_TEXT = tokenValue("color-danger", "dark") || "#f87171";
+/* OS 9x chrome: teal desktop, silver window, navy title bar, white paper. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const TRUE_FACE = VGA.green;
+const TRUE_LIGHT = VGA.lime;
+const TRUE_DEEP = MIX.deepGreen;
+const FALSE_FACE = VGA.maroon;
+const FALSE_LIGHT = VGA.red;
+const FALSE_DEEP = MIX.deepMaroon;
+const WARN_FACE = VGA.yellow;
+const WARN_DEEP = VGA.olive;
+const MUTED_FACE = MIX.silverLight;
+
+const TITLE_H = 22;
+
+type UiSize = 12 | 14 | 16 | 24 | 32;
+type FeedbackTone = "info" | "good" | "bad" | "warn";
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 interface AnswerButton {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
-  icon: Phaser.GameObjects.Text;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   hotkey: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Rectangle;
+  width: number;
+  height: number;
+  value: boolean;
 }
 
 interface ActionButton {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Rectangle;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   hotkey: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Rectangle;
+  width: number;
+  height: number;
+}
+
+interface ButtonPaint {
+  face: number;
+  light: number;
+  dark: number;
+  text: number;
+  hotkey: number;
+  icon: number;
+}
+
+const HEART_FULL = [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."] as const;
+const HEART_EMPTY = [".XX.XX.", "X.....X", "X.....X", ".X...X.", "..X.X..", "...X..."] as const;
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
 }
 
 export interface TrueOrFalseSceneHooks {
@@ -51,23 +114,43 @@ export class TrueOrFalseScene extends Phaser.Scene {
   private padsVisible = false;
   private wasBlocked = false;
 
-  private hearts: Phaser.GameObjects.Text | null = null;
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private timerG: Phaser.GameObjects.Graphics | null = null;
+  private progressG: Phaser.GameObjects.Graphics | null = null;
+  private metaG: Phaser.GameObjects.Graphics | null = null;
+  private heartsG: Phaser.GameObjects.Graphics | null = null;
+  private cardG: Phaser.GameObjects.Graphics | null = null;
+  private feedbackG: Phaser.GameObjects.Graphics | null = null;
+  private whyG: Phaser.GameObjects.Graphics | null = null;
+
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
+  private roundText: Phaser.GameObjects.Text | null = null;
   private scoreText: Phaser.GameObjects.Text | null = null;
-  private noticeText: Phaser.GameObjects.Text | null = null;
-  private timerBg: Phaser.GameObjects.Rectangle | null = null;
-  private timerFill: Phaser.GameObjects.Rectangle | null = null;
-  private metaText: Phaser.GameObjects.Text | null = null;
-  private diffText: Phaser.GameObjects.Text | null = null;
+  private categoryText: Phaser.GameObjects.Text | null = null;
+  private diffNameText: Phaser.GameObjects.Text | null = null;
   private secsText: Phaser.GameObjects.Text | null = null;
+  private noticeText: Phaser.GameObjects.Text | null = null;
   private statementText: Phaser.GameObjects.Text | null = null;
   private feedbackText: Phaser.GameObjects.Text | null = null;
-  private whyBg: Phaser.GameObjects.Rectangle | null = null;
-  private whyTitle: Phaser.GameObjects.Text | null = null;
+  private whyTitleText: Phaser.GameObjects.Text | null = null;
   private whyText: Phaser.GameObjects.Text | null = null;
   private trueBtn: AnswerButton | null = null;
   private falseBtn: AnswerButton | null = null;
   private nextBtn: ActionButton | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+
+  private winRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private timerRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private progressRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private cardRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private feedbackRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private whyRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
+  private metaPipX = 0;
+  private metaPipY = 0;
+  private feedbackTone: FeedbackTone = "info";
+  private secsUrgent = false;
 
   constructor(shell: GameShell, hooks: TrueOrFalseSceneHooks) {
     super("true-or-false");
@@ -81,33 +164,41 @@ export class TrueOrFalseScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "true-or-false-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
 
-    this.hearts = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "18px", color: DANGER_TEXT });
-    this.scoreText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "13px", color: TEXT });
-    this.noticeText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: TEXT_MUTED, align: "center" });
-    this.timerBg = this.add.rectangle(0, 0, 10, 8, SURFACE_MUTED).setOrigin(0, 0.5);
-    this.timerFill = this.add.rectangle(0, 0, 10, 8, SUCCESS).setOrigin(0, 0.5);
-    this.metaText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: TEXT_MUTED });
-    this.diffText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: ACCENT_TEXT });
-    this.secsText = this.add.text(0, 0, "", { fontFamily: UI_FONT, fontSize: "11px", color: TEXT_MUTED });
-    this.statementText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "20px", color: TEXT, align: "center" })
-      .setOrigin(0.5, 0);
-    this.feedbackText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED, align: "center" })
-      .setOrigin(0.5, 0);
-    this.whyBg = this.add.rectangle(0, 0, 10, 10, SURFACE).setOrigin(0, 0).setStrokeStyle(1, EDGE).setVisible(false);
-    this.whyTitle = this.add
-      .text(0, 0, "KENAPA BEGITU?", { fontFamily: UI_FONT, fontSize: "10px", color: ACCENT_TEXT })
-      .setVisible(false);
-    this.whyText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT })
-      .setOrigin(0, 0)
-      .setVisible(false);
+    this.chromeG = this.add.graphics();
+    this.timerG = this.add.graphics();
+    this.progressG = this.add.graphics();
+    this.metaG = this.add.graphics();
+    this.heartsG = this.add.graphics();
+    this.cardG = this.add.graphics();
+    this.feedbackG = this.add.graphics();
+    this.whyG = this.add.graphics();
 
-    this.trueBtn = this.createAnswerButton("\u2713", "BENAR", "T", true);
-    this.falseBtn = this.createAnswerButton("\u2715", "SALAH", "F", false);
+    this.windowTitleText = this.makeText("TRUE-FALSE.EXE", 12, hex(TITLE_INK), { bold: true });
+    this.windowMetaText = this.makeText("LV 1", 12, hex(TITLE_INK), { originX: 1 });
+    this.roundText = this.makeText("", 12, hex(TITLE), { bold: true, originY: 0.5 });
+    this.scoreText = this.makeText("", 14, hex(INK), { bold: true, originX: 1, originY: 0.5 });
+    this.categoryText = this.makeText("", 12, hex(INK_MUTED), { bold: true, originY: 0.5 });
+    this.diffNameText = this.makeText("", 12, hex(INK_MUTED), { originY: 0.5 });
+    this.secsText = this.makeText("", 12, hex(TITLE), { bold: true, originX: 1, originY: 0.5 });
+    this.noticeText = this.makeText("", 12, hex(INK_MUTED), { originX: 0.5 });
+    this.statementText = this.makeText("", 24, hex(INK), { family: "display", originX: 0.5 });
+    this.feedbackText = this.makeText("", 12, hex(INK_MUTED), { originY: 0.5 });
+    this.whyTitleText = this.makeText("KENAPA BEGITU?", 12, hex(TITLE), { bold: true });
+    this.whyText = this.makeText("", 12, hex(INK));
+
+    this.trueBtn = this.createAnswerButton(true);
+    this.falseBtn = this.createAnswerButton(false);
     this.nextBtn = this.createNextButton();
 
     this.padsVisible = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -117,6 +208,7 @@ export class TrueOrFalseScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
       this.resultTimer?.remove(false);
+      this.resultTimer = null;
       this.input.keyboard?.removeAllListeners();
     });
 
@@ -186,6 +278,22 @@ export class TrueOrFalseScene extends Phaser.Scene {
 
   /* -------------------------------- rendering ------------------------------- */
 
+  private makeText(
+    content: string,
+    size: UiSize,
+    color: string,
+    options: { family?: "ui" | "display"; bold?: boolean; originX?: number; originY?: number } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      0,
+      0,
+      content,
+      pixelTextStyle(size, color, { family: options.family, bold: options.bold }),
+    );
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
   private handleChange(): void {
     if (!this.ready) return;
     this.render();
@@ -198,127 +306,234 @@ export class TrueOrFalseScene extends Phaser.Scene {
     const item = session.question;
     const phase = session.phase;
 
-    if (this.hearts) {
-      if (session.onlineMode) {
-        this.hearts.setText(`ROUND ${Math.min(session.raceRound, session.raceTotalRounds)}/${session.raceTotalRounds}`);
-        this.hearts.setColor(SUCCESS_TEXT);
-      } else {
-        const on = "\u2665".repeat(session.lives);
-        const off = "\u2661".repeat(Math.max(0, LIVES - session.lives));
-        this.hearts.setText(on + off);
-        this.hearts.setColor(DANGER_TEXT);
-      }
-    }
+    this.windowMetaText?.setText(session.onlineMode ? `ROOM ${session.raceCode}` : `LV ${session.levelIndex}`);
+    this.roundText?.setText(
+      `ROUND ${Math.min(session.raceRound, session.raceTotalRounds)}/${session.raceTotalRounds}`,
+    );
     this.scoreText?.setText(
       session.onlineMode ? `Skor ${session.correct}` : `Benar ${session.correct}/${TOTAL}`,
     );
 
-    if (this.noticeText) {
-      this.noticeText.setText(
-        phase === "over"
-          ? "Pertandingan selesai."
-          : session.onlineMode
-            ? `Room ${session.raceCode} \u00b7 Soal ${Math.min(session.questionIndex + 1, session.raceTotalRounds)} dari ${session.raceTotalRounds}`
-            : `Level ${session.levelIndex} \u00b7 ${session.level.theme} \u00b7 Soal ${Math.min(session.questionIndex + 1, TOTAL)} dari ${TOTAL}`,
-      );
-    }
-    if (this.metaText) this.metaText.setText(item ? item.c : "Trivia");
-    if (this.diffText) {
-      this.diffText.setText(
-        item ? `${"\u25cf".repeat(item.d)}${"\u25cb".repeat(3 - item.d)} ${DIFF_NAME[item.d]}` : "",
-      );
-    }
+    this.noticeText?.setText(
+      phase === "over"
+        ? "Pertandingan selesai."
+        : session.onlineMode
+          ? `Room ${session.raceCode} \u00b7 Soal ${Math.min(session.questionIndex + 1, session.raceTotalRounds)} dari ${session.raceTotalRounds}`
+          : `Level ${session.levelIndex} \u00b7 ${session.level.theme} \u00b7 Soal ${Math.min(session.questionIndex + 1, TOTAL)} dari ${TOTAL}`,
+    );
+    this.categoryText?.setText(item ? item.c : "Trivia");
+    this.diffNameText?.setText(item ? DIFF_NAME[item.d] : "");
 
-    if (this.statementText) {
-      this.statementText.setText(
-        phase === "over" ? "Pertandingan selesai." : item ? `\u201c${item.q}\u201d` : "Siap?",
-      );
-    }
+    this.statementText?.setText(
+      phase === "over" ? "Pertandingan selesai." : item ? `"${item.q}"` : "Siap?",
+    );
 
-    this.renderAnswerButtons(item, phase);
-
-    if (this.feedbackText) {
-      this.feedbackText.setColor(TEXT_MUTED);
-      if (phase === "ask") {
-        this.feedbackText.setText("Pilih BENAR atau SALAH sebelum waktu habis!");
-      } else if (phase === "reveal" && item) {
-        const truth = item.a ? "FAKTA (BENAR)" : "MITOS (SALAH)";
-        if (session.picked === null) {
-          this.feedbackText.setText(`Waktu habis! Jawabannya: ${truth}.`).setColor(DANGER_TEXT);
-        } else if (session.lastGood) {
-          this.feedbackText.setText("Benar! +1 poin.").setColor(SUCCESS_TEXT);
-        } else {
-          this.feedbackText.setText(`Salah. Jawabannya: ${truth}.`).setColor(DANGER_TEXT);
-        }
-      } else if (session.onlineMode) {
-        this.feedbackText.setText("Match selesai.");
-      } else {
-        this.feedbackText.setText(session.winner === "win" ? "Level tuntas." : "Nyawa habis.");
-      }
-    }
+    this.renderFeedback(item, phase);
+    this.renderAnswerButtons();
 
     const whyVisible = phase === "reveal" && !!item;
-    this.whyBg?.setVisible(whyVisible);
-    this.whyTitle?.setVisible(whyVisible);
-    this.whyText?.setVisible(whyVisible);
     if (whyVisible && item) this.whyText?.setText(item.w);
-
-    const nextVisible = phase === "reveal";
-    this.nextBtn?.container.setVisible(nextVisible);
+    this.whyTitleText?.setVisible(whyVisible);
+    this.whyText?.setVisible(whyVisible);
   }
 
-  private renderAnswerButtons(item: TfQuestion | null, phase: TfSession["phase"]): void {
-    const canAnswer = phase === "ask" && !this.shell.isPaused() && !this.shell.isDialogOpen();
-    const pairs: Array<[AnswerButton | null, boolean]> = [
-      [this.trueBtn, true],
-      [this.falseBtn, false],
-    ];
-    for (const [button, value] of pairs) {
-      if (!button) continue;
-      const base = value ? SUCCESS : DANGER;
-      const baseText = value ? SUCCESS_TEXT : DANGER_TEXT;
-      let stroke = EDGE;
-      let strokeWidth = 1;
-      let labelColor = TEXT;
-      let alpha = 1;
-
-      if (phase === "reveal" && item) {
-        if (item.a === value || this.session.picked === value) {
-          stroke = base;
-          strokeWidth = 2;
-          labelColor = baseText;
-          button.bg.setFillStyle(base, 0.18);
-        } else {
-          alpha = 0.45;
-          button.bg.setFillStyle(SURFACE, 1);
-        }
-      } else if (canAnswer) {
-        if (this.session.answerRevealed && item && item.a === value) {
-          stroke = WARNING;
-          strokeWidth = 3;
-        }
-        button.bg.setFillStyle(SURFACE, 1);
+  private renderFeedback(item: TfQuestion | null, phase: TfSession["phase"]): void {
+    const feedback = this.feedbackText;
+    if (!feedback) return;
+    const session = this.session;
+    this.feedbackTone = "info";
+    feedback.setColor(hex(INK_MUTED));
+    if (phase === "ask") {
+      feedback.setText("Pilih BENAR atau SALAH sebelum waktu habis!");
+      return;
+    }
+    if (phase === "reveal" && item) {
+      const truth = item.a ? "FAKTA (BENAR)" : "MITOS (SALAH)";
+      if (session.picked === null) {
+        feedback.setText(`Waktu habis! Jawabannya: ${truth}.`).setColor(hex(VGA.maroon));
+        this.feedbackTone = "bad";
+      } else if (session.lastGood) {
+        feedback.setText("Benar! +1 poin.").setColor(hex(MIX.deepGreen));
+        this.feedbackTone = "good";
       } else {
-        alpha = 0.55;
-        button.bg.setFillStyle(SURFACE, 1);
+        feedback.setText(`Salah. Jawabannya: ${truth}.`).setColor(hex(VGA.maroon));
+        this.feedbackTone = "bad";
       }
+      return;
+    }
+    if (session.onlineMode) {
+      feedback.setText("Match selesai.");
+      return;
+    }
+    const won = session.winner === "win";
+    feedback
+      .setText(won ? "Level tuntas." : "Nyawa habis.")
+      .setColor(hex(won ? MIX.deepGreen : VGA.maroon));
+    this.feedbackTone = won ? "good" : "bad";
+  }
 
-      button.bg.setStrokeStyle(strokeWidth, stroke);
-      button.container.setAlpha(alpha);
-      button.label.setColor(labelColor);
-      button.icon.setColor(labelColor);
-      if (button.bg.input) button.bg.input.enabled = canAnswer;
+  private renderAnswerButtons(): void {
+    if (this.trueBtn) this.paintAnswerButton(this.trueBtn);
+    if (this.falseBtn) this.paintAnswerButton(this.falseBtn);
+  }
+
+  private answerPaint(button: AnswerButton): ButtonPaint {
+    const session = this.session;
+    const item = session.question;
+    const phase = session.phase;
+    const muted: ButtonPaint = {
+      face: MUTED_FACE,
+      light: CHROME_LIGHT,
+      dark: VGA.gray,
+      text: INK_MUTED,
+      hotkey: INK_MUTED,
+      icon: INK_MUTED,
+    };
+    if (phase === "reveal" && item) {
+      if (item.a === button.value) {
+        return {
+          face: TRUE_FACE,
+          light: TRUE_LIGHT,
+          dark: TRUE_DEEP,
+          text: VGA.white,
+          hotkey: VGA.white,
+          icon: VGA.white,
+        };
+      }
+      if (session.picked === button.value) {
+        return {
+          face: FALSE_FACE,
+          light: FALSE_LIGHT,
+          dark: FALSE_DEEP,
+          text: VGA.white,
+          hotkey: VGA.white,
+          icon: VGA.white,
+        };
+      }
+      return muted;
+    }
+    if (phase === "ask") {
+      if (session.answerRevealed && item && item.a === button.value) {
+        return {
+          face: WARN_FACE,
+          light: VGA.white,
+          dark: WARN_DEEP,
+          text: INK,
+          hotkey: MIX.deepOlive,
+          icon: INK,
+        };
+      }
+      return {
+        face: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        text: INK,
+        hotkey: INK_MUTED,
+        icon: button.value ? TRUE_FACE : FALSE_FACE,
+      };
+    }
+    return muted;
+  }
+
+  private paintAnswerButton(button: AnswerButton): void {
+    const paint = this.answerPaint(button);
+    const g = button.g;
+    const w = button.width;
+    const h = button.height;
+    if (w > 4 && h > 4) {
+      const x = -Math.floor(w / 2);
+      const y = -Math.floor(h / 2);
+      g.clear();
+      bevelRect(g, x, y, w, h, {
+        fill: paint.face,
+        light: paint.light,
+        dark: paint.dark,
+        thickness: 2,
+      });
+      bevelRect(g, x + 2, y + 2, w - 4, h - 4, {
+        light: paint.light,
+        dark: paint.dark,
+        thickness: 1,
+      });
+      const iconX = x + 20;
+      const iconY = y + Math.floor(h / 2);
+      if (button.value) {
+        pixelLine(g, iconX - 6, iconY - 1, iconX - 2, iconY + 4, paint.icon, 3);
+        pixelLine(g, iconX - 2, iconY + 4, iconX + 7, iconY - 5, paint.icon, 3);
+      } else {
+        pixelLine(g, iconX - 6, iconY - 6, iconX + 6, iconY + 6, paint.icon, 3);
+        pixelLine(g, iconX - 6, iconY + 6, iconX + 6, iconY - 6, paint.icon, 3);
+      }
+    }
+    button.label.setColor(hex(paint.text));
+    button.hotkey.setColor(hex(paint.hotkey));
+    if (button.zone.input) button.zone.input.enabled = this.canAnswer();
+  }
+
+  private paintNextButton(): void {
+    const button = this.nextBtn;
+    if (!button) return;
+    const g = button.g;
+    const w = button.width;
+    const h = button.height;
+    if (w > 4 && h > 4) {
+      const x = -Math.floor(w / 2);
+      const y = -Math.floor(h / 2);
+      g.clear();
+      bevelRect(g, x, y, w, h, {
+        fill: TITLE,
+        light: CHROME_LIGHT,
+        dark: MIX.deepNavy,
+        thickness: 2,
+      });
+      bevelRect(g, x + 2, y + 2, w - 4, h - 4, {
+        light: CHROME_LIGHT,
+        dark: MIX.deepNavy,
+        thickness: 1,
+      });
+    }
+    button.label.setColor(hex(VGA.white));
+    button.hotkey.setColor(hex(MIX.silverLight));
+    if (button.zone.input) {
+      button.zone.input.enabled =
+        this.session.phase === "reveal" && !this.shell.isPaused() && !this.shell.isDialogOpen();
     }
   }
 
   private drawTimer(): void {
-    if (!this.timerFill) return;
+    const g = this.timerG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.timerRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
     const active = this.session.phase === "ask";
-    const ratio = active ? Math.max(0, Math.min(1, this.session.remainingMs / this.session.timeLimitMs)) : 0;
-    this.timerFill.setScale(ratio, 1);
-    this.timerFill.setFillStyle(ratio > 0.6 ? SUCCESS : ratio > 0.3 ? WARNING : DANGER);
-    this.timerFill.setAlpha(active ? 1 : 0.35);
-    this.secsText?.setText(active ? `${this.session.remainingSec}s` : "\u2014");
+    const ratio = active ? clamp01(this.session.remainingMs / this.session.timeLimitMs) : 0;
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = width - 6;
+    const innerH = height - 6;
+    const segments = Math.max(6, Math.min(40, Math.floor(innerW / 8)));
+    const cellW = Math.floor((innerW - (segments - 1)) / segments);
+    if (cellW > 0) {
+      const filled = ratio <= 0 ? 0 : Math.max(1, Math.round(ratio * segments));
+      const color = ratio > 0.5 ? TRUE_FACE : ratio > 0.25 ? WARN_DEEP : FALSE_FACE;
+      for (let i = 0; i < filled; i += 1) {
+        pixelRect(g, innerX + i * (cellW + 1), innerY, cellW, innerH, color);
+      }
+    }
+
+    this.secsText?.setText(active ? `${this.session.remainingSec}s` : "\u2013");
+    const urgent = active && ratio <= 0.25;
+    if (urgent !== this.secsUrgent) {
+      this.secsUrgent = urgent;
+      this.secsText?.setColor(hex(urgent ? VGA.maroon : TITLE));
+    }
   }
 
   private updateHud(): void {
@@ -361,148 +576,374 @@ export class TrueOrFalseScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
     const padBand = this.padsVisible ? Math.min(150, Math.max(84, height * 0.17)) : 12;
-    const usable = Math.max(240, height - padBand - 12);
-    const margin = Math.max(12, Math.min(24, width * 0.03));
-    const contentWidth = Math.max(220, Math.min(width - margin * 2, 720));
-    const left = width / 2 - contentWidth / 2;
-    const right = left + contentWidth;
-    const center = width / 2;
+    const margin = width < 480 ? 8 : 16;
+    const winW = Math.max(240, Math.min(width - margin * 2, 720));
+    const winH = Math.max(220, Math.min(height - margin * 2 - padBand, 640));
+    const winX = Math.floor((width - winW) / 2);
+    const winY = Math.max(margin, Math.floor((height - padBand - winH) / 2));
+    this.winRect = { x: winX, y: winY, width: winW, height: winH };
+    this.desktop?.setSize(width, height);
 
-    const small = Math.round(Math.max(10, Math.min(13, contentWidth * 0.019)));
-    const statementSize = Math.round(Math.max(16, Math.min(27, contentWidth * 0.036)));
-    const feedbackSize = Math.round(Math.max(11, Math.min(15, contentWidth * 0.022)));
-    const whySize = Math.round(Math.max(11, Math.min(14, contentWidth * 0.021)));
-    const answerHeight = Math.max(44, Math.min(58, usable * 0.085));
-    const answerGap = 10;
-    const answerWidth = Math.min((contentWidth - answerGap) / 2, 260);
-    const nextHeight = 36;
+    const innerX = winX + 9;
+    const innerY = winY + TITLE_H + 11;
+    const innerW = winW - 18;
+    const innerH = winH - TITLE_H - 20;
+    const tiny = innerH < 330;
+    const gap = tiny ? 4 : 6;
+    const centerX = innerX + Math.floor(innerW / 2);
 
-    this.statementText?.setFontSize(statementSize).setWordWrapWidth(Math.max(160, contentWidth - 16));
-    this.feedbackText?.setFontSize(feedbackSize).setWordWrapWidth(Math.max(160, contentWidth - 16));
-    this.whyText?.setFontSize(whySize).setWordWrapWidth(Math.max(140, contentWidth - 44));
-    this.whyTitle?.setFontSize(Math.max(9, small - 1));
-    this.noticeText?.setFontSize(small).setWordWrapWidth(Math.max(160, contentWidth - 16));
-    this.metaText?.setFontSize(small);
-    this.diffText?.setFontSize(small);
-    this.secsText?.setFontSize(small);
-    this.scoreText?.setFontSize(small + 1);
-    if (this.hearts) this.hearts.setFontSize(Math.max(14, small + 6));
+    this.windowTitleText?.setPosition(winX + 32, winY + 6);
+    this.windowMetaText?.setPosition(winX + winW - 9, winY + 6);
 
-    const topRowHeight = Math.max(18, this.hearts?.height ?? 18);
-    const timerHeight = 8;
-    const metaHeight = Math.max(16, this.metaText?.height ?? 16);
-    const noticeHeight = this.noticeText?.height ?? 0;
-    const statementHeight = this.statementText?.height ?? 0;
-    const feedbackHeight = this.feedbackText?.height ?? 0;
-    const whyVisible = this.whyBg?.visible ?? false;
-    const whyHeight = whyVisible
-      ? 12 + (this.whyTitle?.height ?? 0) + 4 + (this.whyText?.height ?? 0) + 12
-      : 0;
-    const nextVisible = this.nextBtn?.container.visible ?? false;
-    const nextWidth = Math.min(230, contentWidth * 0.55);
+    const headerH = 16;
+    const headerCenterY = innerY + Math.floor(headerH / 2);
+    const timerH = tiny ? 10 : 12;
+    let progressH = tiny ? 0 : 12;
+    const metaH = 14;
+    const buttonsH = tiny ? 44 : 52;
+    const nextH = 44;
 
-    const total =
-      topRowHeight +
-      8 +
-      timerHeight +
-      8 +
-      metaHeight +
-      6 +
-      noticeHeight +
-      10 +
-      statementHeight +
-      12 +
-      answerHeight +
-      10 +
-      feedbackHeight +
-      (whyVisible ? 10 + whyHeight : 0) +
-      (nextVisible ? 10 + nextHeight : 0);
+    const whyVisible = this.session.phase === "reveal" && !!this.session.question;
+    const nextVisible = this.session.phase === "reveal";
+    this.noticeText?.setWordWrapWidth(Math.max(80, innerW - 16));
+    this.feedbackText?.setWordWrapWidth(Math.max(80, innerW - 26));
+    this.whyText?.setWordWrapWidth(Math.max(80, innerW - 24));
+    const noticeH = this.noticeText?.height ?? 0;
+    const feedbackH = Math.max(18, (this.feedbackText?.height ?? 0) + 8);
+    const whyH = whyVisible ? 10 + 14 + 4 + (this.whyText?.height ?? 0) + 10 : 0;
 
-    let y = Math.max(8, (usable - total) / 2);
+    const cardFor = (pH: number, nH: number): number => {
+      const segs = 6 + (pH > 0 ? 1 : 0) + (nH > 0 ? 1 : 0) + (whyVisible ? 1 : 0) + (nextVisible ? 1 : 0);
+      const others =
+        headerH + timerH + pH + metaH + nH + buttonsH + feedbackH + whyH + (nextVisible ? nextH : 0);
+      return Math.floor(innerH - others - gap * (segs - 1));
+    };
+    let showNotice = true;
+    let cardH = cardFor(progressH, noticeH);
+    if (cardH < 64 && progressH > 0) {
+      progressH = 0;
+      cardH = cardFor(progressH, noticeH);
+    }
+    if (cardH < 64 && showNotice) {
+      showNotice = false;
+      cardH = cardFor(progressH, 0);
+    }
+    cardH = Math.max(40, cardH);
+    this.noticeText?.setVisible(showNotice);
 
-    this.hearts?.setPosition(left, y + topRowHeight / 2);
-    this.scoreText?.setPosition(right, y + topRowHeight / 2).setOrigin(1, 0.5);
-    y += topRowHeight + 8;
+    let y = innerY;
 
-    this.timerBg?.setPosition(left, y + timerHeight / 2).setSize(contentWidth, timerHeight);
-    this.timerFill?.setPosition(left, y + timerHeight / 2).setSize(contentWidth, timerHeight);
-    y += timerHeight + 8;
+    this.roundText?.setVisible(this.session.onlineMode).setPosition(innerX, headerCenterY);
+    this.scoreText?.setPosition(innerX + innerW, headerCenterY);
+    y += headerH + gap;
 
-    this.metaText?.setPosition(left, y + metaHeight / 2);
-    this.diffText?.setPosition(center, y + metaHeight / 2).setOrigin(0.5, 0.5);
-    this.secsText?.setPosition(right, y + metaHeight / 2).setOrigin(1, 0.5);
-    y += metaHeight + 6;
+    this.timerRect = { x: innerX, y, width: Math.max(60, innerW - 46), height: timerH };
+    this.secsText?.setPosition(innerX + innerW, y + Math.floor(timerH / 2));
+    y += timerH + gap;
 
-    this.noticeText?.setPosition(center, y).setOrigin(0.5, 0);
-    y += noticeHeight + 10;
+    if (progressH > 0) {
+      this.progressRect = { x: innerX, y, width: innerW, height: progressH };
+      y += progressH + gap;
+    } else {
+      this.progressRect = { x: innerX, y, width: innerW, height: 0 };
+    }
 
-    this.statementText?.setPosition(center, y);
-    y += statementHeight + 12;
+    this.categoryText?.setPosition(innerX, y + Math.floor(metaH / 2));
+    const pipTotal = 3 * 10 + 2 * 4;
+    const diffLabelW = this.diffNameText?.width ?? 0;
+    const groupW = pipTotal + 6 + diffLabelW;
+    const groupX = centerX - Math.floor(groupW / 2);
+    this.metaPipX = groupX;
+    this.metaPipY = y + 2;
+    this.diffNameText?.setPosition(groupX + pipTotal + 6, y + Math.floor(metaH / 2));
+    y += metaH + gap;
 
+    if (showNotice) {
+      this.noticeText?.setPosition(centerX, y);
+      y += noticeH + gap;
+    }
+
+    this.cardRect = { x: innerX, y, width: innerW, height: cardH };
+    this.fitStatement(innerW - 24, Math.max(24, cardH - 16));
+    const statementH = this.statementText?.height ?? 0;
+    this.statementText?.setPosition(centerX, y + Math.max(8, Math.floor((cardH - statementH) / 2)));
+    y += cardH + gap;
+
+    const btnW = Math.floor((innerW - gap) / 2);
     if (this.trueBtn) {
-      this.sizeAnswerButton(this.trueBtn, answerWidth, answerHeight);
-      this.trueBtn.container.setPosition(center - answerGap / 2 - answerWidth / 2, y + answerHeight / 2);
+      this.sizeAnswerButton(this.trueBtn, btnW, buttonsH);
+      this.trueBtn.container.setPosition(innerX + Math.floor(btnW / 2), y + Math.floor(buttonsH / 2));
     }
     if (this.falseBtn) {
-      this.sizeAnswerButton(this.falseBtn, answerWidth, answerHeight);
-      this.falseBtn.container.setPosition(center + answerGap / 2 + answerWidth / 2, y + answerHeight / 2);
+      this.sizeAnswerButton(this.falseBtn, btnW, buttonsH);
+      this.falseBtn.container.setPosition(
+        innerX + btnW + gap + Math.floor(btnW / 2),
+        y + Math.floor(buttonsH / 2),
+      );
     }
-    y += answerHeight + 10;
+    y += buttonsH + gap;
 
-    this.feedbackText?.setPosition(center, y);
-    y += feedbackHeight;
+    this.feedbackRect = { x: innerX, y, width: innerW, height: feedbackH };
+    this.feedbackText?.setPosition(innerX + 18, y + Math.floor(feedbackH / 2));
+    y += feedbackH;
 
-    if (whyVisible && this.whyBg && this.whyTitle && this.whyText) {
-      y += 10;
-      this.whyBg.setPosition(left, y).setSize(contentWidth, whyHeight);
-      this.whyTitle.setPosition(left + 14, y + 12);
-      this.whyText.setPosition(left + 14, y + 12 + this.whyTitle.height + 4);
-      y += whyHeight;
+    if (whyVisible) {
+      y += gap;
+      this.whyRect = { x: innerX, y, width: innerW, height: whyH };
+      this.whyTitleText?.setPosition(innerX + 12, y + 10);
+      this.whyText?.setPosition(innerX + 12, y + 10 + 14 + 4);
+      y += whyH;
+    } else {
+      this.whyRect = { x: innerX, y, width: innerW, height: 0 };
     }
 
-    if (nextVisible && this.nextBtn) {
-      y += 10;
-      this.sizeNextButton(this.nextBtn, nextWidth, nextHeight);
-      this.nextBtn.container.setPosition(center, y + nextHeight / 2);
+    if (nextVisible) {
+      y += gap;
+      if (this.nextBtn) {
+        const nextW = Math.min(220, Math.floor(innerW * 0.6));
+        this.sizeNextButton(this.nextBtn, nextW, nextH);
+        this.nextBtn.container.setPosition(centerX, y + Math.floor(nextH / 2));
+      }
+    }
+
+    this.whyTitleText?.setVisible(whyVisible);
+    this.whyText?.setVisible(whyVisible);
+    this.nextBtn?.container.setVisible(nextVisible);
+
+    this.drawChrome();
+    this.drawCard();
+    this.drawProgress();
+    this.drawTimer();
+    this.drawMetaPips();
+    this.drawHearts(innerX, headerCenterY);
+    this.drawFeedback();
+    this.drawWhy();
+    if (this.trueBtn) this.paintAnswerButton(this.trueBtn);
+    if (this.falseBtn) this.paintAnswerButton(this.falseBtn);
+    this.paintNextButton();
+  }
+
+  /** Steps the statement down 32 -> 24 -> 16 -> 14 -> 12 until it fits the card. */
+  private fitStatement(width: number, height: number): void {
+    const statement = this.statementText;
+    if (!statement) return;
+    statement.setWordWrapWidth(Math.max(80, width));
+    for (const size of [32, 24, 16, 14, 12] as const) {
+      statement.setFontSize(size);
+      if (statement.height <= height || size === 12) return;
     }
   }
 
   private sizeAnswerButton(button: AnswerButton, width: number, height: number): void {
-    button.bg.setSize(width, height);
-    button.icon.setPosition(-width * 0.22, 0);
-    button.label.setPosition(8, 0);
-    button.hotkey.setPosition(width / 2 - 12, 0).setOrigin(1, 0.5);
+    button.width = width;
+    button.height = height;
+    button.zone.setSize(width, height);
+    const input = button.zone.input;
+    if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(width, height);
+    button.label.setPosition(14, 0);
+    button.hotkey.setPosition(Math.floor(width / 2) - 8, -Math.floor(height / 2) + 4);
   }
 
   private sizeNextButton(button: ActionButton, width: number, height: number): void {
-    button.bg.setSize(width, height);
-    button.label.setPosition(-10, 0);
-    button.hotkey.setPosition(width / 2 - 12, 0).setOrigin(1, 0.5);
+    button.width = width;
+    button.height = height;
+    button.zone.setSize(width, height);
+    const input = button.zone.input;
+    if (input?.hitArea instanceof Phaser.Geom.Rectangle) input.hitArea.setSize(width, height);
+    button.label.setPosition(-8, 0);
+    button.hotkey.setPosition(Math.floor(width / 2) - 10, 0);
+  }
+
+  /* --------------------------------- drawing -------------------------------- */
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.winRect;
+    hardShadow(g, x, y, width, height, 3);
+    bevelRect(g, x, y, width, height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const titleX = x + 3;
+    const titleY = y + 3;
+    const titleW = width - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 1, INK);
+    const cy = titleY + Math.floor(TITLE_H / 2);
+    pixelLine(g, titleX + 4, cy - 1, titleX + 7, cy + 2, TRUE_LIGHT, 2);
+    pixelLine(g, titleX + 7, cy + 2, titleX + 12, cy - 3, TRUE_LIGHT, 2);
+    pixelLine(g, titleX + 17, cy - 4, titleX + 23, cy + 2, FALSE_LIGHT, 2);
+    pixelLine(g, titleX + 17, cy + 2, titleX + 23, cy - 4, FALSE_LIGHT, 2);
+  }
+
+  private drawCard(): void {
+    const g = this.cardG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.cardRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + height - 5, width - 8, 1, MIX.silverLight);
+  }
+
+  private drawProgress(): void {
+    const g = this.progressG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.progressRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const innerX = x + 3;
+    const innerY = y + 3;
+    const innerW = width - 6;
+    const innerH = height - 6;
+    const total = this.session.onlineMode ? this.session.raceTotalRounds : TOTAL;
+    const cellGap = total > 24 ? 1 : 2;
+    const cellW = Math.floor((innerW - cellGap * (total - 1)) / total);
+    if (cellW <= 0) return;
+    const current = this.session.questionIndex;
+    const over = this.session.phase === "over";
+    const reveal = this.session.phase === "reveal";
+    for (let i = 0; i < total; i += 1) {
+      let color: number;
+      if (over) color = i <= current ? (this.session.winner === "win" ? TRUE_FACE : FALSE_FACE) : MUTED_FACE;
+      else if (reveal && i === current)
+        color = this.session.lastGood ? TRUE_FACE : FALSE_FACE;
+      else if (i < current) color = TITLE;
+      else if (i === current) color = ACCENT;
+      else color = MUTED_FACE;
+      pixelRect(g, innerX + i * (cellW + cellGap), innerY, cellW, innerH, color);
+    }
+  }
+
+  private drawMetaPips(): void {
+    const g = this.metaG;
+    if (!g) return;
+    g.clear();
+    const item = this.session.question;
+    if (!item) return;
+    for (let i = 0; i < 3; i += 1) {
+      const x = this.metaPipX + i * 14;
+      const y = this.metaPipY;
+      if (i < item.d) {
+        pixelRect(g, x, y, 10, 10, TITLE);
+      } else {
+        pixelRect(g, x, y, 10, 10, INK_MUTED);
+        pixelRect(g, x + 2, y + 2, 6, 6, PAPER);
+      }
+    }
+  }
+
+  private drawHearts(innerX: number, centerY: number): void {
+    const g = this.heartsG;
+    if (!g) return;
+    g.clear();
+    if (this.session.onlineMode) return;
+    for (let i = 0; i < LIVES; i += 1) {
+      const filled = i < this.session.lives;
+      stampSprite(
+        g,
+        filled ? HEART_FULL : HEART_EMPTY,
+        { X: filled ? VGA.red : INK_MUTED },
+        innerX + 10 + i * 22,
+        centerY,
+        2,
+      );
+    }
+  }
+
+  private drawFeedback(): void {
+    const g = this.feedbackG;
+    if (!g) return;
+    g.clear();
+    const { x, y, width, height } = this.feedbackRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    const color =
+      this.feedbackTone === "good"
+        ? TRUE_FACE
+        : this.feedbackTone === "bad"
+          ? FALSE_FACE
+          : this.feedbackTone === "warn"
+            ? WARN_DEEP
+            : TITLE;
+    pixelRect(g, x + 5, y + Math.floor((height - 8) / 2), 8, 8, color);
+  }
+
+  private drawWhy(): void {
+    const g = this.whyG;
+    if (!g) return;
+    g.clear();
+    const visible = this.session.phase === "reveal" && !!this.session.question;
+    if (!visible) return;
+    const { x, y, width, height } = this.whyRect;
+    if (width <= 8 || height <= 4) return;
+    wellRect(g, x, y, width, height, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + height - 5, width - 8, 1, MIX.silverLight);
   }
 
   /* --------------------------------- widgets -------------------------------- */
 
-  private createAnswerButton(iconText: string, label: string, hotkey: string, value: boolean): AnswerButton {
-    const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE);
-    const icon = this.add.text(0, 0, iconText, { fontFamily: UI_FONT, fontSize: "18px", color: TEXT }).setOrigin(0.5);
-    const labelText = this.add.text(0, 0, label, { fontFamily: UI_FONT, fontSize: "15px", color: TEXT }).setOrigin(0.5);
-    const key = this.add.text(0, 0, hotkey, { fontFamily: UI_FONT, fontSize: "10px", color: TEXT_MUTED }).setOrigin(1, 0.5);
-    const container = this.add.container(0, 0, [bg, icon, labelText, key]);
-    bg.setInteractive({ useHandCursor: true }).on("pointerdown", () => {
+  private createAnswerButton(value: boolean): AnswerButton {
+    const zone = this.add
+      .rectangle(0, 0, 10, 10, VGA.black)
+      .setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", () => {
       if (this.canAnswer()) this.session.answer(value);
     });
-    return { container, bg, icon, label: labelText, hotkey: key };
+    const g = this.add.graphics();
+    const label = this.add
+      .text(0, 0, value ? "BENAR" : "SALAH", pixelTextStyle(16, hex(INK), { bold: true }))
+      .setOrigin(0.5);
+    const hotkey = this.add
+      .text(0, 0, value ? "T" : "F", pixelTextStyle(12, hex(INK_MUTED), { bold: true }))
+      .setOrigin(1, 0);
+    const container = this.add.container(0, 0, [zone, g, label, hotkey]);
+    return { container, g, label, hotkey, zone, width: 10, height: 10, value };
   }
 
   private createNextButton(): ActionButton {
-    const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, ACCENT);
-    const label = this.add.text(0, 0, "Lanjut", { fontFamily: UI_FONT, fontSize: "13px", color: TEXT }).setOrigin(0.5);
-    const hotkey = this.add.text(0, 0, "Spasi", { fontFamily: UI_FONT, fontSize: "9px", color: TEXT_MUTED });
-    const container = this.add.container(0, 0, [bg, label, hotkey]);
-    bg.setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-      if (!this.shell.isPaused() && !this.shell.isDialogOpen()) this.session.next();
+    const zone = this.add
+      .rectangle(0, 0, 10, 10, VGA.black)
+      .setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", () => {
+      if (
+        this.session.phase === "reveal" &&
+        !this.shell.isPaused() &&
+        !this.shell.isDialogOpen()
+      ) {
+        this.session.next();
+      }
     });
-    return { container, bg, label, hotkey };
+    const g = this.add.graphics();
+    const label = this.add
+      .text(0, 0, "Lanjut", pixelTextStyle(14, hex(VGA.white), { bold: true }))
+      .setOrigin(0.5);
+    const hotkey = this.add
+      .text(0, 0, "Spasi", pixelTextStyle(12, hex(MIX.silverLight)))
+      .setOrigin(1, 0.5);
+    const container = this.add.container(0, 0, [zone, g, label, hotkey]);
+    return { container, g, label, hotkey, zone, width: 10, height: 10 };
   }
 
   private canAnswer(): boolean {

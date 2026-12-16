@@ -123,7 +123,7 @@ function helpBody(): HTMLElement {
       "The grid numbers match the clue numbers; black squares are not playable.",
     ]),
     section("Desktop", [
-      "Arrow keys move around the grid; click a cell to select it.",
+      "Arrow keys move around the grid; click a cell or a clue number to select it.",
       "Type A-Z to place a letter. A correct letter locks in and scores one point.",
       "Enter or Space switches Across/Down; Tab jumps to the next word; Backspace steps back.",
       "Shift+H help, Shift+C cheats, Shift+P pause, Shift+R restart while typing letters.",
@@ -131,6 +131,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Mobile", [
       "Tap a cell, then tap letters on the on-screen keyboard.",
+      "Word jumps to the next clue and Del steps back, on both the keyboard and the pad.",
       "The pad arrows move around the grid; Dir switches Across/Down, Word jumps to the next clue.",
       "Keys toggles the on-screen keyboard; Hint reveals one letter.",
     ]),
@@ -156,6 +157,7 @@ export const crosswordMiniGame: GameDefinition = {
       "Solve a 5x5 mini crossword at your own pace, one letter at a time. 100 handcrafted grids, then endless 101+.",
     modes: ["solo", "room"],
     layouts: ["single"],
+    pixelArt: true,
     maxPlayers: 4,
     hiddenInfo: false,
     hud: [

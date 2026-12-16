@@ -19,6 +19,7 @@ const meta: GameMeta = {
     "Guess hidden words letter by letter across 100 handcrafted campaign levels. Use the category and hint, avoid six misses, then tackle endless levels from 101+.",
   modes: ["solo", "room"],
   layouts: ["single"],
+  pixelArt: true,
   maxPlayers: 4,
   hiddenInfo: false,
   hud: [
@@ -31,8 +32,8 @@ const meta: GameMeta = {
   pad: {
     dpad: false,
     actions: [
-      { id: "hint", label: "?" },
-      { id: "restart", label: "\u21bb" },
+      { id: "hint", label: "Hint" },
+      { id: "restart", label: "Restart" },
     ],
   },
 };
@@ -44,7 +45,7 @@ function helpBody(): HTMLElement {
       "Rules",
       [
         "Campaign: 100 handcrafted levels, then endless generated levels from 101+.",
-        "Pick a letter from the on-screen pad or your keyboard. Correct letters reveal every matching spot and score 1 point each.",
+        "Tap a letter key on screen or type A-Z on your keyboard. Correct letters reveal every matching spot and score 1 point each.",
         "Complete a word for a +2 bonus. The best score is saved only when no cheats were used.",
         "Six wrong guesses fail the level and reveal the word. Retry the same level anytime.",
         "The category is shown from the start; the hint unlocks after two wrong guesses.",
@@ -55,6 +56,7 @@ function helpBody(): HTMLElement {
       "Controls",
       [
         "Type A-Z or tap the letter keys.",
+        "Touch pad: Hint shows the hint once it is unlocked, Restart retries the level.",
         "Enter continues after a level ends.",
         "Shift+H help, Shift+C cheats, Shift+R restart while playing, ? opens this guide.",
         "P or Esc pauses.",

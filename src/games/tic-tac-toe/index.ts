@@ -174,6 +174,7 @@ export const ticTacToeGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "X" },
       { key: "status", label: "STATUS", initial: "Your turn" },

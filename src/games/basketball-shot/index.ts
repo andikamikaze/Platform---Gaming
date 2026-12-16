@@ -66,18 +66,19 @@ function helpBody(): HTMLElement {
     "div",
     {},
     section("Desktop", [
-      "Move the mouse over the court to aim; the power bar above the player moves nonstop.",
-      "First click confirms the angle (the aim arrow turns green); the second click shoots at the current power.",
-      "Up/Down or W/S adjust the angle (this unlocks it again). Space confirms, then shoots on the next press.",
+      "Move the mouse over the court to aim; the segmented power meter above the player fills and empties nonstop.",
+      "First click confirms the angle (the aim arrow turns green and the degree label gets a check); the second click shoots at the current power.",
+      "Up/Down or W/S adjust the angle (this unlocks it again). Space or Enter confirms, then shoots on the next press.",
       "H help \u00b7 C cheats \u00b7 I hint \u00b7 P pause \u00b7 R restart \u00b7 [ ] previous / next level \u00b7 B pad.",
     ]),
     section("Mobile", [
       "Drag on the court to aim; lift your finger to confirm the angle.",
       "Tap Shoot (or tap the court again) to shoot at the current power.",
+      "Pad: the stick's up/down fine-tune the angle, Hint marks a solution, Shoot confirms then shoots.",
     ]),
     section("Rules", [
       "Alternate shots with the bot; each level sets its round count, then ties go to sudden death (up to three extra rounds).",
-      "Shots inside the three-point arc are worth 3, behind it 2. The higher score when the rounds end wins.",
+      "Shots from behind the three-point line are worth 3, inside it 2 - the line is labelled 3 PTS on the far side and 2 PTS near the hoop. The higher score when the rounds end wins.",
       "Every spot is verified solvable - find the right angle and power. The hint marks one.",
       "The perfect-shot cheat marks the exact power for your current angle.",
     ]),
@@ -100,6 +101,7 @@ export const basketballShotGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "round", label: "ROUND", initial: "1/5" },

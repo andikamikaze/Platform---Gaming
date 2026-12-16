@@ -1,7 +1,36 @@
+/*
+ * Phaser view for Word Finder: a "roda huruf kata" OS 9x window on a teal
+ * dithered desk. Square raised letter cards sit on a pixel ring around a
+ * stamped shuffle centre, the swipe trail is a row of tick stamps, the
+ * mini-crossword fills a paper well above, and the running word plus bonus
+ * notices read in a paper pill with a shape stamp. Rules and progress live
+ * in logic.ts/session.ts; this scene renders a session snapshot and forwards
+ * pointer, keyboard and pad input. WordFinderAudio calls are kept as-is.
+ */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
 import { platform } from "../../core/platform";
 import { prefersReducedMotion } from "../../core/stores/settings";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { WordFinderAudio } from "./audio";
 import { CAMPAIGN_LEVELS, MAX_WHEEL, MIN_WORD_LENGTH, createSeededRandom, wheelCounts } from "./logic";
@@ -12,24 +41,147 @@ import {
   type WinResult,
 } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("word-finder");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xef4444;
+/* Cartridge desk plus OS 9x chrome: silver window, navy title bar, paper. */
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_LIGHT = VGA.blue;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const ACCENT_LIGHT = VGA.cyan;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const GOOD = VGA.green;
+const GOOD_LIGHT = VGA.lime;
+const GOOD_DEEP = MIX.deepGreen;
+const EMPTY_CELL = MIX.silverLight;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_ON_ACCENT = tokenValue("color-on-primary", "dark") || "#0b1120";
-
+const TITLE_H = 22;
+const DESKTOP_KEY = "word-finder-desktop";
 const LETTER_RADIUS = 30;
+
+/** Mini wheel stamped into the navy title bar: ring with three letter dots. */
+const TITLE_ICON: readonly string[] = [
+  "..#####..",
+  ".#.....#.",
+  "#.......#",
+  "#..o....#",
+  "#.......#",
+  "#....o..#",
+  "#.......#",
+  "#.o.....#",
+  "#.......#",
+  ".#.....#.",
+  "..#####..",
+];
+
+type UiSize = PixelTextSize;
+type NoticeTone = "info" | "error" | "success";
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/** Cell letter size is picked from the tested pixel steps only. */
+function letterSizeForCell(cell: number): UiSize {
+  if (cell >= 48) return 24;
+  if (cell >= 36) return 16;
+  if (cell >= 28) return 14;
+  return 12;
+}
+
+function pillTextSize(length: number): UiSize {
+  if (length > 18) return 12;
+  if (length > 11) return 14;
+  return 16;
+}
+
+/** White tick stamp on a solid square face at (x, y). */
+function drawTickStamp(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  size: number,
+  face: number,
+): void {
+  pixelRect(g, x, y, size, size, face);
+  const cx = x + Math.floor(size / 2);
+  const cy = y + Math.floor(size / 2);
+  const reach = Math.max(2, Math.floor(size / 3));
+  pixelLine(g, cx - reach, cy, cx - 1, cy + reach - 1, VGA.white, 2);
+  pixelLine(g, cx - 1, cy + reach - 1, cx + reach, cy - reach, VGA.white, 2);
+}
+
+/** White cross stamp centred at (cx, cy). */
+function drawCrossStamp(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  reach: number,
+  color: number,
+): void {
+  pixelLine(g, cx - reach, cy - reach, cx + reach, cy + reach, color, 2);
+  pixelLine(g, cx + reach, cy - reach, cx - reach, cy + reach, color, 2);
+}
+
+/** White exclamation stamp centred at (cx, cy). */
+function drawInfoStamp(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  color: number,
+): void {
+  pixelRect(g, cx - 1, cy - 6, 3, 8, color);
+  pixelRect(g, cx - 1, cy + 4, 3, 3, color);
+}
+
+/** Corner brackets framing a flashed cell. */
+function cornerBrackets(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  size: number,
+  color: number,
+): void {
+  const t = 2;
+  const len = Math.max(4, Math.min(10, Math.floor(size * 0.28)));
+  const x1 = x + size - 1;
+  const y1 = y + size - 1;
+  pixelRect(g, x, y, len, t, color);
+  pixelRect(g, x, y, t, len, color);
+  pixelRect(g, x1 - len, y, len, t, color);
+  pixelRect(g, x1 - t, y, t, len, color);
+  pixelRect(g, x, y1 - t, len, t, color);
+  pixelRect(g, x, y1 - len, t, len, color);
+  pixelRect(g, x1 - len, y1 - t, len, t, color);
+  pixelRect(g, x1 - t, y1 - len, t, len, color);
+}
+
+/** Three dotted squares along the foot of a card: reads as off by shape. */
+function dottedFootStrip(
+  g: Phaser.GameObjects.Graphics,
+  cx: number,
+  footY: number,
+  color: number,
+): void {
+  for (let i = 0; i < 3; i += 1) {
+    pixelRect(g, cx - 12 + i * 8, footY, 4, 3, color);
+  }
+}
+
+function syncZone(zone: Phaser.GameObjects.Zone, w: number, h: number): void {
+  zone.setSize(w, h);
+  const hitArea = zone.input?.hitArea;
+  if (hitArea instanceof Phaser.Geom.Rectangle) hitArea.setSize(w, h);
+}
 
 export interface WordFinderSceneHooks {
   onHelp: () => void;
@@ -38,16 +190,38 @@ export interface WordFinderSceneHooks {
   onLevels: () => void;
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface CellNode {
-  bg: Phaser.GameObjects.Rectangle;
+  container: Phaser.GameObjects.Container;
+  g: Phaser.GameObjects.Graphics;
   text: Phaser.GameObjects.Text;
   row: number;
   col: number;
+  size: number;
 }
 
 interface WheelNode {
-  circle: Phaser.GameObjects.Arc;
+  container: Phaser.GameObjects.Container;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
+  order: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Zone;
+  size: number;
+}
+
+interface ActionNode {
+  container: Phaser.GameObjects.Container;
+  g: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  zone: Phaser.GameObjects.Zone;
+  width: number;
+  height: number;
 }
 
 interface Point {
@@ -56,12 +230,22 @@ interface Point {
 }
 
 interface Metrics {
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  innerX: number;
+  innerY: number;
+  innerW: number;
+  innerH: number;
   cell: number;
   gap: number;
   gridLeft: number;
   gridTop: number;
   gridWidth: number;
   gridHeight: number;
+  gridPlate: Rect;
+  wheelPlate: Rect;
   pillY: number;
   pillLeft: number;
   pillRight: number;
@@ -69,9 +253,9 @@ interface Metrics {
   wheelX: number;
   wheelY: number;
   ring: number;
+  card: number;
+  centerRadius: number;
 }
-
-type NoticeTone = "info" | "error" | "success";
 
 /** Phaser view for Word Finder; rules and progress live in logic.ts/session.ts. */
 export class WordFinderScene extends Phaser.Scene {
@@ -80,28 +264,47 @@ export class WordFinderScene extends Phaser.Scene {
   private readonly hooks: WordFinderSceneHooks;
   private readonly audio = new WordFinderAudio();
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chromeG: Phaser.GameObjects.Graphics | null = null;
+  private ringG: Phaser.GameObjects.Graphics | null = null;
+  private trailG: Phaser.GameObjects.Graphics | null = null;
+
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
+
   private readonly cellNodes = new Map<number, CellNode>();
   private wheelNodes: WheelNode[] = [];
   private wheelPositions: Point[] = [];
   private readonly highlightCells = new Set<number>();
-  private trail: Phaser.GameObjects.Graphics | null = null;
-  private gridGfx: Phaser.GameObjects.Graphics | null = null;
-  private pillBg: Phaser.GameObjects.Rectangle | null = null;
+
+  private pillNode: ActionNode | null = null;
   private pillText: Phaser.GameObjects.Text | null = null;
-  private backspaceBg: Phaser.GameObjects.Rectangle | null = null;
-  private backspaceText: Phaser.GameObjects.Text | null = null;
-  private submitBg: Phaser.GameObjects.Rectangle | null = null;
-  private submitText: Phaser.GameObjects.Text | null = null;
-  private centerCircle: Phaser.GameObjects.Arc | null = null;
-  private centerLabel: Phaser.GameObjects.Text | null = null;
+  private backspaceNode: ActionNode | null = null;
+  private submitNode: ActionNode | null = null;
+  private centerNode: {
+    container: Phaser.GameObjects.Container;
+    g: Phaser.GameObjects.Graphics;
+    label: Phaser.GameObjects.Text;
+    zone: Phaser.GameObjects.Zone;
+  } | null = null;
 
   private metrics: Metrics = {
+    winX: 0,
+    winY: 0,
+    winW: 0,
+    winH: 0,
+    innerX: 0,
+    innerY: 0,
+    innerW: 0,
+    innerH: 0,
     cell: 40,
     gap: 2,
     gridLeft: 0,
     gridTop: 0,
     gridWidth: 0,
     gridHeight: 0,
+    gridPlate: { x: 0, y: 0, width: 0, height: 0 },
+    wheelPlate: { x: 0, y: 0, width: 0, height: 0 },
     pillY: 0,
     pillLeft: 0,
     pillRight: 0,
@@ -109,6 +312,8 @@ export class WordFinderScene extends Phaser.Scene {
     wheelX: 0,
     wheelY: 0,
     ring: 60,
+    card: 52,
+    centerRadius: 22,
   };
 
   private dragActive = false;
@@ -130,15 +335,33 @@ export class WordFinderScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(FIELD);
+    this.input.mouse?.disableContextMenu();
     this.reduceMotion =
       this.state.settings.reducedMotion || (typeof window !== "undefined" && prefersReducedMotion());
     this.audio.enabled = this.state.settings.sound;
 
-    this.gridGfx = this.add.graphics().setDepth(0);
-    this.trail = this.add.graphics().setDepth(1);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, FIELD, FIELD_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0)
+      .setDepth(-10);
+
+    this.chromeG = this.add.graphics().setDepth(0);
+    this.ringG = this.add.graphics().setDepth(1);
+    this.trailG = this.add.graphics().setDepth(2);
+
+    this.windowTitleText = this.makeText("WORD-FINDER.EXE", 12, TITLE_INK, { bold: true });
+    this.windowTitleText.setDepth(1);
+    this.windowMetaText = this.makeText("", 12, TITLE_INK, { bold: true, originX: 1 });
+    this.windowMetaText.setDepth(1);
+
     this.buildPill();
-    this.buildWheelCenter();
 
     this.bindInput();
     this.scale.on("resize", this.layout, this);
@@ -324,19 +547,103 @@ export class WordFinderScene extends Phaser.Scene {
     }
   }
 
+  /* ------------------------------ construction ---------------------------- */
+
+  private makeText(
+    content: string,
+    size: UiSize,
+    color: number,
+    options: {
+      family?: "ui" | "display";
+      bold?: boolean;
+      originX?: number;
+      originY?: number;
+    } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(
+      0,
+      0,
+      content,
+      pixelTextStyle(size, hex(color), { family: options.family, bold: options.bold }),
+    );
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
+  private makeZone(onDown: () => void): Phaser.GameObjects.Zone {
+    const zone = this.add.zone(0, 0, 10, 10).setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", onDown);
+    return zone;
+  }
+
+  private buildPill(): void {
+    const backspaceLabel = this.makeText("DEL", 12, INK, { bold: true, originX: 0.5, originY: 0.5 });
+    const backspaceZone = this.makeZone(() => {
+      if (!this.canPlay()) return;
+      this.state.removeLast();
+      this.render();
+    });
+    const backspaceG = this.add.graphics();
+    const backspaceContainer = this.add
+      .container(0, 0, [backspaceG, backspaceLabel, backspaceZone])
+      .setDepth(3);
+    this.backspaceNode = {
+      container: backspaceContainer,
+      g: backspaceG,
+      label: backspaceLabel,
+      zone: backspaceZone,
+      width: 44,
+      height: 44,
+    };
+
+    const pillZone = this.add.zone(0, 0, 10, 10);
+    const pillG = this.add.graphics();
+    this.pillText = this.makeText("", 16, INK, { bold: true, originY: 0.5 });
+    const pillContainer = this.add.container(0, 0, [pillG, this.pillText, pillZone]).setDepth(3);
+    this.pillNode = {
+      container: pillContainer,
+      g: pillG,
+      label: this.pillText,
+      zone: pillZone,
+      width: 10,
+      height: 44,
+    };
+
+    const submitLabel = this.makeText("SUBMIT", 12, TITLE_INK, { bold: true, originX: 0.5, originY: 0.5 });
+    const submitZone = this.makeZone(() => this.submitSelection());
+    const submitG = this.add.graphics();
+    const submitContainer = this.add.container(0, 0, [submitG, submitLabel, submitZone]).setDepth(3);
+    this.submitNode = {
+      container: submitContainer,
+      g: submitG,
+      label: submitLabel,
+      zone: submitZone,
+      width: 84,
+      height: 44,
+    };
+
+    this.buildWheelCenter();
+  }
+
+  private buildWheelCenter(): void {
+    const g = this.add.graphics();
+    const label = this.makeText("SHUF", 12, TITLE_INK, { bold: true, originX: 0.5, originY: 0.5 });
+    const zone = this.makeZone(() => this.shuffle());
+    const container = this.add.container(0, 0, [g, label, zone]).setDepth(4);
+    this.centerNode = { container, g, label, zone };
+  }
+
   /* ------------------------------ rendering ------------------------------ */
 
   private rebuild(): void {
     this.cancelNotice();
     this.highlightCells.clear();
     for (const node of this.cellNodes.values()) {
-      node.bg.destroy();
-      node.text.destroy();
+      node.container.destroy(true);
     }
     this.cellNodes.clear();
     for (const node of this.wheelNodes) {
-      node.circle.destroy();
-      node.label.destroy();
+      node.container.destroy(true);
     }
     this.wheelNodes = [];
     this.wheelPositions = [];
@@ -347,27 +654,32 @@ export class WordFinderScene extends Phaser.Scene {
       for (let col = 0; col < cols; col += 1) {
         if (this.state.level.grid[row]?.[col] === "#") continue;
         const index = row * cols + col;
-        const bg = this.add.rectangle(0, 0, 10, 10, SURFACE).setStrokeStyle(1, EDGE, 0.6).setDepth(2);
-        const text = this.add
-          .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "18px", color: TEXT_INK, fontStyle: "bold" })
-          .setOrigin(0.5)
-          .setDepth(3);
-        this.cellNodes.set(index, { bg, text, row, col });
+        const g = this.add.graphics();
+        const text = this.makeText("", 16, INK, {
+          family: "display",
+          bold: true,
+          originX: 0.5,
+          originY: 0.5,
+        });
+        const container = this.add.container(0, 0, [g, text]).setDepth(2);
+        this.cellNodes.set(index, { container, g, text, row, col, size: 10 });
       }
     }
 
     this.state.wheel.forEach((_, index) => {
-      const circle = this.add
-        .circle(0, 0, LETTER_RADIUS, SURFACE)
-        .setStrokeStyle(2, EDGE)
-        .setDepth(4)
-        .setInteractive(new Phaser.Geom.Circle(LETTER_RADIUS, LETTER_RADIUS, LETTER_RADIUS), Phaser.Geom.Circle.Contains);
-      circle.on("pointerdown", () => this.onLetterDown(index));
-      const label = this.add
-        .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "22px", color: TEXT_INK, fontStyle: "bold" })
-        .setOrigin(0.5)
-        .setDepth(5);
-      this.wheelNodes.push({ circle, label });
+      const g = this.add.graphics();
+      const label = this.makeText("", 24, INK, {
+        family: "display",
+        bold: true,
+        originX: 0.5,
+        originY: 0.5,
+      });
+      label.setPosition(0, -2);
+      const order = this.makeText("", 12, TITLE_INK, { bold: true });
+      order.setVisible(false);
+      const zone = this.makeZone(() => this.onLetterDown(index));
+      const container = this.add.container(0, 0, [g, label, order, zone]).setDepth(3);
+      this.wheelNodes.push({ container, g, label, order, zone, size: 10 });
       this.wheelPositions.push({ x: 0, y: 0 });
     });
 
@@ -384,69 +696,109 @@ export class WordFinderScene extends Phaser.Scene {
     const rows = this.state.level.grid.length;
     const cols = this.state.level.grid[0]?.length ?? 1;
     const count = Math.max(3, Math.min(MAX_WHEEL, this.state.wheel.length));
-    const margin = Phaser.Math.Clamp(Math.round(width * 0.025), 8, 18);
     const padBand = Math.min(140, Math.max(76, height * 0.16));
     const contentH = Math.max(240, height - padBand);
     const sideBySide = width >= 700 && width / height >= 1.05;
     const gap = 2;
     const pillH = 44;
 
+    const winX = 4;
+    const winY = 4;
+    const winW = Math.max(240, width - 8);
+    const winH = Math.max(220, contentH - 8);
+    const innerX = winX + 8;
+    const innerY = winY + TITLE_H + 8;
+    const innerW = Math.max(200, winW - 16);
+    const innerH = Math.max(160, winH - TITLE_H - 16);
+    const innerRight = innerX + innerW;
+
     const minRing = (LETTER_RADIUS * 2 + 6) / (2 * Math.sin(Math.PI / count));
     let ring = Math.max(minRing, LETTER_RADIUS * 1.55);
     let cell = 44;
-    let gridLeft = 0;
-    let gridTop = 0;
+    let gridLeft = innerX;
+    let gridTop = innerY + 6;
     let pillY = 0;
-    let pillLeft = margin;
-    let pillRight = width - margin;
-    let wheelX = width / 2;
+    let pillLeft = innerX;
+    let pillRight = innerRight;
+    let wheelX = Math.floor(width / 2);
     let wheelY = 0;
+    let gridPlate: Rect = { x: innerX, y: innerY, width: innerW, height: 0 };
+    let wheelPlate: Rect = { x: innerX, y: 0, width: innerW, height: 0 };
 
     if (sideBySide) {
-      const half = width / 2;
+      const halfGap = 8;
+      const leftW = Math.floor((innerW - halfGap) / 2);
+      const rightX = innerX + leftW + halfGap;
+      const rightW = innerW - leftW - halfGap;
       cell = Phaser.Math.Clamp(
-        Math.min((half - margin * 2 - gap * (cols - 1)) / cols, (contentH - margin * 2 - pillH - 24) / rows),
+        Math.min((leftW - 12 - gap * (cols - 1)) / cols, (innerH - 12) / rows),
         24,
         60,
       );
       const gridWidth = cols * cell + (cols - 1) * gap;
       const gridHeight = rows * cell + (rows - 1) * gap;
-      gridLeft = (half - gridWidth) / 2;
-      gridTop = (contentH - gridHeight) / 2;
-      pillLeft = half + margin;
-      pillRight = width - margin;
-      const wheelHalf = (width - half) / 2;
-      ring = Math.min(ring, Math.max(44, wheelHalf - LETTER_RADIUS - margin));
-      const totalH = pillH + 14 + (ring + LETTER_RADIUS) * 2;
-      const top = Math.max(margin, (contentH - totalH) / 2);
+      gridLeft = innerX + Math.floor((leftW - gridWidth) / 2);
+      gridTop = innerY + Math.max(6, Math.floor((innerH - gridHeight - 12) / 2) + 6);
+      gridPlate = { x: innerX, y: gridTop - 6, width: leftW, height: gridHeight + 12 };
+      pillLeft = rightX;
+      pillRight = innerRight;
+      ring = Math.min(ring, Math.max(44, rightW / 2 - LETTER_RADIUS - 8));
+      const wheelH = (ring + LETTER_RADIUS) * 2;
+      const plateH = wheelH + 12;
+      const totalH = pillH + 8 + plateH;
+      const top = innerY + Math.max(0, Math.floor((innerH - totalH) / 2));
       pillY = top;
-      wheelX = half + wheelHalf;
-      wheelY = top + pillH + 14 + ring + LETTER_RADIUS;
+      wheelPlate = { x: rightX, y: pillY + pillH + 8, width: rightW, height: plateH };
+      wheelX = rightX + Math.floor(rightW / 2);
+      wheelY = wheelPlate.y + 6 + ring + LETTER_RADIUS;
     } else {
-      cell = Phaser.Math.Clamp(Math.min((width - margin * 2 - gap * (cols - 1)) / cols, 56), 24, 56);
+      cell = Phaser.Math.Clamp(Math.min((innerW - gap * (cols - 1)) / cols, 56), 24, 56);
       for (let step = 0; step < 120; step += 1) {
         const gridHeight = rows * cell + (rows - 1) * gap;
-        const total = margin * 2 + gridHeight + 10 + pillH + 10 + (ring + LETTER_RADIUS) * 2;
-        if (total <= contentH) break;
+        const wheelH = (ring + LETTER_RADIUS) * 2;
+        const total = gridHeight + 12 + 10 + pillH + 8 + wheelH + 12;
+        if (total <= innerH) break;
         if (cell > 24) cell = Math.max(24, cell - 1);
         else if (ring > minRing) ring = Math.max(minRing, ring - 1);
         else break;
       }
       const gridWidth = cols * cell + (cols - 1) * gap;
       const gridHeight = rows * cell + (rows - 1) * gap;
-      gridLeft = (width - gridWidth) / 2;
-      gridTop = margin;
-      pillY = gridTop + gridHeight + 10;
-      wheelY = pillY + pillH + 12 + ring + LETTER_RADIUS;
+      gridLeft = innerX + Math.floor((innerW - gridWidth) / 2);
+      gridTop = innerY + 6;
+      gridPlate = { x: innerX, y: innerY, width: innerW, height: gridHeight + 12 };
+      pillY = gridPlate.y + gridPlate.height + 10;
+      pillLeft = innerX;
+      pillRight = innerRight;
+      const wheelH = (ring + LETTER_RADIUS) * 2;
+      wheelPlate = { x: innerX, y: pillY + pillH + 8, width: innerW, height: wheelH + 12 };
+      wheelX = innerX + Math.floor(innerW / 2);
+      wheelY = wheelPlate.y + 6 + ring + LETTER_RADIUS;
     }
 
+    const centerRadius = Phaser.Math.Clamp(Math.round(ring * 0.3), 18, 26);
+    const chord = 2 * ring * Math.sin(Math.PI / Math.max(3, count));
+    const cardByChord = clampInt(Math.floor(chord - 6), 36, 60);
+    const cardByCenter = clampInt(2 * (ring - centerRadius - 2), 36, 60);
+    const card = Math.min(cardByChord, cardByCenter, 60);
+
     this.metrics = {
+      winX,
+      winY,
+      winW,
+      winH,
+      innerX,
+      innerY,
+      innerW,
+      innerH,
       cell,
       gap,
       gridLeft,
       gridTop,
       gridWidth: cols * cell + (cols - 1) * gap,
       gridHeight: rows * cell + (rows - 1) * gap,
+      gridPlate,
+      wheelPlate,
       pillY,
       pillLeft,
       pillRight,
@@ -454,45 +806,151 @@ export class WordFinderScene extends Phaser.Scene {
       wheelX,
       wheelY,
       ring,
+      card,
+      centerRadius,
     };
 
+    this.desktop?.setSize(width, height);
+    this.windowTitleText?.setPosition(winX + 23, winY + 6);
+    this.windowMetaText?.setPosition(winX + winW - 9, winY + 6);
+
+    this.drawChrome();
+    this.drawRing();
     this.positionCells();
     this.positionWheel();
     this.positionPill();
-    this.drawGridFrame();
-    this.renderTrail();
+    this.render();
+  }
+
+  private drawChrome(): void {
+    const g = this.chromeG;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3, INK);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    const titleX = m.winX + 3;
+    const titleY = m.winY + 3;
+    const titleW = m.winW - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 2, INK);
+    stampSprite(g, TITLE_ICON, { "#": TITLE_INK, o: TITLE_INK }, titleX + 11, titleY + Math.floor(TITLE_H / 2), 1);
+
+    const plate = (rect: Rect): void => {
+      if (rect.width <= 24 || rect.height <= 24) return;
+      bevelRect(g, rect.x, rect.y, rect.width, rect.height, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      ditherFill(g, rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4, CHROME, EMPTY_CELL, DITHER.check25, 8);
+      fillPolygon(
+        g,
+        [
+          [rect.x + 6, rect.y + 6],
+          [rect.x + 22, rect.y + 6],
+          [rect.x + 6, rect.y + 22],
+        ],
+        ACCENT,
+      );
+      ditherPolygon(
+        g,
+        [
+          [rect.x + rect.width - 6, rect.y + rect.height - 6],
+          [rect.x + rect.width - 22, rect.y + rect.height - 6],
+          [rect.x + rect.width - 6, rect.y + rect.height - 22],
+        ],
+        ACCENT,
+      );
+    };
+    plate(m.gridPlate);
+    plate(m.wheelPlate);
+  }
+
+  /** Pixel ring around the wheel plus tick stamps between the letter cards. */
+  private drawRing(): void {
+    const g = this.ringG;
+    if (!g) return;
+    const m = this.metrics;
+    g.clear();
+    if (m.ring <= 4) return;
+    pixelEllipseOutline(g, m.wheelX, m.wheelY, m.ring, m.ring, TITLE, 2);
+    pixelEllipseOutline(g, m.wheelX, m.wheelY, Math.max(4, m.ring - 5), Math.max(4, m.ring - 5), VGA.gray, 1);
+
+    const count = Math.max(1, this.wheelNodes.length);
+    for (let index = 0; index < count; index += 1) {
+      const angle = -Math.PI / 2 + ((index + 0.5) * Math.PI * 2) / count;
+      const x = Math.round(m.wheelX + Math.cos(angle) * m.ring);
+      const y = Math.round(m.wheelY + Math.sin(angle) * m.ring);
+      pixelRect(g, x - 3, y - 3, 6, 6, TITLE);
+      pixelRect(g, x - 1, y - 1, 2, 2, VGA.white);
+    }
   }
 
   private positionCells(): void {
     const { cell, gap, gridLeft, gridTop } = this.metrics;
+    const letterSize = letterSizeForCell(cell);
     for (const node of this.cellNodes.values()) {
-      node.bg.setPosition(gridLeft + node.col * (cell + gap) + cell / 2, gridTop + node.row * (cell + gap) + cell / 2);
-      node.bg.setSize(cell, cell);
-      node.text
-        .setPosition(node.bg.x, node.bg.y)
-        .setFontSize(Math.max(12, Math.floor(cell * 0.46)));
+      node.size = Math.round(cell);
+      node.container.setPosition(
+        Math.round(gridLeft + node.col * (cell + gap) + cell / 2),
+        Math.round(gridTop + node.row * (cell + gap) + cell / 2),
+      );
+      node.text.setFontSize(letterSize).setPosition(0, -1);
     }
   }
 
   private positionWheel(): void {
-    const { wheelX, wheelY, ring } = this.metrics;
+    const { wheelX, wheelY, ring, card, centerRadius } = this.metrics;
     const count = this.wheelNodes.length;
+    const letterSize: UiSize = card >= 52 ? 24 : 16;
     this.wheelNodes.forEach((node, index) => {
       const angle = -Math.PI / 2 + (index * Math.PI * 2) / Math.max(1, count);
-      const x = wheelX + Math.cos(angle) * ring;
-      const y = wheelY + Math.sin(angle) * ring;
-      node.circle.setPosition(x, y);
-      node.label.setPosition(x, y);
+      const x = Math.round(wheelX + Math.cos(angle) * ring);
+      const y = Math.round(wheelY + Math.sin(angle) * ring);
+      node.size = card;
+      node.container.setPosition(x, y);
+      node.label.setFontSize(letterSize);
+      node.order.setPosition(-Math.floor(card / 2) + 4, -Math.floor(card / 2) + 3);
+      syncZone(node.zone, card, card);
       this.wheelPositions[index] = { x, y };
     });
-    this.centerCircle?.setPosition(wheelX, wheelY);
-    this.centerLabel?.setPosition(wheelX, wheelY);
-    const centerRadius = Phaser.Math.Clamp(ring * 0.3, 18, 26);
-    this.centerCircle?.setRadius(centerRadius);
-    if (this.centerCircle?.input) {
-      this.centerCircle.input.hitArea = new Phaser.Geom.Circle(centerRadius, centerRadius, centerRadius);
+
+    if (this.centerNode) {
+      this.centerNode.container.setPosition(wheelX, wheelY);
+      syncZone(this.centerNode.zone, centerRadius * 2, centerRadius * 2);
+      this.paintCenter();
     }
-    this.centerLabel?.setFontSize(Math.max(14, Math.round(centerRadius * 0.8)));
+  }
+
+  private paintCenter(): void {
+    const node = this.centerNode;
+    if (!node) return;
+    const r = this.metrics.centerRadius;
+    const g = node.g;
+    g.clear();
+    pixelEllipse(g, 3, 3, r, r, INK);
+    pixelEllipse(g, 0, 0, r, r, TITLE);
+    pixelEllipseOutline(g, 0, 0, r, r, ACCENT_LIGHT, 2);
+    const dot = Math.max(5, Math.floor(r * 0.55));
+    pixelRect(g, -dot - 1, -1, 3, 3, VGA.white);
+    pixelRect(g, dot - 2, -1, 3, 3, VGA.white);
+    pixelRect(g, -1, -dot - 1, 3, 3, VGA.white);
+    pixelRect(g, -1, dot - 1, 3, 3, VGA.white);
+    node.label.setPosition(0, 1);
   }
 
   private positionPill(): void {
@@ -500,25 +958,35 @@ export class WordFinderScene extends Phaser.Scene {
     const centerY = pillY + pillHeight / 2;
     const backspaceSize = 44;
     const submitWidth = 84;
-    this.backspaceBg?.setPosition(pillLeft + backspaceSize / 2, centerY).setSize(backspaceSize, pillHeight);
-    this.backspaceText?.setPosition(pillLeft + backspaceSize / 2, centerY);
-    this.submitBg?.setPosition(pillRight - submitWidth / 2, centerY).setSize(submitWidth, pillHeight);
-    this.submitText?.setPosition(pillRight - submitWidth / 2, centerY);
+    if (this.backspaceNode) {
+      this.backspaceNode.width = backspaceSize;
+      this.backspaceNode.height = pillHeight;
+      this.backspaceNode.container.setPosition(
+        Math.round(pillLeft + backspaceSize / 2),
+        Math.round(centerY),
+      );
+      syncZone(this.backspaceNode.zone, backspaceSize, pillHeight);
+    }
+    if (this.submitNode) {
+      this.submitNode.width = submitWidth;
+      this.submitNode.height = pillHeight;
+      this.submitNode.container.setPosition(
+        Math.round(pillRight - submitWidth / 2),
+        Math.round(centerY),
+      );
+      syncZone(this.submitNode.zone, submitWidth, pillHeight);
+    }
     const left = pillLeft + backspaceSize + 6;
     const right = pillRight - submitWidth - 6;
-    this.pillBg?.setPosition((left + right) / 2, centerY).setSize(Math.max(40, right - left), pillHeight);
-    this.pillText?.setPosition((left + right) / 2, centerY);
-  }
-
-  private drawGridFrame(): void {
-    const gfx = this.gridGfx;
-    if (!gfx) return;
-    const { gridLeft, gridTop, gridWidth, gridHeight } = this.metrics;
-    gfx.clear();
-    gfx.fillStyle(SURFACE, 0.45);
-    gfx.fillRoundedRect(gridLeft - 6, gridTop - 6, gridWidth + 12, gridHeight + 12, 10);
-    gfx.lineStyle(1, EDGE, 0.8);
-    gfx.strokeRoundedRect(gridLeft - 6, gridTop - 6, gridWidth + 12, gridHeight + 12, 10);
+    const pillW = Math.max(40, right - left);
+    if (this.pillNode) {
+      this.pillNode.width = pillW;
+      this.pillNode.height = pillHeight;
+      this.pillNode.container.setPosition(Math.round((left + right) / 2), Math.round(centerY));
+      syncZone(this.pillNode.zone, pillW, pillHeight);
+      this.pillText?.setPosition(-Math.floor(pillW / 2) + 32, 0);
+    }
+    this.renderPill();
   }
 
   private render(): void {
@@ -530,14 +998,55 @@ export class WordFinderScene extends Phaser.Scene {
 
   private renderGrid(): void {
     const filled = this.state.filledCells();
-    for (const [index, node] of this.cellNodes) {
-      const letter = filled.get(index) ?? "";
-      const flashing = this.highlightCells.has(index);
-      node.text.setText(letter);
-      node.text.setColor(letter ? TEXT_INK : TEXT_MUTED);
-      node.bg.setFillStyle(flashing ? SUCCESS : letter ? SURFACE_MUTED : SURFACE, 1);
-      node.bg.setStrokeStyle(flashing ? 2 : 1, flashing ? SUCCESS : letter ? ACCENT : EDGE, letter ? 1 : 0.6);
+    const foundCells = new Set<number>();
+    for (const word of this.state.found) {
+      for (const cell of this.state.cellsFor(word)) foundCells.add(cell);
     }
+    for (const [index, node] of this.cellNodes) {
+      this.paintCell(node, filled.get(index) ?? "", foundCells.has(index));
+    }
+  }
+
+  /**
+   * One crossword cell. Shape-coding, never colour alone: a target word that
+   * is filled stamps a tick in the corner, a hint-revealed letter carries
+   * corner dots, and a flashed cell gets corner brackets.
+   */
+  private paintCell(node: CellNode, letter: string, found: boolean): void {
+    const g = node.g;
+    const w = node.size;
+    g.clear();
+    if (w < 4) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(w / 2);
+    const flashing = this.highlightCells.has(node.row * (this.state.level.grid[0]?.length ?? 0) + node.col);
+    const revealedOnly = Boolean(letter) && !found;
+
+    wellRect(g, x, y, w, w, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: w >= 36 ? 2 : 1,
+    });
+    if (flashing) {
+      ditherFill(g, x + 2, y + 2, w - 4, w - 4, PAPER, GOOD_LIGHT, DITHER.check25, 2);
+      cornerBrackets(g, x, y, w, GOOD);
+    }
+    if (found && letter) {
+      const stamp = w >= 36 ? 14 : 12;
+      drawTickStamp(g, x + w - stamp - 2, y + 2, stamp, GOOD);
+      pixelRect(g, x + 4, y + w - 6, w - 8, 3, TITLE);
+    } else if (revealedOnly && w >= 28) {
+      const dot = 3;
+      const inset = 3;
+      pixelRect(g, x + inset, y + inset, dot, dot, VGA.gray);
+      pixelRect(g, x + w - inset - dot, y + inset, dot, dot, VGA.gray);
+      pixelRect(g, x + inset, y + w - inset - dot, dot, dot, VGA.gray);
+      pixelRect(g, x + w - inset - dot, y + w - inset - dot, dot, dot, VGA.gray);
+      pixelRect(g, x + 4, y + w - 6, w - 8, 3, VGA.gray);
+    }
+
+    node.text.setText(letter);
+    node.text.setColor(hex(revealedOnly ? INK_MUTED : INK));
   }
 
   private renderWheel(): void {
@@ -549,50 +1058,214 @@ export class WordFinderScene extends Phaser.Scene {
     }
     this.wheelNodes.forEach((node, index) => {
       const ch = this.state.wheel[index] ?? "";
-      const selected = this.state.selection.includes(index);
+      const orderPos = this.state.selection.indexOf(index);
+      const selected = orderPos >= 0;
       const exhausted = !selected && (used.get(ch) ?? 0) >= (counts.get(ch) ?? 0);
-      node.circle.setFillStyle(selected ? ACCENT : SURFACE, 1);
-      node.circle.setStrokeStyle(2, selected ? ACCENT : EDGE, 1);
-      node.circle.setAlpha(exhausted ? 0.35 : 1);
+      this.paintWheelCard(node, selected, exhausted);
       node.label.setText(ch.toUpperCase());
-      node.label.setColor(selected ? TEXT_ON_ACCENT : TEXT_INK);
-      node.label.setAlpha(exhausted ? 0.35 : 1);
+      node.order.setVisible(selected);
+      if (selected) node.order.setText(String(orderPos + 1));
     });
+  }
+
+  /**
+   * Raised paper card, stamped when swiped, sunken dotted card when every
+   * copy of the letter is already in the running word. The order number,
+   * tick stamp and foot bar carry the state, not colour alone.
+   */
+  private paintWheelCard(node: WheelNode, selected: boolean, exhausted: boolean): void {
+    const g = node.g;
+    const w = node.size;
+    g.clear();
+    if (w < 8) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(w / 2);
+
+    if (exhausted) {
+      wellRect(g, x, y, w, w, EMPTY_CELL, {
+        light: CHROME_LIGHT,
+        dark: VGA.gray,
+        thickness: 2,
+      });
+      drawCrossStamp(g, x + w - 11, y + 11, 4, INK_MUTED);
+      dottedFootStrip(g, 0, y + w - 9, INK_MUTED);
+      node.label.setColor(hex(INK_MUTED));
+      node.order.setColor(hex(INK_MUTED));
+      return;
+    }
+
+    hardShadow(g, x, y, w, w, 4, INK);
+    if (selected) {
+      bevelRect(g, x, y, w, w, {
+        fill: ACCENT,
+        light: ACCENT_LIGHT,
+        dark: TITLE,
+        thickness: 2,
+      });
+      bevelRect(g, x + 2, y + 2, w - 4, w - 4, {
+        light: ACCENT_LIGHT,
+        dark: TITLE,
+        thickness: 1,
+      });
+      drawTickStamp(g, x + w - 18, y + 4, 14, GOOD);
+      pixelRect(g, x + 4, y + w - 8, w - 8, 3, VGA.white);
+      node.label.setColor(hex(TITLE_INK));
+      node.order.setColor(hex(TITLE_INK));
+      return;
+    }
+
+    bevelRect(g, x, y, w, w, {
+      fill: PAPER,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + w - 8, w - 8, 3, TITLE);
+    node.label.setColor(hex(INK));
+    node.order.setColor(hex(INK_MUTED));
+  }
+
+  private paintActionButton(
+    node: ActionNode,
+    kind: "del" | "submit",
+    enabled: boolean,
+  ): void {
+    const g = node.g;
+    const w = node.width;
+    const h = node.height;
+    g.clear();
+    if (w <= 8 || h <= 8) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    if (!enabled) {
+      /* Sunken silver card with a dotted foot strip: off reads by shape. */
+      wellRect(g, x, y, w, h, EMPTY_CELL, {
+        light: CHROME_LIGHT,
+        dark: VGA.gray,
+        thickness: 2,
+      });
+      dottedFootStrip(g, 0, y + h - 9, INK_MUTED);
+      node.label.setColor(hex(INK_MUTED));
+      return;
+    }
+    if (kind === "submit") {
+      bevelRect(g, x, y, w, h, {
+        fill: TITLE,
+        light: TITLE_LIGHT,
+        dark: INK,
+        thickness: 2,
+      });
+      node.label.setColor(hex(TITLE_INK));
+      return;
+    }
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    node.label.setColor(hex(INK));
   }
 
   private renderPill(): void {
     const notice = this.notice;
     const word = this.state.selectionWord();
-    const text = notice?.text ?? word;
-    this.pillText?.setText(text);
-    this.pillText?.setColor(
-      notice ? (notice.tone === "error" ? "#fca5a5" : notice.tone === "success" ? "#86efac" : TEXT_ACCENT) : word ? TEXT_INK : TEXT_MUTED,
-    );
-    this.pillBg?.setStrokeStyle(2, notice?.tone === "error" ? DANGER : notice ? ACCENT : EDGE, 1);
-    this.pillBg?.setFillStyle(notice ? SURFACE_MUTED : SURFACE, 1);
-
     const hasSelection = this.state.selection.length > 0;
-    this.backspaceBg?.setAlpha(hasSelection ? 1 : 0.4);
-    this.backspaceText?.setAlpha(hasSelection ? 1 : 0.4);
-    this.submitBg?.setAlpha(hasSelection ? 1 : 0.4);
-    this.submitText?.setAlpha(hasSelection ? 1 : 0.4);
+
+    if (this.backspaceNode) {
+      this.paintActionButton(this.backspaceNode, "del", hasSelection);
+      this.backspaceNode.label.setPosition(0, hasSelection ? 0 : -2);
+    }
+    if (this.submitNode) {
+      this.paintActionButton(this.submitNode, "submit", hasSelection);
+      this.submitNode.label.setPosition(0, hasSelection ? 0 : -2);
+    }
+
+    const pill = this.pillNode;
+    if (!pill || !this.pillText) return;
+    const w = pill.width;
+    const h = pill.height;
+    if (w <= 8 || h <= 8) return;
+    const g = pill.g;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    g.clear();
+    wellRect(g, x, y, w, h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    if (notice?.tone === "error") {
+      bevelRect(g, x, y, w, h, { light: DANGER, dark: MIX.deepMaroon, thickness: 2 });
+    } else if (notice?.tone === "success") {
+      bevelRect(g, x, y, w, h, { light: GOOD_LIGHT, dark: GOOD_DEEP, thickness: 2 });
+    } else if (notice) {
+      bevelRect(g, x, y, w, h, { light: TITLE_LIGHT, dark: TITLE, thickness: 2 });
+    }
+
+    /* Tone stamp: tick for found words, cross for errors, bar for info. */
+    const boxSize = 20;
+    const boxX = x + 5;
+    const boxY = y + Math.floor((h - boxSize) / 2);
+    const cx = boxX + Math.floor(boxSize / 2);
+    const cy = y + Math.floor(h / 2);
+    const face = notice?.tone === "success" ? GOOD : notice?.tone === "error" ? DANGER : TITLE;
+    bevelRect(g, boxX, boxY, boxSize, boxSize, {
+      fill: face,
+      light: face === GOOD ? GOOD_LIGHT : face === DANGER ? VGA.red : TITLE_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    if (notice?.tone === "success") {
+      pixelLine(g, cx - 5, cy, cx - 1, cy + 4, VGA.white, 2);
+      pixelLine(g, cx - 1, cy + 4, cx + 5, cy - 4, VGA.white, 2);
+    } else if (notice?.tone === "error") {
+      drawCrossStamp(g, cx, cy, 4, VGA.white);
+    } else {
+      drawInfoStamp(g, cx, cy, VGA.white);
+    }
+
+    const text = notice?.text ?? (word || "SWIPE OR TYPE");
+    this.pillText.setText(text);
+    this.pillText.setFontSize(pillTextSize(text.length));
+    this.pillText.setColor(
+      hex(
+        notice
+          ? notice.tone === "error"
+            ? DANGER
+            : notice.tone === "success"
+              ? GOOD_DEEP
+              : TITLE
+          : word
+            ? INK
+            : INK_MUTED,
+      ),
+    );
   }
 
   private renderTrail(): void {
-    const gfx = this.trail;
+    const gfx = this.trailG;
     if (!gfx) return;
     gfx.clear();
     const points = this.state.selection
       .map((index) => this.wheelPositions[index])
       .filter((point): point is Point => point !== undefined);
     if (points.length < 2) return;
-    gfx.lineStyle(6, ACCENT, 0.45);
-    gfx.beginPath();
-    const first = points[0];
-    if (!first) return;
-    gfx.moveTo(first.x, first.y);
-    for (const point of points.slice(1)) gfx.lineTo(point.x, point.y);
-    gfx.strokePath();
+    for (let i = 0; i + 1 < points.length; i += 1) {
+      const from = points[i];
+      const to = points[i + 1];
+      if (!from || !to) continue;
+      pixelLine(gfx, from.x, from.y, to.x, to.y, TITLE, 4);
+      const dist = Math.hypot(to.x - from.x, to.y - from.y);
+      const steps = Math.floor(dist / 16);
+      for (let s = 1; s < steps; s += 1) {
+        const t = s / steps;
+        const x = Math.round(from.x + (to.x - from.x) * t);
+        const yy = Math.round(from.y + (to.y - from.y) * t);
+        pixelRect(gfx, x - 4, yy - 4, 8, 8, TITLE);
+        pixelRect(gfx, x - 1, yy - 1, 2, 2, VGA.white);
+      }
+    }
   }
 
   /* -------------------------------- effects ------------------------------ */
@@ -611,7 +1284,7 @@ export class WordFinderScene extends Phaser.Scene {
 
   private shake(): void {
     if (this.reduceMotion) return;
-    const target = this.pillBg;
+    const target = this.pillNode?.container;
     if (!target) return;
     const origin = target.x;
     this.tweens.add({
@@ -628,16 +1301,18 @@ export class WordFinderScene extends Phaser.Scene {
     if (this.reduceMotion) return;
     const width = this.scale.width;
     const random = createSeededRandom((this.state.levelIndex * 7919 + this.state.foundCount) >>> 0);
-    const colors = [ACCENT, SUCCESS, WARNING];
+    const colors = [ACCENT, REWARD, DANGER];
     for (let i = 0; i < 26; i += 1) {
       const x = width / 2 + (random() - 0.5) * 140;
       const y = this.metrics.gridTop + this.metrics.gridHeight / 2;
-      const dot = this.add.circle(x, y, 3 + random() * 4, colors[i % colors.length] ?? ACCENT).setDepth(30);
+      const size = 4 + Math.floor(random() * 4);
+      const dot = this.add.graphics().setDepth(30);
+      pixelRect(dot, 0, 0, size, size, colors[i % colors.length] ?? ACCENT);
+      dot.setPosition(Math.round(x), Math.round(y));
       this.tweens.add({
         targets: dot,
-        x: x + (random() - 0.5) * width * 0.85,
-        y: y + 40 + random() * 180,
-        alpha: 0,
+        x: Math.round(x + (random() - 0.5) * width * 0.85),
+        y: Math.round(y + 40 + random() * 180),
         duration: 650 + random() * 550,
         ease: "Cubic.easeOut",
         onComplete: () => dot.destroy(),
@@ -719,40 +1394,6 @@ export class WordFinderScene extends Phaser.Scene {
     this.input.on("pointermove", this.onPointerMove, this);
     this.input.on("pointerup", this.onPointerUp, this);
     window.addEventListener("keydown", this.captureLetter, true);
-
-    this.centerCircle?.on("pointerdown", () => this.shuffle());
-    this.backspaceBg?.on("pointerdown", () => {
-      if (!this.canPlay()) return;
-      this.state.removeLast();
-      this.render();
-    });
-    this.submitBg?.on("pointerdown", () => this.submitSelection());
-  }
-
-  private buildPill(): void {
-    this.backspaceBg = this.add.rectangle(0, 0, 44, 44, SURFACE).setStrokeStyle(1, EDGE).setDepth(4).setInteractive({ useHandCursor: true });
-    this.backspaceText = this.add
-      .text(0, 0, "⌫", { fontFamily: UI_FONT, fontSize: "20px", color: TEXT_INK })
-      .setOrigin(0.5)
-      .setDepth(5);
-    this.pillBg = this.add.rectangle(0, 0, 10, 44, SURFACE).setStrokeStyle(2, EDGE).setDepth(4);
-    this.pillText = this.add
-      .text(0, 0, "", { fontFamily: MONO_FONT, fontSize: "18px", color: TEXT_INK, fontStyle: "bold" })
-      .setOrigin(0.5)
-      .setDepth(5);
-    this.submitBg = this.add.rectangle(0, 0, 84, 44, ACCENT).setDepth(4).setInteractive({ useHandCursor: true });
-    this.submitText = this.add
-      .text(0, 0, "SUBMIT", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_ON_ACCENT, fontStyle: "bold" })
-      .setOrigin(0.5)
-      .setDepth(5);
-  }
-
-  private buildWheelCenter(): void {
-    this.centerCircle = this.add.circle(0, 0, 22, SURFACE_MUTED).setStrokeStyle(1, EDGE).setDepth(4).setInteractive({ useHandCursor: true });
-    this.centerLabel = this.add
-      .text(0, 0, "⇄", { fontFamily: UI_FONT, fontSize: "18px", color: TEXT_ACCENT, fontStyle: "bold" })
-      .setOrigin(0.5)
-      .setDepth(5);
   }
 
   private onLetterDown(index: number): void {
@@ -853,5 +1494,8 @@ export class WordFinderScene extends Phaser.Scene {
     this.shell.setChip("coins", String(state.coins));
     this.shell.setChip("words", `${state.foundCount}/${state.targetCount}`);
     this.shell.setChip("bonus", `${state.bonusFound.size}/${state.bonusTotal}`);
+    this.windowMetaText?.setText(
+      state.levelIndex > CAMPAIGN_LEVELS ? `LV ${state.levelIndex}+` : `LV ${state.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
   }
 }

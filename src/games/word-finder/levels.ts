@@ -2,8 +2,9 @@
  * Campaign data for word-finder. Levels 1-100 are the static wheels in the
  * LEVELS block; 101+ is the deterministic endless generator from logic.ts.
  *
- * The block between the markers is generated and checked by
- * tools/build-word-finder-levels.mjs - run that tool instead of editing it.
+ * The block between the markers is a frozen snapshot (its former generator
+ * was retired with the top-level tools/ folder); edit it directly and re-run
+ * the word-finder tests when a level must change.
  */
 import { getLevel, staticLevels } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";

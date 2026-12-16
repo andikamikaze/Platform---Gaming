@@ -70,11 +70,13 @@ function helpBody(): HTMLElement {
       "Click an idle truck in the DEPOT panel (top right) to upgrade it.",
       "Beli Truk buys a new level-1 truck; Hari Berikutnya processes deliveries and starts the next day.",
       "B buy · Space/Enter next day · 1-5 assign route · R restart · N next level · H help · C cheats · P pause.",
+      "On touch screens use the pad buttons: Beli Truk and Hari Berikutnya.",
     ]),
     section("Routes & trucks", [
       "Every route has a payout and a duration. Higher truck levels finish routes faster (level 2 = 1.25x, level 3 = 1.5x, ...).",
       "Some routes require a level-2+ truck. Route payouts change per level with the market modifiers.",
       "Short routes pay back fast; long routes need a stronger truck so they do not stall.",
+      "Idle trucks wait in the DEPOT panel; a truck on a route is stamped on the map until its delivery finishes.",
     ]),
     section("Tips", [
       "Only buy a truck when enough days remain to earn the price back.",
@@ -96,6 +98,7 @@ export const truckEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "day", label: "DAY", initial: "1/6" },

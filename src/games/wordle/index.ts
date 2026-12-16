@@ -18,11 +18,12 @@ const meta: GameMeta = {
   category: "words",
   catLabel: "Word",
   description:
-    "Guess the hidden five-letter word in six tries across 100 handcrafted levels, then endless levels from 101+. Green is the right spot, yellow another spot, grey not in the word.",
+    "Guess the hidden five-letter word in six tries across 100 handcrafted levels, then endless levels from 101+. A tick stamp is the right spot, a dot is in the word elsewhere, a cross is absent.",
   modes: ["solo", "room"],
   layouts: ["single"],
   maxPlayers: 4,
   hiddenInfo: false,
+  pixelArt: true,
   hud: [
     { key: "level", label: "LEVEL", initial: "1" },
     { key: "tries", label: "TRIES", initial: `1/${BASE_TRIES}` },
@@ -31,8 +32,8 @@ const meta: GameMeta = {
   pad: {
     dpad: false,
     actions: [
-      { id: "hint", label: "?" },
-      { id: "restart", label: "\u21bb" },
+      { id: "hint", label: "Hint" },
+      { id: "restart", label: "Restart" },
     ],
   },
 };
@@ -57,11 +58,12 @@ function exampleRow(): HTMLElement {
     ["E", "no"],
   ];
   for (const [letter, kind] of cells) {
-    const background = kind === "ok" ? "#16a34a" : kind === "near" ? "#d97706" : "#a8a29e";
+    const background = kind === "ok" ? "#008000" : kind === "near" ? "#ffff00" : "#404040";
+    const foreground = kind === "near" ? "#000000" : "#ffffff";
     row.append(
       h("span", {
         text: letter,
-        style: `display:grid;place-items:center;width:34px;height:34px;border-radius:8px;font-weight:800;color:#fff;background:${background}`,
+        style: `display:grid;place-items:center;width:34px;height:34px;font-weight:800;color:${foreground};background:${background}`,
       }),
     );
   }
@@ -73,19 +75,19 @@ function helpBody(): HTMLElement {
   wrap.append(
     section("Rules", [
       "Guess the hidden five-letter English word. You have six tries by default (some levels allow five).",
-      "Green = right letter in the right spot. Yellow = the letter is in the word somewhere else. Grey = the letter is not in the word.",
+      "Tick stamp = right letter in the right spot. Dot with an underline = the letter is in the word somewhere else. Cross stamp = the letter is not in the word. The same stamps appear on the tiles and on the keyboard keys.",
       "After two wrong guesses a hint appears automatically (first letter and vowel count; the last letter joins after four wrong guesses).",
       "Cheats are available, but a level won with cheats does not save campaign progress.",
     ]),
     h("h3", { text: "Example" }),
     exampleRow(),
     h("p", {
-      text: "Answer CABIN, guess CRANE: C is green (exact), A and N are yellow (present but elsewhere), R and E are grey (absent).",
+      text: "Answer CABIN, guess CRANE: C has a tick (exact spot), A and N have a dot and underline (in the word, elsewhere), R and E have a cross (absent).",
     }),
     section("Controls", [
-      "Type letters on a physical keyboard or tap the on-screen keyboard. Enter submits, Backspace deletes.",
+      "Type letters on a physical keyboard or tap the on-screen keys. DEL erases a letter, ENTER submits the guess; Backspace works on a physical keyboard too.",
       "H or ? opens this guide (Shift+H while typing), Shift+C opens cheats, Shift+R restarts while typing.",
-      "P or Esc pauses. The ? and restart buttons on the touch pad show a hint and restart the level.",
+      "Esc pauses (while typing, P is a letter). The Hint and Restart buttons on the touch pad show a hint and restart the level.",
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted campaign; 101+ is the endless generator.",

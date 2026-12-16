@@ -111,18 +111,21 @@ function helpBody(): HTMLElement {
     section("Movement", [
       "Desktop: WASD / arrows, or hold and drag the mouse on the court.",
       "Mobile: the virtual d-pad, or hold and drag a finger on the court.",
+      "On your serve, press and drag to aim before you release.",
     ]),
     section("Hitting", [
       "Space / tap-release / the SWING pad button. The ball must be in reach and on your side.",
-      "High contact = smash, low contact = lob. Hold Up while hitting for a lob, Down for a drop shot.",
+      "High contact = smash, low contact = lob. Hold Up while hitting for a lob, Down for a drop shot (pad Up/Down works too).",
       "The white marker shows where the ball is coming down.",
     ]),
     section("Serving", [
       "Hold Space / SWING / touch to charge, release in the green zone (45-85%).",
-      "Left/right (or drag) places the serve. Power above 92% is a fault.",
+      "Left/right (or drag) places the serve. The serve marker shows FAULT above ~92% power.",
+      "The target ring shows where the serve lands: a dot is in, a cross is a fault.",
       "Two faults and the point goes to the opponent.",
     ]),
     section("Levels & score", [
+      "HUD: SCORE points \u00b7 GAMES games in the set \u00b7 STATE deuce / advantage / second serve \u00b7 SERVE who serves.",
       "Levels 1-100 are the handcrafted legacy campaign; 101+ is the deterministic endless generator.",
       "Win the set to unlock the next level. Your best level is saved in the gamespace.v2.tennis namespace.",
       "Each level sets the surface (hard, clay, grass) and the CPU's speed, reaction, error and style.",
@@ -130,6 +133,10 @@ function helpBody(): HTMLElement {
     section("Keys & pad", [
       "H help \u00b7 C cheats \u00b7 I hint \u00b7 P pause \u00b7 R restart \u00b7 [ ] previous / next level \u00b7 B pad.",
       "The touch pad appears automatically on touch devices; SWING serves and hits while the d-pad moves and aims.",
+    ]),
+    section("Private room", [
+      "Two players share the match, one per side; the invite code joins the same court.",
+      "Cheats stay off in online rooms; the HUD shows ONLINE instead of a level number.",
     ]),
   );
 }
@@ -146,6 +153,7 @@ export const tennisGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SCORE", initial: "0 \u00b7 0" },

@@ -1,11 +1,28 @@
 /*
  * Phaser view for Blackjack. Rules, dealer AI and the table engine live in
  * logic.ts; campaign/progress in levels.ts/session.ts. This file draws the
- * felt, cards and chips and turns pointer, keyboard and touch-pad input into
- * table actions.
+ * felt, cards and chips in the shared pixel kit and turns pointer, keyboard
+ * and touch-pad input into table actions.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CHIPS,
@@ -18,24 +35,86 @@ import {
 } from "./logic";
 import { BlackjackSession, type BlackjackLevelResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0b1120;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x34d399;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xf87171;
+const C = cartridge("blackjack");
 
-const FELT = 0x0f3d2e;
-const FELT_EDGE = 0x1f6f4a;
-const CARD_FACE = 0xf8fafc;
-const CARD_EDGE = 0xcbd5e1;
-const CARD_BACK = 0x312e81;
-const CARD_BACK_INNER = 0x818cf8;
-const CARD_RED = "#dc2626";
-const CARD_BLACK = "#1c1917";
+/* Table room, felt, rail and chrome, all in discrete VGA steps. */
+const WALL = MIX.deepTeal;
+const WALL_DEEP = MIX.night;
+const FELT = VGA.green;
+const FELT_DEEP = MIX.deepGreen;
+const RAIL = MIX.brown;
+const RAIL_LIGHT = MIX.brownLight;
+const RAIL_DARK = MIX.deepMaroon;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const CARD_RED = VGA.red;
+const CARD_BLACK = VGA.black;
+const CARD_BACK = VGA.navy;
+const CARD_BACK_EDGE = VGA.blue;
+const GOLD = C.reward;
+
+const TEXT = {
+  white: hex(VGA.white),
+  black: hex(VGA.black),
+  muted: hex(MIX.inkMuted),
+  navy: hex(VGA.navy),
+  red: hex(VGA.red),
+  maroon: hex(VGA.maroon),
+  lime: hex(VGA.lime),
+  cyan: hex(VGA.cyan),
+  green: hex(VGA.green),
+  deepGreen: hex(MIX.deepGreen),
+  olive: hex(MIX.deepOlive),
+  silver: hex(MIX.silverLight),
+  gold: hex(GOLD),
+} as const;
+
+/* 7x7 suit pips, stamped instead of typed so they stay chunky at any size. */
+const SUIT_PIPS: ReadonlyArray<readonly string[]> = [
+  // Spade.
+  ["...o...", "..ooo..", ".ooooo.", "ooooooo", ".ooooo.", "...o...", "..ooo.."],
+  // Heart.
+  [".oo.oo.", "ooooooo", "ooooooo", ".ooooo.", "..ooo..", "...o..."],
+  // Diamond.
+  ["...o...", "..ooo..", ".ooooo.", "ooooooo", ".ooooo.", "..ooo..", "...o..."],
+  // Club.
+  ["..ooo..", "..ooo..", ".ooooo.", "ooooooo", ".ooooo.", "...o...", "..ooo.."],
+];
 
 const RESULT_DELAY = 450;
+
+/** Clamp arbitrary layout sizes onto the tested pixel-font steps. */
+function snapTextSize(size: number): PixelTextSize {
+  if (size <= 13) return 12;
+  if (size <= 15) return 14;
+  if (size <= 20) return 16;
+  if (size <= 28) return 24;
+  return 32;
+}
+
+/** Trim a line to the well it has to live in; "..." keeps it honest. */
+function fitText(value: string, maxChars: number): string {
+  if (maxChars <= 3) return "";
+  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 3)}...`;
+}
+
+/** Casino chip colours per denomination, kept inside the VGA set. */
+function chipColor(value: number): number {
+  if (value >= 100) return VGA.black;
+  if (value >= 50) return VGA.red;
+  if (value >= 25) return VGA.green;
+  return VGA.blue;
+}
+
+function chipDark(value: number): number {
+  if (value >= 100) return MIX.deepGray;
+  if (value >= 50) return MIX.deepMaroon;
+  if (value >= 25) return MIX.deepGreen;
+  return VGA.navy;
+}
 
 export interface BlackjackSceneHooks {
   onHelp: () => void;
@@ -68,6 +147,7 @@ export class BlackjackScene extends Phaser.Scene {
   private readonly hooks: BlackjackSceneHooks;
   private readonly session: BlackjackSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private tableLayer: Phaser.GameObjects.Container | null = null;
   private dealerLayer: Phaser.GameObjects.Container | null = null;
   private playerLayer: Phaser.GameObjects.Container | null = null;
@@ -98,17 +178,25 @@ export class BlackjackScene extends Phaser.Scene {
   /* -------------------------------- lifecycle ----------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
+    this.wall = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "blackjack-wall", WALL_DEEP, WALL, DITHER.check25, 2),
+      )
+      .setOrigin(0)
+      .setDepth(0);
     this.tableLayer = this.add.container(0, 0).setDepth(1);
     this.dealerLayer = this.add.container(0, 0).setDepth(2);
     this.playerLayer = this.add.container(0, 0).setDepth(3);
     this.controlsLayer = this.add.container(0, 0).setDepth(4);
     this.toastText = this.add
       .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: "#ffffff",
-        backgroundColor: "#0f172a",
+        ...pixelTextStyle(12, hex(VGA.white), { bold: true }),
+        backgroundColor: hex(VGA.black),
         padding: { left: 12, right: 12, top: 6, bottom: 6 },
         align: "center",
       })
@@ -241,7 +329,7 @@ export class BlackjackScene extends Phaser.Scene {
     if (!text) return;
     this.toastTimer?.remove(false);
     text.setText(message).setVisible(true).setAlpha(1);
-    text.setPosition(this.scale.width / 2, this.metrics().tableTop + 20);
+    text.setPosition(Math.round(this.scale.width / 2), Math.round(this.metrics().middleTop - 70));
     this.toastTimer = this.time.delayedCall(2200, () => {
       this.toastTimer = null;
       text.setVisible(false);
@@ -352,15 +440,16 @@ export class BlackjackScene extends Phaser.Scene {
     const height = this.scale.height;
     const unit = Math.max(0.7, Math.min(1.2, Math.min(width / 760, height / 620)));
     const margin = 10;
-    const controlsHeight = 118 * unit;
+    const controlsHeight = 128 * unit;
     const controlsTop = height - controlsHeight;
     const tableTop = margin;
     const tableBottom = controlsTop - 6;
-    const dealerTop = tableTop + 10 * unit;
-    const dealerCards = dealerTop + 20 * unit;
-    const playerHeight = 116 * unit;
-    const playerTop = tableBottom - playerHeight;
-    const playerCards = playerTop + 20 * unit;
+    const dealerTop = tableTop + Math.round(18 * unit);
+    const dealerCards = dealerTop + 24;
+    const playerCardHeight = Math.round(54 * unit * 1.4);
+    const playerTop = tableBottom - (playerCardHeight + 50);
+    const playerCards = playerTop + 24;
+    const dealerCardHeight = Math.round(52 * unit * 1.4);
     return {
       width,
       height,
@@ -370,7 +459,7 @@ export class BlackjackScene extends Phaser.Scene {
       tableBottom,
       dealerTop,
       dealerCards,
-      middleTop: (dealerCards + playerTop) / 2,
+      middleTop: Math.round((dealerCards + dealerCardHeight + playerTop) / 2),
       playerTop,
       playerCards,
       controlsTop,
@@ -382,6 +471,7 @@ export class BlackjackScene extends Phaser.Scene {
   private render(): void {
     const state = this.session.state;
     if (!state || !this.ready) return;
+    this.wall?.setSize(this.scale.width, this.scale.height);
     for (const layer of [this.tableLayer, this.dealerLayer, this.playerLayer, this.controlsLayer]) {
       layer?.removeAll(true);
     }
@@ -392,6 +482,7 @@ export class BlackjackScene extends Phaser.Scene {
     this.renderControls(state, metrics);
   }
 
+  /** One text factory so every label snaps to the tested pixel-font steps. */
   private text(
     layer: Phaser.GameObjects.Container,
     x: number,
@@ -401,17 +492,16 @@ export class BlackjackScene extends Phaser.Scene {
     color: string,
     originX = 0,
     originY = 0,
+    family: "ui" | "display" = "ui",
   ): Phaser.GameObjects.Text {
     const label = this.add
-      .text(x, y, value, {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(9, Math.round(size))}px`,
-        color,
-      })
+      .text(Math.round(x), Math.round(y), value, pixelTextStyle(snapTextSize(size), color, { family }))
       .setOrigin(originX, originY);
     layer.add(label);
     return label;
   }
+
+  /* --------------------------------- cards -------------------------------- */
 
   private card(
     layer: Phaser.GameObjects.Container,
@@ -422,43 +512,109 @@ export class BlackjackScene extends Phaser.Scene {
     card: Card | null,
     faceUp: boolean,
   ): void {
-    const graphics = this.add.graphics();
-    layer.add(graphics);
-    const radius = Math.max(3, width * 0.09);
+    const g = this.add.graphics();
+    layer.add(g);
+    const w = Math.max(12, Math.round(width));
+    const h = Math.max(18, Math.round(height));
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const notch = Math.max(1, Math.min(3, Math.floor(w / 10)));
+    const border = Math.max(1, Math.min(3, Math.floor(w / 18)));
+
+    // Notched-corner card silhouette instead of a rounded rect.
+    const shape = (color: number, inset: number): void => {
+      const left = px + inset;
+      const top = py + inset;
+      const sw = w - inset * 2;
+      const sh = h - inset * 2;
+      if (sw <= 2 || sh <= 2) return;
+      const n = Math.min(notch, Math.floor(Math.min(sw, sh) / 2));
+      pixelRect(g, left + n, top, sw - n * 2, n, color);
+      pixelRect(g, left, top + n, sw, sh - n * 2, color);
+      pixelRect(g, left + n, top + sh - n, sw - n * 2, n, color);
+    };
+
+    shape(INK, 0);
+
     if (!faceUp || !card) {
-      graphics.fillStyle(CARD_BACK, 1);
-      graphics.fillRoundedRect(x, y, width, height, radius);
-      graphics.lineStyle(1.2, CARD_BACK_INNER, 0.9);
-      graphics.strokeRoundedRect(x + width * 0.1, y + height * 0.07, width * 0.8, height * 0.86, radius * 0.7);
-      graphics.fillStyle(CARD_BACK_INNER, 0.9);
-      graphics.fillCircle(x + width / 2, y + height / 2, Math.max(3, width * 0.14));
+      shape(CARD_BACK, border);
+      if (w >= 24 && h >= 30) {
+        const inset = border + 3;
+        const innerW = w - inset * 2;
+        const innerH = h - inset * 2;
+        if (innerW > 4 && innerH > 4) {
+          pixelRect(g, px + inset, py + inset, innerW, 1, CARD_BACK_EDGE);
+          pixelRect(g, px + inset, py + inset + innerH - 1, innerW, 1, CARD_BACK_EDGE);
+          pixelRect(g, px + inset, py + inset, 1, innerH, CARD_BACK_EDGE);
+          pixelRect(g, px + inset + innerW - 1, py + inset, 1, innerH, CARD_BACK_EDGE);
+          for (let yy = py + inset + 3; yy < py + h - inset - 2; yy += 5) {
+            const phase = Math.floor((yy - py) / 5) % 2 === 0 ? 0 : 3;
+            for (let xx = px + inset + 3 + phase; xx < px + w - inset - 2; xx += 6) {
+              pixelRect(g, xx, yy, 2, 2, CARD_BACK_EDGE);
+            }
+          }
+        }
+      }
+      stampSprite(g, SUIT_PIPS[2] ?? [], { o: VGA.white }, px + w / 2, py + h / 2, w >= 40 ? 2 : 1);
       return;
     }
 
-    graphics.fillStyle(CARD_FACE, 1);
-    graphics.fillRoundedRect(x, y, width, height, radius);
-    graphics.lineStyle(1.2, CARD_EDGE, 1);
-    graphics.strokeRoundedRect(x, y, width, height, radius);
+    shape(PAPER, border);
 
     const red = card.s === 1 || card.s === 2;
     const color = red ? CARD_RED : CARD_BLACK;
+    const rankSize: PixelTextSize = w >= 48 ? 16 : 12;
     const rank = this.add
-      .text(x + width * 0.14, y + height * 0.05, rankText(card.r), {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(9, Math.round(width * 0.3))}px`,
-        fontStyle: "bold",
-        color,
-      })
+      .text(px + border + 2, py + border, rankText(card.r), pixelTextStyle(rankSize, hex(color), { bold: true }))
       .setOrigin(0, 0);
-    const suit = this.add
-      .text(x + width / 2, y + height * 0.62, SUIT_CHARS[card.s] ?? "?", {
-        fontFamily: "monospace",
-        fontSize: `${Math.max(12, Math.round(width * 0.52))}px`,
-        color,
-      })
-      .setOrigin(0.5);
     layer.add(rank);
-    layer.add(suit);
+
+    if (h >= 30) {
+      stampSprite(
+        g,
+        SUIT_PIPS[card.s] ?? [],
+        { o: color },
+        px + border + Math.round(rankSize / 2) + 1,
+        py + border + rankSize + 10,
+        w >= 48 ? 2 : 1,
+      );
+    }
+    if (w >= 44 && h >= 52) {
+      stampSprite(
+        g,
+        SUIT_PIPS[card.s] ?? [],
+        { o: color },
+        px + w / 2,
+        py + h - Math.round(h * 0.22),
+        Math.max(2, Math.floor(w / 18)),
+      );
+    }
+  }
+
+  private emptyHand(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    cardWidth: number,
+    cardHeight: number,
+    available: number,
+  ): void {
+    const gap = 6;
+    const totalW = cardWidth * 2 + gap;
+    const left = Math.round(x + (available - totalW) / 2);
+    const g = this.add.graphics();
+    layer.add(g);
+    for (let index = 0; index < 2; index += 1) {
+      const px = left + index * (cardWidth + gap);
+      bevelRect(g, px, y, cardWidth, cardHeight, {
+        raised: false,
+        fill: FELT_DEEP,
+        light: INK,
+        dark: FELT,
+        thickness: 2,
+      });
+      stampSprite(g, SUIT_PIPS[0] ?? [], { o: FELT }, px + cardWidth / 2, y + cardHeight / 2, 1);
+    }
   }
 
   private hand(
@@ -472,20 +628,21 @@ export class BlackjackScene extends Phaser.Scene {
     hideIndex: number,
     revealHidden: boolean,
   ): void {
+    const top = Math.round(y);
     if (cards.length === 0) {
-      const graphics = this.add.graphics();
-      graphics.lineStyle(1, EDGE, 0.9);
-      graphics.strokeRoundedRect(x, y, cardWidth, cardHeight, 5);
-      graphics.strokeRoundedRect(x + cardWidth + 6, y, cardWidth, cardHeight, 5);
-      layer.add(graphics);
+      this.emptyHand(layer, x, top, cardWidth, cardHeight, available);
       return;
     }
     const gap = 6;
     const step =
-      cards.length > 1 ? Math.min(cardWidth + gap, Math.max(cardWidth * 0.35, (available - cardWidth) / (cards.length - 1))) : 0;
+      cards.length > 1
+        ? Math.min(cardWidth + gap, Math.max(cardWidth * 0.35, (available - cardWidth) / (cards.length - 1)))
+        : 0;
+    const totalW = cardWidth + step * (cards.length - 1);
+    const left = Math.round(x + (available - totalW) / 2);
     cards.forEach((card, index) => {
       const faceUp = index !== hideIndex || revealHidden;
-      this.card(layer, x + index * step, y, cardWidth, cardHeight, card, faceUp);
+      this.card(layer, left + index * step, top, cardWidth, cardHeight, card, faceUp);
     });
   }
 
@@ -501,27 +658,152 @@ export class BlackjackScene extends Phaser.Scene {
     return String(value.total);
   }
 
+  private totalColor(cards: readonly Card[]): string {
+    if (cards.length === 0) return TEXT.black;
+    if (handValue(cards).total > 21) return TEXT.maroon;
+    if (cards.length === 2 && handValue(cards).total === 21) return TEXT.navy;
+    return TEXT.black;
+  }
+
   /* --------------------------------- table -------------------------------- */
 
-  private renderTable(_state: BlackjackState, m: Metrics): void {
+  private renderTable(state: BlackjackState, m: Metrics): void {
     const layer = this.tableLayer;
     if (!layer) return;
-    const x = m.margin;
-    const y = m.tableTop;
-    const width = m.width - m.margin * 2;
-    const height = m.tableBottom - m.tableTop;
+    const x = Math.round(m.margin);
+    const y = Math.round(m.tableTop);
+    const width = Math.round(m.width - m.margin * 2);
+    const height = Math.round(m.tableBottom - m.tableTop);
+    const u = m.unit;
 
-    const felt = this.add.graphics();
-    felt.fillStyle(FELT, 0.92);
-    felt.fillRoundedRect(x, y, width, height, 16);
-    felt.lineStyle(1.4, FELT_EDGE, 0.9);
-    felt.strokeRoundedRect(x, y, width, height, 16);
-    felt.lineStyle(1, 0xffffff, 0.06);
-    felt.strokeRoundedRect(x + 8, y + 8, width - 16, height - 16, 12);
+    /* Rail: raised brown bevel, then a sunken groove that seats the felt. */
+    const frame = this.add.graphics();
+    layer.add(frame);
+    const rail = Math.max(3, Math.round(4 * u));
+    hardShadow(frame, x, y, width, height, 3);
+    bevelRect(frame, x, y, width, height, { fill: RAIL, light: RAIL_LIGHT, dark: RAIL_DARK, thickness: rail });
+    bevelRect(frame, x + rail + 2, y + rail + 2, width - (rail + 2) * 2, height - (rail + 2) * 2, {
+      raised: false,
+      fill: RAIL_DARK,
+      light: RAIL_LIGHT,
+      dark: INK,
+      thickness: 2,
+    });
+    const feltX = x + rail + 6;
+    const feltY = y + rail + 6;
+    const feltW = width - (rail + 6) * 2;
+    const feltH = height - (rail + 6) * 2;
+    bevelRect(frame, feltX, feltY, feltW, feltH, {
+      raised: false,
+      fill: FELT_DEEP,
+      light: INK,
+      dark: RAIL_LIGHT,
+      thickness: 2,
+    });
+    for (const [rx, ry] of [
+      [x + rail - 2, y + rail - 2],
+      [x + width - rail - 4, y + rail - 2],
+      [x + rail - 2, y + height - rail - 4],
+      [x + width - rail - 4, y + height - rail - 4],
+    ] as const) {
+      bevelRect(frame, rx, ry, 6, 6, { fill: RAIL_LIGHT, light: VGA.white, dark: RAIL_DARK, thickness: 1 });
+    }
+
+    /* Felt: one cached dither tile stretched across the well. */
+    const felt = this.add
+      .tileSprite(
+        feltX + 2,
+        feltY + 2,
+        feltW - 4,
+        feltH - 4,
+        patternTexture(this, "blackjack-felt", FELT, FELT_DEEP, DITHER.check25, 2),
+      )
+      .setOrigin(0);
     layer.add(felt);
 
-    // Table legend along the top edge of the felt.
-    this.text(layer, x + width / 2, y + 6 * m.unit, "BLACKJACK  \u00b7  PAYS 3:2  \u00b7  DEALER STANDS ON 17", 9 * m.unit, MUTED, 0.5);
+    const g = this.add.graphics();
+    layer.add(g);
+    const cx = Math.round(m.width / 2);
+
+    /* Printed markings: title plaque, betting circle and the table arc. */
+    const betY = m.middleTop + Math.round(10 * u);
+    const betRx = Math.round(30 * u);
+    const betRy = Math.round(14 * u);
+    const arcCy = betY + Math.round(14 * u);
+    const arcRx = Math.round(Math.min(feltW * 0.35, 260));
+    const band = Math.max(24, m.playerTop - m.dealerCards);
+    const arcRy = Math.max(10, Math.min(Math.round(16 * u), Math.round(band * 0.12)));
+
+    let prev: readonly [number, number] | null = null;
+    for (let i = 0; i <= 20; i += 1) {
+      const angle = (Math.PI * i) / 20;
+      const point: readonly [number, number] = [
+        Math.round(cx + Math.cos(angle) * arcRx),
+        Math.round(arcCy + Math.sin(angle) * arcRy),
+      ];
+      if (prev) pixelLine(g, prev[0], prev[1], point[0], point[1], RAIL_LIGHT, Math.max(1, Math.round(2 * u)));
+      prev = point;
+    }
+
+    pixelEllipseOutline(g, cx, betY, betRx, betRy, RAIL_LIGHT, 2);
+    const shownBet = state.phase === "bet" ? state.player.bet : state.player.stake;
+    if (shownBet > 0) {
+      this.chipPile(layer, cx, betY, Math.max(6, Math.round(8 * u)), shownBet);
+    } else {
+      this.text(layer, cx, betY - 7, "BET", 12, TEXT.gold, 0.5, 0);
+    }
+
+    /* Title plaque doubles as the result board once a hand settles. */
+    const result = state.player.result;
+    const plaqueW = Math.round(Math.min(feltW - 48, result ? 340 : 232));
+    const plaqueH = 26;
+    const plaqueX = Math.round(cx - plaqueW / 2);
+    const plaqueY = Math.max(
+      m.dealerCards + Math.round(52 * u * 1.4) + 6,
+      Math.round(m.middleTop - 46 * u),
+    );
+    hardShadow(g, plaqueX, plaqueY, plaqueW, plaqueH, 2);
+    bevelRect(g, plaqueX, plaqueY, plaqueW, plaqueH, {
+      fill: VGA.navy,
+      light: VGA.blue,
+      dark: MIX.deepNavy,
+      thickness: 2,
+    });
+    if (result) {
+      wellRect(g, plaqueX + 4, plaqueY + 4, plaqueW - 8, plaqueH - 8, PAPER, {
+        thickness: 1,
+        light: PAPER,
+        dark: CHROME_DARK,
+      });
+      const color = result.kind === "win" ? TEXT.deepGreen : result.kind === "lose" ? TEXT.maroon : TEXT.olive;
+      this.text(
+        layer,
+        cx,
+        plaqueY + 8,
+        fitText(result.text, Math.floor((plaqueW - 24) / 7)),
+        12,
+        color,
+        0.5,
+        0,
+      );
+    } else {
+      stampSprite(g, SUIT_PIPS[0] ?? [], { o: VGA.white }, plaqueX + 14, plaqueY + 13, 1);
+      stampSprite(g, SUIT_PIPS[1] ?? [], { o: VGA.red }, plaqueX + plaqueW - 14, plaqueY + 13, 1);
+      this.text(layer, cx, plaqueY + 1, "BLACKJACK", 24, TEXT.white, 0.5, 0, "display");
+    }
+
+    if (arcCy + arcRy + 22 < m.playerTop) {
+      this.text(
+        layer,
+        cx,
+        arcCy + arcRy + 8,
+        "PAYS 3:2 \u00b7 DEALER STANDS ON ALL 17s",
+        12,
+        TEXT.gold,
+        0.5,
+        0,
+      );
+    }
   }
 
   /* --------------------------------- dealer -------------------------------- */
@@ -531,18 +813,21 @@ export class BlackjackScene extends Phaser.Scene {
     if (!layer) return;
     const dealer = state.dealer;
     const hideHole = !dealer.revealed && !state.cheats.xray;
-    const cardWidth = 52 * m.unit;
-    const cardHeight = cardWidth * 1.4;
-    const cardsWidth = Math.min(m.width - m.margin * 4, 420 * m.unit);
-    const startX = (m.width - cardsWidth) / 2;
+    const cardWidth = Math.round(52 * m.unit);
+    const cardHeight = Math.round(cardWidth * 1.4);
+    const cardsWidth = Math.min(Math.round(m.width - m.margin * 4), Math.round(420 * m.unit));
+    const startX = Math.round((m.width - cardsWidth) / 2);
 
-    this.text(layer, m.width / 2, m.dealerTop, "DEALER", 10 * m.unit, MUTED, 0.5);
-    const badge = this.totalText(dealer.cards, hideHole);
-    this.text(layer, m.width / 2, m.dealerTop + 12 * m.unit, badge, 11 * m.unit, TEXT, 0.5);
-    if (hideHole && state.cheats.xray) {
-      this.text(layer, m.width / 2 + 54 * m.unit, m.dealerTop + 12 * m.unit, "X-RAY", 9 * m.unit, "#6ee7b7", 0.5);
-    }
-    this.hand(layer, dealer.cards, startX, m.dealerCards, cardsWidth, cardWidth, cardHeight, 1, hideHole ? false : true);
+    this.handPlate(
+      layer,
+      Math.round(m.width / 2),
+      m.dealerTop,
+      "DEALER",
+      this.totalText(dealer.cards, hideHole),
+      this.totalColor(dealer.cards),
+      state.cheats.xray && !dealer.revealed ? "XRAY" : "",
+    );
+    this.hand(layer, dealer.cards, startX, m.dealerCards, cardsWidth, cardWidth, cardHeight, 1, !hideHole);
   }
 
   /* --------------------------------- player -------------------------------- */
@@ -551,36 +836,86 @@ export class BlackjackScene extends Phaser.Scene {
     const layer = this.playerLayer;
     if (!layer) return;
     const player = state.player;
-    const cardWidth = 54 * m.unit;
-    const cardHeight = cardWidth * 1.4;
-    const cardsWidth = Math.min(m.width - m.margin * 4, 360 * m.unit);
-    const startX = (m.width - cardsWidth) / 2;
+    const cardWidth = Math.round(54 * m.unit);
+    const cardHeight = Math.round(cardWidth * 1.4);
+    const cardsWidth = Math.min(Math.round(m.width - m.margin * 4), Math.round(360 * m.unit));
+    const startX = Math.round((m.width - cardsWidth) / 2);
 
     const tags: string[] = [];
     if (player.doubled) tags.push("2X");
     if (state.phase === "bet" && player.ready) tags.push("READY");
     if (player.out) tags.push("OUT");
-    const label = `YOU${tags.length ? ` \u00b7 ${tags.join(" \u00b7 ")}` : ""}`;
-    this.text(layer, m.width / 2, m.playerTop, label, 10 * m.unit, "#a7f3d0", 0.5);
-    this.text(layer, m.width / 2, m.playerTop + 12 * m.unit, this.totalText(player.cards, false), 11 * m.unit, TEXT, 0.5);
-
+    this.handPlate(
+      layer,
+      Math.round(m.width / 2),
+      m.playerTop,
+      "YOU",
+      this.totalText(player.cards, false),
+      this.totalColor(player.cards),
+      tags.join(" "),
+    );
     this.hand(layer, player.cards, startX, m.playerCards, cardsWidth, cardWidth, cardHeight, -1, true);
 
-    const statsY = m.playerCards + cardHeight + 4 * m.unit;
+    /* Stats strip: bank, bet and record in sunken wells on the felt. */
+    const stripX = Math.round(m.margin + 10);
+    const stripW = Math.round(m.width - (m.margin + 10) * 2);
+    const stripY = Math.round(m.tableBottom - 22);
+    const gap = 4;
+    const wellW = Math.floor((stripW - gap * 2) / 3);
     const shownBet = state.phase === "bet" ? player.bet : player.stake;
-    this.text(
+    this.statWell(layer, stripX, stripY, wellW, "BANK", `$${player.bank}`, TEXT.black);
+    this.statWell(
       layer,
-      m.width / 2,
-      statsY,
-      `Bank $${player.bank}  \u00b7  Bet $${shownBet}  \u00b7  ${player.wins}W ${player.losses}L`,
-      10 * m.unit,
-      MUTED,
-      0.5,
+      stripX + wellW + gap,
+      stripY,
+      wellW,
+      "BET",
+      `$${shownBet}`,
+      shownBet > 0 ? TEXT.maroon : TEXT.muted,
     );
-    if (player.result) {
-      const color = player.result.kind === "win" ? "#34d399" : player.result.kind === "lose" ? "#f87171" : "#fcd34d";
-      this.text(layer, m.width / 2, statsY + 12 * m.unit, player.result.text, 11 * m.unit, color, 0.5);
-    }
+    this.statWell(layer, stripX + (wellW + gap) * 2, stripY, wellW, "RECORD", `${player.wins}W ${player.losses}L`, TEXT.black);
+  }
+
+  /** Navy nameplate plus a white value well, centred over a hand. */
+  private handPlate(
+    layer: Phaser.GameObjects.Container,
+    cx: number,
+    y: number,
+    title: string,
+    value: string,
+    valueColor: string,
+    tag: string,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    const titleText = tag ? `${title} ${tag}` : title;
+    const titleW = titleText.length * 7 + 14;
+    const valueW = Math.max(30, value.length * 7 + 14);
+    const gap = 4;
+    const totalW = titleW + gap + valueW;
+    const px = Math.round(cx - totalW / 2);
+    const py = Math.round(y);
+
+    bevelRect(g, px, py, titleW, 18, { fill: VGA.navy, light: VGA.blue, dark: MIX.deepNavy, thickness: 1 });
+    this.text(layer, px + titleW / 2, py + 3, titleText, 12, TEXT.white, 0.5, 0);
+    wellRect(g, px + titleW + gap, py, valueW, 18, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+    this.text(layer, px + titleW + gap + valueW / 2, py + 3, value, 12, valueColor, 0.5, 0);
+  }
+
+  private statWell(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    label: string,
+    value: string,
+    color: string,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    wellRect(g, x, y, width, 18, PAPER, { thickness: 1, light: PAPER, dark: CHROME_DARK });
+    this.text(layer, x + 4, y + 2, label, 12, TEXT.navy);
+    this.text(layer, x + width - 4, y + 2, value, 12, color, 1, 0);
   }
 
   /* -------------------------------- controls ------------------------------- */
@@ -589,53 +924,74 @@ export class BlackjackScene extends Phaser.Scene {
     const layer = this.controlsLayer;
     if (!layer) return;
     const unit = m.unit;
-    const x = m.margin + 6 * unit;
-    const width = m.width - (m.margin + 6 * unit) * 2;
-    const y = m.controlsTop + 4 * unit;
-    const player = state.player;
+    const x = Math.round(m.margin + 6 * unit);
+    const width = Math.round(m.width - x * 2);
+    const y = Math.round(m.controlsTop + 4 * unit);
 
-    // Middle strip: shoe, round, message, peek.
-    const roundsLeft = Math.max(0, state.maxRounds - state.roundsDealt);
-    const shoeLine =
-      `SHOE ${state.shoe.length}  \u00b7  ROUND ${state.roundsDealt}/${state.maxRounds} (${roundsLeft} LEFT)` +
-      (state.cheats.rig ? "  \u00b7  RIGGED" : "");
-    this.text(layer, m.width / 2, m.middleTop, shoeLine, 9 * m.unit, MUTED, 0.5);
-    const nextCard = state.cheats.peek ? this.session.state?.shoe[state.shoe.length - 1] : undefined;
-    if (nextCard) {
-      this.text(
-        layer,
-        m.width / 2,
-        m.middleTop + 12 * unit,
-        `NEXT ${rankText(nextCard.r)}${SUIT_CHARS[nextCard.s] ?? "?"}`,
-        10 * unit,
-        "#fcd34d",
-        0.5,
-      );
-    }
-    if (state.msg) {
-      this.text(layer, m.width / 2, m.middleTop + (nextCard ? 28 : 14) * unit, state.msg, 10.5 * unit, TEXT, 0.5);
-    }
+    const peek = state.cheats.peek ? state.shoe[state.shoe.length - 1] : undefined;
+    const info =
+      `SHOE ${state.shoe.length}  R ${state.roundsDealt}/${state.maxRounds}` +
+      (peek ? `  NEXT ${rankText(peek.r)}${SUIT_CHARS[peek.s] ?? "?"}` : "") +
+      (state.cheats.rig ? "  RIG" : "");
+    this.messageWell(layer, x, y, width, state.msg || this.phaseMessage(state), info);
 
     if (state.phase === "bet") {
       this.renderBetControls(state, m, layer, x, y, width);
       return;
     }
-    if (state.phase === "player" && state.turn === 0 && !player.done) {
+    if (state.phase === "player" && state.turn === 0 && !state.player.done) {
       this.renderPlayControls(m, layer, x, y, width);
       return;
     }
 
     const message =
       state.phase === "dealer"
-        ? "Dealer plays\u2026"
+        ? "Dealer plays..."
         : state.phase === "settle"
-          ? "Next hand\u2026"
+          ? "Next hand..."
           : state.phase === "over"
             ? state.levelCleared
               ? "Level cleared - continue from the result dialog."
               : "Target missed - retry from the result dialog."
-            : "Waiting\u2026";
-    this.text(layer, m.width / 2, y + 44 * unit, message, 12 * unit, MUTED, 0.5);
+            : "Waiting...";
+    this.text(layer, Math.round(m.width / 2), Math.round(y + 42 * unit), message, 12, TEXT.silver, 0.5, 0.5);
+  }
+
+  private phaseMessage(state: BlackjackState): string {
+    if (state.phase === "bet") return "Place your bet.";
+    if (state.phase === "player") return "Hit, stand or double.";
+    if (state.phase === "dealer") return "Dealer plays...";
+    if (state.phase === "settle") return "Settling the hand...";
+    return "Level over.";
+  }
+
+  private messageWell(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    message: string,
+    info: string,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    wellRect(g, x, y, width, 18, MIX.night, { thickness: 2, light: MIX.inkMuted, dark: INK });
+    const infoW = info ? Math.min(Math.round(width * 0.55), info.length * 7 + 10) : 0;
+    const msgChars = Math.max(4, Math.floor((width - infoW - 20) / 7));
+    this.text(layer, x + 6, y + 2, fitText(message, msgChars), 12, TEXT.silver);
+    if (info) {
+      pixelRect(g, x + width - infoW - 8, y + 4, 1, 10, MIX.inkMuted);
+      this.text(
+        layer,
+        x + width - 6,
+        y + 2,
+        fitText(info, Math.floor((infoW - 4) / 7)),
+        12,
+        TEXT.gold,
+        1,
+        0,
+      );
+    }
   }
 
   private renderBetControls(
@@ -649,33 +1005,40 @@ export class BlackjackScene extends Phaser.Scene {
     const unit = m.unit;
     const player = state.player;
     if (player.out) {
-      this.text(layer, m.width / 2, y + 40 * unit, "You are out of chips.", 12 * unit, MUTED, 0.5);
+      this.warningPlaque(
+        layer,
+        m.width / 2,
+        y + 28 * unit,
+        "OUT OF CHIPS",
+        "Retry the level or add $500 from the cheats menu.",
+      );
       return;
     }
-    const radius = 19 * unit;
-    const gap = 14 * unit;
+    const radius = Math.round(17 * unit);
+    const gap = Math.round(12 * unit);
     const rowWidth = CHIPS.length * radius * 2 + (CHIPS.length - 1) * gap;
-    const startX = (m.width - rowWidth) / 2 + radius;
+    const startX = Math.round((m.width - rowWidth) / 2 + radius);
+    const chipsY = Math.round(y + 20 + radius);
     CHIPS.forEach((value, index) => {
       const enabled = !player.ready && player.bet + value <= player.bank;
-      this.chipButton(layer, startX + index * (radius * 2 + gap), y + radius + 2 * unit, radius, value, enabled, () =>
+      this.chipButton(layer, startX + index * (radius * 2 + gap), chipsY, radius, value, enabled, () =>
         this.chip(value),
       );
     });
 
-    const buttonY = y + radius * 2 + 12 * unit;
-    const buttonHeight = 34 * unit;
-    const buttonGap = 6 * unit;
-    const smallWidth = (width - buttonGap * 2) * 0.28;
+    const buttonY = Math.round(chipsY + radius + 10 * unit);
+    const buttonHeight = Math.round(34 * unit);
+    const buttonGap = Math.round(6 * unit);
+    const smallWidth = Math.round((width - buttonGap * 2) * 0.28);
     const dealWidth = width - smallWidth * 2 - buttonGap * 2;
     const canRebet = !player.ready && player.lastBet > 0 && player.lastBet <= player.bank;
     this.button(layer, x, buttonY, smallWidth, buttonHeight, `Clear $${player.bet}`, () => this.clearBet(), {
       enabled: Boolean(player.bet) && !player.ready,
-      size: 10 * unit,
+      size: 12,
     });
     this.button(layer, x + smallWidth + buttonGap, buttonY, smallWidth, buttonHeight, "Rebet", () => this.rebet(), {
       enabled: canRebet,
-      size: 10 * unit,
+      size: 12,
     });
     this.button(
       layer,
@@ -683,9 +1046,9 @@ export class BlackjackScene extends Phaser.Scene {
       buttonY,
       dealWidth,
       buttonHeight,
-      player.ready ? "Dealing\u2026" : player.bet >= MIN_BET ? `Deal $${player.bet}` : `Bet $${MIN_BET}+`,
+      player.ready ? "Dealing..." : player.bet >= MIN_BET ? `Deal $${player.bet}` : `Bet $${MIN_BET}+`,
       () => this.primary(),
-      { enabled: player.bet >= MIN_BET && !player.ready, variant: "primary", size: 11.5 * unit },
+      { enabled: player.bet >= MIN_BET && !player.ready, variant: "primary", size: 14 },
     );
   }
 
@@ -698,20 +1061,20 @@ export class BlackjackScene extends Phaser.Scene {
   ): void {
     const unit = m.unit;
     const hint = this.session.hint();
-    const buttonGap = 6 * unit;
-    const buttonWidth = (width - buttonGap * 3) / 4;
-    const buttonY = y + 30 * unit;
-    const buttonHeight = 34 * unit;
-    if (hint) this.text(layer, m.width / 2, y + 8 * unit, hint.text, 10.5 * unit, "#fcd34d", 0.5);
+    if (hint) this.hintWell(layer, x, Math.round(y + 22), width, hint.text);
+    const buttonGap = Math.round(6 * unit);
+    const buttonWidth = Math.round((width - buttonGap * 3) / 4);
+    const buttonY = Math.round(y + 46);
+    const buttonHeight = Math.round(36 * unit);
     this.button(layer, x, buttonY, buttonWidth, buttonHeight, "Hit", () => this.hit(), {
       enabled: true,
       variant: hint?.action === "hit" ? "primary" : "ghost",
-      size: 11 * unit,
+      size: 14,
     });
     this.button(layer, x + buttonWidth + buttonGap, buttonY, buttonWidth, buttonHeight, "Stand", () => this.stand(), {
       enabled: true,
       variant: hint?.action === "stand" ? "primary" : "ghost",
-      size: 11 * unit,
+      size: 14,
     });
     this.button(
       layer,
@@ -724,15 +1087,50 @@ export class BlackjackScene extends Phaser.Scene {
       {
         enabled: this.session.canDouble,
         variant: hint?.action === "double" ? "accent" : "ghost",
-        size: 11 * unit,
+        size: 14,
       },
     );
     this.button(layer, x + (buttonWidth + buttonGap) * 3, buttonY, buttonWidth, buttonHeight, "Hint", () => this.showHint(), {
       enabled: true,
       variant: "ghost",
-      size: 11 * unit,
+      size: 14,
     });
   }
+
+  private hintWell(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    width: number,
+    hint: string,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    wellRect(g, x, y, width, 18, MIX.deepOlive, { thickness: 1, light: GOLD, dark: INK });
+    this.text(layer, x + width / 2, y + 2, fitText(hint, Math.floor((width - 8) / 7)), 12, TEXT.gold, 0.5, 0);
+  }
+
+  private warningPlaque(
+    layer: Phaser.GameObjects.Container,
+    cx: number,
+    y: number,
+    title: string,
+    body: string,
+  ): void {
+    const w = Math.min(Math.round(this.scale.width - 40), 300);
+    const h = 48;
+    const x = Math.round(cx - w / 2);
+    const py = Math.round(y);
+    const g = this.add.graphics();
+    layer.add(g);
+    hardShadow(g, x, py, w, h, 2);
+    bevelRect(g, x, py, w, h, { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+    pixelRect(g, x + 4, py + 4, w - 8, 16, VGA.maroon);
+    this.text(layer, cx, py + 6, title, 12, TEXT.white, 0.5, 0);
+    this.text(layer, cx, py + 26, fitText(body, Math.floor((w - 16) / 7)), 12, TEXT.black, 0.5, 0);
+  }
+
+  /* -------------------------------- buttons ------------------------------- */
 
   private button(
     layer: Phaser.GameObjects.Container,
@@ -743,25 +1141,56 @@ export class BlackjackScene extends Phaser.Scene {
     label: string,
     onClick: () => void,
     options: ButtonOptions = {},
-  ): void {
+  ): Phaser.GameObjects.Text {
     const enabled = options.enabled ?? true;
     const variant = options.variant ?? "ghost";
-    const fill =
-      variant === "primary" ? ACCENT : variant === "danger" ? 0x7f1d1d : variant === "accent" ? 0x1e3a8a : PANEL;
-    const edge = variant === "danger" ? DANGER : variant === "accent" ? ACCENT : EDGE;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(fill, enabled ? 0.95 : 0.4);
-    graphics.fillRoundedRect(x, y, width, height, 7);
-    graphics.lineStyle(1.3, edge, enabled ? 1 : 0.4);
-    graphics.strokeRoundedRect(x, y, width, height, 7);
-    layer.add(graphics);
+    const g = this.add.graphics();
+    const fill = !enabled
+      ? CHROME
+      : variant === "primary"
+        ? VGA.navy
+        : variant === "danger"
+          ? VGA.maroon
+          : variant === "accent"
+            ? VGA.cyan
+            : CHROME;
+    const light = !enabled
+      ? CHROME_LIGHT
+      : variant === "primary"
+        ? VGA.blue
+        : variant === "danger"
+          ? C.danger
+          : variant === "accent"
+            ? VGA.white
+            : CHROME_LIGHT;
+    const dark = !enabled
+      ? VGA.gray
+      : variant === "primary"
+        ? MIX.deepNavy
+        : variant === "danger"
+          ? MIX.deepMaroon
+          : variant === "accent"
+            ? VGA.teal
+            : CHROME_DARK;
+    bevelRect(g, x, y, width, height, { fill, light, dark, thickness: 2 });
+    if (enabled && variant === "ghost") {
+      pixelRect(g, x + 3, y + 3, width - 6, 1, CHROME_LIGHT);
+    }
+    layer.add(g);
+
+    const textColor = !enabled
+      ? TEXT.muted
+      : variant === "primary" || variant === "danger"
+        ? TEXT.white
+        : TEXT.black;
+    const caption = fitText(label, Math.max(3, Math.floor((width - 8) / 7)));
     const text = this.text(
       layer,
       x + width / 2,
       y + height / 2,
-      label,
-      options.size ?? 11,
-      enabled ? "#ffffff" : MUTED,
+      caption,
+      options.size ?? 12,
+      textColor,
       0.5,
       0.5,
     );
@@ -771,6 +1200,7 @@ export class BlackjackScene extends Phaser.Scene {
       zone.on("pointerdown", onClick);
       layer.add(zone);
     }
+    return text;
   }
 
   private chipButton(
@@ -782,22 +1212,78 @@ export class BlackjackScene extends Phaser.Scene {
     enabled: boolean,
     onClick: () => void,
   ): void {
-    const color = amount >= 100 ? 0x8b5cf6 : amount >= 50 ? 0xef4444 : amount >= 25 ? 0x10b981 : 0x3b82f6;
-    const graphics = this.add.graphics();
-    graphics.fillStyle(color, enabled ? 1 : 0.35);
-    graphics.fillCircle(x, y, radius);
-    graphics.lineStyle(2.2, 0xffffff, enabled ? 0.85 : 0.3);
-    graphics.strokeCircle(x, y, radius * 0.72);
-    layer.add(graphics);
-    this.text(layer, x, y, String(amount), Math.max(8, radius * 0.62), enabled ? "#ffffff" : "#94a3b8", 0.5, 0.5);
     if (enabled) {
-      const zone = this.add
-        .zone(x - radius, y - radius, radius * 2, radius * 2)
-        .setOrigin(0)
-        .setInteractive({ useHandCursor: true });
-      zone.on("pointerdown", onClick);
-      layer.add(zone);
+      this.chipSprite(layer, x, y, radius, amount, 2);
+    } else {
+      const g = this.add.graphics();
+      layer.add(g);
+      const r = Math.max(4, Math.round(radius));
+      const ry = Math.max(2, Math.round(r * 0.6));
+      pixelEllipse(g, x, y + 2, r, ry, MIX.deepGray);
+      pixelEllipse(g, x, y, r, ry, MIX.inkMuted);
+      pixelEllipseOutline(g, x, y, r, ry, CHROME_DARK, 1);
+      this.text(layer, x, y - 2, String(amount), 12, TEXT.muted, 0.5, 0.5);
     }
+    if (!enabled) return;
+    /* Grow the drawn chip's hit target toward 44px without overlapping neighbours. */
+    const span = Math.min(44, Math.round(radius * 2 + 8));
+    const zone = this.add
+      .zone(Math.round(x - span / 2), Math.round(y - span / 2), span, span)
+      .setOrigin(0)
+      .setInteractive({ useHandCursor: true });
+    zone.on("pointerdown", onClick);
+    layer.add(zone);
+  }
+
+  /* --------------------------------- chips -------------------------------- */
+
+  private chipSprite(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    radius: number,
+    amount: number,
+    stack = 1,
+  ): void {
+    const g = this.add.graphics();
+    layer.add(g);
+    const r = Math.max(4, Math.round(radius));
+    const ry = Math.max(2, Math.round(r * 0.6));
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    const color = chipColor(amount);
+    const dark = chipDark(amount);
+    const layers = Math.max(0, Math.min(4, Math.round(stack) - 1));
+    for (let index = layers; index >= 1; index -= 1) {
+      pixelEllipse(g, cx, cy + index * 2, r, ry, dark);
+    }
+    pixelEllipse(g, cx, cy, r, ry, color);
+    pixelEllipseOutline(g, cx, cy, r, ry, VGA.white, 1);
+    pixelEllipseOutline(g, cx, cy, Math.max(2, r - 4), Math.max(1, ry - 2), VGA.white, 1);
+    if (r >= 11) this.text(layer, cx, cy - 2, String(amount), 12, TEXT.white, 0.5, 0.5);
+  }
+
+  /** Greedy denomination split, drawn as a row of short stacks. */
+  private chipPile(
+    layer: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    radius: number,
+    amount: number,
+  ): void {
+    const stacks: Array<{ value: number; count: number }> = [];
+    let left = Math.max(0, Math.floor(amount));
+    for (const denom of [100, 50, 25, 10] as const) {
+      const count = Math.floor(left / denom);
+      if (count > 0) stacks.push({ value: denom, count });
+      left -= count * denom;
+    }
+    if (stacks.length === 0) return;
+    const shown = stacks.slice(0, 4);
+    shown.forEach((stack, index) => {
+      const cx = Math.round(x + (index - (shown.length - 1) / 2) * (radius * 1.7));
+      this.chipSprite(layer, cx, y, radius, stack.value, Math.min(4, stack.count));
+    });
   }
 
   /* ---------------------------------- HUD --------------------------------- */

@@ -2,9 +2,29 @@
  * Phaser view for checkers. Rules, AI and campaign state live in
  * logic.ts/levels.ts/session.ts; this file draws the board and wires pointer,
  * keyboard and touch-pad input.
+ *
+ * Visuals follow the retro OS 9x pixel kit: a teal dithered desktop, a silver
+ * window with a navy title bar, a red/black checkerboard in a sunken well and
+ * chunky beveled disc pieces. All game rules stay in the session.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_SIZE,
@@ -13,37 +33,74 @@ import {
   type StepMove,
   colorName,
   colorOf,
+  countPieces,
   isKing,
   movesFor,
   pieceAt,
 } from "./logic";
 import { CheckersSession, type CheckersResult } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const BORDER = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e8ecf3";
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
+/* Checkers has no cartridge entry yet, so this is the neutral fallback set. */
+const C = cartridge("checkers");
 
-/* Legacy board palette. */
-const SQUARE_LIGHT = 0xf2dfbd;
-const SQUARE_DARK = 0x78936f;
-const RED_PIECE = 0xe05555;
-const RED_EDGE = 0xb03e3e;
-const RED_RING = 0xf6c6c2;
-const BLACK_PIECE = 0x2f333c;
-const BLACK_EDGE = 0x171a20;
-const BLACK_RING = 0x9aa3b5;
-const CROWN = 0xf2c14e;
-const CROWN_EDGE = 0x8a5a12;
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = C.field;
+const TITLE_INK = VGA.white;
+
+/* Red/black board on the VGA set: playable squares are near-black. */
+const SQUARE_LIGHT = VGA.maroon;
+const SQUARE_DARK = MIX.deepGray;
+const SQUARE_SEAM = VGA.black;
+
+/* Discs: dark edge, bright bevel, face, gloss and an inlaid ring. */
+const RED_EDGE = VGA.maroon;
+const RED_SHADE = MIX.deepMaroon;
+const RED_FACE = VGA.red;
+const BLACK_EDGE = VGA.gray;
+const BLACK_SHADE = VGA.black;
+const BLACK_FACE = VGA.black;
+const RED_GLOSS = VGA.white;
+const BLACK_GLOSS = VGA.silver;
+const RED_RING = VGA.white;
+const BLACK_RING = VGA.silver;
+
+const CROWN = VGA.yellow;
+const CROWN_EDGE = MIX.brown;
+const CROWN_MAP = [
+  "X...X...X",
+  "X...X...X",
+  "XX.XXX.XX",
+  "XXXXrXXXX",
+  "XXXXXXXXX",
+  "ooooooooo",
+] as const;
+const CROWN_PALETTE: Record<string, number> = {
+  X: CROWN,
+  r: VGA.maroon,
+  o: CROWN_EDGE,
+};
+
+/* Marker inks, one meaning each. */
+const MOVE_TICK = C.accent;
+const JUMP_TICK = C.danger;
+const FORCE_TICK = C.reward;
+const HINT_TICK = VGA.lime;
+const LAST_TICK = VGA.white;
+const CURSOR_TICK = VGA.yellow;
 
 const AI_DELAY_MS = 380;
 const AI_CHAIN_DELAY_MS = 340;
 const AUTO_HOP_MS = 430;
 const HINT_MS = 3200;
+
+const TITLE_H = 20;
+const STATUS_H = 28;
+const FRAME_PAD = 8;
+const FRAME_GAP = 6;
 
 type Direction = "up" | "down" | "left" | "right";
 
@@ -51,6 +108,13 @@ interface BoardMetrics {
   left: number;
   top: number;
   cell: number;
+  board: number;
+  frameX: number;
+  frameY: number;
+  frameW: number;
+  frameH: number;
+  titleY: number;
+  statusY: number;
 }
 
 export interface CheckersSceneHooks {
@@ -64,16 +128,38 @@ export class CheckersScene extends Phaser.Scene {
   readonly session: CheckersSession;
   private readonly squares: Phaser.GameObjects.Rectangle[] = [];
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
   private boardFrame: Phaser.GameObjects.Graphics | null = null;
+  private scoreG: Phaser.GameObjects.Graphics | null = null;
   private onlineVersion = -1;
   private highlight: Phaser.GameObjects.Graphics | null = null;
   private pieces: Phaser.GameObjects.Graphics | null = null;
-  private cursorRect: Phaser.GameObjects.Rectangle | null = null;
+  private toastBox: Phaser.GameObjects.Graphics | null = null;
   private toastText: Phaser.GameObjects.Text | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private turnText: Phaser.GameObjects.Text | null = null;
+  private redText: Phaser.GameObjects.Text | null = null;
+  private blackText: Phaser.GameObjects.Text | null = null;
 
-  private metrics: BoardMetrics = { left: 0, top: 0, cell: 56 };
+  private metrics: BoardMetrics = {
+    left: 0,
+    top: 0,
+    cell: 56,
+    board: 448,
+    frameX: 0,
+    frameY: 0,
+    frameW: 0,
+    frameH: 0,
+    titleY: 0,
+    statusY: 0,
+  };
   private cursor = 40;
   private cursorVisible = false;
+  private hoverIndex = -1;
+
+  private popIndex = -1;
+  private popScale = 1;
+  private popToken = 0;
 
   private aiTimer: Phaser.Time.TimerEvent | null = null;
   private aiStepTimer: Phaser.Time.TimerEvent | null = null;
@@ -95,30 +181,30 @@ export class CheckersScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardFrame = this.add.graphics().setDepth(0);
-    this.highlight = this.add.graphics().setDepth(2);
-    this.pieces = this.add.graphics().setDepth(3);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+
+    const desktopKey = patternTexture(
+      this,
+      "checkers-desktop",
+      DESKTOP,
+      DESKTOP_DEEP,
+      DITHER.check50,
+      2,
+    );
+    this.desktop = this.add.tileSprite(0, 0, 2, 2, desktopKey).setOrigin(0, 0).setDepth(0);
+    this.boardFrame = this.add.graphics().setDepth(1);
+    this.scoreG = this.add.graphics().setDepth(2);
+    this.highlight = this.add.graphics().setDepth(3);
+    this.pieces = this.add.graphics().setDepth(4);
     this.buildSquares();
+    this.buildTexts();
 
-    this.cursorRect = this.add
-      .rectangle(0, 0, 10, 10, 0x000000, 0)
-      .setStrokeStyle(3, ACCENT, 0.95)
-      .setDepth(4)
-      .setVisible(false);
-
-    this.toastText = this.add
-      .text(0, 0, "", {
-        fontFamily: "monospace",
-        fontSize: "12px",
-        color: TEXT,
-        backgroundColor: "#0f172a",
-        padding: { left: 12, right: 12, top: 6, bottom: 6 },
-        align: "center",
-      })
-      .setOrigin(0.5)
-      .setDepth(20)
-      .setVisible(false);
+    const padVisible =
+      typeof matchMedia === "function" &&
+      (matchMedia("(pointer: coarse)").matches ||
+        matchMedia("(max-width: 639px)").matches ||
+        matchMedia("(max-height: 480px)").matches);
+    this.shell.setPadsVisible(padVisible);
 
     this.layout();
     this.bindInput();
@@ -161,6 +247,7 @@ export class CheckersScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.restart();
     this.cursorVisible = false;
+    this.hoverIndex = -1;
     this.updateHud();
     this.refresh();
   }
@@ -170,6 +257,7 @@ export class CheckersScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.next();
     this.cursorVisible = false;
+    this.hoverIndex = -1;
     this.updateHud();
     this.refresh();
   }
@@ -179,6 +267,7 @@ export class CheckersScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.previousLevel();
     this.cursorVisible = false;
+    this.hoverIndex = -1;
     this.updateHud();
     this.refresh();
   }
@@ -391,6 +480,7 @@ export class CheckersScene extends Phaser.Scene {
   private afterMove(): void {
     this.updateHud();
     this.refresh();
+    this.animateMove();
     this.scheduleAutoHop();
   }
 
@@ -447,6 +537,7 @@ export class CheckersScene extends Phaser.Scene {
     }
     this.updateHud();
     this.refresh();
+    this.animateMove();
     if (this.aiQueue.length > 0 && this.session.chain >= 0) {
       this.aiStepTimer = this.time.delayedCall(AI_CHAIN_DELAY_MS, () => {
         this.aiStepTimer = null;
@@ -485,56 +576,95 @@ export class CheckersScene extends Phaser.Scene {
     this.cancelTimers();
     this.pendingResult = null;
     this.tweens.killAll();
+    this.popToken += 1;
+    this.popIndex = -1;
+    this.popScale = 1;
   }
 
   /* --------------------------------- board ---------------------------------- */
 
   private buildSquares(): void {
     for (let index = 0; index < CELL_COUNT; index += 1) {
-      const row = index >> 3;
-      const col = index & 7;
+      // Invisible hit rectangle; every visual is drawn in the graphics layers.
       const square = this.add
-        .rectangle(0, 0, 10, 10, (row + col) % 2 === 1 ? SQUARE_DARK : SQUARE_LIGHT)
+        .rectangle(0, 0, 10, 10, VGA.black, 0)
+        .setDepth(5)
         .setInteractive({ useHandCursor: true });
       square.on("pointerdown", () => this.onSquare(index));
+      square.on("pointerover", () => {
+        this.hoverIndex = index;
+        this.refresh();
+      });
+      square.on("pointerout", () => {
+        if (this.hoverIndex === index) this.hoverIndex = -1;
+        this.refresh();
+      });
       this.squares.push(square);
     }
   }
 
+  private buildTexts(): void {
+    this.titleText = this.add
+      .text(0, 0, "CHECKERS", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(6);
+    this.turnText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(1, 0.5)
+      .setDepth(6);
+    this.redText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(6);
+    this.blackText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0, 0.5)
+      .setDepth(6);
+    this.toastText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.black), { bold: true }))
+      .setOrigin(0.5)
+      .setDepth(20)
+      .setVisible(false);
+    this.toastBox = this.add.graphics().setDepth(19).setVisible(false);
+  }
+
   private cellCenter(index: number): { x: number; y: number } {
     const { left, top, cell } = this.metrics;
-    return { x: left + ((index & 7) + 0.5) * cell, y: top + ((index >> 3) + 0.5) * cell };
+    return {
+      x: Math.floor(left + ((index & 7) + 0.5) * cell),
+      y: Math.floor(top + ((index >> 3) + 0.5) * cell),
+    };
   }
 
   private layout(): void {
     const { width, height } = this.scale;
-    const boardSize = Math.max(160, Math.min(width - 32, height - 32, 640));
-    const cell = boardSize / BOARD_SIZE;
+    const margin = 12;
+    const availW = width - margin * 2 - FRAME_PAD * 2;
+    const availH =
+      height - margin * 2 - FRAME_PAD * 2 - TITLE_H - STATUS_H - FRAME_GAP * 2;
+    const boardSize = Math.max(160, Math.min(availW, availH, 560));
+    const cell = Math.max(20, Math.floor(boardSize / BOARD_SIZE));
+    const board = cell * BOARD_SIZE;
+    const frameW = board + FRAME_PAD * 2;
+    const frameH = FRAME_PAD * 2 + TITLE_H + FRAME_GAP + board + FRAME_GAP + STATUS_H;
+    const frameX = Math.floor((width - frameW) / 2);
+    const frameY = Math.max(4, Math.floor((height - frameH) / 2));
+    const left = frameX + FRAME_PAD;
+    const top = frameY + FRAME_PAD + TITLE_H + FRAME_GAP;
     this.metrics = {
-      left: width / 2 - boardSize / 2,
-      top: height / 2 - boardSize / 2,
+      left,
+      top,
       cell,
+      board,
+      frameX,
+      frameY,
+      frameW,
+      frameH,
+      titleY: frameY + FRAME_PAD,
+      statusY: top + board + FRAME_GAP,
     };
 
-    this.boardFrame?.clear();
-    if (this.boardFrame) {
-      this.boardFrame.fillStyle(PANEL, 0.9);
-      this.boardFrame.fillRoundedRect(
-        this.metrics.left - 12,
-        this.metrics.top - 12,
-        boardSize + 24,
-        boardSize + 24,
-        14,
-      );
-      this.boardFrame.lineStyle(1, BORDER, 0.9);
-      this.boardFrame.strokeRoundedRect(
-        this.metrics.left - 12,
-        this.metrics.top - 12,
-        boardSize + 24,
-        boardSize + 24,
-        14,
-      );
-    }
+    this.desktop?.setSize(width, height);
 
     this.squares.forEach((square, index) => {
       const center = this.cellCenter(index);
@@ -547,9 +677,166 @@ export class CheckersScene extends Phaser.Scene {
       }
     });
 
-    this.cursorRect?.setSize(cell - 6, cell - 6);
-    this.toastText?.setPosition(width / 2, height - 22);
+    this.drawChrome();
+    this.placeTexts();
+    this.updateScore();
+    this.updateTurn();
+    if (this.toastText?.visible) this.drawToast();
     this.refresh();
+  }
+
+  private drawChrome(): void {
+    const g = this.boardFrame;
+    if (!g) return;
+    g.clear();
+    const { left, top, cell, board, frameX, frameY, frameW, frameH, titleY, statusY } =
+      this.metrics;
+
+    // Silver application window with a hard offset shadow, no blur.
+    hardShadow(g, frameX, frameY, frameW, frameH, 3);
+    bevelRect(g, frameX, frameY, frameW, frameH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    // Navy title bar with a checkerboard app icon.
+    pixelRect(g, left, titleY, board, TITLE_H, TITLE);
+    pixelRect(g, left, titleY + TITLE_H - 1, board, 1, VGA.black);
+    const iconX = left + 5;
+    const iconY = titleY + Math.floor((TITLE_H - 8) / 2);
+    for (let iy = 0; iy < 4; iy += 1) {
+      for (let ix = 0; ix < 4; ix += 1) {
+        pixelRect(
+          g,
+          iconX + ix * 2,
+          iconY + iy * 2,
+          2,
+          2,
+          (ix + iy) % 2 === 0 ? VGA.white : SQUARE_LIGHT,
+        );
+      }
+    }
+
+    // Sunken playfield well, then the red/black checkerboard.
+    wellRect(g, left - 2, top - 2, board + 4, board + 4, VGA.black, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    for (let index = 0; index < CELL_COUNT; index += 1) {
+      const row = index >> 3;
+      const col = index & 7;
+      const x = left + col * cell;
+      const y = top + row * cell;
+      const playable = (row + col) % 2 === 1;
+      pixelRect(g, x, y, cell, cell, playable ? SQUARE_DARK : SQUARE_LIGHT);
+      pixelRect(g, x, y, cell, 1, SQUARE_SEAM);
+      pixelRect(g, x, y, 1, cell, SQUARE_SEAM);
+    }
+
+    // Two sunken status cells: score on the left, score on the right.
+    const statusCell = Math.floor((board - FRAME_GAP) / 2);
+    const statusRight = board - statusCell - FRAME_GAP;
+    wellRect(g, left, statusY, statusCell, STATUS_H, CHROME, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, left + statusCell + FRAME_GAP, statusY, statusRight, STATUS_H, CHROME, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  private placeTexts(): void {
+    const { left, board, titleY, statusY } = this.metrics;
+    const statusCell = Math.floor((board - FRAME_GAP) / 2);
+    const rightX = left + statusCell + FRAME_GAP;
+    const titleMid = titleY + Math.floor(TITLE_H / 2);
+    const statusMid = statusY + Math.floor(STATUS_H / 2);
+    this.titleText?.setPosition(left + 17, titleMid).setVisible(board >= 240);
+    this.turnText?.setPosition(left + board - 6, titleMid);
+    this.redText?.setPosition(left + 16, statusMid);
+    this.blackText?.setPosition(rightX + 16, statusMid);
+  }
+
+  private updateScore(): void {
+    const g = this.scoreG;
+    const red = this.redText;
+    const black = this.blackText;
+    if (!g || !red || !black) return;
+    g.clear();
+    const { left, board, statusY } = this.metrics;
+    const statusCell = Math.floor((board - FRAME_GAP) / 2);
+    const rightW = board - statusCell - FRAME_GAP;
+    const rightX = left + statusCell + FRAME_GAP;
+    const midY = statusY + Math.floor(STATUS_H / 2);
+    const compact = statusCell < 110;
+
+    const counts = countPieces(this.session.board);
+    red.setText(compact ? `R${counts.red}` : `RED ${counts.red}`);
+    black.setText(compact ? `B${counts.black}` : `BLACK ${counts.black}`);
+
+    this.drawMiniDisc(g, left + 9, midY, 4, false);
+    this.drawMiniDisc(g, rightX + 9, midY, 4, true);
+
+    // Captured pieces sit as mini discs in the tray at the end of each cell.
+    this.drawCaptureTray(g, left, statusCell, midY, this.session.capturedByRed, true, Math.ceil(red.width));
+    this.drawCaptureTray(g, rightX, rightW, midY, this.session.capturedByBlack, false, Math.ceil(black.width));
+  }
+
+  private drawCaptureTray(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    width: number,
+    midY: number,
+    count: number,
+    blackDisc: boolean,
+    textWidth: number,
+  ): void {
+    if (count <= 0) return;
+    const reserved = 16 + textWidth + 6;
+    const fit = Math.max(0, Math.floor((width - reserved) / 6));
+    const shown = Math.min(count, fit);
+    for (let i = 0; i < shown; i += 1) {
+      this.drawMiniDisc(g, x + width - 7 - i * 6, midY, 2, blackDisc);
+    }
+  }
+
+  private drawMiniDisc(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    r: number,
+    black: boolean,
+  ): void {
+    pixelEllipse(g, cx, cy, r, r, black ? VGA.black : RED_EDGE);
+    pixelEllipse(
+      g,
+      cx,
+      cy - 1,
+      Math.max(1, r - 1),
+      Math.max(1, r - 1),
+      black ? MIX.deepGray : RED_FACE,
+    );
+    if (r >= 3) pixelRect(g, cx - 1, cy - 2, 1, 1, black ? VGA.gray : RED_GLOSS);
+  }
+
+  private updateTurn(): void {
+    this.turnText?.setText(this.turnLabel());
+  }
+
+  private turnLabel(): string {
+    const session = this.session;
+    if (session.over) return "GAME OVER";
+    if (session.onlineMode) return session.humanTurn ? "YOUR TURN" : "OPPONENT";
+    if (session.needsAi) return "BOT THINKING";
+    if (session.chain >= 0) return "CHAIN JUMP";
+    if (session.humanTurn && session.legalNow().forced.length > 0) return "FORCED JUMP";
+    return `${colorName(session.turn).toUpperCase()} TO MOVE`;
   }
 
   private refresh(): void {
@@ -564,121 +851,211 @@ export class CheckersScene extends Phaser.Scene {
     const cell = this.metrics.cell;
 
     if (state.last) {
-      this.outline(highlight, state.last.f, WARNING, 2.5, 3);
-      this.outline(highlight, state.last.t, WARNING, 2.5, 3);
+      this.cornerTicks(highlight, state.last.f, LAST_TICK, 2);
+      this.cornerTicks(highlight, state.last.t, LAST_TICK, 2);
     }
 
     const legal = session.legalNow();
     for (const index of legal.forced) {
-      if (index !== session.selected) this.ring(highlight, index, WARNING, 3);
+      if (index !== session.selected) this.cornerTicks(highlight, index, FORCE_TICK, 2);
     }
-    if (session.selected >= 0) this.outline(highlight, session.selected, ACCENT, 3, 2);
+
+    if (session.selected >= 0) {
+      this.outline(highlight, session.selected, VGA.white, 2);
+      this.cornerTicks(highlight, session.selected, CURSOR_TICK, 2);
+    }
 
     if (session.humanTurn && session.selected >= 0) {
       for (const move of legal.list) {
         if (move.f !== session.selected) continue;
-        if (move.mid !== undefined) this.ring(highlight, move.t, DANGER, 3);
-        else this.dot(highlight, move.t);
+        this.cornerTicks(highlight, move.t, move.mid !== undefined ? JUMP_TICK : MOVE_TICK, 3);
       }
     }
 
     if (session.cheats.remove && session.humanTurn) {
       for (let index = 0; index < CELL_COUNT; index += 1) {
         const piece = pieceAt(state.board, index);
-        if (piece && colorOf(piece) !== state.turn) this.ring(highlight, index, DANGER, 3);
+        if (!piece || colorOf(piece) === state.turn) continue;
+        const center = this.cellCenter(index);
+        const reach = Math.max(3, Math.floor(cell * 0.24));
+        pixelLine(
+          highlight,
+          center.x - reach,
+          center.y - reach,
+          center.x + reach,
+          center.y + reach,
+          C.danger,
+          2,
+        );
+        pixelLine(
+          highlight,
+          center.x + reach,
+          center.y - reach,
+          center.x - reach,
+          center.y + reach,
+          C.danger,
+          2,
+        );
       }
     }
 
     if (session.hint) {
-      this.ring(highlight, session.hint.f, SUCCESS, 3);
-      this.ring(highlight, session.hint.t, SUCCESS, 2);
+      const from = this.cellCenter(session.hint.f);
+      const to = this.cellCenter(session.hint.t);
+      pixelLine(highlight, from.x, from.y, to.x, to.y, HINT_TICK, 2);
+      this.cornerTicks(highlight, session.hint.f, HINT_TICK, 2);
+      this.cornerTicks(highlight, session.hint.t, HINT_TICK, 2);
+    }
+
+    if (session.chain >= 0) this.outline(highlight, session.chain, FORCE_TICK, 1);
+
+    if (this.hoverIndex >= 0 && this.hoverIndex !== session.selected && !this.isFrozen()) {
+      this.outline(highlight, this.hoverIndex, MIX.silverLight, 1);
     }
 
     for (let index = 0; index < CELL_COUNT; index += 1) {
       const piece = pieceAt(state.board, index);
       if (!piece) continue;
       const center = this.cellCenter(index);
-      this.drawPiece(pieces, center.x, center.y, piece, cell);
+      const scale = index === this.popIndex ? this.popScale : 1;
+      this.drawPiece(pieces, center.x, center.y, piece, cell, scale);
     }
 
-    const showCursor = this.cursorVisible && !this.isFrozen();
-    this.cursorRect?.setVisible(showCursor);
-    if (showCursor) {
-      const center = this.cellCenter(this.cursor);
-      this.cursorRect?.setPosition(center.x, center.y);
+    if (this.cursorVisible && !this.isFrozen()) {
+      this.cornerTicks(highlight, this.cursor, CURSOR_TICK, 3, 3);
     }
   }
+
+  /* ------------------------------ pixel drawing ----------------------------- */
 
   private outline(
-    graphics: Phaser.GameObjects.Graphics,
+    g: Phaser.GameObjects.Graphics,
     index: number,
     color: number,
-    width: number,
-    inset: number,
+    thickness: number,
   ): void {
     const { left, top, cell } = this.metrics;
-    graphics.lineStyle(width, color, 0.95);
-    graphics.strokeRect(
-      left + (index & 7) * cell + inset,
-      top + (index >> 3) * cell + inset,
-      cell - inset * 2,
-      cell - inset * 2,
-    );
+    const x = left + (index & 7) * cell;
+    const y = top + (index >> 3) * cell;
+    pixelRect(g, x, y, cell, thickness, color);
+    pixelRect(g, x, y + cell - thickness, cell, thickness, color);
+    pixelRect(g, x, y, thickness, cell, color);
+    pixelRect(g, x + cell - thickness, y, thickness, cell, color);
   }
 
-  private ring(
-    graphics: Phaser.GameObjects.Graphics,
+  /** Corner brackets mark legal squares without covering the pieces. */
+  private cornerTicks(
+    g: Phaser.GameObjects.Graphics,
     index: number,
     color: number,
-    width: number,
+    thickness = 2,
+    inset = 4,
   ): void {
-    const center = this.cellCenter(index);
-    graphics.lineStyle(width, color, 1);
-    graphics.strokeCircle(center.x, center.y, this.metrics.cell * 0.42);
+    const { left, top, cell } = this.metrics;
+    const x = left + (index & 7) * cell;
+    const y = top + (index >> 3) * cell;
+    const t = Math.max(1, Math.min(thickness, 3));
+    const i = Math.max(0, Math.min(inset, Math.floor(cell / 4)));
+    const len = Math.max(4, Math.floor(cell * 0.22));
+    this.tickCorners(g, x, y, cell, len, t, i + 1, VGA.black);
+    this.tickCorners(g, x, y, cell, len, t, i, color);
   }
 
-  private dot(graphics: Phaser.GameObjects.Graphics, index: number): void {
-    const center = this.cellCenter(index);
-    graphics.fillStyle(ACCENT, 0.8);
-    graphics.fillCircle(center.x, center.y, this.metrics.cell * 0.13);
+  private tickCorners(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    cell: number,
+    len: number,
+    t: number,
+    inset: number,
+    color: number,
+  ): void {
+    // Top-left.
+    pixelRect(g, x + inset, y + inset, len, t, color);
+    pixelRect(g, x + inset, y + inset, t, len, color);
+    // Top-right.
+    pixelRect(g, x + cell - inset - len, y + inset, len, t, color);
+    pixelRect(g, x + cell - inset - t, y + inset, t, len, color);
+    // Bottom-left.
+    pixelRect(g, x + inset, y + cell - inset - t, len, t, color);
+    pixelRect(g, x + inset, y + cell - inset - len, t, len, color);
+    // Bottom-right.
+    pixelRect(g, x + cell - inset - len, y + cell - inset - t, len, t, color);
+    pixelRect(g, x + cell - inset - t, y + cell - inset - len, t, len, color);
   }
 
   private drawPiece(
-    graphics: Phaser.GameObjects.Graphics,
-    x: number,
-    y: number,
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
     piece: Piece,
     cell: number,
+    scale = 1,
   ): void {
     const red = colorOf(piece) === "r";
-    const radius = cell * 0.32;
+    const king = isKing(piece);
+    const r = Math.max(4, Math.round(cell * 0.34 * scale));
+    const edge = red ? RED_EDGE : BLACK_EDGE;
+    const shade = red ? RED_SHADE : BLACK_SHADE;
+    const face = red ? RED_FACE : BLACK_FACE;
+    const ring = red ? RED_RING : BLACK_RING;
+    const gloss = red ? RED_GLOSS : BLACK_GLOSS;
 
-    graphics.fillStyle(0x000000, 0.25);
-    graphics.fillCircle(x + 1.5, y + 2.5, radius);
-    graphics.fillStyle(red ? RED_PIECE : BLACK_PIECE, 1);
-    graphics.fillCircle(x, y, radius);
-    graphics.lineStyle(2, red ? RED_EDGE : BLACK_EDGE, 1);
-    graphics.strokeCircle(x, y, radius);
-
-    if (isKing(piece)) {
-      const scale = cell / 60;
-      const crown = [
-        [-8, 5],
-        [-8, -2],
-        [-4, 1.5],
-        [0, -6],
-        [4, 1.5],
-        [8, -2],
-        [8, 5],
-      ].map(([px, py]) => new Phaser.Math.Vector2(x + (px ?? 0) * scale, y + (py ?? 0) * scale));
-      graphics.fillStyle(CROWN, 1);
-      graphics.fillPoints(crown, true);
-      graphics.lineStyle(1.2, CROWN_EDGE, 1);
-      graphics.strokePoints(crown, true);
-    } else {
-      graphics.lineStyle(1.5, red ? RED_RING : BLACK_RING, 0.55);
-      graphics.strokeCircle(x, y, radius * 0.62);
+    // Hard seat shadow, then stacked ellipses: dark base, lit lip, face, gloss.
+    pixelEllipse(g, cx + 1, cy + 2, r, Math.max(1, r - 1), VGA.black);
+    pixelEllipse(g, cx, cy, r, r, edge);
+    pixelEllipse(g, cx - 1, cy - 1, Math.max(1, r - 1), Math.max(1, r - 1), ring);
+    pixelEllipse(g, cx + 1, cy + 1, Math.max(1, r - 2), Math.max(1, r - 2), shade);
+    pixelEllipse(g, cx, cy, Math.max(1, r - 3), Math.max(1, r - 3), face);
+    pixelEllipse(
+      g,
+      cx - Math.max(1, Math.floor(r / 3)),
+      cy - Math.max(1, Math.floor(r / 3)),
+      Math.max(1, Math.floor(r / 3)),
+      Math.max(1, Math.floor(r / 5)),
+      gloss,
+    );
+    if (r >= 8) {
+      pixelEllipseOutline(g, cx, cy, r - 5, r - 5, edge, 1);
+      if (king) pixelEllipseOutline(g, cx, cy, r - 8, r - 8, ring, 1);
     }
+    if (king) {
+      const s = Math.max(1, Math.round(cell / 28));
+      stampSprite(
+        g,
+        CROWN_MAP,
+        { X: VGA.black, r: VGA.black, o: VGA.black },
+        cx + 1,
+        cy + 1,
+        s,
+      );
+      stampSprite(g, CROWN_MAP, CROWN_PALETTE, cx, cy, s);
+    }
+  }
+
+  /* -------------------------------- animation ------------------------------- */
+
+  private animateMove(): void {
+    const last = this.session.last;
+    if (!last) return;
+    this.popToken += 1;
+    const token = this.popToken;
+    this.popIndex = last.t;
+    this.popScale = 1.5;
+    this.tweens.add({
+      targets: this,
+      popScale: 1,
+      duration: 240,
+      ease: (t: number) => Phaser.Math.Easing.Stepped(t, 4),
+      onUpdate: () => this.refresh(),
+      onComplete: () => {
+        if (token !== this.popToken) return;
+        this.popIndex = -1;
+        this.popScale = 1;
+        this.refresh();
+      },
+    });
   }
 
   /* ---------------------------------- HUD ----------------------------------- */
@@ -699,6 +1076,8 @@ export class CheckersScene extends Phaser.Scene {
     this.shell.setChip("best", session.bestLabel);
     this.shell.setChip("mode", session.modeLabel);
     this.shell.setActiveSeat((session.onlineMode ? session.onlineSeat : 0) as 0 | 1 | 2 | 3);
+    this.updateTurn();
+    this.updateScore();
   }
 
   private handleResult(result: CheckersResult): void {
@@ -754,10 +1133,31 @@ export class CheckersScene extends Phaser.Scene {
     const text = this.toastText;
     if (!text) return;
     this.toastTimer?.remove(false);
-    text.setText(message).setVisible(true).setAlpha(1);
+    text.setText(message).setVisible(true);
+    this.drawToast();
     this.toastTimer = this.time.delayedCall(1800, () => {
       this.toastTimer = null;
       text.setVisible(false);
+      this.toastBox?.setVisible(false);
+    });
+  }
+
+  private drawToast(): void {
+    const text = this.toastText;
+    const box = this.toastBox;
+    if (!text || !box) return;
+    const w = Math.max(40, Math.ceil(text.width) + 16);
+    const h = Math.max(20, Math.ceil(text.height) + 8);
+    const x = Math.floor(this.scale.width / 2 - w / 2);
+    const y = Math.floor(this.scale.height - h - 12);
+    text.setPosition(x + Math.floor(w / 2), y + Math.floor(h / 2));
+    box.clear().setVisible(true);
+    hardShadow(box, x, y, w, h, 2);
+    bevelRect(box, x, y, w, h, {
+      fill: VGA.yellow,
+      light: VGA.white,
+      dark: MIX.inkMuted,
+      thickness: 2,
     });
   }
 }

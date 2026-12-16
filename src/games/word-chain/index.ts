@@ -122,6 +122,7 @@ function helpBody(): HTMLElement {
     {},
     section("Goal", [
       "Build a word chain: every word must start with the last letter of the word before it.",
+      "The framed last card is stamped with that letter; played cards carry a tick and the dotted navy card is the dealt start.",
       "Reach the chain target to clear the level. The first word is dealt for you.",
       "Words must be at least 3 letters, come from the built-in 359-word list and never repeat in a chain.",
       "Run out of time, or reach a letter with no unused word, and the round ends.",
@@ -133,13 +134,13 @@ function helpBody(): HTMLElement {
       "Best score is saved when you clear a level without cheats.",
     ]),
     section("Desktop", [
-      "Just type: letters fill the word, Enter adds it, Backspace deletes.",
+      "Just type: letters fill the word, Enter adds it, Backspace or Delete deletes.",
       "Click the last tile to seed the next word with its final letter.",
-      "H help, C cheats, P or Esc pause, R restart (header buttons do the same).",
+      "? opens help. While typing, P is a letter; Esc pauses. The header buttons open Help, Cheats, Pause and Restart.",
     ]),
     section("Mobile", [
       "Tap the on-screen keys, then Add. Keys toggles the keyboard.",
-      "The pad holds Hint, Keys, Skip and Add.",
+      "The pad holds Hint, Keys, Skip and Add. Hint is a cheat hint: it shows one letter and flags the round.",
       "Pause freezes the countdown; it resumes where it stopped.",
     ]),
     section("Campaign", [
@@ -162,6 +163,7 @@ export const wordChainGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "chain", label: "CHAIN", initial: "1/8" },

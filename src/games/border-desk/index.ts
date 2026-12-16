@@ -116,6 +116,7 @@ export const borderDeskGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "status", label: "STATUS", initial: "SIAP" },
       { key: "day", label: "HARI", initial: "1" },

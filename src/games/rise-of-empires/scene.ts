@@ -4,8 +4,34 @@
  * shared GameShell owns the HUD chips, the touch pad and the help/cheats/
  * result dialogs, so this file only draws the board and translates input into
  * actions.
+ *
+ * Visuals follow the shared pixel kit as an "empire map table": a maroon
+ * desktop, a silver-framed map where every territory tile is a sunken well,
+ * stamped resource/camp/city markers (cities shape-coded per faction), march
+ * tokens, a raised resource rail, stepped level nodes and a sunken hint panel.
+ * Cartridge colours come from `cartridge("rise-of-empires")`; shading is VGA
+ * steps and dithering, never alpha.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
 import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
@@ -48,6 +74,7 @@ import type {
   BuildingType,
   MapNode,
   NodeType,
+  PlayerState,
   RoeAction,
   RoeState,
   Seat,
@@ -58,22 +85,50 @@ import { LEGACY_LEVEL_COUNT, levelFor } from "./levels";
 import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel } from "./session";
 import type { CampaignProgress } from "./session";
 
+/** Bottom strip kept clear for the shared touch pad. */
 const PAD_RESERVE = 96;
+/** Height of the in-canvas command bar. */
 const TOP_BAR = 38;
+/** Height of the hint strip above the pad reserve. */
 const HINT_BAR = 26;
+/** Seconds the bot waits before playing its turn. */
 const BOT_DELAY = 0.7;
-const BACKGROUND = 0x0b1020;
-const TEXT_COLOR = "#e5e7eb";
-const MUTED_COLOR = "#94a3b8";
 
-const PANEL = 0x111a30;
-const LINE = 0x334155;
-const GOLD = 0xfbbf24;
-const OK = 0x34d399;
-const BAD = 0xf87171;
-const PLAYER_COLORS = [0x8b5cf6, 0xfb7185];
-const TIER_COLORS: Record<number, number> = { 1: 0x4ade80, 2: 0xfbbf24, 3: 0xf87171 };
-const FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("rise-of-empires");
+
+/* Empire map table: maroon desktop, olive table, yellow accent. */
+const DESKTOP = C.field;
+const DESKTOP_DEEP = C.fieldDeep;
+const TABLE = C.surface;
+const TABLE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+
+/* OS 9x chrome: silver machine, white paper, hard 2px bevels. */
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = VGA.white;
+const INK = VGA.black;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+
+/* Factions keep one colour and one shape each: square keep vs round spire. */
+const PLAYER = VGA.purple;
+const PLAYER_DEEP = MIX.deepPurple;
+const RIVAL = VGA.red;
+const RIVAL_DEEP = MIX.deepMaroon;
+
+/* Status colours, always paired with a shape or a label. */
+const OK = VGA.lime;
+const BAD = VGA.red;
+const GOLD = VGA.yellow;
+const NEUTRAL = VGA.gray;
+const TIER_COLORS: Record<number, number> = { 1: VGA.lime, 2: VGA.yellow, 3: VGA.red };
+
+/* Canvas text needs CSS colour strings; they all derive from the palette. */
+const TEXT = hex(PAPER);
+const INK_TEXT = hex(INK);
+const MUTED_TEXT = hex(MUTED);
 
 type Tab = "map" | "city";
 type ButtonId = "map" | "city" | "troops" | "end";
@@ -93,6 +148,137 @@ function contains(rect: Rect, x: number, y: number): boolean {
   return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
 }
 
+/* --------------------------- stamped pixel art --------------------------- */
+
+interface Stamp {
+  rows: readonly string[];
+  palette: Record<string, number>;
+}
+
+const artWidth = (art: readonly string[]): number => Math.max(0, ...art.map((row) => row.length));
+
+/* Resources: crops, trees, rocks and coin - one silhouette per yield. */
+const FARM_ART = ["Y.Y.Y.Y", ".Y.Y.Y.", "Y.Y.Y.Y", ".Y.Y.Y.", "DDDDDDD"] as const;
+const FARM_PALETTE = { Y: VGA.yellow, D: MIX.brown };
+
+const TREE_ART = ["...L...", "..LGL..", ".LGGGL.", ".GGGGG.", "..GGG..", "...B...", "...B..."] as const;
+const TREE_PALETTE = { L: VGA.lime, G: VGA.green, B: MIX.brown };
+
+const ROCK_ART = [
+  "....W....",
+  "...WWW...",
+  "..WWLWW..",
+  ".WWWLLWW.",
+  ".WWLLLLW.",
+  "WWWLLLLWW",
+  "DDDDDDDDD",
+] as const;
+const ROCK_PALETTE = { W: VGA.gray, L: VGA.silver, D: MIX.inkMuted };
+
+const COIN_ART = [
+  "..YYY..",
+  ".YGGGY.",
+  "YGGWGGY",
+  "YGWGGGY",
+  "YGGGGGY",
+  ".YGGGY.",
+  "..YYY..",
+] as const;
+const COIN_PALETTE = { Y: VGA.yellow, G: VGA.olive, W: VGA.white };
+
+const TENT_ART = ["...Y...", "...R...", "..RRR..", ".RRRRR.", "RRRRRRR", "DRDRDRD"] as const;
+const TENT_PALETTE = { Y: VGA.yellow, R: VGA.red, D: MIX.deepMaroon };
+
+/*
+ * Cities are shape-coded: the player fields a square keep, the rival a pointed
+ * spire. Colour is a second cue, never the only one.
+ */
+const KEEP_ART = [
+  "K.KKKK.K",
+  "KKKKKKKK",
+  "KKWKKWKK",
+  "KKKKKKKK",
+  "KKKWWKKK",
+  "KKKWWKKK",
+  "DDDDDDDD",
+] as const;
+const SPIRE_ART = ["...W...", "..WWW..", "...K...", "..KKK..", "..KKK..", ".KKKKK.", ".KKKKK.", "DDDDDDD"] as const;
+const KEEP_PLAYER = { K: PLAYER, W: PAPER, D: PLAYER_DEEP };
+const KEEP_RIVAL = { K: RIVAL, W: PAPER, D: RIVAL_DEEP };
+
+const SWORD_ART = [
+  "W.....W",
+  "WW...WW",
+  ".WW.WW.",
+  "..WWW..",
+  "..WWW..",
+  ".WW.WW.",
+  "WW...WW",
+  "Y.....Y",
+] as const;
+const SWORD_PALETTE = { W: CHROME_LIGHT, Y: VGA.yellow };
+
+const CROSS_ART = [
+  "GGGGGGGG",
+  "GGGGGGGG",
+  "GGGWWGGG",
+  "GGGWWGGG",
+  "GGWWWWGG",
+  "GGWWWWGG",
+  "GGGWWGGG",
+  "GGGWWGGG",
+  "GGGGGGGG",
+] as const;
+const CROSS_PALETTE = { G: VGA.green, W: PAPER };
+
+const CRATE_ART = [
+  "...YY...",
+  "..YYYY..",
+  ".YYYYYY.",
+  "YYYYYYYY",
+  "BBBBBBBB",
+  "BBWBBWBB",
+  "BBBBBBBB",
+  "DDDDDDDD",
+] as const;
+const CRATE_PALETTE = { Y: VGA.yellow, B: MIX.brown, W: PAPER, D: MIX.deepMaroon };
+
+const BRICK_ART = [
+  "XXXXXXXX",
+  "XXDXXDXX",
+  "XXXXXXXX",
+  "DXXDXXDX",
+  "XXXXXXXX",
+  "DDDDDDDD",
+] as const;
+const BRICK_PALETTE = { X: VGA.silver, D: MIX.inkMuted };
+
+const ICON_ART: Record<NodeType | BuildingType, Stamp> = {
+  farm: { rows: FARM_ART, palette: FARM_PALETTE },
+  forest: { rows: TREE_ART, palette: TREE_PALETTE },
+  lumber: { rows: TREE_ART, palette: TREE_PALETTE },
+  quarry: { rows: ROCK_ART, palette: ROCK_PALETTE },
+  gold: { rows: COIN_ART, palette: COIN_PALETTE },
+  goldmine: { rows: COIN_ART, palette: COIN_PALETTE },
+  camp: { rows: TENT_ART, palette: TENT_PALETTE },
+  city: { rows: KEEP_ART, palette: KEEP_PLAYER },
+  tc: { rows: KEEP_ART, palette: KEEP_PLAYER },
+  barracks: { rows: SWORD_ART, palette: SWORD_PALETTE },
+  hospital: { rows: CROSS_ART, palette: CROSS_PALETTE },
+  warehouse: { rows: CRATE_ART, palette: CRATE_PALETTE },
+  wall: { rows: BRICK_ART, palette: BRICK_PALETTE },
+};
+
+/** Strongest troop kind in a march, for its shape mark. */
+function dominantKind(units: Units): TroopKind | null {
+  let best: TroopKind | null = null;
+  for (const kind of KINDS) {
+    if (units[kind] <= 0) continue;
+    if (!best || units[kind] > units[best]) best = kind;
+  }
+  return best;
+}
+
 export class RiseOfEmpiresScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly progress: CampaignProgress;
@@ -110,6 +296,7 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
   private selectedNodeId: string | null = null;
   private lastClick: { id: string; at: number } | null = null;
 
+  private wallpaper: Phaser.GameObjects.TileSprite | null = null;
   private barLayer!: Phaser.GameObjects.Graphics;
   private mapLayer!: Phaser.GameObjects.Graphics;
   private nodeLayer!: Phaser.GameObjects.Graphics;
@@ -145,7 +332,23 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP_DEEP);
+    this.input.mouse?.disableContextMenu();
+
+    // The desktop wallpaper is one cached dither texture, not a per-frame fill.
+    if (this.textures) {
+      this.wallpaper = this.add
+        .tileSprite(
+          0,
+          0,
+          this.scale.width,
+          this.scale.height,
+          patternTexture(this, "rise-of-empires-desktop", DESKTOP, DESKTOP_DEEP, DITHER.check50, 4),
+        )
+        .setOrigin(0, 0)
+        .setDepth(-10);
+    }
+
     this.barLayer = this.add.graphics();
     this.mapLayer = this.add.graphics();
     this.nodeLayer = this.add.graphics();
@@ -154,14 +357,12 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     this.uiLayer = this.add.graphics();
 
     this.hintLabel = this.add
-      .text(0, 0, "", { fontFamily: FONT, fontSize: "11px", color: MUTED_COLOR, align: "center" })
+      .text(0, 0, "", pixelTextStyle(12, INK_TEXT))
       .setOrigin(0.5, 1);
     this.tabLabels = [0, 1, 2].map(() =>
-      this.add.text(0, 0, "", { fontFamily: FONT, fontSize: "12px", color: TEXT_COLOR }).setOrigin(0.5),
+      this.add.text(0, 0, "", pixelTextStyle(12, INK_TEXT)).setOrigin(0.5),
     );
-    this.endLabel = this.add
-      .text(0, 0, "Akhiri", { fontFamily: FONT, fontSize: "12px", color: TEXT_COLOR })
-      .setOrigin(0.5);
+    this.endLabel = this.add.text(0, 0, "Akhiri", pixelTextStyle(12, INK_TEXT)).setOrigin(0.5);
 
     this.input.on("pointerdown", this.handlePointer);
     this.scale.on("resize", this.handleResize);
@@ -251,9 +452,14 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
         "Korban perang 60% menjadi pasukan luka dan sembuh otomatis di Hospital - jangan takut bertempur.",
       ]),
       section("Kontrol", [
-        "Mouse: klik node/slot, klik ganda node = kirim 50% pasukan otomatis, klik kanan = tutup panel.",
-        "Keyboard: panah/WASD pilih - Enter/Spasi konfirmasi - E giliran - 1/2 Peta/Kota - H bantuan - C cheat - P jeda - R ulang - I hint.",
-        "Mobile: tombol virtual D-pad + A/B di bawah peta (atau tombol Pad), semua aksi bisa disentuh.",
+        "Mouse/sentuh: ketuk node atau slot - ketuk dua kali node = kirim 50% pasukan - klik kanan = tutup panel.",
+        "Keyboard: panah/WASD pilih - Enter/Spasi konfirmasi - E akhiri giliran - M/1 Peta - K/2 Kota - H bantuan - C cheat - I hint - R ulang - P jeda.",
+        "Pad sentuh: D-pad pilih - A konfirmasi - B tutup - End akhiri giliran - Hint - Map - City. Tombol Pasukan ada di bar atas.",
+      ]),
+      section("HUD", [
+        "LEVEL: level campaign (Endless 101+) - ROUND: ronde - FOOD/WOOD/STONE/GOLD: sumber daya - ARMY: pasukan di kota (+di lapangan).",
+        "HP: HP kotamu - ENEMY: HP kota lawan - WOUNDED: luka/kapasitas - STATUS: giliran, jeda, atau hasil - WINS: total kemenangan.",
+        "Progres level tersimpan otomatis di perangkat ini.",
       ]),
     );
     this.shell.showDialog("help", {
@@ -857,6 +1063,7 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
+    this.wallpaper?.setSize(width, height);
     const margin = 8;
     const gap = 4;
     const buttonW = Math.max(56, Math.min(110, (width - margin * 2 - gap * 3) / 4));
@@ -888,16 +1095,19 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     const gridW = Math.min(availW, 620);
     const gridH = Math.min(areaH - 64, 430);
     const cellW = Math.max(60, (gridW - 16) / 3);
-    const cellH = Math.max(48, (gridH - 16) / 3);
-    const startX = (width - (cellW * 3 + 16)) / 2;
+    // Keep the train row above the hint strip on short screens.
+    const trainLimit = height - PAD_RESERVE - HINT_BAR - 12 - 34;
     const startY = areaTop + 28;
+    const maxCellH = Math.max(48, (trainLimit - startY - 24 - 16) / 3);
+    const cellH = Math.max(48, Math.min((gridH - 16) / 3, maxCellH));
+    const startX = (width - (cellW * 3 + 16)) / 2;
     this.slotRects = Array.from({ length: 9 }, (_, i) => ({
       x: startX + (i % 3) * (cellW + 8),
       y: startY + Math.floor(i / 3) * (cellH + 8),
       w: cellW,
       h: cellH,
     }));
-    const trainY = areaTop + 28 + cellH * 3 + 24;
+    const trainY = Math.min(areaTop + 28 + cellH * 3 + 24, trainLimit);
     const trainW = Math.min(84, (availW - 18) / 4);
     const trainStart = (width - (trainW * 4 + 18)) / 2;
     this.trainRects = KINDS.map((kind, index) => ({
@@ -925,47 +1135,82 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     this.dirty = false;
   }
 
+  /* ------------------------------- top bar --------------------------------- */
+
   private renderTopBar(): void {
     const g = this.barLayer;
     g.clear();
     const myTurn = this.state.current === 0 && this.state.winner === null;
     for (const button of this.buttons) {
-      const active =
-        (button.id === "map" && this.tab === "map") ||
-        (button.id === "city" && this.tab === "city") ||
-        (button.id === "end" && myTurn);
-      const fill = button.id === "end" && myTurn ? OK : active ? 0x2a2f52 : PANEL;
-      g.fillStyle(fill, 1);
-      g.fillRoundedRect(button.rect.x, button.rect.y, button.rect.w, button.rect.h, 8);
-      g.lineStyle(1, button.id === "end" && myTurn ? OK : active ? GOLD : LINE, 1);
-      this.strokeRect(g, button.rect);
+      const { x, y, w, h: height } = button.rect;
+      const active = (button.id === "map" && this.tab === "map") || (button.id === "city" && this.tab === "city");
+      const primary = button.id === "end" && myTurn;
+      if (active && !primary) {
+        // Pressed tab: a sunken paper well with an accent rule.
+        wellRect(g, x, y, w, height, PAPER, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+        pixelRect(g, x + 3, y + height - 5, w - 6, 2, ACCENT);
+      } else {
+        bevelRect(g, x, y, w, height, {
+          fill: primary ? VGA.green : CHROME,
+          light: primary ? VGA.lime : CHROME_LIGHT,
+          dark: primary ? MIX.deepGreen : CHROME_DARK,
+          thickness: 2,
+        });
+        if (primary) pixelRect(g, x + 3, y + height - 5, w - 6, 2, ACCENT);
+      }
     }
+    // A march marker on the Pasukan button when troops are in the field.
+    const troopsButton = this.buttons[2];
+    if (troopsButton && this.state.players[0].marches.length > 0) {
+      pixelRect(g, troopsButton.rect.x + troopsButton.rect.w - 7, troopsButton.rect.y + 3, 4, 4, ACCENT);
+    }
+
     const labels = ["Peta", "Kota", "Pasukan", "Akhiri"];
     this.tabLabels.forEach((label, index) => {
+      const active = (index === 0 && this.tab === "map") || (index === 1 && this.tab === "city");
       label.setText(labels[index] ?? "");
-      label.setColor(index === 3 && !myTurn ? "#64748b" : TEXT_COLOR);
+      // Inactive tabs sink to muted ink; the Pasukan action stays full ink.
+      label.setColor(index < 2 && !active ? MUTED_TEXT : INK_TEXT);
     });
     this.endLabel.setText("Akhiri");
-    this.endLabel.setColor(myTurn ? "#052e22" : "#64748b");
+    this.endLabel.setColor(myTurn ? TEXT : MUTED_TEXT);
+
+    this.drawResourceRail(g);
   }
 
-  private strokeRect(g: Phaser.GameObjects.Graphics, rect: Rect): void {
-    g.beginPath();
-    g.moveTo(rect.x, rect.y);
-    g.lineTo(rect.x + rect.w, rect.y);
-    g.lineTo(rect.x + rect.w, rect.y + rect.h);
-    g.lineTo(rect.x, rect.y + rect.h);
-    g.closePath();
-    g.strokePath();
+  /** Raised rail of sunken readout cells, shown when the bar has room. */
+  private drawResourceRail(g: Phaser.GameObjects.Graphics): void {
+    const last = this.buttons[this.buttons.length - 1];
+    if (!last) return;
+    const x = last.rect.x + last.rect.w + 8;
+    const width = this.scale.width - x - 8;
+    if (width < 190) return;
+    const y = 6;
+    const height = 26;
+    bevelRect(g, x, y, width, height, { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+    const me = this.state.players[0];
+    const entries: [number, number][] = [
+      [me.res.food, VGA.lime],
+      [me.res.wood, VGA.green],
+      [me.res.stone, VGA.silver],
+      [me.res.gold, GOLD],
+    ];
+    const cellW = Math.floor((width - 4) / entries.length);
+    entries.forEach(([value, color], index) => {
+      const cx = x + 2 + index * cellW;
+      wellRect(g, cx, y + 2, cellW - 2, height - 4, PAPER, { thickness: 1 });
+      pixelRect(g, cx + 4, y + 9, 8, 8, color);
+      this.label(cx + cellW / 2 + 5, y + height / 2, String(Math.floor(value)), INK_TEXT, 12);
+    });
   }
+
+  /* --------------------------------- map ----------------------------------- */
 
   private renderMap(): void {
     const g = this.mapLayer;
     g.clear();
-    g.fillStyle(0xffffff, 0.035);
-    for (let col = 0; col < COLS; col += 1) {
-      for (let row = 0; row < ROWS; row += 1) g.fillCircle(this.px(col), this.py(row), 1.1);
-    }
+    this.drawBoardFrame(g);
+    this.drawMapTiles(g);
 
     const nodes = this.nodeLayer;
     nodes.clear();
@@ -973,75 +1218,41 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
 
     const marches = this.marchLayer;
     marches.clear();
-    for (const seat of [0, 1] as Seat[]) {
-      const player = this.state.players[seat];
-      for (const march of player.marches) {
-        const dest =
-          march.phase === "back" ? cityNode(this.state, seat) : nodeById(this.state, march.target);
-        if (!dest) continue;
-        marches.lineStyle(1.5, PLAYER_COLORS[seat] ?? 0xffffff, 0.45);
-        marches.lineBetween(
-          this.px(march.pos.x),
-          this.py(march.pos.y),
-          this.px(dest.col),
-          this.py(dest.row),
-        );
-      }
-    }
-    for (const seat of [0, 1] as Seat[]) {
-      const player = this.state.players[seat];
-      for (const march of player.marches) {
-        const x = this.px(march.pos.x);
-        const y = this.py(march.pos.y);
-        marches.fillStyle(PLAYER_COLORS[seat] ?? 0xffffff, 1);
-        marches.fillCircle(x, y, Math.max(7, this.cell * 0.28));
-        marches.lineStyle(1.5, 0xffffff, 0.9);
-        marches.strokeCircle(x, y, Math.max(7, this.cell * 0.28));
-        this.label(x, y, String(tot(march.units)), "#ffffff", 9);
-        if (march.carry) {
-          marches.fillStyle(GOLD, 1);
-          marches.fillCircle(x + 9, y - 9, 3.5);
-        }
-      }
-    }
+    this.drawMarches(marches);
 
     const ui = this.uiLayer;
     ui.clear();
-    const selected = this.selectedNodeId ? nodeById(this.state, this.selectedNodeId) : null;
-    if (selected) this.dashedCircle(ui, this.px(selected.col), this.py(selected.row), this.cell * 0.55, GOLD);
-    this.dashedCircle(ui, this.px(this.cursor.col), this.py(this.cursor.row), this.cell * 0.5, 0xf8fafc);
+    this.drawMapMarks(ui);
+  }
 
-    for (const node of this.state.map.nodes) {
-      if (node.type === "city") {
-        const owner = this.state.players[node.owner];
-        this.label(
-          this.px(node.col),
-          this.py(node.row) + this.cell * 0.62,
-          node.owner === 0 ? "Kotamu" : (owner?.name ?? "Kota"),
-          node.owner === 0 ? "#c4b5fd" : "#fda4af",
-          9,
-        );
-        const hp = owner?.hp ?? 0;
-        const barW = this.cell * 0.9;
-        const barY = this.py(node.row) + this.cell * 0.4;
-        ui.fillStyle(0x0b1020, 1);
-        ui.fillRect(this.px(node.col) - barW / 2, barY, barW, 4);
-        ui.fillStyle(hp > 40 ? OK : BAD, 1);
-        ui.fillRect(this.px(node.col) - barW / 2, barY, (barW * Math.max(0, Math.min(CITY_HP, hp))) / CITY_HP, 4);
-      } else {
-        if (node.type === "camp" && !campAlive(this.state, node)) continue;
-        const color = TIER_COLORS[node.tier] ?? 0x94a3b8;
-        nodes.fillStyle(0x0b1020, 1);
-        nodes.fillCircle(this.px(node.col) + this.cell * 0.28, this.py(node.row) - this.cell * 0.28, this.cell * 0.16);
-        nodes.lineStyle(1.5, color, 1);
-        nodes.strokeCircle(this.px(node.col) + this.cell * 0.28, this.py(node.row) - this.cell * 0.28, this.cell * 0.16);
-        this.label(
-          this.px(node.col) + this.cell * 0.28,
-          this.py(node.row) - this.cell * 0.28,
-          String(node.tier),
-          `#${color.toString(16).padStart(6, "0")}`,
-          8,
-        );
+  /** Raised silver ruler frame around the open map table. */
+  private drawBoardFrame(g: Phaser.GameObjects.Graphics): void {
+    const x = Math.round(this.offsetX) - 4;
+    const y = Math.round(this.offsetY) - 4;
+    const w = Math.round(this.cell * COLS) + 8;
+    const height = Math.round(this.cell * ROWS) + 8;
+    if (w <= 8 || height <= 8) return;
+    hardShadow(g, x, y, w, height, 2, INK);
+    bevelRect(g, x, y, w, height, { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+    // Ruler ticks along the top edge of the table.
+    for (let tick = 8; tick < w - 8; tick += 16) {
+      pixelRect(g, x + tick, y + 2, 1, tick % 64 === 0 ? 4 : 2, CHROME_DARK);
+    }
+  }
+
+  /** Every territory tile is a sunken well, alternating two olive steps. */
+  private drawMapTiles(g: Phaser.GameObjects.Graphics): void {
+    const s = Math.round(this.cell);
+    for (let col = 0; col < COLS; col += 1) {
+      for (let row = 0; row < ROWS; row += 1) {
+        const x = Math.round(this.offsetX + col * this.cell);
+        const y = Math.round(this.offsetY + row * this.cell);
+        const lightTile = (col + row) % 2 === 0;
+        wellRect(g, x + 1, y + 1, s - 2, s - 2, lightTile ? TABLE : TABLE_DEEP, {
+          light: TABLE,
+          dark: TABLE_DEEP,
+          thickness: 1,
+        });
       }
     }
   }
@@ -1051,21 +1262,87 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     const y = this.py(node.row);
     const s = this.cell;
     if (node.type === "city") {
-      const color = PLAYER_COLORS[node.owner] ?? 0x94a3b8;
-      g.fillStyle(color, 0.14);
-      g.fillCircle(x, y, s * 0.46);
-      g.lineStyle(2, color, 1);
-      g.strokeCircle(x, y, s * 0.46);
-      this.drawIcon(g, "city", x, y, s * 0.62, color);
+      this.drawCityNode(g, node, x, y, s);
       return;
     }
     const dead = node.type === "camp" && !campAlive(this.state, node);
-    const alpha = dead ? 0.3 : 1;
-    g.fillStyle(0x0d1530, 1);
-    g.fillCircle(x, y, s * 0.36);
-    g.lineStyle(1, LINE, alpha);
-    g.strokeCircle(x, y, s * 0.36);
-    this.drawIcon(g, node.type, x, y, s * 0.55, 0xffffff, alpha);
+    const r = Math.max(4, Math.round(s * 0.3));
+    // Ground shadow, then the marker plate.
+    pixelEllipse(g, x, y + Math.round(s * 0.24), Math.round(s * 0.24), Math.max(1, Math.round(s * 0.06)), MIX.deepOlive);
+    if (dead) {
+      ditherFill(g, Math.round(x - r), Math.round(y - r), r * 2, r * 2, MIX.deepGray, VGA.gray, DITHER.check25, 2);
+    } else {
+      wellRect(g, Math.round(x - r), Math.round(y - r), r * 2, r * 2, TABLE_DEEP, {
+        light: TABLE,
+        dark: MIX.deepOlive,
+        thickness: 1,
+      });
+    }
+    this.drawIcon(
+      g,
+      node.type,
+      x,
+      y,
+      s * 0.52,
+      dead ? { Y: VGA.gray, R: VGA.gray, D: MIX.deepGray } : undefined,
+    );
+    if (!dead) this.drawTierPips(g, x, y, r, node.tier);
+  }
+
+  private drawCityNode(
+    g: Phaser.GameObjects.Graphics,
+    node: MapNode,
+    x: number,
+    y: number,
+    s: number,
+  ): void {
+    const mine = node.owner === 0;
+    const r = Math.max(5, Math.round(s * 0.36));
+    // Faction shape first: square keep for the player, stepped round for the rival.
+    if (mine) {
+      pixelRect(g, x - r - 1, y - r - 1, r * 2 + 3, r * 2 + 3, INK);
+      pixelRect(g, x - r, y - r, r * 2 + 1, r * 2 + 1, PLAYER_DEEP);
+    } else {
+      pixelEllipse(g, x, y, r + 1, r + 1, INK);
+      pixelEllipse(g, x, y, r, r, RIVAL_DEEP);
+    }
+    const art = mine ? KEEP_ART : SPIRE_ART;
+    const palette = mine ? KEEP_PLAYER : KEEP_RIVAL;
+    const scale = Math.max(1, Math.min(3, Math.floor((s * 0.55) / artWidth(art))));
+    this.stampWithShadow(g, art, palette, x, y, scale);
+  }
+
+  /** Stamp with a 1px ink drop so art stays legible on any plate colour. */
+  private stampWithShadow(
+    g: Phaser.GameObjects.Graphics,
+    rows: readonly string[],
+    palette: Record<string, number>,
+    x: number,
+    y: number,
+    scale: number,
+  ): void {
+    const shadow: Record<string, number> = {};
+    for (const key of Object.keys(palette)) shadow[key] = INK;
+    stampSprite(g, rows, shadow, x + 1, y + 1, scale);
+    stampSprite(g, rows, palette, x, y, scale);
+  }
+
+  /** Tier as 1-3 pips in the tier colour, so no tiny text is needed. */
+  private drawTierPips(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    radius: number,
+    tier: number,
+  ): void {
+    const color = TIER_COLORS[tier] ?? NEUTRAL;
+    const total = tier * 3 - 1;
+    for (let i = 0; i < tier; i += 1) {
+      const pipX = Math.round(x - total / 2 + i * 3);
+      const pipY = Math.round(y + radius + 2);
+      pixelRect(g, pipX, pipY, 2, 2, INK);
+      pixelRect(g, pipX, pipY, 2, 1, color);
+    }
   }
 
   private drawIcon(
@@ -1074,108 +1351,138 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     x: number,
     y: number,
     size: number,
-    _tint: number,
-    alpha = 1,
+    override?: Record<string, number>,
   ): void {
-    const s = size;
-    switch (type) {
-      case "farm":
-        g.lineStyle(2, 0xa16207, alpha);
-        g.lineBetween(x - s * 0.4, y - s * 0.1, x + s * 0.4, y - s * 0.1);
-        g.lineBetween(x - s * 0.4, y + s * 0.1, x + s * 0.4, y + s * 0.1);
-        g.lineBetween(x - s * 0.4, y + s * 0.3, x + s * 0.4, y + s * 0.3);
-        g.fillStyle(0xfde047, alpha);
-        for (const dx of [-0.3, -0.1, 0.1, 0.3]) g.fillCircle(x + s * dx, y - s * 0.32, Math.max(1.5, s * 0.07));
-        break;
-      case "forest":
-      case "lumber":
-        g.fillStyle(0x16a34a, alpha);
-        g.fillTriangle(x - s * 0.4, y + s * 0.35, x - s * 0.1, y - s * 0.4, x + s * 0.2, y + s * 0.35);
-        g.fillStyle(0x15803d, alpha);
-        g.fillTriangle(x - s * 0.05, y + s * 0.4, x + s * 0.25, y - s * 0.3, x + s * 0.45, y + s * 0.4);
-        break;
-      case "quarry":
-        g.fillStyle(0x6b7280, alpha);
-        g.fillTriangle(x - s * 0.45, y + s * 0.35, x - s * 0.15, y - s * 0.3, x + s * 0.15, y + s * 0.35);
-        g.fillStyle(0x9ca3af, alpha);
-        g.fillTriangle(x - s * 0.05, y + s * 0.4, x + s * 0.25, y - s * 0.15, x + s * 0.5, y + s * 0.4);
-        break;
-      case "gold":
-      case "goldmine":
-        g.fillStyle(0xb45309, alpha);
-        g.fillCircle(x, y, s * 0.34);
-        g.fillStyle(0xfbbf24, alpha);
-        g.fillCircle(x, y, s * 0.2);
-        break;
-      case "camp":
-        g.fillStyle(0x7f1d1d, alpha);
-        g.fillTriangle(x - s * 0.4, y + s * 0.35, x, y - s * 0.4, x + s * 0.4, y + s * 0.35);
-        g.lineStyle(1.5, 0xfecaca, alpha);
-        g.lineBetween(x, y - s * 0.4, x, y + s * 0.35);
-        g.fillStyle(0xef4444, alpha);
-        g.fillTriangle(x + s * 0.2, y - s * 0.55, x + s * 0.5, y - s * 0.45, x + s * 0.2, y - s * 0.35);
-        break;
-      case "city":
-      case "tc":
-        g.fillStyle(0x4c1d95, alpha);
-        g.fillRoundedRect(x - s * 0.35, y - s * 0.05, s * 0.7, s * 0.4, 2);
-        g.fillStyle(0x5b21b6, alpha);
-        g.fillRect(x - s * 0.48, y - s * 0.2, s * 0.16, s * 0.55);
-        g.fillRect(x + s * 0.32, y - s * 0.2, s * 0.16, s * 0.55);
-        g.fillStyle(0xfbbf24, alpha);
-        g.fillTriangle(x, y - s * 0.5, x + s * 0.25, y - s * 0.4, x, y - s * 0.3);
-        break;
-      case "barracks":
-        g.lineStyle(Math.max(1.5, s * 0.09), 0xe5e7eb, alpha);
-        g.lineBetween(x - s * 0.3, y + s * 0.3, x + s * 0.25, y - s * 0.3);
-        g.lineBetween(x + s * 0.3, y + s * 0.3, x - s * 0.25, y - s * 0.3);
-        g.lineStyle(Math.max(1.5, s * 0.09), GOLD, alpha);
-        g.lineBetween(x - s * 0.4, y + s * 0.38, x - s * 0.15, y + s * 0.38);
-        g.lineBetween(x + s * 0.15, y + s * 0.38, x + s * 0.4, y + s * 0.38);
-        break;
-      case "hospital":
-        g.fillStyle(0x0f2b26, alpha);
-        g.fillRoundedRect(x - s * 0.35, y - s * 0.3, s * 0.7, s * 0.65, 3);
-        g.fillStyle(0x34d399, alpha);
-        g.fillRect(x - s * 0.06, y - s * 0.18, s * 0.12, s * 0.4);
-        g.fillRect(x - s * 0.2, y - s * 0.04, s * 0.4, s * 0.12);
-        break;
-      case "warehouse":
-        g.fillStyle(0x3f2d12, alpha);
-        g.fillRoundedRect(x - s * 0.38, y - s * 0.1, s * 0.76, s * 0.5, 2);
-        g.fillStyle(0xfcd34d, alpha);
-        g.fillTriangle(x - s * 0.4, y - s * 0.1, x, y - s * 0.42, x + s * 0.4, y - s * 0.1);
-        break;
-      case "wall":
-        g.fillStyle(0x334155, alpha);
-        g.fillRect(x - s * 0.42, y - s * 0.15, s * 0.84, s * 0.5);
-        g.lineStyle(1, 0xcbd5e1, alpha);
-        g.lineBetween(x - s * 0.42, y + s * 0.02, x + s * 0.42, y + s * 0.02);
-        g.lineBetween(x - s * 0.42, y + s * 0.2, x + s * 0.42, y + s * 0.2);
-        for (const dx of [-0.28, 0, 0.28]) {
-          g.lineBetween(x + s * dx, y - s * 0.15, x + s * dx, y + s * 0.35);
+    const stamp = ICON_ART[type];
+    if (!stamp) return;
+    const width = Math.max(1, artWidth(stamp.rows));
+    const scale = Math.max(1, Math.min(4, Math.floor(size / width)));
+    stampSprite(g, stamp.rows, override ?? stamp.palette, x, y, scale);
+  }
+
+  private drawMarches(g: Phaser.GameObjects.Graphics): void {
+    // Route lines first, tokens on top.
+    for (const seat of [0, 1] as Seat[]) {
+      const color = seat === 0 ? PLAYER : RIVAL;
+      for (const march of this.state.players[seat].marches) {
+        const dest =
+          march.phase === "back" ? cityNode(this.state, seat) : nodeById(this.state, march.target);
+        if (!dest) continue;
+        pixelLine(g, this.px(march.pos.x), this.py(march.pos.y), this.px(dest.col), this.py(dest.row), color, 1);
+      }
+    }
+    for (const seat of [0, 1] as Seat[]) {
+      const mine = seat === 0;
+      for (const march of this.state.players[seat].marches) {
+        const x = this.px(march.pos.x);
+        const y = this.py(march.pos.y);
+        const r = Math.max(5, Math.round(this.cell * 0.26));
+        if (mine) {
+          pixelRect(g, Math.round(x - r - 1), Math.round(y - r - 1), r * 2 + 3, r * 2 + 3, INK);
+          pixelRect(g, Math.round(x - r), Math.round(y - r), r * 2 + 1, r * 2 + 1, PLAYER);
+        } else {
+          pixelEllipse(g, x, y, r + 1, r + 1, INK);
+          pixelEllipse(g, x, y, r, r, RIVAL);
         }
-        break;
-      default:
-        break;
+        const kind = dominantKind(march.units);
+        if (kind) this.drawKindMark(g, kind, x, y);
+        if (march.carry) pixelRect(g, Math.round(x + r), Math.round(y - r - 2), 4, 4, GOLD);
+        if (this.cell >= 18) this.label(x, y - r - 8, String(tot(march.units)), INK_TEXT, 12);
+      }
     }
   }
 
-  private dashedCircle(
+  /** Troop kinds as tiny silhouettes: square, diamond, triangle, disc. */
+  private drawKindMark(
+    g: Phaser.GameObjects.Graphics,
+    kind: TroopKind,
+    x: number,
+    y: number,
+  ): void {
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    if (kind === "inf") {
+      pixelRect(g, cx - 2, cy - 2, 4, 4, PAPER);
+    } else if (kind === "cav") {
+      fillPolygon(g, [[cx, cy - 2], [cx + 2, cy], [cx, cy + 2], [cx - 2, cy]], PAPER);
+    } else if (kind === "arc") {
+      fillPolygon(g, [[cx, cy - 2], [cx + 2, cy + 2], [cx - 2, cy + 2]], PAPER);
+    } else {
+      pixelEllipse(g, cx, cy, 2, 2, PAPER);
+    }
+  }
+
+  private drawMapMarks(g: Phaser.GameObjects.Graphics): void {
+    const selected = this.selectedNodeId ? nodeById(this.state, this.selectedNodeId) : null;
+    if (selected) {
+      pixelEllipseOutline(
+        g,
+        this.px(selected.col),
+        this.py(selected.row),
+        Math.round(this.cell * 0.55),
+        Math.round(this.cell * 0.55),
+        ACCENT,
+        2,
+      );
+    }
+    // Cursor: stepped ring plus corner ticks.
+    const cx = this.px(this.cursor.col);
+    const cy = this.py(this.cursor.row);
+    const cr = Math.round(this.cell * 0.5);
+    pixelEllipseOutline(g, cx, cy, cr, cr, PAPER, 2);
+    for (const [tx, ty] of [
+      [cx - cr, cy - cr],
+      [cx + cr - 3, cy - cr],
+      [cx - cr, cy + cr - 3],
+      [cx + cr - 3, cy + cr - 3],
+    ] as const) {
+      pixelRect(g, tx, ty, 4, 1, INK);
+      pixelRect(g, tx, ty, 1, 4, INK);
+    }
+
+    for (const node of this.state.map.nodes) {
+      if (node.type !== "city") continue;
+      const owner = this.state.players[node.owner];
+      const x = this.px(node.col);
+      const y = this.py(node.row);
+      const barW = Math.max(20, Math.round(this.cell * 0.9));
+      this.drawHpBar(g, x, y - Math.round(this.cell * 0.5) - 8, barW, owner?.hp ?? 0);
+      if (this.cell >= 16) {
+        const text = node.owner === 0 ? "Kotamu" : (owner?.name ?? "Kota");
+        this.plateLabel(g, x, y + Math.round(this.cell * 0.42) + 8, text);
+      }
+    }
+  }
+
+  /** Segmented HP track in a sunken ink well. */
+  private drawHpBar(
     g: Phaser.GameObjects.Graphics,
     x: number,
     y: number,
-    radius: number,
-    color: number,
+    width: number,
+    hp: number,
   ): void {
-    g.lineStyle(1.5, color, 0.8);
-    for (let i = 0; i < 12; i += 1) {
-      const start = (i / 12) * Math.PI * 2;
-      g.beginPath();
-      g.arc(x, y, radius, start, start + Math.PI / 18, false);
-      g.strokePath();
-    }
+    const height = 5;
+    const left = Math.round(x - width / 2);
+    const top = Math.round(y);
+    pixelRect(g, left - 1, top - 1, width + 2, height + 2, INK);
+    pixelRect(g, left, top, width, height, MIX.deepGray);
+    const filled = Math.round((width * Math.max(0, Math.min(CITY_HP, hp))) / CITY_HP);
+    const color = hp > 40 ? OK : BAD;
+    for (let i = 0; i + 3 <= filled; i += 4) pixelRect(g, left + i, top, 3, height, color);
   }
+
+  /** Small paper plate so map labels stay readable on the olive table. */
+  private plateLabel(g: Phaser.GameObjects.Graphics, x: number, y: number, text: string): void {
+    const w = text.length * 7 + 6;
+    const height = 14;
+    const left = Math.round(x - w / 2);
+    const top = Math.round(y - height / 2);
+    wellRect(g, left, top, w, height, PAPER, { thickness: 1 });
+    this.label(x, y, text, INK_TEXT, 12);
+  }
+
+  /* --------------------------------- city ---------------------------------- */
 
   private renderCity(): void {
     this.mapLayer.clear();
@@ -1185,72 +1492,135 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     const g = this.cityLayer;
     g.clear();
     const me = this.state.players[0];
-    this.label(
-      this.scale.width / 2,
-      TOP_BAR + 14,
-      `Kota ${me.name} - HP ${me.hp} - pasukan ${tot(me.army)} - luka ${woundedTotal(me)}/${hospCap(me)} - barracks Lv ${bLv(me, "barracks")}`,
-      TEXT_COLOR,
-      11,
-    );
-    for (let i = 0; i < 9; i += 1) {
-      const rect = this.slotRects[i];
-      if (!rect) continue;
-      const slot = me.slots[i];
-      const selected = this.cityCursor === i;
-      g.fillStyle(0x101a36, 1);
-      g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-      g.lineStyle(selected ? 2 : 1.2, selected ? GOLD : slot?.type === "tc" ? PLAYER_COLORS[0] ?? LINE : LINE, selected ? 1 : 0.9);
-      this.strokeRect(g, rect);
-      const cx = rect.x + rect.w / 2;
-      const cy = rect.y + rect.h / 2;
-      if (slot) {
-        this.drawIcon(g, slot.type, cx, cy - rect.h * 0.12, Math.min(rect.w, rect.h) * 0.4, 0xffffff);
-        this.label(cx, cy + rect.h * 0.18, BUILD[slot.type].label, TEXT_COLOR, 10);
-        for (let level = 0; level < MAX_LV; level += 1) {
-          g.fillStyle(level < slot.level ? GOLD : 0xffffff, level < slot.level ? 1 : 0.12);
-          g.fillCircle(cx - 18 + level * 9, cy + rect.h * 0.32, 3);
-        }
+    this.drawCityHeader(g, me);
+    for (let i = 0; i < 9; i += 1) this.drawSlot(g, me, i);
+    this.drawTrainRow(g, me);
+  }
+
+  private drawCityHeader(g: Phaser.GameObjects.Graphics, me: PlayerState): void {
+    const width = this.scale.width;
+    pixelRect(g, 8, TOP_BAR + 2, width - 16, 16, TITLE);
+    pixelRect(g, 11, TOP_BAR + 4, 12, 12, ACCENT);
+    pixelRect(g, 14, TOP_BAR + 7, 6, 6, TITLE);
+    const line =
+      `KOTA ${me.name} - HP ${me.hp} - PASUKAN ${tot(me.army)} - LUKA ${woundedTotal(me)}/${hospCap(me)} - ` +
+      `BARRACKS Lv ${bLv(me, "barracks")}`;
+    this.label(width / 2 + 8, TOP_BAR + 10, this.fit(line, width - 52), TEXT, 12);
+  }
+
+  private drawSlot(g: Phaser.GameObjects.Graphics, me: PlayerState, index: number): void {
+    const rect = this.slotRects[index];
+    if (!rect) return;
+    const x = Math.round(rect.x);
+    const y = Math.round(rect.y);
+    const w = Math.round(rect.w);
+    const height = Math.round(rect.h);
+    if (w <= 10 || height <= 10) return;
+    const slot = me.slots[index];
+    const selected = this.cityCursor === index;
+    // Raised plate holding a sunken plot.
+    bevelRect(g, x, y, w, height, { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+    wellRect(g, x + 4, y + 4, w - 8, height - 8, TABLE_DEEP, {
+      light: TABLE,
+      dark: MIX.deepOlive,
+      thickness: 1,
+    });
+    if (selected) this.frame(g, x - 1, y - 1, w + 2, height + 2, ACCENT, 2);
+    const cx = x + w / 2;
+    const cy = y + height / 2;
+    if (slot) {
+      pixelRect(g, x + 5, y + 5, w - 10, 2, slot.type === "tc" ? ACCENT : TABLE);
+      if (slot.type === "tc") {
+        const scale = Math.max(1, Math.min(4, Math.floor((Math.min(w, height) * 0.5) / artWidth(KEEP_ART))));
+        this.stampWithShadow(g, KEEP_ART, KEEP_PLAYER, cx, cy - height * 0.12, scale);
       } else {
-        this.label(cx, cy, "+", "#475569", 24);
-        this.label(cx, cy + rect.h * 0.22, "slot kosong", "#475569", 9);
+        this.drawIcon(g, slot.type, cx, cy - height * 0.12, Math.min(w, height) * 0.42);
+      }
+      if (height >= 46) this.label(cx, cy + height * 0.16, BUILD[slot.type].label, TEXT, 12);
+      this.steppedNodes(g, cx, Math.round(y + height - 12), MAX_LV, slot.level, ACCENT);
+    } else {
+      ditherFill(g, x + 5, y + 5, w - 10, height - 10, TABLE_DEEP, MIX.deepOlive, DITHER.check25, 4);
+      this.label(cx, cy - 2, "+", TEXT, 24);
+      if (height >= 46) this.label(cx, cy + height * 0.24, "slot kosong", TEXT, 12);
+    }
+  }
+
+  /** Stepped level nodes: filled pips for earned levels, wells for the rest. */
+  private steppedNodes(
+    g: Phaser.GameObjects.Graphics,
+    cx: number,
+    y: number,
+    count: number,
+    filled: number,
+    color: number,
+  ): void {
+    const node = 4;
+    const gap = 2;
+    const total = count * node + (count - 1) * gap;
+    const start = Math.round(cx - total / 2);
+    for (let i = 0; i < count; i += 1) {
+      const x = start + i * (node + gap);
+      if (i < filled) {
+        pixelRect(g, x, y, node, node, color);
+        pixelRect(g, x, y, node, 1, CHROME_LIGHT);
+      } else {
+        wellRect(g, x, y, node, node, TABLE_DEEP, { light: TABLE, dark: MIX.deepOlive, thickness: 1 });
       }
     }
+  }
 
+  private drawTrainRow(g: Phaser.GameObjects.Graphics, me: PlayerState): void {
     const myTurn = this.state.current === 0 && this.state.winner === null;
     const barracks = bLv(me, "barracks");
     for (const entry of this.trainRects) {
       const { rect, kind } = entry;
+      const x = Math.round(rect.x);
+      const y = Math.round(rect.y);
+      const w = Math.round(rect.w);
+      const height = Math.round(rect.h);
+      if (w <= 8 || height <= 8) continue;
       const cost = barracks ? trainCostFor(barracks, kind, 1) : { food: 0, wood: 0, stone: 0 };
       const locked = kind === "sie" && barracks < 2;
       const enabled = myTurn && barracks > 0 && !locked && canPay(me, cost);
-      g.fillStyle(enabled ? 0x182148 : 0x0f1730, 1);
-      g.fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-      g.lineStyle(1, enabled ? 0x475569 : 0x1e293b, 1);
-      this.strokeRect(g, rect);
-      this.label(
-        rect.x + rect.w / 2,
-        rect.y + rect.h / 2,
-        `${kind === "inf" ? "Inf" : kind === "cav" ? "Cav" : kind === "arc" ? "Arc" : "Sie"} +5`,
-        enabled ? TEXT_COLOR : "#475569",
-        10,
-      );
+      bevelRect(g, x, y, w, height, {
+        fill: enabled ? PAPER : CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      if (!enabled) ditherFill(g, x + 2, y + 2, w - 4, height - 4, CHROME, VGA.gray, DITHER.check25, 2);
+      const short = kind === "inf" ? "Inf" : kind === "cav" ? "Cav" : kind === "arc" ? "Arc" : "Sie";
+      this.label(x + w / 2, y + height / 2, `${short} +5`, enabled ? INK_TEXT : MUTED_TEXT, 12);
     }
   }
 
+  /* --------------------------------- hint ---------------------------------- */
+
   private renderHint(): void {
+    const g = this.barLayer;
+    const width = this.scale.width;
+    const y = this.scale.height - PAD_RESERVE - HINT_BAR - 4;
+    wellRect(g, 8, y, width - 16, HINT_BAR, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, 13, y + HINT_BAR / 2 - 3, 6, 6, ACCENT);
     this.hintLabel.setText(hintText(this.state, 0));
   }
+
+  /* -------------------------------- shared --------------------------------- */
 
   private label(
     x: number,
     y: number,
     value: string,
-    color: string = TEXT_COLOR,
-    size = 11,
+    color: string = INK_TEXT,
+    size = 12,
   ): void {
     let text = this.pool[this.poolIndex];
     if (!text) {
-      text = this.add.text(0, 0, "", { fontFamily: FONT, fontSize: "11px", color: TEXT_COLOR }).setOrigin(0.5);
+      text = this.add.text(0, 0, "", pixelTextStyle(12, INK_TEXT)).setOrigin(0.5);
       this.pool.push(text);
     }
     text
@@ -1266,6 +1636,31 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
   private endPool(): void {
     for (let i = this.poolIndex; i < this.pool.length; i += 1) this.pool[i]?.setVisible(false);
     this.poolIndex = 0;
+  }
+
+  private frame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    thickness = 2,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const w = Math.round(width);
+    const ht = Math.round(height);
+    pixelRect(g, px, py, w, thickness, color);
+    pixelRect(g, px, py + ht - thickness, w, thickness, color);
+    pixelRect(g, px, py, thickness, ht, color);
+    pixelRect(g, px + w - thickness, py, thickness, ht, color);
+  }
+
+  /** Truncate to what fits a single line of pixel text. */
+  private fit(text: string, maxWidth: number, size = 12): string {
+    const max = Math.max(4, Math.floor(maxWidth / (size * 0.62)));
+    return text.length > max ? `${text.slice(0, max - 1)}...` : text;
   }
 
   /* ------------------------------------------------------------------ */

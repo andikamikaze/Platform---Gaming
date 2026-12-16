@@ -1,12 +1,28 @@
 /*
  * Phaser view for Slot Cars. Track geometry, car physics and race state live
  * in logic.ts/session.ts; this file draws the 880x520 slot track, the cars,
- * flames and overlays, and turns keyboard, pointer and touch-pad input into
- * throttle.
+ * flames and overlays with the shared pixel kit, and turns keyboard, pointer
+ * and touch-pad input into throttle.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
 import { createAudioContext } from "../../core/audio/unlock";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAR_COLORS,
@@ -29,13 +45,21 @@ import {
   type SoundCue,
 } from "./session";
 
-const BACKGROUND = 0x0d1117;
-const ROAD_OUTER = 0x1f2630;
-const ROAD_MID = 0x2b3440;
-const ROAD_INNER = 0x151b23;
-const LANE_LINE = 0x94a3b8;
-const HINT = 0xfacc15;
-const PLAYER_RING = 0xfbbf24;
+const C = cartridge("slot-cars");
+
+/* ------------------------------- VGA roles ------------------------------- */
+
+/** Board behind the track, dithered in the background fill. */
+const FIELD = MIX.night;
+const FIELD_DEEP = MIX.deepGray;
+/** Slot track rings: outer rail, mid rail, dark racing surface. */
+const ROAD_OUTER = MIX.deepGray;
+const ROAD_MID = MIX.inkMuted;
+const ROAD_INNER = VGA.black;
+const LANE_LINE = VGA.gray;
+const CENTER_LINE = VGA.silver;
+const HINT = C.reward;
+const PLAYER_RING = C.accent;
 
 const HUD_INTERVAL_MS = 120;
 const RESULT_DELAY_MS = 650;
@@ -45,31 +69,65 @@ export interface SlotCarsSceneHooks {
   onCheats: () => void;
 }
 
-/** HSL (h in degrees) to a Phaser color, matching the legacy safeColor(). */
+/** Safe-speed ramp on the VGA set: slow corners read hot, fast ones cool. */
 function safeColor(safe: number): number {
-  const t = clamp((safe - 80) / 120, 0, 1);
-  const h = t * 130;
-  const s = 0.72;
-  const l = 0.52;
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else [r, g, b] = [0, c, x];
-  return Phaser.Display.Color.GetColor(
-    Math.round((r + m) * 255),
-    Math.round((g + m) * 255),
-    Math.round((b + m) * 255),
-  );
+  if (safe < 120) return VGA.red;
+  if (safe < 150) return VGA.yellow;
+  if (safe < 180) return VGA.lime;
+  return VGA.green;
 }
 
+/** Darker VGA partner for a car body colour, used as the sprite shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.lime]: VGA.green,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.magenta]: VGA.purple,
+  [VGA.purple]: MIX.deepPurple,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.white]: VGA.silver,
+  [VGA.silver]: VGA.gray,
+  [VGA.gray]: MIX.inkMuted,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/** 12x6 top-down slot car pointing right; stamped at 2x (24x12). */
+const CAR_ROWS = [
+  "....KKKK....",
+  "..KKRRRRKK..",
+  ".KRRRRRRRRK.",
+  "KRRRWWWWRRRK",
+  ".KRRRRRRRRK.",
+  "..KKRRRRKK..",
+] as const;
+
+const CAR_SHADOW: Record<string, number> = { K: VGA.black, R: VGA.black, W: VGA.black };
+
 function colorOf(index: number): number {
-  const hex = CAR_COLORS[index % CAR_COLORS.length] ?? "#94a3b8";
-  return Number.parseInt(hex.slice(1), 16);
+  const hexValue = CAR_COLORS[index % CAR_COLORS.length] ?? "#94a3b8";
+  return Number.parseInt(hexValue.slice(1), 16);
+}
+
+/** Index of the last centerline sample at or before arc length `s`. */
+function indexFor(track: BuiltTrack, s: number): number {
+  if (track.m === 0) return 0;
+  let lo = 0;
+  let hi = track.m - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((track.cum[mid] ?? 0) <= s) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
 }
 
 export class SlotCarsScene extends Phaser.Scene {
@@ -113,36 +171,25 @@ export class SlotCarsScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(FIELD);
     this.staticLayer = this.add.container(0, 0);
     this.dynamicLayer = this.add.graphics();
     this.countText = this.add
       .text(VIEW_W / 2, VIEW_H / 2, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "96px",
-        color: "#f8fafc",
-        stroke: "#0b0d10",
-        strokeThickness: 9,
+        ...pixelTextStyle(40, hex(VGA.white), { family: "display", bold: true }),
+        stroke: hex(VGA.black),
+        strokeThickness: 6,
+        backgroundColor: hex(VGA.navy),
+        padding: { x: 14, y: 2 },
       })
       .setOrigin(0.5)
       .setVisible(false);
     this.hintText = this.add
-      .text(12, VIEW_H - 18, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "11px",
-        color: "#facc15",
-      })
+      .text(12, VIEW_H - 18, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
       .setOrigin(0, 0.5)
       .setVisible(false);
     this.crashText = this.add
-      .text(0, 0, "DESLOT", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "10px",
-        color: "#fca5a5",
-      })
+      .text(0, 0, "DESLOT", pixelTextStyle(12, hex(VGA.red), { bold: true }))
       .setOrigin(0.5)
       .setVisible(false);
 
@@ -437,6 +484,32 @@ export class SlotCarsScene extends Phaser.Scene {
 
   /* -------------------------------- rendering ------------------------------- */
 
+  /** Centerline ring offset sideways from the groove, one point per sample. */
+  private ringOf(track: BuiltTrack, from: number, to: number, offset: number): Array<[number, number]> {
+    const out: Array<[number, number]> = [];
+    if (track.m === 0) return out;
+    for (let i = from; i <= to; i += 1) {
+      const p = track.pts[((i % track.m) + track.m) % track.m];
+      const q = track.pts[(((i + 1) % track.m) + track.m) % track.m];
+      if (!p || !q) continue;
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      out.push([p.x - (dy / d) * offset, p.y + (dx / d) * offset]);
+    }
+    return out;
+  }
+
+  /** Closed ribbon of half-width `offset` around the groove. */
+  private stripOf(track: BuiltTrack, from: number, to: number, offset: number): Array<[number, number]> {
+    return [...this.ringOf(track, from, to, offset), ...this.ringOf(track, from, to, -offset).reverse()];
+  }
+
+  /** Ring band between two offsets (outer edge first, inner edge reversed). */
+  private bandOf(track: BuiltTrack, from: number, to: number, outer: number, inner: number): Array<[number, number]> {
+    return [...this.ringOf(track, from, to, outer), ...this.ringOf(track, from, to, inner).reverse()];
+  }
+
   private drawStatic(force = false): void {
     const layer = this.staticLayer;
     if (!layer) return;
@@ -448,63 +521,48 @@ export class SlotCarsScene extends Phaser.Scene {
 
     const graphics = this.add.graphics();
     layer.add(graphics);
-    graphics.fillStyle(BACKGROUND, 1);
-    graphics.fillRect(0, 0, VIEW_W, VIEW_H);
+    pixelRect(graphics, 0, 0, VIEW_W, VIEW_H, FIELD);
+    ditherFill(graphics, 0, 0, VIEW_W, VIEW_H, FIELD, FIELD_DEEP, DITHER.check25, 8);
 
-    const tracePath = (): void => {
-      const first = track.pts[0];
-      if (!first) return;
-      graphics.beginPath();
-      graphics.moveTo(first.x, first.y);
-      for (let i = 1; i < track.m; i += 1) {
-        const point = track.pts[i];
-        if (point) graphics.lineTo(point.x, point.y);
-      }
-      graphics.closePath();
-    };
+    // Slot groove: outer rail, mid rail, then the dark racing surface.
+    fillPolygon(graphics, this.stripOf(track, 0, track.m, 39), ROAD_OUTER);
+    fillPolygon(graphics, this.stripOf(track, 0, track.m, 34), ROAD_MID);
+    fillPolygon(graphics, this.stripOf(track, 0, track.m, 30), ROAD_INNER);
 
-    graphics.lineStyle(78, ROAD_OUTER, 1);
-    tracePath();
-    graphics.strokePath();
-    graphics.lineStyle(68, ROAD_MID, 1);
-    tracePath();
-    graphics.strokePath();
-    graphics.lineStyle(60, ROAD_INNER, 1);
-    tracePath();
-    graphics.strokePath();
-
-    // Lane dividers.
-    graphics.lineStyle(1.5, LANE_LINE, 0.2);
-    for (const offset of [-13, 0, 13]) {
-      for (let i = 0; i < track.m; i += 1) {
-        const p = track.pts[i];
-        const q = track.pts[(i + 1) % track.m];
-        if (!p || !q) continue;
-        const dx = q.x - p.x;
-        const dy = q.y - p.y;
-        const d = Math.hypot(dx, dy) || 1;
-        graphics.lineBetween(
-          p.x - (dy / d) * offset,
-          p.y + (dx / d) * offset,
-          q.x - (dy / d) * offset,
-          q.y + (dx / d) * offset,
+    // Lane dividers, dashed along the groove.
+    for (const offset of [-13, 13]) {
+      for (let s = 0; s < track.L; s += 26) {
+        const a = pointAt(track, s);
+        const b = pointAt(track, Math.min(s + 12, track.L));
+        pixelLine(
+          graphics,
+          a.x + a.nx * offset,
+          a.y + a.ny * offset,
+          b.x + b.nx * offset,
+          b.y + b.ny * offset,
+          LANE_LINE,
+          1,
         );
       }
     }
 
-    // Curve segments colored by safe speed.
+    // Curve segments tinted by safe speed.
     for (const span of track.spans) {
       if (span.type !== "curve") continue;
-      graphics.lineStyle(58, safeColor(span.safeSpeed), 0.5);
-      this.traceSpan(graphics, track, span.startS, span.endS);
+      const from = indexFor(track, span.startS);
+      const to = indexFor(track, span.endS) + 1;
+      ditherPolygon(graphics, this.bandOf(track, from, to, 29, -29), safeColor(span.safeSpeed), {
+        rowStep: 6,
+        period: 8,
+        duty: 3,
+      });
     }
 
     // Dashed center line.
-    graphics.lineStyle(2, 0xffffff, 0.16);
     for (let s = 0; s < track.L; s += 38) {
       const a = pointAt(track, s);
       const b = pointAt(track, Math.min(s + 16, track.L));
-      graphics.lineBetween(a.x, a.y, b.x, b.y);
+      pixelLine(graphics, a.x, a.y, b.x, b.y, CENTER_LINE, 1);
     }
 
     // Start / finish checker.
@@ -514,27 +572,10 @@ export class SlotCarsScene extends Phaser.Scene {
     graphics.rotateCanvas(Math.atan2(start.ty, start.tx));
     for (let col = 0; col < 2; col += 1) {
       for (let row = 0; row < 8; row += 1) {
-        graphics.fillStyle((col + row) % 2 ? 0x11151b : 0xe8eef6, 1);
-        graphics.fillRect(-8 + col * 8, -32 + row * 8, 8, 8);
+        pixelRect(graphics, -8 + col * 8, -32 + row * 8, 8, 8, (col + row) % 2 ? VGA.black : VGA.white);
       }
     }
     graphics.restore();
-  }
-
-  private traceSpan(
-    graphics: Phaser.GameObjects.Graphics,
-    track: BuiltTrack,
-    from: number,
-    to: number,
-  ): void {
-    const steps = Math.max(2, Math.ceil((to - from) / 8));
-    graphics.beginPath();
-    for (let i = 0; i <= steps; i += 1) {
-      const q = pointAt(track, from + ((to - from) * i) / steps);
-      if (i === 0) graphics.moveTo(q.x, q.y);
-      else graphics.lineTo(q.x, q.y);
-    }
-    graphics.strokePath();
   }
 
   private drawDynamic(now: number): void {
@@ -549,18 +590,25 @@ export class SlotCarsScene extends Phaser.Scene {
     if (player && session.phase === "race") {
       const curve = nextCurve(track, player.s);
       if (curve && curve.dist < 320) {
-        graphics.lineStyle(8, 0xffffff, 0.35);
-        this.traceSpan(graphics, track, curve.startS, curve.endS);
+        const from = indexFor(track, curve.startS);
+        const to = indexFor(track, curve.endS) + 1;
+        ditherPolygon(graphics, this.bandOf(track, from, to, 4, -4), VGA.white, {
+          rowStep: 4,
+          period: 8,
+          duty: 2,
+        });
       }
       if (session.hintOn && curve) {
         const brakeAt = curve.startS - brakeDistance(player.speed, curve.safeSpeed) - 20;
         const mark = pointAt(track, brakeAt);
-        graphics.lineStyle(3, HINT, 0.9);
-        graphics.lineBetween(
+        pixelLine(
+          graphics,
           mark.x + mark.nx * -34,
           mark.y + mark.ny * -34,
           mark.x + mark.nx * 34,
           mark.y + mark.ny * 34,
+          HINT,
+          3,
         );
         this.hintText
           ?.setVisible(true)
@@ -591,8 +639,17 @@ export class SlotCarsScene extends Phaser.Scene {
     }
 
     if (this.flashCrash > 0) {
-      graphics.fillStyle(0xef4444, this.flashCrash * 0.22);
-      graphics.fillRect(0, 0, VIEW_W, VIEW_H);
+      fillPolygon(
+        graphics,
+        [
+          [0, 0],
+          [VIEW_W, 0],
+          [VIEW_W, VIEW_H],
+          [0, VIEW_H],
+        ],
+        VGA.red,
+        this.flashCrash * 0.22,
+      );
     }
   }
 
@@ -602,21 +659,27 @@ export class SlotCarsScene extends Phaser.Scene {
     const y = p.y + p.ny * car.lane;
     const angle = Math.atan2(p.ty, p.tx);
     const crashing = car.crashMs > 0;
+    const body = snapToPalette(colorOf(car.i));
+    const shade = shadeOf(body);
     graphics.save();
     graphics.translateCanvas(x, y);
     graphics.rotateCanvas(angle + (crashing ? Math.sin(now / 90) * 0.35 : 0));
-    graphics.fillStyle(0x000000, 0.35);
-    graphics.fillRoundedRect(-12, -6, 25, 13, 5);
-    graphics.fillStyle(colorOf(car.i), crashing ? 0.55 : 1);
-    graphics.fillRoundedRect(-12, -6, 24, 12, 5);
-    graphics.lineStyle(car.isPlayer ? 2.2 : 1.2, car.isPlayer ? 0xfff7ed : 0x080c12, car.isPlayer ? 1 : 0.8);
-    graphics.strokeRoundedRect(-12, -6, 24, 12, 5);
-    graphics.fillStyle(0x080c12, 0.78);
-    graphics.fillRoundedRect(-3, -3, 7, 6, 2);
+    stampSprite(graphics, CAR_ROWS, CAR_SHADOW, 1, 2, 2);
+    stampSprite(
+      graphics,
+      CAR_ROWS,
+      {
+        K: car.isPlayer ? VGA.white : VGA.black,
+        R: crashing ? shade : body,
+        W: car.isPlayer ? VGA.white : VGA.silver,
+      },
+      0,
+      0,
+      2,
+    );
     graphics.restore();
     if (car.isPlayer) {
-      graphics.lineStyle(2, PLAYER_RING, 0.8);
-      graphics.strokeCircle(x, y, 15);
+      pixelEllipseOutline(graphics, x, y, 15, 15, PLAYER_RING, 2);
     }
   }
 
@@ -649,13 +712,15 @@ export class SlotCarsScene extends Phaser.Scene {
     for (let i = 0; i < 3; i += 1) {
       const flick = 0.7 + 0.3 * Math.sin(now / 55 + i * 2.1);
       const len = base * flick * (1 - i * 0.18);
-      graphics.beginPath();
-      graphics.moveTo(-12, -4 + i * 4);
-      graphics.lineTo(-12 - len, -1.5 + i * 3);
-      graphics.lineTo(-12, 1 + i * 3);
-      graphics.closePath();
-      graphics.fillStyle(i === 0 ? 0xfbbf24 : i === 1 ? 0xfb923c : 0xef4444, 0.9 - i * 0.18);
-      graphics.fillPath();
+      fillPolygon(
+        graphics,
+        [
+          [-12, -4 + i * 4],
+          [-12 - len, -1.5 + i * 3],
+          [-12, 1 + i * 3],
+        ],
+        i === 0 ? VGA.yellow : i === 1 ? VGA.red : VGA.maroon,
+      );
     }
     graphics.restore();
   }
@@ -696,7 +761,7 @@ export class SlotCarsScene extends Phaser.Scene {
       .setVisible(true)
       .setText(value)
       .setAlpha(alpha)
-      .setColor(value === "GO" ? "#4ade80" : "#f8fafc");
+      .setColor(value === "GO" ? hex(VGA.lime) : hex(VGA.white));
   }
 
   /* ----------------------------------- HUD ---------------------------------- */

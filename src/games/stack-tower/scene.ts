@@ -1,44 +1,100 @@
 /*
  * Phaser view for Stack Tower. All rules live in logic.ts/session.ts; this
- * file draws the tower, the moving block and the drop effects, and turns
- * pointer, keyboard and touch-pad input into session actions.
+ * file draws the tower arena as a retro OS 9x window (silver frame, sunken
+ * sky well, banded VGA sky, beveled slabs and HUD wells) and turns pointer,
+ * keyboard and touch-pad input into session actions.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
-import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
-  BLOCK_H,
-  VIEW_H,
-  VIEW_W,
-  VISIBLE_BLOCKS,
-  clamp,
-} from "./logic";
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  hex,
+  integerScale,
+  pixelRect,
+  pixelTextStyle,
+  wellRect,
+} from "../../engine/pixel";
+import type { DialogAction, GameShell } from "../../shell/GameShell";
+import { BLOCK_H, VIEW_H, VIEW_W, VISIBLE_BLOCKS, clamp } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type CheatKey, type StackTowerResult, StackTowerSession } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const PANEL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
+const C = cartridge("stack-tower");
 
-const GROUND = 0xe2e8f0;
-const TARGET_LINE = 0xcbd5e1;
-const BASE_FILL = 0x94a3b8;
-const PERFECT_EDGE = 0xeab308;
-const BLOCK_EDGE = 0x0f172a;
-const CUT_FILL = 0xef4444;
-const GUIDE_FILL = 0x22c55e;
-const MOVING_EDGE = 0x334155;
-const TARGET_ZONE = 0x6366f1;
+/** Scene-local prop colours; the cartridge covers the game's identity. */
+const ART = {
+  chrome: VGA.silver,
+  chromeLight: VGA.white,
+  chromeDark: MIX.inkMuted,
+  skyNight: MIX.night,
+  skyHigh: C.fieldDeep,
+  skyMid: C.field,
+  skyLow: MIX.deepTeal,
+  ground: VGA.teal,
+  groundDeep: MIX.deepTeal,
+  target: VGA.yellow,
+  targetDim: VGA.olive,
+  guide: VGA.lime,
+  cut: C.danger,
+  miss: VGA.red,
+  ink: VGA.black,
+  paper: VGA.white,
+} as const;
 
-/** Legacy block palette: P1 indigo, P2 amber (4 shades each). */
-const PALETTE: readonly (readonly number[])[] = [
-  [0x6366f1, 0x818cf8, 0x4f46e5, 0xa5b4fc],
-  [0xf59e0b, 0xfbbf24, 0xd97706, 0xfcd34d],
+interface SlabSkin {
+  fill: number;
+  light: number;
+  dark: number;
+}
+
+/** Two shades per seat so the stack keeps alternating VGA colours. */
+const SLAB_SKINS: readonly (readonly [SlabSkin, SlabSkin])[] = [
+  [
+    { fill: VGA.cyan, light: VGA.white, dark: VGA.teal },
+    { fill: VGA.blue, light: VGA.cyan, dark: VGA.navy },
+  ],
+  [
+    { fill: VGA.magenta, light: VGA.white, dark: VGA.purple },
+    { fill: VGA.purple, light: VGA.magenta, dark: MIX.deepPurple },
+  ],
 ];
+const BASE_SKIN: SlabSkin = { fill: VGA.silver, light: VGA.white, dark: VGA.gray };
+const CUT_SKIN: SlabSkin = { fill: ART.cut, light: VGA.yellow, dark: MIX.deepMaroon };
+const MISS_SKIN: SlabSkin = { fill: ART.miss, light: VGA.yellow, dark: MIX.deepMaroon };
+const PERFECT_SKIN: SlabSkin = { fill: VGA.yellow, light: VGA.white, dark: VGA.olive };
+
+function slabSkin(seat: number, row: number): SlabSkin {
+  const pair = SLAB_SKINS[seat] ?? SLAB_SKINS[0];
+  // Seats alternate every row, so pair the shade to pairs of rows: each seat's
+  // own blocks then alternate between its two VGA shades.
+  return pair?.[Math.floor(Math.abs(row) / 2) % 2] ?? BASE_SKIN;
+}
+
+const HUD = { x: 8, y: 8, w: VIEW_W - 16, h: 46 } as const;
+const HUD_WELLS = [
+  { x: 14, y: 14, w: 140, h: 34 },
+  { x: 160, y: 14, w: 72, h: 34 },
+  { x: 238, y: 14, w: 88, h: 34 },
+] as const;
 
 const GROUND_Y = VIEW_H - 26;
+const FRAME = 4;
+const SKY_BANDS: ReadonlyArray<readonly [number, number]> = [
+  [0, ART.skyNight],
+  [96, ART.skyHigh],
+  [210, ART.skyMid],
+  [330, ART.skyLow],
+];
+
+/** Stepped easing: no smooth curves anywhere in the scene. */
+function stepped(t: number): number {
+  return Math.floor(t * 4) / 4;
+}
 
 interface WorldMetrics {
   originX: number;
@@ -49,11 +105,6 @@ interface WorldMetrics {
 export interface StackTowerSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
-}
-
-function paletteColor(seat: number, row: number): number {
-  const shades = PALETTE[seat] ?? PALETTE[0] ?? [];
-  return shades[row % Math.max(1, shades.length)] ?? BASE_FILL;
 }
 
 export class StackTowerScene extends Phaser.Scene {
@@ -67,9 +118,14 @@ export class StackTowerScene extends Phaser.Scene {
   private movingG: Phaser.GameObjects.Graphics | null = null;
   private fxLayer: Phaser.GameObjects.Container | null = null;
   private targetText: Phaser.GameObjects.Text | null = null;
+  private hudScore: Phaser.GameObjects.Text | null = null;
+  private hudHeight: Phaser.GameObjects.Text | null = null;
+  private hudTarget: Phaser.GameObjects.Text | null = null;
+  private hintText: Phaser.GameObjects.Text | null = null;
   private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
   private fxKey: number | null = null;
   private resultTimer: Phaser.Time.TimerEvent | null = null;
+  private clockMs = 0;
 
   constructor(shell: GameShell, hooks: StackTowerSceneHooks) {
     super("stack-tower");
@@ -82,20 +138,66 @@ export class StackTowerScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
-    this.boardG = this.add.graphics();
-    this.towerG = this.add.graphics();
-    this.movingG = this.add.graphics();
-    this.fxLayer = this.add.container(0, 0);
-    this.targetText = this.add
-      .text(0, 0, "", { fontFamily: "monospace", fontStyle: "bold", fontSize: "9px", color: MUTED })
+    this.cameras.main.setBackgroundColor(C.fieldDeep);
+    const board = this.add.graphics();
+    const tower = this.add.graphics();
+    const moving = this.add.graphics();
+    const fx = this.add.container(0, 0);
+    this.boardG = board;
+    this.towerG = tower;
+    this.movingG = moving;
+    this.fxLayer = fx;
+
+    const labels = ["SCORE", "HEIGHT", "TARGET"].map((label, index) => {
+      const well = HUD_WELLS[index] ?? HUD_WELLS[0];
+      return this.add
+        .text(well.x + 4, well.y + 3, label, pixelTextStyle(12, hex(MIX.inkMuted), { bold: true }))
+        .setOrigin(0, 0);
+    });
+    const makeValue = (index: number): Phaser.GameObjects.Text => {
+      const well = HUD_WELLS[index] ?? HUD_WELLS[0];
+      return this.add
+        .text(well.x + well.w - 4, well.y + 16, "", pixelTextStyle(16, hex(VGA.black), { family: "display" }))
+        .setOrigin(1, 0);
+    };
+    const hudScore = makeValue(0);
+    const hudHeight = makeValue(1);
+    const hudTarget = makeValue(2);
+    this.hudScore = hudScore;
+    this.hudHeight = hudHeight;
+    this.hudTarget = hudTarget;
+
+    const target = this.add
+      .text(0, 0, "", {
+        ...pixelTextStyle(12, hex(VGA.black), { bold: true }),
+        backgroundColor: hex(ART.target),
+        padding: { left: 4, right: 4, top: 2, bottom: 2 },
+      })
       .setOrigin(1, 1);
+    this.targetText = target;
+
+    const hint = this.add
+      .text(
+        VIEW_W / 2,
+        HUD.y + HUD.h + 10,
+        "TAP OR SPACE TO DROP",
+        pixelTextStyle(12, hex(VGA.silver), { bold: true }),
+      )
+      .setOrigin(0.5, 0)
+      .setShadow(1, 1, "#000000", 0, true, true);
+    this.hintText = hint;
+
     this.world = this.add.container(0, 0, [
-      this.boardG,
-      this.towerG,
-      this.movingG,
-      this.fxLayer,
-      this.targetText,
+      board,
+      tower,
+      moving,
+      fx,
+      ...labels,
+      hudScore,
+      hudHeight,
+      hudTarget,
+      target,
+      hint,
     ]);
 
     this.layout();
@@ -110,7 +212,8 @@ export class StackTowerScene extends Phaser.Scene {
     this.updateHud();
   }
 
-  update(): void {
+  update(time = 0): void {
+    this.clockMs = time;
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
     this.session.setFrozen(frozen);
     if (!frozen) this.session.botStep();
@@ -265,10 +368,14 @@ export class StackTowerScene extends Phaser.Scene {
     const bottomReserve = 74;
     const availableW = Math.max(120, width - marginX * 2);
     const availableH = Math.max(160, height - topReserve - bottomReserve);
-    const scale = clamp(Math.min(availableW / VIEW_W, availableH / VIEW_H), 0.15, 2.4);
+    const scale = clamp(
+      integerScale(Math.min(availableW / VIEW_W, availableH / VIEW_H)),
+      0.15,
+      2.4,
+    );
     this.metrics = {
-      originX: (width - VIEW_W * scale) / 2,
-      originY: topReserve + Math.max(0, (availableH - VIEW_H * scale) / 2),
+      originX: Math.round((width - VIEW_W * scale) / 2),
+      originY: Math.round(topReserve + Math.max(0, (availableH - VIEW_H * scale) / 2)),
       scale,
     };
     this.world?.setPosition(this.metrics.originX, this.metrics.originY);
@@ -278,14 +385,90 @@ export class StackTowerScene extends Phaser.Scene {
     this.renderMoving();
   }
 
+  /* ------------------------------- background -------------------------------- */
+
   private drawBoard(): void {
     const graphics = this.boardG;
     if (!graphics) return;
     graphics.clear();
-    graphics.fillStyle(PANEL, 1);
-    graphics.fillRoundedRect(-6, -6, VIEW_W + 12, VIEW_H + 12, 14);
-    graphics.lineStyle(1, EDGE, 0.9);
-    graphics.strokeRoundedRect(-6, -6, VIEW_W + 12, VIEW_H + 12, 14);
+    this.drawSky(graphics);
+    this.drawGround(graphics);
+    this.drawFrame(graphics);
+    this.drawHudPanel(graphics);
+  }
+
+  private drawSky(graphics: Phaser.GameObjects.Graphics): void {
+    for (let index = 0; index < SKY_BANDS.length; index += 1) {
+      const band = SKY_BANDS[index];
+      if (!band) continue;
+      const next = SKY_BANDS[index + 1]?.[0] ?? GROUND_Y;
+      pixelRect(graphics, 0, band[0], VIEW_W, next - band[0], band[1]);
+    }
+    // Dithered seams between bands instead of a gradient.
+    for (let index = 1; index < SKY_BANDS.length; index += 1) {
+      const band = SKY_BANDS[index];
+      const prev = SKY_BANDS[index - 1];
+      if (!band || !prev) continue;
+      ditherFill(graphics, 0, band[0] - 3, VIEW_W, 6, prev[1], band[1], DITHER.check50, 2);
+    }
+    ditherFill(graphics, 0, GROUND_Y - 4, VIEW_W, 4, ART.skyLow, ART.ground, DITHER.check50, 2);
+
+    // Sparse stamped stars in the upper bands.
+    for (let index = 0; index < 30; index += 1) {
+      const x = (index * 53 + 19) % VIEW_W;
+      const y = 8 + ((index * 47) % 190);
+      const bright = index % 5 === 0;
+      pixelRect(
+        graphics,
+        x,
+        y,
+        bright ? 2 : 1,
+        bright ? 2 : 1,
+        bright ? VGA.white : VGA.silver,
+      );
+    }
+  }
+
+  private drawGround(graphics: Phaser.GameObjects.Graphics): void {
+    pixelRect(graphics, 0, GROUND_Y, VIEW_W, VIEW_H - GROUND_Y, ART.ground);
+    ditherFill(graphics, 0, GROUND_Y + 3, VIEW_W, 9, ART.ground, ART.groundDeep, DITHER.check50, 3);
+    pixelRect(graphics, 0, GROUND_Y, VIEW_W, 2, ART.chrome);
+    pixelRect(graphics, 0, GROUND_Y + 2, VIEW_W, 1, ART.groundDeep);
+    for (let x = 10; x < VIEW_W - 10; x += 24) {
+      pixelRect(graphics, x, GROUND_Y + 14, 10, 2, ART.groundDeep);
+    }
+  }
+
+  private drawFrame(graphics: Phaser.GameObjects.Graphics): void {
+    bevelRect(graphics, 0, 0, VIEW_W, VIEW_H, {
+      fill: ART.chrome,
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: FRAME,
+    });
+    bevelRect(graphics, FRAME, FRAME, VIEW_W - FRAME * 2, VIEW_H - FRAME * 2, {
+      raised: false,
+      fill: VGA.black,
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: 1,
+    });
+  }
+
+  private drawHudPanel(graphics: Phaser.GameObjects.Graphics): void {
+    bevelRect(graphics, HUD.x, HUD.y, HUD.w, HUD.h, {
+      fill: ART.chrome,
+      light: ART.chromeLight,
+      dark: ART.chromeDark,
+      thickness: 2,
+    });
+    for (const well of HUD_WELLS) {
+      wellRect(graphics, well.x, well.y, well.w, well.h, ART.paper, {
+        light: ART.chromeLight,
+        dark: ART.chromeDark,
+        thickness: 1,
+      });
+    }
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -303,32 +486,26 @@ export class StackTowerScene extends Phaser.Scene {
     if (!graphics) return;
     graphics.clear();
 
-    graphics.fillStyle(GROUND, 1);
-    graphics.fillRoundedRect(0, VIEW_H - 22, VIEW_W, 3, 1.5);
-
     const scroll = this.scrollN();
     const goalY = GROUND_Y - (1 + this.session.level.target - scroll) * BLOCK_H;
-    const showGoal = goalY > 8;
+    const showGoal = goalY > HUD.y + HUD.h + 6 && goalY < GROUND_Y;
     this.targetText?.setVisible(showGoal);
     if (showGoal) {
-      this.targetText?.setPosition(VIEW_W - 12, goalY - 4).setText(`TARGET ${this.session.level.target}`);
-      graphics.lineStyle(1, TARGET_LINE, 1);
-      this.dashedLine(graphics, 10, goalY, VIEW_W - 10, goalY, 5, 5);
+      this.targetText?.setPosition(VIEW_W - 10, goalY - 2);
+      this.targetText?.setText(`TARGET ${this.session.level.target}`);
+      for (let x = 6; x < VIEW_W - 6; x += 10) {
+        pixelRect(graphics, x, goalY, Math.min(5, VIEW_W - 6 - x), 1, ART.target);
+      }
+      pixelRect(graphics, 4, goalY - 2, 2, 5, ART.target);
+      pixelRect(graphics, VIEW_W - 6, goalY - 2, 2, 5, ART.target);
     }
 
     for (let index = scroll; index < this.session.blocks.length; index += 1) {
       const block = this.session.blocks[index];
       if (!block) continue;
       const y = this.blockY(index);
-      const fill = block.by < 0 ? BASE_FILL : paletteColor(block.by, index);
-      graphics.fillStyle(fill, 1);
-      graphics.fillRoundedRect(block.x, y, block.w, BLOCK_H - 2, 4);
-      graphics.lineStyle(
-        block.perfect ? 1.6 : 1,
-        block.perfect ? PERFECT_EDGE : BLOCK_EDGE,
-        block.perfect ? 1 : 0.1,
-      );
-      graphics.strokeRoundedRect(block.x, y, block.w, BLOCK_H - 2, 4);
+      const skin = block.by < 0 ? BASE_SKIN : slabSkin(block.by, index);
+      this.drawSlab(graphics, block.x, y, block.w, BLOCK_H - 2, skin, block.perfect ? "perfect" : "plain");
     }
   }
 
@@ -339,27 +516,113 @@ export class StackTowerScene extends Phaser.Scene {
     if (this.session.phase !== "playing" || !this.session.spawn) return;
     const row = this.session.blocks.length;
     const y = this.blockY(row);
+    const height = BLOCK_H - 2;
     const prev = this.session.previousBlock;
 
-    graphics.fillStyle(TARGET_ZONE, 0.08);
-    graphics.fillRoundedRect(prev.x, y, prev.w, BLOCK_H - 2, 4);
-    graphics.lineStyle(1, TARGET_ZONE, 0.35);
-    graphics.strokeRoundedRect(prev.x, y, prev.w, BLOCK_H - 2, 4);
+    // Landing zone: dashed footprint of the block below, plus end ticks.
+    this.dashedRect(graphics, prev.x, y, prev.w, height, ART.targetDim, 4, 4);
+    pixelRect(graphics, Math.round(prev.x), y - 3, 2, 3, ART.targetDim);
+    pixelRect(graphics, Math.round(prev.x + prev.w) - 2, y - 3, 2, 3, ART.targetDim);
 
     if (this.session.cheats.guide && this.session.turn === 0) {
       const tol = this.session.level.tol;
-      graphics.fillStyle(GUIDE_FILL, 0.18);
-      graphics.fillRoundedRect(prev.x - tol, y, tol * 2, BLOCK_H - 2, 3);
-      graphics.lineStyle(1, GUIDE_FILL, 0.55);
-      graphics.strokeRoundedRect(prev.x - tol, y, tol * 2, BLOCK_H - 2, 3);
+      this.dashedRect(graphics, prev.x - tol, y, tol * 2, height, ART.guide, 3, 3);
+      pixelRect(graphics, Math.round(prev.x), y + 5, 1, height - 10, ART.guide);
     }
 
-    const x = this.session.movingX;
-    graphics.fillStyle(paletteColor(this.session.turn, row), 1);
-    graphics.fillRoundedRect(x, y, this.session.spawn.w, BLOCK_H - 2, 4);
-    graphics.lineStyle(1.2, MOVING_EDGE, 1);
-    graphics.strokeRoundedRect(x, y, this.session.spawn.w, BLOCK_H - 2, 4);
+    const skin = SLAB_SKINS[this.session.turn]?.[0] ?? BASE_SKIN;
+    this.drawSlab(
+      graphics,
+      this.session.movingX,
+      y,
+      this.session.spawn.w,
+      height,
+      skin,
+      "moving",
+    );
   }
+
+  /**
+   * One beveled pixel slab: black outline, two-pixel bevel, dithered underside.
+   * `perfect` studs the block; `moving` adds the blinking aim brackets.
+   */
+  private drawSlab(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    skin: SlabSkin,
+    variant: "plain" | "perfect" | "moving" = "plain",
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.max(3, Math.round(width));
+    const ph = Math.max(3, Math.round(height));
+
+    pixelRect(graphics, px - 1, py - 1, pw + 2, ph + 2, VGA.black);
+    bevelRect(graphics, px, py, pw, ph, {
+      fill: skin.fill,
+      light: skin.light,
+      dark: skin.dark,
+      thickness: 2,
+    });
+    if (pw > 10) {
+      ditherFill(graphics, px + 3, py + ph - 6, pw - 6, 3, skin.fill, skin.dark, DITHER.check25, 2);
+    }
+
+    if (variant === "perfect") {
+      pixelRect(graphics, px + 2, py + 2, pw - 4, 1, VGA.white);
+      pixelRect(graphics, px + 2, py + 2, 1, ph - 4, VGA.white);
+      pixelRect(graphics, px + 3, py + 3, 2, 2, VGA.yellow);
+      pixelRect(graphics, px + pw - 5, py + 3, 2, 2, VGA.yellow);
+    }
+
+    if (variant === "moving") {
+      const marker = Math.floor(this.clockMs / 280) % 2 === 0 ? VGA.yellow : VGA.white;
+      const arm = Math.min(7, Math.max(3, Math.floor(pw / 3)));
+      pixelRect(graphics, px - 2, py - 2, arm, 2, marker);
+      pixelRect(graphics, px - 2, py - 2, 2, arm, marker);
+      pixelRect(graphics, px + pw + 2 - arm, py - 2, arm, 2, marker);
+      pixelRect(graphics, px + pw, py - 2, 2, arm, marker);
+      pixelRect(graphics, px - 2, py + ph, arm, 2, marker);
+      pixelRect(graphics, px - 2, py + ph + 2 - arm, 2, arm, marker);
+      pixelRect(graphics, px + pw + 2 - arm, py + ph, arm, 2, marker);
+      pixelRect(graphics, px + pw, py + ph + 2 - arm, 2, arm, marker);
+      pixelRect(graphics, px + Math.floor(pw / 2) - 1, py - 5, 2, 3, marker);
+    }
+  }
+
+  /** One-pixel dashed rectangle on integer rows and columns. */
+  private dashedRect(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color: number,
+    dash = 4,
+    gap = 4,
+  ): void {
+    const px = Math.round(x);
+    const py = Math.round(y);
+    const pw = Math.round(width);
+    const ph = Math.round(height);
+    if (pw <= 0 || ph <= 0) return;
+    const step = dash + gap;
+    for (let offset = 0; offset < pw; offset += step) {
+      const length = Math.min(dash, pw - offset);
+      pixelRect(graphics, px + offset, py, length, 1, color);
+      pixelRect(graphics, px + offset, py + ph - 1, length, 1, color);
+    }
+    for (let offset = 0; offset < ph; offset += step) {
+      const length = Math.min(dash, ph - offset);
+      pixelRect(graphics, px, py + offset, 1, length, color);
+      pixelRect(graphics, px + pw - 1, py + offset, 1, length, color);
+    }
+  }
+
+  /* ----------------------------------- FX ------------------------------------ */
 
   private playFx(): void {
     const event = this.session.lastEvent;
@@ -368,71 +631,80 @@ export class StackTowerScene extends Phaser.Scene {
     const y = this.blockY(event.row);
 
     if (event.type === "miss") {
-      this.fallingBlock(event.x, y, event.w, CUT_FILL);
+      this.fallingBlock(event.x, y, event.w, MISS_SKIN);
+      this.popText(event.x + event.w / 2, y - 4, "MISS", ART.miss);
       return;
     }
+
     const kept = event.kept;
     if (!kept) return;
     if (event.type === "cut") {
-      if (event.x < kept.x) this.fallingBlock(event.x, y, kept.x - event.x, CUT_FILL);
+      if (event.x < kept.x) this.fallingBlock(event.x, y, kept.x - event.x, CUT_SKIN);
       const keptRight = kept.x + kept.w;
       if (event.x + event.w > keptRight) {
-        this.fallingBlock(keptRight, y, event.x + event.w - keptRight, CUT_FILL);
+        this.fallingBlock(keptRight, y, event.x + event.w - keptRight, CUT_SKIN);
       }
       return;
     }
-    const flash = this.add
-      .rectangle(kept.x + kept.w / 2, y + (BLOCK_H - 2) / 2, kept.w, BLOCK_H - 2, 0xfacc15, 0.28)
-      .setStrokeStyle(1.5, PERFECT_EDGE, 1);
+
+    const flash = this.add.graphics();
+    this.drawSlab(flash, 0, 0, kept.w, BLOCK_H - 2, PERFECT_SKIN);
+    flash.setPosition(Math.round(kept.x), y);
     this.fxLayer?.add(flash);
-    this.tweens.add({ targets: flash, alpha: 0, duration: 450, onComplete: () => flash.destroy() });
+    this.tweens.add({
+      targets: flash,
+      alpha: 0,
+      duration: 420,
+      ease: stepped,
+      onComplete: () => flash.destroy(),
+    });
+    this.popText(kept.x + kept.w / 2, y - 4, "+50", ART.target);
   }
 
-  private fallingBlock(x: number, y: number, w: number, color: number): void {
-    if (w <= 0) return;
-    const rect = this.add
-      .rectangle(x + w / 2, y + (BLOCK_H - 2) / 2, w, BLOCK_H - 2, color, 0.72)
-      .setStrokeStyle(1, CUT_FILL, 0.9);
-    this.fxLayer?.add(rect);
+  private fallingBlock(x: number, y: number, width: number, skin: SlabSkin): void {
+    if (width <= 0) return;
+    const slab = this.add.graphics();
+    this.drawSlab(slab, 0, 0, width, BLOCK_H - 2, skin);
+    slab.setPosition(Math.round(x), Math.round(y));
+    this.fxLayer?.add(slab);
     this.tweens.add({
-      targets: rect,
-      y: y + 48,
-      rotation: 0.14,
+      targets: slab,
+      y: Math.round(y) + 48,
       alpha: 0,
-      duration: 720,
-      ease: "Cubic.easeIn",
-      onComplete: () => rect.destroy(),
+      duration: 620,
+      ease: stepped,
+      onComplete: () => slab.destroy(),
     });
   }
 
-  private dashedLine(
-    graphics: Phaser.GameObjects.Graphics,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    dash: number,
-    gap: number,
-  ): void {
-    const length = Math.hypot(x2 - x1, y2 - y1);
-    if (length <= 0) return;
-    const segment = dash + gap;
-    for (let offset = 0; offset < length; offset += segment) {
-      const from = offset / length;
-      const to = Math.min(offset + dash, length) / length;
-      graphics.lineBetween(
-        x1 + (x2 - x1) * from,
-        y1 + (y2 - y1) * from,
-        x1 + (x2 - x1) * to,
-        y1 + (y2 - y1) * to,
-      );
-    }
+  private popText(x: number, y: number, text: string, color: number): void {
+    const layer = this.fxLayer;
+    if (!layer) return;
+    const label = this.add
+      .text(0, 0, text, pixelTextStyle(24, hex(color), { family: "display", bold: true }))
+      .setOrigin(0.5)
+      .setShadow(2, 2, "#000000", 0, true, true);
+    label.setPosition(Math.round(x), Math.round(y));
+    layer.add(label);
+    this.tweens.add({
+      targets: label,
+      y: Math.round(y) - 20,
+      alpha: 0,
+      duration: 520,
+      ease: stepped,
+      onComplete: () => label.destroy(),
+    });
   }
 
   /* ----------------------------------- HUD ----------------------------------- */
 
   private updateHud(): void {
     const session = this.session;
+    this.hudScore?.setText(String(session.scores[0]));
+    this.hudHeight?.setText(String(session.drops));
+    this.hudTarget?.setText(String(session.level.target));
+    this.hintText?.setVisible(session.drops === 0 && session.phase === "playing");
+
     this.shell.setChip(
       "level",
       session.levelIndex > CAMPAIGN_LEVELS ? `E${session.levelIndex}` : `${session.levelIndex}/${CAMPAIGN_LEVELS}`,

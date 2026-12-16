@@ -128,6 +128,7 @@ export const farkleGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 2,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "target", label: "TARGET", initial: "10,000" },

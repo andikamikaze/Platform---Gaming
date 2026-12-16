@@ -30,6 +30,9 @@ vi.mock("phaser", () => {
     fillPath(): this {
       return this;
     }
+    fillRect(): this {
+      return this;
+    }
     fillStyle(): this {
       return this;
     }
@@ -105,7 +108,9 @@ vi.mock("phaser", () => {
       graphics: () => new Stub(),
       rectangle: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
     };
+    textures = { exists: () => true };
     scale = {
       width: 960,
       height: 600,

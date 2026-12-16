@@ -1,35 +1,75 @@
 /*
  * Phaser view for Alphabet Match. All rules live in logic.ts/session.ts; this
- * file draws the two-column letter/picture board and turns pointer, keyboard
- * and touch-pad input into picks.
+ * file draws the OS 9x card table - a silver application window, a sunken felt
+ * board, ivory letter/picture cards and score wells - and turns pointer,
+ * keyboard and touch-pad input into picks.
  */
 import Phaser from "phaser";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import { PICTURE_ART, PICTURE_VIEWBOX } from "./art";
 import { CAMPAIGN_LEVELS, type Letter, labelForWord, letterForWord, wordFor } from "./logic";
 import { AlphabetMatchSession, type PickOutcome } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
+const C = cartridge("alphabet-match");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const TILE_FILL = tokenColor("color-surface", "dark") ?? 0x171b23;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-const WARNING = tokenColor("color-warning", "dark") ?? 0xf0b357;
-const DANGER = tokenColor("color-danger", "dark") ?? 0xff6b6b;
+/* OS 9x chrome: teal dithered desktop, silver window, navy title bar. */
+const DESKTOP = VGA.teal;
+const DESKTOP_DEEP = MIX.deepTeal;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_INK = VGA.white;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#f0b357";
+/* Board tray: deep teal felt so ivory cards pop and navy matches stay distinct. */
+const FELT = MIX.deepTeal;
+const FELT_DEEP = VGA.black;
+const FELT_LIGHT = VGA.teal;
 
+/* Card faces: dithered ivory back, navy/lime when a pair lands. */
+const CARD_FACE = VGA.white;
+const CARD_DITHER = MIX.silverLight;
+const MATCH_FACE = VGA.navy;
+const MATCH_LIGHT = VGA.blue;
+const MATCH_DARK = MIX.deepNavy;
+const MATCH_INK = VGA.lime;
+const SELECT_INK = VGA.white;
+const HINT = C.reward;
+const MISS_FACE = VGA.maroon;
+const MISS_LIGHT = C.danger;
+const MISS_DARK = MIX.deepMaroon;
+const CURSOR = VGA.navy;
+const CURSOR_ON_DARK = VGA.yellow;
+
+const TITLE_H = 22;
 const TEXTURE_PREFIX = "alphabet-match-picture-";
+const DESKTOP_KEY = "alphabet-match-desktop";
+const CARD_KEY = "alphabet-match-card-back";
 const HINT_MS = 1800;
 const PULSE_MS = 500;
 const PAD_CONTROLS = ["up", "down", "left", "right", "ok", "hint"] as const;
+const WELL_LABELS = ["SCORE", "MISSES", "PAIRS"] as const;
+
+/** Chunky 5x6 "A" stamped into the title bar. */
+const TITLE_MARK = [".AAA.", "A...A", "A...A", "AAAAA", "A...A", "A...A"] as const;
 
 export interface AlphabetMatchSceneCallbacks {
   onHelp?: () => void;
@@ -42,6 +82,8 @@ interface TileNode {
   letter: Letter;
   word: string;
   container: Phaser.GameObjects.Container;
+  /** Dithered card back; hidden when the face is painted solid. */
+  face: Phaser.GameObjects.TileSprite;
   bg: Phaser.GameObjects.Graphics;
   icon: Phaser.GameObjects.Image | null;
   title: Phaser.GameObjects.Text;
@@ -54,14 +96,35 @@ interface TileNode {
   locked: boolean;
 }
 
+interface WellNode {
+  label: Phaser.GameObjects.Text;
+  value: Phaser.GameObjects.Text;
+}
+
 interface BoardMetrics {
+  winX: number;
+  winY: number;
+  winW: number;
+  winH: number;
+  titleX: number;
+  titleY: number;
+  titleW: number;
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  statusX: number;
+  statusY: number;
+  statusW: number;
+  statusH: number;
+  wellsY: number;
+  wellsH: number;
   left: number;
   top: number;
   columnWidth: number;
   columnGap: number;
   rowGap: number;
   tileHeight: number;
-  statusY: number;
 }
 
 interface Cursor {
@@ -70,9 +133,10 @@ interface Cursor {
 }
 
 function svgDataUrl(body: string): string {
+  // Stroked white so each card can tint the icon (ink, navy or lime).
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${PICTURE_VIEWBOX}" width="192" height="192" ` +
-    `fill="none" stroke="${TEXT_INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">` +
+    `fill="none" stroke="${hex(VGA.white)}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">` +
     `${body}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -83,8 +147,14 @@ export class AlphabetMatchScene extends Phaser.Scene {
   private readonly callbacks: AlphabetMatchSceneCallbacks;
   private readonly session: AlphabetMatchSession;
 
-  private readonly tileNodes: TileNode[] = [];
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Phaser.GameObjects.Graphics | null = null;
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private titleMeta: Phaser.GameObjects.Text | null = null;
   private statusText: Phaser.GameObjects.Text | null = null;
+  private readonly wellNodes: WellNode[] = [];
+  private readonly tileNodes: TileNode[] = [];
+
   private cursor: Cursor = { col: 0, row: 0 };
   private hintPair: { letter: Letter; word: string } | null = null;
   private hintToken = 0;
@@ -101,12 +171,37 @@ export class AlphabetMatchScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(DESKTOP);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, DESKTOP_KEY, DESKTOP, DESKTOP_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+    this.chrome = this.add.graphics();
+    // Dithered ivory card back, tiled onto every unmatched tile.
+    patternTexture(this, CARD_KEY, CARD_FACE, CARD_DITHER, DITHER.check25, 2);
     this.ensurePictureTextures();
 
+    this.titleText = this.add
+      .text(0, 0, "ALPHABET MATCH", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(0, 0.5);
+    this.titleMeta = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(TITLE_INK), { bold: true }))
+      .setOrigin(1, 0.5);
     this.statusText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "13px", fontStyle: "bold", color: TEXT_MUTED })
-      .setOrigin(0, 0);
+      .text(0, 0, "", pixelTextStyle(12, hex(INK_MUTED), { bold: true }))
+      .setOrigin(0, 0.5);
+
+    for (const label of WELL_LABELS) {
+      this.wellNodes.push({
+        label: this.add.text(0, 0, label, pixelTextStyle(12, hex(INK_MUTED), { bold: true })),
+        value: this.add.text(0, 0, "0", pixelTextStyle(16, hex(TITLE), { family: "display", bold: true })),
+      });
+    }
 
     this.buildBoard(true);
     this.bindInput();
@@ -225,29 +320,77 @@ export class AlphabetMatchScene extends Phaser.Scene {
   private measure(rows: number): BoardMetrics {
     const width = this.scale.width;
     const height = this.scale.height;
-    const margin = Math.max(8, Math.min(16, width * 0.02));
+    const margin = Math.max(8, Math.min(16, Math.round(width * 0.02)));
     // The shared touch pad overlays the bottom of the stage.
     const padBand = Math.min(150, Math.max(92, height * 0.18));
-    const usable = Math.max(180, height - padBand - margin);
-    const contentWidth = Math.max(200, Math.min(width - margin * 2, 860));
-    const statusY = 4;
-    const statusH = usable < 380 ? 18 : 22;
-    const rowGap = rows > 8 ? 4 : 6;
-    const available = Math.max(60, usable - statusH - 6);
-    const tileHeight = Math.max(14, Math.min(62, (available - rowGap * Math.max(0, rows - 1)) / Math.max(1, rows)));
-    const boardHeight = rows * tileHeight + rowGap * Math.max(0, rows - 1);
-    const top = statusH + 6 + Math.max(0, (available - boardHeight) / 2);
-    const columnGap = Math.max(6, Math.min(14, contentWidth * 0.02));
-    const columnWidth = (contentWidth - columnGap) / 2;
+    const availH = Math.max(220, height - padBand - margin * 2);
+    const winW = Math.max(220, Math.min(width - margin * 2, 760));
+    const winH = Math.min(availH, 620);
+    const winX = Math.round((width - winW) / 2);
+    const winY = Math.round(margin + (availH - winH) / 2);
+
+    const pad = winW < 360 ? 5 : 8;
+    const innerX = winX + pad;
+    const innerY = winY + TITLE_H + pad;
+    const innerW = winW - pad * 2;
+    const innerH = winH - TITLE_H - pad * 2;
+
+    const compact = winH < 440;
+    const statusH = compact ? 16 : 18;
+    const wellsH = compact ? 28 : 34;
+    const gap = compact ? 4 : 6;
+
+    const statusX = innerX;
+    const statusY = innerY;
+    const statusW = innerW;
+    const wellsY = innerY + innerH - wellsH;
+    const boardX = innerX;
+    const boardY = innerY + statusH + gap;
+    const boardW = innerW;
+    const boardH = Math.max(48, wellsY - gap - boardY);
+
+    const boardPad = compact ? 4 : 6;
+    const boardInnerX = boardX + boardPad;
+    const boardInnerY = boardY + boardPad;
+    const boardInnerW = boardW - boardPad * 2;
+    const boardInnerH = boardH - boardPad * 2;
+
+    const safeRows = Math.max(1, rows);
+    const rowGap = rows > 8 ? 3 : 5;
+    const tileHeight = Math.max(
+      12,
+      Math.min(58, Math.floor((boardInnerH - rowGap * (safeRows - 1)) / safeRows)),
+    );
+    const contentH = safeRows * tileHeight + rowGap * (safeRows - 1);
+    const top = boardInnerY + Math.max(0, Math.floor((boardInnerH - contentH) / 2));
+    const columnGap = Math.max(8, Math.min(16, Math.floor(boardInnerW * 0.03)));
+    const columnWidth = Math.floor((boardInnerW - columnGap) / 2);
+    const left = boardInnerX + Math.floor((boardInnerW - (columnWidth * 2 + columnGap)) / 2);
 
     return {
-      left: width / 2 - contentWidth / 2,
+      winX,
+      winY,
+      winW,
+      winH,
+      titleX: winX + 3,
+      titleY: winY + 3,
+      titleW: winW - 6,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      statusX,
+      statusY,
+      statusW,
+      statusH,
+      wellsY,
+      wellsH,
+      left,
       top,
       columnWidth,
       columnGap,
       rowGap,
       tileHeight,
-      statusY,
     };
   }
 
@@ -261,28 +404,95 @@ export class AlphabetMatchScene extends Phaser.Scene {
     this.cursor = { col: this.cursor.col, row: Math.max(0, Math.min(this.cursor.row, rows - 1)) };
 
     const metrics = this.measure(rows);
+    this.drawChrome(metrics);
+    this.layoutChromeTexts(metrics);
 
-    this.statusText?.setPosition(metrics.left, metrics.statusY);
-    this.statusText?.setFontSize(rows > 8 ? 11 : 13);
-
-    const leftX = metrics.left + metrics.columnWidth / 2;
-    const rightX = metrics.left + metrics.columnWidth + metrics.columnGap + metrics.columnWidth / 2;
+    const leftX = metrics.left + Math.floor(metrics.columnWidth / 2);
+    const rightX =
+      metrics.left + metrics.columnWidth + metrics.columnGap + Math.floor(metrics.columnWidth / 2);
 
     this.session.letters.forEach((letter, row) => {
-      const y = metrics.top + row * (metrics.tileHeight + metrics.rowGap) + metrics.tileHeight / 2;
+      const y = metrics.top + row * (metrics.tileHeight + metrics.rowGap) + Math.floor(metrics.tileHeight / 2);
       this.tileNodes.push(
         this.createLetterTile(row, letter, leftX, y, metrics.columnWidth, metrics.tileHeight),
       );
     });
 
     this.session.order.forEach((word, row) => {
-      const y = metrics.top + row * (metrics.tileHeight + metrics.rowGap) + metrics.tileHeight / 2;
+      const y = metrics.top + row * (metrics.tileHeight + metrics.rowGap) + Math.floor(metrics.tileHeight / 2);
       const node = this.createPictureTile(row, word, rightX, y, metrics.columnWidth, metrics.tileHeight);
       if (node) this.tileNodes.push(node);
     });
 
     this.syncTiles();
     this.updateStatus();
+  }
+
+  private drawChrome(m: BoardMetrics): void {
+    const g = this.chrome;
+    if (!g) return;
+    g.clear();
+    this.desktop?.setPosition(0, 0).setSize(this.scale.width, this.scale.height);
+
+    // Silver application window: hard shadow, raised frame, inner highlight.
+    hardShadow(g, m.winX, m.winY, m.winW, m.winH, 3);
+    bevelRect(g, m.winX, m.winY, m.winW, m.winH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, m.winX + 2, m.winY + 2, m.winW - 4, m.winH - 4, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+
+    // Navy title bar with the stamped mark.
+    pixelRect(g, m.titleX, m.titleY, m.titleW, TITLE_H, TITLE);
+    pixelRect(g, m.titleX, m.titleY + TITLE_H, m.titleW, 1, INK);
+    stampSprite(g, TITLE_MARK, { A: TITLE_INK }, m.titleX + 10, m.titleY + Math.floor(TITLE_H / 2), 1);
+
+    // Sunken felt board tray.
+    bevelRect(g, m.boardX, m.boardY, m.boardW, m.boardH, {
+      raised: false,
+      fill: FELT,
+      light: FELT_LIGHT,
+      dark: FELT_DEEP,
+      thickness: 2,
+    });
+
+    // Status strip and the three HUD cells.
+    wellRect(g, m.statusX, m.statusY, m.statusW, m.statusH, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 1,
+    });
+    const wellGap = 4;
+    const wellW = Math.floor((m.statusW - wellGap * 2) / 3);
+    for (let index = 0; index < WELL_LABELS.length; index += 1) {
+      wellRect(g, m.statusX + index * (wellW + wellGap), m.wellsY, wellW, m.wellsH, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    }
+  }
+
+  private layoutChromeTexts(m: BoardMetrics): void {
+    this.titleText?.setPosition(m.titleX + 20, m.titleY + Math.floor(TITLE_H / 2));
+    this.titleMeta?.setPosition(m.titleX + m.titleW - 6, m.titleY + Math.floor(TITLE_H / 2));
+    this.statusText?.setPosition(m.statusX + 5, m.statusY + Math.floor(m.statusH / 2));
+
+    const wellGap = 4;
+    const wellW = Math.floor((m.statusW - wellGap * 2) / 3);
+    const valueSize: PixelTextSize = m.wellsH >= 32 ? 16 : 12;
+    this.wellNodes.forEach((node, index) => {
+      const x = m.statusX + index * (wellW + wellGap);
+      node.label.setPosition(x + 5, m.wellsY + 2);
+      node.value.setFontSize(valueSize).setPosition(x + 5, m.wellsY + (valueSize === 16 ? 15 : 14));
+    });
   }
 
   private clearTiles(): void {
@@ -302,11 +512,12 @@ export class AlphabetMatchScene extends Phaser.Scene {
     height: number,
   ): TileNode {
     const container = this.add.container(x, y);
+    const face = this.add.tileSprite(0, 0, width, height, CARD_KEY).setOrigin(0.5);
     const bg = this.add.graphics();
     const title = this.add
-      .text(0, 0, letter, { fontFamily: UI_FONT, fontStyle: "bold", color: TEXT_INK })
-      .setOrigin(0, 0.5);
-    const sub = this.add.text(0, 0, "", { fontFamily: UI_FONT, color: TEXT_MUTED }).setOrigin(0, 0.5);
+      .text(0, 0, letter, pixelTextStyle(24, hex(INK), { family: "display", bold: true }))
+      .setOrigin(0.5);
+    const sub = this.add.text(0, 0, "", pixelTextStyle(12, hex(MATCH_INK))).setOrigin(0.5);
     const hit = this.add
       .rectangle(0, 0, width, height, 0xffffff, 0.001)
       .setInteractive({ useHandCursor: true });
@@ -316,7 +527,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
       this.handleOutcome(this.session.pickLetter(letter));
     });
     hit.on("pointerover", () => this.focusTile(0, index));
-    container.add([bg, title, sub, hit]);
+    container.add([face, bg, title, sub, hit]);
 
     const node: TileNode = {
       kind: "letter",
@@ -324,6 +535,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
       letter,
       word: wordFor(letter),
       container,
+      face,
       bg,
       icon: null,
       title,
@@ -351,12 +563,13 @@ export class AlphabetMatchScene extends Phaser.Scene {
     if (!letter) return null;
 
     const container = this.add.container(x, y);
+    const face = this.add.tileSprite(0, 0, width, height, CARD_KEY).setOrigin(0.5);
     const bg = this.add.graphics();
     const key = TEXTURE_PREFIX + word;
     const hasTexture = this.textures.exists(key);
     const icon = this.add.image(0, 0, hasTexture ? key : "__WHITE").setVisible(hasTexture);
     const title = this.add
-      .text(0, 0, labelForWord(word), { fontFamily: UI_FONT, color: TEXT_MUTED })
+      .text(0, 0, labelForWord(word), pixelTextStyle(12, hex(INK_MUTED)))
       .setOrigin(0, 0.5);
     const hit = this.add
       .rectangle(0, 0, width, height, 0xffffff, 0.001)
@@ -367,7 +580,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
       this.handleOutcome(this.session.pickPicture(word));
     });
     hit.on("pointerover", () => this.focusTile(1, index));
-    container.add([bg, icon, title, hit]);
+    container.add([face, bg, icon, title, hit]);
 
     const node: TileNode = {
       kind: "picture",
@@ -375,6 +588,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
       letter,
       word,
       container,
+      face,
       bg,
       icon,
       title,
@@ -392,18 +606,20 @@ export class AlphabetMatchScene extends Phaser.Scene {
 
   private styleTile(node: TileNode): void {
     const { width, height } = node;
-    const pad = Math.max(6, Math.min(12, height * 0.24));
+    const pad = Math.max(4, Math.min(10, Math.floor(height * 0.2)));
 
     if (node.kind === "letter") {
-      const big = Math.max(11, Math.min(26, Math.floor(height * 0.52)));
-      const small = Math.max(8, Math.min(12, Math.floor(height * 0.26)));
-      node.title.setFontSize(big).setPosition(-width / 2 + pad, 0);
-      node.sub?.setFontSize(small).setPosition(-width / 2 + pad + node.title.width + pad * 0.5, 0);
+      const big: PixelTextSize =
+        height >= 44 ? 32 : height >= 30 ? 24 : height >= 20 ? 16 : height >= 16 ? 14 : 12;
+      node.title.setFontSize(big);
+      node.sub?.setFontSize(12);
     } else if (node.icon) {
-      const iconSize = Math.max(12, Math.min(34, height * 0.62));
-      node.icon.setDisplaySize(iconSize, iconSize).setPosition(-width / 2 + pad + iconSize / 2, 0);
-      const nameSize = Math.max(7, Math.min(13, Math.floor(height * 0.28)));
-      node.title.setFontSize(nameSize).setPosition(-width / 2 + pad + iconSize + pad * 0.7, 0);
+      const iconSize = Math.max(10, Math.min(32, Math.floor(height * 0.62)));
+      const left = -Math.floor(width / 2);
+      node.icon
+        .setDisplaySize(iconSize, iconSize)
+        .setPosition(left + pad + Math.floor(iconSize / 2), 0);
+      node.title.setFontSize(12).setPosition(left + pad + iconSize + 8, 0);
     }
     node.hit.setSize(width, height);
   }
@@ -417,86 +633,104 @@ export class AlphabetMatchScene extends Phaser.Scene {
   }
 
   private drawTileBg(node: TileNode): void {
-    const { width, height } = node;
-    const radius = Math.min(12, height * 0.28);
+    const w = Math.round(node.width);
+    const h = Math.round(node.height);
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+
     const matched = this.session.isMatched(node.word);
     const selected = node.kind === "letter" && node.letter === this.session.selected;
-    const error = this.pulse?.kind === "miss" && this.pulse.word === node.word;
+    const miss = this.pulse?.kind === "miss" && this.pulse.word === node.word;
     const hint =
       this.hintPair !== null &&
       (this.hintPair.letter === node.letter || this.hintPair.word === node.word);
     const cursor = this.cursor.col === (node.kind === "letter" ? 0 : 1) && this.cursor.row === node.index;
+    const filled = matched || selected || miss;
 
-    let stroke = EDGE;
-    let strokeWidth = 1.5;
-    let tint: number | null = null;
-    let tintAlpha = 0;
+    node.face.setVisible(!filled);
+
+    const g = node.bg;
+    g.clear();
 
     if (matched) {
-      stroke = SUCCESS;
-      strokeWidth = 2;
-      tint = SUCCESS;
-      tintAlpha = 0.14;
+      bevelRect(g, x, y, w, h, {
+        fill: MATCH_FACE,
+        light: MATCH_LIGHT,
+        dark: MATCH_DARK,
+        thickness: 2,
+      });
+    } else if (selected) {
+      bevelRect(g, x, y, w, h, {
+        fill: MATCH_FACE,
+        light: MATCH_LIGHT,
+        dark: MATCH_DARK,
+        thickness: 2,
+        raised: false,
+      });
+    } else if (miss) {
+      bevelRect(g, x, y, w, h, {
+        fill: MISS_FACE,
+        light: MISS_LIGHT,
+        dark: MISS_DARK,
+        thickness: 2,
+        raised: false,
+      });
+    } else {
+      // Ivory dithered back shows through; only the bevel edges are painted.
+      bevelRect(g, x, y, w, h, { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
     }
-    if (cursor) {
-      stroke = ACCENT;
-      strokeWidth = Math.max(strokeWidth, 2);
-    }
+
     if (hint) {
-      stroke = WARNING;
-      strokeWidth = 3;
-    }
-    if (selected) {
-      stroke = ACCENT;
-      strokeWidth = 3;
-      tint = ACCENT;
-      tintAlpha = 0.22;
-    }
-    if (error) {
-      stroke = DANGER;
-      strokeWidth = 3;
-      tint = DANGER;
-      tintAlpha = 0.22;
+      const t = 2;
+      pixelRect(g, x + 1, y + 1, w - 2, t, HINT);
+      pixelRect(g, x + 1, y + h - 1 - t, w - 2, t, HINT);
+      pixelRect(g, x + 1, y + 1, t, h - 2, HINT);
+      pixelRect(g, x + w - 1 - t, y + 1, t, h - 2, HINT);
     }
 
-    node.bg.clear();
-    node.bg.fillStyle(TILE_FILL, 1);
-    node.bg.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
-    if (tint !== null && tintAlpha > 0) {
-      node.bg.fillStyle(tint, tintAlpha);
-      node.bg.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
+    if (cursor) {
+      const color = filled ? CURSOR_ON_DARK : CURSOR;
+      const t = 2;
+      const len = Math.max(5, Math.min(10, Math.floor(Math.min(w, h) * 0.2)));
+      const x0 = x + 2;
+      const y0 = y + 2;
+      const x1 = x + w - 2;
+      const y1 = y + h - 2;
+      pixelRect(g, x0, y0, len, t, color);
+      pixelRect(g, x0, y0, t, len, color);
+      pixelRect(g, x1 - len, y0, len, t, color);
+      pixelRect(g, x1 - t, y0, t, len, color);
+      pixelRect(g, x0, y1 - t, len, t, color);
+      pixelRect(g, x0, y1 - len, t, len, color);
+      pixelRect(g, x1 - len, y1 - t, len, t, color);
+      pixelRect(g, x1 - t, y1 - len, t, len, color);
     }
-    node.bg.lineStyle(strokeWidth, stroke, 1);
-    node.bg.strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
-
-    if (cursor && !selected) {
-      node.bg.lineStyle(1.5, ACCENT, 0.9);
-      node.bg.strokeRoundedRect(
-        -width / 2 + 3,
-        -height / 2 + 3,
-        width - 6,
-        height - 6,
-        Math.max(3, radius - 3),
-      );
-    }
-    node.container.setAlpha(matched ? 0.62 : 1);
   }
 
   private syncTileContent(node: TileNode): void {
     const matched = this.session.isMatched(node.word);
+    const selected = node.kind === "letter" && node.letter === this.session.selected;
+    const miss = this.pulse?.kind === "miss" && this.pulse.word === node.word;
+    const onDark = matched || selected || miss;
+
     if (node.kind === "letter") {
-      node.title.setColor(matched ? TEXT_SUCCESS : TEXT_INK);
+      node.title.setColor(hex(matched ? MATCH_INK : onDark ? SELECT_INK : INK));
       const sub = node.sub;
       if (!sub) return;
-      sub.setText(matched ? labelForWord(node.word) : "");
-      const pad = Math.max(6, Math.min(12, node.height * 0.24));
-      const available = node.width - pad * 2 - node.title.width - pad;
-      sub.setVisible(matched && node.height >= 30 && sub.width <= available);
+      const showSub = matched && node.height >= 34;
+      sub
+        .setText(showSub ? labelForWord(node.word) : "")
+        .setVisible(showSub)
+        .setY(8);
+      node.title.setY(showSub ? -6 : 0);
       return;
     }
 
-    node.title.setColor(matched ? TEXT_SUCCESS : this.session.reveal ? TEXT_ACCENT : TEXT_MUTED);
-    node.icon?.setAlpha(matched ? 0.5 : 1);
+    const reveal = this.session.reveal;
+    node.title.setColor(
+      hex(matched ? MATCH_INK : miss ? SELECT_INK : reveal ? TITLE : INK_MUTED),
+    );
+    node.icon?.setTint(matched ? MATCH_INK : miss ? SELECT_INK : reveal ? TITLE : INK);
   }
 
   private syncTileHit(node: TileNode): void {
@@ -510,10 +744,26 @@ export class AlphabetMatchScene extends Phaser.Scene {
   private updateStatus(override?: string): void {
     if (!this.statusText) return;
     const selected = this.session.selected;
-    const label =
-      override ?? (selected ? `Find the picture for \u201C${selected}\u201D` : "Pick a letter");
-    const color = override ? TEXT_WARNING : selected ? TEXT_ACCENT : TEXT_MUTED;
-    this.statusText.setText(label).setColor(color);
+    const pulse = this.pulse;
+    let label: string;
+    let color: number;
+    if (override) {
+      label = override;
+      color = VGA.olive;
+    } else if (pulse?.kind === "match") {
+      label = `Matched! ${pulse.letter} - ${labelForWord(pulse.word)}`;
+      color = VGA.green;
+    } else if (pulse?.kind === "miss") {
+      label = `\u201C${pulse.letter}\u201D does not match ${labelForWord(pulse.word)} - try again`;
+      color = VGA.maroon;
+    } else if (selected) {
+      label = `Find the picture for \u201C${selected}\u201D`;
+      color = TITLE;
+    } else {
+      label = "Pick a letter";
+      color = INK_MUTED;
+    }
+    this.statusText.setText(label).setColor(hex(color));
   }
 
   private updateHud(): void {
@@ -521,6 +771,14 @@ export class AlphabetMatchScene extends Phaser.Scene {
     this.shell.setChip("score", String(this.session.score));
     this.shell.setChip("misses", String(this.session.misses));
     this.shell.setChip("best", String(this.session.bestScore));
+
+    this.titleMeta?.setText(`LEVEL ${this.session.levelLabel}`);
+    const values = [
+      String(this.session.score),
+      String(this.session.misses),
+      `${this.session.matchedCount}/${this.session.totalPairs}`,
+    ];
+    this.wellNodes.forEach((node, index) => node.value.setText(values[index] ?? ""));
   }
 
   /* --------------------------------- effects --------------------------------- */
@@ -565,18 +823,20 @@ export class AlphabetMatchScene extends Phaser.Scene {
     );
     for (const node of targets) {
       if (kind === "match") {
+        // Stepped pop: three discrete frames, no easing curve.
         this.tweens.add({
           targets: node.container,
-          scaleX: 1.06,
-          scaleY: 1.06,
-          duration: 130,
+          scaleX: 1.08,
+          scaleY: 1.08,
+          duration: 160,
           yoyo: true,
+          ease: (t: number) => Math.floor(t * 3) / 3,
         });
       } else {
         this.tweens.add({
           targets: node.container,
-          x: node.baseX - 5,
-          duration: 45,
+          x: node.baseX - 4,
+          duration: 50,
           yoyo: true,
           repeat: 2,
         });
@@ -587,6 +847,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
       this.pulse = null;
       this.resetTransforms();
       this.syncTiles();
+      this.updateStatus();
     });
   }
 
@@ -792,7 +1053,7 @@ export class AlphabetMatchScene extends Phaser.Scene {
     const word = key.slice(TEXTURE_PREFIX.length);
     for (const node of this.tileNodes) {
       if (node.kind !== "picture" || node.word !== word || !node.icon) continue;
-      const iconSize = Math.max(12, Math.min(34, node.height * 0.62));
+      const iconSize = Math.max(10, Math.min(32, Math.floor(node.height * 0.62)));
       node.icon.setTexture(key).setDisplaySize(iconSize, iconSize).setVisible(true);
     }
   }

@@ -168,6 +168,7 @@ export const sorryGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "turn", label: "TURN", initial: "RED" },
       { key: "you", label: "YOU", initial: "RED" },

@@ -1,9 +1,37 @@
 /*
  * Phaser view for Livestock Empire. All rules live in logic.ts/session.ts;
- * this file draws the barn, the three herds and the action buttons, and turns
- * pointer, keyboard and touch-pad input into barn actions.
+ * this file draws the ranch ledger, the three livestock pens and the
+ * management panel, and turns pointer, keyboard and touch-pad input into
+ * barn actions.
+ *
+ * Visuals come from the shared pixel kit: an OS 9x ranch office on a dithered
+ * pasture desktop. Ledger panels are raised silver, money/feed/stock numbers
+ * sit in sunken wells, each pen is a sunken pasture plot with stamped pixel
+ * livestock, and the management panel is a raised grid of beveled buttons.
+ * Behaviour, HUD cadence and the result flow are unchanged.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_MAX,
@@ -21,23 +49,34 @@ import {
 } from "./logic";
 import { LivestockSession, type LivestockCheatId, type LivestockResultInfo } from "./session";
 
-const SKY = 0x87ceeb;
-const GRASS = 0x90ee90;
-const INK = "#111827";
-const MUTED = "#475569";
-const TARGET_INK = "#9f1239";
-const FEED_INK = "#166534";
-const READY_INK = "#006400";
-const BUTTON_FILL = 0xfef3c7;
-const BUTTON_STROKE = 0x92400e;
-const BUTTON_TEXT = "#7c2d12";
-const DISABLED_FILL = 0xe5e7eb;
-const DISABLED_STROKE = 0x9ca3af;
-const DISABLED_TEXT = "#9ca3af";
-const SELECT_STROKE = 0x2563eb;
-const BAR_BG = 0x555555;
-const BAR_LOW = 0xffa000;
-const BAR_READY = 0x00c853;
+/* Cartridge roles: brown ranch field, green pasture surface, yellow accent. */
+const C = cartridge("livestock-empire");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const DANGER = C.danger;
+const REWARD = C.reward;
+const TEXT = C.text;
+
+/* OS 9x chrome. Status colour is carried by filled marks, never tinted text. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const PASTURE = SURFACE;
+const PASTURE_DEEP = SURFACE_DEEP;
+const SOIL = FIELD;
+const SOIL_DEEP = FIELD_DEEP;
+const HAY = ACCENT;
+
+/* Cached dither tile: the pasture wallpaper is baked once, not per frame. */
+const TEX_WALL = "livestock-empire-wall";
 
 type BarnButtonId =
   | "buy-chicken"
@@ -59,14 +98,36 @@ interface AnimalTexts {
 }
 
 interface ButtonNode {
-  rect: Phaser.GameObjects.Rectangle;
+  zone: Phaser.GameObjects.Zone;
   label: Phaser.GameObjects.Text;
+  detail: Phaser.GameObjects.Text;
 }
 
-interface AnimalCenter {
+interface CardGeom {
   x: number;
   y: number;
-  radius: number;
+  w: number;
+  h: number;
+  plotX: number;
+  plotY: number;
+  plotW: number;
+  plotH: number;
+  scale: number;
+  tall: boolean;
+}
+
+interface CellGeom {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface WellGeom {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface LivestockSceneHooks {
@@ -98,13 +159,77 @@ const BUTTON_LABELS: Record<BarnButtonId, string> = {
   "sell-sheep": "Sell Sheep",
 };
 
+/* Stamped pixel livestock: character grids with one palette per species. */
+const CHICKEN_ART = [
+  "....RR......",
+  "...RRRR.....",
+  "....WWW.....",
+  "...WWWWW....",
+  "..WWWWKWW...",
+  ".WWWWWWWWW..",
+  ".WWWWWWWWWY.",
+  ".WWWWWWWWYY.",
+  "..WWWWWWW...",
+  "...WW.WW....",
+  "...K...K....",
+] as const;
+
+const COW_ART = [
+  "..H........H..",
+  "..HH......HH..",
+  "...WWWWWWWW...",
+  "..WWWWWWWWWW..",
+  ".WWKWWWWWWKWW.",
+  ".WWKWWWWWWKWW.",
+  ".WWWWWWWWWWWW.",
+  ".WWWKKWWKKWWW.",
+  ".WWWKKWWKKWWW.",
+  "..WWWWWWWWWW..",
+  "..WW.WWWW.WW..",
+  "..K...KK...K..",
+] as const;
+
+const SHEEP_ART = [
+  "...GG.GG.....",
+  "..GGGGGGG....",
+  ".GGGGGGGGG...",
+  "GGGGGGGGGGG..",
+  "GGGGGGGGGGGG.",
+  "GGGGGGGGGGGG.",
+  "GGGGGGGGGGGG.",
+  ".GGGGGGGGGG..",
+  "..GGGGGGGG...",
+  "...D....D....",
+  "...D....D....",
+] as const;
+
+const ANIMAL_ART: Record<LivestockId, readonly string[]> = {
+  chicken: CHICKEN_ART,
+  cow: COW_ART,
+  sheep: SHEEP_ART,
+};
+
+const ANIMAL_PALETTES: Record<LivestockId, Record<string, number>> = {
+  chicken: { R: DANGER, W: PAPER, K: INK, Y: ACCENT },
+  cow: { H: MIX.brownLight, W: PAPER, K: INK },
+  sheep: { G: PAPER, D: INK },
+};
+
+const ANIMAL_MUTED: Record<LivestockId, Record<string, number>> = {
+  chicken: { R: MUTED, W: CHROME, K: MUTED, Y: MUTED },
+  cow: { H: MUTED, W: CHROME, K: MUTED },
+  sheep: { G: CHROME, D: MUTED },
+};
+
 export class LivestockScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly hooks: LivestockSceneHooks;
   private readonly session: LivestockSession;
 
+  private wall: Phaser.GameObjects.TileSprite | null = null;
   private bgGfx!: Phaser.GameObjects.Graphics;
   private cardGfx!: Phaser.GameObjects.Graphics;
+
   private titleText!: Phaser.GameObjects.Text;
   private dayText!: Phaser.GameObjects.Text;
   private moneyText!: Phaser.GameObjects.Text;
@@ -115,10 +240,20 @@ export class LivestockScene extends Phaser.Scene {
 
   private animalTexts!: Record<LivestockId, AnimalTexts>;
   private readonly buttonNodes = new Map<BarnButtonId, ButtonNode>();
-  private readonly animalCenters = new Map<LivestockId, AnimalCenter>();
 
   private selected: LivestockId = "chicken";
   private hudSignature = "";
+
+  private pad = 10;
+  private headerTop = 10;
+  private headerH = 40;
+  private titleMaxWidth = 160;
+  private headerWells: WellGeom[] = [];
+  private noteWell: WellGeom = { x: 0, y: 0, w: 0, h: 0 };
+  private noticeWell: WellGeom = { x: 0, y: 0, w: 0, h: 0 };
+  private panel: WellGeom = { x: 0, y: 0, w: 0, h: 0 };
+  private cards: CardGeom[] = [];
+  private cells: CellGeom[] = [];
 
   constructor(shell: GameShell, hooks: LivestockSceneHooks) {
     super("livestock-empire");
@@ -131,39 +266,47 @@ export class LivestockScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(SKY);
+    this.cameras.main.setBackgroundColor(PASTURE_DEEP);
+    const wallKey = patternTexture(this, TEX_WALL, PASTURE, PASTURE_DEEP, DITHER.check50, 2);
+    this.wall = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, wallKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.bgGfx = this.add.graphics().setDepth(0);
     this.cardGfx = this.add.graphics().setDepth(1);
 
-    this.titleText = this.makeText(20, INK, true);
-    this.dayText = this.makeText(14, MUTED);
-    this.moneyText = this.makeText(20, INK, true).setOrigin(1, 0);
-    this.targetText = this.makeText(14, TARGET_INK).setOrigin(1, 0);
-    this.feedText = this.makeText(14, FEED_INK).setOrigin(1, 0);
-    this.noteText = this.makeText(13, MUTED).setOrigin(0.5, 0);
-    this.noticeText = this.makeText(13, "#7c2d12", true).setOrigin(0.5, 0);
+    this.titleText = this.makeText(12, TEXT, true);
+    this.dayText = this.makeText(12, ACCENT, true).setOrigin(1, 0);
+    this.moneyText = this.makeText(12, INK, true).setOrigin(1, 0);
+    this.targetText = this.makeText(12, INK, true).setOrigin(1, 0);
+    this.feedText = this.makeText(12, INK, true).setOrigin(1, 0);
+    this.noteText = this.makeText(12, MUTED);
+    this.noticeText = this.makeText(12, MIX.deepMaroon, true);
 
     const animals = {} as Record<LivestockId, AnimalTexts>;
     for (const id of LIVESTOCK_IDS) {
       animals[id] = {
-        label: this.makeText(18, INK, true).setOrigin(0.5, 0),
-        count: this.makeText(18, INK, true).setOrigin(0.5, 0.5),
-        pct: this.makeText(13, INK).setOrigin(0.5, 0),
-        price: this.makeText(12, FEED_INK, true).setOrigin(0.5, 0),
-        ready: this.makeText(12, READY_INK, true).setOrigin(0.5, 0),
+        label: this.makeText(14, INK, true).setOrigin(0.5, 0),
+        count: this.makeText(14, INK, true).setOrigin(0, 0.5),
+        pct: this.makeText(12, INK).setOrigin(1, 0.5),
+        price: this.makeText(12, MIX.deepOlive, true).setOrigin(0.5, 0),
+        ready: this.makeText(12, INK, true).setOrigin(0.5, 0),
       };
     }
     this.animalTexts = animals;
 
     for (const id of BUTTON_ORDER) {
-      const rect = this.add.rectangle(0, 0, 10, 10, BUTTON_FILL).setStrokeStyle(2, BUTTON_STROKE);
-      const label = this.makeText(12, BUTTON_TEXT, true).setOrigin(0.5);
-      rect
+      const zone = this.add.zone(0, 0, 10, 10);
+      zone
         .setInteractive({ useHandCursor: true })
         .on("pointerdown", () => {
           if (this.isButtonEnabled(id)) this.runButton(id);
         });
-      this.buttonNodes.set(id, { rect, label });
+      this.buttonNodes.set(id, {
+        zone,
+        label: this.makeText(12, INK, true).setOrigin(0.5),
+        detail: this.makeText(12, MUTED, true).setOrigin(0.5),
+      });
     }
 
     this.bindInput();
@@ -212,78 +355,174 @@ export class LivestockScene extends Phaser.Scene {
     this.refreshLevelView();
   }
 
-  private makeText(size: number, color: string, bold = false): Phaser.GameObjects.Text {
-    return this.add.text(0, 0, "", {
-      fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-      fontSize: `${size}px`,
-      fontStyle: bold ? "bold" : "normal",
-      color,
-    });
+  private makeText(size: PixelTextSize, color: number, bold = false): Phaser.GameObjects.Text {
+    return this.add
+      .text(0, 0, "", pixelTextStyle(size, hex(color), { bold }))
+      .setDepth(2);
   }
 
   /* -------------------------------- layout -------------------------------- */
 
   private layout(): void {
-    const { width, height } = this.scale;
-    const pad = Math.round(clamp(width * 0.02, 10, 20));
-    const headerH = Math.round(clamp(pad + 66, 64, 92));
-    const buttonAreaH = Math.round(clamp(height * 0.32, 120, 184));
-    const noteH = 36;
+    const width = this.scale.width;
+    const height = this.scale.height;
+    this.wall?.setSize(width, height);
+
+    const pad = Math.round(clamp(width * 0.02, 8, 20));
+    this.pad = pad;
+    this.headerTop = pad;
+    this.headerH = 40;
+
+    const pensTop = this.headerTop + this.headerH + 8;
+    const buttonAreaH = Math.round(clamp(height * 0.32, 108, 190));
     const gridTop = height - pad - buttonAreaH;
-    const animalTop = headerH;
-    const animalBottom = Math.max(animalTop + 90, gridTop - noteH);
+    const pensBottom = Math.max(pensTop + 76, gridTop - 58);
 
-    this.bgGfx.clear();
-    this.bgGfx.fillStyle(SKY, 1);
-    this.bgGfx.fillRect(0, 0, width, height * 0.6);
-    this.bgGfx.fillStyle(GRASS, 1);
-    this.bgGfx.fillRect(0, height * 0.6, width, height * 0.4);
+    /* Header wells: money, target, feed. */
+    const innerX = pad + 4;
+    const innerW = width - pad * 2 - 8;
+    const wellGap = 4;
+    const wellW = Math.floor((innerW - wellGap * 2) / 3);
+    const wellY = this.headerTop + 20;
+    this.headerWells = [0, 1, 2].map((index) => ({
+      x: innerX + index * (wellW + wellGap),
+      y: wellY,
+      w: wellW,
+      h: 16,
+    }));
 
-    this.titleText.setPosition(pad, pad);
-    this.dayText.setPosition(pad, pad + 26);
-    this.moneyText.setPosition(width - pad, pad);
-    this.targetText.setPosition(width - pad, pad + 26);
-    this.feedText.setPosition(width - pad, pad + 46);
-    this.noteText.setPosition(width / 2, gridTop - 26);
-    this.noticeText.setPosition(width / 2, gridTop - 9);
+    this.noteWell = { x: pad, y: gridTop - 54, w: width - pad * 2, h: 34 };
+    this.noticeWell = { x: pad, y: gridTop - 18, w: width - pad * 2, h: 18 };
 
-    const slot = (width - pad * 2) / 3;
-    const midY = animalTop + (animalBottom - animalTop) * 0.5;
-    const radius = Math.round(clamp(Math.min(slot * 0.26, (animalBottom - animalTop) * 0.2), 14, 40));
-    const labelSize = Math.round(clamp(radius * 0.5, 11, 18));
-    const countSize = Math.round(clamp(radius * 0.52, 12, 20));
-    const smallSize = Math.round(clamp(radius * 0.36, 9, 13));
+    this.titleText.setPosition(pad + 6, this.headerTop + 2);
+    this.dayText.setPosition(width - pad - 6, this.headerTop + 2);
+    const [moneyWell, targetWell, feedWell] = this.headerWells;
+    if (moneyWell) this.moneyText.setPosition(moneyWell.x + moneyWell.w - 4, moneyWell.y + 2);
+    if (targetWell) this.targetText.setPosition(targetWell.x + targetWell.w - 4, targetWell.y + 2);
+    if (feedWell) this.feedText.setPosition(feedWell.x + feedWell.w - 4, feedWell.y + 2);
 
-    LIVESTOCK_IDS.forEach((id, index) => {
-      const x = pad + slot * (index + 0.5);
-      this.animalCenters.set(id, { x, y: midY, radius });
+    this.noteText
+      .setPosition(this.noteWell.x + 6, this.noteWell.y + 3)
+      .setWordWrapWidth(this.noteWell.w - 12, true);
+    this.noticeText
+      .setPosition(this.noticeWell.x + 12, this.noticeWell.y + 3)
+      .setWordWrapWidth(this.noticeWell.w - 18, true);
+
+    /* Pens. */
+    const cardGap = Math.round(clamp(width * 0.008, 6, 10));
+    const cardW = Math.floor((width - pad * 2 - cardGap * 2) / 3);
+    const cardH = pensBottom - pensTop;
+    this.cards = LIVESTOCK_IDS.map((id, index) => {
+      const x = pad + index * (cardW + cardGap);
+      const y = pensTop;
+      const plotX = x + 4;
+      const plotY = y + 22;
+      const plotW = cardW - 8;
+      const tall = cardH >= 150;
+      const bottom = tall ? 32 : 18;
+      const plotH = Math.max(34, cardH - 22 - bottom - 2);
+      const scale = Math.max(
+        2,
+        Math.min(
+          12,
+          Math.floor(Math.min((plotW - 24) / 14, (plotH - 40) / 12)),
+        ),
+      );
       const texts = this.animalTexts[id];
-      texts.label.setPosition(x, midY - radius - 20).setFontSize(labelSize);
-      texts.count.setPosition(x, midY).setFontSize(countSize);
-      texts.pct.setPosition(x, midY + radius + 10).setFontSize(smallSize);
-      texts.price.setPosition(x, midY + radius + 40).setFontSize(smallSize);
-      texts.ready.setPosition(x, midY + radius + 56).setFontSize(smallSize);
+      texts.label.setPosition(x + cardW / 2, y + 2);
+      texts.count.setPosition(plotX + 8, plotY + 12);
+      texts.pct.setPosition(plotX + plotW - 8, plotY + 12);
+      texts.price.setPosition(x + cardW / 2, plotY + plotH + 2);
+      texts.ready.setPosition(x + cardW / 2, plotY + plotH + 17).setVisible(tall);
+      return { x, y, w: cardW, h: cardH, plotX, plotY, plotW, plotH, scale, tall };
     });
 
-    const cols = 3;
-    const rows = 3;
-    const gap = Math.round(clamp(width * 0.006, 4, 8));
-    const cellW = (width - pad * 2 - gap * (cols - 1)) / cols;
-    const cellH = (buttonAreaH - gap * (rows - 1)) / rows;
-    BUTTON_ORDER.forEach((id, index) => {
+    /* Management panel: 3x3 beveled buttons in BUTTON_ORDER. */
+    this.panel = { x: pad, y: gridTop, w: width - pad * 2, h: buttonAreaH };
+    const cellGap = 4;
+    const cellW = Math.floor((this.panel.w - 12 - cellGap * 2) / 3);
+    const cellH = Math.floor((this.panel.h - 12 - cellGap * 2) / 3);
+    this.cells = BUTTON_ORDER.map((id, index) => {
+      const col = index % 3;
+      const row = Math.floor(index / 3);
+      const x = this.panel.x + 6 + col * (cellW + cellGap);
+      const y = this.panel.y + 6 + row * (cellH + cellGap);
       const node = this.buttonNodes.get(id);
-      if (!node) return;
-      const col = index % cols;
-      const row = Math.floor(index / cols);
-      const x = pad + cellW / 2 + col * (cellW + gap);
-      const y = gridTop + cellH / 2 + row * (cellH + gap);
-      node.rect.setPosition(x, y).setSize(cellW, cellH);
-      // The input hit area is captured at setInteractive time; rebuild it after
-      // resizing so the whole button stays clickable on every screen size.
-      node.rect.removeInteractive();
-      node.rect.setInteractive({ useHandCursor: true });
-      node.label.setPosition(x, y).setFontSize(Math.round(clamp(cellW * 0.075, 9, 13)));
+      if (node) {
+        node.zone.setPosition(x + cellW / 2, y + cellH / 2).setSize(cellW, cellH);
+        // The hit area is captured when input is enabled; rebuild it after a
+        // resize so the whole button stays clickable at every size.
+        node.zone.removeInteractive();
+        node.zone.setInteractive({ useHandCursor: true });
+        const showDetail = cellH >= 46;
+        node.label
+          .setPosition(x + cellW / 2, y + cellH / 2 - (showDetail ? 7 : 0))
+          .setWordWrapWidth(Math.max(40, cellW - 8), true);
+        node.detail.setPosition(x + cellW / 2, y + cellH / 2 + 8).setVisible(showDetail);
+      }
+      return { x, y, w: cellW, h: cellH };
     });
+
+    this.drawChrome();
+    this.drawCards();
+  }
+
+  private drawChrome(): void {
+    const g = this.bgGfx;
+    g.clear();
+    const width = this.scale.width;
+    const pad = this.pad;
+
+    /* Header ledger: navy title strip over three sunken value wells. */
+    hardShadow(g, pad, this.headerTop, width - pad * 2, this.headerH, 3, INK);
+    bevelRect(g, pad, this.headerTop, width - pad * 2, this.headerH, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, pad + 2, this.headerTop + 2, width - pad * 2 - 4, 16, TITLE);
+    pixelRect(g, pad + 2, this.headerTop + 18, width - pad * 2 - 4, 1, TITLE_DEEP);
+    for (const well of this.headerWells) {
+      wellRect(g, well.x, well.y, well.w, well.h, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
+    this.headerWells.forEach((well, index) => this.drawWellIcon(g, well, index));
+
+    /* Level note and barn notice strips. */
+    wellRect(g, this.noteWell.x, this.noteWell.y, this.noteWell.w, this.noteWell.h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    wellRect(g, this.noticeWell.x, this.noticeWell.y, this.noticeWell.w, this.noticeWell.h, PAPER, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+  }
+
+  /** Small ledger marks at the left edge of the money, target and feed wells. */
+  private drawWellIcon(g: Phaser.GameObjects.Graphics, well: WellGeom, index: number): void {
+    const cx = well.x + 10;
+    const cy = well.y + Math.round(well.h / 2);
+    if (index === 0) {
+      pixelEllipseOutline(g, cx, cy, 5, 5, MIX.deepOlive, 1);
+      pixelRect(g, cx - 1, cy - 3, 2, 7, MIX.deepOlive);
+      pixelRect(g, cx - 3, cy - 2, 6, 1, MIX.deepOlive);
+      pixelRect(g, cx - 3, cy + 1, 6, 1, MIX.deepOlive);
+    } else if (index === 1) {
+      pixelEllipseOutline(g, cx, cy, 5, 5, DANGER, 1);
+      pixelEllipse(g, cx, cy, 2, 2, DANGER);
+    } else {
+      pixelRect(g, cx - 5, cy - 4, 10, 8, HAY);
+      pixelRect(g, cx - 5, cy - 2, 10, 1, MIX.deepOlive);
+      pixelRect(g, cx - 5, cy + 1, 10, 1, MIX.deepOlive);
+      pixelRect(g, cx - 1, cy - 4, 1, 8, MIX.deepOlive);
+    }
   }
 
   /* -------------------------------- refresh -------------------------------- */
@@ -297,15 +536,21 @@ export class LivestockScene extends Phaser.Scene {
     this.moneyText.setText(`Money ${formatMoney(state.money)}`);
     this.targetText.setText(`Target ${formatMoney(state.targetMoney)}`);
     this.feedText.setText(`Feed ${state.feed}`);
-    this.noteText.setText(state.levelNote);
-    this.noticeText.setText(state.notice);
+    this.noteText.setText(this.wrapNote(state.levelNote));
+    this.ellipsize(this.noticeText, state.notice, Math.max(20, this.noticeWell.w - 18));
+    this.titleMaxWidth = Math.max(
+      60,
+      this.scale.width - this.pad * 2 - 12 - Math.ceil(this.dayText.width) - 8,
+    );
+    this.ellipsize(this.titleText, this.titleText.text, this.titleMaxWidth);
 
     for (const id of LIVESTOCK_IDS) {
       const texts = this.animalTexts[id];
       const allowed = state.species.includes(id);
       const count = state.livestock[id];
       const maturity = state.maturity[id];
-      texts.label.setText(SPECIES[id].label);
+      const selected = this.selected === id;
+      texts.label.setText(SPECIES[id].label).setColor(hex(selected ? INK : TEXT));
       if (!allowed) {
         texts.count.setText("Locked");
         texts.pct.setText("");
@@ -323,9 +568,13 @@ export class LivestockScene extends Phaser.Scene {
       const node = this.buttonNodes.get(id);
       if (!node) continue;
       const enabled = this.isButtonEnabled(id);
-      node.rect.setFillStyle(enabled ? BUTTON_FILL : DISABLED_FILL);
-      node.rect.setStrokeStyle(2, enabled ? BUTTON_STROKE : DISABLED_STROKE);
-      node.label.setText(BUTTON_LABELS[id]).setColor(enabled ? BUTTON_TEXT : DISABLED_TEXT);
+      const primary = id === "next-day";
+      node.label
+        .setText(BUTTON_LABELS[id])
+        .setColor(hex(!enabled ? (primary ? CHROME : MUTED) : primary ? ACCENT : INK));
+      node.detail
+        .setText(this.buttonDetail(id))
+        .setColor(hex(!enabled ? MUTED : primary ? ACCENT : MIX.deepOlive));
     }
 
     this.drawCards();
@@ -336,52 +585,246 @@ export class LivestockScene extends Phaser.Scene {
     const g = this.cardGfx;
     g.clear();
     const state = this.session.state;
-    for (const id of LIVESTOCK_IDS) {
-      const center = this.animalCenters.get(id);
-      if (!center) continue;
-      const { x, y, radius } = center;
+    LIVESTOCK_IDS.forEach((id, index) => {
+      const card = this.cards[index];
+      if (!card) return;
+      const texts = this.animalTexts[id];
       const allowed = state.species.includes(id);
+      const selected = this.selected === id;
       const maturity = state.maturity[id];
+      const count = state.livestock[id];
+      const ready = maturity >= 100 && count > 0;
 
-      g.fillStyle(allowed ? colorOf(SPECIES[id].color) : 0xcccccc, 1);
-      g.fillCircle(x, y, radius);
-      g.lineStyle(3, 0x000000, 1);
-      g.strokeCircle(x, y, radius);
+      hardShadow(g, card.x, card.y, card.w, card.h, 2, INK);
+      bevelRect(g, card.x, card.y, card.w, card.h, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
 
-      if (!allowed) continue;
-
-      const barW = Math.min(150, radius * 3.4);
-      const barX = x - barW / 2;
-      const barY = y + radius + 24;
-      g.fillStyle(BAR_BG, 1);
-      g.fillRect(barX, barY, barW, 12);
-      g.fillStyle(maturity >= 100 ? BAR_READY : BAR_LOW, 1);
-      g.fillRect(barX, barY, barW * (clamp(maturity, 0, 100) / 100), 12);
-      g.lineStyle(2, 0x000000, 1);
-      g.strokeRect(barX, barY, barW, 12);
-
-      if (this.selected === id) {
-        g.lineStyle(3, SELECT_STROKE, 0.9);
-        g.strokeRoundedRect(x - radius - 12, y - radius - 30, radius * 2 + 24, radius * 2 + 96, 12);
+      /* Title strip: the selected pen lifts to the accent with a pennant. */
+      pixelRect(g, card.x + 2, card.y + 2, card.w - 4, 16, selected ? ACCENT : TITLE);
+      pixelRect(g, card.x + 2, card.y + 18, card.w - 4, 1, selected ? MIX.deepOlive : TITLE_DEEP);
+      if (selected) {
+        const poleX = card.x + card.w - 10;
+        pixelLine(g, poleX, card.y + 3, poleX, card.y + 15, INK, 2);
+        fillPolygon(
+          g,
+          [
+            [poleX + 2, card.y + 3],
+            [poleX + 8, card.y + 6],
+            [poleX + 2, card.y + 9],
+          ],
+          ACCENT,
+        );
       }
+
+      /* Sunken pasture plot. */
+      wellRect(g, card.plotX, card.plotY, card.plotW, card.plotH, allowed ? PASTURE : CHROME, {
+        light: CHROME_LIGHT,
+        dark: allowed ? PASTURE_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+
+      if (!allowed) {
+        ditherPolygon(
+          g,
+          [
+            [card.plotX + 2, card.plotY + 2],
+            [card.plotX + card.plotW - 2, card.plotY + 2],
+            [card.plotX + card.plotW - 2, card.plotY + card.plotH - 2],
+            [card.plotX + 2, card.plotY + card.plotH - 2],
+          ],
+          CHROME_DARK,
+          { rowStep: 4, period: 8, duty: 3 },
+        );
+        stampSprite(
+          g,
+          ANIMAL_ART[id],
+          ANIMAL_MUTED[id],
+          card.plotX + Math.round(card.plotW / 2),
+          card.plotY + Math.round(card.plotH / 2),
+          Math.max(2, card.scale - 1),
+        );
+        this.drawTags(g, card, texts);
+        return;
+      }
+
+      ditherFill(
+        g,
+        card.plotX + 2,
+        card.plotY + 2,
+        card.plotW - 4,
+        card.plotH - 4,
+        PASTURE,
+        PASTURE_DEEP,
+        DITHER.check25,
+        2,
+      );
+      this.drawPastureDressing(g, card, index);
+      this.drawFence(g, card);
+      this.drawAnimal(g, card, id);
+      this.drawMaturity(g, card, maturity);
+      this.drawTags(g, card, texts);
+      if (ready && card.tall) this.drawReadyTag(g, card, texts);
+    });
+
+    this.drawNoticeMark();
+    this.drawButtons();
+  }
+
+  private drawFence(g: Phaser.GameObjects.Graphics, card: CardGeom): void {
+    const top = card.plotY + 6;
+    pixelRect(g, card.plotX + 4, top, card.plotW - 8, 2, SOIL);
+    for (let x = card.plotX + 6; x <= card.plotX + card.plotW - 8; x += 14) {
+      pixelRect(g, x, top - 3, 2, 8, SOIL_DEEP);
     }
   }
 
-  private updateHud(): void {
-    const state = this.session.state;
-    const values: Record<string, string> = {
-      level: `${this.session.levelIndex}${this.session.endless ? "+" : `/${CAMPAIGN_MAX}`}`,
-      day: `${state.day}/${state.dayLimit}`,
-      money: formatMoney(state.money),
-      target: formatMoney(state.targetMoney),
-      feed: String(state.feed),
-      sales: `${state.salesToday}/${state.salesPerDay}`,
-      best: this.session.best === null ? "\u2013" : formatMoney(this.session.best),
-    };
-    const signature = Object.values(values).join("|");
-    if (signature === this.hudSignature) return;
-    this.hudSignature = signature;
-    for (const [key, value] of Object.entries(values)) this.shell.setChip(key, value);
+  /** Scattered grass tufts keep a large pen from reading as an empty well. */
+  private drawPastureDressing(
+    g: Phaser.GameObjects.Graphics,
+    card: CardGeom,
+    index: number,
+  ): void {
+    const seed = index * 37 + 11;
+    const spanX = Math.max(12, card.plotW - 24);
+    const spanY = Math.max(10, card.plotH - 48);
+    for (let i = 0; i < 3; i += 1) {
+      const gx = card.plotX + 12 + ((seed * (i + 3)) % spanX);
+      const gy = card.plotY + 26 + ((seed * (i + 7)) % spanY);
+      pixelRect(g, gx, gy, 2, 5, PASTURE_DEEP);
+      pixelRect(g, gx - 2, gy + 2, 2, 3, PASTURE_DEEP);
+      pixelRect(g, gx + 2, gy + 1, 2, 4, PASTURE_DEEP);
+    }
+  }
+
+  private drawAnimal(g: Phaser.GameObjects.Graphics, card: CardGeom, id: LivestockId): void {
+    const cx = card.plotX + Math.round(card.plotW / 2);
+    const barY = card.plotY + card.plotH - 12;
+    const cy = card.plotY + 22 + Math.round((barY - card.plotY - 22) / 2);
+    const footY = cy + Math.round(6 * card.scale);
+    pixelEllipse(g, cx, footY, Math.round(5 * card.scale), Math.max(2, card.scale), PASTURE_DEEP);
+    pixelEllipseOutline(
+      g,
+      cx,
+      footY,
+      Math.round(7 * card.scale),
+      Math.max(3, Math.round(1.6 * card.scale)),
+      SOIL_DEEP,
+      1,
+    );
+    stampSprite(g, ANIMAL_ART[id], ANIMAL_PALETTES[id], cx, cy, card.scale);
+  }
+
+  private drawMaturity(g: Phaser.GameObjects.Graphics, card: CardGeom, maturity: number): void {
+    const barX = card.plotX + 4;
+    const barY = card.plotY + card.plotH - 12;
+    const barW = card.plotW - 8;
+    wellRect(g, barX, barY, barW, 10, TITLE_DEEP, {
+      light: CHROME_LIGHT,
+      dark: INK,
+      thickness: 1,
+    });
+    const seg = 4;
+    const gap = 2;
+    const segments = Math.max(1, Math.floor((barW - 4) / (seg + gap)));
+    const filled = Math.round((clamp(maturity, 0, 100) / 100) * segments);
+    const tone = maturity >= 100 ? REWARD : ACCENT;
+    for (let i = 0; i < segments; i += 1) {
+      pixelRect(g, barX + 2 + i * (seg + gap), barY + 3, seg, 4, i < filled ? tone : MUTED);
+    }
+  }
+
+  private drawTags(
+    g: Phaser.GameObjects.Graphics,
+    card: CardGeom,
+    texts: AnimalTexts,
+  ): void {
+    if (texts.count.text) {
+      const w = Math.ceil(texts.count.width) + 8;
+      wellRect(g, card.plotX + 4, card.plotY + 4, w, 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
+    if (texts.pct.text) {
+      const w = Math.ceil(texts.pct.width) + 8;
+      wellRect(g, card.plotX + card.plotW - 4 - w, card.plotY + 4, w, 16, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 1,
+      });
+    }
+  }
+
+  private drawReadyTag(
+    g: Phaser.GameObjects.Graphics,
+    card: CardGeom,
+    texts: AnimalTexts,
+  ): void {
+    const w = Math.ceil(texts.ready.width) + 8;
+    pixelRect(
+      g,
+      card.x + Math.round(card.w / 2) - Math.round(w / 2),
+      card.plotY + card.plotH + 16,
+      w,
+      16,
+      REWARD,
+    );
+  }
+
+  private drawNoticeMark(): void {
+    const notice = this.session.state.notice;
+    if (!notice) return;
+    const g = this.cardGfx;
+    const positive = notice.startsWith("Sold");
+    pixelRect(g, this.noticeWell.x + 4, this.noticeWell.y + 5, 8, 8, positive ? REWARD : ACCENT);
+    pixelRect(g, this.noticeWell.x + 6, this.noticeWell.y + 7, 4, 4, positive ? MIX.deepGreen : MIX.deepOlive);
+  }
+
+  private drawButtons(): void {
+    const g = this.cardGfx;
+    const panel = this.panel;
+    hardShadow(g, panel.x, panel.y, panel.w, panel.h, 3, INK);
+    bevelRect(g, panel.x, panel.y, panel.w, panel.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, panel.x + 4, panel.y + 3, panel.w - 8, 1, CHROME_DARK);
+    pixelRect(g, panel.x + 4, panel.y + 4, panel.w - 8, 1, CHROME_LIGHT);
+
+    BUTTON_ORDER.forEach((id, index) => {
+      const cell = this.cells[index];
+      if (!cell) return;
+      const enabled = this.isButtonEnabled(id);
+      const primary = id === "next-day";
+      hardShadow(g, cell.x, cell.y, cell.w, cell.h, 2, INK);
+      bevelRect(g, cell.x, cell.y, cell.w, cell.h, {
+        fill: primary ? TITLE : enabled ? PAPER : CHROME,
+        light: primary ? ACCENT : CHROME_LIGHT,
+        dark: primary ? TITLE_DEEP : CHROME_DARK,
+        thickness: 2,
+      });
+      if (!enabled) {
+        ditherFill(
+          g,
+          cell.x + 2,
+          cell.y + 2,
+          cell.w - 4,
+          cell.h - 4,
+          primary ? TITLE : CHROME,
+          primary ? TITLE_DEEP : CHROME_DARK,
+          DITHER.check25,
+          2,
+        );
+      }
+      pixelRect(g, cell.x + 4, cell.y + 4, 4, 4, primary ? REWARD : enabled ? REWARD : MUTED);
+    });
   }
 
   /* ------------------------------- actions -------------------------------- */
@@ -479,6 +922,34 @@ export class LivestockScene extends Phaser.Scene {
   private select(type: LivestockId): void {
     this.selected = type;
     this.refreshLevelView();
+  }
+
+  private updateHud(): void {
+    const state = this.session.state;
+    const values: Record<string, string> = {
+      level: `${this.session.levelIndex}${this.session.endless ? "+" : `/${CAMPAIGN_MAX}`}`,
+      day: `${state.day}/${state.dayLimit}`,
+      money: formatMoney(state.money),
+      target: formatMoney(state.targetMoney),
+      feed: String(state.feed),
+      sales: `${state.salesToday}/${state.salesPerDay}`,
+      best: this.session.best === null ? "\u2013" : formatMoney(this.session.best),
+    };
+    const signature = Object.values(values).join("|");
+    if (signature === this.hudSignature) return;
+    this.hudSignature = signature;
+    for (const [key, value] of Object.entries(values)) this.shell.setChip(key, value);
+  }
+
+  /** Second line on the management buttons: unit cost, price or day. */
+  private buttonDetail(id: BarnButtonId): string {
+    const state = this.session.state;
+    const m = state.modifiers;
+    if (id === "buy-feed") return formatMoney(FEED_BATCH * feedUnitCost(m));
+    if (id === "feed") return `uses ${FEED_BATCH} feed`;
+    if (id === "next-day") return `Day ${state.day}/${state.dayLimit}`;
+    const type: LivestockId = id.endsWith("chicken") ? "chicken" : id.endsWith("cow") ? "cow" : "sheep";
+    return `${formatMoney(id.startsWith("buy") ? buyCost(type, m) : sellPrice(type, m))} ea`;
   }
 
   private cycleSelected(direction: number): void {
@@ -612,8 +1083,26 @@ export class LivestockScene extends Phaser.Scene {
     this.scale.off("resize", this.layout, this);
     this.input.keyboard?.removeAllListeners();
   }
-}
 
-function colorOf(hex: string): number {
-  return Number.parseInt(hex.replace("#", ""), 16);
+  /* --------------------------------- text ---------------------------------- */
+
+  /** Shortens a single line to fit a width, with a trailing ellipsis. */
+  private ellipsize(node: Phaser.GameObjects.Text, value: string, maxWidth: number): void {
+    node.setText(value);
+    let text = value;
+    while (text.length > 1 && node.width > maxWidth) {
+      text = `${text.slice(0, Math.max(0, text.length - 2)).trimEnd()}…`;
+      node.setText(text);
+    }
+  }
+
+  /** Caps the level note at two wrapped lines so it stays inside its well. */
+  private wrapNote(value: string): string {
+    this.noteText.setText(value);
+    const lines = this.noteText.getWrappedText(value);
+    if (lines.length <= 2) return value;
+    const first = lines[0] ?? "";
+    const second = lines[1] ?? "";
+    return `${first} ${second.slice(0, Math.max(0, second.length - 1))}…`;
+  }
 }

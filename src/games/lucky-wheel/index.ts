@@ -154,6 +154,7 @@ export const luckyWheelGame: GameDefinition = {
     name: "Lucky Wheel",
     category: "casino",
     catLabel: "Casino",
+    pixelArt: true,
     description:
       "Spin the prize wheel, collect all 6 prizes or hit the Jackpot. 100 handcrafted levels, endless 101+.",
     modes: ["solo", "room"],

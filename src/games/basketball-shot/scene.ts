@@ -1,10 +1,27 @@
 /*
  * Phaser view for Basketball Shot. Rules, physics, the bot and campaign state
- * live in logic.ts/session.ts; this file rebuilds the legacy court and turns
- * pointer, keyboard and touch-pad input into shots.
+ * live in logic.ts/session.ts; this file draws the pixel-art aiming table and
+ * turns pointer, keyboard and touch-pad input into shots.
  */
 import Phaser from "phaser";
-import { tokenColor } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  fillPolygon,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BALL_RADIUS,
@@ -42,23 +59,59 @@ import {
   type ShotRecord,
 } from "./session";
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
+const C = cartridge("basketball-shot");
+const BACKGROUND = MIX.night;
 
-const COURT_DARK = 0x0f1830;
-const FLOOR_FILL = 0x131f3a;
-const LINE = 0x2c3a5c;
-const BOARD_LINE = 0x94a3b8;
-const BOARD_FILL = 0x22304f;
-const RIM_COLOR = 0xf87171;
-const NET_COLOR = 0x64748b;
-const HAND_BLUE = 0x38bdf8;
-const BOT_PURPLE = 0xa78bfa;
-const BALL_FILL = 0xfb923c;
-const BALL_LINE = 0x9a3412;
-const AMBER = 0xfbbf24;
-const GREEN = 0x34d399;
-const RED = 0xf87171;
-const YELLOW = 0xfde047;
+/* Courtroom identity: brown parquet, chrome hoop, yellow aiming lines. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const COURT = C.field;
+const COURT_DEEP = C.fieldDeep;
+const COURT_LINE = MIX.brownLight;
+const PLAYER = C.accent;
+const PLAYER_DEEP = MIX.deepOlive;
+const RIVAL = C.rival;
+const RIVAL_DEEP = MIX.deepNavy;
+const GOOD = C.reward;
+const WARN = C.accent;
+const HOT = C.danger;
+const BALL_BODY = MIX.brownLight;
+const BALL_SHADE = MIX.brown;
+const BALL_SEAM = MIX.deepMaroon;
+
+const TEXT = {
+  accent: hex(WARN),
+  silver: hex(CHROME),
+  white: hex(PAPER),
+  muted: hex(MIX.inkMuted),
+} as const;
+
+/* 13x13 basketball stamped at 2x: 26px across, matching BALL_RADIUS. */
+const BALL_SPRITE: readonly string[] = [
+  "....kkkkk....",
+  "..kkbbbbbkk..",
+  ".kbwwbbbbbbk.",
+  ".kbwbbbbbbbk.",
+  "kbbbbbkbbbbbk",
+  "kbbbbbkabbbbk",
+  "kkkkkkkkkkkkk",
+  "ksssssksssssk",
+  "ksssssksssssk",
+  ".ksssskssssk.",
+  ".kssssssssssk",
+  "..kkssssskk..",
+  "....kkkkk....",
+];
+const BALL_INK: Record<string, number> = {
+  k: BALL_SEAM,
+  b: BALL_BODY,
+  s: BALL_SHADE,
+  w: PAPER,
+  a: WARN,
+};
 
 const HUD_INTERVAL_MS = 200;
 const RESULT_DELAY_MS = 650;
@@ -94,6 +147,7 @@ export class BasketballShotScene extends Phaser.Scene {
   private flashText: Phaser.GameObjects.Text | null = null;
   private spotText: Phaser.GameObjects.Text | null = null;
   private angleText: Phaser.GameObjects.Text | null = null;
+  private powerText: Phaser.GameObjects.Text | null = null;
   private threeTextL: Phaser.GameObjects.Text | null = null;
   private threeTextR: Phaser.GameObjects.Text | null = null;
 
@@ -134,24 +188,51 @@ export class BasketballShotScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(BACKGROUND);
+
+    // Large dithered surfaces are baked once and tiled, never redrawn.
+    this.add
+      .tileSprite(
+        0,
+        0,
+        WORLD,
+        FLOOR,
+        patternTexture(this, "basketball-wall", MIX.night, COURT_DEEP, DITHER.check25, 4),
+      )
+      .setOrigin(0);
+    this.add
+      .tileSprite(
+        0,
+        FLOOR,
+        WORLD,
+        HEIGHT - FLOOR,
+        patternTexture(this, "basketball-floor", COURT, COURT_LINE, DITHER.check25, 4),
+      )
+      .setOrigin(0);
+
     this.staticG = this.add.graphics();
     this.dynamicG = this.add.graphics();
     this.ballG = this.add.graphics();
     this.drawBallShape(this.ballG);
 
-    const mono = { fontFamily: "monospace" };
     this.flashText = this.add
-      .text(0, 0, "", { ...mono, fontSize: "22px", fontStyle: "bold", color: "#fbbf24" })
+      .text(0, 0, "", pixelTextStyle(24, TEXT.accent, { family: "display" }))
       .setOrigin(0.5)
       .setDepth(3);
     this.spotText = this.add
-      .text(0, 0, "", { ...mono, fontSize: "11px", color: "#8ea0c0" })
+      .text(0, 0, "", pixelTextStyle(12, TEXT.white))
       .setOrigin(0.5, 0);
     this.angleText = this.add
-      .text(0, 0, "", { ...mono, fontSize: "13px", fontStyle: "bold", color: "#fde047" })
+      .text(0, 0, "", pixelTextStyle(14, TEXT.accent, { bold: true }))
       .setOrigin(0.5);
-    this.threeTextL = this.add.text(0, 352, "3 PTS", { ...mono, fontSize: "11px", color: "#5c6f96" }).setOrigin(1, 0);
-    this.threeTextR = this.add.text(0, 352, "2 PTS", { ...mono, fontSize: "11px", color: "#5c6f96" }).setOrigin(0, 0);
+    this.powerText = this.add
+      .text(0, 0, "", pixelTextStyle(12, TEXT.white, { bold: true }))
+      .setOrigin(0, 0.5);
+    this.threeTextL = this.add
+      .text(0, 352, "3 PTS", pixelTextStyle(12, TEXT.silver))
+      .setOrigin(1, 0);
+    this.threeTextR = this.add
+      .text(0, 352, "2 PTS", pixelTextStyle(12, TEXT.silver))
+      .setOrigin(0, 0);
 
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
@@ -731,77 +812,120 @@ export class BasketballShotScene extends Phaser.Scene {
   /* -------------------------------- rendering ------------------------------- */
 
   private drawBallShape(graphics: Phaser.GameObjects.Graphics): void {
-    graphics.fillStyle(BALL_FILL, 1);
-    graphics.fillCircle(0, 0, BALL_RADIUS);
-    graphics.lineStyle(1.5, BALL_LINE, 1);
-    graphics.strokeCircle(0, 0, BALL_RADIUS);
-    graphics.beginPath();
-    graphics.moveTo(-BALL_RADIUS, 0);
-    graphics.lineTo(BALL_RADIUS, 0);
-    graphics.moveTo(0, -BALL_RADIUS);
-    graphics.lineTo(0, BALL_RADIUS);
-    graphics.strokePath();
-    graphics.beginPath();
-    graphics.arc(-6.5, 0, 14.5, -0.85, 0.85);
-    graphics.strokePath();
-    graphics.beginPath();
-    graphics.arc(6.5, 0, 14.5, Math.PI - 0.85, Math.PI + 0.85);
-    graphics.strokePath();
+    stampSprite(graphics, BALL_SPRITE, BALL_INK, 0, 0, 2);
   }
 
   private drawStatic(): void {
-    const graphics = this.staticG;
-    if (!graphics) return;
-    graphics.clear();
+    const g = this.staticG;
+    if (!g) return;
+    g.clear();
     const threeX = this.session.threeX;
 
-    graphics.fillStyle(FLOOR_FILL, 1);
-    graphics.fillRect(0, FLOOR, WORLD, HEIGHT - FLOOR);
-    graphics.lineStyle(2, LINE, 1);
-    graphics.beginPath();
-    graphics.moveTo(0, FLOOR);
-    graphics.lineTo(WORLD, FLOOR);
-    graphics.strokePath();
+    // Centre-court emblem stamped on the back wall.
+    pixelEllipseOutline(g, Math.round(WORLD / 2), 250, 150, 110, COURT_DEEP, 4);
+    pixelEllipseOutline(g, Math.round(WORLD / 2), 250, 118, 86, COURT, 2);
+    pixelEllipse(g, Math.round(WORLD / 2), 250, 8, 8, COURT);
 
-    this.drawDashedLine(graphics, threeX, 336, threeX, FLOOR, LINE, 2, 6, 8);
+    // Floor edge: chrome rail over a hard shadow, then parquet seams.
+    pixelRect(g, 0, FLOOR - 3, WORLD, 3, CHROME);
+    pixelRect(g, 0, FLOOR, WORLD, 2, MIX.inkMuted);
+    for (let x = 0; x < WORLD; x += 80) {
+      pixelRect(g, x, FLOOR + 8, 2, HEIGHT - FLOOR - 8, COURT_DEEP);
+    }
+    pixelRect(g, 0, FLOOR + 24, WORLD, 1, COURT_DEEP);
+    pixelRect(g, 0, HEIGHT - 6, WORLD, 6, COURT_DEEP);
+
+    // Three-point line: a dashed chrome column, 3 on the far side, 2 near.
+    this.dashedLine(g, threeX, 336, threeX, FLOOR - 6, CHROME, 2, 6, 8);
     this.threeTextL?.setPosition(threeX - 14, 352);
     this.threeTextR?.setPosition(threeX + 14, 352);
 
-    graphics.fillStyle(BOARD_FILL, 1);
-    graphics.fillRect(BOARD_X + 8, 120, 10, FLOOR - 120);
-    graphics.fillStyle(COURT_DARK, 1);
-    graphics.fillRect(BOARD_X, BOARD_TOP, 8, BOARD_BOT - BOARD_TOP);
-    graphics.lineStyle(2, BOARD_LINE, 1);
-    graphics.strokeRect(BOARD_X, BOARD_TOP, 8, BOARD_BOT - BOARD_TOP);
-    graphics.lineStyle(1.5, RIM_COLOR, 1);
-    graphics.strokeRect(BOARD_X + 1.5, 252, 5, 48);
+    // Painted key along the floor from the free-throw line to the hoop base.
+    pixelRect(g, 1240, FLOOR - 8, BOARD_X - 1240, 8, COURT_DEEP);
+    for (let x = 1244; x < BOARD_X; x += 16) {
+      pixelRect(g, x, FLOOR - 8, 8, 2, CHROME);
+    }
 
-    graphics.lineStyle(4, RIM_COLOR, 1);
-    graphics.beginPath();
-    graphics.moveTo(RIM_X + RIM_W, RIM_Y + 3);
-    graphics.lineTo(BOARD_X, RIM_Y + 10);
-    graphics.strokePath();
-    graphics.lineStyle(5, RIM_COLOR, 1);
-    graphics.beginPath();
-    graphics.moveTo(RIM_X, RIM_Y);
-    graphics.lineTo(RIM_X + RIM_W, RIM_Y);
-    graphics.strokePath();
+    // Chrome pole on a stepped base.
+    bevelRect(g, BOARD_X + 12, 140, 12, FLOOR - 140, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    bevelRect(g, BOARD_X + 2, FLOOR - 14, 32, 14, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
 
-    graphics.lineStyle(1.2, NET_COLOR, 0.55);
-    const net: Array<[number, number, number, number]> = [
-      [RIM_X + 3, RIM_Y + 6, RIM_X + 12, RIM_Y + 52],
-      [RIM_X + 19, RIM_Y + 6, RIM_X + 21, RIM_Y + 52],
-      [RIM_X + 36, RIM_Y + 6, RIM_X + 34, RIM_Y + 52],
-      [RIM_X + 52, RIM_Y + 6, RIM_X + 46, RIM_Y + 52],
-      [RIM_X + 69, RIM_Y + 6, RIM_X + 58, RIM_Y + 52],
-      [RIM_X + 5, RIM_Y + 26, RIM_X + 67, RIM_Y + 26],
-      [RIM_X + 8, RIM_Y + 42, RIM_X + 62, RIM_Y + 42],
-    ];
-    for (const [x1, y1, x2, y2] of net) {
-      graphics.beginPath();
-      graphics.moveTo(x1, y1);
-      graphics.lineTo(x2, y2);
-      graphics.strokePath();
+    // Backboard: a chrome panel carrying the stamped target square.
+    bevelRect(g, BOARD_X, BOARD_TOP, 10, BOARD_BOT - BOARD_TOP, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, BOARD_X + 2, BOARD_TOP + 2, 6, BOARD_BOT - BOARD_TOP - 4, MIX.silverLight);
+    this.drawTargetSquare(g);
+
+    // Rim: support arm, stamped ring, red tube with a white glint.
+    pixelLine(g, RIM_X + RIM_W, RIM_Y + 6, BOARD_X, RIM_Y + 14, HOT, 4);
+    pixelEllipseOutline(
+      g,
+      Math.round(RIM_X + RIM_W / 2),
+      RIM_Y + 2,
+      Math.round(RIM_W / 2) + 4,
+      10,
+      WARN,
+      2,
+    );
+    pixelEllipseOutline(
+      g,
+      Math.round(RIM_X + RIM_W / 2),
+      RIM_Y + 2,
+      Math.round(RIM_W / 2),
+      7,
+      HOT,
+      2,
+    );
+    pixelLine(g, RIM_X, RIM_Y, RIM_X + RIM_W, RIM_Y, HOT, 5);
+    pixelLine(g, RIM_X + 3, RIM_Y - 3, RIM_X + RIM_W - 3, RIM_Y - 3, PAPER, 1);
+
+    this.drawNet(g);
+  }
+
+  private drawTargetSquare(g: Phaser.GameObjects.Graphics): void {
+    const x = BOARD_X - 2;
+    const y = 246;
+    const w = 6;
+    const h = 56;
+    pixelRect(g, x, y, w, 2, WARN);
+    pixelRect(g, x, y + h - 2, w, 2, WARN);
+    pixelRect(g, x, y, 2, h, WARN);
+    pixelRect(g, x + w - 2, y, 2, h, WARN);
+  }
+
+  private drawNet(g: Phaser.GameObjects.Graphics): void {
+    const top = RIM_Y + 5;
+    const bottom = RIM_Y + 52;
+    const left = RIM_X + 6;
+    const right = RIM_X + RIM_W - 6;
+    const centre = RIM_X + RIM_W / 2;
+    const strands = 5;
+    for (let i = 0; i < strands; i += 1) {
+      const t = i / (strands - 1);
+      const x0 = Math.round(left + (right - left) * t);
+      const x1 = Math.round(centre + (x0 - centre) * 0.45);
+      pixelLine(g, x0, top, x1, bottom, CHROME, 1);
+    }
+    for (const [y, shrink] of [
+      [RIM_Y + 24, 0.78],
+      [RIM_Y + 40, 0.55],
+    ] as const) {
+      const half = ((right - left) / 2) * shrink;
+      pixelLine(g, Math.round(centre - half), y, Math.round(centre + half), y, MIX.inkMuted, 1);
     }
   }
 
@@ -817,31 +941,33 @@ export class BasketballShotScene extends Phaser.Scene {
 
     if (spot && showField) {
       const shooter: Seat = this.anim ? this.anim.record.by : session.turn;
-      this.drawPlayer(graphics, spot.x, shooter === 0 ? HAND_BLUE : BOT_PURPLE);
+      this.drawPlayer(
+        graphics,
+        spot.x,
+        shooter === 0 ? PLAYER : RIVAL,
+        shooter === 0 ? PLAYER_DEEP : RIVAL_DEEP,
+      );
 
-      graphics.fillStyle(AMBER, 1);
-      graphics.fillTriangle(spot.x - 7, FLOOR, spot.x + 7, FLOOR, spot.x, FLOOR - 11);
+      fillPolygon(
+        graphics,
+        [
+          [spot.x - 7, FLOOR],
+          [spot.x + 7, FLOOR],
+          [spot.x, FLOOR - 11],
+        ],
+        WARN,
+      );
+      pixelRect(graphics, spot.x - 9, FLOOR - 2, 18, 2, COURT_DEEP);
       this.spotText?.setText(`${spot.label} - ${spot.pts} pts`.toUpperCase());
       this.spotText?.setPosition(spot.x, FLOOR + 27);
       this.spotText?.setVisible(true);
 
-      const power = this.power;
-      graphics.fillStyle(COURT_DARK, 1);
-      graphics.fillRoundedRect(spot.x - 49, 306, 98, 10, 5);
-      graphics.lineStyle(1, 0x475569, 1);
-      graphics.strokeRoundedRect(spot.x - 49, 306, 98, 10, 5);
-      const fillColor = power < 0.5 ? GREEN : power < 0.8 ? AMBER : RED;
-      graphics.fillStyle(fillColor, 1);
-      graphics.fillRect(spot.x - 48, 307, Math.max(0, power * 96), 8);
-      if (this.markerPower !== null && this.markerSpotX === spot.x) {
-        graphics.fillStyle(0xffffff, 1);
-        graphics.fillRoundedRect(spot.x - 48 + this.markerPower * 96 - 1.5, 303, 3, 16, 1.5);
-      }
-
+      this.drawPowerMeter(graphics, spot.x, this.power);
       this.drawAim(graphics, spot.x);
     } else {
       this.spotText?.setVisible(false);
       this.angleText?.setVisible(false);
+      this.powerText?.setVisible(false);
     }
 
     if (this.anim) {
@@ -859,35 +985,84 @@ export class BasketballShotScene extends Phaser.Scene {
 
     if (this.flashText) {
       this.flashText.setPosition(spot?.x ?? 800, 110);
-      this.flashText.setAlpha(this.flashT > 0 ? 1 : 0);
+      this.flashText.setVisible(this.flashT > 0);
     }
 
     this.drawPreview(graphics, spot);
   }
 
-  private drawPlayer(graphics: Phaser.GameObjects.Graphics, x: number, color: number): void {
-    graphics.fillStyle(color, 1);
-    graphics.fillCircle(x, 362, 9);
-    graphics.lineStyle(7, color, 1);
-    graphics.beginPath();
-    graphics.moveTo(x, 374);
-    graphics.lineTo(x, 424);
-    graphics.strokePath();
-    graphics.lineStyle(5, color, 1);
-    const limbs: Array<[number, number, number, number]> = [
-      [x, 380, x - 11, 352],
-      [x, 380, x + 11, 348],
-      [x, 424, x - 9, 468],
-      [x, 424, x + 9, 468],
-    ];
-    for (const [x1, y1, x2, y2] of limbs) {
-      graphics.beginPath();
-      graphics.moveTo(x1, y1);
-      graphics.lineTo(x2, y2);
-      graphics.strokePath();
-    }
+  /** Stamped pixel athlete: dither jersey, pixel limbs, aiming arms. */
+  private drawPlayer(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    color: number,
+    deep: number,
+  ): void {
+    const px = Math.round(x);
+
+    pixelEllipse(graphics, px, FLOOR - 2, 18, 3, COURT_DEEP);
+
+    pixelLine(graphics, px - 2, 412, px - 10, FLOOR - 4, color, 5);
+    pixelLine(graphics, px + 2, 412, px + 10, FLOOR - 4, color, 5);
+    pixelRect(graphics, px - 13, FLOOR - 6, 11, 5, INK);
+    pixelRect(graphics, px + 3, FLOOR - 6, 11, 5, INK);
+
+    pixelRect(graphics, px - 6, 374, 12, 40, color);
+    ditherFill(graphics, px - 6, 374, 12, 40, color, deep, DITHER.check25, 2);
+    pixelRect(graphics, px - 6, 374, 12, 3, PAPER);
+    pixelRect(graphics, px - 6, 390, 12, 2, deep);
+
+    pixelLine(graphics, px, 380, px - 14, 352, color, 5);
+    pixelLine(graphics, px, 380, px + 14, 348, color, 5);
+
+    pixelEllipse(graphics, px, 362, 9, 9, color);
+    pixelEllipseOutline(graphics, px, 362, 9, 9, INK, 1);
+    pixelRect(graphics, px - 3, 368, 6, 7, color);
   }
 
+  /** Segmented power meter: discrete VGA blocks, never a gradient. */
+  private drawPowerMeter(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    power: number,
+  ): void {
+    const segments = 16;
+    const segW = 5;
+    const gap = 1;
+    const totalW = segments * segW + (segments - 1) * gap;
+    const left = Math.round(x - totalW / 2);
+    const top = 306;
+
+    wellRect(graphics, left - 4, top - 4, totalW + 8, 18, MIX.night, {
+      thickness: 1,
+      light: CHROME,
+      dark: INK,
+    });
+
+    const lit = Math.round(clamp(power, 0, 1) * segments);
+    for (let i = 0; i < segments; i += 1) {
+      const sx = left + i * (segW + gap);
+      if (i < lit) {
+        const color = i < 8 ? GOOD : i < 12 ? WARN : HOT;
+        pixelRect(graphics, sx, top, segW, 10, color);
+        pixelRect(graphics, sx, top, segW, 2, PAPER);
+      } else {
+        pixelRect(graphics, sx, top, segW, 10, MIX.deepGray);
+        pixelRect(graphics, sx, top + 8, segW, 2, INK);
+      }
+    }
+
+    if (this.markerPower !== null && this.markerSpotX === x) {
+      const mx = Math.round(left + this.markerPower * totalW);
+      pixelRect(graphics, mx, top - 5, 2, 20, PAPER);
+    }
+
+    this.powerText?.setText(`${Math.round(clamp(power, 0, 1) * 100)}%`);
+    this.powerText?.setPosition(left + totalW + 8, top + 5);
+    this.powerText?.setVisible(true);
+  }
+
+  /** Labelled pixel arrow: degrees text, ticked shaft, polygon head. */
   private drawAim(graphics: Phaser.GameObjects.Graphics, x: number): void {
     const session = this.session;
     const mine = session.canAim();
@@ -900,7 +1075,7 @@ export class BasketballShotScene extends Phaser.Scene {
       ? { angle: this.angle, power: this.power }
       : (session.botAim ?? { angle: 52, power: 0 });
     const length = 34 + 44 * (mine ? this.power : 0);
-    const color = mine && this.angleLocked ? GREEN : YELLOW;
+    const color = mine && this.angleLocked ? GOOD : WARN;
     const radians = (aim.angle * Math.PI) / 180;
     const dx = Math.cos(radians);
     const dy = -Math.sin(radians);
@@ -911,19 +1086,20 @@ export class BasketballShotScene extends Phaser.Scene {
     const endX = x + dx * (18 + length);
     const endY = HAND_Y + dy * (18 + length);
 
-    graphics.lineStyle(3, color, 1);
-    graphics.beginPath();
-    graphics.moveTo(startX, startY);
-    graphics.lineTo(endX, endY);
-    graphics.strokePath();
-    graphics.fillStyle(color, 1);
-    graphics.fillTriangle(
-      endX + dx * 14,
-      endY + dy * 14,
-      endX + px * 6,
-      endY + py * 6,
-      endX - px * 6,
-      endY - py * 6,
+    pixelLine(graphics, startX, startY, endX, endY, color, 3);
+    for (const t of [0.34, 0.67]) {
+      const tx = startX + (endX - startX) * t;
+      const ty = startY + (endY - startY) * t;
+      pixelLine(graphics, tx - px * 4, ty - py * 4, tx + px * 4, ty + py * 4, color, 1);
+    }
+    fillPolygon(
+      graphics,
+      [
+        [endX + dx * 14, endY + dy * 14],
+        [endX + px * 6, endY + py * 6],
+        [endX - px * 6, endY - py * 6],
+      ],
+      color,
     );
 
     if (mine) {
@@ -946,25 +1122,38 @@ export class BasketballShotScene extends Phaser.Scene {
       const sim = simulateShot(spot.x, HAND_Y, this.angle, this.power, PREVIEW_SAMPLES);
       this.previewPoints = sim.samples.slice(1);
     }
-    graphics.fillStyle(GREEN, 0.7);
-    for (const [x, y] of this.previewPoints) graphics.fillCircle(x, y, 1.6);
-  }
-
-  private drawTrail(graphics: Phaser.GameObjects.Graphics, trail: ReadonlyArray<[number, number]>): void {
-    if (trail.length < 2) return;
-    graphics.lineStyle(2, AMBER, 0.3);
-    for (let index = 1; index < trail.length; index += 1) {
-      const from = trail[index - 1];
-      const to = trail[index];
-      if (!from || !to) continue;
-      graphics.beginPath();
-      graphics.moveTo(from[0], from[1]);
-      graphics.lineTo(to[0], to[1]);
-      graphics.strokePath();
+    for (let index = 0; index < this.previewPoints.length; index += 1) {
+      const point = this.previewPoints[index];
+      if (!point) continue;
+      const size = index % 2 === 0 ? 3 : 2;
+      pixelRect(
+        graphics,
+        Math.round(point[0] - size / 2),
+        Math.round(point[1] - size / 2),
+        size,
+        size,
+        GOOD,
+      );
     }
   }
 
-  private drawDashedLine(
+  /** Flight trail as a discrete dither fade instead of an alpha line. */
+  private drawTrail(
+    graphics: Phaser.GameObjects.Graphics,
+    trail: ReadonlyArray<[number, number]>,
+  ): void {
+    for (let index = 0; index < trail.length; index += 1) {
+      const point = trail[index];
+      if (!point) continue;
+      if (index % 4 === 0) {
+        pixelRect(graphics, Math.round(point[0]), Math.round(point[1]), 3, 3, WARN);
+      } else if (index % 4 === 2) {
+        pixelRect(graphics, Math.round(point[0]), Math.round(point[1]), 2, 2, COURT_LINE);
+      }
+    }
+  }
+
+  private dashedLine(
     graphics: Phaser.GameObjects.Graphics,
     x1: number,
     y1: number,
@@ -979,14 +1168,18 @@ export class BasketballShotScene extends Phaser.Scene {
     if (length <= 0) return;
     const ux = (x2 - x1) / length;
     const uy = (y2 - y1) / length;
-    graphics.lineStyle(width, color, 1);
     let travelled = 0;
     while (travelled < length) {
       const end = Math.min(length, travelled + dash);
-      graphics.beginPath();
-      graphics.moveTo(x1 + ux * travelled, y1 + uy * travelled);
-      graphics.lineTo(x1 + ux * end, y1 + uy * end);
-      graphics.strokePath();
+      pixelLine(
+        graphics,
+        x1 + ux * travelled,
+        y1 + uy * travelled,
+        x1 + ux * end,
+        y1 + uy * end,
+        color,
+        width,
+      );
       travelled = end + gap;
     }
   }

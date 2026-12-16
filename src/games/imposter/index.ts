@@ -128,6 +128,7 @@ export const imposterGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: true,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "CLEARED", initial: "0" },

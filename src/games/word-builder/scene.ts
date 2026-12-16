@@ -1,31 +1,67 @@
+/*
+ * Phaser view for Word Builder: an OS 9x rack window. Seven letter cards stand
+ * on a shelf over a dithered purple mat, the word in progress walks across a
+ * paper well, and the words target plus the clock are segmented meters. Rules,
+ * hints and progress live in logic.ts/session.ts; this file renders a session
+ * snapshot and forwards pointer, keyboard and pad input. The DOM cheat helpers
+ * from the shell are kept as-is; only the canvas drawing migrated to the kit.
+ */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MIN_LEN, TARGET, hintPattern, wordScore } from "./logic";
 import { CAMPAIGN_LEVELS, RACK_SIZE, levelLabel } from "./levels";
 import { WordBuilderSession, type LoseResult, type WinResult } from "./session";
 
-const UI_FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const C = cartridge("word-builder");
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const SURFACE = tokenColor("color-surface", "dark") ?? 0x171b23;
-const SURFACE_MUTED = tokenColor("color-surface-muted", "dark") ?? 0x222833;
-const EDGE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const ACCENT = tokenColor("color-primary", "dark") ?? 0x7aa7ff;
-const SUCCESS = tokenColor("color-success", "dark") ?? 0x3ecf8e;
-/* Soft fills have no hex token; this sits on the dark surface. */
-const ACCENT_SOFT = 0x22314d;
+/* OS 9x chrome over the cartridge desk: silver window, navy title, paper wells. */
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const PAPER = C.paper;
+const INK = C.ink;
+const INK_MUTED = MIX.inkMuted;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_LIGHT = VGA.blue;
+const TITLE_INK = VGA.white;
+const ACCENT = C.accent;
+const SUCCESS = C.reward;
+const SUCCESS_DEEP = MIX.deepGreen;
+const DANGER = C.danger;
+const EMPTY_CELL = MIX.silverLight;
+const SHELF = MIX.brown;
+const SHELF_LIGHT = MIX.brownLight;
+const SHELF_DARK = MIX.deepMaroon;
 
-const TEXT_INK = tokenValue("color-text", "dark") || "#e8ecf3";
-const TEXT_MUTED = tokenValue("color-text-muted", "dark") || "#9aa4b5";
-const TEXT_ACCENT = tokenValue("color-primary", "dark") || "#7aa7ff";
-const TEXT_SUCCESS = tokenValue("color-success", "dark") || "#3ecf8e";
-const TEXT_WARNING = tokenValue("color-warning", "dark") || "#f0b357";
-const TEXT_DANGER = tokenValue("color-danger", "dark") || "#ff6b6b";
-const TEXT_ON_ACCENT = tokenValue("color-on-primary", "dark") || "#0f1218";
+const TITLE_H = 22;
+
+/** Mini rack stamp for the title bar: three paper tiles with ink dots. */
+const RACK_ICON_ROWS = ["WWWWW", "WNWNW", "WWWWW", "WWWWW"] as const;
 
 type ButtonAction = "back" | "clear" | "shuffle" | "skip" | "submit";
 
@@ -39,11 +75,30 @@ const BUTTON_LABELS: Record<ButtonAction, string> = {
   submit: "Submit",
 };
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface Metrics {
   centerX: number;
-  contentWidth: number;
-  scale: number;
+  innerX: number;
+  innerW: number;
+  innerRight: number;
+  gap: number;
+  tileGap: number;
+  winRect: Rect;
+  targetRect: Rect;
+  timerRect: Rect;
+  rackPlateRect: Rect;
+  trayRect: Rect;
+  hintRect: Rect;
+  messageRect: Rect;
   themeTop: number;
+  timerTop: number;
+  timerHeight: number;
   rackTop: number;
   tileWidth: number;
   tileHeight: number;
@@ -53,6 +108,7 @@ interface Metrics {
   foundTop: number;
   foundBottom: number;
   messageTop: number;
+  messageHeight: number;
   buttonTop: number;
   buttonWidth: number;
   buttonHeight: number;
@@ -61,10 +117,12 @@ interface Metrics {
 
 interface RackTile {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Graphics;
+  g: Phaser.GameObjects.Graphics;
   letter: Phaser.GameObjects.Text;
   indexLabel: Phaser.GameObjects.Text;
   index: number;
+  width: number;
+  height: number;
 }
 
 interface TrayChip {
@@ -80,44 +138,53 @@ interface FoundChip {
 
 interface ActionButton {
   container: Phaser.GameObjects.Container;
-  bg: Phaser.GameObjects.Graphics;
+  g: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   action: ButtonAction;
+  width: number;
+  height: number;
 }
 
-function paintPanel(
-  graphics: Phaser.GameObjects.Graphics,
-  width: number,
-  height: number,
-  fill: number,
-  stroke: number,
-  radius: number,
-  fillAlpha = 1,
-  strokeAlpha = 1,
-): void {
-  graphics.clear();
-  graphics.fillStyle(fill, fillAlpha);
-  graphics.fillRoundedRect(-width / 2, -height / 2, width, height, radius);
-  graphics.lineStyle(1, stroke, strokeAlpha);
-  graphics.strokeRoundedRect(-width / 2, -height / 2, width, height, radius);
+function snapEven(value: number): number {
+  return Math.round(value / 2) * 2;
+}
+
+function snapDownEven(value: number): number {
+  return Math.floor(value / 2) * 2;
 }
 
 function setHitArea(container: Phaser.GameObjects.Container, width: number, height: number): void {
   const existing = container.input?.hitArea;
   if (existing instanceof Phaser.Geom.Rectangle) {
-    existing.setTo(-width / 2, -height / 2, width, height);
+    existing.setTo(-Math.floor(width / 2), -Math.floor(height / 2), width, height);
     return;
   }
   container.setInteractive(
-    new Phaser.Geom.Rectangle(-width / 2, -height / 2, width, height),
+    new Phaser.Geom.Rectangle(-Math.floor(width / 2), -Math.floor(height / 2), width, height),
     Phaser.Geom.Rectangle.Contains,
   );
 }
 
-function toneColor(tone: "info" | "good" | "bad"): string {
-  if (tone === "good") return TEXT_SUCCESS;
-  if (tone === "bad") return TEXT_DANGER;
-  return TEXT_MUTED;
+function toneColor(tone: "info" | "good" | "bad"): number {
+  if (tone === "good") return SUCCESS;
+  if (tone === "bad") return DANGER;
+  return INK_MUTED;
+}
+
+/** White tick stamp drawn inside a square at (x, y) of the given size. */
+function drawTickStamp(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  size: number,
+  face: number,
+): void {
+  pixelRect(g, x, y, size, size, face);
+  const cx = x + Math.floor(size / 2);
+  const cy = y + Math.floor(size / 2);
+  const reach = Math.max(2, Math.floor(size / 3));
+  pixelLine(g, cx - reach, cy, cx - 1, cy + reach - 1, VGA.white, 2);
+  pixelLine(g, cx - 1, cy + reach - 1, cx + reach, cy - reach, VGA.white, 2);
 }
 
 /** Phaser view for word-builder; rules and progress live in logic.ts/session.ts. */
@@ -125,7 +192,16 @@ export class WordBuilderScene extends Phaser.Scene {
   private readonly shell: GameShell;
   private readonly session: WordBuilderSession;
 
+  private desktop: Phaser.GameObjects.TileSprite | null = null;
+  private staticG: Phaser.GameObjects.Graphics | null = null;
+  private dynamicG: Phaser.GameObjects.Graphics | null = null;
+
+  private windowTitleText: Phaser.GameObjects.Text | null = null;
+  private windowMetaText: Phaser.GameObjects.Text | null = null;
   private themeText: Phaser.GameObjects.Text | null = null;
+  private wordsLabel: Phaser.GameObjects.Text | null = null;
+  private timeLabel: Phaser.GameObjects.Text | null = null;
+  private secsText: Phaser.GameObjects.Text | null = null;
   private messageText: Phaser.GameObjects.Text | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
   private trayGhost: Phaser.GameObjects.Text | null = null;
@@ -140,6 +216,9 @@ export class WordBuilderScene extends Phaser.Scene {
   private feedbackTimer: Phaser.Time.TimerEvent | null = null;
   private lastClockSecond = -1;
   private revealAnswers = false;
+  private metrics: Metrics | null = null;
+  private wasBlocked = false;
+  private feedbackTone: "info" | "good" | "bad" = "info";
 
   constructor(shell: GameShell) {
     super("word-builder");
@@ -152,33 +231,40 @@ export class WordBuilderScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(FIELD);
     this.input.mouse?.disableContextMenu();
 
-    this.themeText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_ACCENT, fontStyle: "bold" })
-      .setOrigin(0.5, 0);
-    this.messageText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED, align: "center" })
-      .setOrigin(0.5, 0);
-    this.hintText = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_WARNING, align: "center" })
-      .setOrigin(0.5, 0)
-      .setVisible(false);
-    this.trayGhost = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED })
-      .setOrigin(0.5);
-    this.foundGhost = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_MUTED })
-      .setOrigin(0.5, 0);
+    this.desktop = this.add
+      .tileSprite(
+        0,
+        0,
+        this.scale.width,
+        this.scale.height,
+        patternTexture(this, "word-builder-desktop", FIELD, FIELD_DEEP, DITHER.check50, 2),
+      )
+      .setOrigin(0, 0);
+    this.staticG = this.add.graphics();
+    this.dynamicG = this.add.graphics();
+
+    this.windowTitleText = this.makeText("WORD-BUILDER.EXE", 12, TITLE_INK, { bold: true });
+    this.windowMetaText = this.makeText("", 12, TITLE_INK, { bold: true, originX: 1 });
+    this.themeText = this.makeText("", 16, INK, { bold: true });
+    this.wordsLabel = this.makeText("", 12, INK_MUTED, { bold: true, originX: 1 });
+    this.timeLabel = this.makeText("TIME", 12, INK_MUTED, { bold: true, originY: 0.5 });
+    this.secsText = this.makeText("", 14, TITLE, { bold: true, originX: 1, originY: 0.5 });
+    this.messageText = this.makeText("", 12, INK_MUTED, { originY: 0.5 });
+    this.hintText = this.makeText("", 12, MIX.deepOlive, { bold: true, originX: 0.5 });
+    this.hintText.setVisible(false);
+    this.trayGhost = this.makeText("", 12, INK_MUTED, { originX: 0.5, originY: 0.5 });
+    this.foundGhost = this.makeText("", 12, INK_MUTED, { originX: 0.5 });
 
     for (let index = 0; index < RACK_SIZE; index += 1) this.rackTiles.push(this.createRackTile(index));
     for (const action of PAD_ACTIONS) this.actionButtons.push(this.createActionButton(action));
 
     this.bindInput();
-    this.scale.on("resize", this.render, this);
+    this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.scale.off("resize", this.render, this);
+      this.scale.off("resize", this.layout, this);
       this.input.keyboard?.off("keydown", this.handleKey, this);
       window.removeEventListener("keydown", this.captureLetterShortcut, true);
       this.cancelResult();
@@ -186,13 +272,18 @@ export class WordBuilderScene extends Phaser.Scene {
       this.feedbackTimer = null;
     });
 
-    this.render();
+    this.layout();
     this.showIntro();
   }
 
   update(_time: number, delta: number): void {
     this.consumePad();
-    if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
+    const blocked = this.shell.isPaused() || this.shell.isDialogOpen();
+    if (blocked !== this.wasBlocked) {
+      this.wasBlocked = blocked;
+      this.drawDynamic();
+    }
+    if (blocked) return;
     if (this.session.phase !== "playing") return;
     this.session.tick(Math.min(delta, 500));
     this.updateClock();
@@ -202,11 +293,13 @@ export class WordBuilderScene extends Phaser.Scene {
 
   setPaused(paused: boolean): void {
     if (paused) {
+      this.drawDynamic();
       this.scene.pause();
       return;
     }
     for (const action of PAD_ACTIONS) this.shell.consumePress(0, action);
     this.scene.resume();
+    this.drawDynamic();
   }
 
   restartLevel(): void {
@@ -268,11 +361,11 @@ export class WordBuilderScene extends Phaser.Scene {
         ]),
         section("Desktop", [
           "Type A-Z to add letters, or press 1-7 / click a tile.",
-          "Enter submits · Backspace deletes · Space shuffles the rack · Esc closes panels or pauses.",
+          "Enter submits; Enter also starts a level from the intro. Backspace deletes · Space shuffles the rack · Esc closes panels or pauses.",
           "Help, Cheats, Pause and Restart live in the top bar.",
         ]),
         section("Mobile", [
-          "Tap letter tiles, then use the pad: Del, Clear, Mix, Skip and Go. Tap a tray chip to remove it.",
+          "Tap letter tiles, then use the pad (Del, Clear, Mix, Skip, Go) or the board buttons (Del, Clear, Shuffle, Skip, Submit). Tap a tray chip to remove it.",
         ]),
         section("Levels", [
           "Levels 1-100 are the handcrafted campaign; 101+ is the endless generator.",
@@ -593,139 +686,278 @@ export class WordBuilderScene extends Phaser.Scene {
 
   /* ------------------------------ rendering ------------------------------ */
 
+  private makeText(
+    content: string,
+    size: PixelTextSize,
+    color: number,
+    options: { bold?: boolean; originX?: number; originY?: number } = {},
+  ): Phaser.GameObjects.Text {
+    const text = this.add.text(0, 0, content, pixelTextStyle(size, hex(color), { bold: options.bold }));
+    text.setOrigin(options.originX ?? 0, options.originY ?? 0);
+    return text;
+  }
+
   private createRackTile(index: number): RackTile {
-    const bg = this.add.graphics();
-    const letter = this.add
-      .text(0, 0, "", { fontFamily: UI_FONT, fontSize: "24px", color: TEXT_INK, fontStyle: "bold" })
-      .setOrigin(0.5);
-    const indexLabel = this.add
-      .text(0, 0, String(index + 1), { fontFamily: UI_FONT, fontSize: "9px", color: TEXT_MUTED })
-      .setOrigin(1, 1);
-    const container = this.add.container(0, 0, [bg, letter, indexLabel]);
+    const g = this.add.graphics();
+    const letter = this.makeText("", 24, INK, { bold: true, originX: 0.5, originY: 0.5 });
+    const indexLabel = this.makeText(String(index + 1), 12, INK_MUTED, {
+      bold: true,
+      originX: 1,
+      originY: 1,
+    });
+    const container = this.add.container(0, 0, [g, letter, indexLabel]);
     container.on("pointerdown", () => this.pressTile(index));
-    return { container, bg, letter, indexLabel, index };
+    return { container, g, letter, indexLabel, index, width: 10, height: 10 };
   }
 
   private createActionButton(action: ButtonAction): ActionButton {
-    const bg = this.add.graphics();
-    const label = this.add
-      .text(0, 0, BUTTON_LABELS[action], { fontFamily: UI_FONT, fontSize: "12px", color: TEXT_INK, fontStyle: "bold" })
-      .setOrigin(0.5);
-    const container = this.add.container(0, 0, [bg, label]);
+    const g = this.add.graphics();
+    const label = this.makeText(BUTTON_LABELS[action], 12, INK, {
+      bold: true,
+      originX: 0.5,
+      originY: 0.5,
+    });
+    const container = this.add.container(0, 0, [g, label]);
     container.on("pointerdown", () => {
       if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
       this.pressAction(action);
     });
-    return { container, bg, label, action };
+    return { container, g, label, action, width: 10, height: 10 };
   }
 
-  private render(): void {
+  private layout(): void {
     if (!this.themeText) return;
     const metrics = this.computeMetrics();
-    this.renderTheme(metrics);
-    this.renderRack(metrics);
-    this.renderTray(metrics);
-    this.renderHint(metrics);
-    this.renderFound(metrics);
-    this.renderMessage(metrics);
-    this.renderButtons(metrics);
-    this.updateHud();
+    this.metrics = metrics;
+    this.desktop?.setSize(this.scale.width, this.scale.height);
+
+    const win = metrics.winRect;
+    this.windowTitleText?.setPosition(win.x + 26, win.y + 5);
+    this.windowMetaText?.setPosition(win.x + win.width - 9, win.y + 5);
+    this.themeText
+      ?.setPosition(metrics.innerX, metrics.themeTop)
+      .setFontSize(metrics.innerW < 300 ? 14 : 16)
+      .setWordWrapWidth(Math.max(80, metrics.innerW - 150));
+    this.wordsLabel?.setPosition(metrics.innerRight, metrics.themeTop + 2);
+    this.timeLabel?.setPosition(metrics.innerX + 24, metrics.timerTop + Math.floor(metrics.timerHeight / 2));
+    this.secsText?.setPosition(metrics.innerRight, metrics.timerTop + Math.floor(metrics.timerHeight / 2));
+    this.hintText
+      ?.setPosition(metrics.centerX, metrics.hintTop + 2)
+      .setWordWrapWidth(Math.max(80, metrics.innerW - 40));
+    this.messageText
+      ?.setPosition(metrics.messageRect.x + 32, metrics.messageTop + Math.floor(metrics.messageHeight / 2))
+      .setWordWrapWidth(Math.max(80, metrics.innerW - 44));
+
+    this.drawStatic();
+    this.render();
   }
 
   private computeMetrics(): Metrics {
     const width = this.scale.width;
     const height = this.scale.height;
     const padReserve = Math.min(104, Math.max(56, height * 0.13));
-    const availableHeight = Math.max(220, height - padReserve - 6);
-    const contentWidth = Math.max(240, Math.min(width - 24, 760));
-    const scale = Phaser.Math.Clamp(Math.min(contentWidth / 700, availableHeight / 470), 0.6, 1.15);
-    const gap = Math.max(4, 6 * scale);
+    const margin = width < 480 ? 8 : 16;
+    const availW = Math.max(240, width - margin * 2);
+    const availH = Math.max(220, height - padReserve - margin * 2);
+    const winW = Math.max(240, snapDownEven(Math.min(availW, 760)));
+    const winH = Math.max(220, snapDownEven(Math.min(availH, 680)));
+    const winX = Math.floor((width - winW) / 2);
+    const winY = Math.max(4, Math.floor((height - padReserve - winH) / 2));
+    const innerX = winX + 8;
+    const innerW = winW - 16;
+    const innerRight = innerX + innerW;
+    const innerTop = winY + TITLE_H + 9;
+    const innerBottom = winY + winH - 8;
+    const innerH = Math.max(160, innerBottom - innerTop);
+    const centerX = Math.floor(width / 2);
 
-    const tileWidth = Math.min(62 * scale, (contentWidth - gap * (RACK_SIZE - 1)) / RACK_SIZE);
-    const tileHeight = tileWidth * 1.12;
-    const trayHeight = Math.max(26, 30 * scale);
-    const buttonGap = Math.max(4, 6 * scale);
-    const buttonWidth = Math.min(
-      116 * scale,
-      (contentWidth - buttonGap * (PAD_ACTIONS.length - 1)) / PAD_ACTIONS.length,
-    );
-    const buttonHeight = Math.max(28, 32 * scale);
+    let gap = innerH >= 460 ? 8 : innerH >= 340 ? 6 : 4;
+    const tileGap = innerW < 340 ? 4 : 6;
+    let tileW = snapDownEven(Math.max(34, Math.min(72, Math.floor((innerW - tileGap * (RACK_SIZE - 1)) / RACK_SIZE))));
+    let tileH = snapEven(Math.round(tileW * 1.16));
+    let trayH = innerH >= 380 ? 44 : 38;
+    let messageH = innerH >= 380 ? 36 : 32;
+    let buttonH = 44;
 
-    let y = Math.max(6, 8 * scale);
+    const themeH = 20;
+    const targetH = 16;
+    const timerH = 20;
+    const hintH = 20;
+    const plateExtra = 14;
+
+    const usedHeight = (): number =>
+      themeH + targetH + timerH + tileH + plateExtra + trayH + hintH + messageH + buttonH + gap * 7;
+
+    while (usedHeight() > innerH - 24 && tileH > 46) {
+      tileW = Math.max(34, tileW - 2);
+      tileH = snapEven(Math.round(tileW * 1.16));
+    }
+    if (usedHeight() > innerH - 24) {
+      trayH = 36;
+      messageH = 30;
+      buttonH = 38;
+      gap = 4;
+    }
+    while (usedHeight() > innerH - 12 && tileH > 40) {
+      tileW = Math.max(32, tileW - 2);
+      tileH = snapEven(Math.round(tileW * 1.16));
+    }
+    if (usedHeight() > innerH - 12) buttonH = 34;
+
+    let y = innerTop;
     const themeTop = y;
-    y += 14 * scale + gap;
-    const rackTop = y;
-    y += tileHeight + gap;
+    y += themeH + gap;
+    const targetTop = y;
+    y += targetH + gap;
+    const timerTop = y;
+    y += timerH + gap;
+    const rackTop = y + 6;
+    const rackPlateRect: Rect = { x: innerX, y, width: innerW, height: tileH + plateExtra };
+    y += tileH + plateExtra + gap;
     const trayTop = y;
-    y += trayHeight + gap * 0.8;
+    y += trayH + gap;
     const hintTop = y;
-    y += 16 * scale + gap * 0.8;
+    y += hintH + gap;
 
-    const buttonTop = availableHeight - buttonHeight;
-    const messageHeight = 34 * scale;
-    const messageTop = buttonTop - messageHeight - gap * 0.5;
+    const buttonGap = innerW < 300 ? 4 : 6;
+    const buttonWidth = Math.max(
+      36,
+      snapDownEven(Math.floor((innerW - buttonGap * (PAD_ACTIONS.length - 1)) / PAD_ACTIONS.length)),
+    );
+    const buttonTop = innerBottom - buttonH;
+    const messageTop = buttonTop - gap - messageH;
     const foundTop = y;
-    const foundBottom = Math.max(foundTop, messageTop - gap * 0.5);
+    const foundBottom = Math.max(foundTop, messageTop - gap);
 
+    const timerWellW = Math.max(60, innerW - 58 - 72);
     return {
-      centerX: width / 2,
-      contentWidth,
-      scale,
+      centerX,
+      innerX,
+      innerW,
+      innerRight,
+      gap,
+      tileGap,
+      winRect: { x: winX, y: winY, width: winW, height: winH },
+      targetRect: { x: innerX, y: targetTop, width: innerW, height: targetH },
+      timerRect: { x: innerX + 58, y: timerTop + 2, width: timerWellW, height: 16 },
+      rackPlateRect,
+      trayRect: { x: innerX, y: trayTop, width: innerW, height: trayH },
+      hintRect: { x: innerX, y: hintTop, width: innerW, height: hintH },
+      messageRect: { x: innerX, y: messageTop, width: innerW, height: messageH },
       themeTop,
+      timerTop,
+      timerHeight: timerH,
       rackTop,
-      tileWidth,
-      tileHeight,
+      tileWidth: tileW,
+      tileHeight: tileH,
       trayTop,
-      trayHeight,
+      trayHeight: trayH,
       hintTop,
       foundTop,
       foundBottom,
       messageTop,
+      messageHeight: messageH,
       buttonTop,
       buttonWidth,
-      buttonHeight,
+      buttonHeight: buttonH,
       buttonGap,
     };
   }
 
-  private renderTheme(metrics: Metrics): void {
-    this.themeText
-      ?.setText(this.session.level.theme)
-      .setFontSize(Math.max(10, Math.round(12 * metrics.scale)))
-      .setPosition(metrics.centerX, metrics.themeTop);
+  private render(): void {
+    if (!this.themeText || !this.metrics) return;
+    const metrics = this.metrics;
+    this.renderTheme();
+    this.renderRack(metrics);
+    this.renderTray(metrics);
+    this.renderHint(metrics);
+    this.renderFound(metrics);
+    this.renderMessage(metrics);
+    this.renderButtons(metrics);
+    this.drawDynamic();
+    this.updateHud();
+  }
+
+  private fitText(text: Phaser.GameObjects.Text | null, sizes: readonly PixelTextSize[], maxHeight: number): void {
+    if (!text) return;
+    for (const size of sizes) {
+      text.setFontSize(size);
+      if (text.height <= maxHeight || size === sizes[sizes.length - 1]) return;
+    }
+  }
+
+  private renderTheme(): void {
+    this.windowMetaText?.setText(`LV ${levelLabel(this.session.levelIndex)}`);
+    this.themeText?.setText(this.session.level.theme);
+    this.wordsLabel?.setText(`WORDS ${this.session.words.length}/${this.session.target}`);
+  }
+
+  private paintRackTile(tile: RackTile, state: "free" | "used" | "locked"): void {
+    const g = tile.g;
+    const w = tile.width;
+    const h = tile.height;
+    g.clear();
+    if (w <= 8 || h <= 8) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    if (state === "used") {
+      /* Sunken well plus a tick stamp: used reads by shape, not by fading. */
+      wellRect(g, x, y, w, h, EMPTY_CELL, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      drawTickStamp(g, x + 4, y + 4, 14, SUCCESS);
+      pixelRect(g, x + 4, y + h - 8, w - 8, 3, INK_MUTED);
+      return;
+    }
+    if (state === "locked") {
+      /* Raised silver card with a dotted foot strip while not playing. */
+      bevelRect(g, x, y, w, h, {
+        fill: CHROME,
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+      const dotY = y + h - 9;
+      for (let i = 0; i < 3; i += 1) pixelRect(g, -6 + i * 8, dotY, 4, 3, INK_MUTED);
+      return;
+    }
+    hardShadow(g, x, y, w, h, 4, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: PAPER,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, x + 4, y + h - 8, w - 8, 3, TITLE);
   }
 
   private renderRack(metrics: Metrics): void {
     const locked = this.session.phase !== "playing";
-    const gap = Math.max(4, 6 * metrics.scale);
+    const gap = metrics.tileGap;
     const total = RACK_SIZE * metrics.tileWidth + (RACK_SIZE - 1) * gap;
     let x = metrics.centerX - total / 2 + metrics.tileWidth / 2;
     const y = metrics.rackTop + metrics.tileHeight / 2;
+    const letterSize: PixelTextSize = metrics.tileWidth >= 54 && metrics.tileHeight >= 64 ? 32 : 24;
 
     for (const tile of this.rackTiles) {
       const letter = this.session.letters[tile.index] ?? "";
       const used = this.session.tray.includes(tile.index);
-      const enabled = !locked && !used;
-      tile.container.setPosition(x, y);
+      tile.width = metrics.tileWidth;
+      tile.height = metrics.tileHeight;
+      tile.container.setPosition(Math.round(x), Math.round(y));
       tile.letter
         .setText(letter)
-        .setFontSize(Math.max(16, Math.round(26 * metrics.scale)))
-        .setAlpha(used ? 0.35 : locked ? 0.72 : 1);
+        .setFontSize(letterSize)
+        .setColor(hex(used || locked ? INK_MUTED : INK))
+        .setPosition(0, -2);
       tile.indexLabel
         .setText(String(tile.index + 1))
-        .setFontSize(Math.max(7, Math.round(9 * metrics.scale)))
-        .setPosition(metrics.tileWidth / 2 - 4, metrics.tileHeight / 2 - 2)
-        .setAlpha(used ? 0.35 : 0.72);
-      paintPanel(
-        tile.bg,
-        metrics.tileWidth,
-        metrics.tileHeight,
-        SURFACE,
-        enabled ? ACCENT : EDGE,
-        Math.min(12, metrics.tileWidth * 0.18),
-        used ? 0.55 : 1,
-        enabled ? 0.7 : 1,
-      );
+        .setFontSize(12)
+        .setColor(hex(used ? TITLE : INK_MUTED))
+        .setPosition(Math.floor(metrics.tileWidth / 2) - 4, Math.floor(metrics.tileHeight / 2) - 3);
+      this.paintRackTile(tile, used ? "used" : locked ? "locked" : "free");
       setHitArea(tile.container, metrics.tileWidth, metrics.tileHeight);
       x += metrics.tileWidth + gap;
     }
@@ -735,14 +967,18 @@ export class WordBuilderScene extends Phaser.Scene {
     for (const chip of this.trayChips) chip.container.destroy(true);
     this.trayChips = [];
 
-    const y = metrics.trayTop + metrics.trayHeight / 2;
-    const fontSize = Math.max(11, Math.round(14 * metrics.scale));
-    const chipHeight = Math.max(22, Math.round(26 * metrics.scale));
+    const y = metrics.trayTop + Math.floor(metrics.trayHeight / 2);
+    const fontSize: PixelTextSize = metrics.trayHeight >= 42 ? 16 : 14;
+    const chipHeight = Math.max(26, metrics.trayHeight - 12);
     const entries = this.session.tray.map((tileIndex, position) => ({ tileIndex, position }));
 
     if (entries.length === 0) {
       const ghost = this.session.phase === "playing" ? "Tap tiles or type a word…" : "Ready";
-      this.trayGhost?.setVisible(true).setText(ghost).setFontSize(fontSize).setPosition(metrics.centerX, y);
+      this.trayGhost
+        ?.setVisible(true)
+        .setFontSize(metrics.innerW >= 480 ? 14 : 12)
+        .setText(ghost)
+        .setPosition(metrics.centerX, y);
       return;
     }
     this.trayGhost?.setVisible(false);
@@ -750,12 +986,24 @@ export class WordBuilderScene extends Phaser.Scene {
     const chips: TrayChip[] = [];
     for (const entry of entries) {
       const letter = this.session.letters[entry.tileIndex] ?? "";
-      const label = this.add
-        .text(0, 0, `${letter} ×`, { fontFamily: MONO_FONT, fontSize: `${fontSize}px`, color: TEXT_INK, fontStyle: "bold" })
-        .setOrigin(0.5);
-      const width = Math.max(chipHeight, label.width + 14);
+      const label = this.makeText(letter, fontSize, INK, { bold: true, originX: 0.5, originY: 0.5 });
+      label.setPosition(-4, 0);
+      const width = snapEven(Math.max(38, label.width + 30));
       const bg = this.add.graphics();
-      paintPanel(bg, width, chipHeight, ACCENT_SOFT, ACCENT, Math.min(8, chipHeight / 3));
+      const x = -Math.floor(width / 2);
+      const top = -Math.floor(chipHeight / 2);
+      hardShadow(bg, x, top, width, chipHeight, 2, INK);
+      bevelRect(bg, x, top, width, chipHeight, {
+        fill: ACCENT,
+        light: CHROME_LIGHT,
+        dark: MIX.deepOlive,
+        thickness: 2,
+      });
+      /* Stamped cross in the corner: tap the chip to take the letter back. */
+      const cx = x + width - 11;
+      const cy = top + 8;
+      pixelLine(bg, cx - 3, cy - 3, cx + 3, cy + 3, INK, 2);
+      pixelLine(bg, cx + 3, cy - 3, cx - 3, cy + 3, INK, 2);
       const container = this.add.container(0, 0, [bg, label]);
       container.on("pointerdown", () => {
         if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
@@ -766,11 +1014,11 @@ export class WordBuilderScene extends Phaser.Scene {
       chips.push({ container, label, width });
     }
 
-    const gap = Math.max(4, 6 * metrics.scale);
+    const gap = 6;
     const total = chips.reduce((sum, chip) => sum + chip.width, 0) + gap * (chips.length - 1);
     let x = metrics.centerX - total / 2;
     for (const chip of chips) {
-      chip.container.setPosition(x + chip.width / 2, y);
+      chip.container.setPosition(Math.round(x + chip.width / 2), y);
       x += chip.width + gap;
     }
     this.trayChips = chips;
@@ -783,9 +1031,9 @@ export class WordBuilderScene extends Phaser.Scene {
     if (!hint || !visible) return;
     this.hintText
       ?.setText(`Hint · ${hint.word.length} letters: ${hintPattern(hint.word, hint.reveal)}`)
-      .setFontSize(Math.max(10, Math.round(12 * metrics.scale)))
-      .setWordWrapWidth(metrics.contentWidth)
-      .setPosition(metrics.centerX, metrics.hintTop);
+      .setFontSize(12)
+      .setWordWrapWidth(Math.max(80, metrics.innerW - 40))
+      .setPosition(metrics.centerX, metrics.hintTop + 2);
   }
 
   private renderFound(metrics: Metrics): void {
@@ -797,28 +1045,29 @@ export class WordBuilderScene extends Phaser.Scene {
     if (this.session.words.length === 0) {
       this.foundGhost
         ?.setVisible(true)
+        .setFontSize(12)
         .setText(`No words found yet - first to ${this.session.target} wins.`)
-        .setFontSize(Math.max(10, Math.round(12 * metrics.scale)))
+        .setWordWrapWidth(metrics.innerW)
         .setPosition(metrics.centerX, metrics.foundTop);
       return;
     }
     this.foundGhost?.setVisible(false);
 
-    const scale = metrics.scale;
-    const gap = Math.max(4, 6 * scale);
-    const chipHeight = Math.max(18, Math.round(21 * scale));
-    const fontSize = Math.max(9, Math.round(11 * scale));
-    const startX = metrics.centerX - metrics.contentWidth / 2;
-    const right = metrics.centerX + metrics.contentWidth / 2;
+    const gap = 6;
+    const chipHeight = 24;
+    const startX = metrics.innerX;
+    const right = metrics.innerRight;
     let x = startX;
     let y = metrics.foundTop + chipHeight / 2;
     let hidden = 0;
 
     for (const word of this.session.words) {
-      const label = this.add
-        .text(0, 0, `${word} +${wordScore(word)}`, { fontFamily: UI_FONT, fontSize: `${fontSize}px`, color: TEXT_SUCCESS, fontStyle: "bold" })
-        .setOrigin(0.5);
-      const width = label.width + 12;
+      const label = this.makeText(`${word} +${wordScore(word)}`, 12, INK, {
+        bold: true,
+        originX: 0,
+        originY: 0.5,
+      });
+      const width = snapEven(label.width + 36);
       if (x > startX && x + width > right) {
         x = startX;
         y += chipHeight + gap;
@@ -829,27 +1078,77 @@ export class WordBuilderScene extends Phaser.Scene {
         continue;
       }
       const bg = this.add.graphics();
-      paintPanel(bg, width, chipHeight, SURFACE, SUCCESS, Math.min(8, chipHeight / 3), 1, 0.6);
-      const container = this.add.container(x + width / 2, y, [bg, label]);
+      const bx = -Math.floor(width / 2);
+      const by = -Math.floor(chipHeight / 2);
+      bevelRect(bg, bx, by, width, chipHeight, {
+        fill: PAPER,
+        light: CHROME_LIGHT,
+        dark: SUCCESS_DEEP,
+        thickness: 2,
+      });
+      drawTickStamp(bg, bx + 4, by + Math.floor((chipHeight - 14) / 2), 14, SUCCESS);
+      label.setPosition(bx + 24, 0);
+      const container = this.add.container(Math.round(x + width / 2), Math.round(y), [bg, label]);
       this.foundChips.push({ container, label });
       x += width + gap;
     }
 
     if (hidden > 0) {
-      this.foundOverflow = this.add
-        .text(right, y, `+${hidden} more`, { fontFamily: UI_FONT, fontSize: `${fontSize}px`, color: TEXT_MUTED })
-        .setOrigin(1, 0.5);
+      this.foundOverflow = this.makeText(`+${hidden} more`, 12, INK_MUTED, {
+        originX: 1,
+        originY: 0.5,
+      });
+      this.foundOverflow.setPosition(right, y);
     }
   }
 
   private renderMessage(metrics: Metrics): void {
     const message = this.session.message;
+    this.feedbackTone = message.tone;
     this.messageText
       ?.setText(message.text)
-      .setColor(toneColor(message.tone))
-      .setFontSize(Math.max(10, Math.round(12 * metrics.scale)))
-      .setWordWrapWidth(metrics.contentWidth)
-      .setPosition(metrics.centerX, metrics.messageTop);
+      .setColor(hex(toneColor(message.tone)))
+      .setWordWrapWidth(Math.max(80, metrics.innerW - 44))
+      .setPosition(metrics.messageRect.x + 32, metrics.messageTop + Math.floor(metrics.messageHeight / 2));
+    this.fitText(this.messageText, metrics.messageHeight >= 36 ? [14, 12] : [12], Math.max(14, metrics.messageHeight - 6));
+  }
+
+  private paintActionButton(button: ActionButton, enabled: boolean, isSubmit: boolean): void {
+    const g = button.g;
+    const w = button.width;
+    const h = button.height;
+    g.clear();
+    if (w <= 8 || h <= 8) return;
+    const x = -Math.floor(w / 2);
+    const y = -Math.floor(h / 2);
+    if (!enabled) {
+      /* Sunken silver card with a dotted foot strip: off reads by shape. */
+      wellRect(g, x, y, w, h, EMPTY_CELL, {
+        light: CHROME_LIGHT,
+        dark: VGA.gray,
+        thickness: 2,
+      });
+      for (let i = 0; i < 3; i += 1) pixelRect(g, -8 + i * 8, y + h - 9, 4, 3, INK_MUTED);
+      button.label.setColor(hex(INK_MUTED));
+      return;
+    }
+    if (isSubmit) {
+      bevelRect(g, x, y, w, h, {
+        fill: TITLE,
+        light: TITLE_LIGHT,
+        dark: VGA.black,
+        thickness: 2,
+      });
+      button.label.setColor(hex(TITLE_INK));
+      return;
+    }
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    button.label.setColor(hex(INK));
   }
 
   private renderButtons(metrics: Metrics): void {
@@ -857,31 +1156,263 @@ export class WordBuilderScene extends Phaser.Scene {
       this.actionButtons.length * metrics.buttonWidth +
       (this.actionButtons.length - 1) * metrics.buttonGap;
     let x = metrics.centerX - total / 2 + metrics.buttonWidth / 2;
-    const y = metrics.buttonTop + metrics.buttonHeight / 2;
+    const y = metrics.buttonTop + Math.floor(metrics.buttonHeight / 2);
+    const labelSize: PixelTextSize = metrics.buttonWidth >= 88 ? 14 : 12;
 
     for (const button of this.actionButtons) {
       const isSubmit = button.action === "submit";
       const ready = this.session.phase === "ready";
       const playing = this.session.phase === "playing";
       const enabled = isSubmit ? playing || ready : playing;
-      const fill = isSubmit ? (enabled ? ACCENT : SURFACE_MUTED) : SURFACE;
-      const stroke = isSubmit ? (enabled ? ACCENT : EDGE) : EDGE;
-      paintPanel(
-        button.bg,
-        metrics.buttonWidth,
-        metrics.buttonHeight,
-        fill,
-        stroke,
-        Math.min(10, metrics.buttonHeight / 3),
-        enabled ? 1 : 0.55,
-      );
+      button.width = metrics.buttonWidth;
+      button.height = metrics.buttonHeight;
+      this.paintActionButton(button, enabled, isSubmit);
       button.label
         .setText(isSubmit && ready ? "Start" : BUTTON_LABELS[button.action])
-        .setFontSize(Math.max(9, Math.round(12 * metrics.scale)))
-        .setColor(isSubmit && enabled ? TEXT_ON_ACCENT : enabled ? TEXT_INK : TEXT_MUTED);
-      button.container.setPosition(x, y);
+        .setFontSize(labelSize)
+        .setPosition(0, enabled ? 0 : -2);
+      button.container.setPosition(Math.round(x), y);
       setHitArea(button.container, metrics.buttonWidth, metrics.buttonHeight);
       x += metrics.buttonWidth + metrics.buttonGap;
+    }
+  }
+
+  /* --------------------------------- drawing ------------------------------- */
+
+  private drawStatic(): void {
+    const g = this.staticG;
+    const metrics = this.metrics;
+    if (!g || !metrics) return;
+    g.clear();
+    const win = metrics.winRect;
+
+    hardShadow(g, win.x, win.y, win.width, win.height, 3, INK);
+    bevelRect(g, win.x, win.y, win.width, win.height, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    const titleX = win.x + 3;
+    const titleY = win.y + 3;
+    const titleW = win.width - 6;
+    pixelRect(g, titleX, titleY, titleW, TITLE_H, TITLE);
+    pixelRect(g, titleX, titleY + TITLE_H, titleW, 2, INK);
+    stampSprite(
+      g,
+      RACK_ICON_ROWS,
+      { W: VGA.white, N: VGA.navy },
+      titleX + 11,
+      titleY + Math.floor(TITLE_H / 2),
+      2,
+    );
+
+    /* Rack mat: dithered purple plate the letter cards stand on. */
+    const plate = metrics.rackPlateRect;
+    ditherFill(g, plate.x, plate.y, plate.width, plate.height, FIELD_DEEP, FIELD, DITHER.check25, 2);
+    bevelRect(g, plate.x, plate.y, plate.width, plate.height, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+      raised: false,
+    });
+    fillPolygon(
+      g,
+      [
+        [plate.x + 4, plate.y + 4],
+        [plate.x + 20, plate.y + 4],
+        [plate.x + 4, plate.y + 20],
+      ],
+      ACCENT,
+    );
+    ditherPolygon(
+      g,
+      [
+        [plate.x + plate.width - 4, plate.y + plate.height - 4],
+        [plate.x + plate.width - 36, plate.y + plate.height - 4],
+        [plate.x + plate.width - 4, plate.y + plate.height - 36],
+      ],
+      FIELD,
+      { rowStep: 4, period: 8, duty: 4 },
+    );
+
+    /* Shelf the cards stand on, with end brackets and screw heads. */
+    const shelfY = metrics.rackTop + metrics.tileHeight;
+    const shelfX = metrics.innerX + 4;
+    const shelfW = metrics.innerW - 8;
+    pixelRect(g, shelfX, shelfY, shelfW, 8, SHELF);
+    pixelRect(g, shelfX, shelfY, shelfW, 2, SHELF_LIGHT);
+    pixelRect(g, shelfX, shelfY + 6, shelfW, 2, SHELF_DARK);
+    pixelRect(g, shelfX, shelfY - 4, 8, 12, SHELF_DARK);
+    pixelRect(g, shelfX + shelfW - 8, shelfY - 4, 8, 12, SHELF_DARK);
+    for (const screwX of [shelfX + 16, shelfX + shelfW - 16]) {
+      pixelEllipse(g, screwX, shelfY + 4, 3, 3, VGA.gray);
+      pixelRect(g, screwX - 1, shelfY + 3, 2, 2, INK);
+    }
+
+    /* Clock stamp beside the TIME label. */
+    const clockX = metrics.innerX + 10;
+    const clockY = metrics.timerTop + Math.floor(metrics.timerHeight / 2);
+    pixelEllipse(g, clockX, clockY, 8, 8, PAPER);
+    pixelEllipseOutline(g, clockX, clockY, 8, 8, INK, 1);
+    pixelLine(g, clockX, clockY, clockX, clockY - 5, INK, 1);
+    pixelLine(g, clockX, clockY, clockX + 4, clockY + 2, INK, 1);
+    pixelRect(g, clockX - 1, clockY - 1, 2, 2, INK);
+
+    const well = (rect: Rect): void =>
+      wellRect(g, rect.x, rect.y, rect.width, rect.height, PAPER, {
+        light: CHROME_LIGHT,
+        dark: CHROME_DARK,
+        thickness: 2,
+      });
+    well(metrics.targetRect);
+    well(metrics.timerRect);
+    well(metrics.trayRect);
+    well(metrics.hintRect);
+    well(metrics.messageRect);
+  }
+
+  private drawDynamic(): void {
+    const g = this.dynamicG;
+    const metrics = this.metrics;
+    if (!g || !metrics) return;
+    g.clear();
+    const session = this.session;
+
+    /* Target meter: one discrete block per word still needed. */
+    const target = metrics.targetRect;
+    const tInnerX = target.x + 3;
+    const tInnerY = target.y + 3;
+    const tInnerW = target.width - 6;
+    const tInnerH = target.height - 6;
+    const total = Math.max(1, session.target);
+    const tGap = 2;
+    const tCellW = Math.floor((tInnerW - tGap * (total - 1)) / total);
+    if (tCellW > 0) {
+      for (let i = 0; i < total; i += 1) {
+        const filled = i < session.words.length;
+        const cellX = tInnerX + i * (tCellW + tGap);
+        pixelRect(g, cellX, tInnerY, tCellW, tInnerH, filled ? SUCCESS : EMPTY_CELL);
+        if (filled) pixelRect(g, cellX, tInnerY, tCellW, 2, VGA.white);
+      }
+    }
+    if (session.phase === "over" && session.winner === 0) {
+      drawTickStamp(g, target.x + target.width - 17, target.y + 2, 12, SUCCESS_DEEP);
+    }
+
+    /* Timer meter: discrete segments plus a stamped state beside the seconds. */
+    const timer = metrics.timerRect;
+    const seconds = Math.ceil(session.timeLeftMs / 1000);
+    const baseMs = Math.max(1, session.level.timeMs);
+    const ratio = Math.max(0, Math.min(1, session.timeLeftMs / baseMs));
+    const innerX = timer.x + 3;
+    const innerY = timer.y + 3;
+    const innerW = timer.width - 6;
+    const innerH = timer.height - 6;
+    if (innerW > 8 && innerH > 2) {
+      const segments = Math.max(10, Math.min(36, Math.floor(innerW / 10)));
+      const gap = 2;
+      const cellW = Math.floor((innerW - gap * (segments - 1)) / segments);
+      if (cellW > 0) {
+        const filled = session.timeLeftMs <= 0 ? 0 : Math.max(1, Math.round(ratio * segments));
+        const color = ratio > 0.35 ? TITLE : ratio > 0.15 ? VGA.olive : DANGER;
+        for (let i = 0; i < segments; i += 1) {
+          const cellX = innerX + i * (cellW + gap);
+          pixelRect(g, cellX, innerY, cellW, innerH, i < filled ? color : EMPTY_CELL);
+          if (i < filled) pixelRect(g, cellX, innerY, cellW, 2, VGA.white);
+        }
+      }
+    }
+
+    const blocked = this.shell.isPaused() || this.shell.isDialogOpen();
+    const urgent = session.phase === "playing" && !blocked && ratio <= 0.25;
+    this.secsText?.setText(`${seconds}s`).setColor(hex(urgent ? DANGER : TITLE));
+    const stampCx = metrics.innerRight - 58;
+    const stampCy = metrics.timerTop + Math.floor(metrics.timerHeight / 2);
+    const stampX = stampCx - 8;
+    const stampY = stampCy - 8;
+    if (session.phase === "ready") {
+      /* Play triangle: the clock is loaded and waiting for Start. */
+      pixelRect(g, stampX, stampY, 16, 16, TITLE);
+      fillPolygon(
+        g,
+        [
+          [stampCx - 3, stampCy - 5],
+          [stampCx - 3, stampCy + 5],
+          [stampCx + 5, stampCy],
+        ],
+        VGA.white,
+      );
+    } else if (blocked && session.phase === "playing") {
+      /* Pause bars: the clock is held while a panel or pause is up. */
+      pixelRect(g, stampX, stampY, 16, 16, TITLE);
+      pixelRect(g, stampCx - 5, stampCy - 5, 3, 10, VGA.white);
+      pixelRect(g, stampCx + 2, stampCy - 5, 3, 10, VGA.white);
+    } else if (urgent) {
+      /* Exclamation stamp: the last quarter of the clock. */
+      pixelRect(g, stampX, stampY, 16, 16, DANGER);
+      pixelRect(g, stampCx - 1, stampCy - 6, 3, 8, VGA.white);
+      pixelRect(g, stampCx - 1, stampCy + 4, 3, 3, VGA.white);
+    }
+
+    /* Empty tray: seven slot dashes under the ghost prompt. */
+    if (session.tray.length === 0) {
+      const tray = metrics.trayRect;
+      const slots = RACK_SIZE;
+      const slotGap = 6;
+      const slotW = Math.max(12, Math.min(40, Math.floor((tray.width - 16 - slotGap * (slots - 1)) / slots)));
+      const totalW = slots * slotW + (slots - 1) * slotGap;
+      let slotX = tray.x + Math.floor((tray.width - totalW) / 2);
+      const slotY = tray.y + tray.height - 9;
+      for (let i = 0; i < slots; i += 1) {
+        pixelRect(g, slotX, slotY, slotW, 3, VGA.gray);
+        slotX += slotW + slotGap;
+      }
+    }
+
+    /* Hint diamond stamp at the left of the hint well. */
+    if (session.hint && session.phase === "playing") {
+      const hint = metrics.hintRect;
+      const cx = hint.x + 12;
+      const cy = hint.y + Math.floor(hint.height / 2);
+      fillPolygon(
+        g,
+        [
+          [cx, cy - 6],
+          [cx + 6, cy],
+          [cx, cy + 6],
+          [cx - 6, cy],
+        ],
+        ACCENT,
+      );
+      pixelRect(g, cx - 1, cy - 1, 2, 2, INK);
+    }
+
+    /* Feedback stamp: shape plus words, never colour alone. */
+    const fb = metrics.messageRect;
+    const boxSize = 20;
+    const boxX = fb.x + 5;
+    const boxY = fb.y + Math.floor((fb.height - boxSize) / 2);
+    const cx = boxX + Math.floor(boxSize / 2);
+    const cy = fb.y + Math.floor(fb.height / 2);
+    const face =
+      this.feedbackTone === "good" ? SUCCESS_DEEP : this.feedbackTone === "bad" ? DANGER : TITLE;
+    bevelRect(g, boxX, boxY, boxSize, boxSize, {
+      fill: face,
+      light: this.feedbackTone === "bad" ? VGA.red : face === SUCCESS_DEEP ? VGA.lime : TITLE_LIGHT,
+      dark: VGA.black,
+      thickness: 2,
+    });
+    if (this.feedbackTone === "good") {
+      pixelLine(g, cx - 5, cy, cx - 1, cy + 4, VGA.white, 2);
+      pixelLine(g, cx - 1, cy + 4, cx + 5, cy - 4, VGA.white, 2);
+    } else if (this.feedbackTone === "bad") {
+      pixelLine(g, cx - 4, cy - 4, cx + 4, cy + 4, VGA.white, 2);
+      pixelLine(g, cx + 4, cy - 4, cx - 4, cy + 4, VGA.white, 2);
+    } else {
+      pixelRect(g, cx - 1, cy - 6, 3, 8, VGA.white);
+      pixelRect(g, cx - 1, cy + 4, 3, 3, VGA.white);
     }
   }
 
@@ -900,5 +1431,6 @@ export class WordBuilderScene extends Phaser.Scene {
     if (second === this.lastClockSecond) return;
     this.lastClockSecond = second;
     this.shell.setChip("time", `${second}s`);
+    this.drawDynamic();
   }
 }

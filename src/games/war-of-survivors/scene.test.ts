@@ -58,8 +58,12 @@ vi.mock("phaser", () => {
       container: () => new Stub(),
       graphics: () => new Stub(),
       text: () => new Stub(),
+      tileSprite: () => new Stub(),
       zone: () => new Stub(),
     };
+    // The scene only asks whether a cached pattern texture exists; returning
+    // true skips canvas creation, which happy-dom cannot do.
+    textures = { exists: () => true };
     scale = { width: 960, height: 600, on: () => undefined, off: () => undefined };
     input = {
       keyboard: {

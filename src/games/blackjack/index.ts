@@ -141,6 +141,7 @@ export const blackjackGame: GameDefinition = {
     name: "Blackjack",
     category: "casino",
     catLabel: "Casino",
+    pixelArt: true,
     description:
       "Hit, stand or double against the dealer. Blackjack pays 3:2, 100 handcrafted campaign levels, endless 101+.",
     modes: ["soloBot", "room"],

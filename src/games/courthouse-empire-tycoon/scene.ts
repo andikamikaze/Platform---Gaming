@@ -1,11 +1,35 @@
 /*
  * Phaser view for Courthouse Empire. Rules live in logic.ts and the campaign
- * state in session.ts; this file draws the 12x6 courthouse board and the
- * footer, and turns pointer, keyboard and touch-pad input into session actions.
+ * state in session.ts; this file draws the 12x6 courthouse floor plan and the
+ * docket ledger, and turns pointer, keyboard and touch-pad input into session
+ * actions.
+ *
+ * Visuals follow the shared pixel kit: an OS 9x courthouse office on a
+ * dithered teal desktop. The floor plan is a raised silver window with a navy
+ * title bar over a wooden case-file grid; each building is a stamped pixel
+ * card (court columns, holding bars, office desk), and the footer is a docket
+ * ledger of sunken wells with scales and gavel motifs. Rules, economy and HUD
+ * cadence stay in the session/logic modules.
  */
 import Phaser from "phaser";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherPolygon,
+  fillPolygon,
+  hardShadow,
+  hex,
+  patternTexture,
+  pixelRect,
+  pixelTextStyle,
+  stampSprite,
+  wellRect,
+  type PixelTextSize,
+} from "../../engine/pixel";
 import { h } from "../../app/dom";
-import { tokenColor, tokenValue } from "../../assets/tokens";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BUILDING_LABELS,
@@ -21,19 +45,112 @@ import {
 } from "./logic";
 import { CourthouseSession, type CourthouseLevelResult } from "./session";
 
-const UI_FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+/* Cartridge roles: brown courthouse field, silver surface, yellow accent. */
+const C = cartridge("courthouse-empire-tycoon");
+const FIELD = C.field;
+const FIELD_DEEP = C.fieldDeep;
+const SURFACE = C.surface;
+const SURFACE_DEEP = C.surfaceDeep;
+const ACCENT = C.accent;
+const REWARD = C.reward;
+const PROP = C.prop;
+const TEXT = C.text;
 
-const BACKGROUND = tokenColor("color-bg", "dark") ?? 0x0f1218;
-const BOARD = tokenColor("color-surface", "dark") ?? 0x171b23;
-const GRID_LINE = tokenColor("color-border", "dark") ?? 0x2b3340;
-const TEXT = tokenValue("color-text", "dark") || "#e5e7eb";
-const MUTED = tokenValue("color-text-muted", "dark") || "#94a3b8";
-const SELECT = 0x38bdf8;
+/* VGA chrome for the OS 9x office. */
+const INK = VGA.black;
+const PAPER = VGA.white;
+const CHROME = VGA.silver;
+const CHROME_LIGHT = VGA.white;
+const CHROME_DARK = MIX.inkMuted;
+const MUTED = MIX.inkMuted;
+const TITLE = VGA.navy;
+const TITLE_DEEP = MIX.deepNavy;
+const WALL = VGA.teal;
+const WALL_DEEP = MIX.deepTeal;
 
-const BUILDING_COLORS: Record<BuildingType, number> = {
-  courtroom: 0x3b82f6,
-  cell: 0x6b7280,
-  office: 0x10b981,
+/* Cached dither tiles: the wallpaper and the wooden board are baked once. */
+const TEX_WALL = "courthouse-empire-tycoon-wall";
+const TEX_BOARD = "courthouse-empire-tycoon-board";
+
+/* Layout in 2px-grid steps; the pad band stays clear for the shell pad. */
+const MARGIN = 10;
+const FOOTER_BAND = 64;
+const PAD_BAND = 72;
+const TITLE_H = 22;
+const FRAME = 4;
+
+/* Building cards: court yellow, holding silver, office green. */
+const BUILDING_FILL: Record<BuildingType, number> = {
+  courtroom: ACCENT,
+  cell: PROP,
+  office: REWARD,
+};
+const BUILDING_SHADE: Record<BuildingType, number> = {
+  courtroom: VGA.olive,
+  cell: MIX.deepGray,
+  office: VGA.green,
+};
+
+/* Chunky 1-bit stamps, drawn through stampSprite(). */
+const ICONS = {
+  scales: [
+    ".....#.....",
+    ".....#.....",
+    "###########",
+    "..#..#..#..",
+    "..#..#..#..",
+    ".###.#.###.",
+    ".###.#.###.",
+    ".....#.....",
+    "....###....",
+    "..#######..",
+  ],
+  gavel: [
+    "..#######..",
+    ".#########.",
+    ".#########.",
+    "..#######..",
+    "....##.....",
+    "...##......",
+    "..##.......",
+    ".##........",
+    "##.........",
+  ],
+  courtroom: [
+    "#########",
+    "#########",
+    ".#.#.#.#.",
+    ".#.#.#.#.",
+    ".#.#.#.#.",
+    ".#.#.#.#.",
+    "#########",
+    "#########",
+  ],
+  cell: [
+    "##.##.##",
+    "##.##.##",
+    "........",
+    "##.##.##",
+    "##.##.##",
+    "........",
+    "##.##.##",
+    "##.##.##",
+  ],
+  office: [
+    ".........",
+    "#########",
+    "#.......#",
+    "#.......#",
+    "#########",
+    "#.#...#.#",
+    "#.#...#.#",
+  ],
+} as const;
+
+const BUILDING_ICON: Record<BuildingType, readonly string[]> = {
+  courtroom: ICONS.courtroom,
+  cell: ICONS.cell,
+  office: ICONS.office,
 };
 
 const PAD_CONTROLS = ["courtroom", "cell", "office", "speed"] as const;
@@ -56,6 +173,7 @@ export class CourthouseEmpireScene extends Phaser.Scene {
   private readonly hooks: CourthouseSceneHooks;
   private readonly session: CourthouseSession;
   private root: Phaser.GameObjects.Container | null = null;
+  private wallpaper: Phaser.GameObjects.TileSprite | null = null;
   private boardBounds: BoardMetrics | null = null;
   private accumulator = 0;
   private toastMessage = "";
@@ -75,8 +193,13 @@ export class CourthouseEmpireScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(WALL_DEEP);
     this.input.mouse?.disableContextMenu();
+    const wallKey = patternTexture(this, TEX_WALL, WALL, WALL_DEEP, DITHER.check50, 2);
+    this.wallpaper = this.add
+      .tileSprite(0, 0, this.scale.width, this.scale.height, wallKey)
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.root = this.add.container(0, 0);
     this.bindKeyboard();
     this.scale.on("resize", this.onResize);
@@ -148,6 +271,7 @@ export class CourthouseEmpireScene extends Phaser.Scene {
   /* ----------------------------------- input --------------------------------- */
 
   private readonly onResize = (): void => {
+    this.wallpaper?.setSize(this.scale.width, this.scale.height);
     this.renderAll();
   };
 
@@ -292,17 +416,27 @@ export class CourthouseEmpireScene extends Phaser.Scene {
   private computeMetrics(): BoardMetrics {
     const width = this.scale.width;
     const height = this.scale.height;
-    const margin = 10;
-    const footer = 34;
-    const padBand = 72;
-    const availableW = Math.max(60, width - margin * 2);
-    const availableH = Math.max(60, height - margin * 2 - footer - padBand);
-    const cell = clamp(Math.min(availableW / GRID_COLS, availableH / GRID_ROWS), 8, 96);
+    const availableW = Math.max(60, width - MARGIN * 2);
+    const availableH = Math.max(60, height - MARGIN * 2 - FOOTER_BAND - PAD_BAND);
+    const cell = Math.floor(
+      clamp(
+        Math.min(
+          (availableW - FRAME * 2) / GRID_COLS,
+          (availableH - TITLE_H - FRAME * 2) / GRID_ROWS,
+        ),
+        8,
+        96,
+      ),
+    );
     const boardW = cell * GRID_COLS;
     const boardH = cell * GRID_ROWS;
+    const windowW = boardW + FRAME * 2;
+    const windowH = boardH + TITLE_H + FRAME * 2;
+    const windowX = Math.round((width - windowW) / 2);
+    const windowY = Math.round(MARGIN + Math.max(0, (availableH - windowH) / 2));
     return {
-      left: (width - boardW) / 2,
-      top: margin + Math.max(0, (availableH - boardH) / 2),
+      left: windowX + FRAME,
+      top: windowY + TITLE_H + FRAME,
       cell,
       width: boardW,
       height: boardH,
@@ -311,53 +445,82 @@ export class CourthouseEmpireScene extends Phaser.Scene {
 
   private drawBoard(metrics: BoardMetrics): void {
     const state = this.session.state;
+    const { left, top, cell, width, height } = metrics;
+    const frameX = left - FRAME;
+    const frameY = top - TITLE_H - FRAME;
+    const frameW = width + FRAME * 2;
+    const frameH = height + TITLE_H + FRAME * 2;
+
+    /* Wooden case-file field, baked once into a repeating dither tile. */
+    const boardKey = patternTexture(this, TEX_BOARD, FIELD, FIELD_DEEP, DITHER.check50, 2);
+    this.root?.add(this.add.tileSprite(left, top, width, height, boardKey).setOrigin(0, 0));
+
     const g = this.add.graphics();
     this.root?.add(g);
-    const { left, top, cell, width, height } = metrics;
 
-    g.fillStyle(BOARD, 1);
-    g.fillRoundedRect(left - 5, top - 5, width + 10, height + 10, 10);
-    g.lineStyle(1, GRID_LINE, 1);
-    g.strokeRoundedRect(left - 5, top - 5, width + 10, height + 10, 10);
+    /* Window chrome: raised silver frame with a navy court title bar. */
+    hardShadow(g, frameX, frameY, frameW, frameH, 3, INK);
+    bevelRect(g, frameX, frameY, frameW, frameH, {
+      fill: SURFACE,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, frameX + 2, frameY + 2, frameW - 4, TITLE_H - 2, TITLE);
+    pixelRect(g, frameX + 2, frameY + TITLE_H, frameW - 4, 2, TITLE_DEEP);
+    stampSprite(g, ICONS.scales, { "#": ACCENT }, frameX + 12, frameY + 11, 1);
+    this.label(frameX + 23, frameY + 4, "DISTRIK PENGADILAN", 12, TEXT, 0, 0, true);
+    this.label(
+      frameX + frameW - 8,
+      frameY + 4,
+      `LV ${this.session.levelIndex} · HARI ${Math.min(state.day, timeLimit(state))}/${timeLimit(state)}`,
+      12,
+      ACCENT,
+      1,
+      0,
+      true,
+    );
+
+    /* Sunken floor plan well around the cells. */
+    wellRect(g, left - 2, top - 2, width + 4, height + 4, FIELD_DEEP, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 2,
+    });
 
     const occupied = new Set(state.buildings.map((building) => `${building.x},${building.y}`));
     const canPlace = state.phase === "play" && state.buildMode !== null;
+
     for (let y = 0; y < GRID_ROWS; y += 1) {
       for (let x = 0; x < GRID_COLS; x += 1) {
         const px = left + x * cell;
         const py = top + y * cell;
-        if (canPlace && !occupied.has(`${x},${y}`)) {
-          g.fillStyle(SELECT, 0.08);
-          g.fillRect(px, py, cell, cell);
+        /* Each cell is a paper docket sheet on the wooden desk. */
+        pixelRect(g, px + 1, py + 1, cell - 2, cell - 2, PAPER);
+        if (cell >= 24) {
+          pixelRect(g, px + 4, py + 4, Math.max(4, Math.floor((cell - 8) / 2)), 2, MIX.silverLight);
+          pixelRect(g, px + 4, py + cell - 5, cell - 8, 1, MIX.silverLight);
         }
-        g.lineStyle(1, GRID_LINE, 0.8);
-        g.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+        if (canPlace && !occupied.has(`${x},${y}`)) this.drawPlaceable(g, px, py, cell);
       }
     }
 
     for (const building of state.buildings) {
-      const px = left + building.x * cell;
-      const py = top + building.y * cell;
-      g.fillStyle(BUILDING_COLORS[building.type], 1);
-      g.fillRoundedRect(px + 3, py + 3, cell - 6, cell - 6, Math.max(3, cell * 0.12));
+      this.drawBuilding(g, building.x, building.y, building.type, metrics);
     }
 
-    for (const building of state.buildings) {
-      if (cell < 18) break;
-      this.label(
-        left + (building.x + 0.5) * cell,
-        top + (building.y + 0.5) * cell,
-        BUILDING_SHORT[building.type],
-        Math.max(6, Math.min(11, cell * 0.22)),
-        "#ffffff",
-        0.5,
-        0.5,
-      );
-    }
-
+    /* Active build mode: a dithered amber marquee around the whole plan. */
     if (state.buildMode) {
-      g.lineStyle(2, SELECT, 0.9);
-      g.strokeRoundedRect(left - 2, top - 2, width + 4, height + 4, 8);
+      const band = 4;
+      const bx = left - 6;
+      const by = top - 6;
+      const bw = width + 12;
+      const bh = height + 12;
+      const pattern = { rowStep: 4, period: 8, duty: 4 };
+      ditherPolygon(g, [[bx, by], [bx + bw, by], [bx + bw, by + band], [bx, by + band]], ACCENT, pattern);
+      ditherPolygon(g, [[bx, by + bh - band], [bx + bw, by + bh - band], [bx + bw, by + bh], [bx, by + bh]], ACCENT, pattern);
+      ditherPolygon(g, [[bx, by], [bx + band, by], [bx + band, by + bh], [bx, by + bh]], ACCENT, pattern);
+      ditherPolygon(g, [[bx + bw - band, by], [bx + bw, by], [bx + bw, by + bh], [bx + bw - band, by + bh]], ACCENT, pattern);
     }
 
     const zone = this.add
@@ -368,13 +531,150 @@ export class CourthouseEmpireScene extends Phaser.Scene {
     this.root?.add(zone);
   }
 
+  /** Empty-cell affordance while a building type is selected. */
+  private drawPlaceable(
+    g: Phaser.GameObjects.Graphics,
+    px: number,
+    py: number,
+    cell: number,
+  ): void {
+    const inset = 4;
+    const len = Math.max(3, Math.min(8, Math.floor(cell / 5)));
+    const x0 = px + inset;
+    const y0 = py + inset;
+    const x1 = px + cell - inset;
+    const y1 = py + cell - inset;
+    /* Olive keeps the marks legible on the paper cells; yellow is for the marquee. */
+    const mark = VGA.olive;
+    pixelRect(g, x0, y0, len, 2, mark);
+    pixelRect(g, x0, y0, 2, len, mark);
+    pixelRect(g, x1 - len, y0, len, 2, mark);
+    pixelRect(g, x1 - 2, y0, 2, len, mark);
+    pixelRect(g, x0, y1 - 2, len, 2, mark);
+    pixelRect(g, x0, y1 - len, 2, len, mark);
+    pixelRect(g, x1 - len, y1 - 2, len, 2, mark);
+    pixelRect(g, x1 - 2, y1 - len, 2, len, mark);
+    const cx = px + Math.floor(cell / 2);
+    const cy = py + Math.floor(cell / 2);
+    pixelRect(g, cx - 3, cy - 1, 6, 2, mark);
+    pixelRect(g, cx - 1, cy - 3, 2, 6, mark);
+  }
+
+  private drawBuilding(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    type: BuildingType,
+    metrics: BoardMetrics,
+  ): void {
+    const { left, top, cell } = metrics;
+    const px = left + x * cell;
+    const py = top + y * cell;
+    if (cell < 14) {
+      pixelRect(g, px + 3, py + 3, cell - 6, cell - 6, BUILDING_FILL[type]);
+      return;
+    }
+    bevelRect(g, px + 2, py + 2, cell - 4, cell - 4, {
+      fill: BUILDING_FILL[type],
+      light: PAPER,
+      dark: BUILDING_SHADE[type],
+      thickness: 2,
+    });
+    const scale = cell >= 40 ? 2 : 1;
+    const iconY = py + Math.floor(cell / 2) - (cell >= 46 ? 7 : 0);
+    stampSprite(g, BUILDING_ICON[type], { "#": INK }, px + cell / 2, iconY, scale);
+    if (cell >= 46) {
+      this.label(px + cell / 2, py + cell - 17, BUILDING_SHORT[type], 12, INK, 0.5, 0, true);
+    }
+  }
+
   private drawFooter(metrics: BoardMetrics): void {
-    const width = this.scale.width - 24;
-    const baseY = metrics.top + metrics.height + 10;
-    const size = Math.max(8, Math.min(10.5, this.scale.width / 80));
-    const note = this.toastMessage || this.session.state.level.note;
-    this.label(12, baseY, this.truncate(note, width, size), size, TEXT);
-    this.label(12, baseY + size + 5, this.truncate(this.footerText(), width, size - 1), Math.max(7.5, size - 1), MUTED);
+    const state = this.session.state;
+    const g = this.add.graphics();
+    this.root?.add(g);
+    const width = this.scale.width;
+    const x = MARGIN;
+    const w = Math.max(120, width - MARGIN * 2);
+    const y = metrics.top + metrics.height + FRAME + 8;
+    const h = 56;
+
+    hardShadow(g, x, y, w, h, 2, INK);
+    bevelRect(g, x, y, w, h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+
+    /* Row 1: the day's docket note and the cash drawer. */
+    const pad = 6;
+    const cashW = clamp(Math.round(w * 0.26), 96, 170);
+    const noteW = w - pad * 3 - cashW;
+    wellRect(g, x + pad, y + pad, noteW, 20, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    wellRect(g, x + w - pad - cashW, y + pad, cashW, 20, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    const note = this.toastMessage || state.level.note;
+    this.label(x + pad + 6, y + pad + 4, this.truncate(note, noteW - 12, 12), 12, INK);
+    this.label(x + w - pad - 6, y + pad + 4, `$${state.money}`, 12, INK, 1, 0, true);
+    this.meter(
+      g,
+      x + w - pad - cashW + 4,
+      y + pad + 16,
+      cashW - 8,
+      3,
+      state.money / Math.max(1, state.level.targetMoney),
+      TITLE,
+    );
+
+    /* Row 2: gavel over its sound block, the live report and reputation. */
+    const rowY = y + 32;
+    fillPolygon(
+      g,
+      [
+        [x + 14, rowY + 16],
+        [x + 46, rowY + 16],
+        [x + 50, rowY + 20],
+        [x + 10, rowY + 20],
+      ],
+      MIX.brown,
+    );
+    stampSprite(g, ICONS.gavel, { "#": CHROME_DARK }, x + 30, rowY + 7, 2);
+    const repW = 72;
+    wellRect(g, x + w - pad - repW, rowY, repW, 16, PAPER, {
+      light: CHROME_LIGHT,
+      dark: SURFACE_DEEP,
+      thickness: 1,
+    });
+    this.label(x + w - pad - repW / 2, rowY + 2, `REP ${state.reputation}`, 12, INK, 0.5, 0, true);
+    const statusX = x + 56;
+    const statusW = w - (statusX - x) - (repW + pad) - 8;
+    this.label(statusX, rowY, this.truncate(this.footerText(), statusW, 12), 12, MUTED);
+  }
+
+  /** Blocky meter: discrete segments, never a smooth gradient. */
+  private meter(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    pct: number,
+    color: number,
+  ): void {
+    const seg = 4;
+    const gap = 2;
+    const count = Math.max(1, Math.floor((w + gap) / (seg + gap)));
+    const filled = Math.round(clamp(pct, 0, 1) * count);
+    for (let i = 0; i < count; i += 1) {
+      pixelRect(g, x + i * (seg + gap), y, seg, h, i < filled ? color : CHROME);
+    }
   }
 
   private footerText(): string {
@@ -391,8 +691,8 @@ export class CourthouseEmpireScene extends Phaser.Scene {
     return `${build} · ${report} · ${speed}`;
   }
 
-  private truncate(value: string, width: number, size: number): string {
-    const maxChars = Math.max(12, Math.floor(width / Math.max(4, size * 0.62)));
+  private truncate(value: string, width: number, size: PixelTextSize): string {
+    const maxChars = Math.max(4, Math.floor(width / (size * 0.62)));
     return value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
   }
 
@@ -400,18 +700,14 @@ export class CourthouseEmpireScene extends Phaser.Scene {
     x: number,
     y: number,
     value: string,
-    size: number,
-    color: string,
+    size: PixelTextSize,
+    color: number,
     originX = 0,
     originY = 0,
+    bold = false,
   ): Phaser.GameObjects.Text {
     const node = this.add
-      .text(x, y, value, {
-        fontFamily: UI_FONT,
-        fontSize: `${Math.max(6.5, size)}px`,
-        color,
-        fontStyle: "bold",
-      })
+      .text(x, y, value, pixelTextStyle(size, hex(color), { bold }))
       .setOrigin(originX, originY);
     this.root?.add(node);
     return node;

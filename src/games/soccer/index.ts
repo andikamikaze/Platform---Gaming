@@ -118,8 +118,8 @@ function helpBody(): HTMLElement {
     ]),
     section("Gerak & bidik", [
       "Desktop: WASD / panah untuk bergerak; arah hadap mengikuti gerakan atau kursor mouse.",
-      "Mobile: D-pad untuk bergerak; tombol Sentuh di HUD menampilkan kontrol sentuh.",
-      "Bidik dengan mouse lalu tahan Spasi / klik / tombol SHOOT untuk mengisi tenaga.",
+      "Mobile: D-pad untuk bergerak; pad sentuh muncul otomatis di perangkat sentuh (B menyembunyikan / menampilkan).",
+      "Bidik dengan mouse lalu tahan Spasi / klik / tombol SHOOT untuk mengisi tenaga; lepas untuk menendang.",
     ]),
     section("Mekanik", [
       "Dribble \u2014 sentuh bola agar lengket di depan kaki saat bergerak.",
@@ -128,10 +128,14 @@ function helpBody(): HTMLElement {
       "Pass \u2014 E / PASS \u00b7 ganti pemain \u2014 Q / GANTI.",
     ]),
     section("Aturan", [
-      "Kick off: setelah gol tim yang kebobolan yang memulai.",
+      "Kick off: setelah gol, tim yang kebobolan yang memulai.",
       "Level selesai saat target gol tercapai; waktu habis tanpa target = gagal.",
-      "Friendly match: 90 detik vs bot, skor terbanyak menang.",
+      "Friendly match: 90 detik vs bot, skor terbanyak menang (seri bila sama).",
       "Rekor level terbaik disimpan di gamespace.v2.soccer.",
+    ]),
+    section("HUD", [
+      "LEVEL level campaign / FRIENDLY / ONLINE \u00b7 SKOR skor kedua tim \u00b7 TARGET gol kamu / target level.",
+      "WAKTU sisa detik \u00b7 BEST level terbaik \u00b7 STATUS fase pertandingan.",
     ]),
     section("Tombol", [
       "H bantuan \u00b7 C cheat \u00b7 P / Esc jeda \u00b7 R ulang \u00b7 I hint.",
@@ -140,7 +144,11 @@ function helpBody(): HTMLElement {
     ]),
     section("Pad sentuh", [
       "Muncul otomatis di perangkat sentuh (atau tekan B).",
-      "D-pad gerak, GANTI pindah pemain, PASS oper, SLIDE tekel, SHOOT tahan-lepas.",
+      "D-pad gerak, GANTI pindah pemain, PASS oper, SLIDE tekel, SHOOT tahan-lepas, HINT petunjuk.",
+    ]),
+    section("Private room", [
+      "2-4 pemain berbagi lapangan lewat satu kode undangan; kursi dibagi ke kedua tim (2 kursi = 1v1, 3 kursi = 2v1, 4 kursi = 2v2).",
+      "Kiper tetap dikendalikan bot; cheat nonaktif dan HUD menampilkan ONLINE.",
     ]),
   );
 }
@@ -157,6 +165,7 @@ export const miniSoccerGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 4,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "score", label: "SKOR", initial: "0 : 0" },

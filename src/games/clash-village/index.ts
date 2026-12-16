@@ -342,7 +342,7 @@ function helpBody(): HTMLElement {
     section("Campaign", [
       "Goal: build your village, raid the enemy, defend your base and grow every hall.",
       "100 handcrafted missions from the legacy campaign, then endless raids 101+.",
-      "Build -> Attack -> Defense -> Build: each raid is scored by destruction and stars.",
+      "Each round is Build -> Attack (or Defend) -> Report -> Build. Raids are scored by destruction and stars; a lost defense ends the campaign.",
       "Missions need a minimum star count and destruction percentage.",
     ]),
     section("Build", [
@@ -362,9 +362,14 @@ function helpBody(): HTMLElement {
       "Confidence becomes Verified after 3+ battles and 70% confidence.",
     ]),
     section("Controls", [
-      "Arrows/WASD move the cursor, Enter/Space confirms, A is the primary action.",
-      "G heatmap, T ranges, B GBIS, H help, C cheats, I hint, R restart, Ctrl+Z undo.",
-      "P/Esc pauses. The touch pad mirrors the cursor and A/B buttons.",
+      "Arrows or W/S/D move the cursor (D deploys all during a raid); Enter/Space confirms; A is the primary action.",
+      "G heatmap, T ranges, B GBIS, H help, C cheats, I hint, R restart, Ctrl+Z undo, Ctrl+Y redo.",
+      "P/Esc pauses. The touch pad mirrors the cursor, A/B, Heat, Range and Hint.",
+    ]),
+    section("HUD", [
+      "LEVEL: campaign level (101+ is endless) - BASE: HV home village, BB builder base, CC clan capital.",
+      "GOLD / ELIXIR / ARMY: stores and troops - ROUND: campaign round - BEST: best hall score.",
+      "GBIS: layout rating and grade - BATTLE: raid destruction, stars and seconds left.",
     ]),
     section("Progress", [
       "Progress and best score are stored under gamespace.v2.clash-village.",
@@ -385,6 +390,7 @@ export const clashVillageGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
       { key: "mode", label: "BASE", initial: "HV" },

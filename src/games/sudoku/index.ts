@@ -80,7 +80,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Mobile", [
       "Tap a cell, then tap a digit in the tray. The pad arrows move the selection.",
-      "The pad Notes, Erase and Hint buttons mirror the keyboard shortcuts.",
+      "The NOTES, ERASE and HINT keys under the tray mirror the keyboard shortcuts.",
     ]),
     section("Campaign", [
       "Clearing a level unlocks the next one. Level 101+ keeps going with generated puzzles.",
@@ -95,6 +95,7 @@ export const sudokuGame: GameDefinition = {
     name: "Sudoku",
     category: "puzzle",
     catLabel: "Puzzle",
+    pixelArt: true,
     description: "Fill the 9x9 grid so every row, column and box holds 1-9. 100 handcrafted levels, then endless 101+.",
     modes: ["solo"],
     layouts: ["single"],

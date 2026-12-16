@@ -96,6 +96,7 @@ export const blockFillGame: GameDefinition = {
     category: "puzzle",
     catLabel: "Puzzle",
     description: "Fill every cell with one stroke from start to finish. 100 handcrafted levels, then endless 101+.",
+    pixelArt: true,
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,

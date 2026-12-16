@@ -21,7 +21,16 @@ vi.mock("phaser", () => {
     setPosition(): this {
       return this;
     }
+    setSize(): this {
+      return this;
+    }
     setText(): this {
+      return this;
+    }
+    fillStyle(): this {
+      return this;
+    }
+    fillRect(): this {
       return this;
     }
     setFillStyle(): this {
@@ -53,9 +62,11 @@ vi.mock("phaser", () => {
       text: () => new Stub(),
       rectangle: () => new Stub(),
       circle: () => new Stub(),
+      tileSprite: () => new Stub(),
     };
     tweens = { add: () => ({ stop: () => undefined }) };
     scale = { width: 900, height: 640, on: () => undefined, off: () => undefined };
+    textures = { exists: () => false, createCanvas: () => null };
     keyboardHandlers = new Map<string, () => void>();
     input = {
       keyboard: {
@@ -153,6 +164,28 @@ describe("one-page-quest scene", () => {
     game.pause?.(false);
     game.restart?.();
     scene.update(32, 16);
+
+    // Adaptive layouts: compact portrait and short landscape re-render every
+    // view without a canvas (the stub scale is mutable).
+    const stage = (scene as unknown as { scale: { width: number; height: number } }).scale;
+    stage.width = 360;
+    stage.height = 640;
+    internals.render();
+    internals.session.start("scholar");
+    internals.render();
+    internals.session.cheat("win");
+    internals.render();
+    internals.session.setShopTab("apothecary");
+    internals.render();
+    internals.session.nextFight();
+    stage.width = 640;
+    stage.height = 360;
+    internals.render();
+    internals.session.cheat("win");
+    internals.render();
+    stage.width = 900;
+    stage.height = 640;
+    internals.render();
 
     game.destroy();
     shell.destroy();

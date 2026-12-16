@@ -1,11 +1,26 @@
 /*
  * Phaser view for Lane Rush. Rules, traffic and race state live in
  * logic.ts/session.ts; this file draws the scrolling road, traffic, player
- * cars and per-track HUD, and turns keyboard, pointer and touch-pad input
- * into session input.
+ * cars and per-track HUD with the shared pixel kit, and turns keyboard,
+ * pointer and touch-pad input into session input.
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import {
+  MIX,
+  VGA,
+  cartridge,
+  ditherEllipse,
+  fillPolygon,
+  hex,
+  pixelEllipse,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BASE_CY,
@@ -33,27 +48,39 @@ import {
   LaneRushSession,
 } from "./session";
 
+const C = cartridge("lane-rush");
+
+/* ------------------------------- VGA roles ------------------------------- */
+
+/** Road surface and the deep step used for shadows. */
+const ROAD = C.surface;
+const ROAD_DEEP = C.surfaceDeep;
+const EDGE = VGA.silver;
+const DASH = VGA.gray;
+const POST = VGA.gray;
+const POST_TOP = C.accent;
+const GLASS = VGA.navy;
+const HEADLIGHT = VGA.yellow;
+const TAILLIGHT = C.danger;
+const HINT = C.accent;
+const PANEL = VGA.black;
+const HP_BG = MIX.deepGray;
+const HP_GOOD = C.reward;
+const HP_MID = VGA.yellow;
+const HP_LOW = C.danger;
+const MUTED = hex(VGA.gray);
+const INK = hex(C.text);
+
 const HUD_INTERVAL_MS = 120;
 const RESULT_DELAY_MS = 650;
 
-const BACKGROUND = 0x0d1322;
-const ROAD = 0x1f2937;
-const ROAD_EDGE = 0xcbd5e1;
-const DASH = 0x94a3b8;
-const POST = 0x334155;
-const POST_LIGHT = 0xf59e0b;
-const CENTER = 0xf59e0b;
-const GLASS = 0x0b1020;
-const HEADLIGHT = 0xfef3c7;
-const TAILLIGHT = 0xef4444;
-const HINT = 0xfacc15;
-const PANEL = 0x0b0f1a;
-const HP_BG = 0x1e293b;
-const HP_GOOD = 0x34d399;
-const HP_MID = 0xfbbf24;
-const HP_LOW = 0xef4444;
-const MUTED = "#94a3b8";
-const INK = "#e5e7eb";
+/** Whole-board polygon for the alpha tints (weather, hit flash, hint). */
+const BOARD_POLY: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [TRACK_W, 0],
+  [TRACK_W, BOARD_H],
+  [0, BOARD_H],
+];
 
 interface WorldMetrics {
   originX: number;
@@ -80,9 +107,85 @@ export interface LaneRushSceneHooks {
   onCheats: () => void;
 }
 
-function hexToNumber(hex: string, fallback: number): number {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  return Number.isFinite(value) ? value : fallback;
+/* -------------------------------- sprites -------------------------------- */
+
+/** Darker VGA partner for a body colour, used as the roof shade. */
+const SHADES: Readonly<Record<number, number>> = {
+  [VGA.red]: VGA.maroon,
+  [VGA.maroon]: MIX.deepMaroon,
+  [VGA.green]: MIX.deepGreen,
+  [VGA.lime]: VGA.green,
+  [VGA.purple]: MIX.deepPurple,
+  [VGA.magenta]: VGA.purple,
+  [VGA.yellow]: VGA.olive,
+  [VGA.olive]: MIX.deepOlive,
+  [VGA.cyan]: VGA.teal,
+  [VGA.teal]: MIX.deepTeal,
+  [VGA.blue]: VGA.navy,
+  [VGA.navy]: MIX.deepNavy,
+  [VGA.gray]: MIX.inkMuted,
+  [VGA.silver]: VGA.gray,
+  [VGA.white]: VGA.silver,
+  [MIX.brown]: MIX.deepOlive,
+  [MIX.brownLight]: MIX.brown,
+  [MIX.silverLight]: VGA.silver,
+  [MIX.inkMuted]: MIX.deepGray,
+  [MIX.deepGray]: VGA.black,
+  [MIX.night]: VGA.black,
+};
+
+function shadeOf(color: number): number {
+  return SHADES[color] ?? MIX.inkMuted;
+}
+
+/**
+ * Top-down vehicle sprite, nine columns wide: bumper, lights, cabin glass and
+ * wheels. Cargo rows stretch the body for trucks and buses; a 5x stamp keeps
+ * a car about one lane wide.
+ */
+function rigRows(cargo: readonly string[] = []): readonly string[] {
+  return [
+    "...KKK...",
+    "..KHwHK..",
+    ".KKwwwKK.",
+    "KKwwwwwKK",
+    "KKwwwwwKK",
+    ".KwwwwwK.",
+    ".KGGGGGK.",
+    ".KBBBBBK.",
+    ".KBBBBBK.",
+    ".KGGGGGK.",
+    ...cargo,
+    ".KGGGGGK.",
+    "KKwwwwwKK",
+    "KKwwwwwKK",
+    ".KRwRwRK.",
+    "..KKKKK..",
+  ];
+}
+
+const CAR_ROWS = rigRows();
+const TRUCK_ROWS = rigRows(Array.from({ length: 6 }, () => ".KBBBBBK."));
+const BUS_ROWS = rigRows(
+  Array.from({ length: 10 }, (_, i) => (i % 3 === 2 ? ".KBBBBBK." : ".KGGGGGK.")),
+);
+const SPRITE_SCALE = 5;
+
+function trafficRows(id: string): readonly string[] {
+  if (id === "truck") return TRUCK_ROWS;
+  if (id === "bus") return BUS_ROWS;
+  return CAR_ROWS;
+}
+
+function carPalette(color: number): Record<string, number> {
+  return {
+    K: VGA.black,
+    w: color,
+    B: shadeOf(color),
+    G: GLASS,
+    H: HEADLIGHT,
+    R: TAILLIGHT,
+  };
 }
 
 export class LaneRushScene extends Phaser.Scene {
@@ -117,17 +220,14 @@ export class LaneRushScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BACKGROUND);
+    this.cameras.main.setBackgroundColor(C.field);
     this.world = this.add.container(0, 0);
     this.tracks = [this.createTrackView(), this.createTrackView()];
     this.countText = this.add
       .text(0, 0, "", {
-        fontFamily: "system-ui, sans-serif",
-        fontStyle: "bold",
-        fontSize: "92px",
-        color: "#f5f7fa",
-        stroke: "#0b0d10",
-        strokeThickness: 8,
+        ...pixelTextStyle(40, hex(VGA.white), { family: "display", bold: true }),
+        stroke: hex(VGA.black),
+        strokeThickness: 6,
       })
       .setOrigin(0.5)
       .setVisible(false);
@@ -494,23 +594,12 @@ export class LaneRushScene extends Phaser.Scene {
     const player = this.add.graphics();
     const fx = this.add.graphics();
     const ui = this.add.graphics();
-    const textStyle = { fontFamily: "monospace", fontSize: "11px", color: MUTED };
-    const name = this.add.text(12, 8, "", {
-      fontFamily: "monospace",
-      fontStyle: "bold",
-      fontSize: "12px",
-      color: INK,
-    });
-    const ride = this.add.text(12, 26, "", textStyle);
+    const name = this.add.text(12, 8, "", { ...pixelTextStyle(12, INK, { bold: true }) });
+    const ride = this.add.text(12, 26, "", pixelTextStyle(12, MUTED));
     const dist = this.add
-      .text(TRACK_W - 12, 8, "", {
-        fontFamily: "monospace",
-        fontStyle: "bold",
-        fontSize: "13px",
-        color: INK,
-      })
+      .text(TRACK_W - 12, 8, "", { ...pixelTextStyle(14, INK, { bold: true }) })
       .setOrigin(1, 0);
-    const spd = this.add.text(TRACK_W - 12, 26, "", textStyle).setOrigin(1, 0);
+    const spd = this.add.text(TRACK_W - 12, 26, "", pixelTextStyle(12, MUTED)).setOrigin(1, 0);
     container.add([road, hint, cars, player, fx, ui, name, ride, dist, spd]);
     this.world?.add(container);
     return { container, road, hint, cars, player, fx, ui, name, ride, dist, spd };
@@ -540,8 +629,7 @@ export class LaneRushScene extends Phaser.Scene {
       this.drawTrackUi(view, racer, index);
       view.fx.clear();
       if (fx.flash > 0) {
-        view.fx.fillStyle(TAILLIGHT, fx.flash * 0.28);
-        view.fx.fillRect(0, 0, TRACK_W, BOARD_H);
+        fillPolygon(view.fx, BOARD_POLY, VGA.red, fx.flash * 0.28);
       }
     }
 
@@ -553,13 +641,13 @@ export class LaneRushScene extends Phaser.Scene {
           .setText(String(Math.max(1, Math.ceil(run.cd))))
           .setVisible(true)
           .setAlpha(1)
-          .setColor("#f5f7fa");
+          .setColor(hex(VGA.white));
       } else if (run.phase === "race" && run.goT > 0) {
         count
           .setText("GO!")
           .setVisible(true)
           .setAlpha(Math.min(1, run.goT / 0.4))
-          .setColor("#4ade80");
+          .setColor(hex(VGA.lime));
       } else {
         count.setVisible(false);
       }
@@ -569,33 +657,26 @@ export class LaneRushScene extends Phaser.Scene {
   private drawRoad(view: TrackView, racer: Racer, level: LaneRushLevel): void {
     const g = view.road;
     g.clear();
-    g.fillStyle(BACKGROUND, 1);
-    g.fillRect(0, 0, TRACK_W, BOARD_H);
-    g.fillStyle(ROAD, 1);
-    g.fillRect(ROAD_X, 0, 360, BOARD_H);
-    g.fillStyle(ROAD_EDGE, 0.5);
-    g.fillRect(ROAD_X + 4, 0, 3, BOARD_H);
-    g.fillRect(ROAD_X + 353, 0, 3, BOARD_H);
+    pixelRect(g, 0, 0, TRACK_W, BOARD_H, C.field);
+    pixelRect(g, ROAD_X, 0, 360, BOARD_H, ROAD);
+    pixelRect(g, ROAD_X + 4, 0, 3, BOARD_H, EDGE);
+    pixelRect(g, ROAD_X + 353, 0, 3, BOARD_H, EDGE);
     if (level.twoWay) {
-      g.fillStyle(CENTER, 0.55);
-      g.fillRect(236, 0, 3, BOARD_H);
-      g.fillRect(242, 0, 3, BOARD_H);
+      pixelRect(g, 236, 0, 3, BOARD_H, VGA.olive);
+      pixelRect(g, 242, 0, 3, BOARD_H, VGA.olive);
     }
 
     const scroll = racer.d * PX_PER_M;
     const dashOffset = ((scroll % 80) + 80) % 80;
-    g.fillStyle(DASH, 0.3);
     for (const x of level.twoWay ? [150, 330] : [150, 240, 330]) {
-      for (let y = -80 + dashOffset; y < BOARD_H; y += 80) g.fillRect(x - 2, y, 4, 34);
+      for (let y = -80 + dashOffset; y < BOARD_H; y += 80) pixelRect(g, x - 2, y, 4, 34, DASH);
     }
 
     const postOffset = ((scroll % 160) + 160) % 160;
     for (let y = -160 + postOffset; y < BOARD_H; y += 160) {
       for (const x of [30, 444]) {
-        g.fillStyle(POST, 1);
-        g.fillRect(x, y, 6, 16);
-        g.fillStyle(POST_LIGHT, 0.8);
-        g.fillRect(x, y, 6, 5);
+        pixelRect(g, x, y, 6, 16, POST);
+        pixelRect(g, x, y, 6, 5, POST_TOP);
       }
     }
 
@@ -603,24 +684,39 @@ export class LaneRushScene extends Phaser.Scene {
     if (finishY > -30 && finishY < BOARD_H + 30) {
       for (let row = 0; row < 2; row += 1) {
         for (let column = 0; column < 18; column += 1) {
-          g.fillStyle((column + row) % 2 ? 0x111827 : 0xe5e7eb, 1);
-          g.fillRect(ROAD_X + column * 20, finishY + row * 10 - 10, 20, 10);
+          pixelRect(
+            g,
+            ROAD_X + column * 20,
+            finishY + row * 10 - 10,
+            20,
+            10,
+            (column + row) % 2 ? VGA.black : VGA.white,
+          );
         }
       }
     }
 
     // Weather tint (visual only; the legacy rules never change physics).
     if (level.weather === "fog") {
-      g.fillStyle(0xcbd5e1, 0.09);
-      g.fillRect(0, 0, TRACK_W, BOARD_H);
+      fillPolygon(g, BOARD_POLY, VGA.silver, 0.09);
     } else if (level.weather === "night") {
-      g.fillStyle(0x020617, 0.22);
-      g.fillRect(0, 0, TRACK_W, BOARD_H);
+      fillPolygon(g, BOARD_POLY, MIX.deepNavy, 0.22);
     } else if (level.weather === "rain") {
-      g.lineStyle(1, 0x93c5fd, 0.16);
       const rainOffset = ((scroll * 2) % 46 + 46) % 46;
       for (let y = -46 + rainOffset; y < BOARD_H; y += 46) {
-        for (let x = 70 + ((y * 7) % 40); x < 420; x += 84) g.lineBetween(x, y, x - 6, y + 14);
+        for (let x = 70 + ((y * 7) % 40); x < 420; x += 84) {
+          fillPolygon(
+            g,
+            [
+              [x, y],
+              [x + 1, y],
+              [x - 5, y + 14],
+              [x - 6, y + 14],
+            ],
+            MIX.silverLight,
+            0.16,
+          );
+        }
       }
     }
   }
@@ -650,116 +746,63 @@ export class LaneRushScene extends Phaser.Scene {
     rotation: number,
     alpha: number,
   ): void {
+    if (alpha <= 0.2) return;
     const type = TRAFFIC[car.t] ?? TRAFFIC[0];
-    const color = hexToNumber(car.col, 0x94a3b8);
-    const w = type.w;
-    const hgt = type.h;
+    const color = snapToPalette(car.col);
+    const body = alpha < 0.6 ? shadeOf(color) : color;
+    pixelEllipse(
+      g,
+      Math.round(x) + 1,
+      Math.round(y) + 4,
+      (type.w + 6) / 2,
+      type.h * 0.45,
+      ROAD_DEEP,
+    );
     g.save();
-    g.translateCanvas(x, y);
+    g.translateCanvas(Math.round(x), Math.round(y));
     g.rotateCanvas(rotation);
-    g.fillStyle(0x000000, 0.3 * alpha);
-    g.fillEllipse(1, 4, w + 6, hgt * 0.9);
-    g.fillStyle(color, alpha);
-    g.fillRoundedRect(-w / 2, -hgt / 2, w, hgt, 9);
-    g.lineStyle(1.5, 0x0b1020, 0.7 * alpha);
-    g.strokeRoundedRect(-w / 2, -hgt / 2, w, hgt, 9);
-
-    if (type.id === "truck") {
-      g.fillStyle(0xcbd5e1, alpha);
-      g.fillRoundedRect(-w / 2 + 2, -hgt / 2 + 24, w - 4, hgt - 28, 6);
-      g.fillStyle(GLASS, 0.6 * alpha);
-      g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 8, w - 10, 10, 3);
-    } else if (type.id === "bus") {
-      for (let row = 0; row < 5; row += 1) {
-        g.fillStyle(GLASS, 0.5 * alpha);
-        g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 12 + row * 22, w - 10, 12, 3);
-      }
-    } else if (type.id === "pickup") {
-      g.fillStyle(GLASS, 0.6 * alpha);
-      g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 10, w - 10, 11, 3);
-      g.fillStyle(GLASS, 0.28 * alpha);
-      g.fillRoundedRect(-w / 2 + 4, -hgt / 2 + 30, w - 8, hgt - 38, 4);
-    } else if (type.id === "van") {
-      g.fillStyle(GLASS, 0.6 * alpha);
-      g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 9, w - 10, 12, 3);
-      g.fillStyle(0xffffff, 0.14 * alpha);
-      g.fillRoundedRect(-w / 2 + 6, -hgt / 2 + 28, w - 12, hgt - 40, 4);
-    } else {
-      g.fillStyle(GLASS, 0.6 * alpha);
-      g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 10, w - 10, 12, 3);
-      g.fillStyle(GLASS, 0.45 * alpha);
-      g.fillRoundedRect(-w / 2 + 5, hgt / 2 - 19, w - 10, 9, 3);
-    }
+    stampSprite(g, trafficRows(type.id), carPalette(body), 0, 0, SPRITE_SCALE);
 
     if (type.id === "taxi") {
-      g.fillStyle(0x111827, alpha);
-      g.fillRect(-7, -4, 14, 9);
-      g.fillStyle(0xfde68a, alpha);
-      g.fillRect(-5, -2, 10, 5);
+      pixelRect(g, -7, -4, 14, 9, VGA.black);
+      pixelRect(g, -5, -2, 10, 5, VGA.yellow);
     }
     if (type.id === "police") {
-      g.fillStyle(0x111827, 0.8 * alpha);
-      g.fillRect(-10, -hgt / 2 + 24, 20, 7);
-      g.fillStyle(TAILLIGHT, alpha);
-      g.fillRect(-8, -hgt / 2 + 25.5, 7, 4);
-      g.fillStyle(0x3b82f6, alpha);
-      g.fillRect(1, -hgt / 2 + 25.5, 7, 4);
+      pixelRect(g, -10, -type.h / 2 + 24, 20, 7, VGA.black);
+      pixelRect(g, -8, -type.h / 2 + 25, 7, 4, TAILLIGHT);
+      pixelRect(g, 1, -type.h / 2 + 25, 7, 4, VGA.blue);
     }
-
-    g.fillStyle(HEADLIGHT, alpha);
-    g.fillRect(-w / 2 + 3, -hgt / 2 + 2, 8, 4);
-    g.fillRect(w / 2 - 11, -hgt / 2 + 2, 8, 4);
-    g.fillStyle(TAILLIGHT, alpha);
-    g.fillRect(-w / 2 + 3, hgt / 2 - 6, 8, 4);
-    g.fillRect(w / 2 - 11, hgt / 2 - 6, 8, 4);
     g.restore();
   }
 
-  private drawPlayer(
-    view: TrackView,
-    racer: Racer,
-    mine: boolean,
-    time: number,
-  ): void {
+  private drawPlayer(view: TrackView, racer: Racer, mine: boolean, time: number): void {
     const g = view.player;
     g.clear();
     const ride = rideById(racer.vehicle);
-    const color = hexToNumber(ride.col, 0x6366f1);
+    const color = snapToPalette(ride.col);
     let alpha = 1;
     if (racer.wreck) alpha = 0.92;
     else if (racer.inv > 0) alpha = Math.floor(time / 90) % 2 ? 0.45 : 0.9;
+    const body = alpha < 0.7 ? shadeOf(color) : color;
     const w = ride.w;
     const hgt = ride.h;
 
     g.save();
-    g.translateCanvas(racer.x, racer.py);
+    g.translateCanvas(Math.round(racer.x), Math.round(racer.py));
     g.rotateCanvas(Phaser.Math.DegToRad(racer.ang));
     if (mine) {
-      g.fillStyle(0x6366f1, 0.18);
-      g.fillEllipse(0, 4, w + 20, hgt + 16);
+      ditherEllipse(g, 0, 4, (w + 20) / 2, (hgt + 16) / 2, MIX.deepNavy);
     }
-    g.fillStyle(0x111827, 0.85 * alpha);
-    g.fillRoundedRect(-w / 2 - 3, hgt / 2 - 10, w + 6, 6, 3);
-    g.fillStyle(color, alpha);
-    g.fillRoundedRect(-w / 2, -hgt / 2, w, hgt, 9);
-    g.lineStyle(mine ? 1.5 : 1, 0x0b1020, 0.8 * alpha);
-    g.strokeRoundedRect(-w / 2, -hgt / 2, w, hgt, 9);
-    g.fillStyle(0xffffff, 0.8 * alpha);
-    g.fillRect(-7, -hgt / 2 + 6, 5, hgt - 12);
-    g.fillRect(2, -hgt / 2 + 6, 5, hgt - 12);
-    g.fillStyle(GLASS, 0.65 * alpha);
-    g.fillRoundedRect(-w / 2 + 5, -hgt / 2 + 9, w - 10, 12, 3);
-    g.fillStyle(GLASS, 0.5 * alpha);
-    g.fillRoundedRect(-w / 2 + 5, hgt / 2 - 18, w - 10, 9, 3);
-    g.fillStyle(HEADLIGHT, alpha);
-    g.fillRect(-w / 2 + 3, -hgt / 2 + 2, 8, 4);
-    g.fillRect(w / 2 - 11, -hgt / 2 + 2, 8, 4);
-    g.fillStyle(TAILLIGHT, alpha);
-    g.fillRect(-w / 2 + 3, hgt / 2 - 6, 8, 4);
-    g.fillRect(w / 2 - 11, hgt / 2 - 6, 8, 4);
+    pixelRect(g, -w / 2 - 3, hgt / 2 - 10, w + 6, 6, VGA.black);
+    stampSprite(g, CAR_ROWS, carPalette(body), 0, 0, SPRITE_SCALE);
+    if (mine) {
+      const stripe = Math.max(8, hgt - 12);
+      pixelRect(g, -7, -stripe / 2, 5, stripe, VGA.white);
+      pixelRect(g, 2, -stripe / 2, 5, stripe, VGA.white);
+    }
     if (racer.wreck) {
-      g.fillStyle(0xef4444, 0.35);
-      g.fillCircle(0, 0, Math.max(w, hgt) * 0.45);
+      const radius = Math.max(w, hgt) * 0.45;
+      ditherEllipse(g, 0, 0, radius, radius, VGA.red, { cellX: 4, cellY: 4 });
     }
     g.restore();
   }
@@ -774,14 +817,26 @@ export class LaneRushScene extends Phaser.Scene {
       const y = BASE_CY - (row.d - racer.d) * PX_PER_M;
       if (y < -40 || y > BOARD_H + 40) continue;
       const x = laneX(row.lane);
-      g.fillStyle(HINT, 0.12);
-      g.fillRect(x - LANE_W / 2 + 8, y - 22, LANE_W - 16, 44);
-      g.lineStyle(1.5, HINT, 0.65);
-      g.strokeRect(x - LANE_W / 2 + 8, y - 22, LANE_W - 16, 44);
-      if (previous) {
-        g.lineStyle(2, HINT, 0.45);
-        g.lineBetween(previous.x, previous.y, x, y);
-      }
+      const left = x - LANE_W / 2 + 8;
+      const top = y - 22;
+      const width = LANE_W - 16;
+      const height = 44;
+      fillPolygon(
+        g,
+        [
+          [left, top],
+          [left + width, top],
+          [left + width, top + height],
+          [left, top + height],
+        ],
+        HINT,
+        0.12,
+      );
+      pixelRect(g, left, top, width, 2, HINT);
+      pixelRect(g, left, top + height - 2, width, 2, HINT);
+      pixelRect(g, left, top, 2, height, HINT);
+      pixelRect(g, left + width - 2, top, 2, height, HINT);
+      if (previous) pixelLine(g, previous.x, previous.y, x, y, VGA.olive, 2);
       previous = { x, y };
     }
   }
@@ -789,14 +844,23 @@ export class LaneRushScene extends Phaser.Scene {
   private drawTrackUi(view: TrackView, racer: Racer, index: number): void {
     const g = view.ui;
     g.clear();
-    g.fillStyle(PANEL, 0.85);
-    g.fillRect(0, 0, TRACK_W, 46);
-    g.fillStyle(HP_BG, 1);
-    g.fillRoundedRect(170, 14, 120, 8, 4);
+    pixelRect(g, 0, 0, TRACK_W, 46, PANEL);
+    pixelRect(g, 0, 44, TRACK_W, 2, MIX.inkMuted);
+    wellRect(g, 170, 14, 120, 8, HP_BG, {
+      light: VGA.black,
+      dark: VGA.gray,
+      thickness: 1,
+    });
     const fraction = clamp(racer.hp / Math.max(1, racer.maxHp), 0, 1);
     if (fraction > 0) {
-      g.fillStyle(fraction > 0.5 ? HP_GOOD : fraction > 0.25 ? HP_MID : HP_LOW, 1);
-      g.fillRoundedRect(170, 14, Math.max(2, 120 * fraction), 8, 4);
+      pixelRect(
+        g,
+        171,
+        15,
+        Math.max(1, 118 * fraction),
+        6,
+        fraction > 0.5 ? HP_GOOD : fraction > 0.25 ? HP_MID : HP_LOW,
+      );
     }
 
     const ride = rideById(racer.vehicle);

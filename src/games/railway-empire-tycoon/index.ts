@@ -71,8 +71,10 @@ function helpBody(): HTMLElement {
       "Menang jika semua kota terhubung dan sisa anggaran >= target. Gagal jika anggaran habis atau target tidak mungkin tercapai.",
     ]),
     section("Kontrol", [
-      "Klik papan untuk membangun rel.",
+      "Klik sel di peta: kursor pindah ke sel itu dan rel langsung dibangun bila sel valid.",
       "Panah / WASD memindah kursor, Enter atau Spasi membangun rel di kursor.",
+      "Bar BANGUN REL di bawah peta juga membangun di posisi kursor.",
+      "Frame kursor hijau = boleh dibangun, merah = tidak bisa, abu-abu = level selesai.",
       "Pad sentuh: arah untuk memindah kursor, Bangun untuk membangun.",
       "R ulangi level, H bantuan, C cheat, P jeda, B tampilkan/sembunyikan pad.",
     ]),
@@ -100,6 +102,7 @@ export const railwayEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "scenario", label: "SKENARIO", initial: "-" },

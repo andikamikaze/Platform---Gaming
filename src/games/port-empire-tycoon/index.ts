@@ -76,8 +76,9 @@ function helpBody(): HTMLElement {
     section("Controls", [
       "Build Crane / Build Warehouse - invest (costs scale per level).",
       "Next Day - resolve cargo, upkeep, new ships and the rival's move.",
-      "1 crane · 2 warehouse · Space/Enter next day · R restart · N next level.",
+      "1 crane · 2 warehouse · Space/Enter next day (or next level when the level is over) · R restart · N next level when the level is over.",
       "H help · C cheats · P pause · Esc closes dialogs.",
+      "On touch screens use the pad buttons: Crane, Warehouse and Next Day.",
     ]),
     section("Campaign", [
       "Winning unlocks the next level and saves your best money. Cheats mark the level and skip saving.",
@@ -98,6 +99,7 @@ export const portEmpireTycoonGame: GameDefinition = {
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
+    pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
       { key: "day", label: "DAY", initial: "0/10" },

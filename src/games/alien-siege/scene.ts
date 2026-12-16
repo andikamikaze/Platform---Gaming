@@ -2,9 +2,31 @@
  * Phaser battlefield for Alien Siege. All rules live in logic.ts and all
  * campaign state in session.ts; this file draws the 64x44 world, drives the
  * camera and turns pointer, keyboard and touch-pad input into player actions.
+ * Rendering goes through the shared pixel kit: stamped unit sprites, beveled
+ * building blocks, segmented meters and stepped telegraphs (no alpha tints).
  */
 import Phaser from "phaser";
 import { createAudioContext } from "../../core/audio/unlock";
+import {
+  DITHER,
+  MIX,
+  VGA,
+  bevelRect,
+  cartridge,
+  ditherFill,
+  ditherPolygon,
+  fillPolygon,
+  hex,
+  patternTexture,
+  pixelEllipse,
+  pixelEllipseOutline,
+  pixelLine,
+  pixelRect,
+  pixelTextStyle,
+  snapToPalette,
+  stampSprite,
+  wellRect,
+} from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BUILD_IDS,
@@ -23,7 +45,6 @@ import {
   type GameState,
   type PlayerAction,
   type ResourceKey,
-  RESOURCE_COLOR,
   RESOURCE_KEYS,
   RESOURCE_LABEL,
   availablePower,
@@ -37,11 +58,122 @@ import {
 } from "./logic";
 import { AlienSiegeSession, type AlienSiegeResult } from "./session";
 
-const BG = 0x0b1016;
-const HUMAN_COLORS = [0x38bdf8, 0x4ade80];
-const ALIEN_COLORS: Record<string, number> = { l: 0xfb923c, s: 0x2dd4bf, a: 0xe879f9 };
+const C = cartridge("alien-siege");
 
-const COLOR_RES: Record<ResourceKey, string> = RESOURCE_COLOR as Record<ResourceKey, string>;
+/* Cartridge identity plus the VGA steps the night siege arena is built from. */
+const COL = {
+  field: C.field,
+  fieldDeep: C.fieldDeep,
+  surface: C.surface,
+  surfaceDeep: C.surfaceDeep,
+  ink: C.ink,
+  paper: C.paper,
+  accent: C.accent,
+  rival: C.rival,
+  danger: C.danger,
+  reward: C.reward,
+  prop: C.prop,
+  text: C.text,
+  water: VGA.navy,
+  waterLight: VGA.blue,
+  rock: MIX.inkMuted,
+  rockLight: VGA.gray,
+  grid: MIX.deepNavy,
+  alien: C.rival,
+  alienDeep: MIX.deepPurple,
+  boss: VGA.yellow,
+} as const;
+
+const humanColor = (owner: number): number => (owner === 1 ? VGA.cyan : C.accent);
+const humanDeep = (owner: number): number => (owner === 1 ? MIX.deepTeal : MIX.deepGreen);
+
+const COLOR_RES: Record<ResourceKey, number> = {
+  e: VGA.yellow,
+  m: VGA.silver,
+  c: VGA.lime,
+  f: MIX.brown,
+  b: VGA.magenta,
+  d: VGA.cyan,
+};
+
+/* Character-grid stamps keep every unit shape-coded per side and class. */
+const STAMP_INF: readonly string[] = [
+  "..A..",
+  ".AAA.",
+  ".AWA.",
+  "..A..",
+  ".AAA.",
+  "..A..",
+  ".A.A.",
+];
+const STAMP_VEH: readonly string[] = [
+  ".AAAAAAA.",
+  "AAAAAAAAA",
+  "AAWWAAAAA",
+  "AAAAAAAAA",
+  ".DDDDDDD.",
+  ".D.D.D.D.",
+];
+const STAMP_NAV: readonly string[] = [
+  "....A....",
+  "..AAAAA..",
+  ".AAAAAAA.",
+  "AAAAAAAAA",
+  ".DDDDDDD.",
+];
+const STAMP_AIR: readonly string[] = [
+  "....A....",
+  "...AAA...",
+  "..AAAAA..",
+  "AAAAAAAAA",
+  ".AA...AA.",
+  "...A.A...",
+];
+const STAMP_ROB: readonly string[] = [
+  ".AAAAA.",
+  ".AWAWA.",
+  ".AAAAA.",
+  "..AAA..",
+  ".A...A.",
+];
+const STAMP_ALIEN_GROUND: readonly string[] = [
+  "A.A...A.A",
+  ".A.A.A.A.",
+  "..AAAAA..",
+  ".AAWAWAA.",
+  "..AAAAA..",
+  ".A.A.A.A.",
+];
+const STAMP_ALIEN_SEA: readonly string[] = [
+  "...AAA...",
+  ".AAAAAAA.",
+  "AAAAAAAAA",
+  ".AA.AA.AA",
+];
+const STAMP_ALIEN_AIR: readonly string[] = [
+  "A.......A",
+  ".AA...AA.",
+  "..AAAAA..",
+  "...AAA...",
+  "..A.A.A..",
+];
+
+const stampPalette = (main: number, deep: number): Record<string, number> => ({
+  A: main,
+  D: deep,
+  W: VGA.white,
+});
+
+function stampRows(e: Entity, d: EntityDef): readonly string[] {
+  if (e.tm === "h") {
+    if (d.cl === "inf") return STAMP_INF;
+    if (d.cl === "veh") return STAMP_VEH;
+    if (d.cl === "nav") return STAMP_NAV;
+    if (d.cl === "air") return STAMP_AIR;
+    return STAMP_ROB;
+  }
+  return d.d === "s" ? STAMP_ALIEN_SEA : d.d === "a" ? STAMP_ALIEN_AIR : STAMP_ALIEN_GROUND;
+}
 
 export type MenuKind = "build" | "defense" | "units" | "research" | "powers";
 
@@ -101,6 +233,7 @@ export class AlienSiegeScene extends Phaser.Scene {
   private toastText!: Phaser.GameObjects.Text;
   private selectText!: Phaser.GameObjects.Text;
   private speedText!: Phaser.GameObjects.Text;
+  private baseText!: Phaser.GameObjects.Text;
 
   private selection = new Set<number>();
   private groups: Record<string, number[]> = {};
@@ -119,7 +252,7 @@ export class AlienSiegeScene extends Phaser.Scene {
   private miniClock = 0;
   private miniRect = { x: 0, y: 0, w: 128, h: 88 };
   private moveKeys: Record<string, Phaser.Input.Keyboard.Key> | null = null;
-  private pingColor = "#e5e9f0";
+  private pingColor: number = VGA.white;
   private pingAt = 0;
   private pingPos = { x: 0, y: 0 };
   private audio: AudioContext | null = null;
@@ -140,7 +273,11 @@ export class AlienSiegeScene extends Phaser.Scene {
   /* ------------------------------- lifecycle ------------------------------- */
 
   create(): void {
-    this.cameras.main.setBackgroundColor(BG);
+    this.cameras.main.setBackgroundColor(COL.fieldDeep);
+    this.add
+      .tileSprite(0, 0, MW * TS, MH * TS, patternTexture(this, "as-night-field", COL.field, COL.fieldDeep, DITHER.check25, 4))
+      .setOrigin(0, 0)
+      .setDepth(-1);
     this.entityLayer = this.add.graphics().setDepth(20);
     this.fxLayer = this.add.graphics().setDepth(30);
     this.miniDots = this.add.graphics().setDepth(102).setScrollFactor(0);
@@ -708,13 +845,13 @@ export class AlienSiegeScene extends Phaser.Scene {
       order = { k: "move", x: wx, y: wy };
     }
     this.session.apply({ t: "order", ids: units.map((e) => e.id), o: order });
-    this.pingsPush(wx, wy, order.k === "atk" ? "#f87171" : "#e5e9f0");
+    this.pingsPush(wx, wy, order.k === "atk" ? VGA.red : VGA.white);
     this.sfx("ui");
     this.commandMode = "";
     this.refreshUi();
   }
 
-  private pingsPush(x: number, y: number, c: string): void {
+  private pingsPush(x: number, y: number, c: number): void {
     this.pingColor = c;
     this.pingAt = this.time.now;
     this.pingPos = { x, y };
@@ -742,7 +879,7 @@ export class AlienSiegeScene extends Phaser.Scene {
     if (mode === "amove" || mode === "patrol") {
       const units = this.selectedUnits();
       this.session.apply({ t: "order", ids: units.map((e) => e.id), o: { k: mode, x: wx, y: wy } });
-      this.pingsPush(wx, wy, "#fbbf24");
+      this.pingsPush(wx, wy, VGA.yellow);
     } else if (mode === "rally") {
       const target = this.selectedEntities()[0];
       if (target) this.session.apply({ t: "rally", b: target.id, x: Math.round(wx), y: Math.round(wy) });
@@ -953,6 +1090,8 @@ export class AlienSiegeScene extends Phaser.Scene {
     this.terrainKey = `as-terrain-${this.levelIndex}`;
     this.miniKey = `as-mini-${this.levelIndex}`;
 
+    // The ground itself is the cached night-field dither tilesprite; this
+    // per-level texture only stamps water, rock and the 2px survey grid.
     const g = this.add.graphics();
     const mini = this.add.graphics();
     for (let y = 0; y < MH; y += 1) {
@@ -961,31 +1100,25 @@ export class AlienSiegeScene extends Phaser.Scene {
         const px = x * TS;
         const py = y * TS;
         if (tile === 1) {
-          g.fillStyle(0x0a2236, 1);
-          g.fillRect(px, py, TS, TS);
-          g.fillStyle(0x7db4dc, 0.05);
-          g.fillRect(px, py, TS, TS * 0.45);
-          mini.fillStyle(0x0a2236, 1);
+          pixelRect(g, px, py, TS, TS, COL.water);
+          ditherFill(g, px, py, TS, 10, COL.water, COL.waterLight, DITHER.check25, 2);
+          pixelRect(mini, x * 2, y * 2, 2, 2, COL.water);
         } else if (tile === 2) {
-          g.fillStyle(0x18222e, 1);
-          g.fillRect(px, py, TS, TS);
-          g.fillStyle(0x273442, 1);
-          g.fillRect(px + 2, py + 2, TS - 5, TS - 6);
-          mini.fillStyle(0x273442, 1);
+          bevelRect(g, px + 1, py + 1, TS - 2, TS - 2, {
+            fill: COL.rock,
+            light: COL.rockLight,
+            dark: VGA.black,
+            thickness: 2,
+          });
+          ditherFill(g, px + 3, py + 3, TS - 6, TS - 6, COL.rock, MIX.deepGray, DITHER.check25, 4);
+          pixelRect(mini, x * 2, y * 2, 2, 2, COL.rock);
         } else {
-          g.fillStyle(0x131c26, 1);
-          g.fillRect(px, py, TS, TS);
-          g.fillStyle(0xffffff, 0.03);
-          g.fillRect(px, py, TS, 1);
-          g.fillRect(px, py, 1, TS);
-          mini.fillStyle(0x131c26, 1);
+          pixelRect(mini, x * 2, y * 2, 2, 2, COL.fieldDeep);
         }
-        mini.fillRect(x * 2, y * 2, 2, 2);
       }
     }
-    g.lineStyle(1, 0xffffff, 0.025);
-    for (let x = 0; x <= MW; x += 1) g.lineBetween(x * TS, 0, x * TS, MH * TS);
-    for (let y = 0; y <= MH; y += 1) g.lineBetween(0, y * TS, MW * TS, y * TS);
+    for (let x = 0; x <= MW; x += 1) pixelRect(g, x * TS, 0, 1, MH * TS, COL.grid);
+    for (let y = 0; y <= MH; y += 1) pixelRect(g, 0, y * TS, MW * TS, 1, COL.grid);
     g.generateTexture(this.terrainKey, MW * TS, MH * TS);
     g.destroy();
     mini.generateTexture(this.miniKey, 128, 88);
@@ -1010,94 +1143,141 @@ export class AlienSiegeScene extends Phaser.Scene {
 
   private drawBuilding(g: Phaser.GameObjects.Graphics, e: Entity, d: EntityDef): void {
     const size = (d.sz ?? 1) * TS;
+    const half = size / 2;
+    const left = Math.round(e.x - half);
+    const top = Math.round(e.y - half);
+    const cx = Math.round(e.x);
+    const cy = Math.round(e.y);
     const human = e.tm === "h";
-    const color = human ? HUMAN_COLORS[e.o] ?? HUMAN_COLORS[0]! : 0xfb7185;
-    const alpha = e.prog >= 1 ? 0.95 : 0.55;
-    g.fillStyle(0x000000, 0.35);
-    g.fillEllipse(e.x + 4, e.y + size * 0.18, size * 0.9, size * 0.4);
-    g.fillStyle(color, alpha);
-    g.fillRoundedRect(e.x - size / 2 + 2, e.y - size / 2 + 2, size - 4, size - 4, 7);
-    g.lineStyle(1.5, 0x0f172a, 0.8);
-    g.strokeRoundedRect(e.x - size / 2 + 2, e.y - size / 2 + 2, size - 4, size - 4, 7);
-    g.fillStyle(0xffffff, 0.14);
-    g.fillRect(e.x - size / 2 + 5, e.y - size / 2 + 4, size - 10, 2);
+    const main = human ? humanColor(e.o) : COL.alien;
+    const deep = human ? humanDeep(e.o) : COL.alienDeep;
+
+    // Stamped footprint shadow instead of an alpha ellipse.
+    pixelRect(g, left + 4, Math.round(e.y + half * 0.2), size - 4, 6, VGA.black);
+
+    if (human) {
+      // Defender structures are raised OS-9x blocks: bevel, then a dithered roof.
+      bevelRect(g, left + 2, top + 2, size - 4, size - 4, {
+        fill: deep,
+        light: main,
+        dark: VGA.black,
+        thickness: 2,
+      });
+      ditherFill(g, left + 6, top + 6, size - 12, size - 12, deep, main, DITHER.check25, 4);
+    } else {
+      // Alien hives are angular chitin diamonds, never rectangles.
+      const pts: Array<[number, number]> = [
+        [e.x, top],
+        [left + size, e.y],
+        [e.x, top + size],
+        [left, e.y],
+      ];
+      fillPolygon(g, pts, deep);
+      ditherPolygon(g, pts, main, { rowStep: 6, period: 6, duty: 2 });
+      pixelRect(g, cx - 2, top - 4, 4, 6, main);
+      pixelRect(g, cx - 2, top + size - 2, 4, 6, main);
+      pixelRect(g, left - 4, cy - 2, 6, 4, main);
+      pixelRect(g, left + size - 2, cy - 2, 6, 4, main);
+    }
+
+    // Barrel: dark under-line then a lighter 2px core.
     if (d.dmg > 0 && !d.cap) {
-      g.lineStyle(3, 0x0f172a, 0.55);
-      g.lineBetween(e.x, e.y, e.x + Math.cos(e.a) * size * 0.55, e.y + Math.sin(e.a) * size * 0.55);
-      g.lineStyle(2, color, 1);
-      g.lineBetween(e.x, e.y, e.x + Math.cos(e.a) * size * 0.5, e.y + Math.sin(e.a) * size * 0.5);
+      pixelLine(g, cx, cy, cx + Math.cos(e.a) * size * 0.55, cy + Math.sin(e.a) * size * 0.55, VGA.black, 3);
+      pixelLine(g, cx, cy, cx + Math.cos(e.a) * size * 0.5, cy + Math.sin(e.a) * size * 0.5, main, 2);
     }
+
+    // Role mark stays shape-coded: weapon triangle, economy square,
+    // production cross, HQ star.
+    if (e.t === "hq") {
+      pixelRect(g, cx - 4, cy - 4, 8, 8, VGA.yellow);
+      pixelRect(g, cx - 2, cy - 2, 4, 4, deep);
+    } else if (d.dmg > 0) {
+      fillPolygon(g, [[cx, cy - 5], [cx + 5, cy + 3], [cx - 5, cy + 3]], COL.paper);
+    } else if (d.inc) {
+      pixelRect(g, cx - 3, cy - 3, 6, 6, COL.paper);
+      pixelRect(g, cx - 1, cy - 1, 2, 2, deep);
+    } else if (d.pr) {
+      pixelRect(g, cx - 5, cy - 1, 10, 2, COL.paper);
+      pixelRect(g, cx - 1, cy - 5, 2, 10, COL.paper);
+    }
+
     if (e.prog < 1) {
-      g.fillStyle(0x000000, 0.65);
-      g.fillRect(e.x - size / 2 + 4, e.y + size / 2 - 8, size - 8, 4);
-      g.fillStyle(color, 1);
-      g.fillRect(e.x - size / 2 + 4, e.y + size / 2 - 8, (size - 8) * e.prog, 4);
+      const inner = size - 12;
+      const built = Math.max(2, inner * Phaser.Math.Clamp(e.prog, 0, 1));
+      ditherFill(g, left + 6, top + 6, inner, built, deep, main, DITHER.check50, 4);
+      wellRect(g, left + 6, top + size - 10, inner, 6, VGA.black, {
+        thickness: 1,
+        light: VGA.gray,
+        dark: MIX.deepGray,
+      });
+      const segs = 6;
+      const segW = Math.floor((inner - 2) / segs);
+      for (let i = 0; i < segs; i += 1) {
+        if ((i + 0.5) / segs > e.prog) break;
+        pixelRect(g, left + 7 + i * segW, top + size - 9, segW - 1, 4, main);
+      }
     }
+
     if (e.lv) {
-      g.fillStyle(0xfacc15, 1);
-      for (let i = 0; i < e.lv; i += 1) g.fillRect(e.x - size / 2 + 5 + i * 6, e.y - size / 2 + 5, 4, 4);
+      for (let i = 0; i < e.lv; i += 1) pixelRect(g, left + 5 + i * 6, top + 5, 4, 4, VGA.yellow);
     }
+
     if (this.selection.has(e.id)) {
-      g.lineStyle(1.5, 0xffffff, 0.95);
-      g.strokeRect(e.x - size / 2, e.y - size / 2, size, size);
+      pixelRect(g, left, top, size, 2, VGA.white);
+      pixelRect(g, left, top + size - 2, size, 2, VGA.white);
+      pixelRect(g, left, top, 2, size, VGA.white);
+      pixelRect(g, left + size - 2, top, 2, size, VGA.white);
       if (d.r > 0) {
-        g.lineStyle(1, 0xffffff, 0.25);
-        g.strokeCircle(e.x, e.y, d.r * (1 + 0.08 * (e.lv || 0)));
+        const range = d.r * (1 + 0.08 * (e.lv || 0));
+        pixelEllipseOutline(g, cx, cy, range, range, VGA.white, 1);
       }
       if (e.ra) {
-        g.lineStyle(1, 0xe5e9f0, 0.7);
-        g.lineBetween(e.x, e.y, e.ra.x, e.ra.y);
+        pixelLine(g, cx, cy, e.ra.x, e.ra.y, VGA.silver, 1);
+        fillPolygon(
+          g,
+          [[e.ra.x, e.ra.y - 6], [e.ra.x + 6, e.ra.y], [e.ra.x, e.ra.y + 6], [e.ra.x - 6, e.ra.y]],
+          VGA.silver,
+        );
       }
     }
     if (this.selection.has(e.id) || e.hp < e.mh) {
-      this.drawHpBar(g, e.x, e.y - size / 2 - 6, Math.max(20, size * 0.8), e);
+      this.drawHpBar(g, cx, top - 8, Math.max(20, size * 0.8), e);
     }
   }
 
   private drawUnit(g: Phaser.GameObjects.Graphics, e: Entity, d: (typeof DEFS)[string]): void {
     const human = e.tm === "h";
-    const color = human ? HUMAN_COLORS[e.o] ?? HUMAN_COLORS[0]! : ALIEN_COLORS[d.d] ?? 0xfb923c;
-    const boss = Boolean(d.boss);
+    const main = human ? humanColor(e.o) : COL.alien;
+    const deep = human ? humanDeep(e.o) : COL.alienDeep;
     const z = d.z;
     const air = d.d === "a";
     const lift = air ? 14 : 0;
-    const x = e.x;
-    const y = e.y - lift;
-    g.fillStyle(0x000000, air ? 0.18 : 0.35);
-    g.fillEllipse(x + 2, e.y + z * 0.5, z * (air ? 1.4 : 1.8), z * 0.8);
-    if (human && !air) {
-      g.lineStyle(1.2, color, 0.45);
-      g.strokeCircle(x, y, z * 1.15);
+    const x = Math.round(e.x);
+    const y = Math.round(e.y - lift);
+
+    // Flat one-step shadow; aircraft get a smaller, offset pad.
+    pixelEllipse(g, x + 2, Math.round(e.y + z * 0.5), z * (air ? 0.7 : 0.9), z * (air ? 0.25 : 0.4), VGA.black);
+
+    // Side shape-code under the stamp: square bracket for defenders,
+    // chitin ring for aliens.
+    if (!air) {
+      if (human) pixelRect(g, x - Math.round(z), Math.round(e.y + z * 0.5), Math.round(z * 2), 1, deep);
+      else pixelEllipseOutline(g, x, Math.round(e.y + z * 0.5), z, z * 0.5, deep, 1);
     }
-    g.fillStyle(color, 0.95);
-    if (d.d === "a") {
-      g.fillTriangle(x + z * 1.1, y, x - z * 0.8, y - z * 0.65, x - z * 0.8, y + z * 0.65);
-    } else if (d.d === "s") {
-      g.fillEllipse(x, y, z * 2.1, z * 1.1);
-      g.fillStyle(0x0f172a, 0.55);
-      g.fillEllipse(x - z * 0.2, y, z * 0.7, z * 0.45);
-    } else if (human && d.cl === "inf") {
-      g.fillRoundedRect(x - z * 0.7, y - z * 0.6, z * 1.4, z * 1.2, z * 0.4);
-    } else {
-      g.fillEllipse(x, y, z * 2.1, z * 1.5);
-    }
-    g.lineStyle(1.5, 0x0f172a, 0.5);
-    g.lineBetween(x, y, x + Math.cos(e.a) * z * 1.3, y + Math.sin(e.a) * z * 1.3);
-    if (boss) {
-      g.lineStyle(2, 0xfbbf24, 0.8);
-      g.strokeEllipse(x, e.y + z * 0.5, z * 3, z * 1.7);
-    }
-    if (e.el) {
-      g.lineStyle(1.4, 0xfbbf24, 0.7);
-      g.strokeEllipse(x, e.y + z * 0.5, z * 2.4, z * 1.4);
-    }
+
+    const scale = Phaser.Math.Clamp(Math.round(z / 5), 1, 4);
+    stampSprite(g, stampRows(e, d), stampPalette(main, deep), x, y, scale);
+
+    // Facing tick survives the unrotated stamp.
+    pixelLine(g, x, y, x + Math.cos(e.a) * z * 1.3, y + Math.sin(e.a) * z * 1.3, deep, 1);
+
+    if (d.boss) pixelEllipseOutline(g, x, Math.round(e.y + z * 0.5), z * 1.5, z * 0.8, COL.boss, 2);
+    if (e.el) pixelEllipseOutline(g, x, Math.round(e.y + z * 0.5), z * 1.2, z * 0.7, COL.boss, 1);
     if ((e.sl !== undefined && e.sl > (this.state?.t ?? 0)) || e.po) {
-      g.lineStyle(1.4, e.po ? 0xa3e635 : 0x67e8f9, 0.9);
-      g.strokeEllipse(x, e.y + z * 0.5, z * 2.7, z * 1.5);
+      pixelEllipseOutline(g, x, Math.round(e.y + z * 0.5), z * 1.35, z * 0.75, e.po ? VGA.lime : VGA.cyan, 1);
     }
     if (this.selection.has(e.id)) {
-      g.lineStyle(1.5, 0xffffff, 0.9);
-      g.strokeEllipse(x, e.y + z * 0.5, z * 2.3, z * 1.35);
+      pixelEllipseOutline(g, x, Math.round(e.y + z * 0.5), z * 1.15, z * 0.65, VGA.white, 1);
     }
     if (this.selection.has(e.id) || e.hp < e.mh) {
       this.drawHpBar(g, x, y - z - (air ? 14 : 8), Math.max(14, z * 1.6), e);
@@ -1105,11 +1285,22 @@ export class AlienSiegeScene extends Phaser.Scene {
   }
 
   private drawHpBar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, e: Entity): void {
-    const frac = Phaser.Math.Clamp(e.hp / e.mh, 0, 1);
-    g.fillStyle(0x000000, 0.72);
-    g.fillRect(x - w / 2 - 1, y - 1, w + 2, 5.5);
-    g.fillStyle(frac > 0.5 ? 0x4ade80 : frac > 0.25 ? 0xfacc15 : 0xf87171, 1);
-    g.fillRect(x - w / 2, y + 1, w * frac, 3.5);
+    const frac = Phaser.Math.Clamp(e.hp / Math.max(1, e.mh), 0, 1);
+    const width = Math.max(10, Math.round(w));
+    const left = Math.round(x - width / 2);
+    const top = Math.round(y);
+    wellRect(g, left - 1, top - 1, width + 2, 7, VGA.black, {
+      thickness: 1,
+      light: VGA.gray,
+      dark: MIX.deepGray,
+    });
+    const segs = Math.max(3, Math.min(10, Math.floor(width / 4)));
+    const segW = Math.floor((width - 1) / segs);
+    const color = frac > 0.5 ? VGA.lime : frac > 0.25 ? VGA.yellow : VGA.red;
+    for (let i = 0; i < segs; i += 1) {
+      if ((i + 0.5) / segs > frac) break;
+      pixelRect(g, left + i * segW + 1, top + 1, segW - 1, 3, color);
+    }
   }
 
   private drawFx(): void {
@@ -1117,47 +1308,66 @@ export class AlienSiegeScene extends Phaser.Scene {
     const g = this.fxLayer;
     g.clear();
     if (!S) return;
+
+    // Effects step through three hard ages instead of fading alpha.
     for (const f of S.fx) {
-      const alpha = Phaser.Math.Clamp(f.ttl / (f.k === "line" ? 0.12 : 0.35), 0, 1);
+      const life = Phaser.Math.Clamp(f.ttl / (f.k === "line" ? 0.12 : 0.35), 0, 1);
+      const step = life > 0.66 ? 2 : life > 0.33 ? 1 : 0;
+      const color = snapToPalette(f.c);
       if (f.k === "line" && f.x2 !== undefined && f.y2 !== undefined) {
-        g.lineStyle(1.6, Phaser.Display.Color.HexStringToColor(f.c).color, alpha);
-        g.lineBetween(f.x, f.y, f.x2, f.y2);
+        pixelLine(g, f.x, f.y, f.x2, f.y2, step > 0 ? color : MIX.inkMuted, step + 1);
       } else if (f.k === "ring" || f.k === "boom") {
-        g.lineStyle(2, Phaser.Display.Color.HexStringToColor(f.c).color, alpha);
-        g.strokeCircle(f.x, f.y, (f.r ?? 20) * (1.25 - alpha * 0.6));
+        const r = (f.r ?? 20) * (0.6 + step * 0.32);
+        pixelEllipseOutline(g, f.x, f.y, r, r * 0.72, color, step + 1);
       } else if (f.k === "spark") {
-        g.fillStyle(Phaser.Display.Color.HexStringToColor(f.c).color, alpha);
-        g.fillCircle(f.x, f.y, 2);
+        const size = 2 + step;
+        pixelRect(g, Math.round(f.x - size / 2), Math.round(f.y - size / 2), size, size, color);
       }
     }
-    // recent command ping
+
+    // Recent command ping: three stepped rings, no fade.
     if (this.pingAt && this.time.now - this.pingAt < 500) {
-      const a = 1 - (this.time.now - this.pingAt) / 500;
-      g.lineStyle(2, Phaser.Display.Color.HexStringToColor(this.pingColor).color, a);
-      g.strokeCircle(this.pingPos.x, this.pingPos.y, 22 - a * 24);
+      const age = (this.time.now - this.pingAt) / 500;
+      const step = age < 0.33 ? 3 : age < 0.66 ? 2 : 1;
+      pixelEllipseOutline(g, this.pingPos.x, this.pingPos.y, 8 + step * 6, 5 + step * 4, this.pingColor, 2);
     }
-    // placement / command preview
+
+    // Capture points: diamond marker with an eight-tick capture ring.
+    for (const c of S.caps) {
+      fillPolygon(g, [[c.x, c.y - 8], [c.x + 8, c.y], [c.x, c.y + 8], [c.x - 8, c.y]], c.done ? VGA.lime : MIX.deepOlive);
+      for (let i = 0; i < 8; i += 1) {
+        if (i / 8 >= c.p) break;
+        const a = -Math.PI / 2 + (i / 8) * Math.PI * 2;
+        pixelRect(g, Math.round(c.x + Math.cos(a) * 12) - 1, Math.round(c.y + Math.sin(a) * 12) - 1, 2, 2, c.done ? VGA.lime : VGA.yellow);
+      }
+    }
+
+    // Placement / command preview.
     const pointer = this.pointerWorld;
     if (this.placing) {
       const d = DEFS[this.placing]!;
       const ox = Math.round(pointer.x / TS - (d.sz ?? 0) / 2);
       const oy = Math.round(pointer.y / TS - (d.sz ?? 0) / 2);
       const ok = S ? canPlaceBuilding(S, d, ox, oy, 0) && this.canAfford(d.c) : false;
-      g.fillStyle(ok ? 0x4ade80 : 0xf87171, 0.25);
-      g.fillRect(ox * TS, oy * TS, (d.sz ?? 1) * TS, (d.sz ?? 1) * TS);
-      g.lineStyle(1.5, ok ? 0x4ade80 : 0xf87171, 0.9);
-      g.strokeRect(ox * TS, oy * TS, (d.sz ?? 1) * TS, (d.sz ?? 1) * TS);
+      const left = ox * TS;
+      const top = oy * TS;
+      const w = (d.sz ?? 1) * TS;
+      const edge = ok ? VGA.lime : VGA.red;
+      ditherFill(g, left, top, w, w, ok ? MIX.deepGreen : MIX.deepMaroon, edge, DITHER.check25, 4);
+      pixelRect(g, left, top, w, 2, edge);
+      pixelRect(g, left, top + w - 2, w, 2, edge);
+      pixelRect(g, left, top, 2, w, edge);
+      pixelRect(g, left + w - 2, top, 2, w, edge);
       if (d.r) {
-        g.lineStyle(1, 0xffffff, 0.3);
-        g.strokeCircle((ox + (d.sz ?? 1) / 2) * TS, (oy + (d.sz ?? 1) / 2) * TS, d.r);
+        pixelEllipseOutline(g, (ox + (d.sz ?? 1) / 2) * TS, (oy + (d.sz ?? 1) / 2) * TS, d.r, d.r, VGA.white, 1);
       }
     } else if (this.commandMode.startsWith("power:")) {
       const id = this.commandMode.slice(6);
       const radius = id === "air" ? 140 : id === "orb" ? 95 : 150;
-      g.lineStyle(2, 0xc4b5fd, 0.9);
-      g.strokeCircle(pointer.x, pointer.y, radius);
+      pixelEllipseOutline(g, pointer.x, pointer.y, radius, radius, VGA.purple, 2);
+      pixelEllipseOutline(g, pointer.x, pointer.y, Math.round(radius / 2), Math.round(radius / 2), MIX.deepPurple, 1);
     }
-    // box select rectangle (screen space is drawn in the UI pass)
+    // Box select rectangle is drawn in the UI pass (screen space).
   }
 
   private drawMini(): void {
@@ -1171,38 +1381,56 @@ export class AlienSiegeScene extends Phaser.Scene {
     for (const e of S.ents) {
       if (e.dead || e.inside) continue;
       if (e.tm === "a" && !hasRadarFor(S)) continue;
-      const color = e.tm === "a" ? 0xfb923c : HUMAN_COLORS[e.o] ?? HUMAN_COLORS[0]!;
-      const size = e.k === "b" ? 3.5 : 2;
-      g.fillStyle(color, 1);
-      g.fillRect(mx + e.x * sx - size / 2, my + e.y * sy - size / 2, size, size);
+      const color = e.tm === "a" ? COL.alien : humanColor(e.o);
+      const size = e.k === "b" ? 4 : 2;
+      pixelRect(g, Math.round(mx + e.x * sx - size / 2), Math.round(my + e.y * sy - size / 2), size, size, color);
+      if (e.k === "b") {
+        pixelRect(g, Math.round(mx + e.x * sx) - 1, Math.round(my + e.y * sy) - 1, 2, 2, VGA.white);
+      }
     }
-    g.fillStyle(0xfacc15, 1);
-    for (const c of S.caps) g.fillRect(mx + c.x * sx - 1.5, my + c.y * sy - 1.5, 3, 3);
+    for (const c of S.caps) {
+      const cx = Math.round(mx + c.x * sx);
+      const cy = Math.round(my + c.y * sy);
+      pixelRect(g, cx - 2, cy - 1, 4, 2, c.done ? VGA.lime : VGA.yellow);
+      pixelRect(g, cx - 1, cy - 2, 2, 4, c.done ? VGA.lime : VGA.yellow);
+    }
     const cam = this.cameras.main;
-    g.lineStyle(1, 0xffffff, 0.8);
-    g.strokeRect(mx + cam.worldView.x * sx, my + cam.worldView.y * sy, cam.worldView.width * sx, cam.worldView.height * sy);
+    const vx = Math.round(mx + cam.worldView.x * sx);
+    const vy = Math.round(my + cam.worldView.y * sy);
+    const vw = Math.round(cam.worldView.width * sx);
+    const vh = Math.round(cam.worldView.height * sy);
+    pixelRect(g, vx, vy, vw, 1, VGA.white);
+    pixelRect(g, vx, vy + vh, vw, 1, VGA.white);
+    pixelRect(g, vx, vy, 1, vh, VGA.white);
+    pixelRect(g, vx + vw, vy, 1, vh, VGA.white);
   }
 
   /* --------------------------------- layout -------------------------------- */
 
   private createTexts(): void {
-    const style = (size: number, color: string): Phaser.Types.GameObjects.Text.TextStyle => ({
-      fontFamily: "ui-sans-serif, system-ui, sans-serif",
-      fontSize: `${size}px`,
-      color,
-    });
+    const style = (color: number): Phaser.Types.GameObjects.Text.TextStyle => pixelTextStyle(12, hex(color));
     let offset = 10;
     for (const key of RESOURCE_KEYS) {
-      const text = this.add.text(offset, 8, `${RESOURCE_LABEL[key][0]} 0`, style(12, COLOR_RES[key])).setDepth(103).setScrollFactor(0);
+      const text = this.add.text(offset, 8, `${RESOURCE_LABEL[key][0]} 0`, style(COLOR_RES[key])).setDepth(103).setScrollFactor(0);
       this.resTexts.set(key, text);
       offset += 82;
     }
-    this.hintText = this.add.text(10, 28, "", style(11, "#94a3b8")).setDepth(103).setScrollFactor(0).setVisible(false);
-    this.missionText = this.add.text(0, 0, "", style(12, "#e2e8f0")).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
-    this.waveText = this.add.text(0, 0, "", style(11, "#94a3b8")).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
-    this.toastText = this.add.text(0, 0, "", style(12, "#e2e8f0")).setDepth(104).setScrollFactor(0).setOrigin(0.5, 0).setVisible(false);
-    this.selectText = this.add.text(10, 0, "", style(11, "#cbd5e1")).setDepth(103).setScrollFactor(0);
-    this.speedText = this.add.text(0, 8, "", style(11, "#facc15")).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
+    this.hintText = this.add
+      .text(10, 28, "", { ...style(MIX.silverLight), backgroundColor: hex(MIX.night), padding: { x: 2, y: 1 } })
+      .setDepth(103)
+      .setScrollFactor(0)
+      .setVisible(false);
+    this.missionText = this.add.text(0, 0, "", style(VGA.white)).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
+    this.waveText = this.add.text(0, 0, "", style(VGA.silver)).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
+    this.toastText = this.add
+      .text(0, 0, "", { ...style(VGA.white), backgroundColor: hex(MIX.night), padding: { x: 4, y: 2 } })
+      .setDepth(104)
+      .setScrollFactor(0)
+      .setOrigin(0.5, 0)
+      .setVisible(false);
+    this.selectText = this.add.text(10, 0, "", style(MIX.silverLight)).setDepth(103).setScrollFactor(0);
+    this.speedText = this.add.text(0, 8, "", style(VGA.yellow)).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
+    this.baseText = this.add.text(0, 0, "HQ", style(VGA.white)).setDepth(103).setScrollFactor(0).setOrigin(1, 0);
   }
 
   private layoutUi(): void {
@@ -1223,6 +1451,7 @@ export class AlienSiegeScene extends Phaser.Scene {
       offset += spacing;
     }
     this.selectText?.setPosition(10, this.barTop() + 5);
+    this.baseText?.setPosition(width - 10, this.miniRect.y + this.miniRect.h + 54);
     this.uiSignature = "";
     this.refreshUi();
   }
@@ -1256,26 +1485,69 @@ export class AlienSiegeScene extends Phaser.Scene {
     const width = this.scale.width;
     const height = this.scale.height;
     g.clear();
-    g.fillStyle(0x0b1016, 0.82);
-    g.fillRect(0, 0, width, 42);
-    g.lineStyle(1, 0x1e293b, 0.9);
-    g.lineBetween(0, 42, width, 42);
+
+    // HUD chrome: raised night panels with a 2px bevel, OS 9x silver
+    // re-tinted for the night siege arena.
+    bevelRect(g, 0, 0, width, 42, { fill: MIX.night, light: MIX.inkMuted, dark: VGA.black, thickness: 2 });
     const barTop = this.barTop();
-    g.fillStyle(0x0b1016, 0.86);
-    g.fillRect(0, barTop, width, height - barTop);
-    g.lineStyle(1, 0x1e293b, 0.9);
-    g.lineBetween(0, barTop, width, barTop);
-    g.lineStyle(1, 0x334155, 1);
-    g.strokeRect(this.miniRect.x - 1, this.miniRect.y - 1, this.miniRect.w + 2, this.miniRect.h + 2);
+    bevelRect(g, 0, barTop, width, height - barTop, {
+      fill: MIX.night,
+      light: MIX.inkMuted,
+      dark: VGA.black,
+      thickness: 2,
+    });
+
+    // Minimap frame: sunken well.
+    wellRect(g, this.miniRect.x - 2, this.miniRect.y - 2, this.miniRect.w + 4, this.miniRect.h + 4, VGA.black, {
+      thickness: 2,
+      light: VGA.gray,
+      dark: VGA.black,
+    });
+
+    this.drawWaveMeter(g, width);
+    this.drawBaseMeter(g, width);
+
     if (this.drag && this.drag.mode === "box" && this.drag.moved) {
       const x = Math.min(this.drag.sx, this.drag.x);
       const y = Math.min(this.drag.sy, this.drag.y);
       const w = Math.abs(this.drag.x - this.drag.sx);
       const h = Math.abs(this.drag.y - this.drag.sy);
-      g.fillStyle(0x38bdf8, 0.1);
-      g.fillRect(x, y, w, h);
-      g.lineStyle(1, 0x38bdf8, 0.9);
-      g.strokeRect(x, y, w, h);
+      ditherFill(g, x, y, w, h, MIX.deepNavy, VGA.cyan, DITHER.check25, 2);
+      pixelRect(g, x, y, w, 1, VGA.cyan);
+      pixelRect(g, x, y + h - 1, w, 1, VGA.cyan);
+      pixelRect(g, x, y, 1, h, VGA.cyan);
+      pixelRect(g, x + w - 1, y, 1, h, VGA.cyan);
+    }
+  }
+
+  /** Wave progress: one block per wave, capped so it fits at 360px. */
+  private drawWaveMeter(g: Phaser.GameObjects.Graphics, width: number): void {
+    const S = this.state;
+    if (!S) return;
+    const segs = Math.min(12, Math.max(4, S.ms.tot));
+    const filled = Phaser.Math.Clamp(Math.round((S.wave.n / Math.max(1, S.ms.tot)) * segs), 0, segs);
+    const segW = 5;
+    const gap = 1;
+    const x0 = width - 10 - segs * (segW + gap);
+    const y0 = this.miniRect.y + this.miniRect.h + 42;
+    for (let i = 0; i < segs; i += 1) {
+      pixelRect(g, x0 + i * (segW + gap), y0, segW, 4, i < filled ? VGA.cyan : MIX.deepGray);
+    }
+  }
+
+  /** HQ integrity: ten segments, green to yellow to red at 25% steps. */
+  private drawBaseMeter(g: Phaser.GameObjects.Graphics, width: number): void {
+    const hq = this.state?.ents.find((e) => e.t === "hq");
+    const frac = hq ? Phaser.Math.Clamp(hq.hp / Math.max(1, hq.mh), 0, 1) : 0;
+    const color = frac > 0.5 ? VGA.lime : frac > 0.25 ? VGA.yellow : VGA.red;
+    const segs = 10;
+    const segW = 5;
+    const gap = 1;
+    const x0 = width - 10 - 22 - segs * (segW + gap);
+    const y0 = this.miniRect.y + this.miniRect.h + 57;
+    for (let i = 0; i < segs; i += 1) {
+      const on = (i + 0.5) / segs <= frac;
+      pixelRect(g, x0 + i * (segW + gap), y0, segW, 8, on ? color : MIX.deepGray);
     }
   }
 
