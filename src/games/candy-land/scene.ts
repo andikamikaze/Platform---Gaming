@@ -101,6 +101,19 @@ export class CandyLandScene extends Phaser.Scene {
     this.maybeScheduleBot();
   }
 
+  /** Pause menu: wipes saved wins and starts a fresh board. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.displayPos.clear();
+    this.session.newGame();
+    this.layout();
+    this.refreshHud();
+    this.maybeScheduleBot();
+  }
+
   /** Called from the main menu actions before the host mounts. */
   setupGame(kind: SetupKind, seatCount: number): void {
     this.cancelTimers();

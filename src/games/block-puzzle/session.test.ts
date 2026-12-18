@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { blockPuzzleCampaign } from "./levels";
 import { BlockPuzzleSession, HINTS_PER_LEVEL, type WinResult } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.block-puzzle";
 
 describe("block-puzzle session", () => {
   it("starts on the unlocked level and places/undoes a tray piece", () => {
@@ -48,5 +51,35 @@ describe("block-puzzle session", () => {
     const session = new BlockPuzzleSession({}, () => 0);
     session.next();
     expect(session.levelIndex).toBe(2);
+  });
+});
+
+describe("block-puzzle new game", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 8, stars: { "4": 3 }, bestScore: 12 }),
+    );
+    const session = new BlockPuzzleSession({}, () => 0);
+    expect(session.levelIndex).toBe(8);
+    expect(session.bestScore).toBe(12);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.moves).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      stars?: object;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.stars).toEqual({});
+    expect(stored.bestScore).toBe(0);
   });
 });

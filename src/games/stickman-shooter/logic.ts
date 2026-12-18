@@ -38,6 +38,112 @@ export const MAX_JUMP_HEIGHT = (JUMP * JUMP) / (2 * GRAV);
 export type Side = 0 | 1;
 export type RandomFn = () => number;
 
+/* --------------------------------- stances -------------------------------- */
+
+export type Stance = "stand" | "crouch" | "prone";
+
+/** One hit circle of a stickman, measured up from the feet. */
+export interface BodyPart {
+  dy: number;
+  r: number;
+}
+
+/**
+ * Hit circles per stance, highest first. `stand` keeps the original values so
+ * existing duels behave exactly as before; crouch and prone trade speed for a
+ * lower profile that fits behind short crates.
+ */
+export const STANCE_BODY: Record<Stance, readonly BodyPart[]> = {
+  stand: [
+    { dy: 52, r: 8 },
+    { dy: 36, r: 12 },
+    { dy: 14, r: 12 },
+  ],
+  crouch: [
+    { dy: 30, r: 7 },
+    { dy: 18, r: 10 },
+    { dy: 6, r: 9 },
+  ],
+  prone: [
+    { dy: 10, r: 6 },
+    { dy: 7, r: 9 },
+    { dy: 4, r: 6 },
+  ],
+};
+
+export function stanceBody(stance: Stance): readonly BodyPart[] {
+  return STANCE_BODY[stance] ?? STANCE_BODY.stand;
+}
+
+/** Arm/gun height above the feet: bullets and aim lines leave from here. */
+export function stanceArm(stance: Stance): number {
+  return stance === "prone" ? 6 : stance === "crouch" ? 18 : 36;
+}
+
+/** Torso centre above the feet: what the bot and aimbot lead. */
+export function stanceCenter(stance: Stance): number {
+  return stance === "prone" ? 7 : stance === "crouch" ? 18 : 36;
+}
+
+/** Head top above the feet: HP bar, name tag and frozen marker offsets. */
+export function stanceTop(stance: Stance): number {
+  return stance === "prone" ? 16 : stance === "crouch" ? 37 : 60;
+}
+
+export const CROUCH_SPD = 0.55;
+export const PRONE_SPD = 0.25;
+
+export function stanceSpeed(stance: Stance): number {
+  return stance === "prone" ? PRONE_SPD : stance === "crouch" ? CROUCH_SPD : 1;
+}
+
+/* --------------------------------- weapons -------------------------------- */
+
+export type WeaponKey = "pistol" | "rifle" | "shotgun";
+
+export interface WeaponSpec {
+  name: string;
+  dmg: number;
+  /** Seconds between shots. */
+  cd: number;
+  /** Bullets per shot. */
+  pellets: number;
+  /** Angle between pellets, radians. */
+  spread: number;
+  speed: number;
+  /** Rounds per magazine. */
+  mag: number;
+  /** Reload time in seconds. */
+  reload: number;
+}
+
+export const WEAPONS: Record<WeaponKey, WeaponSpec> = {
+  pistol: { name: "Pistol", dmg: B_DMG, cd: FIRE_CD, pellets: 1, spread: 0, speed: B_SPD, mag: 8, reload: 0.9 },
+  rifle: { name: "Rifle", dmg: 7, cd: 0.08, pellets: 1, spread: 0, speed: B_SPD + 80, mag: 20, reload: 1.3 },
+  shotgun: { name: "Shotgun", dmg: 6, cd: 0.5, pellets: 3, spread: 0.13, speed: B_SPD - 60, mag: 5, reload: 1.6 },
+};
+
+export const WEAPON_KEYS: readonly WeaponKey[] = ["pistol", "rifle", "shotgun"];
+
+export function isWeaponKey(value: unknown): value is WeaponKey {
+  return value === "pistol" || value === "rifle" || value === "shotgun";
+}
+
+/* --------------------------------- pickups -------------------------------- */
+
+export type PickupKind = "weapon" | "med" | "shield" | "rapid";
+
+export interface Pickup {
+  id: number;
+  kind: PickupKind;
+  weapon?: WeaponKey;
+  x: number;
+  /** Ground line; the icon floats above it. */
+  y: number;
+  /** Seconds left before it fades; collected pickups drop to 0. */
+  life: number;
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
 }
@@ -156,7 +262,13 @@ export function arenaFromSpec(spec: ArenaSpec, id: number): Arena {
 
 /* --------------------------------- levels -------------------------------- */
 
-export type LevelMod = "botFirst" | "toughCrates" | "noInitiative";
+export type LevelMod =
+  | "botFirst"
+  | "toughCrates"
+  | "noInitiative"
+  | "doubleDamage"
+  | "fastBot"
+  | "noPickups";
 
 export interface EnemyTuning {
   /** Aim error in radians. */
@@ -184,6 +296,10 @@ export interface StickmanShooterLevel {
   enemy: EnemyTuning;
   target: LevelTarget;
   playerHp: number;
+  /** Bot HP pool for boss levels (default 100). */
+  enemyHp?: number;
+  /** Marks a boss duel: bigger bot, crown and a deeper HP bar. */
+  boss?: boolean;
   mods: LevelMod[];
   endless?: boolean;
 }
@@ -193,7 +309,14 @@ export function seedForLevel(n: number): number {
 }
 
 export function isLevelMod(value: unknown): value is LevelMod {
-  return value === "botFirst" || value === "toughCrates" || value === "noInitiative";
+  return (
+    value === "botFirst" ||
+    value === "toughCrates" ||
+    value === "noInitiative" ||
+    value === "doubleDamage" ||
+    value === "fastBot" ||
+    value === "noPickups"
+  );
 }
 
 /** Fresh arena for a round; toughCrates levels get 1.5x crate HP. */
@@ -235,6 +358,10 @@ export function generateEndlessLevel(n: number): StickmanShooterLevel {
   if (k % 5 === 0) mods.push("toughCrates");
   if (k % 7 === 0) mods.push("botFirst");
   if (k % 11 === 0) mods.push("noInitiative");
+  if (k % 6 === 0) mods.push("doubleDamage");
+  if (k % 9 === 0) mods.push("fastBot");
+  if (k % 13 === 0) mods.push("noPickups");
+  const boss = k % 10 === 0;
   return {
     id: num,
     name: `Endless ${k}`,
@@ -244,6 +371,7 @@ export function generateEndlessLevel(n: number): StickmanShooterLevel {
     playerHp: 100,
     mods,
     endless: true,
+    ...(boss ? { boss: true, enemyHp: 180 } : {}),
   };
 }
 
@@ -305,6 +433,12 @@ export function levelProblems(level: StickmanShooterLevel): string[] {
   if (!Number.isFinite(level.playerHp) || level.playerHp < 40 || level.playerHp > 100) {
     problems.push(`Player HP ${level.playerHp} is out of range (40-100).`);
   }
+  if (level.enemyHp !== undefined && (!Number.isFinite(level.enemyHp) || level.enemyHp < 40 || level.enemyHp > 300)) {
+    problems.push(`Enemy HP ${level.enemyHp} is out of range (40-300).`);
+  }
+  if (level.boss !== undefined && typeof level.boss !== "boolean") {
+    problems.push("Boss flag must be a boolean.");
+  }
   for (const mod of level.mods) {
     if (!isLevelMod(mod)) problems.push(`Unknown level modifier "${String(mod)}".`);
   }
@@ -330,15 +464,43 @@ export interface InputState {
   r: boolean;
   j: boolean;
   f: boolean;
+  /** Held: drop into a crouch. */
+  c: boolean;
+  /** Latched: lie prone (toggled by the scene or touch pad). */
+  p: boolean;
+  /** Edge: throw a grenade. */
+  g: boolean;
+  /** Edge: dash. */
+  d: boolean;
   /** Manual aim in radians (math convention, up positive), or null for auto-aim. */
   aim: number | null;
 }
 
-export const EMPTY_INPUT: InputState = { l: false, r: false, j: false, f: false, aim: null };
+export const EMPTY_INPUT: InputState = {
+  l: false,
+  r: false,
+  j: false,
+  f: false,
+  c: false,
+  p: false,
+  g: false,
+  d: false,
+  aim: null,
+};
 
 export function sanitizeInput(input: Partial<InputState> | null | undefined): InputState {
   const aim = typeof input?.aim === "number" && Number.isFinite(input.aim) ? clamp(input.aim, -3.2, 3.2) : null;
-  return { l: !!input?.l, r: !!input?.r, j: !!input?.j, f: !!input?.f, aim };
+  return {
+    l: !!input?.l,
+    r: !!input?.r,
+    j: !!input?.j,
+    f: !!input?.f,
+    c: !!input?.c,
+    p: !!input?.p,
+    g: !!input?.g,
+    d: !!input?.d,
+    aim,
+  };
 }
 
 export interface ShooterPlayer {
@@ -353,6 +515,20 @@ export interface ShooterPlayer {
   recoil: number;
   hurt: number;
   walk: number;
+  stance: Stance;
+  weapon: WeaponKey;
+  ammo: number;
+  reloadT: number;
+  shieldT: number;
+  rapidT: number;
+  /** Grenades left this round. */
+  nades: number;
+  nadeCd: number;
+  gPrev: boolean;
+  dashT: number;
+  dashCd: number;
+  dashDir: number;
+  dPrev: boolean;
   onGround: boolean;
   coy: number;
   jBuf: number;
@@ -371,6 +547,16 @@ export interface Bullet {
   d: number;
 }
 
+export interface Grenade {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fuse: number;
+  o: Side;
+}
+
 export type SimEventKind =
   | "round"
   | "first"
@@ -382,6 +568,11 @@ export type SimEventKind =
   | "puff"
   | "jump"
   | "land"
+  | "dash"
+  | "nade"
+  | "boom"
+  | "reload"
+  | "pickup"
   | "death"
   | "heal"
   | "ko"
@@ -399,6 +590,12 @@ export interface SimEvent {
   n?: number;
   w?: number;
   h?: number;
+  /** Headshot flag for hits. */
+  hs?: boolean;
+  /** Pickup kind for pickup events. */
+  pk?: PickupKind;
+  /** Weapon carried by a weapon pickup. */
+  wk?: WeaponKey;
 }
 
 export interface BotState {
@@ -406,6 +603,7 @@ export interface BotState {
   strafe: number;
   band: number;
   react: number;
+  nadeT: number;
 }
 
 export interface ShooterCheats {
@@ -494,6 +692,8 @@ export interface MatchState extends RngState {
   players: [ShooterPlayer, ShooterPlayer];
   bullets: Bullet[];
   nextBulletId: number;
+  grenades: Grenade[];
+  nextGrenadeId: number;
   ev: SimEvent[];
   evId: number;
   bot: BotState;
@@ -502,7 +702,10 @@ export interface MatchState extends RngState {
   winTarget: number;
   roundTime: number;
   playerHp: number;
+  enemyHp: number;
   mods: LevelMod[];
+  pickups: Pickup[];
+  nextPickupId: number;
   matchWinner: Side | null;
 }
 
@@ -519,6 +722,19 @@ function mkPlayer(seat: Side, hp = 100): ShooterPlayer {
     recoil: 0,
     hurt: 0,
     walk: 0,
+    stance: "stand",
+    weapon: "pistol",
+    ammo: WEAPONS.pistol.mag,
+    reloadT: 0,
+    shieldT: 0,
+    rapidT: 0,
+    nades: 2,
+    nadeCd: 0,
+    gPrev: false,
+    dashT: 0,
+    dashCd: 0,
+    dashDir: 1,
+    dPrev: false,
     onGround: true,
     coy: 0,
     jBuf: 0,
@@ -551,18 +767,23 @@ export function createMatch(options: MatchOptions): MatchState {
     seed,
     rngState: seed,
     arena: def ? arenaForLevel(def) : genArena(seed),
-    players: [mkPlayer(0, def ? def.playerHp : 100), mkPlayer(1)],
+    players: [mkPlayer(0, def ? def.playerHp : 100), mkPlayer(1, def?.enemyHp ?? 100)],
     bullets: [],
     nextBulletId: 0,
+    grenades: [],
+    nextGrenadeId: 0,
     ev: [],
     evId: 0,
-    bot: { t: 0, strafe: 1, band: 340, react: 0 },
+    bot: { t: 0, strafe: 1, band: 340, react: 0, nadeT: 4 },
     level: def ? def.id : 0,
     levelDef: def,
     winTarget: def ? def.target.wins : WIN_TARGET,
     roundTime,
     playerHp: def ? def.playerHp : 100,
+    enemyHp: def?.enemyHp ?? 100,
     mods: def ? [...def.mods] : [],
+    pickups: [],
+    nextPickupId: 0,
     matchWinner: null,
   };
 }
@@ -574,15 +795,18 @@ export function beginRound(st: MatchState, n: number): void {
     const def = st.levelDef;
     st.seed = def.arena.seed;
     st.arena = arenaForLevel(def);
-    st.players = [mkPlayer(0, st.playerHp || 100), mkPlayer(1)];
+    st.players = [mkPlayer(0, st.playerHp || 100), mkPlayer(1, st.enemyHp || 100)];
     st.first = n === 1 && st.mods.includes("botFirst") ? 1 : rnd(st) < 0.5 ? 0 : 1;
   } else {
     st.seed = (rnd(st) * 1e9) | 0;
     st.arena = genArena(st.seed);
-    st.players = [mkPlayer(0), mkPlayer(1)];
+    st.players = [mkPlayer(0, st.playerHp || 100), mkPlayer(1, st.enemyHp || 100)];
     st.first = rnd(st) < 0.5 ? 0 : 1;
   }
   st.bullets = [];
+  st.grenades = [];
+  st.pickups = [];
+  st.bot.nadeT = 4;
   st.phase = "countdown";
   st.t = 2.4;
   st.initT = 0;
@@ -641,7 +865,20 @@ export function botThink(st: MatchState, dt: number, diff: BotDifficulty, slowbo
   if (me.x < 70) move = 1;
   if (me.x > WORLD_W - 70) move = -1;
   if (move !== 0 && me.onGround && crateAhead(st, me.x + move * 26, me.y)) input.j = true;
-  const los = losClear(st, me.x, me.y - 36, foe.x, foe.y - 36);
+  /* Duck behind short cover while reloading or hurt, and lob a grenade now
+     and then at mid range. */
+  const lowCover = st.arena.crates.some(
+    (crate) => crate.h === 44 && Math.abs(crate.x + crate.w / 2 - me.x) < 140,
+  );
+  if (me.onGround && lowCover && (me.reloadT > 0 || me.hp < 35)) input.c = true;
+  bot.nadeT = Math.max(0, bot.nadeT - dt);
+  if (bot.nadeT <= 0 && me.nades > 0 && dist > 220 && dist < 520) {
+    input.g = true;
+    bot.nadeT = 5 + rnd(st) * 4;
+  }
+  const meArm = stanceArm(me.stance);
+  const foeCenter = stanceCenter(foe.stance);
+  const los = losClear(st, me.x, me.y - meArm, foe.x, foe.y - foeCenter);
   if (!los && me.onGround && rnd(st) < 0.02) input.j = true;
   for (const bullet of st.bullets) {
     if (bullet.o !== 0) continue;
@@ -658,10 +895,10 @@ export function botThink(st: MatchState, dt: number, diff: BotDifficulty, slowbo
   }
   input.l = move < 0;
   input.r = move > 0;
-  const base = Math.atan2(me.y - 36 - (foe.y - 36), foe.x - me.x);
+  const base = Math.atan2(me.y - meArm - (foe.y - foeCenter), foe.x - me.x);
   if (los && dist < diff.range) {
     const lead = foe.vx * (dist / B_SPD) * diff.lead;
-    input.aim = Math.atan2(me.y - 36 - (foe.y - 36), foe.x + lead - me.x) + ((rnd(st) * 2 - 1) * diff.err) / slow;
+    input.aim = Math.atan2(me.y - meArm - (foe.y - foeCenter), foe.x + lead - me.x) + ((rnd(st) * 2 - 1) * diff.err) / slow;
     input.f = true;
   } else {
     input.aim = base;
@@ -679,9 +916,14 @@ export function applyCheats(st: MatchState, input: InputState, env: SimEnv): Inp
   let fire = input.f;
   if (cheats.aimbot) {
     const travel = Math.abs(foe.x - me.x) / B_SPD;
-    aim = Math.atan2(me.y - 36 - (foe.y - 36), foe.x + foe.vx * travel * 0.85 - me.x);
+    aim = Math.atan2(
+      me.y - stanceArm(me.stance) - (foe.y - stanceCenter(foe.stance)),
+      foe.x + foe.vx * travel * 0.85 - me.x,
+    );
   }
-  if (cheats.trigger && losClear(st, me.x, me.y - 36, foe.x, foe.y - 36)) fire = true;
+  if (cheats.trigger && losClear(st, me.x, me.y - stanceArm(me.stance), foe.x, foe.y - stanceCenter(foe.stance))) {
+    fire = true;
+  }
   return { ...input, aim, f: fire };
 }
 
@@ -728,9 +970,28 @@ function movePlayer(st: MatchState, p: ShooterPlayer, seat: Side, input: InputSt
   const foe = st.players[other(seat)];
   let speedMul = 1;
   if (env.vsBot && seat === 0 && env.cheats.speed) speedMul = 1.55;
-  if (env.vsBot && seat === 1) speedMul = env.diff.spd * (env.cheats.slowbot ? 0.55 : 1);
+  if (env.vsBot && seat === 1) {
+    speedMul = env.diff.spd * (env.cheats.slowbot ? 0.55 : 1) * (st.mods.includes("fastBot") ? 1.18 : 1);
+  }
+  /* Stances only apply on the ground; airborne stickmen always present the
+     full standing hitbox. Prone wins over crouch. */
+  p.stance = p.onGround ? (input.p ? "prone" : input.c ? "crouch" : "stand") : "stand";
+  p.nadeCd = Math.max(0, p.nadeCd - dt);
+  p.dashCd = Math.max(0, p.dashCd - dt);
+  p.dashT = Math.max(0, p.dashT - dt);
   const move = (input.r ? 1 : 0) - (input.l ? 1 : 0);
-  p.vx = move * MOVE * speedMul;
+  if (input.d && !p.dPrev && p.dashCd <= 0 && p.onGround && !p.dead) {
+    p.dashT = 0.14;
+    p.dashCd = 1.1;
+    p.dashDir = move !== 0 ? move : p.face;
+    pushEv(st, { k: "dash", x: p.x, y: p.y, seat });
+  }
+  p.dPrev = input.d;
+  p.vx = move * MOVE * speedMul * stanceSpeed(p.stance);
+  if (p.dashT > 0) {
+    p.stance = "stand";
+    p.vx = p.dashDir * 780;
+  }
   const prevX = p.x;
   const prevY = p.y;
   p.x = clamp(p.x + p.vx * dt, 30, WORLD_W - 30);
@@ -750,6 +1011,7 @@ function movePlayer(st: MatchState, p: ShooterPlayer, seat: Side, input: InputSt
   if (p.jBuf > 0 && (p.onGround || p.coy > 0)) {
     p.vy = -JUMP;
     p.onGround = false;
+    p.stance = "stand";
     p.coy = 0;
     p.jBuf = 0;
     pushEv(st, { k: "jump", x: p.x, y: p.y });
@@ -757,48 +1019,101 @@ function movePlayer(st: MatchState, p: ShooterPlayer, seat: Side, input: InputSt
   const was = p.onGround;
   landPhysics(st, p, prevY, dt, !was);
   if (p.onGround) p.walk += Math.abs(p.vx) * dt * 0.055;
+  const arm = stanceArm(p.stance);
+  const foeArm = stanceArm(foe.stance);
   const aim =
     typeof input.aim === "number" && Number.isFinite(input.aim)
       ? input.aim
-      : Math.atan2(p.y - 36 - (foe.y - 36), foe.x - p.x);
+      : Math.atan2(p.y - arm - (foe.y - foeArm), foe.x - p.x);
   p.aim = aim;
   p.face = Math.cos(aim) >= 0 ? 1 : -1;
+  if (input.g && !p.gPrev && p.nadeCd <= 0 && p.nades > 0 && !p.dead) {
+    p.nades -= 1;
+    p.nadeCd = 0.45;
+    const handY = p.y - arm;
+    st.grenades.push({
+      id: (st.nextGrenadeId += 1),
+      x: p.x + p.face * 16,
+      y: handY,
+      vx: p.face * 300,
+      vy: -280,
+      fuse: 1.15,
+      o: seat,
+    });
+    pushEv(st, { k: "nade", x: p.x, y: handY, seat });
+  }
+  p.gPrev = input.g;
   p.cd -= dt;
-  const cd = env.vsBot && seat === 0 && env.cheats.rapid ? 0.07 : env.vsBot && seat === 1 ? env.diff.cd : FIRE_CD;
-  if (input.f && p.cd <= 0 && !p.dead) {
+  p.shieldT = Math.max(0, p.shieldT - dt);
+  p.rapidT = Math.max(0, p.rapidT - dt);
+  if (p.reloadT > 0) {
+    p.reloadT = Math.max(0, p.reloadT - dt);
+    if (p.reloadT === 0) p.ammo = WEAPONS[p.weapon].mag;
+  }
+  const spec = WEAPONS[p.weapon];
+  if (p.ammo <= 0 && p.reloadT === 0 && !p.dead) {
+    p.reloadT = spec.reload;
+    pushEv(st, { k: "reload", x: p.x, y: p.y - arm, seat });
+  }
+  if (input.f && p.cd <= 0 && p.reloadT === 0 && p.ammo > 0 && !p.dead) {
+    const rapid = (env.vsBot && seat === 0 && env.cheats.rapid) || p.rapidT > 0;
+    let cd = spec.cd * (rapid ? 0.4 : 1);
+    if (env.vsBot && seat === 1) cd *= (env.diff.cd / FIRE_CD) * (st.mods.includes("fastBot") ? 0.8 : 1);
     p.cd = cd;
     p.recoil = 0.1;
-    const dmg = env.vsBot && seat === 0 && env.cheats.oneshot ? 99 : B_DMG;
     const muzzleX = p.x + Math.cos(aim) * 30;
-    const muzzleY = p.y - 36 - Math.sin(aim) * 30;
-    st.bullets.push({
-      id: (st.nextBulletId += 1),
-      x: muzzleX,
-      y: muzzleY,
-      vx: Math.cos(aim) * B_SPD,
-      vy: -Math.sin(aim) * B_SPD,
-      o: seat,
-      d: dmg,
-    });
-    if (st.bullets.length > 40) st.bullets.shift();
-    pushEv(st, { k: "shot", x: muzzleX, y: muzzleY, seat });
+    const muzzleY = p.y - arm - Math.sin(aim) * 30;
+    for (let pellet = 0; pellet < spec.pellets; pellet += 1) {
+      const offset = spec.pellets > 1 ? (pellet - (spec.pellets - 1) / 2) * spec.spread : 0;
+      const angle = aim + offset;
+      st.bullets.push({
+        id: (st.nextBulletId += 1),
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * spec.speed,
+        vy: -Math.sin(angle) * spec.speed,
+        o: seat,
+        d: env.vsBot && seat === 0 && env.cheats.oneshot ? 99 : spec.dmg,
+      });
+    }
+    if (st.bullets.length > 40) st.bullets.splice(0, st.bullets.length - 40);
+    p.ammo -= 1;
+    pushEv(st, { k: "shot", x: muzzleX, y: muzzleY, seat, wk: p.weapon });
+    if (p.ammo <= 0) {
+      p.reloadT = spec.reload;
+      pushEv(st, { k: "reload", x: p.x, y: p.y - arm, seat });
+    }
   }
 }
 
 /* --------------------------------- combat --------------------------------- */
 
-export function hurt(st: MatchState, seat: Side, dmg: number, from: Side, x: number, y: number, god: boolean): void {
+export function hurt(
+  st: MatchState,
+  seat: Side,
+  dmg: number,
+  from: Side,
+  x: number,
+  y: number,
+  god: boolean,
+  head = false,
+): void {
   if (st.phase !== "play") return;
   const p = st.players[seat];
   if (p.dead) return;
   if (seat === 0 && god) {
-    pushEv(st, { k: "shield", x, y });
+    pushEv(st, { k: "shield", x, y, seat });
     return;
   }
-  p.hp = Math.max(0, p.hp - dmg);
+  if (p.shieldT > 0) {
+    pushEv(st, { k: "shield", x, y, seat });
+    return;
+  }
+  const dealt = st.mods.includes("doubleDamage") ? dmg * 2 : dmg;
+  p.hp = Math.max(0, p.hp - dealt);
   p.hurt = 0.3;
-  st.score[from] += dmg;
-  pushEv(st, { k: "hit", x, y, seat, d: dmg });
+  st.score[from] += dealt;
+  pushEv(st, { k: "hit", x, y, seat, d: dealt, hs: head });
   if (p.hp <= 0) {
     p.dead = true;
     p.deadT = 0;
@@ -842,6 +1157,7 @@ function stepBullets(st: MatchState, dt: number, env: SimEnv, canHurt: boolean):
           crate.hp -= bullet.d;
           if (crate.hp <= 0) {
             pushEv(st, { k: "break", x: crate.x + crate.w / 2, y: GROUND - crate.h / 2, w: crate.w, h: crate.h });
+            dropFromCrate(st, crate);
           } else {
             pushEv(st, { k: "crate", x: bullet.x, y: bullet.y });
           }
@@ -854,13 +1170,19 @@ function stepBullets(st: MatchState, dt: number, env: SimEnv, canHurt: boolean):
         if (seat === bullet.o) continue;
         const p = st.players[seat];
         if (p.dead) continue;
-        const hitBody =
-          Math.hypot(bullet.x - p.x, bullet.y - (p.y - 52)) < 8 + B_R ||
-          Math.hypot(bullet.x - p.x, bullet.y - (p.y - 36)) < 12 + B_R ||
-          Math.hypot(bullet.x - p.x, bullet.y - (p.y - 14)) < 12 + B_R;
-        if (hitBody) {
+        const parts = stanceBody(p.stance);
+        let hitPart = -1;
+        for (let index = 0; index < parts.length; index += 1) {
+          const part = parts[index];
+          if (part && Math.hypot(bullet.x - p.x, bullet.y - (p.y - part.dy)) < part.r + B_R) {
+            hitPart = index;
+            break;
+          }
+        }
+        if (hitPart >= 0) {
           dead = true;
-          hurt(st, seat, bullet.d, bullet.o, bullet.x, bullet.y, env.vsBot && env.cheats.god);
+          const head = hitPart === 0;
+          hurt(st, seat, head ? bullet.d * 2 : bullet.d, bullet.o, bullet.x, bullet.y, env.vsBot && env.cheats.god, head);
           break;
         }
       }
@@ -869,6 +1191,108 @@ function stepBullets(st: MatchState, dt: number, env: SimEnv, canHurt: boolean):
   }
   st.bullets = alive;
   st.arena.crates = st.arena.crates.filter((crate) => crate.hp > 0);
+}
+
+/* -------------------------------- grenades -------------------------------- */
+
+/** Arcing grenades with a fuse; they bounce on the ground and blast on expiry. */
+function stepGrenades(st: MatchState, dt: number): void {
+  const alive: Grenade[] = [];
+  for (const nade of st.grenades) {
+    nade.vy += GRAV * 0.55 * dt;
+    nade.x += nade.vx * dt;
+    nade.y += nade.vy * dt;
+    if (nade.y >= GROUND - 3) {
+      nade.y = GROUND - 3;
+      nade.vy *= -0.35;
+      nade.vx *= 0.7;
+      if (Math.abs(nade.vy) < 40) nade.vy = 0;
+    }
+    nade.x = clamp(nade.x, 20, WORLD_W - 20);
+    nade.fuse -= dt;
+    if (nade.fuse <= 0) explode(st, nade);
+    else alive.push(nade);
+  }
+  st.grenades = alive;
+  st.arena.crates = st.arena.crates.filter((crate) => crate.hp > 0);
+}
+
+/** Radial blast: hurts both seats (self-damage included) and shreds crates. */
+function explode(st: MatchState, nade: Grenade): void {
+  const radius = 95;
+  pushEv(st, { k: "boom", x: nade.x, y: nade.y });
+  for (const crate of st.arena.crates) {
+    const cx = clamp(nade.x, crate.x, crate.x + crate.w);
+    const cy = clamp(nade.y, GROUND - crate.h, GROUND);
+    if (Math.hypot(nade.x - cx, nade.y - cy) > radius) continue;
+    crate.hp -= 70;
+    if (crate.hp <= 0) {
+      pushEv(st, { k: "break", x: crate.x + crate.w / 2, y: GROUND - crate.h / 2, w: crate.w, h: crate.h });
+      dropFromCrate(st, crate);
+    }
+  }
+  for (const seat of [0, 1] as const) {
+    const p = st.players[seat];
+    if (p.dead) continue;
+    const dist = Math.hypot(nade.x - p.x, nade.y - (p.y - 24));
+    if (dist >= radius) continue;
+    const dmg = Math.max(6, Math.round(42 * (1 - dist / radius)));
+    hurt(st, seat, dmg, nade.o, nade.x, nade.y, false);
+  }
+}
+
+/* -------------------------------- pickups --------------------------------- */
+
+/** Crates sometimes leave a pickup behind: weapon, medkit, shield or rapid fire. */
+function dropFromCrate(st: MatchState, crate: Crate): void {
+  if (st.mods.includes("noPickups")) return;
+  const roll = rnd(st);
+  let kind: PickupKind | null = null;
+  let weapon: WeaponKey | undefined;
+  if (roll < 0.2) {
+    kind = "weapon";
+    weapon = WEAPON_KEYS[Math.floor(rnd(st) * WEAPON_KEYS.length)] ?? "rifle";
+  } else if (roll < 0.32) {
+    kind = "med";
+  } else if (roll < 0.4) {
+    kind = "shield";
+  } else if (roll < 0.5) {
+    kind = "rapid";
+  }
+  if (!kind) return;
+  st.pickups.push({
+    id: (st.nextPickupId += 1),
+    kind,
+    weapon,
+    x: crate.x + crate.w / 2,
+    y: GROUND,
+    life: 14,
+  });
+}
+
+/** Walking over a pickup applies it; the scene announces it from the event. */
+function collectPickup(st: MatchState, p: ShooterPlayer, seat: Side): void {
+  for (const pickup of st.pickups) {
+    if (pickup.life <= 0 || Math.abs(p.x - pickup.x) > 26) continue;
+    pickup.life = 0;
+    switch (pickup.kind) {
+      case "weapon":
+        p.weapon = pickup.weapon ?? "pistol";
+        p.ammo = WEAPONS[p.weapon].mag;
+        p.reloadT = 0;
+        break;
+      case "med":
+        p.hp = Math.min(seat === 0 ? st.playerHp : st.enemyHp, p.hp + 25);
+        break;
+      case "shield":
+        p.shieldT = 3;
+        break;
+      case "rapid":
+        p.rapidT = 5;
+        break;
+    }
+    pushEv(st, { k: "pickup", x: pickup.x, y: pickup.y - 18, pk: pickup.kind, wk: pickup.weapon, seat });
+  }
 }
 
 /**
@@ -920,6 +1344,13 @@ export function stepSim(st: MatchState, inputs: readonly InputState[], dt: numbe
     p.hurt = Math.max(0, p.hurt - dt);
     p.recoil = Math.max(0, p.recoil - dt);
   }
+  stepGrenades(st, dt);
+  for (const pickup of st.pickups) pickup.life -= dt;
+  for (const seat of [0, 1] as const) {
+    const p = st.players[seat];
+    if (!p.dead) collectPickup(st, p, seat);
+  }
+  st.pickups = st.pickups.filter((pickup) => pickup.life > 0);
   stepBullets(st, dt, env, true);
   if (st.phase !== "play") return;
   if (st.roundT <= 0) {

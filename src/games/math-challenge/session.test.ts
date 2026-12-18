@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { TARGET } from "./logic";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { LIVES, TARGET } from "./logic";
 import { MathChallengeSession, type MathLoseResult, type MathWinResult } from "./session";
 
 function correctIndex(session: MathChallengeSession): number {
@@ -15,6 +16,10 @@ function wrongIndex(session: MathChallengeSession): number {
 }
 
 describe("math-challenge session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("clears a level after ten correct answers", () => {
     let now = 0;
     const wins: MathWinResult[] = [];
@@ -111,5 +116,35 @@ describe("math-challenge session", () => {
     expect(session.remainingSec).toBe(6);
     now = 31_000;
     expect(session.remainingSec).toBe(5);
+  });
+
+  it("wipes saved progress and starts a fresh run on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.math-challenge",
+      JSON.stringify({ schema: 1, unlocked: 9, completed: 8, bestScore: 120, bestLevel: 8 }),
+    );
+    const session = new MathChallengeSession({}, () => 0);
+    expect(session.levelIndex).toBe(9);
+    expect(session.bestScore).toBe(120);
+    expect(session.answer(correctIndex(session))).toBe(true);
+    expect(session.score).toBeGreaterThan(0);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.score).toBe(0);
+    expect(session.solved).toBe(0);
+    expect(session.lives).toBe(LIVES);
+    expect(session.phase).toBe("ask");
+    expect(session.cheated).toBe(false);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.bestLevel).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.math-challenge") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

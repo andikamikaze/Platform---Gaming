@@ -153,6 +153,7 @@ describe("piano-tiles scene", () => {
     scene.cheatWin();
     scene.nextLevel();
     scene.restartLevel();
+    scene.newGame();
 
     game.destroy();
     shell.destroy();

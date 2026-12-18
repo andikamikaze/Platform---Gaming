@@ -65,7 +65,7 @@ describe("escape-room session", () => {
     const session = new EscapeRoomSession(memoryStorage());
     expect(session.phase).toBe("ready");
     expect(session.levelIndex).toBe(1);
-    expect(session.level.name).toBe("Ruang Belajar 1");
+    expect(session.level.name).toBe("Kamar Anak");
     session.stepLevel(-1);
     expect(session.levelIndex).toBe(1);
     session.stepLevel(1);
@@ -154,6 +154,36 @@ describe("escape-room session", () => {
     session.enterCode(session.level.code);
     expect(session.progressData.unlocked).toBe(2);
     expect(session.progressData.bestTurns).toBe(0);
+  });
+
+  it("advances the campaign after the instant win cheat", () => {
+    const storage = memoryStorage();
+    const session = new EscapeRoomSession(storage);
+    session.start(1);
+    session.applyCheat("win");
+    expect(session.isWin).toBe(true);
+    expect(session.progressData.unlocked).toBe(2);
+    expect(session.progressData.bestTurns).toBe(0);
+    session.next();
+    expect(session.levelIndex).toBe(2);
+    expect(loadProgress(storage).unlocked).toBe(2);
+  });
+
+  it("wipes progress and starts over at room 1 on new game", () => {
+    const storage = memoryStorage();
+    const session = new EscapeRoomSession(storage);
+    session.start(1);
+    session.applyCheat("win");
+    expect(session.progressData.unlocked).toBe(2);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.level.name).toBe("Kamar Anak");
+    expect(session.phase).toBe("play");
+    expect(session.ap).toBe(3);
+    expect(session.turnsTaken).toBe(0);
+    expect(session.progressData).toEqual({ schema: 3, unlocked: 1, bestLevel: 0, bestTurns: 0 });
+    expect(loadProgress(storage).unlocked).toBe(1);
   });
 
   it("applies every cheat without breaking the session", () => {

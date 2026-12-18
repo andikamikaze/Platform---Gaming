@@ -25,8 +25,15 @@ export class MainMenu {
           "data-action-id": action.id,
           onclick: () => options.onAction(action),
         },
-        h("span", { class: "main-menu-action-icon" }, icon(action.primary ? "play" : "arrowRight")),
-        h(
+        action.thumb
+          ? h("img", {
+              class: "main-menu-action-thumb",
+              src: action.thumb,
+              alt: "",
+              width: 36,
+              height: 36,
+            })
+          : h("span", { class: "main-menu-action-icon" }, icon(action.primary ? "play" : "arrowRight")),        h(
           "span",
           { class: "main-menu-action-copy" },
           h("strong", { text: action.label }),
@@ -88,6 +95,36 @@ export class MainMenu {
                   h("dd", { text: stat.value }),
                 ]),
               )
+            : null,
+          options.progress
+            ? (() => {
+                const progress = options.progress;
+                const max = Math.max(1, progress.max);
+                const clamped = Math.max(0, Math.min(progress.value, max));
+                const filled =
+                  clamped > 0 ? Math.max(1, Math.round((clamped / max) * 20)) : 0;
+                return h(
+                  "div",
+                  { class: "main-menu-progress" },
+                  h("span", {
+                    class: "main-menu-progress-label",
+                    text: `${progress.label} ${progress.value}/${progress.max}`,
+                  }),
+                  h(
+                    "div",
+                    {
+                      class: "main-menu-progress-track",
+                      role: "progressbar",
+                      "aria-valuemin": "0",
+                      "aria-valuemax": String(max),
+                      "aria-valuenow": String(progress.value),
+                    },
+                    ...Array.from({ length: 20 }, (_, index) =>
+                      h("i", { class: "main-menu-progress-seg", "data-on": index < filled ? "true" : "false" }),
+                    ),
+                  ),
+                );
+              })()
             : null,
           h("div", { class: "main-menu-actions" }, ...actionButtons),
           options.note ? h("p", { class: "main-menu-note", text: options.note }) : null,

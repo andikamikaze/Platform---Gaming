@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { TetrisScene } from "./scene";
 import {
@@ -32,6 +32,10 @@ class TetrisGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -46,8 +50,7 @@ class TetrisGame implements GameInstance {
     this.shell.hideDialog("help");
     const shortcuts: Array<{ label: string; action: CheatAction }> = [
       { label: "Clear bottom row", action: "clearRow" },
-      { label: "Skip level", action: "skipLevel" },
-      { label: "Send 2 garbage (duel)", action: "garbage" },
+      { label: "Clear all rows", action: "clearAll" },
     ];
     this.shell.showCheats(() => ({
       note:
@@ -80,6 +83,10 @@ class TetrisGame implements GameInstance {
     }));
   }
 
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
   destroy(): void {}
 }
 
@@ -97,15 +104,15 @@ function helpBody(): HTMLElement {
       "Both duel boards share the same piece order. The player who starts first is picked at random and gets a head start.",
     ]),
     section("Keyboard", [
-      "Left / Right move · Down soft drop (+1 per row).",
-      "Up or X rotates clockwise · Z rotates counter-clockwise.",
-      "Space hard drop (+2 per row) · P pause · R restart.",
+      "A / D move · S soft drop (+1 per row).",
+      "W or K rotates clockwise · J rotates counter-clockwise.",
+      "L or Space hard drop (+2 per row) · P pause · R restart.",
       "H help · C cheats · I hint · M toggles Solo / VS Bot · [ ] previous / next level.",
     ]),
     section("Mouse & touch", [
-      "Click a column to slide the piece there; double-click or Shift+click hard drops.",
+      "Move the mouse over the board to slide the piece; click to hard drop.",
       "Right-click or scroll rotates the piece.",
-      "Use the on-screen pad below the board: arrows to move, Rotate, Hard drop and Hint.",
+      "Touch: tap a column to slide. The on-screen pad below the board has arrows, Rotate, Hard drop and Hint.",
     ]),
     section("Scoring", [
       "Clearing 1 / 2 / 3 / 4 lines scores 100 / 300 / 500 / 800 x level.",

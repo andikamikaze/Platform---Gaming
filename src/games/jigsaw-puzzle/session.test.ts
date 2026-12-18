@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JigsawSession, type WinResult } from "./session";
 
@@ -91,5 +92,41 @@ describe("jigsaw session", () => {
     clock = 21000;
     session.tick();
     expect(session.timeSec).toBe(6);
+  });
+});
+
+describe("jigsaw new game", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      "gamespace.v2.jigsaw-puzzle",
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, bestScore: 900 }),
+    );
+    const session = new JigsawSession({}, () => 0);
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestScore).toBe(900);
+    session.begin();
+    session.finishCheat();
+    expect(session.phase).toBe("complete");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).toBe("reference");
+    expect(session.placedCount).toBe(0);
+    expect(session.timeSec).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.jigsaw-puzzle") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

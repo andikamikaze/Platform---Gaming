@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { DIR_VECTORS, PAD_CONTROLS, type Dir } from "./logic";
 import { type CheatKey, type SnakeEnd, type SnakeResult, SnakeSession } from "./session";
@@ -268,12 +269,61 @@ export class SnakeScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Main-menu shortcut: jump into the endless generator at level 101. */
+  startEndless(): void {
+    if (this.denyOnline()) return;
+    this.shell.hideDialog("result");
+    this.session.startEndless();
+    this.resetView();
+    this.showToast("Endless mode");
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (this.denyOnline()) return;
+    this.shell.hideDialog("result");
+    this.session.newGame();
+    this.resetView();
+  }
+
   previousLevel(): void {
     if (this.denyOnline()) return;
     if (!this.session.canNavigate(this.session.levelIndex - 1)) return;
     this.shell.hideDialog("result");
     this.session.previous();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.denyOnline()) return;
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(Number(index) || 1)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: CAMPAIGN_LEVELS + 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleMode(): void {
@@ -913,7 +963,11 @@ export class SnakeScene extends Phaser.Scene {
     } else {
       const level = this.session.level;
       const mods = level.mods.length > 0 ? ` \u00b7 ${level.mods.join(" + ")}` : "";
-      text = `${levelLabel(this.session.levelIndex)} \u00b7 ${level.name}${mods}`;
+      // Endless levels are named after their tier, which the label already
+      // shows; name the arena instead so the caption stays informative.
+      const title =
+        this.session.levelIndex > CAMPAIGN_LEVELS ? this.session.arena.name : level.name;
+      text = `${levelLabel(this.session.levelIndex)} \u00b7 ${title}${mods}`;
     }
     const max = this.statusMaxChars;
     const shown = text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;

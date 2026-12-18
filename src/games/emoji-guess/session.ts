@@ -130,12 +130,26 @@ export class EmojiGuessSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cleared = 0;
+    this.start(1);
+  }
+
   retry(): void {
     this.start(this.levelIndex);
   }
 
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; clears never save progress. */
+  cheatGoTo(index: number): void {
+    this.start(index);
+    this.cheated = true;
   }
 
   typeChar(value: string): boolean {

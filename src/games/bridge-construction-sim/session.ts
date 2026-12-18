@@ -111,6 +111,13 @@ export class BridgeSession {
     this.load(this.levelIndex + 1);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
   tick(): void {
     if (this.endedAt !== null || this.pausedAt !== null) return;
     this.elapsedMs = Math.max(0, this.now() - this.startedAt);
@@ -172,8 +179,14 @@ export class BridgeSession {
     this.events.onHud?.();
   }
 
+  /** Loads any level for practice; the run never saves progress or a best. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.cheated = true;
+  }
+
   cheatSkip(): void {
-    this.load(this.levelIndex + 1);
+    this.cheatLoad(this.levelIndex + 1);
   }
 
   private finish(): void {

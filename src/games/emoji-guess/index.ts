@@ -3,7 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { EmojiGuessCard } from "./logic";
 import { EMOJI_ADAPTER, EMOJI_RACE } from "./online";
@@ -44,6 +44,11 @@ class EmojiGuessGame implements GameInstance {
   restart(): void {
     if (this.race) this.race.rematch();
     else this.scene?.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
   }
 
   help(): void {
@@ -98,6 +103,20 @@ class EmojiGuessGame implements GameInstance {
         ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (!this.scene) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

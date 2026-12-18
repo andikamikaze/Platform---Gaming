@@ -27,6 +27,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BALL_R,
   BODY_Y,
@@ -51,7 +52,7 @@ import {
   throwVel,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
-import { CatVsDogSession, type DuelResult } from "./session";
+import { CatVsDogSession, MAX_LEVEL, type DuelResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 const PAD_REPEAT_MS = 160;
@@ -379,6 +380,13 @@ export class CatVsDogScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
@@ -393,8 +401,21 @@ export class CatVsDogScene extends Phaser.Scene {
 
   loadLevel(index: number): void {
     this.closeDialogs();
-    this.session.goTo(index);
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
     this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      max: MAX_LEVEL,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   autoAim(): void {
@@ -1198,7 +1219,8 @@ export class CatVsDogScene extends Phaser.Scene {
       `HP left ${result.hpLeft} \u00b7 ${result.throws} throws`,
     ];
     if (result.cleared) {
-      if (result.campaignComplete) lines.push("Campaign complete! Endless 101+ unlocked.");
+      if (result.practice) lines.push("Practice run - progress and stats were not saved.");
+      else if (result.campaignComplete) lines.push("Campaign complete! Endless 101+ unlocked.");
       else if (result.endless) lines.push("Endless level cleared.");
       else lines.push(`Level ${result.level + 1} unlocked.`);
     } else {

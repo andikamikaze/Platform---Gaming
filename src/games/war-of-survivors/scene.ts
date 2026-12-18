@@ -52,7 +52,8 @@ import {
   type Survivor,
   type ZoneId,
 } from "./logic";
-import { levelLabel } from "./levels";
+import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { OnlineWarAction, OnlineWarState } from "./online";
 import { WarSession, type CheatOp, type WarResult } from "./session";
 
@@ -378,6 +379,19 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.hint = null;
+    this.session.newGame();
+    this.selected = this.session.state.party[0]?.id ?? "marko";
+    this.renderAll();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.hint = null;
@@ -385,6 +399,38 @@ export class WarOfSurvivorsScene extends Phaser.Scene {
     this.selected = this.session.state.party[0]?.id ?? "marko";
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.hint = null;
+    this.session.cheat("level", Math.max(1, Math.floor(index)));
+    this.selected = this.session.state.party[0]?.id ?? "marko";
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(op: CheatOp, value?: number): void {

@@ -133,6 +133,19 @@ export class CatanScene extends Phaser.Scene {
     this.afterAction();
   }
 
+  /** Pause menu: starts a brand-new match at the default setup. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.resetTransient();
+    this.session.newGame();
+    this.layout();
+    this.refreshHud();
+    this.afterAction();
+  }
+
   setupGame(kind: SetupKind, seatCount: number, targetVp = 10): void {
     this.cancelTimers();
     this.resetTransient();

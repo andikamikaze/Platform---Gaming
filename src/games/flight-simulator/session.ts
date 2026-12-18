@@ -94,6 +94,7 @@ export class FlightSimulatorSession {
   private runRng: () => number;
   private readonly events: FlightSessionEvents;
   private reported = false;
+  private practice = false;
 
   constructor(events: FlightSessionEvents = {}) {
     this.events = events;
@@ -143,11 +144,19 @@ export class FlightSimulatorSession {
     this.runRng = createRandom(runSeed(this.levelIndex));
     this.state = makeRunState(this.level);
     this.reported = false;
+    this.practice = false;
     this.events.onHud?.();
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at mission 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -158,6 +167,13 @@ export class FlightSimulatorSession {
   load(index: number): boolean {
     if (!Number.isInteger(index) || index < 1 || index > MAX_LEVEL) return false;
     this.start(index);
+    return true;
+  }
+
+  /** Loads any mission for practice; the run never saves progress or bests. */
+  cheatJump(index: number): boolean {
+    if (!this.load(index)) return false;
+    this.practice = true;
     return true;
   }
 
@@ -177,7 +193,7 @@ export class FlightSimulatorSession {
     this.reported = true;
     const cleared = this.state.cleared;
 
-    if (cleared) {
+    if (cleared && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, clampLevel(this.levelIndex + 1));
       this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       this.progress.bestScore = Math.max(this.progress.bestScore, this.state.score);

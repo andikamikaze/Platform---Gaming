@@ -5,6 +5,7 @@
  */
 import { getLevel, staticLevels } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";
+import { roomTheme } from "./rooms";
 import {
   CAMPAIGN_LEVELS,
   FREE_CARRIERS,
@@ -325,7 +326,9 @@ export const escapeRoomCampaign: LevelCampaign<EscapeRoomLevel> = {
 
 /** Level data for an index: the 100 static rooms, then generated rooms. */
 export function levelConfig(index: number): EscapeRoomLevel {
-  return getLevel(escapeRoomCampaign, index).data;
+  const level = getLevel(escapeRoomCampaign, index).data;
+  const theme = roomTheme(index);
+  return theme ? { ...level, name: theme.name } : level;
 }
 
 export { CAMPAIGN_LEVELS, levelName };

@@ -92,6 +92,7 @@ export class SupermarketSession {
   private progress: Progress;
   private rng: () => number;
   private ended = false;
+  private practice = false;
   private readonly events: SupermarketSessionEvents;
 
   constructor(events: SupermarketSessionEvents = {}) {
@@ -126,13 +127,27 @@ export class SupermarketSession {
     this.levelIndex = clampLevel(index);
     this.ended = false;
     this.paused = false;
+    this.practice = false;
     this.state = createCampaignState(this.level);
     this.rng = seedFor(this.levelIndex);
     this.events.onHud?.();
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+  }
+
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -163,7 +178,7 @@ export class SupermarketSession {
     const state = this.state;
     const won = state.result === "won";
     let best = false;
-    if (won) {
+    if (won && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(MAX_LEVEL, this.levelIndex + 1));
       this.progress.last = Math.max(this.progress.last, Math.min(MAX_LEVEL, this.levelIndex + 1));
       if (state.money > this.progress.bestMoney) {

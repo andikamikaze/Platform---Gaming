@@ -279,8 +279,24 @@ export class CaveSession {
     return true;
   }
 
+  /** Loads any level for practice; the run never saves progress or a best. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.cheatUsed = true;
+    this.events.onHud?.();
+  }
+
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = { god: false, air: false, moon: false, speed: false, magnet: false, slow: false };
+    this.load(1);
     this.events.onHud?.();
   }
 

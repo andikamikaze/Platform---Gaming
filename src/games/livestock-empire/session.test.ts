@@ -67,4 +67,25 @@ describe("livestock-empire session", () => {
     session.prev();
     expect(session.levelIndex).toBe(1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const KEY = "gamespace.v2.livestock-empire";
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 8, bestByLevel: { "2": 900 } }));
+    const session = new LivestockSession();
+    expect(session.levelIndex).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBeNull();
+    expect(session.cheated).toBe(false);
+    expect(session.state.phase).toBe("play");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
+  });
 });

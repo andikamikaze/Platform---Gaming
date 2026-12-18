@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   FIXED_DT,
+  RALLY_STYLES,
   SAMPLE_SPACING,
   SURFACES,
   buildTrack,
@@ -107,6 +108,46 @@ describe("rally-racer track generation", () => {
   });
 });
 
+describe("rally-racer stage variety", () => {
+  it("keeps the legacy circuit shape when no style is given", () => {
+    expect(buildTrack("RR-STYLE", "mixed")).toEqual(
+      buildTrack("RR-STYLE", "mixed", { style: "circuit", theme: "fields" }),
+    );
+  });
+
+  it("builds a drivable, distinct track for every layout style", () => {
+    const shapes = new Map<string, { corners: number; width: number; height: number }>();
+    for (const style of RALLY_STYLES) {
+      const track = makeSolvable(`RR-LAYOUT-${style}`, "mixed", { style, theme: "fields" });
+      expect(track.style).toBe(style);
+      expect(track.par).not.toBeNull();
+      expect(track.par ?? 0).toBeGreaterThan(1);
+      const [minX, minY, maxX, maxY] = track.bounds;
+      shapes.set(style, { corners: track.notes.length, width: maxX - minX, height: maxY - minY });
+    }
+    const sprint = shapes.get("sprint");
+    const winding = shapes.get("winding");
+    const circuit = shapes.get("circuit");
+    // Sprint is a stretched loop (long straights), winding packs more corners.
+    expect((sprint?.width ?? 0) / (sprint?.height ?? 1)).toBeGreaterThan(1.6);
+    expect((circuit?.width ?? 0) / (circuit?.height ?? 1)).toBeLessThan(1.6);
+    expect(winding?.corners ?? 0).toBeGreaterThan(sprint?.corners ?? 0);
+  }, 120_000);
+
+  it("adds mud as a real, slow surface", () => {
+    expect(SURFACES.mud.grip).toBeLessThan(SURFACES.dirt.grip);
+    expect(SURFACES.mud.speed).toBeLessThan(SURFACES.asphalt.speed);
+    const track = buildTrack("RR-MUD", "mud");
+    expect(new Set(track.surf)).toEqual(new Set(["mud"]));
+  });
+
+  it("keeps a stable theme on the track", () => {
+    const forest = buildTrack("RR-THEME", "mixed", { style: "winding", theme: "forest" });
+    expect(forest.theme).toBe("forest");
+    expect(buildTrack("RR-THEME", "mixed", { style: "winding", theme: "forest" })).toEqual(forest);
+  });
+});
+
 describe("rally-racer level validation", () => {
   it("accepts a well-formed level", () => {
     expect(levelProblems(validLevel())).toEqual([]);
@@ -117,6 +158,8 @@ describe("rally-racer level validation", () => {
     expect(levelProblems({ ...validLevel(), name: " " })).toContain("Level name is empty.");
     expect(levelProblems({ ...validLevel(), laps: 0 })).not.toEqual([]);
     expect(levelProblems({ ...validLevel(), surface: "lava" as RallyLevelData["surface"] })).not.toEqual([]);
+    expect(levelProblems({ ...validLevel(), style: "lava" as RallyLevelData["style"] })).not.toEqual([]);
+    expect(levelProblems({ ...validLevel(), theme: "void" as RallyLevelData["theme"] })).not.toEqual([]);
     expect(levelProblems({ ...validLevel(), pace: 0.5 })).not.toEqual([]);
     expect(levelProblems({ ...validLevel(), rivals: 9 })).not.toEqual([]);
     expect(isLevelSolvable({ ...validLevel(), pace: 0.5 })).toBe(false);

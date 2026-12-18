@@ -57,7 +57,7 @@ export const CHEAT_LABELS: Record<CheatKey, string> = {
 };
 export const CHEAT_DESCRIPTIONS: Record<CheatKey, string> = {
   god: "Ghosts cannot hurt you.",
-  speed: "Pac Man moves faster.",
+  speed: "Pac-Man moves faster.",
   freeze: "Ghosts stop moving.",
   fright: "Ghosts stay blue and edible.",
 };
@@ -226,6 +226,15 @@ export class PacSession {
 
   load(index: number): void {
     this.setup(index, false);
+    this.emitHud();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    for (const key of CHEAT_KEYS) this.cheats[key] = false;
+    this.setup(1, false);
     this.emitHud();
   }
 

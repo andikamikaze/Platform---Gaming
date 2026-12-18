@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameDefinition, GameInstance, GameMenuAction } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SnakesIoScene } from "./scene";
 import { CHEAT_DESCRIPTIONS, CHEAT_KEYS, CHEAT_LABELS } from "./session";
@@ -25,6 +25,22 @@ class SnakesIoGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
+  }
+
+  /** Main menu: jump straight into the survival endless mode. */
+  menuActions(): GameMenuAction[] {
+    return [
+      {
+        id: "endless",
+        label: "Mode Endless",
+        hint: `Survival tanpa batas · Tier ${this.scene.endlessTier}`,
+        onSelect: () => this.scene.startEndless(),
+      },
+    ];
   }
 
   help(): void {
@@ -63,6 +79,10 @@ class SnakesIoGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -92,6 +112,11 @@ function helpBody(): HTMLElement {
     section("Campaign", [
       "Levels 1-100 are the handcrafted legacy campaign; 101+ is the deterministic endless generator.",
       "Win a level to unlock the next one. Progress and best score are saved under gamespace.v2.snakes-io.",
+    ]),
+    section("Endless mode", [
+      "Pick Mode Endless in the main menu: survival without a target, score until you die.",
+      "The tier rises every 20 seconds - rivals get faster and hunt harder. Cleared waves respawn.",
+      "Each run continues from your saved tier; best score and the tier checkpoint are saved.",
     ]),
     section("Cheats", [
       "Invincible, food magnet, slow bots, free boost, +10 length and wipe bots.",

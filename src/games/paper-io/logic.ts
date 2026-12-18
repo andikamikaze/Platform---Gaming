@@ -419,9 +419,8 @@ export function stepGame(g: PaperIoState, dt: number, want: readonly number[] = 
   g.t += dt;
 
   for (const p of g.players) {
-    if (!p.alive) continue;
-    let wd = want[p.id] ?? -1;
-    if (p.isBot) wd = botDir(g, p);
+    if (!p.alive || p.isBot) continue;
+    const wd = want[p.id] ?? -1;
     if (wd >= 0 && wd <= 3) {
       const dir = wd as Dir;
       if (dir !== p.dir && reverseDir(dir) !== p.dir) p.dir = dir;
@@ -443,6 +442,15 @@ export function stepGame(g: PaperIoState, dt: number, want: readonly number[] = 
         p.cx = nx;
         p.cy = ny;
         processEnter(g, p, nx, ny, deaths);
+        /* Bots decide once per cell, not once per frame: plan legs and
+         * trail limits are measured in cells. */
+        if (p.alive && p.isBot) {
+          const wd = botDir(g, p);
+          if (wd >= 0 && wd <= 3) {
+            const dir = wd as Dir;
+            if (dir !== p.dir && reverseDir(dir) !== p.dir) p.dir = dir;
+          }
+        }
       }
     }
   }

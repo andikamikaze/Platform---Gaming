@@ -1,4 +1,5 @@
 import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SpaceShooterScene } from "./scene";
 
@@ -23,12 +24,24 @@ class SpaceShooterGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.toggleHelp();
   }
 
+  guide(): void {
+    this.scene.guide();
+  }
+
   cheats(): void {
     this.scene.toggleCheats();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

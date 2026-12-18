@@ -3,7 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
-import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatAction, CheatFlags, CheatKey } from "./logic";
 import { ZombieOnline } from "./online";
@@ -71,6 +71,11 @@ class ZombieSurvivalGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    if (this.online) return;
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -79,6 +84,10 @@ class ZombieSurvivalGame implements GameInstance {
       body: helpBody(),
       actions: [{ label: "Got it", variant: "primary" }],
     });
+  }
+
+  guide(): void {
+    this.scene.guide();
   }
 
   cheats(): void {
@@ -111,45 +120,25 @@ class ZombieSurvivalGame implements GameInstance {
           cheatSection(
             "actions",
             "Actions",
-            CHEAT_ACTIONS.map((entry) =>
-              cheatAction(entry.action, entry.label, () =>
-                this.scene.runCheatAction(entry.action),
+            [
+              ...CHEAT_ACTIONS.map((entry) =>
+                cheatAction(entry.action, entry.label, () =>
+                  this.scene.runCheatAction(entry.action),
+                ),
               ),
-            ),
+              cheatAction("hint", "Hint", () => {
+                this.shell.hideDialog("cheats");
+                this.scene.hint();
+              }),
+            ],
           ),
-          cheatSection("level", "Level", [
-            cheatCustom("jump", "Jump to level", this.levelJump()),
-            cheatAction("hint", "Hint", () => {
-              this.shell.hideDialog("cheats");
-              this.scene.hint();
-            }),
-          ]),
         ],
       };
     });
   }
 
-  private levelJump(): HTMLElement {
-    const levelInput = h("input", {
-      class: "cheat-input",
-      type: "number",
-      min: 1,
-      max: 9999,
-      placeholder: "Level #",
-      "aria-label": "Level number",
-    });
-    const jump = (): void => {
-      const value = Math.floor(Number(levelInput.value));
-      if (!Number.isFinite(value) || value < 1) return;
-      this.shell.hideDialog("cheats");
-      this.scene.loadLevel(value);
-    };
-    return h(
-      "div",
-      { class: "cheat-text" },
-      levelInput,
-      h("button", { class: "shell-button", type: "button", onclick: jump }, "Load level"),
-    );
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {
@@ -172,10 +161,11 @@ function helpBody(): HTMLElement {
     section("Desktop controls", [
       "WASD / arrow keys move - the mouse aims (auto-aim when there is no pointer).",
       "Click or Space attacks (hold for auto-attack) - Shift or right-click dashes (brief invulnerability).",
-      "1-3 pick a draft skill - I hint - H help - C cheats - R restart - P pause.",
+      "Q / E / F cast the active abilities in your toolbar - 1-3 pick a draft skill - I hint - H help - C cheats - R restart - P pause.",
     ]),
     section("Mobile controls", [
       "D-pad to move - HIT to attack (auto-aims at the nearest zombie) - DASH to dodge.",
+      "Tap the ability buttons in the toolbar to cast drafted abilities.",
       "The hint button toggles tactical tips.",
     ]),
     section("Combat", [
@@ -184,7 +174,8 @@ function helpBody(): HTMLElement {
       "The boss telegraphs a stomp ring and a charge lane, and summons minions. Keep moving.",
     ]),
     section("Roguelite draft", [
-      "After each cleared wave or level pick 1 of 3 skills. Every skill stacks without limit - combine burn, frost, corpse bombs and orbit blades.",
+      "After each cleared wave or level pick 1 of 3 upgrades. Every upgrade stacks unless its card says otherwise - combine burn, frost, corpse bombs and orbit blades.",
+      "Rarity odds: Common 50%, Uncommon 28%, Rare 14%, Epic 6%, Legendary 2%. Legendary upgrades are unique.",
       "The draft auto-picks after 25 seconds, so keep moving.",
     ]),
     section("Loot", [
@@ -194,6 +185,7 @@ function helpBody(): HTMLElement {
     section("Campaign", [
       "Progress and the best score are stored in the gamespace.v2.zombie-survival namespace.",
       "A cleared level unlocks the next one. Cheat-assisted runs never save progress.",
+      "Endless Mode starts at the deterministic 101+ tiers: the horde keeps scaling and campaign progress stays unchanged.",
     ]),
   );
 }
@@ -205,7 +197,7 @@ export const zombieSurvivalGame: GameDefinition = {
     category: "action",
     catLabel: "Action",
     description:
-      "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, grab weapon drops and survive the 100-level campaign.",
+      "Roguelite arena: dodge telegraphed attacks, draft endless skill combos, cast active abilities, grab weapon drops, and survive 100 campaign levels plus endless tiers.",
     modes: ["solo", "room"],
     layouts: ["single"],
     maxPlayers: 2,
@@ -224,9 +216,9 @@ export const zombieSurvivalGame: GameDefinition = {
     pad: {
       dpad: true,
       actions: [
-        { id: "hit", label: "Hit", variant: "primary" },
-        { id: "dash", label: "Dash" },
-        { id: "hint", label: "Hint", variant: "ghost" },
+        { id: "hit", label: "Hit", icon: "swords", variant: "primary" },
+        { id: "dash", label: "Dash", icon: "wind" },
+        { id: "hint", label: "Hint", icon: "lightbulb", variant: "ghost" },
       ],
     },
   },

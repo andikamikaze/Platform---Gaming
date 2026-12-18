@@ -56,6 +56,7 @@ export class SudokuSession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: SudokuEvents;
   private readonly now: () => number;
 
@@ -101,10 +102,26 @@ export class SudokuSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress, best or unlock. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.cheated = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
     this.events.onHud?.();
   }
 
@@ -334,7 +351,7 @@ export class SudokuSession {
     const timeSec = this.timeSec;
     const previous = this.bestTimeSec;
     const best = solved && !this.cheated && (previous === 0 || timeSec < previous);
-    if (solved) {
+    if (solved && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       if (best) this.progress.best[String(this.levelIndex)] = timeSec;
       saveProgress(this.progress);

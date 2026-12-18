@@ -20,6 +20,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { allEdgeKeys, clamp, objectiveText, parseEdge, sideCount } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DotsSession, type RoundResult } from "./session";
@@ -197,6 +198,21 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     this.announce();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.resultTimer?.remove(false);
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.botElapsed = 0;
+    this.hoverKey = null;
+    this.session.newGame();
+    this.buildBoard();
+    this.updateHud();
+    this.announce();
+  }
+
   nextLevel(): void {
     const target = this.session.levelIndex + 1;
     const cleared = this.session.over && this.session.objectiveMet;
@@ -212,6 +228,41 @@ export class DotsAndBoxesScene extends Phaser.Scene {
     this.buildBoard();
     this.updateHud();
     this.announce();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.resultTimer?.remove(false);
+    this.shell.hideDialog("result");
+    this.botElapsed = 0;
+    this.hoverKey = null;
+    this.session.cheatGoTo(index);
+    this.buildBoard();
+    this.updateHud();
+    this.announce();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* -------------------------------- cheats ------------------------------- */

@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEATS } from "./logic";
 import { OnePageQuestScene } from "./scene";
@@ -25,6 +25,10 @@ class OnePageQuestGame implements GameInstance {
 
   restart(): void {
     this.scene.restartRun();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -52,6 +56,10 @@ class OnePageQuestGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function helpBody(): HTMLElement {

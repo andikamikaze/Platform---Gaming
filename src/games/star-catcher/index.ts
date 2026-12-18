@@ -1,4 +1,5 @@
 import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { StarCatcherScene } from "./scene";
 
@@ -23,12 +24,20 @@ class StarCatcherGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.toggleHelp();
   }
 
   cheats(): void {
     this.scene.toggleCheats();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -56,7 +65,13 @@ export const starCatcherGame: GameDefinition = {
       { key: "time", label: "TIME", initial: "48s" },
       { key: "status", label: "STATUS", initial: "Ready" },
     ],
-    pad: { dpad: true },
+    pad: {
+      dpad: true,
+      actions: [
+        { id: "boost", label: "BOOST", variant: "primary" },
+        { id: "fire", label: "FIRE", variant: "ghost" },
+      ],
+    },
   },
   create({ shell, mainMenu }) {
     return new StarCatcherGame(shell, mainMenu);

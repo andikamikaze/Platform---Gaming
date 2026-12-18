@@ -79,6 +79,23 @@ describe("risk session setup", () => {
     expect(seat.hand).toHaveLength(0);
     expect(session.setsTraded).toBe(1);
   });
+
+  it("starts a fresh default game on new game", () => {
+    const session = seeded("pass", 4);
+    placeAll(session);
+    session.finishReinforce();
+    session.cheated = true;
+
+    session.newGame();
+    expect(session.setupKind).toBe("vsBot");
+    expect(session.seatCount).toBe(3);
+    expect(session.turn).toBe(0);
+    expect(session.phase).toBe("reinforce");
+    expect(session.cheated).toBe(false);
+    expect(session.setsTraded).toBe(0);
+    expect(session.winner).toBeNull();
+    expect(session.seats).toHaveLength(3);
+  });
 });
 
 describe("risk battles", () => {

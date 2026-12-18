@@ -116,6 +116,7 @@ export class CheckersSession {
   private progress: Progress;
   private history: GameState[] = [];
   private cheated = false;
+  private practice = false;
   private settled = false;
   private readonly events: CheckersEvents;
   private readonly random: () => number;
@@ -325,6 +326,16 @@ export class CheckersSession {
     this.events.onHud?.();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "campaign";
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     if (this.mode === "campaign") this.setup(this.levelIndex + 1);
@@ -335,6 +346,13 @@ export class CheckersSession {
   load(index: number): void {
     if (this.online) return;
     this.setup(index);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or a best. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, true);
     this.events.onHud?.();
   }
 
@@ -356,6 +374,7 @@ export class CheckersSession {
     this.history = [];
     this.movesThisLevel = 0;
     this.cheated = false;
+    this.practice = false;
     this.settled = false;
     this.lastResult = null;
     this.cheats = { remove: false, free: false, extra: false };
@@ -578,7 +597,7 @@ export class CheckersSession {
 
   /* -------------------------------- internals ------------------------------ */
 
-  private setup(index: number): void {
+  private setup(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.state = initialState(parseBoard(this.level.board), this.level.turn);
@@ -586,12 +605,15 @@ export class CheckersSession {
     this.hint = null;
     this.history = [];
     this.movesThisLevel = 0;
-    this.cheated = false;
+    this.cheated = practice;
+    this.practice = practice;
     this.settled = false;
     this.lastResult = null;
     this.cheats = { remove: false, free: false, extra: false };
-    this.progress.lastLevel = this.levelIndex;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.lastLevel = this.levelIndex;
+      saveProgress(this.progress);
+    }
   }
 
   private pushSnapshot(): void {
@@ -639,7 +661,7 @@ export class CheckersSession {
       }
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     let title: string;
     if (result.winner === null) title = "Draw";
@@ -659,7 +681,7 @@ export class CheckersSession {
     const detail =
       this.mode === "campaign"
         ? `Level ${this.levelIndex} \u00b7 ${this.level.name}. ${base}${
-            met ? ` Next: level ${this.levelIndex + 1}.` : ""
+            met && !this.practice ? ` Next: level ${this.levelIndex + 1}.` : ""
           }`
         : base;
 

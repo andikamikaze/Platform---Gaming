@@ -1,0 +1,1654 @@
+/*
+ * Kos 404 phone UI, styled after design.md's retro OS 9x language: silver
+ * bevels, navy title bars, a taskbar-like dock, monospace type and the VGA
+ * palette. Namespaced under .kos404- so nothing leaks into platform chrome.
+ *
+ * Type floor: nothing below 12px (design.md 5.4). Touch targets stay >= 44px
+ * even when the painted control is smaller.
+ */
+
+.kos404-root {
+  --k-bg: #0a0a12;
+  --k-black: #000000;
+  --k-panel: #14141c;
+  --k-panel-2: #1c1c28;
+  --k-line: #404040;
+  --k-line-dim: #202020;
+  --k-text: #c0c0c0;
+  --k-dim: #808080;
+  --k-hi: #ffffff;
+  --k-accent: #ffff00;
+  --k-title: #000080;
+  --k-title-hi: #1084d0;
+  --k-ok: #00ff00;
+  --k-danger: #ff0000;
+  --k-brown: #804000;
+  --k-display: var(--font-display, "VT323", monospace);
+
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--k-bg);
+  color: var(--k-text);
+  font-family: var(--font-ui, monospace);
+  font-size: 15px;
+}
+
+.kos404-root *,
+.kos404-root *::before,
+.kos404-root *::after {
+  box-sizing: border-box;
+}
+
+.kos404-root :focus-visible {
+  outline: 1px dotted var(--k-accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ phone frame */
+
+.kos404-phone {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--k-black);
+  border: 3px solid;
+  border-color: #dfdfdf #404040 #404040 #dfdfdf;
+}
+
+.kos404-screen {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  min-height: 0;
+  margin: 0 auto;
+  background: var(--k-bg);
+  border-right: 1px solid var(--k-line-dim);
+  border-left: 1px solid var(--k-line-dim);
+}
+
+.kos404-bezel {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  background: var(--k-black);
+  border-bottom: 1px solid var(--k-line-dim);
+}
+
+.kos404-speaker {
+  width: 44px;
+  height: 3px;
+  background: var(--k-line-dim);
+}
+
+.kos404-camera {
+  width: 5px;
+  height: 5px;
+  background: #101018;
+  border: 1px solid var(--k-line-dim);
+}
+
+/* -------------------------------------------------------------- status bar */
+
+.kos404-status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  color: var(--k-dim);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  background: var(--k-black);
+}
+
+.kos404-status-time {
+  color: var(--k-text);
+  font-weight: 700;
+}
+
+.kos404-status-icons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.kos404-status-icons .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* --------------------------------------------------------------- title bar */
+
+.kos404-appbar {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  padding: 3px 6px;
+  background: var(--k-title);
+  border-top: 1px solid #4040c0;
+  border-bottom: 2px solid var(--k-black);
+}
+
+.kos404-appbar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--k-hi);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.kos404-appbar-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--k-text);
+}
+
+.kos404-appbar-icon .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.kos404-appbar-tag {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  color: var(--k-text);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  border: 1px solid #4040a0;
+}
+
+.kos404-icon-button {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--k-black);
+  background: var(--k-text);
+  border: 2px solid;
+  border-color: var(--k-hi) var(--k-line) var(--k-line) var(--k-hi);
+  cursor: pointer;
+}
+
+/* 44px touch area without growing the painted button. */
+.kos404-icon-button::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.kos404-icon-button:hover {
+  background: var(--k-hi);
+}
+
+.kos404-icon-button:active {
+  border-color: var(--k-line) var(--k-hi) var(--k-hi) var(--k-line);
+}
+
+.kos404-icon-button .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* -------------------------------------------------------------------- body */
+
+.kos404-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * Home only: the OS 9x desktop wallpaper as a dark teal dither. It fills the
+ * space under the windows so the screen reads as a desktop, not an empty void.
+ */
+.kos404-home-bg {
+  background-color: #001414;
+  background-image: repeating-conic-gradient(#002424 0% 25%, #001414 0% 50%);
+  background-size: 4px 4px;
+}
+
+.kos404-body:focus {
+  outline: none;
+}
+
+.kos404-body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.kos404-body::-webkit-scrollbar-thumb {
+  background: var(--k-line);
+  border: 2px solid var(--k-bg);
+}
+
+.kos404-body::-webkit-scrollbar-track {
+  background: var(--k-black);
+}
+
+/* -------------------------------------------------------------------- dock */
+
+.kos404-dock {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: stretch;
+  padding: 4px;
+  background: var(--k-text);
+  border-top: 2px solid var(--k-hi);
+  box-shadow: inset 0 1px 0 #dfdfdf;
+}
+
+.kos404-dock-group {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+
+.kos404-dock-group-end {
+  flex: 0 1 auto;
+}
+
+.kos404-dock-group-end .kos404-dock-btn {
+  min-width: 84px;
+}
+
+.kos404-dock-sep {
+  flex: 0 0 auto;
+  width: 2px;
+  background: var(--k-dim);
+  border-left: 1px solid var(--k-hi);
+}
+
+.kos404-dock-btn {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px 6px;
+  color: var(--k-black);
+  font: 700 12px var(--font-ui, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--k-text);
+  border: 2px solid;
+  border-color: var(--k-hi) var(--k-line) var(--k-line) var(--k-hi);
+  cursor: pointer;
+}
+
+.kos404-dock-btn:hover {
+  background: #dfdfdf;
+}
+
+.kos404-dock-btn:active,
+.kos404-dock-btn.active {
+  background: #a0a0a0;
+  border-color: var(--k-line) var(--k-hi) var(--k-hi) var(--k-line);
+}
+
+.kos404-dock-btn .icon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+.kos404-dock-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kos404-dock-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  color: var(--k-hi);
+  font-size: 11px;
+  background: var(--k-title);
+  border: 1px solid var(--k-hi);
+}
+
+/* ------------------------------------------------------------------ window */
+
+.kos404-home {
+  display: flex;
+  flex-direction: column;
+}
+
+.kos404-window {
+  margin-bottom: 12px;
+  background: var(--k-bg);
+  border: 2px solid;
+  border-color: var(--k-dim) var(--k-black) var(--k-black) var(--k-dim);
+  box-shadow:
+    inset 1px 1px 0 var(--k-text),
+    inset -1px -1px 0 var(--k-line),
+    2px 2px 0 var(--k-black);
+}
+
+.kos404-window-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  padding: 3px 6px;
+  background: var(--k-title);
+  border-bottom: 1px solid var(--k-black);
+}
+
+.kos404-window-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k-hi);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.kos404-window-bar .kos404-tag {
+  flex: 0 0 auto;
+  color: var(--k-text);
+  border-color: #4040a0;
+}
+
+.kos404-window-bar .kos404-tag.warn {
+  color: var(--k-accent);
+  border-color: var(--k-accent);
+}
+
+.kos404-window-bar .kos404-tag.ok {
+  color: var(--k-ok);
+  border-color: var(--k-ok);
+}
+
+.kos404-window-body {
+  padding: 10px;
+}
+
+/* -------------------------------------------------------------------- hero */
+
+.kos404-eyebrow {
+  margin: 0 0 6px;
+  color: var(--k-dim);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+.kos404-hero h2 {
+  margin: 0 0 6px;
+  color: var(--k-accent);
+  font-family: var(--k-display);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.kos404-hook {
+  max-width: 62ch;
+  margin: 0 0 10px;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.kos404-hero-actions,
+.kos404-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kos404-actions {
+  margin-top: 12px;
+}
+
+.kos404-actions.center {
+  justify-content: center;
+}
+
+.kos404-owner {
+  margin: 0 0 8px;
+  color: var(--k-dim);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+/* ------------------------------------------------------------- progress */
+
+.kos404-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kos404-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.kos404-progress-label {
+  color: var(--k-dim);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+.kos404-progress-count {
+  color: var(--k-accent);
+  font-size: 14px;
+}
+
+.kos404-progress-bar {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--k-black);
+  border: 2px solid;
+  border-color: var(--k-black) var(--k-line) var(--k-line) var(--k-black);
+}
+
+.kos404-progress-bar span {
+  flex: 1 1 0;
+  height: 10px;
+  background: var(--k-line-dim);
+}
+
+.kos404-progress-bar span.on {
+  background: var(--k-accent);
+}
+
+.kos404-progress-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--k-dim);
+  font-size: 12px;
+}
+
+.kos404-progress-stats b {
+  color: var(--k-text);
+}
+
+.kos404-progress-hint {
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ----------------------------------------------------------------- buttons */
+
+.kos404-button {
+  min-height: 34px;
+  padding: 3px 12px;
+  color: var(--k-black);
+  font: 700 12px var(--font-ui, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--k-text);
+  border: 2px solid;
+  border-color: var(--k-hi) var(--k-line) var(--k-line) var(--k-hi);
+  cursor: pointer;
+}
+
+.kos404-button:hover {
+  background: var(--k-hi);
+}
+
+.kos404-button:active {
+  border-color: var(--k-line) var(--k-hi) var(--k-hi) var(--k-line);
+}
+
+.kos404-button:disabled {
+  color: var(--k-dim);
+  cursor: not-allowed;
+  background: var(--k-line-dim);
+}
+
+.kos404-button.primary {
+  color: var(--k-hi);
+  background: var(--k-title);
+  border-color: #4040c0 var(--k-black) var(--k-black) #4040c0;
+}
+
+.kos404-button.primary:hover {
+  background: #0000a0;
+}
+
+.kos404-button.ghost {
+  color: var(--k-text);
+  background: transparent;
+  border-color: var(--k-line);
+}
+
+.kos404-button.ghost:hover {
+  color: var(--k-hi);
+  border-color: var(--k-text);
+}
+
+/* ------------------------------------------------------------ app launcher */
+
+.kos404-app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+.kos404-app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-height: 100px;
+  padding: 10px 6px;
+  color: var(--k-text);
+  font: 13px var(--font-ui, monospace);
+  background: var(--k-panel);
+  border: 2px solid;
+  border-color: var(--k-line) var(--k-black) var(--k-black) var(--k-line);
+  cursor: pointer;
+}
+
+.kos404-app:hover {
+  color: var(--k-hi);
+  background: var(--k-panel-2);
+  border-color: var(--k-dim) var(--k-black) var(--k-black) var(--k-dim);
+}
+
+.kos404-app:active {
+  border-color: var(--k-black) var(--k-dim) var(--k-dim) var(--k-black);
+}
+
+.kos404-app-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: var(--k-accent);
+  background: var(--k-black);
+  border: 2px solid;
+  border-color: var(--k-black) var(--k-line) var(--k-line) var(--k-black);
+}
+
+.kos404-app-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.kos404-app-label {
+  text-align: center;
+}
+
+/* --------------------------------------------------------------- list rows */
+
+.kos404-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--k-black);
+  border: 2px solid;
+  border-color: var(--k-black) var(--k-line) var(--k-line) var(--k-black);
+}
+
+.kos404-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  color: var(--k-text);
+  font: 400 14px var(--font-ui, monospace);
+  text-align: left;
+  background: var(--k-black);
+  border: 0;
+  border-bottom: 1px solid var(--k-line-dim);
+  cursor: pointer;
+}
+
+.kos404-row:last-child {
+  border-bottom: 0;
+}
+
+.kos404-row:hover {
+  background: var(--k-panel);
+}
+
+.kos404-row:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.kos404-row-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--k-dim);
+}
+
+.kos404-row-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.kos404-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kos404-row-title {
+  overflow: hidden;
+  color: var(--k-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kos404-row-sub {
+  overflow: hidden;
+  color: var(--k-dim);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kos404-row-meta {
+  flex: 0 0 auto;
+  color: var(--k-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.kos404-row.danger .kos404-row-title {
+  color: var(--k-danger);
+}
+
+.kos404-badge {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  color: var(--k-black);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--k-accent);
+}
+
+/* Five chapters, collapsible, with per-chapter progress. */
+.kos404-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.kos404-levels-summary {
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+
+.kos404-chapter {
+  background: var(--k-bg);
+  border: 2px solid;
+  border-color: var(--k-dim) var(--k-black) var(--k-black) var(--k-dim);
+}
+
+.kos404-chapter > summary {
+  list-style: none;
+}
+
+.kos404-chapter > summary::-webkit-details-marker {
+  display: none;
+}
+
+.kos404-chapter > summary::marker {
+  content: "";
+}
+
+.kos404-chapter-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--k-hi);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: var(--k-title);
+  cursor: pointer;
+}
+
+.kos404-chapter-head::before {
+  content: "+";
+  flex: 0 0 auto;
+  width: 10px;
+  color: var(--k-text);
+}
+
+.kos404-chapter[open] > .kos404-chapter-head::before {
+  content: "-";
+}
+
+.kos404-chapter-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kos404-chapter-count {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  color: var(--k-text);
+  font-weight: 700;
+  border: 1px solid #4040a0;
+}
+
+.kos404-chapter .kos404-list {
+  border: 0;
+}
+
+/* ------------------------------------------------------------------- tags */
+
+.kos404-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  border: 1px solid var(--k-line);
+}
+
+.kos404-tag.warn {
+  color: var(--k-accent);
+  border-color: var(--k-accent);
+}
+
+.kos404-tag.ok {
+  color: var(--k-ok);
+  border-color: var(--k-ok);
+}
+
+.kos404-tag.muted {
+  color: var(--k-dim);
+}
+
+.kos404-section {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--k-line-dim);
+}
+
+.kos404-section-text {
+  color: var(--k-dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* ------------------------------------------------------------------- chat */
+
+.kos404-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kos404-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kos404-bubble {
+  max-width: 86%;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  border: 1px solid var(--k-line-dim);
+}
+
+.kos404-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kos404-bubble.them {
+  align-self: flex-start;
+  background: var(--k-panel);
+  border-left: 2px solid var(--k-dim);
+}
+
+.kos404-bubble.me {
+  align-self: flex-end;
+  background: var(--k-title);
+  border-color: #0000a0;
+}
+
+.kos404-bubble.system {
+  align-self: center;
+  color: var(--k-dim);
+  font-size: 13px;
+  text-align: center;
+  background: transparent;
+  border: 0;
+}
+
+.kos404-bubble-sender {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--k-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.kos404-bubble-time {
+  display: block;
+  margin-top: 3px;
+  color: var(--k-dim);
+  font-size: 12px;
+}
+
+.kos404-bubble.me .kos404-bubble-time {
+  color: var(--k-text);
+  text-align: right;
+}
+
+.kos404-day {
+  margin: 4px 0;
+  color: var(--k-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
+.kos404-typing {
+  margin: 0;
+  padding: 2px 4px;
+  color: var(--k-dim);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.kos404-reply {
+  padding: 10px;
+  background: var(--k-black);
+  border: 1px solid var(--k-line);
+}
+
+.kos404-reply-prompt {
+  margin: 0 0 8px;
+  color: var(--k-accent);
+  font-size: 13px;
+}
+
+.kos404-reply-option {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  color: var(--k-text);
+  font: 14px var(--font-ui, monospace);
+  text-align: left;
+  background: var(--k-panel);
+  border: 1px solid var(--k-line);
+  cursor: pointer;
+}
+
+.kos404-reply-option:last-child {
+  margin-bottom: 0;
+}
+
+.kos404-reply-option:hover {
+  color: var(--k-hi);
+  border-color: var(--k-text);
+}
+
+.kos404-nudge {
+  padding: 8px 10px;
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px dashed var(--k-line);
+}
+
+/* ----------------------------------------------------------------- detail */
+
+.kos404-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.kos404-detail-title {
+  margin: 0;
+  color: var(--k-hi);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.kos404-detail-sub {
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 13px;
+}
+
+.kos404-note-body {
+  margin: 0;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kos404-mirrored {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+.kos404-note-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--k-line-dim);
+}
+
+.kos404-note-history details {
+  padding: 4px 8px;
+  background: var(--k-panel);
+  border: 1px solid var(--k-line-dim);
+}
+
+.kos404-note-history summary {
+  color: var(--k-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.kos404-note-history summary:hover {
+  color: var(--k-text);
+}
+
+.kos404-avatar {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  color: var(--k-accent);
+  font-size: 24px;
+  font-weight: 700;
+  background: var(--k-title);
+  border: 2px solid var(--k-line);
+}
+
+/* ----------------------------------------------------------------- photos */
+
+.kos404-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+
+.kos404-gallery-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  color: var(--k-text);
+  text-align: left;
+  background: var(--k-black);
+  border: 1px solid var(--k-line-dim);
+  cursor: pointer;
+}
+
+.kos404-gallery-card:hover {
+  border-color: var(--k-dim);
+}
+
+.kos404-gallery-card.locked {
+  border-style: dashed;
+}
+
+.kos404-gallery-title {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.kos404-gallery-date {
+  color: var(--k-dim);
+  font-size: 12px;
+}
+
+.kos404-gallery-lock {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 12 / 10;
+  color: var(--k-accent);
+  background: var(--k-black);
+  border: 1px solid var(--k-line-dim);
+}
+
+.kos404-gallery-lock .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.kos404-art {
+  display: grid;
+  width: 100%;
+  background: var(--k-black);
+}
+
+.kos404-art-cell {
+  aspect-ratio: 1;
+}
+
+.kos404-photo {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  border: 2px solid var(--k-line);
+}
+
+.kos404-photo-art {
+  display: block;
+}
+
+.kos404-hotspot {
+  position: absolute;
+  padding: 0;
+  background: transparent;
+  border: 1px dashed var(--k-accent);
+  cursor: pointer;
+}
+
+.kos404-hotspot:hover {
+  border-width: 2px;
+}
+
+.kos404-hotspot.found {
+  border-color: var(--k-ok);
+}
+
+.kos404-found {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kos404-found-line {
+  margin: 0;
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kos404-found-line b {
+  color: var(--k-accent);
+}
+
+/* ------------------------------------------------------------------ files */
+
+.kos404-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kos404-deleted {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kos404-deleted .kos404-section-text {
+  color: var(--k-danger);
+}
+
+.kos404-locked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  max-width: 420px;
+  padding: 20px 12px;
+  margin: 0 auto;
+  text-align: center;
+  border: 1px dashed var(--k-line);
+}
+
+.kos404-locked-icon {
+  color: var(--k-accent);
+}
+
+.kos404-locked-icon .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.kos404-error {
+  margin: 0;
+  color: var(--k-danger);
+  font-size: 13px;
+}
+
+.kos404-fragment-slots {
+  padding: 8px 8px 8px 28px;
+  margin: 0;
+  background: var(--k-black);
+  border: 1px solid var(--k-line);
+}
+
+.kos404-fragment-slots li {
+  padding: 3px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.kos404-fragment-slots li.empty {
+  color: var(--k-dim);
+}
+
+.kos404-fragments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kos404-fragment {
+  min-height: 44px;
+  padding: 8px 10px;
+  color: var(--k-text);
+  font: 14px var(--font-ui, monospace);
+  text-align: left;
+  background: var(--k-panel);
+  border: 1px solid var(--k-line);
+  cursor: pointer;
+}
+
+.kos404-fragment:hover {
+  color: var(--k-hi);
+  border-color: var(--k-text);
+}
+
+/* -------------------------------------------------------------- voicemail */
+
+.kos404-wave {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 8px;
+  background: var(--k-black);
+  border: 1px solid var(--k-line-dim);
+}
+
+.kos404-wave i {
+  display: block;
+  width: 3px;
+  background: var(--k-line);
+}
+
+.kos404-wave i.on {
+  background: var(--k-accent);
+}
+
+.kos404-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--k-line-dim);
+}
+
+.kos404-line {
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 14px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--k-panel);
+}
+
+.kos404-line.on {
+  color: var(--k-text);
+}
+
+/* --------------------------------------------------------------- case file */
+
+.kos404-case {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.kos404-case-title {
+  margin: 0;
+  color: var(--k-accent);
+  font-family: var(--k-display);
+  font-size: 26px;
+  font-weight: 400;
+}
+
+.kos404-objectives {
+  display: flex;
+  flex-direction: column;
+}
+
+.kos404-objective {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  border-bottom: 1px solid var(--k-line-dim);
+}
+
+.kos404-check {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--k-ok);
+  font-size: 12px;
+  border: 1px solid var(--k-dim);
+}
+
+.kos404-objective.done .kos404-check {
+  border-color: var(--k-ok);
+}
+
+.kos404-objective.done > span:last-child {
+  color: var(--k-dim);
+  text-decoration: line-through;
+}
+
+.kos404-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kos404-evidence-line {
+  margin: 0;
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kos404-evidence-line b {
+  color: var(--k-ok);
+}
+
+.kos404-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.kos404-hint {
+  padding: 8px 10px;
+  margin: 0;
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--k-panel);
+  border-left: 2px solid var(--k-accent);
+}
+
+.kos404-case-done {
+  padding: 12px;
+  margin-top: 8px;
+  border: 2px solid var(--k-ok);
+}
+
+.kos404-case-done-title {
+  margin: 0 0 6px;
+  color: var(--k-ok);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.kos404-case-done .kos404-button {
+  margin-top: 10px;
+}
+
+/* ----------------------------------------------------------------- ending */
+
+.kos404-ending {
+  max-width: 560px;
+  padding: 20px 4px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.kos404-ending h2 {
+  margin: 8px 0 12px;
+  color: var(--k-accent);
+  font-family: var(--k-display);
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.kos404-ending-body {
+  margin: 0 0 8px;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.7;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.kos404-chapter-done {
+  padding: 12px;
+  margin: 16px 0;
+  text-align: left;
+  background: var(--k-black);
+  border: 2px solid var(--k-accent);
+}
+
+.kos404-chapter-done-title {
+  margin: 0 0 6px;
+  color: var(--k-accent);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.kos404-chapter-done-body {
+  margin: 0;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+/* ------------------------------------------------------------------ modal */
+
+.kos404-modal-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 65%);
+}
+
+.kos404-modal {
+  width: min(100%, 380px);
+  background: var(--k-bg);
+  border: 2px solid;
+  border-color: var(--k-text) var(--k-line) var(--k-line) var(--k-text);
+}
+
+.kos404-modal-titlebar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 10px;
+  color: var(--k-hi);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--k-title);
+}
+
+.kos404-modal-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--k-hi);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.kos404-modal-close:hover {
+  background: #0000a0;
+}
+
+.kos404-modal-close .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.kos404-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.kos404-keypad-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 10px;
+  color: var(--k-accent);
+  font: 700 20px var(--font-ui, monospace);
+  letter-spacing: 0.3em;
+  text-align: center;
+  background: var(--k-black);
+  border: 1px solid var(--k-line);
+  border-radius: 0;
+}
+
+.kos404-keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.kos404-key {
+  min-height: 44px;
+  color: var(--k-text);
+  font: 700 14px var(--font-ui, monospace);
+  background: var(--k-panel);
+  border: 1px solid var(--k-line);
+  cursor: pointer;
+}
+
+.kos404-key:hover {
+  color: var(--k-hi);
+  border-color: var(--k-text);
+}
+
+.kos404-key.ghost {
+  color: var(--k-dim);
+  font-size: 12px;
+}
+
+.kos404-key.primary {
+  color: var(--k-hi);
+  background: var(--k-title);
+  border-color: #4040c0;
+}
+
+/* ------------------------------------------------------------------ toast */
+
+.kos404-toast {
+  position: absolute;
+  bottom: 68px;
+  left: 50%;
+  z-index: 40;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+  color: var(--k-hi);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+  visibility: hidden;
+  background: var(--k-title);
+  border: 1px solid var(--k-hi);
+  transform: translateX(-50%);
+  transition: opacity 120ms steps(2);
+  opacity: 0;
+}
+
+.kos404-toast.show {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* --------------------------------------------------------- chat list / trash */
+
+.kos404-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kos404-archive-toggle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 4px 8px;
+  color: var(--k-dim);
+  font: 700 12px var(--font-ui, monospace);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: transparent;
+  border: 1px dashed var(--k-line);
+  cursor: pointer;
+}
+
+.kos404-archive-toggle:hover {
+  color: var(--k-text);
+  border-color: var(--k-text);
+}
+
+.kos404-archive-toggle .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ------------------------------------------------------------------ misc */
+
+.kos404-empty {
+  padding: 12px 0;
+  margin: 0;
+  color: var(--k-dim);
+  font-size: 13px;
+}
+
+@media (width >= 720px) {
+  .kos404-body {
+    padding: 16px;
+  }
+}
+
+/* Touch devices get bigger targets without changing the visual language. */
+@media (pointer: coarse) {
+  .kos404-button {
+    min-height: 44px;
+  }
+
+  .kos404-icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .kos404-dock-btn {
+    min-height: 48px;
+  }
+
+  .kos404-app {
+    min-height: 108px;
+  }
+}
+
+@media (width <= 420px) {
+  .kos404-dock-label {
+    display: none;
+  }
+
+  .kos404-dock-group-end .kos404-dock-btn {
+    min-width: 56px;
+  }
+
+  .kos404-appbar-tag {
+    display: none;
+  }
+
+  .kos404-hero h2 {
+    font-size: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kos404-toast {
+    transition: none;
+  }
+}

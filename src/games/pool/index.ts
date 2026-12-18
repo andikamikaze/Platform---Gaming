@@ -3,7 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PoolOnline } from "./online";
 import { PoolScene } from "./scene";
@@ -48,6 +48,10 @@ class PoolGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -102,6 +106,10 @@ class PoolGame implements GameInstance {
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

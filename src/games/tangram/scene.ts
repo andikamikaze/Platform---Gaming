@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { boundsOf, pointInPoly, transformPoly, type Bounds, type Vec2 } from "./logic";
 import { CAMPAIGN_LEVELS, packName } from "./levels";
 import { TangramSession, formatTime, type PieceState, type WinResult } from "./session";
@@ -252,6 +253,14 @@ export class TangramScene extends Phaser.Scene {
     this.rebuild();
   }
 
+  /** Pause menu: wipe progress and start over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.clearHint();
+    this.session.newGame();
+    this.rebuild();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.clearHint();
@@ -268,6 +277,18 @@ export class TangramScene extends Phaser.Scene {
 
   skipLevel(): void {
     this.jumpToLevel(this.session.levelIndex + 1);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.jumpToLevel(level),
+      next: () => this.jumpToLevel(session.levelIndex + 1),
+      prev: () => this.jumpToLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------ actions -------------------------------- */

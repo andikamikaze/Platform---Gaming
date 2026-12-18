@@ -70,4 +70,31 @@ describe("guess-who session", () => {
     const session = new GuessWhoSession();
     expect(session.levelIndex).toBe(1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, highestCleared: 12, currentLevel: 13, endlessBest: 100 }),
+    );
+    const session = new GuessWhoSession();
+    expect(session.levelIndex).toBe(13);
+    expect(session.highestCleared).toBe(12);
+    const correct = session.round.options.indexOf(session.round.answer);
+    expect(session.guess(correct).kind).toBe("correct");
+    expect(session.highestCleared).toBe(13);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.highestCleared).toBe(0);
+    expect(session.endlessBest).toBe(100);
+    expect(session.bestLabel).toBe("\u2014");
+    expect(session.round.lives).toBe(LIVES);
+
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      highestCleared?: number;
+      currentLevel?: number;
+    };
+    expect(raw.highestCleared).toBe(0);
+    expect(raw.currentLevel).toBe(1);
+  });
 });

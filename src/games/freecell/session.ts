@@ -93,6 +93,7 @@ export class FreeCellSession {
   private phase: FreeCellPhase = "play";
   private winner: FreeCellWinner = null;
   private reason = "";
+  private practice = false;
 
   constructor(level?: number) {
     this.progress = readProgress();
@@ -153,9 +154,23 @@ export class FreeCellSession {
     this.startLevel(this.levelNumber);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.practice = false;
+    this.save();
+    this.startLevel(1);
+  }
+
   /** Advances to the next level (endless after 100). */
   next(): void {
     this.startLevel(this.levelNumber + 1);
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatJump(level: number): void {
+    this.practice = true;
+    this.startLevel(level);
   }
 
   private startLevel(level: number): void {
@@ -165,6 +180,10 @@ export class FreeCellSession {
     this.phase = "play";
     this.winner = null;
     this.reason = "";
+    if (this.practice) {
+      this.playerState.cheated = true;
+      return;
+    }
     this.progress.current = this.levelNumber;
     this.save();
   }
@@ -247,6 +266,7 @@ export class FreeCellSession {
   }
 
   private recordWin(): void {
+    if (this.practice) return;
     const nextLevel = this.levelNumber + 1;
     if (nextLevel > this.progress.unlocked) this.progress.unlocked = nextLevel;
     this.progress.current = nextLevel;

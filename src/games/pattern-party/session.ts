@@ -58,6 +58,7 @@ export class PatternPartySession {
 
   private progress: PatternPartyProgress;
   private readonly events: PatternPartyEvents;
+  private practice = false;
 
   constructor(events: PatternPartyEvents = {}) {
     this.events = events;
@@ -96,14 +97,33 @@ export class PatternPartySession {
     this.ok = null;
     this.timeTotal = Math.max(0, Math.floor(Number(this.level.timer) || 0));
     this.timeLeft = this.timeTotal;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = 0;
+    for (const name of Object.keys(this.cheats) as CheatName[]) {
+      this.cheats[name] = false;
+    }
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; correct answers never save progress. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Which option the 50/50 cheat removes, or -1 when it is off. */
@@ -135,13 +155,15 @@ export class PatternPartySession {
 
     if (this.ok) {
       this.score = Math.min(MAX_SCORE, this.score + 1);
-      this.progress.unlocked = Math.max(
-        this.progress.unlocked,
-        Math.min(MAX_LEVEL, this.levelIndex + 1),
-      );
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        this.progress.unlocked = Math.max(
+          this.progress.unlocked,
+          Math.min(MAX_LEVEL, this.levelIndex + 1),
+        );
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+        saveProgress(this.progress);
+      }
     }
 
     this.events.onHud?.();

@@ -63,6 +63,7 @@ export class PetdokuSession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: PetdokuEvents;
   private readonly now: () => number;
 
@@ -102,6 +103,7 @@ export class PetdokuSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
@@ -109,9 +111,24 @@ export class PetdokuSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.cheated = true;
   }
 
   isGiven(cell: number): boolean {
@@ -264,9 +281,11 @@ export class PetdokuSession {
     const previousBest = this.progress.bestTimeSec;
     const best = !this.cheated && (previousBest === 0 || timeSec < previousBest);
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    if (best) this.progress.bestTimeSec = timeSec;
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (best) this.progress.bestTimeSec = timeSec;
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({ level: this.levelIndex, timeSec, best, cheated: this.cheated });

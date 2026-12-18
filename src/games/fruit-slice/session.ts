@@ -161,12 +161,12 @@ export class FruitSliceSession {
     saveProgress(this.progress);
   }
 
-  start(index: number): void {
+  start(index: number, practice = false): void {
     this.levelIndex = clampLevelIndex(index);
     this.rules = levelConfig(this.levelIndex);
     this.run = createRun(this.rules, this.levelIndex);
     this.rng = makeRng(levelSeed(this.levelIndex));
-    this.cheated = this.anyCheat();
+    this.cheated = practice || this.anyCheat();
     this.resultSent = false;
     if (!this.cheated) {
       this.progress.lastLevel = this.levelIndex;
@@ -174,8 +174,20 @@ export class FruitSliceSession {
     }
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index, true);
+  }
+
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {

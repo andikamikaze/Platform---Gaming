@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { BeatOnlineAction, BeatOnlineState } from "./online";
 import { BeatOnline } from "./online-controller";
@@ -54,6 +54,10 @@ class BeatMakerGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -91,18 +95,12 @@ class BeatMakerGame implements GameInstance {
           cheatAction("tempo-up", "Tempo +10", () => this.scene.cheatTempo(10)),
           cheatAction("mode", "Toggle free play", () => this.scene.toggleMode()),
         ]),
-        cheatSection("campaign", "Campaign", [
-          cheatAction("prev", "Previous level", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.prevLevel();
-          }),
-          cheatAction("next", "Next level", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.nextLevel();
-          }, { variant: "primary" }),
-        ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

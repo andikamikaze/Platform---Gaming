@@ -70,6 +70,26 @@ describe("badminton session", () => {
     expect(session.hintOn).toBe(true);
   });
 
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: 1, level: 7, best: 7 }));
+    const session = new BadmintonSession({}, { random: mulberry32(3) });
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestLevel).toBe(7);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.level.id).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.state.phase).toBe("serve");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as {
+      level: number;
+      best: number;
+    } | null;
+    expect(stored?.level).toBe(1);
+    expect(stored?.best).toBe(1);
+  });
+
   it("navigates levels and keeps the endless generator reachable", () => {
     const session = new BadmintonSession();
     session.goTo(101);

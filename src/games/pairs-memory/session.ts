@@ -67,6 +67,7 @@ export class PairsMemorySession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: PairsMemoryEvents;
   private readonly now: () => number;
 
@@ -141,14 +142,28 @@ export class PairsMemorySession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; wins never save progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   tick(): void {
@@ -181,7 +196,7 @@ export class PairsMemorySession {
     const result = flipCard(this.round, index);
     this.round = result.round;
     const type = result.event.type;
-    if (type === "win") this.finish(true, false);
+    if (type === "win") this.finish(true, this.practice);
     else this.events.onHud?.();
     return type;
   }

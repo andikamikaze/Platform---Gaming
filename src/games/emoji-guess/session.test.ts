@@ -99,4 +99,25 @@ describe("emoji-guess session", () => {
     expect(session.hints).toBe(2);
     expect(session.revealed).toEqual([]);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const session = new EmojiGuessSession();
+    type(session, session.level.word);
+    expect(session.guess()).toBe("correct");
+    expect(session.cleared).toBe(1);
+    expect(new EmojiGuessSession().levelIndex).toBe(2);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.cleared).toBe(0);
+    expect(session.tries).toBe(TRIES);
+    expect(session.hints).toBe(2);
+    expect(session.phase).toBe("play");
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.emoji-guess") ?? "{}") as {
+      highestCleared?: number;
+    };
+    expect(stored.highestCleared).toBe(0);
+    expect(new EmojiGuessSession().levelIndex).toBe(1);
+  });
 });

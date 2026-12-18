@@ -140,6 +140,7 @@ export class SlotCarsSession {
   private progress: SlotCarsProgress;
   private gasHeld = false;
   private cheated = false;
+  private practice = false;
   private lastBest = false;
   private accumulator = 0;
   private raceCount = 0;
@@ -244,6 +245,17 @@ export class SlotCarsSession {
     return true;
   }
 
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    const next = clamp(Math.floor(index), 1, UNLOCKED_CAP);
+    this.levelIndex = next;
+    this.level = levelConfig(next);
+    this.track = buildTrackPath(this.level.track);
+    this.resetToSetup();
+    this.practice = true;
+    this.events.onHud?.();
+  }
+
   private resetToSetup(): void {
     this.phase = "setup";
     this.cars = [];
@@ -255,6 +267,7 @@ export class SlotCarsSession {
     this.finalPos = 0;
     this.deslots = 0;
     this.cheated = false;
+    this.practice = false;
     this.lastBest = false;
     this.accumulator = 0;
     this.gasHeld = false;
@@ -283,6 +296,14 @@ export class SlotCarsSession {
 
   restart(): void {
     this.startRace();
+  }
+
+  /** Pause menu: wipes saved progress and returns to the level 1 setup screen. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.soundOn = this.progress.sound;
+    this.goTo(1);
   }
 
   /** Continue after the result overlay: next level when cleared, else retry. */
@@ -449,7 +470,7 @@ export class SlotCarsSession {
     this.cleared = cleared;
     this.deslots = me.crashes;
     this.lastBest = false;
-    if (this.cheated || !me.fin) return;
+    if (this.cheated || !me.fin || this.practice) return;
     const key = String(def.id);
     const seconds = Math.round(ms / 100) / 10;
     const previous = Number(this.progress.bestByLevel[key]);
@@ -478,7 +499,7 @@ export class SlotCarsSession {
       targetTime: this.level.target.timeSec,
       deslots: this.deslots,
       bestLapMs: bestLap,
-      cheated: this.cheated,
+      cheated: this.cheated || this.practice,
       best: this.lastBest,
       endless: this.endless,
       order: this.results ?? [],

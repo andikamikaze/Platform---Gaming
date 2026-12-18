@@ -92,6 +92,26 @@ describe("tennis session", () => {
     expect(session.hintOn).toBe(true);
   });
 
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: 1, level: 8, best: 8 }));
+    const session = new TennisSession({}, { random: seededRng(3) });
+    expect(session.levelIndex).toBe(8);
+    expect(session.bestLevel).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.level.id).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.state.phase).toBe("serve");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as {
+      level: number;
+      best: number;
+    } | null;
+    expect(stored?.level).toBe(1);
+    expect(stored?.best).toBe(1);
+  });
+
   it("navigates levels and keeps the endless generator reachable", () => {
     const session = new TennisSession();
     session.goTo(101);

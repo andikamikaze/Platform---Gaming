@@ -5,11 +5,17 @@
  * validator and the unit tests.
  *
  * A level is a chain of city blocks: clear every foe in a block to open the
- * gate, walk right, and finally dethrone the Kingpin. Levels 1-100 are the
+ * gate, walk right, and finally dethrone the boss. Levels 1-100 are the
  * legacy handcrafted table (levels.ts); 101+ is the legacy endless generator
- * seeded by level number. The only intentional change is that the legacy
- * Math.random() calls inside the simulation/level builder now use a seeded
- * mulberry32 stream so a run is reproducible in tests.
+ * seeded by level number. The legacy Math.random() calls inside the
+ * simulation/level builder now use a seeded mulberry32 stream so a run is
+ * reproducible in tests.
+ *
+ * v2 layers new mechanics on top without changing the legacy layout: guard/
+ * dash/parry, grabs, juggles, combo ranks, new foe kinds and elite modifiers,
+ * boss variants, power-ups, barrels, steam vents, difficulty scaling and
+ * endless boons. New content is drawn from separate RNG streams or at spawn
+ * time so the 100 handcrafted levels expand exactly as before.
  */
 
 /* ------------------------------- constants ------------------------------- */
@@ -27,6 +33,17 @@ export const CAMPAIGN_TOTAL = 100;
 export const CAMPAIGN_SEED = 0x5b10c0de;
 export const CAMPAIGN_SCHEMA = 1;
 export const MAX_LEVEL = CAMPAIGN_TOTAL + 9999;
+
+/* Combat feel (v2): one guard button doubles as dash and parry. */
+export const DASH_TIME = 0.16;
+export const DASH_CD = 0.55;
+export const DASH_IFRAMES = 0.22;
+export const DASH_SPEED = 720;
+export const GUARD_REDUCE = 0.2;
+export const PARRY_WINDOW = 0.18;
+export const GRAB_TIME = 0.32;
+export const GRAB_RANGE = 44;
+export const JUGGLE_GRAVITY = 1500;
 
 export const AREA_NAMES: readonly string[] = [
   "The Alley",
@@ -105,7 +122,7 @@ export const SPECIAL: MoveDef = { id: "special", dmg: 32, range: 95, dur: 0.45, 
 
 /* ------------------------------- weapons --------------------------------- */
 
-export type WeaponKey = "bat" | "pipe" | "knife" | "sword";
+export type WeaponKey = "bat" | "pipe" | "knife" | "sword" | "nunchaku" | "sledge";
 
 export interface WeaponDef {
   label: string;
@@ -121,9 +138,11 @@ export const WEAPONS: Record<WeaponKey, WeaponDef> = {
   pipe: { label: "Pipe", dmg: 8, range: 10, dur: 10, cdMul: 1 },
   knife: { label: "Knife", dmg: 4, range: 4, dur: 14, cdMul: 0.8 },
   sword: { label: "Sword", dmg: 12, range: 16, dur: 8, cdMul: 1 },
+  nunchaku: { label: "Nunchaku", dmg: 5, range: 9, dur: 18, cdMul: 0.6 },
+  sledge: { label: "Sledge", dmg: 16, range: 18, dur: 6, cdMul: 1.35 },
 };
 
-export const WEAPON_KEYS: readonly WeaponKey[] = ["bat", "pipe", "knife", "sword"];
+export const WEAPON_KEYS: readonly WeaponKey[] = ["bat", "pipe", "knife", "sword", "nunchaku", "sledge"];
 
 export interface Weapon extends WeaponDef {
   key: WeaponKey;
@@ -140,7 +159,7 @@ export function isWeaponKey(value: string): value is WeaponKey {
 
 /* ------------------------------- foe types ------------------------------- */
 
-export type FoeKind = "punk" | "slinger" | "brute" | "boss";
+export type FoeKind = "punk" | "slinger" | "brute" | "shield" | "ninja" | "boss";
 
 export interface FoeDef {
   hp: number;
@@ -160,13 +179,44 @@ export const FOE_TYPES: Record<FoeKind, FoeDef> = {
   punk: { hp: 26, spd: 95, dmg: 6, range: 40, atkEvery: 1.15, windup: 0.38, score: 50, poise: 0, color: "#f87171", scale: 1 },
   slinger: { hp: 20, spd: 82, dmg: 5, range: 250, atkEvery: 2.1, windup: 0.5, score: 75, poise: 0, color: "#fb923c", scale: 1, ranged: true },
   brute: { hp: 64, spd: 58, dmg: 11, range: 48, atkEvery: 1.6, windup: 0.55, score: 120, poise: 2, color: "#a78bfa", scale: 1.22 },
+  shield: { hp: 46, spd: 70, dmg: 8, range: 46, atkEvery: 1.7, windup: 0.5, score: 140, poise: 3, color: "#60a5fa", scale: 1.1 },
+  ninja: { hp: 20, spd: 132, dmg: 7, range: 42, atkEvery: 1.35, windup: 0.26, score: 110, poise: 0, color: "#34d399", scale: 0.96 },
   boss: { hp: 300, spd: 78, dmg: 13, range: 62, atkEvery: 1.5, windup: 0.5, score: 500, poise: 9, color: "#f43f5e", scale: 1.5 },
 };
 
-export const FOE_KINDS: readonly FoeKind[] = ["punk", "slinger", "brute", "boss"];
+export const FOE_KINDS: readonly FoeKind[] = ["punk", "slinger", "brute", "shield", "ninja", "boss"];
 
 export function isFoeKind(value: string): value is FoeKind {
   return (FOE_KINDS as readonly string[]).includes(value);
+}
+
+/* Elite modifiers layer on top of any non-boss foe at spawn time. */
+export type EliteKind = "armored" | "swift" | "volatile";
+
+export const ELITE_KINDS: readonly EliteKind[] = ["armored", "swift", "volatile"];
+
+export const ELITE_LABELS: Record<EliteKind, string> = {
+  armored: "ARMORED",
+  swift: "SWIFT",
+  volatile: "VOLATILE",
+};
+
+/* Boss variants share the single "boss" foe slot; the brain differs. */
+export type BossKind = "kingpin" | "warden" | "phantom";
+
+export const BOSS_KINDS: readonly BossKind[] = ["kingpin", "warden", "phantom"];
+
+export const BOSS_LABELS: Record<BossKind, string> = {
+  kingpin: "KINGPIN",
+  warden: "WARDEN",
+  phantom: "PHANTOM",
+};
+
+/** Campaign arcs rotate the boss every 33 levels; endless cycles by tier. */
+export function bossKindFor(levelNum: number, endless: boolean): BossKind {
+  const index = endless ? levelNum - CAMPAIGN_TOTAL : levelNum;
+  const bucket = endless ? Math.floor((index - 1) / 3) : Math.floor((index - 1) / 33);
+  return BOSS_KINDS[bucket % BOSS_KINDS.length] ?? "kingpin";
 }
 
 /* ------------------------------- campaign -------------------------------- */
@@ -213,10 +263,34 @@ export interface AreaDef {
 export interface CrateSpawn {
   x: number;
   w: WeaponKey;
+  power?: PowerKey;
+  secret?: boolean;
 }
+
+export type PowerKey = "shield" | "speed" | "power" | "bomb" | "gem";
+
+export const POWER_KEYS: readonly PowerKey[] = ["shield", "speed", "power", "bomb", "gem"];
+
+export const POWER_LABELS: Record<PowerKey, string> = {
+  shield: "SHIELD",
+  speed: "SPEED",
+  power: "POWER",
+  bomb: "BOMB",
+  gem: "GEM",
+};
 
 export interface AppleSpawn {
   x: number;
+}
+
+export interface BarrelSpawn {
+  x: number;
+}
+
+export interface HazardSpawn {
+  x: number;
+  period: number;
+  phase: number;
 }
 
 /** Fully expanded, plain-data level (static campaign data or endless). */
@@ -229,6 +303,8 @@ export interface BeatEmUpLevel {
   areas: AreaDef[];
   crates: CrateSpawn[];
   apples: AppleSpawn[];
+  barrels?: BarrelSpawn[];
+  hazards?: HazardSpawn[];
   bossHpMul: number;
   hpMul: number;
   dmgMul: number;
@@ -414,7 +490,7 @@ export function generateLevel(seed: number, coop: boolean, scale?: LevelScale): 
     ["bat", "pipe"],
     ["pipe", "knife"],
     ["knife", "sword"],
-    ["sword", "sword"],
+    ["sword", "nunchaku"],
   ];
   areas.forEach((area, i) => {
     const count = 1 + (rnd() < 0.45 ? 1 : 0);
@@ -470,6 +546,132 @@ export function generateEndlessLevel(n: number, coop: boolean): BeatEmUpLevel {
   return level;
 }
 
+/* ------------------------- v2 extras (props, ranks) ------------------------ */
+
+/**
+ * Adds v2 props (barrels, steam vents, a secret stash) on a separate RNG
+ * stream so the legacy layout and RNG sequence stay untouched.
+ */
+export function decorateLevel(level: BeatEmUpLevel): BeatEmUpLevel {
+  const rnd = mulberry32((level.seed ^ 0xba771e) >>> 0);
+  const barrels: BarrelSpawn[] = [];
+  const hazards: HazardSpawn[] = [];
+  const crates = level.crates.map((crate) => ({ ...crate }));
+  for (const [i, area] of level.areas.entries()) {
+    const span = area.x1 - area.x0;
+    if (span < 600) continue;
+    const count = 1 + (rnd() < 0.4 ? 1 : 0);
+    for (let k = 0; k < count; k += 1) {
+      barrels.push({ x: area.x0 + irnd(rnd, 120, Math.max(160, span - 120)) });
+    }
+    if (i > 0 && rnd() < 0.55) {
+      hazards.push({
+        x: area.x0 + irnd(rnd, 160, Math.max(200, span - 160)),
+        period: Math.round((3 + rnd() * 2) * 10) / 10,
+        phase: Math.round(rnd() * 50) / 10,
+      });
+    }
+  }
+  const last = level.areas[level.areas.length - 1];
+  if (last) crates.push({ x: last.x0 + 34, w: rnd() < 0.5 ? "sledge" : "nunchaku", secret: true });
+  barrels.sort((a, b) => a.x - b.x);
+  hazards.sort((a, b) => a.x - b.x);
+  crates.sort((a, b) => a.x - b.x);
+  return { ...level, crates, barrels, hazards };
+}
+
+export interface RankInfo {
+  letter: "D" | "C" | "B" | "A" | "S";
+  mult: number;
+  need: number;
+}
+
+/** Combo rank: the higher the streak, the bigger the score multiplier. */
+export function rankFor(combo: number): RankInfo {
+  if (combo >= 35) return { letter: "S", mult: 3, need: 35 };
+  if (combo >= 20) return { letter: "A", mult: 2, need: 20 };
+  if (combo >= 10) return { letter: "B", mult: 1.5, need: 10 };
+  if (combo >= 5) return { letter: "C", mult: 1.25, need: 5 };
+  return { letter: "D", mult: 1, need: 0 };
+}
+
+export type Difficulty = "easy" | "normal" | "hard" | "nightmare";
+
+export interface DifficultyDef {
+  label: string;
+  hp: number;
+  dmg: number;
+  spd: number;
+  score: number;
+}
+
+export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
+  easy: { label: "Easy", hp: 0.8, dmg: 0.7, spd: 0.9, score: 0.8 },
+  normal: { label: "Normal", hp: 1, dmg: 1, spd: 1, score: 1 },
+  hard: { label: "Hard", hp: 1.2, dmg: 1.25, spd: 1.08, score: 1.4 },
+  nightmare: { label: "Nightmare", hp: 1.45, dmg: 1.5, spd: 1.16, score: 1.8 },
+};
+
+export const DIFFICULTY_KEYS: readonly Difficulty[] = ["easy", "normal", "hard", "nightmare"];
+
+export function isDifficulty(value: string): value is Difficulty {
+  return (DIFFICULTY_KEYS as readonly string[]).includes(value);
+}
+
+/** Clone-and-scale a level for the chosen difficulty (never mutates the cache). */
+export function applyDifficulty(level: BeatEmUpLevel, difficulty: Difficulty): BeatEmUpLevel {
+  const def = DIFFICULTIES[difficulty];
+  if (!def || difficulty === "normal") return level;
+  return {
+    ...level,
+    hpMul: clamp(level.hpMul * def.hp, 0.5, 3),
+    dmgMul: clamp(level.dmgMul * def.dmg, 0.5, 3),
+    spdMul: clamp(level.spdMul * def.spd, 0.5, 2),
+    bossHpMul: clamp(level.bossHpMul * def.hp, 0.3, 6.4),
+  };
+}
+
+export type BoonKey = "vitality" | "power" | "arsenal" | "harvest" | "fortune" | "fury" | "revive";
+
+export const BOONS: Record<BoonKey, { label: string; desc: string }> = {
+  vitality: { label: "Vitality", desc: "+20 max HP and heal 20." },
+  power: { label: "Power", desc: "+20% damage on every hit." },
+  arsenal: { label: "Arsenal", desc: "Start every level with a sword." },
+  harvest: { label: "Harvest", desc: "Apples heal 10 more HP." },
+  fortune: { label: "Fortune", desc: "+10% score from everything." },
+  fury: { label: "Fury", desc: "The special charges one hit sooner." },
+  revive: { label: "Revive", desc: "Survive one knockout at half HP." },
+};
+
+export const BOON_KEYS: readonly BoonKey[] = ["vitality", "power", "arsenal", "harvest", "fortune", "fury", "revive"];
+
+export function isBoonKey(value: string): value is BoonKey {
+  return (BOON_KEYS as readonly string[]).includes(value);
+}
+
+/** Three deterministic boon choices for an endless level milestone. */
+export function rollBoons(seed: number, count = 3): BoonKey[] {
+  return shuffled(mulberry32((seed ^ 0x8001) >>> 0), BOON_KEYS).slice(0, Math.max(1, Math.min(count, BOON_KEYS.length)));
+}
+
+/** Applies persistent endless boons to a freshly created run state. */
+export function applyBoons(S: GameState, boons: readonly BoonKey[]): void {
+  S.boons = boons.slice();
+  for (const boon of boons) {
+    if (boon === "vitality") {
+      for (const p of S.players) {
+        p.maxHp += 20;
+        p.hp = Math.min(p.maxHp, p.hp + 20);
+      }
+    } else if (boon === "arsenal") {
+      const p = S.players[0];
+      if (p && !p.weapon) p.weapon = mkWeapon("sword");
+    } else if (boon === "fortune") {
+      S.scoreMul += 0.1;
+    }
+  }
+}
+
 /* -------------------------------- state ---------------------------------- */
 
 export type GamePhase = "ready" | "play" | "win" | "lose";
@@ -481,12 +683,14 @@ export interface InputState {
   j: boolean;
   a: boolean;
   s: boolean;
+  /** Guard: tap dashes, hold blocks, and the first frames parry. */
+  g: boolean;
 }
 
-export const EMPTY_INPUT: InputState = { l: false, r: false, j: false, a: false, s: false };
+export const EMPTY_INPUT: InputState = { l: false, r: false, j: false, a: false, s: false, g: false };
 
 export function sanitizeInput(input: Partial<InputState> | null | undefined): InputState {
-  return { l: !!input?.l, r: !!input?.r, j: !!input?.j, a: !!input?.a, s: !!input?.s };
+  return { l: !!input?.l, r: !!input?.r, j: !!input?.j, a: !!input?.a, s: !!input?.s, g: !!input?.g };
 }
 
 export interface PlayerAttack {
@@ -525,6 +729,19 @@ export interface PlayerState {
   moving: boolean;
   prevJ: boolean;
   prevS: boolean;
+  prevG: boolean;
+  /** Seconds the guard has been held (parry window). */
+  guardT: number;
+  guarding: boolean;
+  dashT: number;
+  dashCd: number;
+  dashDir: number;
+  grabId: number | null;
+  grabT: number;
+  shieldT: number;
+  speedT: number;
+  powerT: number;
+  bestCombo: number;
 }
 
 export interface FoeState {
@@ -532,6 +749,10 @@ export interface FoeState {
   type: FoeKind;
   area: number;
   x: number;
+  /** Grounded at GROUND_Y; juggled foes rise above it. */
+  y: number;
+  vy: number;
+  vx: number;
   hp: number;
   maxHp: number;
   dmg: number;
@@ -544,6 +765,12 @@ export interface FoeState {
   stateT: number;
   atkT: number;
   chargeDir: number;
+  elite: EliteKind | null;
+  bossKind?: BossKind;
+  /** How many summons a boss has already called. */
+  summons: number;
+  /** Pending collision damage while this foe is thrown. */
+  thrown: number;
 }
 
 export interface RockState {
@@ -554,17 +781,33 @@ export interface RockState {
   vy: number;
   dmg: number;
   dead?: boolean;
+  /** Player-thrown weapon: hits foes and lands as a crate. */
+  friendly?: boolean;
+  w?: WeaponKey;
 }
 
 export interface CrateState {
   x: number;
   w: WeaponKey;
+  power?: PowerKey;
+  secret?: boolean;
   taken: boolean;
 }
 
 export interface AppleState {
   x: number;
   taken: boolean;
+}
+
+export interface BarrelState {
+  x: number;
+  taken: boolean;
+}
+
+export interface HazardState {
+  x: number;
+  period: number;
+  phase: number;
 }
 
 export interface CheatFlags {
@@ -598,15 +841,23 @@ export interface GameState {
   rocks: RockState[];
   crates: CrateState[];
   apples: AppleState[];
+  barrels: BarrelState[];
+  hazards: HazardState[];
   cleared: boolean[];
   spawned: boolean[];
   areaIdx: number;
   score: number;
+  /** Difficulty score multiplier applied on top of the combo rank. */
+  scoreMul: number;
+  /** Current combo-rank multiplier, refreshed every step. */
+  comboMult: number;
   kos: number;
+  hitsTaken: number;
   nextId: number;
   firstStrike: FirstStrike;
   buffT: number;
   ambushT: number;
+  boons: BoonKey[];
   cheats: CheatFlags;
   cheated: boolean;
   /** Serializable RNG state for combat/drop jitter (never Math.random). */
@@ -639,7 +890,15 @@ export type SimEventType =
   | "bossStun"
   | "sweep"
   | "win"
-  | "lose";
+  | "lose"
+  | "rank"
+  | "parry"
+  | "dash"
+  | "grab"
+  | "power"
+  | "barrel"
+  | "blink"
+  | "slam";
 
 export interface SimEvent {
   type: SimEventType;
@@ -654,6 +913,9 @@ export interface SimEvent {
   score?: number;
   ft?: FoeKind;
   w?: WeaponKey;
+  power?: PowerKey;
+  rank?: string;
+  secret?: boolean;
   kill?: boolean;
   boss?: boolean;
 }
@@ -710,6 +972,18 @@ export function createInitialState(
       moving: false,
       prevJ: false,
       prevS: false,
+      prevG: false,
+      guardT: 0,
+      guarding: false,
+      dashT: 0,
+      dashCd: 0,
+      dashDir: 1,
+      grabId: null,
+      grabT: 0,
+      shieldT: 0,
+      speedT: 0,
+      powerT: 0,
+      bestCombo: 0,
     });
   }
   return {
@@ -726,17 +1000,23 @@ export function createInitialState(
     players,
     foes: [],
     rocks: [],
-    crates: level.crates.map((crate) => ({ x: crate.x, w: crate.w, taken: false })),
+    crates: level.crates.map((crate) => ({ x: crate.x, w: crate.w, power: crate.power, secret: crate.secret, taken: false })),
     apples: level.apples.map((apple) => ({ x: apple.x, taken: false })),
+    barrels: (level.barrels ?? []).map((barrel) => ({ x: barrel.x, taken: false })),
+    hazards: (level.hazards ?? []).map((hazard) => ({ x: hazard.x, period: hazard.period, phase: hazard.phase })),
     cleared: level.areas.map(() => false),
     spawned: level.areas.map(() => false),
     areaIdx: 0,
     score: 0,
+    scoreMul: 1,
+    comboMult: 1,
     kos: 0,
+    hitsTaken: 0,
     nextId: 1,
     firstStrike,
     buffT: 0,
     ambushT: 0,
+    boons: [],
     cheats: freshCheats(),
     cheated: false,
     rngS: (seed ^ 0x5bd1e995) >>> 0,
@@ -747,20 +1027,26 @@ export function spawnArea(S: GameState, L: BeatEmUpLevel, i: number, ev: SimEven
   S.spawned[i] = true;
   const area = L.areas[i];
   if (!area) return;
+  const eliteChance = L.endless ? 0.25 : L.levelNum >= 20 ? 0.18 : 0;
   for (const spawn of area.foes) {
     const type = FOE_TYPES[spawn.type];
+    const elite =
+      spawn.type !== "boss" && eliteChance > 0 && rnd(S) < eliteChance ? pick(() => rnd(S), ELITE_KINDS) : null;
     const hp = Math.round(
-      type.hp * (spawn.type === "boss" ? L.bossHpMul : L.hpMul) * (S.coop && spawn.type !== "boss" ? 1.25 : 1),
+      type.hp * (spawn.type === "boss" ? L.bossHpMul : L.hpMul) * (S.coop && spawn.type !== "boss" ? 1.25 : 1) * (elite ? 1.4 : 1),
     );
     S.foes.push({
       id: S.nextId,
       type: spawn.type,
       area: i,
       x: spawn.x,
+      y: GROUND_Y,
+      vy: 0,
+      vx: 0,
       hp,
       maxHp: hp,
-      dmg: Math.max(1, Math.round(type.dmg * (L.dmgMul || 1))),
-      spd: type.spd * (L.spdMul || 1),
+      dmg: Math.max(1, Math.round(type.dmg * (L.dmgMul || 1) * (elite ? 1.15 : 1))),
+      spd: type.spd * (L.spdMul || 1) * (elite === "swift" ? 1.25 : 1),
       dmgMul: L.dmgMul || 1,
       dir: -1,
       walk: rnd(S) * 9,
@@ -769,6 +1055,10 @@ export function spawnArea(S: GameState, L: BeatEmUpLevel, i: number, ev: SimEven
       stateT: 1 + rnd(S) * 1.5,
       atkT: type.atkEvery * (0.6 + rnd(S) * 0.8),
       chargeDir: 0,
+      elite,
+      bossKind: spawn.type === "boss" ? bossKindFor(L.levelNum, L.endless) : undefined,
+      summons: 0,
+      thrown: 0,
     });
     S.nextId += 1;
   }
@@ -836,15 +1126,48 @@ export function damagePlayer(
   dmg: number,
   dir: number,
   ev: SimEvent[],
+  attacker?: FoeState,
 ): void {
   if (player.down || player.invuln > 0 || S.cheats.god || S.phase !== "play") return;
+
+  if (player.shieldT > 0) {
+    player.shieldT = 0;
+    player.invuln = 0.4;
+    ev.push({ type: "power", x: player.x, name: "SHIELD" });
+    return;
+  }
+
+  if (player.guarding) {
+    if (player.guardT <= PARRY_WINDOW) {
+      player.invuln = 0.35;
+      player.combo += 1;
+      player.comboT = 1.8;
+      if (attacker) {
+        attacker.stun = Math.max(attacker.stun, 1);
+        attacker.state = "stun";
+        attacker.stateT = 1;
+      }
+      ev.push({ type: "parry", x: player.x });
+      return;
+    }
+    dmg = Math.max(1, Math.round(dmg * GUARD_REDUCE));
+  }
+
   player.hp = Math.max(0, player.hp - dmg);
   player.invuln = 0.6;
   player.hurtT = 0.3;
-  player.x = clamp(player.x + dir * 18, 16, S.world - 16);
   player.combo = 0;
+  S.hitsTaken += 1;
+  if (!player.guarding) player.x = clamp(player.x + dir * 18, 16, S.world - 16);
   ev.push({ type: "hurt", x: player.x, dmg, i: player.i });
   if (player.hp <= 0) {
+    if (S.boons.includes("revive")) {
+      S.boons = S.boons.filter((boon) => boon !== "revive");
+      player.hp = Math.max(1, Math.round(player.maxHp * 0.5));
+      player.invuln = 1.5;
+      ev.push({ type: "revive", x: player.x, i: player.i });
+      return;
+    }
     player.down = true;
     ev.push({ type: "down", x: player.x, i: player.i });
     if (S.players.every((q) => q.down)) {
@@ -857,14 +1180,69 @@ export function damagePlayer(
 export function killFoe(S: GameState, foe: FoeState, ev: SimEvent[]): void {
   foe.hp = 0;
   S.kos += 1;
-  S.score += FOE_TYPES[foe.type].score;
-  ev.push({ type: "ko", x: foe.x, ft: foe.type, score: FOE_TYPES[foe.type].score });
-  const drop = foe.type === "brute" ? 0.5 : foe.type === "boss" ? 0 : 0.3;
+  const eliteMul = foe.elite ? 1.5 : 1;
+  const gained = Math.round(FOE_TYPES[foe.type].score * eliteMul * S.comboMult * S.scoreMul);
+  S.score += gained;
+  ev.push({ type: "ko", x: foe.x, ft: foe.type, score: gained });
+  if (foe.elite === "volatile") {
+    for (const other of S.foes) {
+      if (other.id === foe.id || other.hp <= 0) continue;
+      if (Math.abs(other.x - foe.x) > 90) continue;
+      other.hp = Math.max(0, other.hp - 18);
+      other.stun = Math.max(other.stun, 0.6);
+      ev.push({ type: "hit", x: other.x, y: GROUND_Y - 46, dmg: 18, kill: other.hp <= 0 });
+      if (other.hp <= 0 && other.elite !== "volatile") killFoe(S, other, ev);
+    }
+    for (const p of S.players) {
+      if (!p.down && Math.abs(p.x - foe.x) < 70) damagePlayer(S, p, 10, Math.sign(p.x - foe.x) || 1, ev);
+    }
+    ev.push({ type: "barrel", x: foe.x });
+  }
+  const drop = foe.type === "brute" ? 0.5 : foe.type === "boss" ? 0 : foe.elite ? 0.45 : 0.3;
   if (rnd(S) < drop) S.apples.push({ x: clamp(foe.x, 30, S.world - 30), taken: false });
   if (foe.type === "boss") {
     S.phase = "win";
     ev.push({ type: "win", score: S.score });
   }
+}
+
+/** Applies a crate power-up to one player. */
+export function applyPower(S: GameState, player: PlayerState, power: PowerKey, ev: SimEvent[], x = player.x): void {
+  if (power === "shield") player.shieldT = 8;
+  else if (power === "speed") player.speedT = 8;
+  else if (power === "power") player.powerT = 8;
+  else if (power === "gem") S.score += Math.round(250 * S.scoreMul);
+  else if (power === "bomb") {
+    for (const foe of S.foes) {
+      if (foe.hp <= 0 || Math.abs(foe.x - player.x) > 170) continue;
+      foe.hp = Math.max(0, foe.hp - 40);
+      foe.stun = Math.max(foe.stun, 0.6);
+      ev.push({ type: "hit", x: foe.x, y: GROUND_Y - 46, dmg: 40, kill: foe.hp <= 0 });
+      if (foe.hp <= 0) killFoe(S, foe, ev);
+    }
+  }
+  ev.push({ type: "power", x, name: POWER_LABELS[power] });
+}
+
+/** Breaks a barrel: half the time it drops a power-up, otherwise it explodes. */
+export function breakBarrel(S: GameState, x: number, ev: SimEvent[]): void {
+  if (rnd(S) < 0.5) {
+    const power = pick(() => rnd(S), POWER_KEYS);
+    S.crates.push({ x, w: "bat", power, taken: false });
+    ev.push({ type: "crate", x, power });
+    return;
+  }
+  for (const foe of S.foes) {
+    if (foe.hp <= 0 || Math.abs(foe.x - x) > 84) continue;
+    foe.hp = Math.max(0, foe.hp - 22);
+    foe.stun = Math.max(foe.stun, 0.6);
+    ev.push({ type: "hit", x: foe.x, y: GROUND_Y - 46, dmg: 22, kill: foe.hp <= 0 });
+    if (foe.hp <= 0) killFoe(S, foe, ev);
+  }
+  for (const p of S.players) {
+    if (!p.down && Math.abs(p.x - x) < 72) damagePlayer(S, p, 12, Math.sign(p.x - x) || 1, ev);
+  }
+  ev.push({ type: "barrel", x });
 }
 
 export function resolvePlayerHit(S: GameState, player: PlayerState, ev: SimEvent[]): void {
@@ -879,12 +1257,20 @@ export function resolvePlayerHit(S: GameState, player: PlayerState, ev: SimEvent
     if (!inRange) continue;
     let dmg = atk.dmg;
     if (S.buffT > 0) dmg = Math.round(dmg * 1.25);
+    if (S.boons.includes("power")) dmg = Math.round(dmg * 1.2);
+    if (player.powerT > 0) dmg = Math.round(dmg * 1.5);
+    if (foe.y < GROUND_Y - 8) dmg = Math.round(dmg * 1.25); // juggle bonus
     if (foe.type === "boss" && foe.state === "stun") dmg = Math.round(dmg * 1.5);
+    if (foe.type === "shield" && !atk.aoe) {
+      const frontal = Math.sign(player.x - foe.x) === foe.dir;
+      dmg = Math.round(dmg * (frontal ? 0.25 : 1.5));
+    }
     if (S.cheats.onehit) dmg = 9999;
     foe.hp = Math.max(0, foe.hp - dmg);
     hitAny = true;
     const type = FOE_TYPES[foe.type];
-    if (type.poise < 2) {
+    const poise = type.poise + (foe.elite === "armored" ? 2 : 0);
+    if (poise < 2) {
       foe.stun = Math.max(foe.stun, atk.aoe ? 0.5 : 0.3);
       foe.x = clamp(foe.x + player.dir * atk.knock, 20, S.world - 20);
       if (foe.state === "wind") foe.state = "idle"; // interrupt telegraphed swings
@@ -901,13 +1287,36 @@ export function resolvePlayerHit(S: GameState, player: PlayerState, ev: SimEvent
       boss: foe.type === "boss",
     });
     if (foe.hp <= 0) killFoe(S, foe, ev);
+    else if (foe.type !== "boss" && (atk.id === "kick" || atk.id === "air" || atk.aoe)) {
+      // Launcher: the third chain hit and the special pop foes into a juggle.
+      foe.vy = -300;
+      foe.y = Math.max(24, foe.y - 1);
+      foe.stun = Math.max(foe.stun, 0.25);
+    }
     if (S.phase !== "play") return;
   }
+
+  for (const barrel of S.barrels) {
+    if (barrel.taken) continue;
+    const dist = atk.aoe ? Math.abs(barrel.x - player.x) : player.dir > 0 ? barrel.x - player.x : player.x - barrel.x;
+    if (atk.aoe ? dist <= atk.range : dist >= -24 && dist <= atk.range) {
+      barrel.taken = true;
+      hitAny = true;
+      breakBarrel(S, barrel.x, ev);
+      break;
+    }
+  }
+
   if (hitAny) {
     if (!atk.aoe) {
+      const before = rankFor(player.combo).letter;
       player.combo += 1;
       player.comboT = 1.8;
-      if (player.combo === COMBO_NEED) ev.push({ type: "ready", x: player.x });
+      player.bestCombo = Math.max(player.bestCombo, player.combo);
+      const after = rankFor(player.combo);
+      if (after.letter !== before) ev.push({ type: "rank", x: player.x, rank: after.letter });
+      const need = COMBO_NEED - (S.boons.includes("fury") ? 1 : 0);
+      if (player.combo === need) ev.push({ type: "ready", x: player.x });
     }
     if (atk.weapon && player.weapon) {
       player.weapon.dur -= 1;
@@ -919,6 +1328,36 @@ export function resolvePlayerHit(S: GameState, player: PlayerState, ev: SimEvent
   }
 }
 
+/** Adds one summoned minion (phantom boss) to the current block. */
+export function spawnMinion(S: GameState, area: number, type: FoeKind, x: number): void {
+  const def = FOE_TYPES[type];
+  S.foes.push({
+    id: S.nextId,
+    type,
+    area,
+    x: clamp(x, 20, S.world - 20),
+    y: GROUND_Y,
+    vy: 0,
+    vx: 0,
+    hp: def.hp,
+    maxHp: def.hp,
+    dmg: def.dmg,
+    spd: def.spd,
+    dmgMul: 1,
+    dir: -1,
+    walk: 0,
+    stun: 0,
+    state: "idle",
+    stateT: 1,
+    atkT: def.atkEvery,
+    chargeDir: 0,
+    elite: null,
+    summons: 0,
+    thrown: 0,
+  });
+  S.nextId += 1;
+}
+
 export function bossBrain(
   S: GameState,
   foe: FoeState,
@@ -928,19 +1367,27 @@ export function bossBrain(
   _spd: number,
   ev: SimEvent[],
 ): void {
-  const type = FOE_TYPES.boss;
   foe.stateT -= dt;
+  const kind = foe.bossKind ?? "kingpin";
+  if (kind === "warden") {
+    wardenBrain(S, foe, player, dist, dt, ev);
+    return;
+  }
+  if (kind === "phantom") {
+    phantomBrain(S, foe, player, dist, ev);
+    return;
+  }
+  kingpinBrain(S, foe, player, dist, dt, ev);
+}
+
+function kingpinBrain(S: GameState, foe: FoeState, player: PlayerState, dist: number, dt: number, ev: SimEvent[]): void {
+  const type = FOE_TYPES.boss;
+  const range = type.range;
   if (foe.state === "idle") {
-    // Legacy parity: the old boss object never carried `range`, so its
-    // approach branch was inert and the telegraphed melee could not connect.
-    // Charge and sweep are the boss's real attacks; keep that behaviour.
-    if (foe.atkT <= 0 && player.y > GROUND_Y - 46) {
-      foe.state = "wind";
-      foe.stateT = type.windup;
-      ev.push({ type: "tele", x: foe.x });
-    }
-    if (foe.stateT <= 0 && foe.state === "idle") {
-      if (dist > 170) {
+    // Charged attacks come first: the basic wind-up resets stateT/atkT, so
+    // checking it first used to starve charge and sweep forever.
+    if (foe.stateT <= 0) {
+      if (dist > 190) {
         foe.state = "tele";
         foe.stateT = 0.5;
         foe.chargeDir = foe.dir;
@@ -950,15 +1397,30 @@ export function bossBrain(
         foe.stateT = 0.45;
         ev.push({ type: "tele", x: foe.x });
       }
+    } else if (foe.atkT <= 0 && player.y > GROUND_Y - 46) {
+      if (dist > range + 10) {
+        // Close the gap instead of standing around.
+        foe.x += foe.dir * foe.spd * dt;
+        foe.walk += dt;
+        if (dist <= range + 10) foe.atkT = 0.3;
+      } else {
+        foe.state = "wind";
+        foe.stateT = type.windup;
+        ev.push({ type: "tele", x: foe.x });
+      }
+    } else if (dist > 140) {
+      // Drift toward the player so the fight never stalls.
+      foe.x += foe.dir * foe.spd * 0.6 * dt;
+      foe.walk += dt;
     }
   } else if (foe.state === "wind") {
     if (foe.stateT <= 0) {
       foe.state = "idle";
-      foe.stateT = 2 + rnd(S);
+      foe.stateT = 1.4 + rnd(S) * 0.8;
       foe.atkT = type.atkEvery;
-      // Legacy parity: the old damage check compared against an undefined
-      // `f.range`, so the boss's basic wind-up never landed. Its charge and
-      // sweep attacks below are the real threats.
+      if (dist <= range + 14 && player.y > GROUND_Y - 50) {
+        damagePlayer(S, player, Math.round(foe.dmg * 1.2), foe.dir, ev, foe);
+      }
     }
   } else if (foe.state === "tele") {
     if (foe.stateT <= 0) {
@@ -971,7 +1433,7 @@ export function bossBrain(
     foe.walk += dt * 2;
     for (const q of S.players) {
       if (!q.down && Math.abs(q.x - foe.x) < 36 && q.y > GROUND_Y - 70) {
-        damagePlayer(S, q, Math.round(18 * (foe.dmgMul || 1)), foe.chargeDir, ev);
+        damagePlayer(S, q, Math.round(18 * (foe.dmgMul || 1)), foe.chargeDir, ev, foe);
         foe.state = "stun";
         foe.stateT = 1.2;
         ev.push({ type: "bossStun", x: foe.x });
@@ -986,10 +1448,10 @@ export function bossBrain(
   } else if (foe.state === "sweepWind") {
     if (foe.stateT <= 0) {
       foe.state = "idle";
-      foe.stateT = 2.2;
+      foe.stateT = 1.8;
       for (const q of S.players) {
         if (!q.down && Math.abs(q.x - foe.x) < 100 && q.y > GROUND_Y - 46) {
-          damagePlayer(S, q, Math.round(14 * (foe.dmgMul || 1)), Math.sign(q.x - foe.x) || 1, ev);
+          damagePlayer(S, q, Math.round(14 * (foe.dmgMul || 1)), Math.sign(q.x - foe.x) || 1, ev, foe);
         }
       }
       ev.push({ type: "sweep", x: foe.x, y: GROUND_Y - 40 });
@@ -997,10 +1459,104 @@ export function bossBrain(
   } else if (foe.state === "stun") {
     if (foe.stateT <= 0) {
       foe.state = "idle";
-      foe.stateT = 2;
+      foe.stateT = 1.2;
+      foe.atkT = 0.5;
     }
   } else {
     foe.state = "idle";
+  }
+}
+
+/** Warden: keeps its distance and throws rock volleys, slams up close. */
+function wardenBrain(S: GameState, foe: FoeState, player: PlayerState, dist: number, dt: number, ev: SimEvent[]): void {
+  if (foe.state === "idle") {
+    if (foe.stateT <= 0) {
+      if (dist > 210) {
+        foe.state = "wind";
+        foe.stateT = 0.5;
+        ev.push({ type: "tele", x: foe.x });
+      } else {
+        foe.state = "sweepWind";
+        foe.stateT = 0.55;
+        ev.push({ type: "tele", x: foe.x });
+      }
+    } else if (dist > 320) {
+      // Reposition instead of standing frozen at range.
+      foe.x += foe.dir * foe.spd * 0.7 * dt;
+      foe.walk += dt;
+    }
+  } else if (foe.state === "wind") {
+    if (foe.stateT <= 0) {
+      foe.state = "idle";
+      foe.stateT = 2.4;
+      const dir = Math.sign(player.x - foe.x) || 1;
+      for (let k = 0; k < 3; k += 1) {
+        S.rocks.push({
+          id: S.nextId,
+          x: foe.x,
+          y: GROUND_Y - 46,
+          vx: dir * (200 + k * 55),
+          vy: -360 - k * 45,
+          dmg: foe.dmg,
+        });
+        S.nextId += 1;
+      }
+      ev.push({ type: "throw", x: foe.x });
+    }
+  } else if (foe.state === "sweepWind") {
+    if (foe.stateT <= 0) {
+      foe.state = "idle";
+      foe.stateT = 2.6;
+      for (const q of S.players) {
+        if (!q.down && Math.abs(q.x - foe.x) < 130 && q.y > GROUND_Y - 30) {
+          damagePlayer(S, q, Math.round(16 * (foe.dmgMul || 1)), Math.sign(q.x - foe.x) || 1, ev, foe);
+        }
+      }
+      ev.push({ type: "slam", x: foe.x, y: GROUND_Y - 16 });
+    }
+  } else {
+    foe.state = "idle";
+    foe.stateT = 1;
+  }
+}
+
+/** Phantom: blinks behind the player, strikes fast and summons punks. */
+function phantomBrain(S: GameState, foe: FoeState, player: PlayerState, dist: number, ev: SimEvent[]): void {
+  if (foe.state === "idle") {
+    if (foe.stateT <= 0) {
+      if (dist > 90) {
+        foe.x = clamp(player.x + (foe.id % 2 === 0 ? 66 : -66), 20, S.world - 20);
+        foe.dir = player.x >= foe.x ? 1 : -1;
+        foe.state = "wind";
+        foe.stateT = 0.42;
+        ev.push({ type: "blink", x: foe.x });
+      } else {
+        foe.state = "wind";
+        foe.stateT = 0.3;
+        ev.push({ type: "tele", x: foe.x });
+      }
+    }
+  } else if (foe.state === "wind") {
+    if (foe.stateT <= 0) {
+      foe.state = "idle";
+      foe.stateT = 1.5 + rnd(S);
+      for (const q of S.players) {
+        if (!q.down && Math.abs(q.x - foe.x) < 74 && q.y > GROUND_Y - 40) {
+          damagePlayer(S, q, Math.round(11 * (foe.dmgMul || 1)), Math.sign(q.x - foe.x) || 1, ev, foe);
+        }
+      }
+      ev.push({ type: "sweep", x: foe.x, y: GROUND_Y - 40 });
+    }
+  } else {
+    foe.state = "idle";
+    foe.stateT = 1;
+  }
+  const threshold = foe.maxHp * (foe.summons === 0 ? 0.66 : foe.summons === 1 ? 0.33 : 0);
+  if (threshold > 0 && foe.hp <= threshold && S.foes.filter((other) => other.hp > 0).length < 9) {
+    foe.summons += 1;
+    spawnMinion(S, foe.area, "punk", foe.x - 30);
+    spawnMinion(S, foe.area, "punk", foe.x + 30);
+    ev.push({ type: "blink", x: foe.x });
   }
 }
 
@@ -1028,6 +1584,11 @@ export function stepSim(
     p.atkCd = Math.max(0, p.atkCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurtT = Math.max(0, p.hurtT - dt);
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    p.dashT = Math.max(0, p.dashT - dt);
+    p.shieldT = Math.max(0, p.shieldT - dt);
+    p.speedT = Math.max(0, p.speedT - dt);
+    p.powerT = Math.max(0, p.powerT - dt);
     p.comboT -= dt;
     if (p.comboT <= 0) {
       p.combo = 0;
@@ -1035,6 +1596,51 @@ export function stepSim(
     }
     p.chainT -= dt;
     if (p.chainT <= 0) p.chain = 0;
+
+    // Guard: tap dashes (i-frames), hold blocks, the first frames parry.
+    if (input.g && !p.prevG && p.dashCd <= 0) {
+      const moveDir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+      p.dashDir = moveDir !== 0 ? moveDir : p.dir;
+      p.dashT = DASH_TIME;
+      p.dashCd = DASH_CD;
+      p.dir = p.dashDir;
+      p.invuln = Math.max(p.invuln, DASH_IFRAMES);
+      ev.push({ type: "dash", x: p.x });
+    }
+    if (p.dashT > 0) {
+      p.x += p.dashDir * DASH_SPEED * dt;
+      p.walk += dt * 3;
+    }
+    p.guarding = !!input.g && p.dashT <= 0;
+    if (p.guarding) p.guardT += dt;
+    else p.guardT = 0;
+
+    // Grab: hold a stunned foe briefly, then throw them into the crowd.
+    const grabbing = p.grabT > 0;
+    if (grabbing) {
+      p.grabT -= dt;
+      const held = S.foes.find((foe) => foe.id === p.grabId && foe.hp > 0);
+      if (held) {
+        held.x = clamp(p.x + p.dir * 24, 20, S.world - 20);
+        held.y = GROUND_Y;
+        held.vy = 0;
+        held.stun = Math.max(held.stun, 0.25);
+        held.state = "stun";
+      }
+      if (p.grabT <= 0) {
+        if (held) {
+          held.vx = p.dir * 380;
+          held.vy = -300;
+          held.y = GROUND_Y - 20;
+          held.stun = 1.2;
+          held.thrown = 12 + Math.round(p.weapon?.dmg ?? 0);
+          S.score += Math.round(25 * S.scoreMul);
+          ev.push({ type: "throw", x: held.x });
+        }
+        p.grabId = null;
+      }
+    }
+
     if (p.atk) {
       p.atk.t += dt;
       if (p.atk.t < 0.09 && !p.atk.aoe) p.x += p.dir * 150 * dt; // lunge
@@ -1046,55 +1652,90 @@ export function stepSim(
     }
     if (S.phase !== "play") return;
     const grounded = p.y >= GROUND_Y - 0.5;
-    if (input.j && !p.prevJ && grounded) {
-      p.vy = -JUMP_V;
-      ev.push({ type: "jump", x: p.x });
-    }
-    const spReady = p.combo >= COMBO_NEED || S.cheats.infSp;
-    if (input.s && !p.prevS && !p.atk && p.atkCd <= 0 && spReady) {
-      p.atk = {
-        id: "special",
-        t: 0,
-        dur: SPECIAL.dur,
-        dmg: SPECIAL.dmg,
-        range: SPECIAL.range,
-        knock: SPECIAL.knock,
-        aoe: true,
-        hitDone: false,
-        weapon: null,
-      };
-      p.atkCd = SPECIAL.cd;
-      p.combo = 0;
-      p.invuln = Math.max(p.invuln, 0.5);
-      ev.push({ type: "special", x: p.x, y: p.y - 40 });
-    } else if (input.a && !p.atk && p.atkCd <= 0) {
-      const moveDir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
-      if (moveDir === 0) {
-        const near = nearestFoe(S, p.x, 150); // auto-face
-        if (near) p.dir = near.x >= p.x ? 1 : -1;
+    if (!grabbing && !p.guarding) {
+      if (input.j && !p.prevJ && grounded) {
+        p.vy = -JUMP_V;
+        ev.push({ type: "jump", x: p.x });
       }
-      const base = grounded ? (CHAIN[p.chain % CHAIN.length] ?? CHAIN[0]!) : AIR_ATK;
-      const weapon = p.weapon;
-      p.atk = {
-        id: base.id,
-        t: 0,
-        dur: base.dur,
-        dmg: base.dmg + (weapon ? weapon.dmg : 0),
-        range: base.range + (weapon ? weapon.range : 0),
-        knock: base.knock,
-        aoe: false,
-        hitDone: false,
-        weapon: weapon ? weapon.key : null,
-      };
-      p.atkCd = base.cd * (weapon ? weapon.cdMul : 1);
-      p.chain += 1;
-      p.chainT = 0.9;
-      ev.push({ type: "swing", x: p.x });
+      const need = COMBO_NEED - (S.boons.includes("fury") ? 1 : 0);
+      const spReady = p.combo >= need || S.cheats.infSp;
+      if (input.s && !p.prevS && !p.atk && p.atkCd <= 0 && spReady) {
+        p.atk = {
+          id: "special",
+          t: 0,
+          dur: SPECIAL.dur,
+          dmg: SPECIAL.dmg,
+          range: SPECIAL.range,
+          knock: SPECIAL.knock,
+          aoe: true,
+          hitDone: false,
+          weapon: null,
+        };
+        p.atkCd = SPECIAL.cd;
+        p.combo = 0;
+        p.invuln = Math.max(p.invuln, 0.5);
+        ev.push({ type: "special", x: p.x, y: p.y - 40 });
+      } else if (input.a && !p.atk && p.atkCd <= 0) {
+        const grabTarget = nearestFoe(S, p.x, GRAB_RANGE);
+        if (
+          grabTarget &&
+          grabTarget.type !== "boss" &&
+          grabTarget.stun > 0.35 &&
+          grabTarget.y >= GROUND_Y - 6 &&
+          Math.abs(grabTarget.x - p.x) <= GRAB_RANGE
+        ) {
+          p.grabId = grabTarget.id;
+          p.grabT = GRAB_TIME;
+          p.invuln = Math.max(p.invuln, GRAB_TIME + 0.15);
+          ev.push({ type: "grab", x: p.x });
+        } else {
+          const moveDir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+          if (moveDir === 0) {
+            const near = nearestFoe(S, p.x, 150); // auto-face
+            if (near) p.dir = near.x >= p.x ? 1 : -1;
+          }
+          const base = grounded ? (CHAIN[p.chain % CHAIN.length] ?? CHAIN[0]!) : AIR_ATK;
+          const weapon = p.weapon;
+          p.atk = {
+            id: base.id,
+            t: 0,
+            dur: base.dur,
+            dmg: base.dmg + (weapon ? weapon.dmg : 0),
+            range: base.range + (weapon ? weapon.range : 0),
+            knock: base.knock,
+            aoe: false,
+            hitDone: false,
+            weapon: weapon ? weapon.key : null,
+          };
+          p.atkCd = base.cd * (weapon ? weapon.cdMul : 1);
+          p.chain += 1;
+          p.chainT = 0.9;
+          ev.push({ type: "swing", x: p.x });
+        }
+      }
+    }
+    // Guard + attack throws the equipped weapon; it lands as a fresh crate.
+    if (p.guarding && input.a && p.weapon && p.atkCd <= 0) {
+      S.rocks.push({
+        id: S.nextId,
+        x: p.x,
+        y: p.y - 40,
+        vx: p.dir * 430,
+        vy: -180,
+        dmg: p.weapon.dmg * 2,
+        friendly: true,
+        w: p.weapon.key,
+      });
+      S.nextId += 1;
+      ev.push({ type: "throw", x: p.x });
+      p.weapon = null;
+      p.atkCd = 0.4;
     }
     const move = (input.r ? 1 : 0) - (input.l ? 1 : 0);
-    p.moving = move !== 0;
-    if (move !== 0) {
-      const speed = WALK_SPEED * (S.cheats.fast ? 1.55 : 1);
+    p.moving = move !== 0 && p.dashT <= 0;
+    if (move !== 0 && p.dashT <= 0) {
+      const boost = p.speedT > 0 ? 1.3 : 1;
+      const speed = WALK_SPEED * (S.cheats.fast ? 1.55 : 1) * boost * (p.guarding ? 0.35 : 1);
       p.x += move * speed * dt;
       p.dir = move;
       p.walk += dt * (speed / WALK_SPEED);
@@ -1117,20 +1758,28 @@ export function stepSim(
     for (const crate of S.crates) {
       if (!crate.taken && Math.abs(p.x - crate.x) < 30 && p.y > GROUND_Y - 40) {
         crate.taken = true;
-        p.weapon = mkWeapon(crate.w);
-        ev.push({ type: "crate", x: crate.x, w: crate.w });
+        if (crate.power) {
+          applyPower(S, p, crate.power, ev, crate.x);
+        } else {
+          p.weapon = mkWeapon(crate.w);
+          ev.push({ type: "crate", x: crate.x, w: crate.w, secret: crate.secret });
+        }
       }
     }
     for (const apple of S.apples) {
       if (!apple.taken && Math.abs(p.x - apple.x) < 26 && p.y > GROUND_Y - 34) {
         apple.taken = true;
-        p.hp = Math.min(p.maxHp, p.hp + APPLE_HEAL);
+        p.hp = Math.min(p.maxHp, p.hp + APPLE_HEAL + (S.boons.includes("harvest") ? 10 : 0));
         ev.push({ type: "apple", x: apple.x });
       }
     }
+    if (S.phase !== "play") return;
     p.prevJ = !!input.j;
     p.prevS = !!input.s;
+    p.prevG = !!input.g;
   }
+
+  S.comboMult = rankFor(Math.max(0, ...S.players.map((p) => p.combo))).mult;
 
   /* ---- area progression ---- */
   const next = S.areaIdx + 1;
@@ -1148,6 +1797,43 @@ export function stepSim(
   const tokens = attackTokens(S, alive);
   for (const foe of S.foes) {
     if (foe.hp <= 0) continue;
+    // Launched or thrown: pure physics until it lands again.
+    if (foe.y < GROUND_Y - 0.5 || foe.vy !== 0) {
+      const area = L.areas[foe.area];
+      foe.vy += JUGGLE_GRAVITY * dt;
+      foe.y = Math.min(GROUND_Y, foe.y + foe.vy * dt);
+      foe.x = clamp(foe.x + foe.vx * dt, (area?.x0 ?? 0) + 20, (area?.x1 ?? S.world) - 24);
+      foe.vx *= 0.985;
+      if (foe.thrown > 0) {
+        for (const other of S.foes) {
+          if (other.id === foe.id || other.hp <= 0 || other.y < GROUND_Y - 30) continue;
+          if (Math.abs(other.x - foe.x) > 30) continue;
+          const dmg = foe.thrown;
+          other.hp = Math.max(0, other.hp - dmg);
+          other.stun = Math.max(other.stun, 0.7);
+          ev.push({ type: "hit", x: other.x, y: GROUND_Y - 46, dmg, kill: other.hp <= 0 });
+          if (other.hp <= 0) killFoe(S, other, ev);
+          foe.thrown = 0;
+          foe.vx = 0;
+          break;
+        }
+      }
+      if (foe.y >= GROUND_Y) {
+        foe.y = GROUND_Y;
+        foe.vy = 0;
+        foe.vx = 0;
+        if (foe.thrown > 0) {
+          const impact = Math.round(foe.thrown * 0.6);
+          foe.thrown = 0;
+          foe.hp = Math.max(0, foe.hp - impact);
+          ev.push({ type: "hit", x: foe.x, y: GROUND_Y - 20, dmg: impact, kill: foe.hp <= 0 });
+          if (foe.hp <= 0) killFoe(S, foe, ev);
+        }
+        foe.stun = Math.max(foe.stun, 0.4);
+      }
+      if (S.phase !== "play") return;
+      continue;
+    }
     const type = FOE_TYPES[foe.type];
     foe.atkT -= dt;
     if (foe.stun > 0) {
@@ -1156,6 +1842,16 @@ export function stepSim(
     }
     const target = nearestPlayer(alive, foe.x);
     if (!target) continue;
+    if (foe.type === "ninja" && foe.state === "idle") {
+      foe.stateT -= dt;
+      if (foe.stateT <= 0) {
+        foe.stateT = 2.2 + rnd(S) * 1.6;
+        const area = L.areas[foe.area];
+        foe.x = clamp(target.x - target.dir * 48, (area?.x0 ?? 0) + 20, (area?.x1 ?? S.world) - 24);
+        foe.dir = target.x >= foe.x ? 1 : -1;
+        ev.push({ type: "blink", x: foe.x });
+      }
+    }
     const dx = target.x - foe.x;
     const dist = Math.abs(dx);
     foe.dir = dx >= 0 ? 1 : -1;
@@ -1182,7 +1878,7 @@ export function stepSim(
           S.nextId += 1;
           ev.push({ type: "throw", x: foe.x });
         } else if (dist <= type.range + 14 && target.y > GROUND_Y - 50) {
-          damagePlayer(S, target, foe.dmg, foe.dir, ev);
+          damagePlayer(S, target, foe.dmg, foe.dir, ev, foe);
         }
       }
     } else if (type.ranged) {
@@ -1225,26 +1921,60 @@ export function stepSim(
     rock.vy += 900 * dt;
     rock.x += rock.vx * dt;
     rock.y += rock.vy * dt;
-    for (const p of alive) {
-      if (!p.down && Math.abs(rock.x - p.x) < 16 && Math.abs(rock.y - (p.y - 40)) < 32) {
-        rock.dead = true;
-        damagePlayer(S, p, rock.dmg, Math.sign(rock.vx) || 1, ev);
-        break;
+    if (rock.friendly) {
+      for (const foe of S.foes) {
+        if (foe.hp <= 0) continue;
+        if (Math.abs(rock.x - foe.x) < 20 && Math.abs(rock.y - (foe.y - 40)) < 36) {
+          rock.dead = true;
+          foe.hp = Math.max(0, foe.hp - rock.dmg);
+          foe.stun = Math.max(foe.stun, 0.5);
+          ev.push({ type: "hit", x: foe.x, y: GROUND_Y - 46, dmg: rock.dmg, kill: foe.hp <= 0 });
+          if (foe.hp <= 0) killFoe(S, foe, ev);
+          break;
+        }
+      }
+    } else {
+      for (const p of alive) {
+        if (!p.down && Math.abs(rock.x - p.x) < 16 && Math.abs(rock.y - (p.y - 40)) < 32) {
+          rock.dead = true;
+          damagePlayer(S, p, rock.dmg, Math.sign(rock.vx) || 1, ev);
+          break;
+        }
       }
     }
     if (rock.y > GROUND_Y + 8) {
       rock.dead = true;
+      if (rock.friendly && rock.w) S.crates.push({ x: clamp(rock.x, 20, S.world - 20), w: rock.w, taken: false });
       ev.push({ type: "rockland", x: rock.x });
     }
   }
   S.rocks = S.rocks.filter((rock) => !rock.dead);
   S.foes = S.foes.filter((foe) => foe.hp > 0);
 
+  /* ---- steam vents: hurt the player and the gang alike ---- */
+  for (const hazard of S.hazards) {
+    const period = Math.max(0.5, hazard.period);
+    if (((S.t + hazard.phase) % period) >= 0.9) continue;
+    for (const p of S.players) {
+      if (!p.down && Math.abs(p.x - hazard.x) < 28 && p.y >= GROUND_Y - 6) {
+        damagePlayer(S, p, 8, p.x < hazard.x ? -1 : 1, ev);
+      }
+    }
+    for (const foe of S.foes) {
+      if (foe.hp <= 0 || foe.stun > 0 || foe.y < GROUND_Y - 6 || Math.abs(foe.x - hazard.x) > 28) continue;
+      foe.hp = Math.max(0, foe.hp - 10);
+      foe.stun = Math.max(foe.stun, 0.8);
+      ev.push({ type: "hit", x: foe.x, y: GROUND_Y - 46, dmg: 10, kill: foe.hp <= 0 });
+      if (foe.hp <= 0) killFoe(S, foe, ev);
+    }
+  }
+  S.foes = S.foes.filter((foe) => foe.hp > 0);
+
   /* ---- area clear + co-op revive ---- */
   const areaIdx = S.areaIdx;
   if (S.spawned[areaIdx] && !S.cleared[areaIdx] && !S.foes.some((foe) => foe.area === areaIdx && foe.hp > 0)) {
     S.cleared[areaIdx] = true;
-    S.score += 150;
+    S.score += Math.round(150 * S.comboMult * S.scoreMul);
     ev.push({ type: "gate", idx: areaIdx });
     for (const p of S.players) {
       if (p.down && S.coop) {
@@ -1357,6 +2087,13 @@ export function levelProblems(level: BeatEmUpLevel): string[] {
   }
   for (const [index, apple] of level.apples.entries()) {
     if (!Number.isFinite(apple.x) || apple.x < 0 || apple.x > level.world) problems.push(`Apple ${index + 1} leaves the level.`);
+  }
+  for (const [index, barrel] of (level.barrels ?? []).entries()) {
+    if (!Number.isFinite(barrel.x) || barrel.x < 0 || barrel.x > level.world) problems.push(`Barrel ${index + 1} leaves the level.`);
+  }
+  for (const [index, hazard] of (level.hazards ?? []).entries()) {
+    if (!Number.isFinite(hazard.x) || hazard.x < 0 || hazard.x > level.world) problems.push(`Vent ${index + 1} leaves the level.`);
+    if (!Number.isFinite(hazard.period) || hazard.period <= 0) problems.push(`Vent ${index + 1} has an invalid period.`);
   }
   if (!Number.isFinite(level.hpMul) || level.hpMul < 0.5 || level.hpMul > 3) problems.push(`Enemy HP multiplier ${level.hpMul} is out of range (0.5-3).`);
   if (!Number.isFinite(level.dmgMul) || level.dmgMul < 0.5 || level.dmgMul > 3) problems.push(`Enemy damage multiplier ${level.dmgMul} is out of range (0.5-3).`);

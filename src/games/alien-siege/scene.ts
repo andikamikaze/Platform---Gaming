@@ -27,6 +27,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BUILD_IDS,
@@ -56,6 +57,7 @@ import {
   objectiveText,
   researchState,
 } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import { AlienSiegeSession, type AlienSiegeResult } from "./session";
 
 const C = cartridge("alien-siege");
@@ -382,6 +384,17 @@ export class AlienSiegeScene extends Phaser.Scene {
     this.loadLevel(this.session.levelIndex);
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultShown = false;
+    this.session.newGame();
+    this.loadLevel(this.session.levelIndex);
+  }
+
   nextLevel(): void {
     if (this.session.online) return;
     this.shell.hideDialog("result");
@@ -404,7 +417,7 @@ export class AlienSiegeScene extends Phaser.Scene {
   }
 
   loadLevel(index: number): void {
-    if (!this.session.online) this.session.start(index);
+    if (!this.session.online) this.session.start(Math.max(1, Math.floor(Number(index) || 1)));
     this.selection.clear();
     this.placing = null;
     this.commandMode = "";
@@ -416,6 +429,33 @@ export class AlienSiegeScene extends Phaser.Scene {
     this.refreshUi();
     this.updateHud();
     if (!this.session.online) this.showToast(`Level ${this.session.levelIndex}: ${this.session.levelName}`);
+  }
+
+  /** Loads a level for practice; progress, stars and best scores are never saved. */
+  cheatJump(index: number): void {
+    if (this.session.online) return;
+    this.shell.hideDialog("result");
+    this.resultShown = false;
+    this.loadLevel(index);
+    const S = this.session.state;
+    if (S) S.cheated = 1;
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = Boolean(session.online);
+    return {
+      level: session.levelIndex,
+      disabled: online,
+      hint: online
+        ? "Cheats are disabled in a room."
+        : `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.cheatJump(level),
+      next: () => this.cheatJump(session.levelIndex + 1),
+      prev: () => this.cheatJump(session.levelIndex - 1),
+    };
   }
 
   /* -------------------------------- getters -------------------------------- */

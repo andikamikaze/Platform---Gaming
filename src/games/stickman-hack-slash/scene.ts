@@ -21,15 +21,23 @@ import {
   pixelRect,
   pixelTextStyle,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
-  PLAYER_HP,
+  ABILITY_UNLOCKS,
+  BOSS_SPEC,
+  CHARGE,
+  DASH,
+  FOCUS,
+  SPECIAL,
   SPEC,
   SWING,
   WORLD_H,
+  abilitiesFor,
   clamp,
   genStars,
   hintLine,
+  mulberry32,
   type SimEvent,
   type Star,
 } from "./logic";
@@ -67,8 +75,6 @@ const ART = {
   heartLight: VGA.magenta,
   checkpoint: C.reward,
   checkpointOff: VGA.gray,
-  flag: VGA.yellow,
-  flagInk: VGA.olive,
   pole: VGA.gray,
   ink: VGA.black,
   hudTrack: MIX.deepGray,
@@ -88,6 +94,13 @@ const HEART_ROWS = [
   "0011100",
   "0001000",
 ] as const;
+
+/** Distant ruin pillar in the parallax background. */
+interface Ruin {
+  x: number;
+  w: number;
+  h: number;
+}
 
 type ParticleKind = "dot" | "ring" | "confetti";
 
@@ -172,6 +185,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   private fxG: Phaser.GameObjects.Graphics | null = null;
   private bannerText: Phaser.GameObjects.Text | null = null;
   private hintText: Phaser.GameObjects.Text | null = null;
+  private bossText: Phaser.GameObjects.Text | null = null;
   private readonly floaterTexts: Phaser.GameObjects.Text[] = [];
 
   private s = 1;
@@ -182,14 +196,28 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   private shakeX = 0;
   private shakeY = 0;
   private clockMs = 0;
+  private hitStop = 0;
+  /** Counts down while the boss HP bar fills in after its intro. */
+  private bossIntro = 0;
   private visualT = 0;
   private bannerUntil = 0;
   private hudAcc = 0;
   private lastPhase: HackSession["phase"] = "menu";
   private levelKey = "";
   private stars: Star[] = [];
+  private ruins: Ruin[] = [];
 
-  private readonly keys = { l: false, r: false, j: false, a: false };
+  private readonly keys = {
+    l: false,
+    r: false,
+    j: false,
+    a: false,
+    dash: false,
+    special: false,
+    dn: false,
+    up: false,
+    focus: false,
+  };
   private pointerAttack = false;
   private padVisible = false;
 
@@ -221,6 +249,10 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     this.hintText = this.add
       .text(0, 0, "", pixelTextStyle(14, hex(VGA.silver)))
       .setAlpha(0.9);
+    this.bossText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(VGA.white)))
+      .setOrigin(0.5, 0)
+      .setAlpha(0.95);
     for (let i = 0; i < 16; i += 1) {
       this.floaterTexts.push(
         this.add
@@ -235,7 +267,9 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
     this.bindInput();
     this.updateHud();
-    this.showMenu();
+    // The shared main menu already asked the player to start; only the room
+    // lobby gates the match, so wait for the host's Start there.
+    if (!this.shell.isRoomLobbyOpen()) this.startRun();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off("pointerdown", this.handlePointerDown, this);
@@ -255,7 +289,10 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
     this.pollPad();
     this.session.setInput(this.readInput());
-    if (!frozen) {
+    this.bossIntro = Math.max(0, this.bossIntro - dt);
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - dt);
+    } else if (!frozen) {
       this.visualT += dt;
       this.session.advance(dt);
       this.updateParticles(dt);
@@ -281,6 +318,11 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
   /* ------------------------------ public API ------------------------------ */
 
+  /** Starts the round after the room lobby's Start button. */
+  startMatch(): void {
+    this.startRun();
+  }
+
   setPaused(paused: boolean): void {
     if (paused) {
       this.keys.l = this.keys.r = this.keys.j = this.keys.a = false;
@@ -291,6 +333,13 @@ export class StickmanHackSlashScene extends Phaser.Scene {
   restartLevel(): void {
     this.closeDialogs();
     this.session.restart();
+    this.resetView();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
     this.resetView();
   }
 
@@ -308,7 +357,19 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
   loadLevel(index: number): void {
     this.closeDialogs();
-    if (this.session.goTo(index)) this.resetView();
+    if (this.session.cheatGoTo(index)) this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleHint(): void {
@@ -346,6 +407,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
 
   private readonly handleBlur = (): void => {
     this.keys.l = this.keys.r = this.keys.j = this.keys.a = false;
+    this.keys.dash = this.keys.special = this.keys.dn = this.keys.up = this.keys.focus = false;
     this.pointerAttack = false;
   };
 
@@ -391,12 +453,33 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       case "Space":
         event.preventDefault();
         this.keys.j = true;
+        if (event.code !== "Space") this.keys.up = true;
         break;
       case "KeyJ":
       case "KeyX":
       case "KeyF":
         event.preventDefault();
         this.keys.a = true;
+        break;
+      case "ShiftLeft":
+      case "ShiftRight":
+      case "KeyK":
+        event.preventDefault();
+        this.keys.dash = true;
+        break;
+      case "KeyQ":
+      case "KeyL":
+        event.preventDefault();
+        this.keys.special = true;
+        break;
+      case "ArrowDown":
+      case "KeyS":
+        event.preventDefault();
+        this.keys.dn = true;
+        break;
+      case "KeyE":
+        event.preventDefault();
+        this.keys.focus = true;
         break;
       case "Enter":
         event.preventDefault();
@@ -453,11 +536,28 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       case "KeyW":
       case "Space":
         this.keys.j = false;
+        if (event.code !== "Space") this.keys.up = false;
         break;
       case "KeyJ":
       case "KeyX":
       case "KeyF":
         this.keys.a = false;
+        break;
+      case "ShiftLeft":
+      case "ShiftRight":
+      case "KeyK":
+        this.keys.dash = false;
+        break;
+      case "KeyQ":
+      case "KeyL":
+        this.keys.special = false;
+        break;
+      case "ArrowDown":
+      case "KeyS":
+        this.keys.dn = false;
+        break;
+      case "KeyE":
+        this.keys.focus = false;
         break;
       default:
         break;
@@ -476,13 +576,28 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     }
   }
 
-  private readInput(): { l: boolean; r: boolean; j: boolean; a: boolean } {
+  private readInput(): {
+    l: boolean;
+    r: boolean;
+    j: boolean;
+    a: boolean;
+    d: boolean;
+    s: boolean;
+    dn: boolean;
+    up: boolean;
+    f: boolean;
+  } {
     const held = (control: string): boolean => this.shell.isControlDown(0, control);
     return {
       l: this.keys.l || held("left"),
       r: this.keys.r || held("right"),
       j: this.keys.j || held("up") || held("jump"),
       a: this.keys.a || held("attack") || this.pointerAttack,
+      d: this.keys.dash || held("dash"),
+      s: this.keys.special || held("special"),
+      dn: this.keys.dn || held("down"),
+      up: this.keys.up || held("up"),
+      f: this.keys.focus || held("heal"),
     };
   }
 
@@ -574,6 +689,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     this.drawBackground(width, height);
     this.drawWorld();
     this.drawFx();
+    this.drawBossBar(width);
     this.drawTexts(width, height);
   }
 
@@ -582,6 +698,12 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     if (key === this.levelKey) return;
     this.levelKey = key;
     this.stars = genStars(this.session.level.seed);
+    const rnd = mulberry32(this.session.level.seed ^ 0x7f1c);
+    this.ruins = Array.from({ length: 16 }, () => ({
+      x: rnd() * 3000,
+      w: 18 + rnd() * 30,
+      h: 90 + rnd() * 160,
+    }));
     this.camX = 0;
   }
 
@@ -624,6 +746,19 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     pixelEllipse(g, mx + Math.round(mr * 0.4), my - Math.round(mr * 0.3), Math.max(1, Math.round(mr * 0.5)), Math.max(1, Math.round(mr * 0.5)), ART.moonShade);
     pixelEllipse(g, mx - Math.round(mr * 0.45), my + Math.round(mr * 0.35), Math.max(1, Math.round(mr * 0.3)), Math.max(1, Math.round(mr * 0.3)), ART.moonShade);
     pixelEllipse(g, mx - Math.round(mr * 0.05), my + Math.round(mr * 0.55), Math.max(1, Math.round(mr * 0.2)), Math.max(1, Math.round(mr * 0.2)), ART.moonShade);
+
+    // Ruined pillars: a slow parallax layer between the hills and the route.
+    const ruinSpan = 3000;
+    const bottom = Math.round(450 * this.s);
+    for (const ruin of this.ruins) {
+      const wx = ((((ruin.x - this.camX * 0.35) % ruinSpan) + ruinSpan) % ruinSpan) - 200;
+      if (wx < -60 || wx > this.viewW + 60) continue;
+      const x = Math.round(wx * this.s);
+      const hgt = Math.round(ruin.h * this.s);
+      const wdt = Math.max(2, Math.round(ruin.w * this.s));
+      pixelRect(g, x, bottom - hgt, wdt, hgt, ART.hillFar);
+      pixelRect(g, x - Math.round(3 * this.s), bottom - hgt - Math.round(6 * this.s), wdt + Math.round(6 * this.s), Math.round(6 * this.s), ART.hillNear);
+    }
 
     this.drawHills(g, 0.25, 430, 60, ART.hillFar, 1.3, 4.1);
     this.drawHills(g, 0.5, 480, 46, ART.hillNear, 2.7, 0.6);
@@ -697,17 +832,6 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     pixelEllipse(g, cpx, cpy - Math.round(48 * this.s), bulb, bulb, cpColor);
     pixelEllipseOutline(g, cpx, cpy - Math.round(48 * this.s), bulb, bulb, ART.ink, 1);
 
-    // Finish flag: stepped pennant on a pole.
-    const fx = Math.round(this.sx(level.flagX));
-    const fy = Math.round(this.sy(level.flagY));
-    const topY = fy - Math.round(92 * this.s);
-    pixelLine(g, fx, fy, fx, topY, ART.pole, Math.max(1, Math.round(3 * this.s)));
-    const wave = Math.sin(t * 5) > 0 ? 2 : 0;
-    for (let row = 0; row < 20; row += 2) {
-      const len = Math.max(2, Math.round((20 - row) * 1.9 * this.s) + wave);
-      pixelRect(g, fx, topY + row, len, 2, row % 4 === 0 ? ART.flag : ART.flagInk);
-    }
-
     // Healing hearts.
     for (const heart of this.session.sim.hearts) {
       if (heart.taken) continue;
@@ -716,7 +840,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       this.drawHeart(g, hx, hy);
     }
 
-    // Foes then racers.
+    // Foes, then the player, then the boss and its attacks.
     for (const enemy of this.session.sim.enemies) {
       if (enemy.hp <= 0) continue;
       if (enemy.x < this.camX - 60 || enemy.x > this.camX + this.viewW + 60) continue;
@@ -741,11 +865,13 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       const by = Math.round(this.sy(enemy.y - 52 * sc));
       this.drawMeter(g, bx, by, bw, clamp(enemy.hp / enemy.maxHp, 0, 1), ART.enemy);
     }
-    for (const player of this.session.sim.players) {
+    const sim = this.session.sim;
+    const player = sim.players[0];
+    if (player) {
       this.drawStickman(g, {
         x: player.x,
         y: player.y,
-        color: player.slot === 1 ? ART.heroAlt : ART.hero,
+        color: ART.hero,
         face: player.face,
         run: player.run,
         moving: Math.abs(player.vx) > 10 && player.onGround,
@@ -760,13 +886,110 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         landT: player.landT,
         stun: player.stun,
         slot: player.slot,
+        downT: player.downT,
+        upT: player.upT,
         t,
       });
-      if (!player.dead) {
-        const bw = Math.round(30 * this.s);
+      if (player.dashT > 0) {
+        const px = Math.round(this.sx(player.x));
+        const py = Math.round(this.sy(player.y));
+        for (let i = 1; i <= 3; i += 1) {
+          const len = Math.round((10 + i * 7) * this.s);
+          const off = Math.round(i * 9 * this.s);
+          pixelRect(
+            g,
+            px - player.face * (off + len),
+            py - Math.round((28 + i * 9) * this.s),
+            len,
+            Math.max(1, Math.round(2 * this.s)),
+            i === 1 ? ART.magic : ART.hudTrack,
+          );
+        }
+      }
+      if (!player.dead && player.focusing) {
+        const cx = Math.round(this.sx(player.x));
+        const cy = Math.round(this.sy(player.y - 24));
+        const r = Math.max(2, Math.round((8 + (player.focusT / FOCUS.t) * 16) * this.s));
+        pixelEllipseOutline(g, cx, cy, r, r, ART.heal, 2);
+      }
+      if (player.chargeT > 0) {
+        const bw = Math.round(26 * this.s);
         const bx = Math.round(this.sx(player.x) - bw / 2);
-        const by = Math.round(this.sy(player.y - 64));
-        this.drawMeter(g, bx, by, bw, clamp(player.hp / PLAYER_HP, 0, 1), player.slot === 1 ? ART.heroAlt : ART.hero);
+        const by = Math.round(this.sy(player.y - 76));
+        this.drawMeter(
+          g,
+          bx,
+          by,
+          bw,
+          clamp(player.chargeT / CHARGE.t, 0, 1),
+          player.chargeT >= CHARGE.t ? ART.trail : ART.hudTrack,
+        );
+      }
+    }
+
+    // Boss.
+    const boss = sim.boss;
+    if (boss.hp > 0) {
+      const spec = BOSS_SPEC[boss.type];
+      this.drawStickman(g, {
+        x: boss.x,
+        y: boss.y,
+        color: boss.type === "bruteWarden" ? ART.enemyBrute : boss.type === "shadowKnight" ? ART.heroAlt : ART.enemy,
+        face: boss.face,
+        run: boss.run,
+        moving: boss.action === "idle" || boss.action === "dash",
+        grounded: true,
+        scale: spec.scale + (boss.elite ? 0.18 : 0),
+        isEnemy: true,
+        brute: true,
+        atkT: boss.atkT,
+        hurtT: boss.hurtT,
+        t,
+      });
+      if (boss.elite) {
+        const bx = Math.round(this.sx(boss.x));
+        const by = Math.round(this.sy(boss.y - 92 * (spec.scale + 0.18)));
+        pixelRect(g, bx - 7, by, 14, 3, ART.trail);
+        pixelRect(g, bx - 7, by - 3, 3, 3, ART.trail);
+        pixelRect(g, bx - 1, by - 3, 3, 3, ART.trail);
+        pixelRect(g, bx + 5, by - 3, 3, 3, ART.trail);
+      }
+      if (boss.action === "telegraph") {
+        const bx = Math.round(this.sx(boss.x));
+        const by = Math.round(this.sy(boss.y - 104));
+        pixelRect(g, bx - 2, by, 4, 9, ART.trail);
+        pixelRect(g, bx - 2, by + 11, 4, 4, ART.trail);
+      }
+    }
+
+    // Boss projectiles and ground shockwaves.
+    for (const shot of sim.shots) {
+      const x = Math.round(this.sx(shot.x));
+      const y = Math.round(this.sy(shot.y));
+      const r = Math.max(2, Math.round(4 * this.s));
+      pixelEllipse(g, x, y, r, r, shot.owner === 0 ? ART.white : ART.magic);
+      pixelEllipseOutline(g, x, y, r, r, ART.ink, 1);
+    }
+    for (const wave of sim.waves) {
+      const x = Math.round(this.sx(wave.x));
+      const y = Math.round(this.sy(wave.y));
+      const hgt = Math.max(4, Math.round(28 * this.s * Math.max(0, 1 - wave.t / 1.6)));
+      for (let row = 0; row < hgt; row += 2) {
+        const span = Math.round((hgt - row) * 0.5);
+        pixelRect(g, x - span, y - row - 2, span * 2 + 1, 2, row < hgt / 2 ? ART.trail : ART.trailDim);
+      }
+    }
+    for (const hazard of sim.hazards) {
+      const x = Math.round(this.sx(hazard.x));
+      const y = Math.round(this.sy(hazard.y));
+      if (hazard.t <= hazard.warn) {
+        if (Math.sin(this.visualT * 30) > 0) pixelRect(g, x - 14, y - 3, 28, 3, ART.hurt);
+      } else {
+        const hgt = Math.max(4, Math.round(24 * this.s));
+        for (let row = 0; row < hgt; row += 2) {
+          const span = Math.round((hgt - row) * 0.4);
+          pixelRect(g, x - span, y - row - 2, span * 2 + 1, 2, row < hgt / 2 ? ART.spike : ART.spikeDeep);
+        }
       }
     }
   }
@@ -811,6 +1034,24 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     if (fill > 0) pixelRect(g, x, y, fill, 3, color);
   }
 
+  /** Boss HP bar pinned to the top of the screen while the duel is live. */
+  private drawBossBar(width: number): void {
+    const g = this.fxG;
+    if (!g) return;
+    const sim = this.session.sim;
+    if (!sim.bossActive || sim.boss.hp <= 0) return;
+    const w = Math.max(120, Math.round(Math.min(420 * this.s, width * 0.55)));
+    const x = Math.round((width - w) / 2);
+    const y = Math.round(18 * this.s);
+    pixelRect(g, x - 2, y - 2, w + 4, 9, ART.ink);
+    pixelRect(g, x, y, w, 5, ART.hudTrack);
+    const k = clamp(sim.boss.hp / Math.max(1, sim.boss.maxHp), 0, 1);
+    const reveal = clamp(1 - this.bossIntro / 0.8, 0, 1);
+    if (k > 0 && reveal > 0) {
+      pixelRect(g, x, y, Math.max(1, Math.round(w * k * reveal)), 5, sim.boss.phase === 2 ? ART.hurt : ART.enemy);
+    }
+  }
+
   private drawStickman(
     g: Phaser.GameObjects.Graphics,
     o: {
@@ -832,12 +1073,12 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       landT?: number;
       stun?: number;
       slot?: number;
+      downT?: number;
+      upT?: number;
       t: number;
     },
   ): void {
     const sc = this.s * o.scale;
-    const ox = Math.round(this.sx(o.x));
-    const oy = Math.round(this.sy(o.y));
     let fade = 1;
     if (o.dead) fade = Math.max(0, (o.deadT ?? 0) / 1.2);
     else if ((o.invuln ?? 0) > 0) fade = 0.6 + 0.3 * Math.sin(o.t * 26);
@@ -847,11 +1088,18 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const moving = o.isEnemy ? true : o.moving;
     const grounded = o.isEnemy ? true : o.grounded;
     const bob = grounded && !moving ? Math.sin(o.t * 2.6 + (o.slot ?? 0) * 2) * 1.3 : 0;
+    const hurtK = clamp((o.hurtT ?? 0) / 0.15, 0, 1);
+    // Attacks lunge the body into the swing; hurt recoils away from it.
+    const lunge = !o.isEnemy && (o.atkT ?? 0) > 0 ? o.face * Math.round(3 * this.s) : 0;
+    const ox = Math.round(this.sx(o.x)) + lunge;
+    const oy = Math.round(this.sy(o.y));
     const rot = o.dead
       ? o.face * 1.4 * Math.min(1, Math.max(0, (1.2 - (o.deadT ?? 0)) / 0.25))
-      : o.isEnemy && (o.atkT ?? 0) > 0
-        ? o.face * 0.14
-        : 0;
+      : hurtK > 0
+        ? -o.face * 0.22 * hurtK
+        : o.isEnemy && (o.atkT ?? 0) > 0
+          ? o.face * 0.14
+          : 0;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
     const P = (lx: number, ly: number): [number, number] => {
@@ -869,6 +1117,29 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const sh = o.isEnemy ? -32 : -38;
     const head = o.isEnemy ? -40 : -47;
     const hr = Math.max(3, Math.round((o.isEnemy ? 5.6 : 6.6) * sc));
+
+    // Cloak: a stepped rag behind the body for the knight and the bosses.
+    const bigBoss = o.isEnemy && o.scale >= 1.5;
+    if (!o.isEnemy || bigBoss) {
+      const top = oy + Math.round(sh * sc);
+      const rowH = Math.max(1, Math.round(2.6 * this.s));
+      for (let row = 0; row < 5; row += 1) {
+        const rowW = Math.round((9 + row * 2.6) * sc);
+        const x = ox - Math.round(rowW / 2) - o.face * Math.round(row * 1.2 * this.s);
+        pixelRect(g, x, top + row * rowH, rowW, rowH, row === 0 ? color : MIX.deepPurple);
+      }
+    }
+
+    // Death: the mask rises as a wisp while the body falls.
+    if (o.dead) {
+      const rise = Math.max(0, 1.2 - (o.deadT ?? 0));
+      if (rise > 0.1 && rise < 0.95) {
+        const gy = Math.round(oy - rise * 64 * this.s);
+        const gr = Math.max(1, Math.round(2 * this.s) + (rise < 0.45 ? 1 : 0));
+        pixelEllipse(g, ox, gy, gr, gr, ART.magic);
+        pixelRect(g, ox - gr, gy - gr - Math.max(1, Math.round(2 * this.s)), gr * 2, Math.max(1, Math.round(this.s)), ART.magic);
+      }
+    }
 
     let a1: number;
     let a2: number;
@@ -890,16 +1161,28 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     line(0, hip, 0, sh);
 
     const headPt = P(0, head);
+    const cell = Math.max(1, Math.round(this.s * o.scale));
+    // Mask: dark rim, pale face, two eye slits, and horns.
     pixelEllipse(g, headPt[0], headPt[1], hr, hr, ART.ink);
-    pixelEllipseOutline(g, headPt[0], headPt[1], hr, hr, color, Math.max(1, Math.round(2 * this.s)));
+    pixelEllipse(g, headPt[0], headPt[1], Math.max(2, hr - 1), Math.max(2, hr - 1), o.isEnemy ? color : ART.white);
+    const eyeW = Math.max(1, Math.round(cell * 1.3));
+    const eyeH = Math.max(2, Math.round(cell * 2.2));
+    const eyeY = headPt[1] - Math.round(eyeH / 3);
+    pixelRect(g, headPt[0] - Math.round(hr * 0.55) - Math.floor(eyeW / 2), eyeY, eyeW, eyeH, ART.ink);
+    pixelRect(g, headPt[0] + Math.round(hr * 0.55) - Math.floor(eyeW / 2), eyeY, eyeW, eyeH, ART.ink);
+    if (!o.isEnemy || o.brute) {
+      const horn = Math.max(2, Math.round(hr * 0.9));
+      const hornColor = o.isEnemy ? color : ART.white;
+      const hw = Math.max(1, Math.round(2 * this.s * o.scale));
+      pixelLine(g, headPt[0] - hr + 1, headPt[1] - Math.floor(hr / 2), headPt[0] - hr - horn, headPt[1] - hr - horn, hornColor, hw);
+      pixelLine(g, headPt[0] + hr - 1, headPt[1] - Math.floor(hr / 2), headPt[0] + hr + horn, headPt[1] - hr - horn, hornColor, hw);
+    }
 
     if (o.isEnemy) {
-      line(0, sh + 3, o.face * 10, sh + 7 + Math.sin(o.run) * 2);
-      line(0, sh + 3, o.face * 9, sh + 11 - Math.sin(o.run) * 2);
-      if (o.brute) {
-        line(-4, head - hr, -7, head - hr - 6);
-        line(4, head - hr, 7, head - hr - 6);
-      }
+      const eprog = (o.atkT ?? 0) > 0 ? 1 - (o.atkT ?? 0) / 0.2 : 0;
+      const reach = eprog > 0 ? eprog * 8 : 0;
+      line(0, sh + 3, o.face * (10 + reach), sh + 7 + Math.sin(o.run) * 2 - reach * 0.4);
+      line(0, sh + 3, o.face * (9 + reach), sh + 11 - Math.sin(o.run) * 2 - reach * 0.2);
       return;
     }
 
@@ -907,15 +1190,17 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     line(0, sh, -o.face * 9, sh + 9 + (moving ? Math.sin(o.run) * 3 : 0));
     // Sword arm + blade.
     const prog = (o.atkT ?? 0) > 0 ? 1 - (o.atkT ?? 0) / SWING.t : -1;
+    const pogo = (o.downT ?? 0) > 0;
+    const upstab = (o.upT ?? 0) > 0;
     const th = prog >= 0 ? -1.35 + prog * 2.35 : -0.45;
-    const ang = o.face === 1 ? th : Math.PI - th;
+    const ang = pogo ? Math.PI / 2 : upstab ? -Math.PI / 2 : o.face === 1 ? th : Math.PI - th;
     const hx = Math.cos(ang) * 13;
     const hy = sh + Math.sin(ang) * 13;
     line(0, sh, hx, hy);
     const hand = P(hx, hy);
     const blade = P(hx + Math.cos(ang) * 24, hy + Math.sin(ang) * 24);
     pixelLine(g, hand[0], hand[1], blade[0], blade[1], ART.blade, Math.max(2, Math.round(3 * this.s * o.scale)));
-    if (prog >= 0) {
+    if (prog >= 0 && !pogo && !upstab) {
       const a0 = o.face === 1 ? -1.35 : Math.PI + 1.35;
       const lo = Math.min(a0, ang);
       const hi = Math.max(a0, ang);
@@ -923,6 +1208,18 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       for (let radius = 20; radius <= 38; radius += 6) {
         for (let i = 0; i <= 10; i += 1) {
           const a = lo + ((hi - lo) * i) / 10;
+          const px = Math.round(center[0] + Math.cos(a) * radius * sc);
+          const py = Math.round(center[1] + Math.sin(a) * radius * sc);
+          pixelRect(g, px, py, 2, 2, radius < 26 ? ART.trailDim : ART.trail);
+        }
+      }
+    }
+    if ((pogo || upstab) && prog >= 0) {
+      const center = P(0, sh);
+      const base = pogo ? Math.PI / 2 : -Math.PI / 2;
+      for (let radius = 18; radius <= 34; radius += 5) {
+        for (let i = 0; i <= 8; i += 1) {
+          const a = base - 0.55 + (i / 8) * 1.1;
           const px = Math.round(center[0] + Math.cos(a) * radius * sc);
           const py = Math.round(center[1] + Math.sin(a) * radius * sc);
           pixelRect(g, px, py, 2, 2, radius < 26 ? ART.trailDim : ART.trail);
@@ -975,6 +1272,50 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     for (; node < this.floaterTexts.length; node += 1) {
       this.floaterTexts[node]?.setVisible(false);
     }
+    this.drawVitals(g);
+  }
+
+  /** Mask row, soul vessel and dash pip, pinned top-left like Hollow Knight. */
+  private drawVitals(g: Phaser.GameObjects.Graphics): void {
+    const me = this.session.sim.players[0];
+    if (!me || me.dead) return;
+    const cell = Math.max(1, Math.round(this.s));
+    const masks = Math.max(1, Math.ceil(me.maxHp / 25));
+    const ox = Math.round(14 * this.s);
+    const oy = Math.round(12 * this.s);
+    for (let i = 0; i < masks; i += 1) {
+      const left = me.hp - i * 25;
+      const color = left >= 25 ? ART.white : left > 0 ? VGA.gray : MIX.deepGray;
+      this.drawMask(g, ox + i * 11 * cell, oy, color);
+    }
+    const vx = ox + 6 * cell;
+    const vy = oy + 12 * cell;
+    const r = Math.max(3, Math.round(6 * this.s));
+    const k = clamp(me.sp / SPECIAL.max, 0, 1);
+    pixelEllipse(g, vx, vy, r, r, ART.magic);
+    const cover = Math.round(2 * r * (1 - k));
+    if (cover > 0) pixelRect(g, vx - r - 1, vy - r, 2 * r + 2, cover, ART.sky);
+    pixelEllipseOutline(g, vx, vy, r, r, ART.ink, 1);
+    // Dash readiness.
+    const dw = Math.round(26 * this.s);
+    const dy = vy + r + Math.max(2, Math.round(3 * this.s));
+    const dh = Math.max(2, Math.round(3 * this.s));
+    pixelRect(g, ox, dy, dw, dh, ART.hudTrack);
+    const dashK = 1 - clamp(me.dashCd / DASH.cd, 0, 1);
+    if (dashK > 0) pixelRect(g, ox, dy, Math.max(1, Math.round(dw * dashK)), dh, ART.magic);
+  }
+
+  /** One Hollow-Knight-style mask, coloured by how much HP it holds. */
+  private drawMask(g: Phaser.GameObjects.Graphics, x: number, y: number, color: number): void {
+    const cell = Math.max(1, Math.round(this.s));
+    const ox = x - 3 * cell;
+    for (let row = 0; row < HEART_ROWS.length; row += 1) {
+      const line = HEART_ROWS[row] ?? "";
+      for (let col = 0; col < line.length; col += 1) {
+        if (line[col] !== "1") continue;
+        pixelRect(g, ox + col * cell, y + row * cell, cell, cell, color);
+      }
+    }
   }
 
   private drawTexts(width: number, height: number): void {
@@ -983,6 +1324,13 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       ?.setText(this.session.hintOn ? hintLine(this.session.sim) : "")
       .setPosition(10, Math.round(height - 10))
       .setOrigin(0, 1);
+    const sim = this.session.sim;
+    const showBoss = sim.bossActive && sim.boss.hp > 0;
+    const title = BOSS_SPEC[sim.boss.type].title;
+    const phase = sim.boss.phase > 1 ? ` \u00b7 FASE ${sim.boss.phase}` : "";
+    this.bossText
+      ?.setText(showBoss ? `${sim.boss.name.toUpperCase()} \u00b7 ${title.toUpperCase()}${phase}` : "")
+      .setPosition(Math.round(width / 2), Math.round(28 * this.s));
   }
 
   /* -------------------------------- effects -------------------------------- */
@@ -1066,6 +1414,7 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         this.puff(event.x, event.y, ART.trail, 7, 130, 400);
         this.floater(event.x, event.y - 10, `-${event.n ?? 0}`, hex(ART.trail));
         this.shake(3);
+        this.hitStop = 0.05;
         this.synth.play(200, 0.06, "sawtooth", 0.03, -80);
         break;
       case "die":
@@ -1091,8 +1440,9 @@ export class StickmanHackSlashScene extends Phaser.Scene {
         break;
       case "cp":
         this.ring(event.x, event.y - 20, ART.heal);
+        this.puff(event.x, event.y - 20, ART.heal, 10, 90, -60);
         if (mine) {
-          this.showBanner("CHECKPOINT \u2713", 900);
+          this.showBanner("REST \u2713", 900);
           this.synth.play(587, 0.12, "triangle", 0.04);
         }
         break;
@@ -1102,6 +1452,44 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       case "win":
         this.confetti(event.x, event.y);
         this.synth.win();
+        break;
+      case "boss":
+        this.ring(event.x, event.y, ART.enemy);
+        this.showBanner(`BOSS \u00b7 ${this.session.sim.boss.name.toUpperCase()}`, 1400);
+        this.bossIntro = 1;
+        this.hitStop = 0.7;
+        this.shake(5);
+        this.synth.play(90, 0.2, "sawtooth", 0.05, -30);
+        break;
+      case "phase":
+        this.ring(event.x, event.y, ART.hurt);
+        this.showBanner(event.n === 3 ? "FASE FINAL!" : "ENRAGED!", 1200);
+        this.shake(6);
+        this.synth.play(160, 0.25, "sawtooth", 0.05, -100);
+        break;
+      case "dash":
+        this.puff(event.x, event.y, ART.magic, 8, 120, 0);
+        this.synth.play(500, 0.06, "triangle", 0.03, 300);
+        break;
+      case "special":
+        this.ring(event.x, event.y, ART.trail);
+        this.ring(event.x, event.y, ART.magic);
+        this.puff(event.x, event.y, ART.trail, 16, 220, 180);
+        this.shake(4);
+        this.synth.play(300, 0.18, "sawtooth", 0.045, 260);
+        break;
+      case "focus":
+        this.ring(event.x, event.y, ART.heal);
+        this.puff(event.x, event.y, ART.heal, 10, 80, -80);
+        this.floater(event.x, event.y - 20, "+25", hex(ART.heal));
+        this.synth.play(700, 0.15, "triangle", 0.04, 120);
+        break;
+      case "art":
+        this.ring(event.x, event.y, ART.trail);
+        this.puff(event.x, event.y, ART.trail, 14, 200, 260);
+        this.shake(4);
+        this.hitStop = 0.06;
+        this.synth.play(420, 0.12, "sawtooth", 0.04, -160);
         break;
       default:
         break;
@@ -1121,12 +1509,12 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const node = this.bannerText;
     if (!node) return;
     if (this.session.phase === "menu") {
-      node.setText("SIAP \u2014 Enter / ketuk arena untuk mulai").setAlpha(0.9);
+      node.setText("SIAP: Enter / ketuk arena untuk mulai").setAlpha(0.9);
       return;
     }
     if (this.session.phase === "end" && this.clockMs >= this.bannerUntil && !this.shell.isDialogOpen()) {
       node
-        .setText(this.session.sim.winner === 0 ? "MENANG! Enter lanjut \u00b7 R ulang" : "KALAH \u00b7 Enter / R ulang")
+        .setText(this.session.sim.winner === 0 ? "BOSS DOWN! Enter lanjut \u00b7 R ulang" : "KAMU TUMBANG \u00b7 Enter / R ulang")
         .setAlpha(0.9);
       return;
     }
@@ -1140,10 +1528,9 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       const suffix = this.session.endless ? " ENDLESS" : `/${CAMPAIGN_LEVELS}`;
       this.showBanner(`LEVEL ${this.session.levelIndex}${suffix} \u00b7 ${this.session.level.name}`, 1500);
     } else if (phase === "play" && this.lastPhase === "count") {
-      const first = this.session.sim.first === 0;
-      this.showBanner(first ? "GO! KAMU DULUAN" : "GO! BOT DULUAN", 1300);
+      this.showBanner("GO!", 900);
     } else if (phase === "end") {
-      this.showBanner("FINISH!", 1200);
+      this.showBanner(this.session.sim.winner === 0 ? "BOSS DOWN!" : "KAMU TUMBANG", 1200);
     }
     this.lastPhase = phase;
   }
@@ -1158,9 +1545,10 @@ export class StickmanHackSlashScene extends Phaser.Scene {
       this.session.endless ? `E${this.session.levelIndex}` : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
     );
     this.shell.setChip("hp", String(Math.max(0, Math.ceil(me?.hp ?? 0))));
-    this.shell.setChip("kills", String(me?.kills ?? 0));
+    this.shell.setChip("lives", String(Math.max(0, sim.lives)));
+    this.shell.setChip("special", String(Math.round(me?.sp ?? 0)));
     this.shell.setChip("score", String(sim.score));
-    this.shell.setChip("progress", `${Math.round(clamp(((me?.x ?? 0) / Math.max(1, sim.level.flagX)) * 100, 0, 100))}%`);
+    this.shell.setChip("progress", `${Math.round(clamp(((me?.x ?? 0) / Math.max(1, sim.level.arenaX)) * 100, 0, 100))}%`);
     this.shell.setChip("best", String(this.session.bestScore));
     this.shell.setChip("status", this.statusText());
   }
@@ -1169,57 +1557,38 @@ export class StickmanHackSlashScene extends Phaser.Scene {
     const sim = this.session.sim;
     if (sim.phase === "menu") return "Siap";
     if (sim.phase === "count") return "Bersiap";
-    if (sim.phase === "play") return "Balapan";
+    if (sim.phase === "play") return sim.bossActive ? "Duel boss" : "Jelajah";
     return sim.winner === 0 ? "Menang" : "Kalah";
   }
 
   /* -------------------------------- dialogs -------------------------------- */
-
-  private showMenu(): void {
-    this.shell.showDialog("menu", {
-      title: "Siap bertarung?",
-      wide: true,
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: `Balapan ke bendera melawan BOT. Level ${this.session.levelIndex}: ${this.session.level.name}.`,
-        }),
-        h("ul", {},
-          h("li", { text: "Tebas musuh, lompati jurang, dan capai bendera lebih dulu." }),
-          h("li", { text: "Tahan serang untuk combo damage lebih besar. Hati memulihkan 25 HP." }),
-          h("li", { text: "Checkpoint hijau menyimpan titik respawn. Jatuh ke jurang: -25 HP." }),
-        ),
-      ),
-      actions: [
-        {
-          label: "Mulai",
-          variant: "primary",
-          onClick: () => this.startRun(),
-        },
-      ],
-    });
-  }
 
   private handleEnd(result: HackResult): void {
     this.updateHud();
     const next = levelConfig(result.level + 1);
     const lines = [
       `Level ${result.level}${result.endless ? " (endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}`,
-      result.won ? "Kamu mencapai bendera lebih dulu!" : "Bot mencapai bendera lebih dulu. Coba lagi!",
-      `Skor ${result.score} \u00b7 Kill ${result.kills} \u00b7 HP ${result.hp} \u00b7 Best ${result.bestScore}`,
+      result.won ? `${result.boss} tumbang!` : `Kamu tumbang oleh ${result.boss}. Coba lagi!`,
+      `Skor ${result.score} \u00b7 Kill ${result.kills} \u00b7 Nyawa ${result.lives} \u00b7 Best ${result.bestScore}`,
     ];
     if (result.cheated) lines.push("Catatan: cheat dipakai di ronde ini.");
     else if (result.newBest) lines.push("Rekor baru!");
     if (result.campaignComplete) lines.push("Campaign selesai! Mode endless 101+ terbuka.");
-    if (result.won) lines.push(`Berikutnya: level ${result.level + 1} \u2014 ${next.name}.`);
+    if (result.won) lines.push(`Berikutnya: level ${result.level + 1} (${next.name}).`);
+    if (result.won) {
+      const before = abilitiesFor(result.level);
+      const after = abilitiesFor(result.level + 1);
+      for (const unlock of ABILITY_UNLOCKS) {
+        if (!before[unlock.id] && after[unlock.id]) lines.push(`Kemampuan baru: ${unlock.label}!`);
+      }
+    }
 
     const stats = h(
       "div",
       { class: "shell-stats" },
       h("div", { class: "shell-stat" }, h("b", { text: "Skor" }), h("span", { text: String(result.score) })),
       h("div", { class: "shell-stat" }, h("b", { text: "Kill" }), h("span", { text: String(result.kills) })),
-      h("div", { class: "shell-stat" }, h("b", { text: "HP" }), h("span", { text: String(result.hp) })),
+      h("div", { class: "shell-stat" }, h("b", { text: "Nyawa" }), h("span", { text: String(result.lives) })),
     );
 
     const actions: DialogAction[] = [{ label: "Ulangi", onClick: () => this.restartLevel() }];

@@ -26,6 +26,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BOARD_SIZE,
   CELL_COUNT,
@@ -252,6 +253,20 @@ export class CheckersScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.cancelAll();
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.cursorVisible = false;
+    this.hoverIndex = -1;
+    this.updateHud();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.cancelAll();
     this.shell.hideDialog("result");
@@ -270,6 +285,33 @@ export class CheckersScene extends Phaser.Scene {
     this.hoverIndex = -1;
     this.updateHud();
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelAll();
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.cursorVisible = false;
+    this.hoverIndex = -1;
+    this.updateHud();
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = session.onlineMode;
+    return {
+      level: session.levelIndex,
+      disabled: online,
+      hint: online
+        ? "Cheats are disabled in online rooms."
+        : "Jumps are practice runs: no progress, best or unlocks are saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   undoCheat(): void {

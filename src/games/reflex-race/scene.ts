@@ -23,8 +23,9 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { clamp, objectLabel, type CardSpec } from "./logic";
+import { clamp, shapeName, type CardSpec } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type CheatKey, type MatchResult, type SfxName, ReflexRaceSession, levelLabel } from "./session";
 
@@ -39,7 +40,6 @@ const CHROME_DARK = MIX.inkMuted;
 const INK = VGA.black;
 const PAPER = VGA.white;
 const WELL = MIX.deepNavy;
-const WELL_DOT = MIX.night;
 const LABEL = MIX.inkMuted;
 
 /*
@@ -49,9 +49,26 @@ const LABEL = MIX.inkMuted;
  */
 const TARGET_COLORS: readonly number[] = [VGA.cyan, VGA.yellow, VGA.lime, VGA.magenta, VGA.red];
 
+/* Names of the remapped VGA colours, so the prompt never says "Orange" over a
+ * yellow shape. Indexed like TARGET_COLORS. */
+const TARGET_COLOR_NAMES = ["Cyan", "Yellow", "Lime", "Magenta", "Red"] as const;
+
 function targetColor(index: number): number {
   const size = TARGET_COLORS.length;
   return TARGET_COLORS[((index % size) + size) % size] ?? VGA.cyan;
+}
+
+function targetColorName(index: number): string {
+  const size = TARGET_COLOR_NAMES.length;
+  return TARGET_COLOR_NAMES[((index % size) + size) % size] ?? "Cyan";
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
 }
 
 /* Title-bar crosshair, stamped at 2x into a 16x16 pixel icon. */
@@ -75,29 +92,30 @@ const SIGNAL_LAMPS: ReadonlyArray<readonly [bright: number, dark: number]> = [
 const DESIGN_W = 640;
 const DESIGN_H = 700;
 const CARD_X = 40;
-const CARD_Y = 24;
+const CARD_Y = 20;
 const CARD_W = 560;
-const CARD_H = 104;
+const CARD_H = 112;
 const GRID_X = 40;
-const GRID_Y = 156;
+const GRID_Y = 148;
 const GRID_W = 560;
-const GRID_H = 424;
+const GRID_H = 420;
 const TIMER_X = 40;
-const TIMER_Y = 596;
+const TIMER_Y = 584;
 const TIMER_W = 560;
 const TIMER_H = 40;
-const TIMER_WELL_X = TIMER_X + 44;
+const TIMER_WELL_X = TIMER_X + 86;
 const TIMER_WELL_Y = TIMER_Y + 8;
-const TIMER_WELL_W = TIMER_W - 52;
+const TIMER_WELL_W = TIMER_W - 94;
 const TIMER_WELL_H = 24;
-const SEG_COUNT = 31;
+const SEG_COUNT = 28;
 const SEG_X = TIMER_WELL_X + 6;
 const SEG_Y = TIMER_WELL_Y + 3;
 const SEG_PITCH = 16;
 const SEG_W = 12;
 const SEG_H = 18;
-const STATUS_Y = 644;
-const STATUS_TEXT_Y = 660;
+const STATUS_Y = 632;
+const STATUS_H = 36;
+const STATUS_TEXT_Y = STATUS_Y + STATUS_H / 2;
 
 const BACKDROP_TEXTURE = "reflex-race-backdrop";
 const ARENA_TEXTURE = "reflex-race-arena";
@@ -154,6 +172,13 @@ export class ReflexRaceScene extends Phaser.Scene {
   private selectionLayer: Phaser.GameObjects.Graphics | null = null;
   private timerLayer: Phaser.GameObjects.Graphics | null = null;
   private statusLabel: Phaser.GameObjects.Text | null = null;
+  private scoreLabel: Phaser.GameObjects.Text | null = null;
+  private secondsLabel: Phaser.GameObjects.Text | null = null;
+  private timeoutStamp: Phaser.GameObjects.Text | null = null;
+  private roundWasActive = true;
+  private lastSeconds = "";
+  private lastScores: [number, number] = [0, 0];
+  private readonly reducedMotion = prefersReducedMotion();
 
   private readonly objectNodes: ObjectNode[] = [];
   private metrics: GridMetrics = { left: 0, top: 0, cellW: 0, cellH: 0, gap: 12 };
@@ -196,7 +221,7 @@ export class ReflexRaceScene extends Phaser.Scene {
         GRID_Y,
         GRID_W,
         GRID_H,
-        patternTexture(this, ARENA_TEXTURE, WELL, WELL_DOT, DITHER.check25, 4),
+        patternTexture(this, ARENA_TEXTURE, ARENA, ARENA_DOT, DITHER.check25, 4),
       )
       .setOrigin(0, 0);
 
@@ -206,11 +231,17 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.selectionLayer = this.add.graphics();
     this.timerLayer = this.add.graphics();
     this.statusLabel = this.add
-      .text(DESIGN_W / 2, STATUS_TEXT_Y, "", pixelTextStyle(14, hex(INK), { bold: true }))
+      .text(DESIGN_W / 2, STATUS_TEXT_Y, "", pixelTextStyle(16, hex(INK), { bold: true }))
       .setOrigin(0.5);
     const timerLabel = this.add
-      .text(TIMER_X + 8, TIMER_Y + TIMER_H / 2, "TIME", pixelTextStyle(12, hex(INK), { bold: true }))
+      .text(TIMER_X + 10, TIMER_Y + TIMER_H / 2, "TIME", pixelTextStyle(12, hex(INK), { bold: true }))
       .setOrigin(0, 0.5);
+    this.secondsLabel = this.add
+      .text(TIMER_X + 78, TIMER_Y + TIMER_H / 2, "--", pixelTextStyle(14, hex(INK), { bold: true }))
+      .setOrigin(1, 0.5);
+    this.scoreLabel = this.add
+      .text(CARD_X + CARD_W - 12, CARD_Y + 15, "", pixelTextStyle(12, hex(VGA.white), { bold: true }))
+      .setOrigin(1, 0.5);
 
     this.world = this.add.container(0, 0, [
       this.backdropTile,
@@ -221,7 +252,9 @@ export class ReflexRaceScene extends Phaser.Scene {
       this.selectionLayer,
       this.timerLayer,
       timerLabel,
+      this.secondsLabel,
       this.statusLabel,
+      this.scoreLabel,
     ]);
 
     this.drawChrome();
@@ -245,6 +278,14 @@ export class ReflexRaceScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.pollPad();
     if (!this.frozen()) this.session.advance(delta);
+    if (
+      this.roundWasActive &&
+      !this.session.roundActive &&
+      this.session.lastResult?.reason === "timeout"
+    ) {
+      this.showTimeoutStamp();
+    }
+    this.roundWasActive = this.session.roundActive;
     this.syncRound();
     this.drawTimer();
     this.drawSelection();
@@ -281,6 +322,37 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.shell.setPaused(false);
     this.session.next();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.load(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.resetView();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatEnabled(key: CheatKey): boolean {
@@ -462,8 +534,8 @@ export class ReflexRaceScene extends Phaser.Scene {
     g.clear();
 
     // Target grid window: silver frame around a sunken dithered arena.
-    hardShadow(g, 34, 150, 576, 440, 3);
-    bevelRect(g, 32, 148, 576, 440, {
+    hardShadow(g, GRID_X - 6, GRID_Y - 6, GRID_W + 16, GRID_H + 16, 3);
+    bevelRect(g, GRID_X - 8, GRID_Y - 8, GRID_W + 16, GRID_H + 16, {
       fill: CHROME,
       light: CHROME_LIGHT,
       dark: CHROME_DARK,
@@ -490,13 +562,13 @@ export class ReflexRaceScene extends Phaser.Scene {
     });
 
     // Status readout.
-    bevelRect(g, TIMER_X, STATUS_Y, TIMER_W, 32, {
+    bevelRect(g, TIMER_X, STATUS_Y, TIMER_W, STATUS_H, {
       fill: CHROME,
       light: CHROME_LIGHT,
       dark: CHROME_DARK,
       thickness: 2,
     });
-    wellRect(g, TIMER_X + 6, STATUS_Y + 6, TIMER_W - 12, 20, PAPER, {
+    wellRect(g, TIMER_X + 6, STATUS_Y + 6, TIMER_W - 12, STATUS_H - 12, PAPER, {
       light: CHROME_LIGHT,
       dark: CHROME_DARK,
       thickness: 1,
@@ -520,51 +592,52 @@ export class ReflexRaceScene extends Phaser.Scene {
       thickness: 2,
     });
     pixelRect(g, CARD_X + 4, CARD_Y + 4, CARD_W - 8, 22, VGA.navy);
-    stampSprite(g, TARGET_ICON, { W: VGA.white, C: VGA.cyan }, CARD_X + 16, CARD_Y + 15, 2);
-    wellRect(g, CARD_X + 12, CARD_Y + 30, 64, 64, WELL, {
+    stampSprite(g, TARGET_ICON, { W: VGA.white, C: VGA.cyan }, CARD_X + 18, CARD_Y + 15, 2);
+    wellRect(g, CARD_X + 12, CARD_Y + 32, 68, 68, WELL, {
       light: VGA.gray,
       dark: INK,
       thickness: 2,
     });
-    this.drawSignal(g, CARD_X + CARD_W - 116, CARD_Y + 30, isMatch ? "go" : "stop");
+    this.drawSignal(g, CARD_X + CARD_W - 124, CARD_Y + 30, isMatch ? "go" : "stop");
 
     layer.add(g);
-    if (!card) return;
 
     const title = this.add
       .text(
-        CARD_X + 30,
+        CARD_X + 40,
         CARD_Y + 15,
-        `ROUND ${this.session.roundNo} \u00b7 ${isMatch ? "MATCH BOTH" : "AVOID BOTH"}`,
+        `ROUND ${this.session.roundNo}`,
         pixelTextStyle(12, hex(VGA.white), { bold: true }),
       )
       .setOrigin(0, 0.5);
+    layer.add(title);
+    if (!card) return;
 
     const shape = this.add.graphics();
-    this.drawTarget(shape, card.shape, CARD_X + 44, CARD_Y + 62, 48, targetColor(card.color));
+    this.drawTarget(shape, card.shape, CARD_X + 46, CARD_Y + 66, 52, targetColor(card.color));
 
     const label = this.add.text(
-      CARD_X + 88,
-      CARD_Y + 32,
-      objectLabel(card),
+      CARD_X + 96,
+      CARD_Y + 40,
+      `${targetColorName(card.color)} ${shapeName(card.shape).toLowerCase()}`,
       pixelTextStyle(16, hex(INK), { bold: true }),
     );
     const hint = this.add.text(
-      CARD_X + 88,
-      CARD_Y + 56,
-      isMatch ? "Tap the object with both attributes" : "Tap the only object with neither",
-      pixelTextStyle(12, hex(LABEL)),
+      CARD_X + 96,
+      CARD_Y + 64,
+      isMatch ? "Tap the shape with both" : "Tap the shape with neither",
+      pixelTextStyle(14, hex(LABEL)),
     );
     const caption = this.add
       .text(
-        CARD_X + CARD_W - 64,
-        CARD_Y + 74,
-        isMatch ? "GO" : "STOP",
-        pixelTextStyle(24, hex(isMatch ? VGA.lime : VGA.red), { family: "display" }),
+        CARD_X + CARD_W - 72,
+        CARD_Y + 76,
+        isMatch ? "MATCH" : "ODD ONE",
+        pixelTextStyle(12, hex(INK), { bold: true }),
       )
       .setOrigin(0.5, 0);
 
-    layer.add([title, shape, label, hint, caption]);
+    layer.add([shape, label, hint, caption]);
   }
 
   private drawSignal(
@@ -655,8 +728,8 @@ export class ReflexRaceScene extends Phaser.Scene {
         .text(
           GRID_X + GRID_W / 2,
           GRID_Y + GRID_H / 2,
-          "WAITING FOR ROUND",
-          pixelTextStyle(14, hex(VGA.silver), { bold: true }),
+          "GET READY",
+          pixelTextStyle(16, hex(VGA.silver), { bold: true }),
         )
         .setOrigin(0.5);
       layer.add(empty);
@@ -691,9 +764,11 @@ export class ReflexRaceScene extends Phaser.Scene {
         thickness: 2,
       });
 
-      const bg = this.add.rectangle(0, 0, wellW, wellH, WELL, 0);
+      const bg = this.add.rectangle(0, 0, wellW - 4, wellH - 4, WELL, 0);
       bg.setInteractive({ useHandCursor: true });
       bg.on("pointerdown", () => this.tapIndex(index));
+      bg.on("pointerover", () => bg.setFillStyle(VGA.navy, 1));
+      bg.on("pointerout", () => bg.setFillStyle(WELL, 0));
 
       const shape = this.add.graphics();
       if (entry) {
@@ -701,8 +776,8 @@ export class ReflexRaceScene extends Phaser.Scene {
           shape,
           entry.shape,
           0,
-          -6,
-          Math.round(Math.min(wellW, wellH) * 0.42),
+          -2,
+          Math.round(Math.min(wellW, wellH) * 0.46),
           targetColor(entry.color),
         );
       }
@@ -711,9 +786,9 @@ export class ReflexRaceScene extends Phaser.Scene {
 
       const key = this.add
         .text(wellW / 2 - 6, wellH / 2 - 6, String(index + 1), {
-          ...pixelTextStyle(12, hex(VGA.silver)),
+          ...pixelTextStyle(14, hex(VGA.white), { bold: true }),
           backgroundColor: hex(INK),
-          padding: { left: 3, right: 3, top: 1, bottom: 1 },
+          padding: { left: 4, right: 4, top: 1, bottom: 1 },
         })
         .setOrigin(1, 1);
 
@@ -751,7 +826,7 @@ export class ReflexRaceScene extends Phaser.Scene {
     graphics.clear();
     if (this.objectNodes.length === 0) return;
     const rect = this.cellRect(this.selected);
-    this.drawFrame(graphics, rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, C.accent, 3);
+    this.drawDashedFrame(graphics, rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, PAPER, 2);
     if (this.session.cheatEnabled("reveal") && this.session.answerIndex >= 0) {
       const answer = this.cellRect(this.session.answerIndex);
       this.drawFrame(graphics, answer.x - 8, answer.y - 8, answer.w + 16, answer.h + 16, C.reward, 2);
@@ -781,6 +856,31 @@ export class ReflexRaceScene extends Phaser.Scene {
     pixelRect(g, x + w - t, y, t, h, color);
   }
 
+  /** Dashed focus ring: keyboard/touch selection, never a success colour. */
+  private drawDashedFrame(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: number,
+    thickness: number,
+  ): void {
+    const t = Math.max(1, Math.round(thickness));
+    const dash = 4;
+    const step = dash * 2;
+    for (let dx = 0; dx < w; dx += step) {
+      const len = Math.min(dash, w - dx);
+      pixelRect(g, x + dx, y, len, t, color);
+      pixelRect(g, x + dx, y + h - t, len, t, color);
+    }
+    for (let dy = 0; dy < h; dy += step) {
+      const len = Math.min(dash, h - dy);
+      pixelRect(g, x, y + dy, t, len, color);
+      pixelRect(g, x + w - t, y + dy, t, len, color);
+    }
+  }
+
   private drawTimer(): void {
     const g = this.timerLayer;
     if (!g) return;
@@ -797,6 +897,11 @@ export class ReflexRaceScene extends Phaser.Scene {
         SEG_H,
         segment < filled ? color : MIX.silverLight,
       );
+    }
+    const seconds = this.session.roundActive ? (this.session.roundLeft / 1000).toFixed(1) : "--";
+    if (seconds !== this.lastSeconds) {
+      this.lastSeconds = seconds;
+      this.secondsLabel?.setText(seconds);
     }
   }
 
@@ -816,6 +921,22 @@ export class ReflexRaceScene extends Phaser.Scene {
     this.shell.setChip("round", session.card ? (session.isMatch ? "MATCH" : "NO MATCH") : "-");
     this.shell.setChip("best", levelLabel(session.unlocked));
     this.shell.setChip("status", session.statusText());
+
+    const label = this.scoreLabel;
+    if (label) {
+      const sudden = session.suddenDeath ? " \u00b7 SUDDEN" : "";
+      label.setText(
+        `YOU ${session.scores[0]} : ${session.scores[1]} BOT \u00b7 TO ${session.target}${sudden}`,
+      );
+      const [prevYou, prevBot] = this.lastScores;
+      if (session.scores[0] !== prevYou || session.scores[1] !== prevBot) {
+        const flash =
+          session.scores[0] > prevYou ? VGA.lime : session.scores[1] > prevBot ? VGA.yellow : VGA.white;
+        label.setColor(hex(flash));
+        this.time.delayedCall(450, () => label.setColor(hex(VGA.white)));
+      }
+      this.lastScores = [session.scores[0], session.scores[1]];
+    }
   }
 
   private showFeedback(seat: 0 | 1, index: number, correct: boolean): void {
@@ -836,19 +957,41 @@ export class ReflexRaceScene extends Phaser.Scene {
     g.clear();
     const w = this.metrics.cellW - 8;
     const h = this.metrics.cellH - 8;
-    this.drawFrame(g, -w / 2 - 2, -h / 2 - 2, w + 4, h + 4, color, 4);
+    this.drawFrame(g, -w / 2 - 2, -h / 2 - 2, w + 4, h + 4, color, 3);
+    this.drawFrame(g, -w / 2 - 7, -h / 2 - 7, w + 14, h + 14, color, 1);
+  }
+
+  private showTimeoutStamp(): void {
+    if (this.timeoutStamp) return;
+    const label = this.add
+      .text(GRID_X + GRID_W / 2, GRID_Y + GRID_H / 2, "TOO SLOW", {
+        ...pixelTextStyle(24, hex(VGA.red), { family: "display" }),
+        backgroundColor: hex(INK),
+        padding: { left: 10, right: 10, top: 4, bottom: 4 },
+      })
+      .setOrigin(0.5);
+    this.gridLayer?.add(label);
+    this.timeoutStamp = label;
+    this.time.delayedCall(700, () => {
+      if (this.timeoutStamp === label) this.timeoutStamp = null;
+      if (label.active) label.destroy();
+    });
   }
 
   private floatText(index: number, text: string, color: number): void {
     const center = this.cellCenter(index);
     const label = this.add
       .text(center.x, center.y - 12, text, {
-        ...pixelTextStyle(14, hex(color), { bold: true }),
+        ...pixelTextStyle(16, hex(color), { bold: true }),
         backgroundColor: hex(INK),
-        padding: { left: 4, right: 4, top: 2, bottom: 2 },
+        padding: { left: 5, right: 5, top: 2, bottom: 2 },
       })
       .setOrigin(0.5);
     this.gridLayer?.add(label);
+    if (this.reducedMotion) {
+      this.time.delayedCall(500, () => label.destroy());
+      return;
+    }
     this.tweens.add({
       targets: label,
       y: center.y - 58,
@@ -860,6 +1003,7 @@ export class ReflexRaceScene extends Phaser.Scene {
   }
 
   private shake(node: ObjectNode): void {
+    if (this.reducedMotion) return;
     const baseX = node.container.x;
     this.tweens.add({
       targets: node.container,

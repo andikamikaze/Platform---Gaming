@@ -167,6 +167,7 @@ describe("beat-maker scene", () => {
     scene.nextLevel();
     scene.prevLevel();
     scene.restartLevel();
+    scene.newGame();
     scene.replayLevel();
     scene.setPaused(true);
     scene.setPaused(false);

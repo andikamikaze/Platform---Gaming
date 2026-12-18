@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineChompAction, OnlineChompState } from "./online";
 import { ChompScene } from "./scene";
@@ -33,6 +33,10 @@ class ChompGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -70,11 +74,13 @@ class ChompGame implements GameInstance {
           cheatAction("strength", `AI strength: ${scene.difficultyLabel}`, () =>
             scene.toggleDifficulty(),
           ),
-          cheatAction("previous", "Previous level", () => scene.prevLevel()),
-          cheatAction("next", "Next level", () => scene.nextLevel()),
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

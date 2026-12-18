@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "./logic";
 import { LudoSession, type LudoResult } from "./session";
+
+const KEY = "gamespace.v2.ludo";
 
 /** Drives both seats until the match ends, like the scene's timers would. */
 function autoPlay(session: LudoSession, maxSteps = 4000): number {
@@ -16,6 +19,10 @@ function autoPlay(session: LudoSession, maxSteps = 4000): number {
 }
 
 describe("ludo session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts at level 1 without emitting HUD events during construction", () => {
     let hud = 0;
     const session = new LudoSession({ onHud: () => (hud += 1) });
@@ -72,5 +79,32 @@ describe("ludo session", () => {
     expect(session.state.movable).toContain(hint);
     session.clearHint();
     expect(session.hintPawnIndex).toBeNull();
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 9, lastLevel: 7, bestLevel: 6 }),
+    );
+    const session = new LudoSession({}, mulberry32(5));
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestLevel).toBe(6);
+    session.score = { wins: 3, losses: 2 };
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.score).toEqual({ wins: 0, losses: 0 });
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.bestLevel).toBe(0);
   });
 });

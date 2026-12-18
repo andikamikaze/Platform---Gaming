@@ -71,8 +71,9 @@ export class ShapeSorterSession {
   cheatUsed = false;
   streak = 0;
 
-  private readonly progress: ShapeSorterProgress;
+  private progress: ShapeSorterProgress;
   private readonly random: () => number;
+  private practice = false;
 
   constructor(random: () => number = Math.random) {
     this.random = random;
@@ -144,6 +145,7 @@ export class ShapeSorterSession {
   }
 
   private recordProgress(level: number): void {
+    if (this.practice) return;
     this.progress.bestLevel = Math.max(this.progress.bestLevel, level);
     this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(MAX_LEVEL, level + 1));
     saveProgress(this.progress);
@@ -151,7 +153,7 @@ export class ShapeSorterSession {
 
   private finishMatch(pick: PickOutcome): MatchResult {
     const winner = pick.winner ?? 0;
-    if (!this.cheatUsed) {
+    if (!this.cheatUsed && !this.practice) {
       if (winner === 0) {
         this.streak += 1;
         if (this.streak > this.progress.bestStreak) this.progress.bestStreak = this.streak;
@@ -159,7 +161,7 @@ export class ShapeSorterSession {
         this.streak = 0;
       }
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     return {
       winner,
@@ -206,8 +208,20 @@ export class ShapeSorterSession {
 
   /** Fresh scores/hearts at the current campaign level. */
   restartMatch(): void {
+    this.practice = false;
     this.match = createMatch(0);
     this.cheatUsed = false;
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.streak = 0;
+    this.clearCheats();
+    this.levelIndex = 1;
+    this.level = levelConfig(1);
+    this.restartMatch();
   }
 
   /** Fresh match starting at the next campaign level. */
@@ -216,6 +230,15 @@ export class ShapeSorterSession {
     this.recordProgress(this.levelIndex);
     this.levelIndex = Math.min(MAX_LEVEL, this.levelIndex + 1);
     this.level = levelConfig(this.levelIndex);
+  }
+
+  /** Loads any level for practice; progress and streaks are never saved. */
+  cheatJump(index: number): void {
+    this.match = createMatch(0);
+    this.cheatUsed = true;
+    this.levelIndex = Math.max(1, Math.min(MAX_LEVEL, Math.floor(index)));
+    this.level = levelConfig(this.levelIndex);
+    this.practice = true;
   }
 }
 

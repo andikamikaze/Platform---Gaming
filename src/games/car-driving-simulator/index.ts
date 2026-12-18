@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CarDrivingScene } from "./scene";
 
@@ -22,6 +23,10 @@ class CarDrivingSimulatorGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("result");
     this.shell.showDialog("help", {
@@ -30,6 +35,14 @@ class CarDrivingSimulatorGame implements GameInstance {
       body: helpBody(),
       actions: [{ label: "Got it", variant: "primary" }],
     });
+  }
+
+  cheats(): void {
+    this.shell.showCheats({ sections: [] });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

@@ -176,4 +176,31 @@ describe("number-learning session", () => {
     session.markHelpSeen();
     expect(new NumberLearningSession().seenHelp).toBe(true);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    globalThis.localStorage.setItem(
+      "gamespace.v2.number-learning",
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, bestScoreByLevel: { "6": 9 }, seenHelp: true }),
+    );
+    const session = new NumberLearningSession();
+    expect(session.levelIndex).toBe(7);
+    answerCurrent(session);
+    expect(session.score).toBe(1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.qi).toBe(0);
+    expect(session.lives).toBe(LIVES);
+    expect(session.phase).toBe("playing");
+
+    const stored = JSON.parse(globalThis.localStorage.getItem("gamespace.v2.number-learning") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+  });
 });

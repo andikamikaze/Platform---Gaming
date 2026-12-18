@@ -50,6 +50,7 @@ export class CountingFarmSession {
   private elapsedMs = 0;
   private remainingMs = 0;
   private advanceInMs = 0;
+  private practice = false;
   private readonly events: CountingFarmEvents;
 
   constructor(events: CountingFarmEvents = {}) {
@@ -92,11 +93,28 @@ export class CountingFarmSession {
     this.phase = "playing";
     this.lastPick = null;
     this.fiftyHidden = null;
+    this.practice = false;
     this.resetClock();
+  }
+
+  /** Loads any level for practice; progress and bests are never saved. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.stars = 0;
+    this.reveal = false;
+    this.start(1);
     this.events.onHud?.();
   }
 
@@ -138,7 +156,7 @@ export class CountingFarmSession {
     this.phase = "reveal";
     this.advanceInMs = REVEAL_MS;
 
-    if (correct) {
+    if (correct && !this.practice) {
       this.stars += 1;
       this.progress.stars = this.stars;
       const key = String(this.levelIndex);
@@ -147,14 +165,17 @@ export class CountingFarmSession {
         this.progress.best[key] = Math.round(this.elapsedMs);
       }
     }
-    this.unlockNext();
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.unlockNext();
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
     return correct ? "right" : "wrong";
   }
 
   /** Cheat: add a star to the run. */
   addStar(): void {
+    if (this.practice) return;
     this.stars += 1;
     this.progress.stars = this.stars;
     saveProgress(this.progress);
@@ -167,8 +188,10 @@ export class CountingFarmSession {
     this.lastPick = { value: null, correct: false, skipped: true };
     this.phase = "reveal";
     this.advanceInMs = SKIP_MS;
-    this.unlockNext();
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.unlockNext();
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
     return true;
   }
@@ -206,8 +229,10 @@ export class CountingFarmSession {
     this.lastPick = { value: null, correct: false, timeout: true };
     this.phase = "reveal";
     this.advanceInMs = REVEAL_MS;
-    this.unlockNext();
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.unlockNext();
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
   }
 

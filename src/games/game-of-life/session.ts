@@ -179,6 +179,13 @@ export class LifeSession {
     this.setup(this.setupKind, this.seatCount, seed);
   }
 
+  /** Pause menu: starts a brand-new life run. */
+  newGame(): void {
+    this.cheated = false;
+    this.cheats = { nextSpin: null, noLoans: false };
+    this.restart();
+  }
+
   /* ---------------------------------- bank --------------------------------- */
 
   private pay(seat: LifeSeat, amount: number): void {

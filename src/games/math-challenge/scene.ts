@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { LIVES, TARGET, type MathQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { MathChallengeSession, type MathLoseResult, type MathWinResult } from "./session";
@@ -277,11 +278,41 @@ export class MathChallengeScene extends Phaser.Scene {
     this.session.restart();
   }
 
+  /** Pause menu: wipes progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.newGame();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.session.nextLevel();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   hint(): boolean {

@@ -49,6 +49,7 @@ export class RouletteSession {
   private readonly engine: RouletteEngine;
   private readonly events: RouletteEvents;
   private progress: Progress;
+  private practice = false;
 
   constructor(events: RouletteEvents, scheduler: RouletteScheduler) {
     this.events = events;
@@ -139,20 +140,36 @@ export class RouletteSession {
   }
 
   restart(): void {
+    this.practice = false;
     this.engine.load(levelConfig(this.levelIndex));
     this.engine.begin();
   }
 
   next(): void {
+    this.practice = false;
     this.levelIndex += 1;
     this.engine.load(levelConfig(this.levelIndex));
     this.engine.begin();
   }
 
   startAt(index: number): void {
+    this.practice = false;
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.engine.load(levelConfig(this.levelIndex));
     this.engine.begin();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startAt(1);
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    this.startAt(index);
+    this.practice = true;
   }
 
   /* -------------------------------- gameplay ------------------------------- */
@@ -192,17 +209,19 @@ export class RouletteSession {
 
   private handleLevelEnd(result: EngineLevelResult): void {
     let newBest = false;
-    if (result.cleared && !result.cheated) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, result.level + 1);
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, result.level);
-      this.progress.levelsCleared += 1;
+    if (!this.practice) {
+      if (result.cleared && !result.cheated) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, result.level + 1);
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, result.level);
+        this.progress.levelsCleared += 1;
+      }
+      // Legacy roulette tracked the best bankroll on every finished level.
+      if (result.bank > this.progress.bestBank) {
+        this.progress.bestBank = result.bank;
+        newBest = true;
+      }
+      saveProgress(this.progress);
     }
-    // Legacy roulette tracked the best bankroll on every finished level.
-    if (result.bank > this.progress.bestBank) {
-      this.progress.bestBank = result.bank;
-      newBest = true;
-    }
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onLevelEnd?.({
       ...result,

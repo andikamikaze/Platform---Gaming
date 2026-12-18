@@ -162,6 +162,14 @@ export class InvaderSession {
     this.start(this.mode, this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start("solo", 1);
+  }
+
   next(): void {
     this.start(this.mode, this.levelIndex + 1);
   }
@@ -173,6 +181,8 @@ export class InvaderSession {
   load(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.start(this.mode, index);
+    // A jumped run is a practice run: never unlock or save a best.
+    this.state.cheated = true;
     return true;
   }
 

@@ -139,24 +139,39 @@ export class SolitaireSession {
 
   /* ------------------------------- lifecycle ------------------------------- */
 
-  load(index: number): void {
+  load(index: number, practice = false): void {
     const level = Math.max(1, Math.floor(index));
     this.levelIndex = level;
     this.match = createMatch(level, levelConfig(level).seed);
     this.selected = null;
     this.cursor = -1;
     this.history = [];
-    this.cheated = false;
+    this.cheated = practice;
     this.hint = null;
     this.reported = false;
     this.botDue = null;
     this.botLeft = 0;
+    if (practice) return;
     this.progress = { ...this.progress, level };
     saveProgress(this.progress);
   }
 
+  /** Loads any level for practice; the run never saves progress or unlocks. */
+  cheatGoTo(index: number): void {
+    this.load(index, true);
+    this.events.onHud?.();
+  }
+
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 

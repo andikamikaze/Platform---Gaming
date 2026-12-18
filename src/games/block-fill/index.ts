@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BlockFillScene } from "./scene";
 
@@ -8,9 +8,11 @@ class BlockFillGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: BlockFillScene;
+  private readonly inRoom: boolean;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, inRoom = false) {
     this.shell = shell;
+    this.inRoom = inRoom;
     this.scene = new BlockFillScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
@@ -24,6 +26,11 @@ class BlockFillGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.inRoom) return;
+    this.scene.newGame();
   }
 
   help(): void {
@@ -50,6 +57,20 @@ class BlockFillGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.inRoom) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -113,7 +134,7 @@ export const blockFillGame: GameDefinition = {
       actions: [{ id: "undo", label: "Undo", variant: "ghost" }],
     },
   },
-  create({ shell }) {
-    return new BlockFillGame(shell);
+  create({ shell, room }) {
+    return new BlockFillGame(shell, Boolean(room));
   },
 };

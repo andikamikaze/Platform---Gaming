@@ -92,6 +92,7 @@ export class AirplaneCombatSession {
   private progress: AirplaneProgress;
   private readonly events: AirplaneSessionEvents;
   private reported = false;
+  private practice = false;
   private runCounter = 0;
 
   constructor(events: AirplaneSessionEvents = {}) {
@@ -149,6 +150,7 @@ export class AirplaneCombatSession {
 
   launch(): void {
     if (this.state.phase !== "select") return;
+    this.practice = false;
     startLevel(this.state, this.levelIndex, levelConfig(this.levelIndex), true);
     this.reported = false;
     this.events.onHud?.();
@@ -156,9 +158,22 @@ export class AirplaneCombatSession {
 
   next(): void {
     if (this.state.phase !== "clear") return;
+    this.practice = false;
     this.levelIndex = clampLevel(this.levelIndex + 1);
     this.reported = false;
     startLevel(this.state, this.levelIndex, levelConfig(this.levelIndex), false);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at mission 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.levelIndex = 1;
+    this.state = this.freshState(this.levelIndex);
+    this.practice = false;
+    this.reported = false;
+    startLevel(this.state, this.levelIndex, levelConfig(this.levelIndex), true);
     this.events.onHud?.();
   }
 
@@ -166,6 +181,7 @@ export class AirplaneCombatSession {
   restart(): void {
     const craft = this.player?.veh ?? "fighter";
     const cheats = { ...this.state.cheats };
+    this.practice = false;
     this.state = this.freshState(this.levelIndex, craft);
     this.state.cheats = cheats;
     this.reported = false;
@@ -183,6 +199,7 @@ export class AirplaneCombatSession {
     this.state.cheats = cheats;
     this.reported = false;
     startLevel(this.state, this.levelIndex, levelConfig(this.levelIndex), false);
+    this.practice = true;
     this.events.onHud?.();
     return true;
   }
@@ -190,6 +207,7 @@ export class AirplaneCombatSession {
   /** Back to the hangar (aircraft select) at the highest unlocked mission. */
   toHangar(): void {
     const craft = this.player?.veh ?? "fighter";
+    this.practice = false;
     this.levelIndex = this.progress.unlocked;
     this.state = this.freshState(this.levelIndex, craft);
     this.reported = false;
@@ -270,11 +288,13 @@ export class AirplaneCombatSession {
     const s = this.state;
     if (s.phase === "clear") {
       this.reported = true;
-      this.progress.unlocked = Math.max(this.progress.unlocked, clampLevel(this.levelIndex + 1));
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.clears += 1;
-      this.progress.bestScore = Math.max(this.progress.bestScore, s.score);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, clampLevel(this.levelIndex + 1));
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.clears += 1;
+        this.progress.bestScore = Math.max(this.progress.bestScore, s.score);
+        saveProgress(this.progress);
+      }
       this.events.onHud?.();
       this.events.onResult?.({
         kind: "clear",
@@ -284,15 +304,17 @@ export class AirplaneCombatSession {
         best: this.progress.bestScore,
         bonus: s.bonus,
         kills: s.kills,
-        campaignComplete: this.levelIndex === CAMPAIGN_LEVELS,
+        campaignComplete: !this.practice && this.levelIndex === CAMPAIGN_LEVELS,
         endless: this.endless,
       });
       return;
     }
     if (s.phase === "over") {
       this.reported = true;
-      this.progress.bestScore = Math.max(this.progress.bestScore, s.score);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        this.progress.bestScore = Math.max(this.progress.bestScore, s.score);
+        saveProgress(this.progress);
+      }
       this.events.onHud?.();
       this.events.onResult?.({
         kind: "over",

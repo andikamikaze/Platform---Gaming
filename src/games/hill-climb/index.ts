@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { HillClimbScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -25,6 +25,10 @@ class HillClimbGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -61,6 +65,10 @@ class HillClimbGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function helpBody(): HTMLElement {

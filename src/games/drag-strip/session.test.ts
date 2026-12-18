@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { createRun } from "./logic";
 import { DragStripSession } from "./session";
 
+const KEY = "gamespace.v2.drag-strip";
+
 describe("drag-strip session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts on the pick phase and requires a vehicle", () => {
     const session = new DragStripSession();
     expect(session.phase).toBe("pick");
@@ -88,5 +95,31 @@ describe("drag-strip session", () => {
     expect(session.phase).toBe("stage");
     expect(session.run[0].launched).toBe(false);
     expect(session.result).toBeNull();
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 9,
+        bestLevel: 8,
+        bestEt: 12.3,
+        bestByLevel: { "8": 12.3 },
+      }),
+    );
+    const session = new DragStripSession();
+    expect(session.levelIndex).toBe(9);
+    expect(session.unlocked).toBe(9);
+    expect(session.bestEt).toBe(12.3);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestEt).toBeNull();
+    expect(session.bestForLevel(8)).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { unlocked?: number };
+    expect(stored.unlocked).toBe(1);
   });
 });

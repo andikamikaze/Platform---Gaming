@@ -153,6 +153,7 @@ describe("music-memory scene", () => {
     // Win path opens the result dialog; restart closes it and re-arms the cue.
     scene.skipLevelCheat();
     scene.restartLevel();
+    scene.newGame();
     for (let step = 0; step < 8; step += 1) scene.update(0, 100);
 
     scene.setPaused(true);

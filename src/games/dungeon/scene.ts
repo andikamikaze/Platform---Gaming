@@ -8,7 +8,6 @@ import { h } from "../../app/dom";
 import {
   MIX,
   VGA,
-  bevelRect,
   cartridge,
   hex,
   pixelEllipse,
@@ -16,8 +15,10 @@ import {
   pixelLine,
   pixelRect,
   pixelTextStyle,
+  stampSprite,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   DIRS4,
   H,
@@ -26,13 +27,13 @@ import {
   VIEW_H,
   VIEW_W,
   W,
-  type EnemyType,
   type FxEvent,
   type GameMessage,
   type Vec,
   plainDist,
   visibleAt,
 } from "./logic";
+import { ACTOR_ART, type ActorKind } from "./art";
 import { CAMPAIGN_LEVELS } from "./levels";
 import {
   type CheatAction,
@@ -51,13 +52,6 @@ const FLOOR_A = C.surfaceDeep;
 const FLOOR_B = MIX.inkMuted;
 const FLOOR_EDGE = VGA.black;
 const PLAYER = C.accent;
-const PLAYER_EDGE = VGA.black;
-const IMP = C.rival;
-const IMP_EDGE = VGA.maroon;
-const BAT = C.danger;
-const BAT_EDGE = MIX.deepPurple;
-const SLIME = VGA.lime;
-const SLIME_EDGE = VGA.green;
 const KEY_GOLD = VGA.yellow;
 const EXIT_LOCKED = VGA.silver;
 const EXIT_OPEN = C.reward;
@@ -86,8 +80,11 @@ interface Lunge {
 
 interface ActorNode {
   root: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Graphics;
+  kind: ActorKind;
   display: Vec;
   lunge: Lunge | null;
+  frame: number;
 }
 
 interface EnemyNode extends ActorNode {
@@ -227,6 +224,13 @@ export class MiniDungeonScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
@@ -239,6 +243,25 @@ export class MiniDungeonScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.cheatGoTo(index);
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatOn(key: CheatToggle): boolean {
@@ -539,15 +562,22 @@ export class MiniDungeonScene extends Phaser.Scene {
     if (player) {
       const root = this.add.container(px(player.x), px(player.y));
       const body = this.add.graphics();
-      this.drawPlayer(body);
+      this.drawActor(body, "player", 0);
       root.add(body);
       this.playerLayer?.add(root);
-      this.playerNode = { root, display: { x: px(player.x), y: px(player.y) }, lunge: null };
+      this.playerNode = {
+        root,
+        body,
+        kind: "player",
+        display: { x: px(player.x), y: px(player.y) },
+        lunge: null,
+        frame: 0,
+      };
     }
     state.enemies.forEach((enemy) => {
       const root = this.add.container(px(enemy.x), px(enemy.y));
       const body = this.add.graphics();
-      this.drawEnemy(body, enemy.type);
+      this.drawActor(body, enemy.type, 0);
       const windup = this.add
         .text(0, -TS * 0.5, "!", pixelTextStyle(16, hex(VGA.red), { bold: true }))
         .setOrigin(0.5);
@@ -555,53 +585,24 @@ export class MiniDungeonScene extends Phaser.Scene {
       this.enemyLayer?.add(root);
       this.enemyNodes.push({
         root,
+        body,
+        kind: enemy.type,
         windup,
         display: { x: px(enemy.x), y: px(enemy.y) },
         lunge: null,
+        frame: 0,
       });
     });
   }
 
-  private drawPlayer(g: Phaser.GameObjects.Graphics): void {
-    // Beveled adventurer tile with a visor and boots.
-    bevelRect(g, -10, -10, 20, 20, {
-      fill: PLAYER,
-      light: VGA.white,
-      dark: PLAYER_EDGE,
-      thickness: 2,
-    });
-    pixelRect(g, -6, -4, 4, 3, PLAYER_EDGE);
-    pixelRect(g, 2, -4, 4, 3, PLAYER_EDGE);
-    pixelRect(g, -4, 4, 8, 2, PLAYER_EDGE);
-  }
-
-  private drawEnemy(g: Phaser.GameObjects.Graphics, type: EnemyType): void {
-    if (type === "slime") {
-      pixelEllipse(g, 0, 1, 10, 7, SLIME);
-      pixelEllipse(g, 0, -1, 7, 4, VGA.lime);
-      pixelRect(g, -4, -2, 2, 2, VGA.black);
-      pixelRect(g, 3, -2, 2, 2, VGA.black);
-      pixelRect(g, -2, 3, 4, 1, SLIME_EDGE);
-      return;
-    }
-    if (type === "bat") {
-      pixelEllipse(g, 0, 0, 4, 5, BAT);
-      pixelLine(g, -4, 0, -9, -3, BAT_EDGE, 2);
-      pixelLine(g, 4, 0, 9, -3, BAT_EDGE, 2);
-      pixelLine(g, -9, -3, -9, 1, BAT_EDGE, 1);
-      pixelLine(g, 9, -3, 9, 1, BAT_EDGE, 1);
-      pixelRect(g, -2, -1, 1, 1, VGA.black);
-      pixelRect(g, 2, -1, 1, 1, VGA.black);
-      return;
-    }
-    // Imp: horns, body, eyes and a grin.
-    pixelLine(g, -6, -6, -10, -11, IMP_EDGE, 2);
-    pixelLine(g, 6, -6, 10, -11, IMP_EDGE, 2);
-    pixelEllipse(g, 0, 0, 9, 8, IMP);
-    pixelEllipse(g, 0, -1, 6, 5, VGA.maroon);
-    pixelRect(g, -4, -2, 2, 2, VGA.black);
-    pixelRect(g, 3, -2, 2, 2, VGA.black);
-    pixelLine(g, -3, 4, 3, 4, IMP_EDGE, 1);
+  /** Stamps one actor frame: grounded shadow, then the bitmap at whole-pixel scale. */
+  private drawActor(g: Phaser.GameObjects.Graphics, kind: ActorKind, frame: number): void {
+    const art = ACTOR_ART[kind];
+    const current = art.frames[frame % art.frames.length] ?? art.frames[0];
+    g.clear();
+    pixelEllipse(g, 0, art.shadow.y, art.shadow.rx, 2, VGA.black);
+    if (!current) return;
+    stampSprite(g, current.rows, art.palette, 0, (current.dy ?? 0) * art.scale, art.scale);
   }
 
   private drawTiles(): void {
@@ -752,6 +753,7 @@ export class MiniDungeonScene extends Phaser.Scene {
     const player = state.players[0];
     const playerNode = this.playerNode;
     if (player && playerNode) {
+      this.animateActor(playerNode);
       playerNode.display.x += (px(player.x) - playerNode.display.x) * k;
       playerNode.display.y += (px(player.y) - playerNode.display.y) * k;
       const offset = this.lungeOffset(playerNode, dt);
@@ -761,6 +763,7 @@ export class MiniDungeonScene extends Phaser.Scene {
     state.enemies.forEach((enemy, index) => {
       const node = this.enemyNodes[index];
       if (!node) return;
+      this.animateActor(node);
       node.display.x += (px(enemy.x) - node.display.x) * k;
       node.display.y += (px(enemy.y) - node.display.y) * k;
       const offset = this.lungeOffset(node, dt);
@@ -771,6 +774,15 @@ export class MiniDungeonScene extends Phaser.Scene {
       node.windup.setAlpha(visible && enemy.windup ? 1 : 0);
       node.windup.setY(-TS * 0.5 + Math.sin(this.windupPhase * 8) * 1.5);
     });
+  }
+
+  /** Advances the stepped frame animation; redraws only when the frame changes. */
+  private animateActor(node: ActorNode): void {
+    const art = ACTOR_ART[node.kind];
+    const frame = Math.floor(this.windupPhase * art.fps) % art.frames.length;
+    if (frame === node.frame) return;
+    node.frame = frame;
+    this.drawActor(node.body, node.kind, frame);
   }
 
   private lungeOffset(node: ActorNode, dt: number): Vec {

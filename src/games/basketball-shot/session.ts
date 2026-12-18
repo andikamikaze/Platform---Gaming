@@ -135,6 +135,7 @@ export class BasketballShotSession {
   cheats: Cheats = { preview: false, slow: false, blind: false, perfect: false };
 
   private progress: Progress;
+  private practice = false;
   private seed = 1;
   private seq = 0;
   private botAt = Number.POSITIVE_INFINITY;
@@ -218,6 +219,7 @@ export class BasketballShotSession {
     this.pending = null;
     this.last = null;
     this.seq = 0;
+    this.practice = false;
     this.seed = Math.floor(this.random() * 2147483647);
     this.first = this.random() < 0.5 ? 0 : 1;
     this.turn = this.first;
@@ -226,6 +228,14 @@ export class BasketballShotSession {
 
   restart(): void {
     this.start(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
     this.events.onHud?.();
   }
 
@@ -243,6 +253,13 @@ export class BasketballShotSession {
     this.start(index);
     this.events.onHud?.();
     return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.events.onHud?.();
   }
 
   /* -------------------------------- shots -------------------------------- */
@@ -393,7 +410,7 @@ export class BasketballShotSession {
     const won = this.winner === 0;
     const draw = this.winner === "draw";
     let best = false;
-    if (won) {
+    if (won && !this.practice) {
       const key = String(this.levelIndex);
       const previous = this.progress.best[key] ?? 0;
       if (this.scores[0] > previous) {

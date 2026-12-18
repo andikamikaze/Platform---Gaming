@@ -72,6 +72,7 @@ export class WaterSortSession {
   private lastTimeSec = -1;
   private readonly events: WaterSortEvents;
   private readonly now: () => number;
+  private practice = false;
 
   constructor(events: WaterSortEvents = {}, now: () => number = () => performance.now()) {
     this.events = events;
@@ -119,14 +120,28 @@ export class WaterSortSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   tick(): void {
@@ -306,15 +321,17 @@ export class WaterSortSession {
     const cheated = this.cheated;
     const score = this.score;
     const previous = this.best;
-    const best = !cheated && (!previous || score > previous.score);
+    const best = !cheated && !this.practice && (!previous || score > previous.score);
 
     // The next level always unlocks (legacy behavior); cheated runs just do
-    // not record a personal best.
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    if (best) {
-      this.progress.best[String(this.levelIndex)] = { moves: this.moves, timeSec: this.timeSec, score };
+    // not record a personal best. Practice jumps save nothing at all.
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (best) {
+        this.progress.best[String(this.levelIndex)] = { moves: this.moves, timeSec: this.timeSec, score };
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onWin?.({

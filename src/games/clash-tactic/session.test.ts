@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeUnit, seededRand } from "./logic";
 import { ClashTacticSession } from "./session";
+
+const KEY = "gamespace.v2.clash-tactic";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 function newSession(events: ConstructorParameters<typeof ClashTacticSession>[0] = {}): ClashTacticSession {
   return new ClashTacticSession(events, { random: seededRand(7) });
@@ -101,5 +108,42 @@ describe("clash-tactic session", () => {
     expect(session.levelIndex).toBe(4);
     session.prevLevel();
     expect(session.levelIndex).toBe(3);
+  });
+});
+
+describe("clash-tactic new game", () => {
+  it("wipes saved progress and starts over at level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        maxUnlocked: 12,
+        lastLevel: 12,
+        cleared: 11,
+        bestScore: 900,
+        wins: 8,
+        losses: 3,
+      }),
+    );
+    const session = newSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.unlocked).toBe(12);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.cleared).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).toBe("deploy");
+    expect(session.round).toBe(1);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      maxUnlocked?: number;
+      lastLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.maxUnlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

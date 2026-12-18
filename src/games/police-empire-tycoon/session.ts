@@ -146,6 +146,20 @@ export class PoliceSession {
     this.start(this.levelIndex + 1);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatStart(index: number): void {
+    this.start(index);
+    this.state.cheated = true;
+    this.events.onHud?.();
+  }
+
   /** Advances one simulated second (the legacy one-second tick). */
   tick(): void {
     if (!this.canAct()) return;

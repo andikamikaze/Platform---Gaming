@@ -24,6 +24,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   STAGE_LABEL,
@@ -34,7 +35,7 @@ import {
   type LegalMoves,
   type PokerState,
 } from "./logic";
-import { levelLabel } from "./levels";
+import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { PokerSession, type PokerLevelResult } from "./session";
 
 const C = cartridge("poker");
@@ -256,12 +257,55 @@ export class PokerScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.lastTurnKey = "";
+    this.session.newGame();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
     this.lastTurnKey = "";
     this.session.next();
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.lastTurnKey = "";
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------ cheat bridge ---------------------------- */

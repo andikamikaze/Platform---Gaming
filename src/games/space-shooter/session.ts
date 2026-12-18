@@ -151,6 +151,13 @@ export class SpaceSession {
     this.start(this.mode, this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(this.mode, 1);
+  }
+
   next(): void {
     this.start(this.mode, this.levelIndex + 1);
   }
@@ -162,6 +169,8 @@ export class SpaceSession {
   load(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.start(this.mode, index);
+    // A jumped sector is a practice run: never unlock or save a best.
+    this.state.cheated = true;
     return true;
   }
 

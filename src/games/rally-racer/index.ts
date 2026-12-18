@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEAT_KEYS, type RallyCheatKey } from "./logic";
 import { RallyRacerScene } from "./scene";
@@ -34,6 +34,10 @@ class RallyRacerGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -79,6 +83,10 @@ class RallyRacerGame implements GameInstance {
     }));
   }
 
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
   destroy(): void {}
 }
 
@@ -108,7 +116,8 @@ function helpBody(): HTMLElement {
     ]),
     section("Rules", [
       "Leaving the track slows the car; the outer fence bounces you back.",
-      "Surfaces change grip and top speed: asphalt, gravel, dirt and snow.",
+      "Surfaces change grip and top speed: asphalt, gravel, dirt, mud and snow. Mud is the slickest ground.",
+      "Stages vary in layout and scenery: circuit, sprint (long straights), winding and technical loops through fields, forests, highways, mountains, deserts or villages.",
       "Crashing damages the car and reduces power; the HUD shows damage.",
       "Nitro drains fast and refills slowly when you are not using it.",
       "Pass checkpoints in order and cross the finish line to complete the lap.",

@@ -45,8 +45,10 @@ export const hexaPolisGame: GameDefinition = {
       scenes: [scene],
       pause: (paused) => scene.setPaused(paused),
       restart: () => scene.restartLevel(),
+      newGame: () => scene.newGame(),
       help: () => scene.openHelp(),
       cheats: () => scene.openCheats(),
+      cheatLevels: () => scene.cheatLevels(),
       destroy: () => scene.dispose(),
     };
   },

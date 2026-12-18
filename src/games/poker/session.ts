@@ -48,8 +48,9 @@ export class PokerSession {
 
   private readonly engine: PokerEngine;
   private readonly events: PokerEvents;
-  private readonly progress: Progress;
+  private progress: Progress;
   private carry = 0;
+  private practice = false;
   online: PokerOnlineBridge | null = null;
   private onlineView: PokerState | null = null;
   private onlineResultShown = false;
@@ -208,8 +209,17 @@ export class PokerSession {
       if (this.phase === "over" || this.phase === "levelEnd") this.online.send({ type: "rematch" });
       return;
     }
+    this.practice = false;
     this.engine.load(this.tableFor(this.levelIndex, this.carry));
     this.engine.begin();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startAt(1);
   }
 
   next(): void {
@@ -217,6 +227,7 @@ export class PokerSession {
     const carry = this.myChips;
     this.levelIndex += 1;
     this.carry = this.levelIndex > CAMPAIGN_LEVELS ? carry : 0;
+    this.practice = false;
     this.engine.load(this.tableFor(this.levelIndex, this.carry));
     this.engine.begin();
   }
@@ -225,8 +236,15 @@ export class PokerSession {
     if (this.online) return;
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.carry = 0;
+    this.practice = false;
     this.engine.load(this.tableFor(this.levelIndex, 0));
     this.engine.begin();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.startAt(index);
+    this.practice = true;
   }
 
   nextHand(): void {
@@ -277,8 +295,9 @@ export class PokerSession {
 
   private handleLevelClear(num: number, cheated: boolean): void {
     if (this.online) return;
-    const newBest = !cheated && num > this.progress.bestLevel;
-    if (!cheated) {
+    const practice = this.practice;
+    const newBest = !cheated && !practice && num > this.progress.bestLevel;
+    if (!cheated && !practice) {
       this.progress.bestLevel = Math.max(this.progress.bestLevel, num);
       this.progress.unlocked = Math.max(this.progress.unlocked, num + 1);
       this.progress.handsWon += 1;
@@ -287,7 +306,7 @@ export class PokerSession {
     this.events.onLevelEnd?.({
       level: num,
       cleared: true,
-      cheated,
+      cheated: cheated || practice,
       hands: this.handNum,
       best: this.progress.bestLevel,
       newBest,

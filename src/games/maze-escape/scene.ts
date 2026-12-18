@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type Direction, DIRECTION_ORDER, type Point, shortestPath } from "./logic";
 import {
@@ -443,6 +444,36 @@ export class MazeEscapeScene extends Phaser.Scene {
     this.session.newRun();
     this.moves = 0;
     this.rebuild();
+  }
+
+  /** Pause menu: wipes progress and starts a brand-new run at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.moves = 0;
+    this.rebuild();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.moves = 0;
+    this.rebuild();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

@@ -24,6 +24,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CHIPS,
   MIN_BET,
@@ -34,6 +35,7 @@ import {
   type Card,
 } from "./logic";
 import { BlackjackSession, type BlackjackLevelResult } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 const C = cartridge("blackjack");
 
@@ -243,12 +245,44 @@ export class BlackjackScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.clearTimers();
+    this.session.newGame();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
     this.clearTimers();
     this.session.next();
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.clearTimers();
+    this.session.cheatGoTo(Math.max(1, Math.floor(index)));
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------- cheat bridge ---------------------------- */

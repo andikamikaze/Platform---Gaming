@@ -6,11 +6,9 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
-import { CAMPAIGN_LEVELS } from "./levels";
 import { StickmanShooterScene } from "./scene";
-import { MAX_LEVEL } from "./session";
 
 class StickmanShooterGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -37,6 +35,10 @@ class StickmanShooterGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -69,61 +71,19 @@ class StickmanShooterGame implements GameInstance {
         cheatSection("actions", "Aksi", [
           cheatAction("heal", "Pulihkan HP", () => session.cheatHeal()),
           cheatAction("win-round", "Menangkan ronde", () => session.cheatWinRound()),
-          cheatAction("previous", "Level sebelumnya", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.previousLevel();
-          }),
-          cheatAction("next", "Level berikutnya", () => {
-            this.shell.hideDialog("cheats");
-            this.scene.nextLevel();
-          }),
-          cheatAction("levels", "Pilih level...", () => {
-            this.shell.hideDialog("cheats");
-            this.openLevels();
-          }),
+        ]),
+        cheatSection("display", "Tampilan", [
+          cheatToggle("reduce-fx", "Kurangi efek getar", this.scene.reduceEffects, () => this.scene.toggleReducedFx()),
         ]),
       ],
     }));
   }
 
-  destroy(): void {}
-
-  private openLevels(): void {
-    this.shell.hideDialog("result");
-    const session = this.scene.session;
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: MAX_LEVEL,
-      value: String(session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.shell.hideDialog("levels");
-      this.scene.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} level handcrafted dari game lama, lalu generator endless deterministik 101+. Level terbaik: ${session.bestLevel}. Skor terbaik: ${session.bestScore}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
+
+  destroy(): void {}
 }
 
 function helpBody(): HTMLElement {
@@ -140,19 +100,28 @@ function helpBody(): HTMLElement {
     ]),
     section("Kontrol Desktop", [
       "A/D atau panah kiri/kanan: gerak \u00b7 W/panah atas: lompat.",
-      "Spasi/J atau klik kiri di arena: tembak.",
+      "S/panah bawah (tahan): crouch \u00b7 X: prone (tekan lagi untuk berdiri).",
+      "G: granat \u00b7 Shift: dash \u00b7 Spasi/J atau klik kiri di arena: tembak.",
       "Bidik otomatis ke lawan; gerakkan mouse di arena untuk bidik manual sesaat.",
-      "H bantuan \u00b7 C cheat \u00b7 P/Esc jeda \u00b7 R ulang \u00b7 B tampilkan pad sentuh.",
+      "H bantuan \u00b7 C cheat \u00b7 P/Esc jeda \u00b7 R ulang \u00b7 B tampilkan pad sentuh \u00b7 M suara \u00b7 K kurangi efek getar.",
     ]),
     section("Kontrol Mobile", [
-      "Pad sentuh: \u25c0 \u25b6 gerak, LOMPAT, dan TEMBAK.",
+      "Pad sentuh: stik arah (bawah = crouch), LOMPAT, TEMBAK, PRONE, GRENADE, dan DASH.",
       "Tahan arah sambil menembak didukung (multi-touch).",
     ]),
     section("Aturan", [
       "Peti menahan peluru dan bisa hancur. Lompati peti tinggi lalu tembak dari udara.",
+      "Senjata: pistol, rifle, shotgun. Amunisi habis \u2192 reload otomatis.",
+      "Peti hancur kadang menjatuhkan senjata atau item: medkit (+25 HP), shield 3 detik, rapid fire 5 detik.",
+      "Tembakan ke kepala = headshot, damage 2\u00d7.",
+      "Granat: 2 per ronde, ledakan radius besar \u2014 kena diri sendiri juga.",
+      "Dash: dorongan cepat dengan cooldown singkat, cocok untuk menghindar.",
+      "Tiap level kelipatan 10 adalah BOSS: HP bot 180 dan lebih agresif.",
+      "Crouch/prone mengecilkan hitbox dan memperlambat gerak: prone paling rendah tapi paling lambat.",
+      "Lompat selalu berdiri dulu; stance hanya berlaku saat menyentuh tanah.",
       "Giliran awal: tiap ronde diundi siapa yang boleh bergerak duluan selama 1,3 detik.",
-      "Modifier level: botFirst (bot jalan duluan), toughCrates (peti lebih tebal), noInitiative (tanpa giliran awal).",
-      "Kampanye: menang membuka level berikutnya; progres tersimpan otomatis.",
+      "Modifier level: botFirst (bot jalan duluan), toughCrates (peti lebih tebal), noInitiative (tanpa giliran awal), doubleDamage, fastBot, noPickups.",
+      "Kampanye: menang membuka level berikutnya; progres dan rekor per level tersimpan otomatis.",
     ]),
     section("Campaign", [
       "Level 1-100 dari game lama, lalu endless 101+ deterministik.",
@@ -195,6 +164,9 @@ export const stickmanShooterGame: GameDefinition = {
       actions: [
         { id: "fire", label: "Fire", variant: "primary" },
         { id: "jump", label: "Jump" },
+        { id: "prone", label: "Prone" },
+        { id: "grenade", label: "Grenade" },
+        { id: "dash", label: "Dash" },
       ],
     },
   },

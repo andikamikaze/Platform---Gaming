@@ -23,6 +23,7 @@
     "@capacitor/screen-orientation": "^9.0.2",
     "firebase": "^13.4.0",
     "gsap": "^3.15.1",
+    "matter-js": "^0.20.0",
     "phaser": "^4.2.1",
     "zustand": "^5.1.0"
   },
@@ -32,6 +33,7 @@
     "@firebase/rules-unit-testing": "^6.0.0",
     "@resvg/resvg-js": "^2.6.2",
     "@tauri-apps/cli": "^2.13.0",
+    "@types/matter-js": "^0.20.2",
     "happy-dom": "^21.0.4",
     "playwright-core": "^1.65.1",
     "typescript": "^7.0.2",

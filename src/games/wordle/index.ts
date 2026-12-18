@@ -4,7 +4,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance, GameMeta, GameServices } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import { mountRace } from "../../shell/RaceQuizScene";
 import { BASE_TRIES, revealPattern } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -107,6 +107,14 @@ export const wordleGame: GameDefinition = {
         startRoom: () => mounted.race.start(),
         pause: (paused) => mounted.scene.setPaused(paused),
         restart: () => mounted.race.rematch(),
+        cheatLevels: () => ({
+          level: 1,
+          disabled: true,
+          hint: "Level jumps are unavailable in room races.",
+          select: () => {},
+          next: () => {},
+          prev: () => {},
+        }),
         destroy: () => mounted.race.destroy(),
       };
     }
@@ -332,8 +340,26 @@ export const wordleGame: GameDefinition = {
         scene.setPaused(paused);
       },
       restart,
+      newGame() {
+        for (const name of ["result", "help", "cheats"]) shell.hideDialog(name);
+        session.newGame();
+      },
       help,
       cheats,
+      cheatLevels(): CheatLevelNav {
+        const level = session.state?.levelNum ?? session.progress.unlocked;
+        const jump = (value: number): void => {
+          shell.hideDialog("result");
+          session.cheatJump(value);
+        };
+        return {
+          level,
+          hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+          select: jump,
+          next: () => jump(level + 1),
+          prev: () => jump(level - 1),
+        };
+      },
       destroy() {
         window.removeEventListener("keydown", captureLetterShortcut, true);
         window.removeEventListener("keydown", onKeyDown);

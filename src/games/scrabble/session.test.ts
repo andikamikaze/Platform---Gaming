@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { ScrabbleSession } from "./session";
 import { generateMoves, mulberry32 } from "./logic";
 
@@ -29,6 +30,10 @@ function playBestMove(session: ScrabbleSession): boolean {
 }
 
 describe("scrabble session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("solo practice starts with 7 tiles and a 93-tile bag", () => {
     const session = seeded("solo");
     expect(session.seats).toHaveLength(1);
@@ -105,4 +110,27 @@ describe("scrabble session", () => {
     expect(session.result?.totals).toHaveLength(2);
     expect(session.result?.winner).toBeGreaterThanOrEqual(0);
   }, 60_000);
+
+  it("wipes the saved best score and starts a fresh match on new game", () => {
+    localStorage.setItem("gamespace.v2.scrabble", JSON.stringify({ schema: 1, best: 321 }));
+    const session = new ScrabbleSession({}, mulberry32(13));
+    expect(session.bestSoloScore).toBe(321);
+    session.setup("solo", 13);
+    session.addBlankTile();
+    expect(session.cheated).toBe(true);
+    expect(session.seats[0]?.rack).toHaveLength(8);
+
+    session.newGame();
+    expect(session.bestSoloScore).toBeNull();
+    expect(session.cheated).toBe(false);
+    expect(session.over).toBe(false);
+    expect(session.result).toBeNull();
+    expect(session.draft).toHaveLength(0);
+    expect(session.movesPlayed).toBe(0);
+    expect(session.mode).toBe("solo");
+    expect(session.seats).toHaveLength(1);
+    expect(session.seats[0]?.rack).toHaveLength(7);
+    expect(session.bag).toHaveLength(93);
+    expect(localStorage.getItem("gamespace.v2.scrabble")).toBeNull();
+  });
 });

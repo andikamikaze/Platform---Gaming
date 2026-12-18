@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { CountingFarmSession } from "./session";
 
+const KEY = "gamespace.v2.counting-farm";
+
 describe("counting-farm session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
   it("starts at level 1 and enters reveal after a correct answer", () => {
     const session = new CountingFarmSession();
     expect(session.levelIndex).toBe(1);
@@ -46,5 +52,37 @@ describe("counting-farm session", () => {
     expect(session.lastPick?.skipped).toBe(true);
     expect(session.tick(900)).toBe("advanced");
     expect(session.levelIndex).toBe(2);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 12, stars: 30, best: { "3": 500 } }),
+    );
+    const session = new CountingFarmSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.stars).toBe(30);
+    session.start(3);
+    session.answer(session.level.correct);
+    session.toggleReveal();
+    expect(session.phase).toBe("reveal");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.stars).toBe(0);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMs).toBeNull();
+    expect(session.phase).toBe("playing");
+    expect(session.reveal).toBe(false);
+    expect(session.lastPick).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      stars?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.stars).toBe(0);
+    expect(stored.best).toEqual({});
   });
 });

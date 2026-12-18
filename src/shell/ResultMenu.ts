@@ -14,6 +14,8 @@ export interface ResultAction {
 export interface ResultMenuOptions {
   title: string;
   body?: string | HTMLElement;
+  /** Optional structured block (stat grid, score) rendered under the title. */
+  details?: HTMLElement;
   actions?: ResultAction[];
   status?: ResultStatus;
   /** "Solo", "Shared room"... shown next to the title. */
@@ -147,6 +149,7 @@ export class ResultMenu {
         h("h2", { class: "result-title", id: "shell-result-title", text: options.title }),
         options.mode ? h("span", { class: "result-mode", text: options.mode }) : null,
       ),
+      options.details ?? null,
       lines.length > 0
         ? h(
             "ul",

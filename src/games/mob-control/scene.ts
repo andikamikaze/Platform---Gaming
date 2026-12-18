@@ -27,6 +27,7 @@ import {
 } from "../../engine/pixel";
 import type { GameMenuData } from "../../engine/types";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   GATE_HW,
   GATE_LABEL,
@@ -358,6 +359,17 @@ export class MobControlScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.session.newGame();
+    this.updateHud();
+  }
+
   goLevel(delta: number): void {
     const target = this.session.levelIndex + delta;
     if (!this.session.canNavigate(target)) return;
@@ -366,6 +378,27 @@ export class MobControlScene extends Phaser.Scene {
     this.cancelResult();
     this.session.goTo(target);
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   setPaused(paused: boolean): void {
@@ -751,10 +784,13 @@ export class MobControlScene extends Phaser.Scene {
     /* bullets */
     for (const bullet of sim.bullets) {
       const x = Math.round(bullet.x) - 1;
-      const y = Math.round(bullet.y) - 2;
+      const y = Math.round(bullet.y) - 1;
       const color = sideColor(bullet.owner);
-      pixelRect(graphics, x, y, 2, 4, color);
-      pixelRect(graphics, x, bullet.dir < 0 ? y : y + 3, 2, 1, PAPER);
+      pixelRect(graphics, x, y, 2, 2, color);
+      // White tip on the leading edge, following the aimed velocity.
+      const tipX = x + (bullet.vx < -1 ? 0 : bullet.vx > 1 ? 1 : 0);
+      const tipY = y + (bullet.vy < -1 ? 0 : bullet.vy > 1 ? 1 : 0);
+      pixelRect(graphics, tipX, tipY, 1, 1, PAPER);
     }
 
     /* mobs and champions */

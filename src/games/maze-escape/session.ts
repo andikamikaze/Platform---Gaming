@@ -213,12 +213,27 @@ export class MazeSession {
     this.load(this.levelIndex + 1);
   }
 
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.cheatUses += 1;
+    this.events.onHud?.();
+  }
+
   newRun(): void {
     this.score = 0;
     this.lives = START_LIVES;
     this.cheatUses = 0;
     for (const key of CHEAT_KEYS) this.cheats[key] = false;
     this.load(1);
+  }
+
+  /** Pause menu: wipes saved progress and starts a brand-new run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.newRun();
+    this.events.onHud?.();
   }
 
   pause(paused: boolean): void {

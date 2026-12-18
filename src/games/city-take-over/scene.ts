@@ -27,7 +27,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   FX_TTL,
@@ -56,7 +56,7 @@ import {
 import type { GameState } from "./logic";
 import { levelDataFor } from "./levels";
 import type { CityOnline, OnlineCityState } from "./online";
-import { bestFor, loadProgress, recordWin } from "./session";
+import { bestFor, loadProgress, recordWin, resetProgress } from "./session";
 import type { CampaignProgress } from "./session";
 
 const C = cartridge("city-take-over");
@@ -184,6 +184,7 @@ export class CityTakeOverScene extends Phaser.Scene {
   private hover = -1;
   private fraction = 0.5;
   private paused = false;
+  private practice = false;
   private resultShown = false;
   private helpShown = false;
   private hudClock = 0;
@@ -321,9 +322,42 @@ export class CityTakeOverScene extends Phaser.Scene {
     this.startLevel(this.levelIndex);
   }
 
+  /** Pause menu: wipes campaign progress and starts over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    resetProgress(this.progress);
+    this.practice = false;
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.startLevel(1);
+  }
+
   nextLevel(): void {
     if (this.online) return;
     this.startLevel(this.levelIndex + 1);
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    if (this.online) return;
+    this.startLevel(index);
+    this.practice = true;
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const online = this.online !== null;
+    return {
+      level: this.levelIndex,
+      hint: online
+        ? "Cheats are disabled in online rooms."
+        : "Levels 1-100 campaign, 101+ endless. Jumps are practice runs.",
+      disabled: online,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(this.levelIndex + 1),
+      prev: () => this.loadLevel(this.levelIndex - 1),
+    };
   }
 
   openHelp(): void {
@@ -410,6 +444,7 @@ export class CityTakeOverScene extends Phaser.Scene {
   private startLevel(level: number): void {
     this.levelIndex = Math.max(1, Math.floor(level) || 1);
     this.state = newGame(this.makeSeed(), levelDataFor(this.levelIndex));
+    this.practice = false;
     this.selected = -1;
     this.target = -1;
     this.hover = -1;
@@ -436,7 +471,7 @@ export class CityTakeOverScene extends Phaser.Scene {
         ? `Endless ${this.state.levelNum - 100}`
         : `Level ${this.levelIndex} / 100`;
 
-    if (won && !this.online) {
+    if (won && !this.online && !this.practice) {
       recordWin(this.progress, this.levelIndex, this.state.t);
       this.updateHud();
     }

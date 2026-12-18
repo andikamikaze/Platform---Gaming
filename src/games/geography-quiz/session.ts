@@ -50,6 +50,7 @@ export class GqSession {
   private progress: Progress;
   private readonly events: GqSessionEvents;
   private readonly now: () => number;
+  private practice = false;
   private deadline = 0;
   private revealDeadline = 0;
   private suspendedAt: number | null = null;
@@ -111,7 +112,7 @@ export class GqSession {
   }
 
   /** Loads a level (static 1-100 or generated 101+) and resets the run. */
-  start(index: number): void {
+  start(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.level = levelConfig(this.levelIndex);
     this.phase = "ask";
@@ -122,14 +123,32 @@ export class GqSession {
     this.hintVisible = false;
     this.suspendedAt = null;
     this.suspendedRemaining = null;
-    this.progress = { ...this.progress, lastLevel: this.levelIndex };
-    saveProgress(this.progress);
+    this.practice = practice;
+    if (practice) this.cheated = true;
+    if (!practice) {
+      this.progress = { ...this.progress, lastLevel: this.levelIndex };
+      saveProgress(this.progress);
+    }
     this.beginQuestion();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index, true);
   }
 
   /** Retries the current level, keeping progress. */
   restart(): void {
     this.start(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheated = false;
+    this.start(1);
     this.events.onHud?.();
   }
 
@@ -287,7 +306,7 @@ export class GqSession {
     this.revealDeadline = 0;
 
     const passed = this.passed;
-    if (passed) {
+    if (passed && !this.practice) {
       const bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       const unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress = { schema: SCHEMA, unlocked, bestLevel, lastLevel: this.levelIndex };

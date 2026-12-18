@@ -44,6 +44,7 @@ import {
   type Vec2,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BowlingSession,
   type BowlingRoundResult,
@@ -366,6 +367,44 @@ export class BowlingScene extends Phaser.Scene {
     this.resetAim();
     this.updateHud();
     this.scheduleAi();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("result");
+    this.clearAiTimer();
+    this.cancelCharge();
+    this.resetVisuals();
+    this.session.newGame();
+    this.resetAim();
+    this.updateHud();
+    this.scheduleAi();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.clearAiTimer();
+    this.cancelCharge();
+    this.resetVisuals();
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.resetAim();
+    this.updateHud();
+    this.scheduleAi();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get cheats(): BowlingSession["cheats"] {

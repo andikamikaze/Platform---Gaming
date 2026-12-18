@@ -101,6 +101,25 @@ describe("clash-village session", () => {
     expect(session.state.round).toBe(1);
     expect(session.state.phase).toBe("build");
   });
+
+  it("wipes saved progress with a new game", () => {
+    const session = new ClashVillageSession({});
+    session.state.mission = 9;
+    session.state.round = 4;
+    session.state.gold = 99999;
+    session.save();
+
+    session.newGame();
+    expect(session.state.mission).toBe(1);
+    expect(session.state.round).toBe(1);
+    expect(session.state.phase).toBe("build");
+    expect(session.state.gold).toBe(1200);
+    expect(session.bestScore).toBe(0);
+
+    const reloaded = new ClashVillageSession({});
+    expect(reloaded.state.mission).toBe(1);
+    expect(reloaded.state.round).toBe(1);
+  });
 });
 
 function saveCampaign(level: number): void {

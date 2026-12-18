@@ -12,6 +12,8 @@ export interface HelpSection {
 export interface HelpBookOptions {
   gameTitle: string;
   sections: HelpSection[];
+  /** Masthead line under the game title. Defaults to "HOW TO PLAY". */
+  subtitle?: string;
   /** Called by the last page's "Got it" button. */
   onDone: () => void;
 }
@@ -76,7 +78,7 @@ export class HelpBook {
         { class: "help-masthead" },
         h("p", { class: "help-kicker", text: "GAME SPACE - PLAYER MANUAL" }),
         h("h2", { class: "help-masthead-title", id: "shell-help-title", text: options.gameTitle }),
-        h("p", { class: "help-masthead-sub", text: "HOW TO PLAY" }),
+        h("p", { class: "help-masthead-sub", text: options.subtitle ?? "HOW TO PLAY" }),
         this.metaEl,
       ),
       this.spreadEl,

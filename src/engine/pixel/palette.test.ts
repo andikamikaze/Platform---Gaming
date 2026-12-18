@@ -20,12 +20,13 @@ const ADVENTURE_GAMES = ["cave-explorer", "dungeon", "escape-room", "haunted-hou
 
 const ARCADE_GAMES = [
   "airplane-combat",
+  "angry-birds",
   "battle-royale",
   "car-driving-simulator",
-  "cat-crash",
   "cat-vs-dog",
   "cats-wars",
   "count-master",
+  "flappy-bird",
   "flight-simulator",
   "hole-io",
   "marble-blast",
@@ -42,7 +43,7 @@ const ARCADE_GAMES = [
   "snake",
   "snakes-io",
   "space-invaders",
-  "sprout-defense",
+  "plants-vs-zombies",
   "star-catcher",
   "stickman-beat-em-up",
   "stickman-shooter",
@@ -164,7 +165,6 @@ const SIMULATION_GAMES = [
 
 const PUZZLE_GAMES = [
   "arrow-maze",
-  "atom-merge",
   "block-color",
   "block-fill",
   "block-paint",
@@ -192,6 +192,7 @@ const PUZZLE_GAMES = [
   "remember-where",
   "salah-sambung",
   "screw-out",
+  "shape-merge",
   "shikaku",
   "sliding-puzzle",
   "sudoku",

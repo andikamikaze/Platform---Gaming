@@ -1102,6 +1102,12 @@ export class ClashVillageSession {
     this.emitHud();
   }
 
+  /** Pause menu: wipes campaign progress (including the best score) and starts over at mission 1. */
+  newGame(): void {
+    this.best = 0;
+    this.restartCampaign();
+  }
+
   /** Wipes campaign progress and starts over at mission 1. */
   restartCampaign(): void {
     const campaign = freshCampaign();

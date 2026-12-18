@@ -83,6 +83,7 @@ export class WordSearchSession {
   private elapsedMs = 0;
   private frozenAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: WordSearchEvents;
   private readonly now: () => number;
 
@@ -167,10 +168,25 @@ export class WordSearchSession {
     this.elapsedMs = 0;
     this.frozenAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or best times. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
   }
 
   next(): void {
@@ -384,10 +400,12 @@ export class WordSearchSession {
     const timeSec = this.timeSec;
     const key = String(this.levelIndex);
     const previous = this.progress.bestByLevel[key];
-    const best = previous === undefined || timeSec < previous;
+    const best = !this.practice && (previous === undefined || timeSec < previous);
     if (best) this.progress.bestByLevel[key] = timeSec;
-    this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(9999, this.levelIndex + 1));
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(9999, this.levelIndex + 1));
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({

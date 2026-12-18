@@ -81,6 +81,7 @@ export interface CaseState {
   timeLeft: number;
   cheats: CheatFlags;
   cheated: boolean;
+  practice?: boolean;
   banner: Banner | null;
   log: string[];
   result: CaseResult | null;
@@ -201,6 +202,7 @@ export function initialState(progress: CaseProgress, caseFile: CaseFile): CaseSt
     timeLeft: caseFile.timeLimit,
     cheats: { reveal: false, keys: false, freeze: false, unlock: false, whereHints: false },
     cheated: false,
+    practice: false,
     banner: null,
     log: [],
     result: null,
@@ -243,6 +245,7 @@ export function setupCase(state: CaseState, levelNum: number, caseFile: CaseFile
   state.banner = null;
   state.result = null;
   state.phase = "brief";
+  state.practice = false;
 }
 
 export function evidenceLinked(state: CaseState, stageId: DeductionId): boolean {
@@ -302,10 +305,12 @@ function winCase(state: CaseState, caseFile: CaseFile): void {
   const pts = 100 + timeB + 50;
   state.score += pts;
   const cleared = Math.max(1, Math.floor(state.levelNum || 1));
-  state.progress.unlocked = Math.max(state.progress.unlocked || 1, cleared + 1);
-  state.progress.bestLevel = Math.max(state.progress.bestLevel || 0, cleared);
-  if (!state.cheated) state.progress.bestScore = Math.max(state.progress.bestScore || 0, state.score);
-  saveProgress(state.progress);
+  if (!state.practice) {
+    state.progress.unlocked = Math.max(state.progress.unlocked || 1, cleared + 1);
+    state.progress.bestLevel = Math.max(state.progress.bestLevel || 0, cleared);
+    if (!state.cheated) state.progress.bestScore = Math.max(state.progress.bestScore || 0, state.score);
+    saveProgress(state.progress);
+  }
   state.result = { ok: true, pts, timeB, culpritId: caseFile.culpritId, levelNum: cleared };
   state.phase = "result";
   state.view = "hub";
@@ -769,9 +774,28 @@ export class DetectiveSession {
     this.state.rev += 1;
   }
 
+  /** Loads any case for practice; the run never saves progress or bests. */
+  cheatJump(levelNum: number): void {
+    this.startLevel(Math.max(1, Math.floor(levelNum)));
+    this.state.practice = true;
+    this.state.cheated = true;
+    this.events.onChange?.();
+  }
+
   /** Restart the current case (the legacy restart action). */
   restart(): void {
     this.dispatch({ t: "restart" });
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.state.score = 0;
+    this.state.cheats = { reveal: false, keys: false, freeze: false, unlock: false, whereHints: false };
+    this.state.cheated = false;
+    this.state.log = [];
+    this.startLevel(1);
   }
 
   tick(): void {

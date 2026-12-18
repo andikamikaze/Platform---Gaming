@@ -60,6 +60,9 @@ describe("online zombie-survival state", () => {
 
   it("validates input payloads", () => {
     expect(isZombieOnlineInput(moveInput(0, 0))).toBe(true);
+    expect(isZombieOnlineInput({ ...moveInput(0, 0), cast: 1 })).toBe(true);
+    expect(isZombieOnlineInput({ ...moveInput(0, 0), cast: null })).toBe(true);
+    expect(isZombieOnlineInput({ ...moveInput(0, 0), cast: 3 })).toBe(false);
     expect(isZombieOnlineInput({ type: "draft", skill: "power" })).toBe(true);
     expect(isZombieOnlineInput({ type: "draft", skill: "nope" })).toBe(false);
     expect(isZombieOnlineInput({ type: "move", mx: 0 })).toBe(false);
@@ -87,6 +90,25 @@ describe("online zombie-survival step", () => {
 
     expect(withInput.run.players[1]?.x).not.toBe(control.run.players[1]?.x);
     expect(withInput.run.players[0]).toEqual(control.run.players[0]);
+  });
+
+  it("casts a drafted ability from a seat input", () => {
+    const state = createOnlineState({ seed: 17 });
+    const player = state.run.players[0];
+    if (!player) throw new Error("missing first survivor");
+    player.abilities = ["ground-slam"];
+    const input: ZombieOnlineInput = {
+      type: "move",
+      mx: 0,
+      my: 0,
+      aim: null,
+      atk: false,
+      aimMode: "auto",
+      dash: false,
+      cast: 0,
+    };
+    stepOnline(state, [{ seat: 0, input }], 16);
+    expect(state.run.players[0]?.abilityCd["ground-slam"] ?? 0).toBeGreaterThan(0);
   });
 
   it("ignores unknown seats and malformed input", () => {

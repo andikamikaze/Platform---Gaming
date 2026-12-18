@@ -49,4 +49,26 @@ describe("uno session", () => {
     expect(session.unlocked).toBe(1);
     expect(session.bestLabel).toBe("\u2014");
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem("gamespace.v2.uno", JSON.stringify({ schema: 1, unlocked: 5, bestLevel: 3 }));
+    const session = new UnoSession({}, mulberry32(1));
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(5);
+    expect(session.bestLabel).toBe("3");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestLabel).toBe("\u2014");
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.uno") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+  });
 });

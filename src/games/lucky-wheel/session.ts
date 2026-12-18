@@ -49,6 +49,7 @@ export class LuckyWheelSession {
 
   private engine: LuckyWheelEngine;
   private progress: Progress;
+  private practice = false;
   private readonly events: LuckyWheelEvents;
 
   constructor(events: LuckyWheelEvents = {}) {
@@ -117,6 +118,7 @@ export class LuckyWheelSession {
   }
 
   restart(): void {
+    this.practice = false;
     this.engine = new LuckyWheelEngine(levelConfig(this.levelIndex));
     this.events.onHud?.();
   }
@@ -131,8 +133,22 @@ export class LuckyWheelSession {
 
   startAt(index: number): void {
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
+    this.practice = false;
     this.engine = new LuckyWheelEngine(levelConfig(this.levelIndex));
     this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startAt(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.startAt(index);
+    this.practice = true;
   }
 
   /* -------------------------------- gameplay ------------------------------- */
@@ -168,12 +184,14 @@ export class LuckyWheelSession {
 
   private handleLevelEnd(result: SpinResolution): void {
     const cleared = result.kind === "win";
-    if (cleared) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+    if (!this.practice) {
+      if (cleared) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+      }
+      this.progress.bestCoins = Math.max(this.progress.bestCoins, this.player.coins);
+      saveProgress(this.progress);
     }
-    this.progress.bestCoins = Math.max(this.progress.bestCoins, this.player.coins);
-    saveProgress(this.progress);
     this.events.onLevelEnd?.({
       level: this.levelIndex,
       cleared,

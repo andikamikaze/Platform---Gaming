@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { MusicMemorySession } from "./session";
 
 describe("music-memory session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("walks a level round by round to a win", () => {
     const session = new MusicMemorySession();
     session.start(1);
@@ -91,5 +96,33 @@ describe("music-memory session", () => {
     expect(session.levelIndex).toBe(1);
     expect(session.unlocked).toBe(1);
     expect(session.bestLevel).toBe(0);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.music-memory",
+      JSON.stringify({ schema: 1, unlocked: 42, bestLevel: 41 }),
+    );
+    const session = new MusicMemorySession();
+    expect(session.levelIndex).toBe(42);
+    expect(session.unlocked).toBe(42);
+    session.beginWatch();
+    session.watchComplete();
+    session.press(0);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.round).toBe(1);
+    expect(session.score).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.music-memory") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
   });
 });

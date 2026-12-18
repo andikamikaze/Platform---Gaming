@@ -60,6 +60,30 @@ describe("carrom session", () => {
     expect(session.bestScore).toBe(700);
   });
 
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      "gamespace.v2.carrom",
+      JSON.stringify({ schema: 1, unlocked: 12, bestScore: 800, seenHelp: true }),
+    );
+    vi.stubGlobal("localStorage", storage);
+    const session = new CarromSession({}, createSeededRandom(1));
+    expect(session.levelIndex).toBe(12);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.ended).toBe(false);
+
+    const saved = JSON.parse(storage.getItem("gamespace.v2.carrom") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.bestScore).toBe(0);
+  });
+
   it("ignores legacy carrom keys", () => {
     const storage = memoryStorage();
     storage.setItem("carromCampaign_v2", JSON.stringify({ schema: 2, unlocked: 90, bestScore: 9999 }));

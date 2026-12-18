@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mountSpy, inputSpy } = vi.hoisted(() => ({
+const { mountSpy, inputSpy, gameScenes } = vi.hoisted(() => ({
   mountSpy: vi.fn(),
   inputSpy: vi.fn(),
+  // Non-empty by default so the Phaser path stays covered; DOM-first games
+  // empty this out.
+  gameScenes: [{}] as unknown[],
 }));
 
 vi.mock("../engine/PhaserHost", () => ({
@@ -31,7 +34,7 @@ vi.mock("../games/registry", () => {
       hiddenInfo: false,
     },
     create: () => ({
-      scenes: [],
+      scenes: gameScenes,
       destroy: () => {},
     }),
   };
@@ -45,6 +48,7 @@ describe("createGamePreview main menu gate", () => {
     localStorage.clear();
     mountSpy.mockClear();
     inputSpy.mockClear();
+    gameScenes.splice(0, gameScenes.length, {});
   });
 
   it("shows the standard menu before mounting Phaser", async () => {
@@ -71,6 +75,16 @@ describe("createGamePreview main menu gate", () => {
     expect(preview!.menuSource).toBe("none");
     expect(preview!.isMenuOpen()).toBe(false);
     expect(mountSpy).toHaveBeenCalledOnce();
+
+    preview!.destroy();
+  });
+
+  it("skips Phaser for DOM-first games that return no scenes", async () => {
+    gameScenes.length = 0;
+    const preview = await createGamePreview("fake", { menu: false });
+    preview!.mount();
+
+    expect(mountSpy).not.toHaveBeenCalled();
 
     preview!.destroy();
   });

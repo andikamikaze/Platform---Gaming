@@ -100,6 +100,7 @@ export class ShipCombatSession {
   private readonly random: () => number;
   private accumulator = 0;
   private reported = false;
+  private practice = false;
 
   constructor(events: ShipSessionEvents = {}, random: () => number = Math.random) {
     this.events = events;
@@ -143,15 +144,29 @@ export class ShipCombatSession {
 
   /* ------------------------------ lifecycle ------------------------------ */
 
+  /** Picks a hull in the lobby and keeps the HUD / sea preview in sync. */
+  selectShip(key: ShipKey): void {
+    this.ship = key;
+    if (this.state.phase === "lobby") {
+      const name = this.state.players[0]?.name ?? "Captain";
+      this.state.players = [fullPlayer(key, name, 40)];
+    }
+    this.events.onHud?.();
+  }
+
   /** Starts a run: resets cheats/score, loads the level and plays the intro. */
   start(ship: ShipKey, index: number = this.progress.level): void {
     this.ship = ship;
     this.levelIndex = clampLevel(index);
     this.reported = false;
     this.accumulator = 0;
+    this.practice = false;
     const name = this.state.players[0]?.name ?? "Captain";
     this.state = createSoloState(name);
     this.state.best = this.progress.best;
+    // beginWave() reads the hull from the existing player, so seed the chosen
+    // ship before loading the wave instead of leaving the default frigate.
+    this.state.players = [fullPlayer(ship, name, 40)];
     beginWave(this.state, this.levelIndex, waveDefinition(this.levelIndex, ship), this.random);
     this.events.onHud?.();
   }
@@ -171,7 +186,15 @@ export class ShipCombatSession {
   load(index: number): boolean {
     if (!Number.isFinite(index) || index < 1 || index > MAX_LEVEL) return false;
     this.start(this.ship, Math.floor(index));
+    this.practice = true;
     return true;
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(this.ship, 1);
   }
 
   /** Returns to the ship picker without touching saved progress. */
@@ -254,18 +277,21 @@ export class ShipCombatSession {
     this.reported = true;
     const cleared = st.phase === "cleared";
     const previousBest = this.progress.best;
+    const practice = this.practice;
 
-    if (!st.cheatUsed && st.score > this.progress.best) this.progress.best = st.score;
-    if (cleared) {
-      this.progress.wins += 1;
-      this.progress.level = Math.max(this.progress.level, Math.min(MAX_LEVEL, this.levelIndex + 1));
-    } else {
-      this.progress.losses += 1;
+    if (!practice) {
+      if (!st.cheatUsed && st.score > this.progress.best) this.progress.best = st.score;
+      if (cleared) {
+        this.progress.wins += 1;
+        this.progress.level = Math.max(this.progress.level, Math.min(MAX_LEVEL, this.levelIndex + 1));
+      } else {
+        this.progress.losses += 1;
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     st.best = this.progress.best;
-    st.newBest = !st.cheatUsed && st.score > previousBest;
+    st.newBest = !practice && !st.cheatUsed && st.score > previousBest;
     this.events.onHud?.();
     this.events.onResult?.({
       cleared,
@@ -277,7 +303,7 @@ export class ShipCombatSession {
       reason: st.reason,
       campaignComplete: cleared && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
-      cheated: st.cheatUsed,
+      cheated: st.cheatUsed || practice,
     });
   }
 }

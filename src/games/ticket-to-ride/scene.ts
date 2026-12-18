@@ -145,6 +145,23 @@ export class TicketRideScene extends Phaser.Scene {
     }
   }
 
+  /** Pause menu: start a brand-new match. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.selectedRoute = null;
+    this.mode = "draw";
+    this.session.newGame();
+    if (this.created && !this.destroyed) {
+      this.layout();
+      this.refreshHud();
+      this.syncTicketSelection();
+      this.maybeScheduleBot();
+    }
+  }
+
   /* --------------------------------- layout -------------------------------- */
 
   private layout(): void {

@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CAMPAIGN_LEVELS,
   CELL,
@@ -113,12 +114,12 @@ interface CarSkin {
   dark: number;
 }
 
+/* Traffic never borrows the runner hues: lime and yellow belong to the frogs. */
 const CAR_SKINS = [
-  { base: VGA.red, light: VGA.yellow, dark: VGA.maroon },
-  { base: VGA.yellow, light: VGA.white, dark: VGA.olive },
-  { base: VGA.cyan, light: VGA.white, dark: VGA.teal },
+  { base: VGA.red, light: VGA.white, dark: VGA.maroon },
   { base: VGA.magenta, light: VGA.white, dark: VGA.purple },
-  { base: VGA.lime, light: VGA.white, dark: VGA.green },
+  { base: VGA.cyan, light: VGA.white, dark: VGA.teal },
+  { base: VGA.blue, light: VGA.cyan, dark: MIX.deepNavy },
 ] as const satisfies readonly CarSkin[];
 
 interface FrogSkin {
@@ -147,18 +148,6 @@ const FROG = [
   "..GG..GG..GG..",
 ] as const;
 
-/** 8x8 title-bar frog. */
-const FROG_ICON = [
-  "..E..E..",
-  ".EEE.EEE",
-  ".EWE.EWE",
-  "GGGGGGGG",
-  "GGGGGGGG",
-  "GG.GG.GG",
-  ".G.GG.G.",
-  "..G..G..",
-] as const;
-
 /** 12x12 stamped tree: beveled canopy over a short trunk. */
 const TREE = [
   "....LLLL....",
@@ -175,13 +164,15 @@ const TREE = [
   "...TTTTTT...",
 ] as const;
 
-const FRAME = 6;
-const TITLE_H = 18;
-const HUD_H = 28;
-const STATUS_H = 18;
+/* The board is the screen; the shell around it owns the window chrome. */
+const FRAME = 2;
+const STATUS_H = 16;
 const GAP = 4;
-const CHROME_TOP = 3 + TITLE_H + 4;
-const HUD_KEYS = ["LEVEL", "ROW", "LIVES", "BOT"] as const;
+const PANEL_W = 208;
+const PANEL_W_MAX = 320;
+const PANEL_GAP = 10;
+const PANEL_TITLE_H = 16;
+const PANEL_ROW_H = 19;
 
 const PAD_MAP: ReadonlyArray<readonly [string, number, number]> = [
   ["up", 1, 0],
@@ -190,10 +181,28 @@ const PAD_MAP: ReadonlyArray<readonly [string, number, number]> = [
   ["right", 0, 1],
 ];
 
-interface WorldMetrics {
+interface ConsoleMetrics {
   originX: number;
   originY: number;
   scale: number;
+  boardX: number;
+  boardY: number;
+  boardW: number;
+  boardH: number;
+  panelL: Box | null;
+  panelR: Box | null;
+  status: Box;
+  track: Box | null;
+}
+
+interface PanelEntry {
+  panel: "trek" | "race";
+  key: string;
+  node: Phaser.GameObjects.Text;
+  col: "label" | "value" | "full";
+  row: number;
+  indent: number;
+  section: number;
 }
 
 interface Box {
@@ -224,8 +233,8 @@ export interface RoadCrossingSceneHooks {
   onCheats: () => void;
 }
 
-function rowY(i: number, camY: number): number {
-  return (VIS - 1 - (i - camY)) * CELL;
+function rowY(i: number, camY: number, extra = 0): number {
+  return (VIS - 1 + extra - (i - camY)) * CELL;
 }
 
 function truncate(text: string, max: number): string {
@@ -241,7 +250,6 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   private desk: Phaser.GameObjects.TileSprite | null = null;
   private chromeG: Phaser.GameObjects.Graphics | null = null;
-  private hudG: Phaser.GameObjects.Graphics | null = null;
   private world: Phaser.GameObjects.Container | null = null;
   private rowsG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
@@ -249,25 +257,37 @@ export class RoadCrossingScene extends Phaser.Scene {
   private playersG: Phaser.GameObjects.Graphics | null = null;
   private fxG: Phaser.GameObjects.Graphics | null = null;
   private dangerG: Phaser.GameObjects.Graphics | null = null;
-  private titleText: Phaser.GameObjects.Text | null = null;
-  private levelText: Phaser.GameObjects.Text | null = null;
   private statusText: Phaser.GameObjects.Text | null = null;
   private countText: Phaser.GameObjects.Text | null = null;
-  private toastText: Phaser.GameObjects.Text | null = null;
-  private readonly hudLabels: Array<Phaser.GameObjects.Text | null> = [];
-  private readonly hudValues: Array<Phaser.GameObjects.Text | null> = [];
   private tags: Array<Phaser.GameObjects.Text | null> = [null, null];
+  private raceYou: Phaser.GameObjects.Text | null = null;
+  private raceBot: Phaser.GameObjects.Text | null = null;
+  private readonly panelEntries: PanelEntry[] = [];
+  private readonly panelNodes = new Map<string, Phaser.GameObjects.Text>();
 
-  private metrics: WorldMetrics = { originX: 0, originY: 0, scale: 1 };
-  private windowBox: Box = { x: 0, y: 0, w: 0, h: 0 };
-  private statusBox: Box = { x: 0, y: 0, w: 0, h: 0 };
-  private hudCells: Box[] = [];
+  private metrics: ConsoleMetrics = {
+    originX: 0,
+    originY: 0,
+    scale: 1,
+    boardX: 0,
+    boardY: 0,
+    boardW: 0,
+    boardH: 0,
+    panelL: null,
+    panelR: null,
+    status: { x: 0, y: 0, w: 0, h: 0 },
+    track: null,
+  };
   private statusMaxChars = 20;
-
+  private message = "";
+  private messageUntil = 0;
+  private lastStatus = "";
+  private reducedMotion = false;
   private padVisible = false;
   private hudAccumulator = 0;
-  private toastUntil = 0;
   private lastCount = 0;
+  /** Extra rows drawn above the logical view so the board fills tall screens. */
+  private extraRows = 0;
 
   private readonly disp: [Display, Display] = [
     { x: 0, row: 0, lift: 0 },
@@ -306,7 +326,6 @@ export class RoadCrossingScene extends Phaser.Scene {
       .setOrigin(0, 0)
       .setDepth(-1);
     this.chromeG = this.add.graphics().setDepth(0);
-    this.hudG = this.add.graphics().setDepth(1);
     this.world = this.add.container(0, 0).setDepth(2);
     this.rowsG = this.add.graphics();
     this.hintG = this.add.graphics();
@@ -316,47 +335,20 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.dangerG = this.add.graphics();
     this.world.add([this.rowsG, this.hintG, this.itemsG, this.playersG, this.fxG, this.dangerG]);
 
-    this.titleText = this.add
-      .text(0, 0, "ROAD CROSSING", pixelTextStyle(12, hex(VGA.white), { bold: true }))
-      .setOrigin(0, 0.5)
-      .setDepth(3);
-    this.levelText = this.add
-      .text(0, 0, "", pixelTextStyle(12, hex(VGA.yellow), { bold: true }))
-      .setOrigin(1, 0.5)
-      .setDepth(3);
     this.statusText = this.add
       .text(0, 0, "", pixelTextStyle(12, hex(MIX.silverLight)))
       .setOrigin(0, 0.5)
       .setDepth(3);
-    for (const key of HUD_KEYS) {
-      this.hudLabels.push(
-        this.add
-          .text(0, 0, key, pixelTextStyle(12, hex(MIX.silverLight), { bold: true }))
-          .setDepth(3),
-      );
-      this.hudValues.push(
-        this.add
-          .text(0, 0, "", pixelTextStyle(14, hex(VGA.yellow), { family: "display", bold: true }))
-          .setDepth(3),
-      );
-    }
-
     this.countText = this.add
-      .text(W / 2, H * 0.42, "", {
+      .text(0, 0, "", {
         ...pixelTextStyle(32, hex(VGA.yellow), { family: "display", bold: true }),
         backgroundColor: hex(TITLE),
         padding: { left: 8, right: 8, top: 2, bottom: 2 },
       })
-      .setOrigin(0.5);
-    this.toastText = this.add
-      .text(W / 2, 40, "", {
-        ...pixelTextStyle(12, hex(VGA.yellow), { bold: true }),
-        backgroundColor: hex(TITLE),
-        padding: { x: 8, y: 4 },
-      })
-      .setOrigin(0.5, 0)
-      .setVisible(false);
-    this.world.add([this.countText, this.toastText]);
+      .setOrigin(0.5)
+      .setDepth(3);
+
+    this.buildPanels();
 
     for (const index of [0, 1]) {
       const tag = this.add
@@ -369,6 +361,10 @@ export class RoadCrossingScene extends Phaser.Scene {
       this.tags[index] = tag;
       this.world.add(tag);
     }
+
+    this.reducedMotion =
+      typeof matchMedia === "function" &&
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const player = this.session.player;
     const rival = this.session.rival;
@@ -396,6 +392,94 @@ export class RoadCrossingScene extends Phaser.Scene {
       window.removeEventListener("blur", this.handleBlur);
       this.cancelResult();
     });
+  }
+
+  /* --------------------------------- panels ---------------------------------- */
+
+  /**
+   * Side panels are the game's cockpit: trek context on the left, the live
+   * race on the right. They are drawn at 1:1 next to the board, never scaled
+   * with it, so their text stays crisp at every board scale.
+   */
+  private buildPanels(): void {
+    const title = pixelTextStyle(12, hex(VGA.white), { bold: true });
+    const label = pixelTextStyle(12, hex(MIX.inkMuted), { bold: true });
+    const value = pixelTextStyle(12, hex(VGA.black), { bold: true });
+    const caption = pixelTextStyle(12, hex(TITLE), { bold: true });
+    const legend = pixelTextStyle(12, hex(VGA.black));
+
+    this.panelText("trek", "", -1, "full", "TREK", title);
+    this.panelText("race", "", -1, "full", "RACE", title);
+
+    const row = (
+      panel: "trek" | "race",
+      key: string,
+      index: number,
+      labelText: string,
+      valueText: string,
+      section = 0,
+    ): void => {
+      this.panelText(panel, "", index, "label", labelText, label, 0, section);
+      this.panelText(panel, key, index, "value", valueText, value, 0, section);
+    };
+
+    row("trek", "level", 0, "LEVEL", this.session.chipLabel());
+    row("trek", "trek", 1, "TREK", this.session.level.name);
+    row("trek", "target", 2, "TARGET", String(this.session.level.target));
+    row("trek", "checkpoint", 3, "CHECKPOINT", "–");
+    row("trek", "lives", 4, "LIVES", String(this.session.player.lives));
+    row("trek", "best", 5, "BEST", this.session.bestLabel());
+
+    this.panelText("trek", "", 0, "full", "KEYS", caption, 0, 1);
+    row("trek", "", 1, "MOVE", "WASD / ARW", 1);
+    row("trek", "", 2, "HINT", "I", 1);
+    row("trek", "", 3, "RESTART", "R", 1);
+    row("trek", "", 4, "PAUSE", "P", 1);
+
+    this.panelText("trek", "", 0, "full", "LEGEND", caption, 0, 2);
+    const legendItems = ["SAFE", "ROAD", "WATER", "RAIL", "ICE", "GOAL"];
+    legendItems.forEach((text, index) => {
+      this.panelText("trek", "", index + 1, "full", text, legend, 14, 2);
+    });
+
+    row("race", "first", 0, "FIRST", "–");
+    row("race", "time", 1, "TIME", "0:00");
+    row("race", "lead", 2, "LEAD", "+0");
+
+    this.raceYou = this.add
+      .text(0, 0, "YOU", {
+        ...pixelTextStyle(12, hex(VGA.black), { bold: true }),
+        backgroundColor: hex(VGA.lime),
+        padding: { x: 2, y: 1 },
+      })
+      .setDepth(3);
+    this.raceBot = this.add
+      .text(0, 0, "BOT", {
+        ...pixelTextStyle(12, hex(VGA.black), { bold: true }),
+        backgroundColor: hex(VGA.yellow),
+        padding: { x: 2, y: 1 },
+      })
+      .setDepth(3);
+  }
+
+  private panelText(
+    panel: "trek" | "race",
+    key: string,
+    row: number,
+    col: PanelEntry["col"],
+    content: string,
+    style: Phaser.Types.GameObjects.Text.TextStyle,
+    indent = 0,
+    section = 0,
+  ): Phaser.GameObjects.Text {
+    const node = this.add.text(0, 0, content, style).setDepth(3);
+    this.panelEntries.push({ panel, key, node, col, row, indent, section });
+    if (key) this.panelNodes.set(`${panel}:${key}`, node);
+    return node;
+  }
+
+  private panelValue(panel: "trek" | "race", key: string, text: string, max = 24): void {
+    this.panelNodes.get(`${panel}:${key}`)?.setText(truncate(text, max));
   }
 
   update(time: number, delta: number): void {
@@ -449,6 +533,40 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.lastResult = null;
     this.updateHud();
     this.showIntro();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.cheatGoTo(index);
+    this.lastResult = null;
+    this.updateHud();
+    this.showIntro();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.lastResult = null;
+    this.session.begin();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {
@@ -665,10 +783,13 @@ export class RoadCrossingScene extends Phaser.Scene {
     const { originX, originY, scale } = this.metrics;
     const bx = (pointer.x - originX) / scale;
     const by = (pointer.y - originY) / scale;
-    if (bx < 0 || bx > W || by < 0 || by > H) return;
+    const renderH = H + this.extraRows * CELL;
+    if (bx < 0 || bx > W || by < 0 || by > renderH) return;
     const me = this.session.player;
     const targetCol = clamp(Math.floor(bx / CELL), 0, COLS - 1);
-    const targetRow = Math.round(this.session.run.camY + VIS - 1 - by / CELL);
+    const targetRow = Math.round(
+      this.session.run.camY + VIS - 1 + this.extraRows - by / CELL,
+    );
     const dRow = targetRow - me.row;
     const dCol = targetCol - colOf(me);
     if (dRow === 0 && dCol === 0) this.hop(1, 0);
@@ -703,64 +824,135 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 8;
+    const margin = width < 640 || height < 480 ? 4 : 8;
     const padReserve =
       this.padVisible && height < width ? Math.min(90, Math.round(height * 0.18)) : 0;
+    const availableW = Math.max(120, width - margin * 2);
+    const availableH = Math.max(160, height - margin * 2 - padReserve - STATUS_H - GAP);
 
-    const overhead = 3 + TITLE_H + 4 + HUD_H + GAP + GAP + STATUS_H + 3;
-    const availableW = Math.max(120, width - margin * 2 - FRAME * 2);
-    const availableH = Math.max(160, height - margin * 2 - padReserve - overhead);
-    const scale = clamp(integerScale(Math.min(availableW / W, availableH / H)), 0.15, 2.4);
-
-    const boardW = Math.round(W * scale);
-    const boardH = Math.round(H * scale);
-    const winW = boardW + FRAME * 2;
-    const winH = overhead + boardH;
-    const winX = Math.round((width - winW) / 2);
-    const winY = Math.round(
-      margin + Math.max(0, (height - margin * 2 - padReserve - winH) / 2),
+    // Whole-pixel scaling: 1x, 2x, ... Above 1x a fraction would stretch some
+    // source pixels and skip others. Below 1x (narrow phones) the board must
+    // fit the width, so the fraction is unavoidable there.
+    const scale = clamp(
+      integerScale(Math.min((availableW - FRAME * 2) / W, availableH / H)),
+      0.15,
+      2.4,
     );
 
-    this.windowBox = { x: winX, y: winY, w: winW, h: winH };
+    // Fill the leftover height with real rows above the logical view instead
+    // of stretching pixels. The 14-row play window stays at the bottom, where
+    // the rules expect it; the extra rows are the road ahead.
+    this.extraRows = clamp(Math.floor((availableH / scale - H) / CELL), 0, 8);
+    const renderH = H + this.extraRows * CELL;
+    const boardW = Math.round(W * scale);
+    const boardH = Math.round(renderH * scale);
+    const boardBoxW = boardW + FRAME * 2;
+    const boardBoxH = boardH + FRAME * 2;
+    const withPanels = availableW - boardBoxW - PANEL_GAP * 2 >= PANEL_W * 2;
+    const panelW = withPanels
+      ? clamp(
+          Math.floor((availableW - boardBoxW - PANEL_GAP * 2) / 2),
+          PANEL_W,
+          PANEL_W_MAX,
+        )
+      : PANEL_W;
+    const consoleW = boardBoxW + (withPanels ? (panelW + PANEL_GAP) * 2 : 0);
+    const totalH = boardBoxH + GAP + STATUS_H;
+    const x0 = Math.round((width - consoleW) / 2);
+    const y0 = Math.round(
+      margin + Math.max(0, (height - margin * 2 - padReserve - totalH) / 2),
+    );
+    const boardX = x0 + (withPanels ? panelW + PANEL_GAP : 0);
+
     this.metrics = {
-      originX: winX + FRAME,
-      originY: winY + CHROME_TOP + HUD_H + GAP,
+      originX: boardX + FRAME,
+      originY: y0 + FRAME,
       scale,
+      boardX,
+      boardY: y0,
+      boardW,
+      boardH,
+      panelL: withPanels ? { x: x0, y: y0, w: panelW, h: totalH } : null,
+      panelR: withPanels
+        ? { x: x0 + consoleW - panelW, y: y0, w: panelW, h: totalH }
+        : null,
+      status: { x: boardX, y: y0 + boardBoxH + GAP, w: boardBoxW, h: STATUS_H },
+      track: null,
     };
 
-    const hudX = winX + FRAME;
-    const hudY = winY + CHROME_TOP;
-    const hudW = winW - FRAME * 2;
-    const gap = 2;
-    const count = HUD_KEYS.length;
-    const cellW = Math.floor((hudW - gap * (count - 1)) / count);
-    this.hudCells = HUD_KEYS.map((_, index) => ({
-      x: hudX + index * (cellW + gap),
-      y: hudY,
-      w: cellW,
-      h: HUD_H,
-    }));
-    this.statusBox = {
-      x: hudX,
-      y: this.metrics.originY + boardH + GAP,
-      w: hudW,
-      h: STATUS_H,
-    };
-    this.statusMaxChars = Math.max(8, Math.floor((this.statusBox.w - 10) / 7.5));
+    const m = this.metrics;
+    if (m.panelR) {
+      const top = m.panelR.y + PANEL_TITLE_H + 6 + 3 * PANEL_ROW_H + 6;
+      m.track = {
+        x: m.panelR.x + 8,
+        y: top,
+        w: m.panelR.w - 16,
+        h: m.panelR.y + m.panelR.h - 8 - top,
+      };
+    }
 
+    this.statusMaxChars = Math.max(8, Math.floor((m.status.w - 10) / 7.5));
     this.desk?.setPosition(0, 0).setSize(width, height);
-    this.world?.setPosition(this.metrics.originX, this.metrics.originY).setScale(scale);
+    this.world?.setPosition(m.originX, m.originY).setScale(scale);
+    this.statusText?.setPosition(m.status.x + 5, m.status.y + STATUS_H / 2);
+    this.countText?.setPosition(m.originX + boardW / 2, m.originY + boardH * 0.42);
 
-    this.titleText?.setVisible(winW >= 160).setPosition(winX + 21, winY + 3 + TITLE_H / 2);
-    this.levelText
-      ?.setVisible(winW >= 250)
-      .setPosition(winX + winW - 9, winY + 3 + TITLE_H / 2);
-    this.statusText?.setPosition(this.statusBox.x + 5, this.statusBox.y + STATUS_H / 2);
-
+    this.placePanelText();
+    this.placeRaceMarkers();
     this.drawStatic();
-    this.drawHud();
-    this.placeHudText();
     this.updateStatusLine();
+  }
+
+  private placePanelText(): void {
+    const m = this.metrics;
+    for (const entry of this.panelEntries) {
+      const box = entry.panel === "trek" ? m.panelL : m.panelR;
+      if (!box) {
+        entry.node.setVisible(false);
+        continue;
+      }
+      entry.node.setVisible(true);
+      if (entry.row < 0) {
+        entry.node.setPosition(box.x + 4, box.y + 2);
+        continue;
+      }
+      const x =
+        entry.col === "value" ? box.x + box.w - 8 : box.x + 8 + entry.indent;
+      const base =
+        entry.section > 0
+          ? this.trekSectionTop(box, entry.section)
+          : box.y + PANEL_TITLE_H + 6;
+      entry.node.setPosition(x, base + entry.row * PANEL_ROW_H);
+      if (entry.col === "value") entry.node.setOrigin(1, 0);
+    }
+  }
+
+  /** Spreads the trek sections down the full-height panel instead of stacking them at the top. */
+  private trekSectionTop(box: Box, section: number): number {
+    const innerTop = box.y + PANEL_TITLE_H + 6;
+    const innerH = Math.max(0, box.h - PANEL_TITLE_H - 14);
+    const offsets = [0, 0.45, 0.8];
+    return innerTop + Math.round(innerH * (offsets[section] ?? 0));
+  }
+
+  private placeRaceMarkers(): void {
+    const track = this.metrics.track;
+    const you = this.raceYou;
+    const bot = this.raceBot;
+    if (!track || !you || !bot) {
+      you?.setVisible(false);
+      bot?.setVisible(false);
+      return;
+    }
+    const target = Math.max(1, this.session.level.target);
+    const ratio = (row: number): number => clamp(row / target, 0, 1);
+    const yFor = (row: number): number =>
+      Math.round(track.y + track.h - 14 - ratio(row) * (track.h - 20));
+    you.setVisible(true).setPosition(track.x + 2, yFor(this.session.player.maxRow));
+    bot
+      .setVisible(true)
+      .setOrigin(1, 0)
+      .setPosition(track.x + track.w - 2, yFor(this.session.rival.maxRow));
   }
 
   /* -------------------------------- rendering -------------------------------- */
@@ -782,13 +974,15 @@ export class RoadCrossingScene extends Phaser.Scene {
       count.setText(String(value)).setVisible(true).setAlpha(1).setColor(hex(VGA.yellow));
       if (value !== this.lastCount) {
         this.lastCount = value;
-        count.setScale(1.4);
-        this.tweens.add({
-          targets: count,
-          scale: 1,
-          duration: 180,
-          ease: (t: number) => Math.floor(t * 3) / 3,
-        });
+        count.setScale(this.reducedMotion ? 1 : 1.4);
+        if (!this.reducedMotion) {
+          this.tweens.add({
+            targets: count,
+            scale: 1,
+            duration: 180,
+            ease: (t: number) => Math.floor(t * 3) / 3,
+          });
+        }
       }
     } else if (run.phase === "running" && gt < run.cdEnd + 700) {
       this.lastCount = 0;
@@ -807,13 +1001,14 @@ export class RoadCrossingScene extends Phaser.Scene {
     const g = this.rowsG;
     if (!g) return;
     g.clear();
+    const renderH = H + this.extraRows * CELL;
     const i0 = Math.floor(camY) - 1;
-    const i1 = i0 + VIS + 2;
+    const i1 = i0 + VIS + this.extraRows + 2;
     for (let i = i0; i <= i1; i += 1) {
       const index = Math.max(0, i);
       const spec = this.session.run.rowAt(index);
-      const y = Math.round(rowY(i, camY));
-      if (y > H || y + CELL < 0) continue;
+      const y = Math.round(rowY(i, camY, this.extraRows));
+      if (y > renderH || y + CELL < 0) continue;
       if (spec.type === "grass") this.drawGrass(g, i, y, spec, index);
       else if (spec.type === "road") this.drawRoad(g, y, spec);
       else if (spec.type === "river") this.drawRiver(g, i, y);
@@ -905,10 +1100,14 @@ export class RoadCrossingScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     if (!this.session.hintOn) return;
-    const rows = this.session.run.hintRows(Math.max(0, Math.floor(camY)), VIS + 2);
+    const rows = this.session.run.hintRows(
+      Math.max(0, Math.floor(camY)),
+      VIS + this.extraRows + 2,
+    );
+    const renderH = H + this.extraRows * CELL;
     for (const entry of rows) {
-      const y = Math.round(rowY(entry.row, camY));
-      if (y < -CELL || y > H) continue;
+      const y = Math.round(rowY(entry.row, camY, this.extraRows));
+      if (y < -CELL || y > renderH) continue;
       const x = entry.col * CELL + 4;
       const top = y + 4;
       const size = CELL - 8;
@@ -930,12 +1129,13 @@ export class RoadCrossingScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const i0 = Math.floor(camY) - 1;
-    const i1 = i0 + VIS + 2;
+    const i1 = i0 + VIS + this.extraRows + 2;
+    const renderH = H + this.extraRows * CELL;
     for (let i = i0; i <= i1; i += 1) {
       const index = Math.max(0, i);
       const spec = this.session.run.rowAt(index);
-      const y = Math.round(rowY(i, camY));
-      if (y > H + CELL || y + CELL < -CELL) continue;
+      const y = Math.round(rowY(i, camY, this.extraRows));
+      if (y > renderH + CELL || y + CELL < -CELL) continue;
       if (spec.type === "road") {
         for (let k = 0; k < spec.n; k += 1) {
           const x = itemX(spec, gt, k);
@@ -1113,8 +1313,9 @@ export class RoadCrossingScene extends Phaser.Scene {
         tag?.setVisible(false);
         continue;
       }
-      const y = rowY(d.row, camY) - d.lift;
-      const blink = gt < p.invulnUntil && Math.floor(gt / 120) % 2 === 0;
+      const y = rowY(d.row, camY, this.extraRows) - d.lift;
+      const blink =
+        !this.reducedMotion && gt < p.invulnUntil && Math.floor(gt / 200) % 2 === 0;
       this.drawFrog(g, d.x, y, this.session.run.slotOf(a), blink);
       if (tag) {
         const waiting = this.session.run.phase === "running" && gt < p.releaseAt;
@@ -1145,7 +1346,7 @@ export class RoadCrossingScene extends Phaser.Scene {
       pixelEllipseOutline(
         fx,
         Math.round(p.fx.x),
-        Math.round(rowY(p.fx.row, camY) + 20),
+        Math.round(rowY(p.fx.row, camY, this.extraRows) + 20),
         rx,
         Math.round(rx * 0.7),
         color,
@@ -1188,19 +1389,20 @@ export class RoadCrossingScene extends Phaser.Scene {
     const lead = me.row - camY;
     if (lead >= 2) return;
     const strength = clamp((2 - lead) / 2, 0, 1);
-    const on = Math.floor(this.time.now / 150) % 2 === 0;
+    const on = this.reducedMotion || Math.floor(this.time.now / 250) % 2 === 0;
     const color = on ? VGA.red : VGA.maroon;
     const bands = 1 + Math.floor(strength * 2);
+    const renderH = H + this.extraRows * CELL;
     for (let band = 0; band < bands; band += 1) {
-      const top = H - 18 * (band + 1);
+      const top = renderH - 18 * (band + 1);
       const step = band === 0 ? 8 : band === 1 ? 6 : 4;
       for (let yy = top; yy < top + 18; yy += step) {
         pixelRect(g, 0, yy, W, 2, color);
       }
     }
-    pixelRect(g, 0, H - 4, W, 4, color);
-    pixelRect(g, 0, H - 24, 4, 20, color);
-    pixelRect(g, W - 4, H - 24, 4, 20, color);
+    pixelRect(g, 0, renderH - 4, W, 4, color);
+    pixelRect(g, 0, renderH - 24, 4, 20, color);
+    pixelRect(g, W - 4, renderH - 24, 4, 20, color);
   }
 
   private syncAnim(index: number, now: number): void {
@@ -1244,12 +1446,16 @@ export class RoadCrossingScene extends Phaser.Scene {
 
   private consumeMessages(now: number): void {
     for (const message of this.session.run.drainMessages()) this.showToast(message, now);
-    if (this.toastText && now >= this.toastUntil) this.toastText.setVisible(false);
+    if (this.message && now >= this.messageUntil) {
+      this.message = "";
+      this.updateStatusLine();
+    }
   }
 
   private showToast(message: string, now = this.time.now): void {
-    this.toastText?.setText(message).setVisible(true);
-    this.toastUntil = now + 1900;
+    this.message = message;
+    this.messageUntil = now + 1900;
+    this.updateStatusLine();
   }
 
   /* --------------------------------- window ---------------------------------- */
@@ -1258,83 +1464,97 @@ export class RoadCrossingScene extends Phaser.Scene {
     const g = this.chromeG;
     if (!g) return;
     g.clear();
-    const win = this.windowBox;
-    if (win.w <= 0) return;
-    const boardW = Math.round(W * this.metrics.scale);
-    const boardH = Math.round(H * this.metrics.scale);
+    const m = this.metrics;
 
-    hardShadow(g, win.x, win.y, win.w, win.h, 3);
-    bevelRect(g, win.x, win.y, win.w, win.h, {
-      fill: CHROME,
+    if (m.panelL) this.drawPanel(g, m.panelL);
+    if (m.panelR) this.drawPanel(g, m.panelR);
+    if (m.panelL) this.drawTrekDetails(g, m.panelL);
+
+    wellRect(g, m.boardX, m.boardY, m.boardW + FRAME * 2, m.boardH + FRAME * 2, WELL, {
       light: CHROME_LIGHT,
       dark: CHROME_DARK,
-      thickness: 2,
+      thickness: FRAME,
     });
-    pixelRect(g, win.x + 3, win.y + 3, win.w - 6, TITLE_H, TITLE);
-    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H - 1, win.w - 6, 1, TITLE_DEEP);
-    stampSprite(
-      g,
-      FROG_ICON,
-      { G: VGA.lime, E: VGA.white, W: VGA.black },
-      win.x + 12,
-      win.y + 3 + TITLE_H / 2,
-      1,
-    );
 
-    wellRect(
-      g,
-      this.metrics.originX - 2,
-      this.metrics.originY - 2,
-      boardW + 4,
-      boardH + 4,
-      WELL,
-      { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 },
-    );
-    const status = this.statusBox;
-    if (status.w > 0) {
-      wellRect(g, status.x, status.y, status.w, status.h, WELL, {
-        light: CHROME_LIGHT,
-        dark: CHROME_DARK,
-        thickness: 2,
-      });
-    }
-  }
-
-  private drawHud(): void {
-    const g = this.hudG;
-    if (!g) return;
-    g.clear();
-    for (const cell of this.hudCells) {
-      if (cell.w <= 0) continue;
-      wellRect(g, cell.x, cell.y, cell.w, cell.h, WELL, {
+    if (m.status.w > 0) {
+      wellRect(g, m.status.x, m.status.y, m.status.w, m.status.h, WELL, {
         light: CHROME_LIGHT,
         dark: CHROME_DARK,
         thickness: 1,
       });
     }
+
+    this.drawTrack(g);
   }
 
-  private placeHudText(): void {
-    for (let index = 0; index < HUD_KEYS.length; index += 1) {
-      const cell = this.hudCells[index];
-      const label = this.hudLabels[index];
-      const value = this.hudValues[index];
-      if (!cell) continue;
-      const wide = cell.w >= 46;
-      label?.setVisible(wide).setPosition(cell.x + 3, cell.y + 2);
-      value?.setPosition(cell.x + 3, cell.y + (wide ? 13 : 8));
+  private drawPanel(g: Phaser.GameObjects.Graphics, box: Box): void {
+    hardShadow(g, box.x, box.y, box.w, box.h, 2);
+    bevelRect(g, box.x, box.y, box.w, box.h, {
+      fill: CHROME,
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    pixelRect(g, box.x + 3, box.y + 3, box.w - 6, PANEL_TITLE_H, TITLE);
+    pixelRect(g, box.x + 3, box.y + 3 + PANEL_TITLE_H - 1, box.w - 6, 1, TITLE_DEEP);
+  }
+
+  /** Divider grooves and the six hazard swatches under the legend labels. */
+  private drawTrekDetails(g: Phaser.GameObjects.Graphics, box: Box): void {
+    for (const section of [1, 2]) {
+      const y = this.trekSectionTop(box, section) - 5;
+      pixelRect(g, box.x + 8, y, box.w - 16, 1, VGA.gray);
+      pixelRect(g, box.x + 8, y + 1, box.w - 16, 1, VGA.white);
     }
+    const swatches = [GRASS, ROAD, WATER, TRAIN, ICE, -1];
+    swatches.forEach((color, index) => {
+      const y = this.trekSectionTop(box, 2) + (index + 1) * PANEL_ROW_H + 4;
+      pixelRect(g, box.x + 8, y, 8, 8, VGA.black);
+      if (color < 0) {
+        pixelRect(g, box.x + 9, y + 1, 3, 3, VGA.white);
+        pixelRect(g, box.x + 12, y + 1, 3, 3, VGA.black);
+        pixelRect(g, box.x + 9, y + 4, 3, 3, VGA.black);
+        pixelRect(g, box.x + 12, y + 4, 3, 3, VGA.white);
+      } else {
+        pixelRect(g, box.x + 9, y + 1, 6, 6, color);
+      }
+    });
+  }
+
+  private drawTrack(g: Phaser.GameObjects.Graphics): void {
+    const t = this.metrics.track;
+    if (!t || t.w <= 4 || t.h <= 8) return;
+    wellRect(g, t.x, t.y, t.w, t.h, WELL, {
+      light: CHROME_LIGHT,
+      dark: CHROME_DARK,
+      thickness: 2,
+    });
+    for (let cx = 0; cx + 8 <= t.w - 4; cx += 8) {
+      pixelRect(g, t.x + 2 + cx, t.y + 2, 4, 4, VGA.white);
+      pixelRect(g, t.x + 6 + cx, t.y + 6, 4, 4, VGA.white);
+      pixelRect(g, t.x + 2 + cx, t.y + 6, 4, 4, VGA.black);
+      pixelRect(g, t.x + 6 + cx, t.y + 2, 4, 4, VGA.black);
+    }
+    for (let q = 1; q < 4; q += 1) {
+      const y = t.y + Math.round(((t.h - 8) * q) / 4) + 4;
+      pixelRect(g, t.x + 4, y, t.w - 8, 1, MIX.inkMuted);
+    }
+    const mid = t.x + Math.floor(t.w / 2);
+    for (let y = t.y + 16; y < t.y + t.h - 6; y += 6) {
+      pixelRect(g, mid, y, 1, 3, MIX.deepGray);
+    }
+    pixelRect(g, t.x + 4, t.y + t.h - 6, t.w - 8, 2, VGA.gray);
   }
 
   private updateStatusLine(): void {
-    const session = this.session;
-    const line = `${session.statusText(this.shell.isPaused())} \u00b7 ${session.timeText()} \u00b7 GOAL ${session.level.target}`;
-    this.statusText?.setText(truncate(line, this.statusMaxChars));
-  }
-
-  private fit(value: string, width: number): string {
-    const budget = Math.max(1, Math.floor((width - 8) / 7));
-    return value.length <= budget ? value : value.slice(0, budget);
+    const message = this.message && this.time.now < this.messageUntil ? this.message : "";
+    const text = message || this.session.statusText(this.shell.isPaused());
+    const signature = `${message ? "m" : "s"}:${text}`;
+    if (signature === this.lastStatus) return;
+    this.lastStatus = signature;
+    this.statusText
+      ?.setText(truncate(text, this.statusMaxChars))
+      .setColor(hex(message ? VGA.yellow : MIX.silverLight));
   }
 
   /* ----------------------------------- HUD ----------------------------------- */
@@ -1351,15 +1571,23 @@ export class RoadCrossingScene extends Phaser.Scene {
     this.shell.setChip("best", session.bestLabel());
     this.shell.setChip("first", session.run.nameOf(session.run.firstMover));
 
-    const values = [
-      session.chipLabel(),
-      String(session.player.maxRow),
-      String(session.player.lives),
-      String(session.rival.maxRow),
-    ];
-    for (let index = 0; index < values.length; index += 1) {
-      this.hudValues[index]?.setText(this.fit(values[index] ?? "", this.hudCells[index]?.w ?? 0));
-    }
+    this.panelValue("trek", "level", session.chipLabel(), 8);
+    this.panelValue("trek", "trek", session.level.name, 24);
+    this.panelValue("trek", "target", String(session.level.target), 4);
+    this.panelValue(
+      "trek",
+      "checkpoint",
+      session.level.checkpoints.length > 0 ? session.level.checkpoints.join("\u00b7") : "NONE",
+      12,
+    );
+    this.panelValue("trek", "lives", String(session.player.lives), 3);
+    this.panelValue("trek", "best", session.bestLabel(), 6);
+    this.panelValue("race", "first", session.run.nameOf(session.run.firstMover).toUpperCase(), 5);
+    this.panelValue("race", "time", session.timeText(), 5);
+    const lead = session.player.maxRow - session.rival.maxRow;
+    this.panelValue("race", "lead", lead > 0 ? `+${lead}` : String(lead), 4);
+
+    this.placeRaceMarkers();
     this.updateStatusLine();
   }
 

@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { BeatMakerSession, freshProgress } from "./session";
 
 describe("beat-maker session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts on the saved level and scores a target recreation", () => {
     const session = new BeatMakerSession();
     expect(session.levelIndex).toBe(1);
@@ -54,5 +59,37 @@ describe("beat-maker session", () => {
       bestScore: {},
       lastLevel: 1,
     });
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.beat-maker",
+      JSON.stringify({
+        schema: 1,
+        unlocked: 12,
+        completed: { 4: true },
+        bestScore: { 4: 90 },
+        lastLevel: 12,
+      }),
+    );
+    const session = new BeatMakerSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.unlocked).toBe(12);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.seq).toEqual([]);
+    expect(session.campaignMode).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.beat-maker") ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      bestScore?: Record<string, number>;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.bestScore).toEqual({});
   });
 });

@@ -23,6 +23,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ELEMENTS,
@@ -372,11 +373,41 @@ export class PeriodicQuizScene extends Phaser.Scene {
     this.session.nextLevel();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    for (const name of ["result", "help", "cheats", "levels"]) this.shell.hideDialog(name);
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.flashTween?.stop();
+    this.flashTween = null;
+    this.flashLevel = 0;
+    this.session.newGame();
+  }
+
   startLevel(index: number): void {
     this.shell.hideDialog("result");
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.session.startLevel(index);
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.startLevel(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.handleChange();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): boolean {

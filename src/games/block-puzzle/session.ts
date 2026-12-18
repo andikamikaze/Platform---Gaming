@@ -104,6 +104,7 @@ export class BlockPuzzleSession {
   cheated = false;
 
   private progress: Progress;
+  private practice = false;
   private readonly undoStack: UndoEntry[] = [];
   private startedAt: number;
   private elapsedMs = 0;
@@ -159,6 +160,7 @@ export class BlockPuzzleSession {
     this.startedAt = this.now();
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
@@ -167,6 +169,19 @@ export class BlockPuzzleSession {
 
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   tick(): void {
@@ -349,8 +364,9 @@ export class BlockPuzzleSession {
     this.over = true;
     const timeSec = this.timeSec;
     const stars = starsFor(this.hintsUsed, timeSec, this.level.parTimeSec);
+    const cheatRun = cheated || this.practice;
     let best = false;
-    if (!cheated) {
+    if (!cheatRun) {
       const key = String(this.levelIndex);
       if (stars > (this.progress.stars[key] ?? 0)) {
         this.progress.stars[key] = stars;
@@ -372,7 +388,7 @@ export class BlockPuzzleSession {
       moves: this.moves,
       score: this.score,
       best,
-      cheated,
+      cheated: cheatRun,
     });
   }
 

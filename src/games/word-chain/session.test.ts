@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { findPath } from "./logic";
 import { WordChainSession } from "./session";
 
@@ -8,6 +9,10 @@ function play(session: WordChainSession, word: string): void {
 }
 
 describe("word-chain session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts on the first level with the legacy defaults", () => {
     const session = new WordChainSession();
     expect(session.levelIndex).toBe(1);
@@ -91,5 +96,32 @@ describe("word-chain session", () => {
     expect(session.phase).toBe("over");
     expect(session.won).toBe(true);
     expect(session.endReason).toBe("complete");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.word-chain",
+      JSON.stringify({ schema: 1, unlocked: 5, bestScore: 400, bestLevel: 4 }),
+    );
+    const session = new WordChainSession();
+    expect(session.levelIndex).toBe(5);
+    expect(session.bestScore).toBe(400);
+    expect(session.skip()).toBe(true);
+    expect(session.score).toBeGreaterThan(0);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.chain).toEqual(["APPLE"]);
+    expect(session.phase).toBe("play");
+    expect(session.won).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.word-chain") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

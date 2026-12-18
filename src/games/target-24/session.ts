@@ -73,6 +73,7 @@ export class Target24Session {
   private progress: Progress;
   private readonly events: Target24Events;
   private lastSecond = -1;
+  private practice = false;
 
   constructor(events: Target24Events = {}) {
     this.events = events;
@@ -121,6 +122,7 @@ export class Target24Session {
     this.feedback = "";
     this.feedbackTone = "";
     this.lastSecond = -1;
+    this.practice = false;
   }
 
   /** Pause-menu "Replay" (legacy R key): back to the first unlocked level. */
@@ -128,6 +130,14 @@ export class Target24Session {
     this.cleared = 0;
     this.begin(this.progress.unlocked);
     this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cleared = 0;
+    this.begin(1);
   }
 
   retry(): void {
@@ -298,6 +308,7 @@ export class Target24Session {
 
   gotoLevel(level: number): void {
     this.begin(level);
+    this.practice = true;
     this.events.onHud?.();
   }
 
@@ -313,11 +324,13 @@ export class Target24Session {
     if (!finalTile) return;
     if (Math.abs(finalTile.v - TARGET) < EPS) {
       this.status = "cleared";
-      this.cleared += 1;
-      const best = this.cleared > this.progress.bestCleared;
-      this.progress.bestCleared = Math.max(this.progress.bestCleared, this.cleared);
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      saveProgress(this.progress);
+      const best = !this.practice && this.cleared + 1 > this.progress.bestCleared;
+      if (!this.practice) {
+        this.cleared += 1;
+        this.progress.bestCleared = Math.max(this.progress.bestCleared, this.cleared);
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        saveProgress(this.progress);
+      }
       this.feedback = `24! ${finalTile.expr} = 24`;
       this.feedbackTone = "good";
       this.events.onHud?.();

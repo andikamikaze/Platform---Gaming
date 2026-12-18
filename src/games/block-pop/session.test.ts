@@ -74,4 +74,28 @@ describe("block-pop session", () => {
     session.load(5);
     expect(session.levelIndex).toBe(5);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    saveAt(12, { "12": 3 });
+    const session = new BlockPopSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.levelStars).toBe(3);
+    expect(session.seenHelp).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.levelStars).toBe(0);
+    expect(session.seenHelp).toBe(false);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+      stars?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
+    expect(stored.stars).toEqual({});
+  });
 });

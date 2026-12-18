@@ -24,6 +24,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { ShapeId } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { DontBlinkSession, type CheatName } from "./session";
@@ -326,8 +327,48 @@ export class DontBlinkScene extends Phaser.Scene {
     this.syncAll(true);
   }
 
+  /** Pause menu: wipes progress and starts a fresh match at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("campaign");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultShown = false;
+    this.campaignShown = false;
+    this.session.pause(false);
+    this.session.newGame();
+    this.previousLevel = this.session.levelIndex;
+    this.kbMode = false;
+    this.syncAll(true);
+  }
+
   isCheatOn(name: CheatName): boolean {
     return this.session.cheats[name];
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("campaign");
+    this.resultShown = false;
+    this.campaignShown = false;
+    this.session.pause(false);
+    this.session.cheatJump(index);
+    this.previousLevel = this.session.levelIndex;
+    this.kbMode = false;
+    this.syncAll(true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleCheat(name: CheatName): void {

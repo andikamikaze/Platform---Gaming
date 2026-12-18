@@ -117,6 +117,7 @@ export class ClashQuestSession {
   online: ClashOnline | null = null;
 
   private progress: Progress;
+  private practice = false;
   private readonly events: ClashQuestEvents;
   private readonly now: () => number;
   private readonly random: () => number;
@@ -209,7 +210,18 @@ export class ClashQuestSession {
   startLevel(index: number): void {
     if (this.online) return;
     const target = Math.max(1, Math.floor(Number(index) || 1));
-    this.levelIndex = Math.min(target, Math.max(1, this.progress.unlocked));
+    this.beginLevel(Math.min(target, Math.max(1, this.progress.unlocked)), false);
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    if (this.online) return;
+    this.beginLevel(Math.max(1, Math.floor(Number(index) || 1)), true);
+  }
+
+  private beginLevel(index: number, practice: boolean): void {
+    this.levelIndex = index;
+    this.practice = practice;
     this.screen = "play";
     this.phase = "deploy";
     this.battle = null;
@@ -229,12 +241,22 @@ export class ClashQuestSession {
       if (this.online.state.over) this.online.send({ type: "rematch" });
       return;
     }
-    this.startLevel(this.levelIndex);
+    if (this.practice) this.cheatGoTo(this.levelIndex);
+    else this.startLevel(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.beginLevel(1, false);
   }
 
   nextLevel(): void {
     if (this.online) return;
-    this.startLevel(this.levelIndex + 1);
+    if (this.practice) this.cheatGoTo(this.levelIndex + 1);
+    else this.startLevel(this.levelIndex + 1);
   }
 
   /* -------------------------------- online -------------------------------- */
@@ -446,12 +468,14 @@ export class ClashQuestSession {
       if (this.maxCombo >= 3) stars = 3;
       coins = level.reward + left * 5 + this.maxCombo * 8;
       score = this.power + coins + stars * 50;
-      const key = String(this.levelIndex);
-      this.progress.stars[key] = Math.max(this.progress.stars[key] ?? 0, stars);
-      this.progress.coins += coins;
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      this.progress.best = Math.max(this.progress.best, score);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        const key = String(this.levelIndex);
+        this.progress.stars[key] = Math.max(this.progress.stars[key] ?? 0, stars);
+        this.progress.coins += coins;
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        this.progress.best = Math.max(this.progress.best, score);
+        saveProgress(this.progress);
+      }
       this.phase = "win";
       const cleared = this.levelIndex === CAMPAIGN_LEVELS ? " Level 100 cleared! Endless mode unlocked." : "";
       this.lastResult = {
@@ -466,9 +490,11 @@ export class ClashQuestSession {
     } else {
       coins = Math.max(5, Math.floor(level.reward * 0.15));
       score = this.power;
-      this.progress.coins += coins;
-      this.progress.best = Math.max(this.progress.best, score);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        this.progress.coins += coins;
+        this.progress.best = Math.max(this.progress.best, score);
+        saveProgress(this.progress);
+      }
       this.phase = "lose";
       const reason = battle.time <= 0 ? "Time ran out." : "Your army was defeated.";
       this.lastResult = {

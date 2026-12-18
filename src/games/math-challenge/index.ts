@@ -4,7 +4,7 @@ import type { RaceAction, RaceState } from "../../core/rooms/race-room";
 import { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene } from "../../shell/RaceQuizScene";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { LIVES, TARGET, TIME_LIMIT, type MathQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -54,6 +54,11 @@ class MathChallengeGame implements GameInstance {
     else this.scene?.restartLevel();
   }
 
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -95,6 +100,20 @@ class MathChallengeGame implements GameInstance {
         ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.race || !this.scene) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Levels are not available in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

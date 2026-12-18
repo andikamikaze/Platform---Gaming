@@ -31,7 +31,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   ECON,
@@ -205,6 +205,34 @@ export class AirportEmpireScene extends Phaser.Scene {
     this.shell.hideDialog("help");
     this.session.next();
     this.sync(true);
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.session.newGame();
+    this.sync(true);
+  }
+
+  /** Loads an arbitrary level for practice; progress and best cash are never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(Number(index) || 1)));
+    this.sync(true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   openCheatDialog(): void {

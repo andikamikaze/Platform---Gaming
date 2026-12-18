@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineTicAction, OnlineTicState } from "./online";
 import { TicTacToeOnline } from "./online-controller";
@@ -39,6 +39,11 @@ class TicTacToeGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.online || !(this.scene instanceof TicTacToeScene)) return;
+    this.scene.newGame();
   }
 
   help(): void {
@@ -103,6 +108,20 @@ class TicTacToeGame implements GameInstance {
   loadState(state: unknown): void {
     if (this.online) return;
     (this.scene as TicTacToeScene).session.loadState(state);
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.online || !(this.scene instanceof TicTacToeScene)) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

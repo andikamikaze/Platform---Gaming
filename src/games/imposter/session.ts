@@ -72,6 +72,7 @@ export class ImposterSession {
 
   private progress: Progress;
   private recorded = false;
+  private practice = false;
   private readonly events: ImposterSessionEvents;
   online: ImposterOnlineBridge | null = null;
   private onlineView: OnlineImposterState | null = null;
@@ -313,6 +314,15 @@ export class ImposterSession {
     this.emitChange();
   }
 
+  /** Loads any level for practice; the match never records progress. */
+  cheatJump(index: number): void {
+    this.levelNum = Math.max(1, Math.floor(index));
+    this.attempt = 0;
+    this.beginMatch();
+    this.practice = true;
+    this.emitChange();
+  }
+
   retryLevel(): void {
     this.attempt += 1;
     this.beginMatch();
@@ -321,6 +331,17 @@ export class ImposterSession {
 
   restart(): void {
     this.retryLevel();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.onlineMode) return;
+    this.progress = defaultProgress();
+    saveProgress(this.progress);
+    this.levelNum = 1;
+    this.attempt = 0;
+    this.beginMatch();
+    this.emitChange();
   }
 
   /* --------------------------------- cheats ------------------------------- */
@@ -351,7 +372,7 @@ export class ImposterSession {
     return {
       level: this.levelNum,
       won: humanWon(this.game),
-      cheated: this.game.cheated,
+      cheated: this.game.cheated || this.practice,
       outcome: this.game.outcome ?? "imposters",
       reason: this.game.winReason,
     };
@@ -361,6 +382,7 @@ export class ImposterSession {
 
   private beginMatch(): void {
     this.recorded = false;
+    this.practice = false;
     this.revealWord = false;
     this.revealImposters = false;
     this.selectedVote = null;
@@ -400,7 +422,7 @@ export class ImposterSession {
   private finishMatch(): void {
     if (this.phase === "result") return;
     this.phase = "result";
-    if (humanWon(this.game) && !this.game.cheated && !this.recorded) {
+    if (humanWon(this.game) && !this.game.cheated && !this.practice && !this.recorded) {
       this.recorded = true;
       this.recordClear(this.levelNum);
     }

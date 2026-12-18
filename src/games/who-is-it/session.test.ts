@@ -132,4 +132,26 @@ describe("who-is-it session", () => {
     expect(session.state.phase).toBe("playing");
     expect(session.state.levelNum).toBe(3);
   });
+
+  it("wipes saved progress and starts a new campaign at level 1 on new game", () => {
+    storage.set(
+      "gamespace.v2.who-is-it",
+      JSON.stringify({ schema: 1, unlocked: 7, cleared: 6, matchBest: 4 }),
+    );
+    const session = new WhoIsItSession({}, { random: createSeededRandom(12) });
+    expect(session.unlockedLevel).toBe(7);
+    expect(session.clearedLevels).toBe(6);
+    session.start({ campaign: true, levelNum: 7 });
+    expect(session.state.levelNum).toBe(7);
+
+    session.newGame();
+    expect(session.state.phase).toBe("playing");
+    expect(session.state.campaign).toBe(true);
+    expect(session.state.levelNum).toBe(1);
+    expect(session.unlockedLevel).toBe(1);
+    expect(session.clearedLevels).toBe(0);
+    expect(session.matchBest).toBeNull();
+
+    expect(saved()).toEqual({ schema: 1, unlocked: 1, cleared: 0, matchBest: null });
+  });
 });

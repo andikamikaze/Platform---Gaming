@@ -179,6 +179,21 @@ export class WhoIsItSession {
     return this.dispatch({ type: "restart" });
   }
 
+  /** Pause menu: wipes saved progress and starts a new campaign at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.assisted = false;
+    this.toMenu();
+    this.start({ campaign: true, levelNum: 1 });
+  }
+
+  /** Marks the current run as practice: results never save progress. */
+  markPractice(): void {
+    this.assisted = true;
+  }
+
   next(): boolean {
     this.assisted = false;
     return this.dispatch({ type: "next" });

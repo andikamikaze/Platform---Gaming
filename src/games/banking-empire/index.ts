@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BankingEmpireScene } from "./scene";
 
@@ -25,6 +26,10 @@ class BankingEmpireGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -38,6 +43,10 @@ class BankingEmpireGame implements GameInstance {
   cheats(): void {
     this.shell.hideDialog("help");
     this.scene.openCheatDialog();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

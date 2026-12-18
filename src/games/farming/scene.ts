@@ -24,6 +24,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import {
@@ -320,6 +321,15 @@ export class FarmScene extends Phaser.Scene {
     this.rebuildLevel();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.session.newGame();
+    this.rebuildLevel();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     if (this.session.state.result?.win) this.session.next();
@@ -332,6 +342,25 @@ export class FarmScene extends Phaser.Scene {
     if (direction < 0) this.session.prev();
     else this.session.next();
     this.rebuildLevel();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.rebuildLevel();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   runCheat(id: Parameters<FarmSession["applyCheat"]>[0]): void {

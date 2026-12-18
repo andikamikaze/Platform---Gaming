@@ -26,8 +26,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
-import type { GameMenuData } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BARREL_Y,
@@ -47,9 +46,8 @@ import {
   makeProjs,
   minRange,
   rng,
-  shotPos,
 } from "./logic";
-import { CAMPAIGN_LEVELS } from "./levels";
+import { CAMPAIGN_LEVELS, levelConfig, levelLabel } from "./levels";
 import { MAX_LEVEL, TankCombatSession, type TankCombatResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
@@ -174,11 +172,6 @@ export class TankCombatScene extends Phaser.Scene {
   private flashMs = 0;
 
   private rolloutMs = 0;
-  private flightMs = 0;
-  private botTurnNo = -1;
-  private botElapsed = 0;
-  private botMoved = false;
-  private botFired = false;
 
   private waveKey = "";
   private dispPlayerX = 200;
@@ -186,7 +179,7 @@ export class TankCombatScene extends Phaser.Scene {
   private dispEnemies: number[] = [];
   private dispEnemyAims: number[] = [];
 
-  constructor(shell: GameShell, private readonly openMenu?: () => void) {
+  constructor(shell: GameShell) {
     super("tank-combat");
     this.shell = shell;
     this.session = new TankCombatSession({
@@ -226,10 +219,11 @@ export class TankCombatScene extends Phaser.Scene {
     this.layout();
     this.bindInput();
     this.lastFxSeq = this.session.state.fx?.id ?? 0;
-    this.lastShotSeq = this.session.state.shot?.id ?? 0;
+    this.lastShotSeq = this.session.state.shots.reduce((max, shot) => Math.max(max, shot.id), 0);
     this.lastMsgSeq = this.session.state.msg?.id ?? 0;
     this.syncDisplay(true);
     this.updateHud();
+    this.showHangar();
 
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -252,6 +246,9 @@ export class TankCombatScene extends Phaser.Scene {
     if (!frozen) {
       this.stepTimers(delta);
       this.stepPlayer(dt);
+      /* Held fire keeps shooting at the tank's reload rate. */
+      if (this.keys.has("Space") || this.shell.isControlDown(0, "fire")) this.tryFire();
+      this.session.step(dt);
     }
     this.syncDisplay(false);
     this.stepDisplay(dt);
@@ -281,7 +278,15 @@ export class TankCombatScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.restart();
     this.resetView();
-    if (this.session.state.phase === "pick") this.openMenu?.();
+    if (this.session.state.phase === "pick") this.showHangar();
+  }
+
+  /** Pause menu: wipe progress and return to the tank picker at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+    this.showHangar();
   }
 
   help(): void {
@@ -327,14 +332,9 @@ export class TankCombatScene extends Phaser.Scene {
     this.input.keyboard?.on("keyup", this.handleKeyUp, this);
   }
 
-  private myTurn(): boolean {
+  private canAct(): boolean {
     const state = this.session.state;
-    return (
-      state.phase === "battle" &&
-      state.turn === 0 &&
-      !this.shell.isPaused() &&
-      !this.shell.isDialogOpen()
-    );
+    return state.phase === "battle" && !this.shell.isPaused() && !this.shell.isDialogOpen();
   }
 
   private toWorld(px: number, py: number): { x: number; y: number } {
@@ -345,15 +345,14 @@ export class TankCombatScene extends Phaser.Scene {
   private aimFromPointer(pointer: Phaser.Input.Pointer): void {
     const state = this.session.state;
     const player = state.player;
-    if (!this.myTurn() || !player) return;
+    if (!this.canAct() || !player) return;
     const world = this.toWorld(pointer.x, pointer.y);
     const a = Math.atan2(BARREL_Y - world.y, world.x - player.x);
     if (a > 0.03) this.session.pose(player.x, a);
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
-    if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
-    if (!this.myTurn()) return;
+    if (!this.canAct()) return;
     this.aimFromPointer(pointer);
     if (pointer.wasTouch) {
       this.dragging = true;
@@ -400,10 +399,6 @@ export class TankCombatScene extends Phaser.Scene {
         event.preventDefault();
         this.tryFire();
         break;
-      case "KeyE":
-        event.preventDefault();
-        this.tryEnd();
-        break;
       default:
         break;
     }
@@ -415,18 +410,11 @@ export class TankCombatScene extends Phaser.Scene {
 
   private pollPad(): void {
     if (this.shell.consumePress(0, "fire")) this.tryFire();
-    if (this.shell.consumePress(0, "end")) this.tryEnd();
   }
 
   private tryFire(): void {
-    if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
-    if (this.session.state.phase !== "battle" || this.session.state.turn !== 0) return;
+    if (!this.canAct()) return;
     this.session.fire();
-  }
-
-  private tryEnd(): void {
-    if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
-    this.session.endTurn();
   }
 
   private togglePad(): void {
@@ -440,7 +428,7 @@ export class TankCombatScene extends Phaser.Scene {
   private stepPlayer(dt: number): void {
     const state = this.session.state;
     const player = state.player;
-    if (state.phase !== "battle" || state.turn !== 0 || !player) return;
+    if (state.phase !== "battle" || !player) return;
     const spec = TANKS[player.veh];
     const left = this.keys.has("KeyA") || this.keys.has("ArrowLeft") || this.shell.isControlDown(0, "left");
     const right = this.keys.has("KeyD") || this.keys.has("ArrowRight") || this.shell.isControlDown(0, "right");
@@ -449,50 +437,21 @@ export class TankCombatScene extends Phaser.Scene {
     const mv = (right ? 1 : 0) - (left ? 1 : 0);
     let x = player.x;
     let aim = player.aim;
-    if (mv !== 0) x += mv * spec.fuel * 1.35 * dt;
+    if (mv !== 0) x += mv * spec.speed * 1.35 * dt;
     if (up) aim += 1.25 * dt;
     if (down) aim -= 1.25 * dt;
     if (mv !== 0 || up || down) this.session.pose(x, aim);
   }
 
   private stepTimers(delta: number): void {
-    const state = this.session.state;
-    if (state.phase === "rollout") {
-      this.rolloutMs += delta;
-      if (this.rolloutMs >= ROLLOUT_MS) {
-        this.rolloutMs = 0;
-        this.session.beginBattle();
-      }
+    if (this.session.state.phase !== "rollout") {
+      this.rolloutMs = 0;
       return;
     }
-    this.rolloutMs = 0;
-    if (state.phase === "flight") {
-      this.flightMs += delta;
-      const shot = state.shot;
-      const wait = shot ? shot.dur * 1000 * (shot.slow ? 2.2 : 1) + 150 : 160;
-      if (this.flightMs >= wait) {
-        this.flightMs = 0;
-        this.session.resolve();
-      }
-      return;
-    }
-    this.flightMs = 0;
-    if (state.phase === "battle" && state.turn === 1) {
-      if (this.botTurnNo !== state.turnNo) {
-        this.botTurnNo = state.turnNo;
-        this.botElapsed = 0;
-        this.botMoved = false;
-        this.botFired = false;
-      }
-      this.botElapsed += delta;
-      if (!this.botMoved && this.botElapsed >= 700) {
-        this.botMoved = true;
-        this.session.botManeuver();
-      }
-      if (!this.botFired && this.botElapsed >= 1500) {
-        this.botFired = true;
-        this.session.botFire();
-      }
+    this.rolloutMs += delta;
+    if (this.rolloutMs >= ROLLOUT_MS) {
+      this.rolloutMs = 0;
+      this.session.beginBattle();
     }
   }
 
@@ -516,22 +475,25 @@ export class TankCombatScene extends Phaser.Scene {
     let target = this.cam;
     if (state.phase === "rollout") {
       target = this.dispPlayerX - 240;
-    } else if (state.phase === "flight" && state.shot) {
-      const shot = state.shot;
-      const p = shot.projs[0];
-      if (p) {
-        const elapsed = this.flightMs / 1000 / (shot.slow ? 2.2 : 1);
-        target = shotPos(p, Math.min(elapsed, shot.dur)).x - 320;
-      }
-    } else if (state.phase === "battle") {
-      target = state.turn === 0 ? this.dispPlayerX - 260 : (this.dispEnemies[state.activeEnemy] ?? 1200) - 380;
+    } else if (state.player) {
+      /* Frame the player and the nearest live enemy so neither leaves the view. */
+      let nearest: number | null = null;
+      state.enemies.forEach((e, i) => {
+        if (e.hp <= 0) return;
+        const x = this.dispEnemies[i] ?? e.x;
+        if (nearest === null || Math.abs(x - this.dispPlayerX) < Math.abs(nearest - this.dispPlayerX)) {
+          nearest = x;
+        }
+      });
+      const mid = nearest === null ? this.dispPlayerX : (this.dispPlayerX + nearest) / 2;
+      target = mid - VIEW_W / 2;
     }
     this.cam += (clamp(target, 0, WORLD_W - VIEW_W) - this.cam) * (1 - Math.exp(-dt * 3.2));
   }
 
   private syncDisplay(force: boolean): void {
     const state = this.session.state;
-    const key = `${state.wave}:${state.turnNo}`;
+    const key = `${state.wave}`;
     const changed = key !== this.waveKey;
     if (changed) this.waveKey = key;
     if (changed && state.phase === "rollout") {
@@ -581,11 +543,11 @@ export class TankCombatScene extends Phaser.Scene {
   }
 
   private spawnMuzzle(): void {
-    const shot = this.session.state.shot;
-    if (!shot || shot.id === this.lastShotSeq) return;
-    this.lastShotSeq = shot.id;
-    const p = shot.projs[0];
-    if (p) {
+    for (const shot of this.session.state.shots) {
+      if (shot.id <= this.lastShotSeq) continue;
+      this.lastShotSeq = shot.id;
+      const p = shot.projs[0];
+      if (!p) continue;
       this.effects.push({
         x: p.x,
         y: p.y,
@@ -600,12 +562,10 @@ export class TankCombatScene extends Phaser.Scene {
   private resetView(): void {
     this.effects = [];
     this.lastFxSeq = this.session.state.fx?.id ?? 0;
-    this.lastShotSeq = this.session.state.shot?.id ?? 0;
+    this.lastShotSeq = this.session.state.shots.reduce((max, shot) => Math.max(max, shot.id), 0);
     this.lastMsgSeq = this.session.state.msg?.id ?? 0;
     this.toastUntil = 0;
     this.rolloutMs = 0;
-    this.flightMs = 0;
-    this.botTurnNo = -1;
     this.waveKey = "";
     this.bgKey = "";
     this.syncDisplay(true);
@@ -614,46 +574,148 @@ export class TankCombatScene extends Phaser.Scene {
 
   /* -------------------------------- dialogs ------------------------------- */
 
-  menuData(): GameMenuData {
-    const actions: GameMenuData["actions"] = [];
-    for (const key of PICKABLE) {
-      const spec = TANKS[key];
-      actions.push({
-        id: `tank-${key}`,
-        label: spec.label,
-        hint: `HP ${Math.round(spec.hp * P_HP)} · DMG ${Math.round(spec.dmg * P_DMG)}${
-          spec.salvo > 1 ? " ×2" : ""
-        } · range ${Math.round(minRange(key))}-${spec.rng}`,
-        onSelect: () => this.startRun(key),
-      });
-    }
-    actions.push({ id: "random", label: "Random tank", primary: true, onSelect: () => this.randomPick() });
-    actions.push({ id: "help", label: "How to play", keepOpen: true, onSelect: () => this.help() });
+  /** Tank bay: an OS 9x list view over the battlefield, same chrome as the airplane hangar. */
+  private showHangar(): void {
+    const session = this.session;
+    const selected: TankKey = session.state.pick ?? "medium";
+    const spec = TANKS[selected];
+    const stat = (label: string, value: string): HTMLElement =>
+      h("span", { class: "craft-stat" }, h("span", { class: "craft-stat-key", text: `${label} ` }), value);
 
-    const unlocked = this.session.unlocked;
-    return {
-      eyebrow: "Arcade",
-      title: "Tank Combat",
-      tagline:
-        "Artillery tank duel: pick a tank, arc shells across the battlefield and clear 100 curated campaign levels, then endless 101+.",
-      badges: ["Vs Bot"],
-      stats: [
-        { label: "LEVEL", value: String(unlocked) },
-        { label: "BEST", value: String(this.session.bestScore) },
+    const rows = PICKABLE.map((key) => {
+      const tank = TANKS[key];
+      const on = key === selected;
+      return h(
+        "button",
+        {
+          class: `craft-row${on ? " selected" : ""}`,
+          type: "button",
+          "aria-pressed": on ? "true" : "false",
+          onclick: () => {
+            session.pick(key);
+            this.showHangar();
+          },
+        },
+        this.tankThumb(key),
+        h("span", { class: "craft-name", text: tank.label }),
+        h("span", { class: "craft-special", text: tank.trait }),
+        stat("HP", String(Math.round(tank.hp * P_HP))),
+        stat("ARM", String(tank.armor)),
+        stat("DMG", String(Math.round(tank.dmg * P_DMG))),
+        stat("RNG", String(tank.rng)),
+        stat("RATE", `${tank.rate}s`),
+        h("span", { class: "craft-flag", "aria-hidden": on ? "false" : "true", text: on ? "SELECTED" : "" }),
+      );
+    });
+
+    this.shell.showDialog("hangar", {
+      title: `Tank bay - ${levelConfig(session.levelIndex).name}`,
+      wide: true,
+      body: h(
+        "div",
+        { class: "craft-picker" },
+        h(
+          "div",
+          { class: "craft-meta" },
+          h("span", {}, h("b", { text: "LEVEL" }), ` ${levelLabel(session.levelIndex)}`),
+          h("span", {}, h("b", { text: "UNLOCKED" }), ` ${session.unlocked}`),
+          h("span", {}, h("b", { text: "BEST" }), ` ${session.bestScore}`),
+          h("span", {}, h("b", { text: "CLEARS" }), ` ${session.clears}`),
+        ),
+        h("p", { class: "craft-hint", text: "Pick a tank, then roll out." }),
+        h(
+          "div",
+          { class: "craft-table", role: "group", "aria-label": "Tanks" },
+          h(
+            "div",
+            { class: "craft-head", "aria-hidden": "true" },
+            h("span", { text: "" }),
+            h("span", { text: "Tank" }),
+            h("span", { text: "Trait" }),
+            h("span", { text: "HP" }),
+            h("span", { text: "ARM" }),
+            h("span", { text: "DMG" }),
+            h("span", { text: "RNG" }),
+            h("span", { text: "RATE" }),
+            h("span", { text: "Status" }),
+          ),
+          ...rows,
+        ),
+        h(
+          "p",
+          { class: "craft-note" },
+          h("b", { text: "SELECTED" }),
+          ` ${spec.label} \u00b7 HULL ${Math.round(spec.hp * P_HP)} \u00b7 DMG ${Math.round(spec.dmg * P_DMG)} \u00b7 RANGE ${Math.round(minRange(selected))}-${spec.rng}`,
+        ),
+      ),
+      actions: [
+        {
+          label: "Random tank",
+          close: false,
+          onClick: () => {
+            this.session.pick(this.randomPick());
+            this.showHangar();
+          },
+        },
+        { label: "Roll out", variant: "primary", onClick: () => this.rollOut() },
       ],
-      actions,
-      note: `Campaign level ${unlocked}${unlocked > CAMPAIGN_LEVELS ? " (endless)" : ""} · pilih tank untuk roll out.`,
+    });
+  }
+
+  /** Side-view tank portrait for the hangar rows, stamped in the cart's skin colours. */
+  private tankThumb(veh: TankKey): HTMLCanvasElement {
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.className = "sprite-thumb";
+    canvas.width = 22 * scale;
+    canvas.height = 10 * scale;
+    canvas.setAttribute("aria-hidden", "true");
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext("2d");
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) return canvas;
+    const g = ctx;
+    const skin = TANK_SKINS[veh];
+    const paint = (x: number, y: number, w: number, h: number, color: number): void => {
+      g.fillStyle = hex(color);
+      g.fillRect(x * scale, y * scale, w * scale, h * scale);
     };
+
+    /* Contact shadow, treads and road wheels. */
+    paint(2, 9, 19, 1, VGA.black);
+    paint(1, 7, 20, 3, VGA.black);
+    paint(2, 8, 18, 1, MIX.inkMuted);
+    for (let x = 3; x < 19; x += 4) paint(x, 7, 2, 3, skin.dark);
+    for (let x = 4; x < 18; x += 6) paint(x, 8, 3, 2, VGA.gray);
+
+    /* Hull slab with a lit top edge and a dark skirt. */
+    paint(3, 4, 16, 4, skin.base);
+    paint(4, 4, 14, 1, skin.light);
+    paint(3, 7, 16, 1, skin.dark);
+    paint(18, 5, 2, 2, skin.dark);
+
+    /* Turret and the aimed barrel. */
+    paint(8, 1, 7, 4, skin.base);
+    paint(8, 1, 7, 1, skin.light);
+    paint(8, 4, 7, 1, skin.dark);
+    paint(10, 2, 3, 2, skin.dark);
+    paint(15, 2, 5, 1, skin.dark);
+    paint(15, 1, 4, 1, skin.light);
+
+    return canvas;
   }
 
-  private randomPick(): void {
-    const key = PICKABLE[Math.floor(this.session.random() * PICKABLE.length)] ?? "medium";
-    this.startRun(key);
+  private randomPick(): TankKey {
+    return PICKABLE[Math.floor(this.session.random() * PICKABLE.length)] ?? "medium";
   }
 
-  private startRun(veh: TankKey): void {
-    this.shell.hideDialog("result");
-    this.session.begin(veh);
+  private rollOut(): void {
+    const veh = this.session.state.pick ?? "medium";
+    this.shell.hideDialog("hangar");
+    if (!this.session.begin(veh)) return;
     this.resetView();
   }
 
@@ -679,65 +741,30 @@ export class TankCombatScene extends Phaser.Scene {
               this.session.cheatSkip();
             }),
           ]),
-          cheatSection("levels", "Levels", [
-            cheatAction("previous", "Previous level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(this.session.levelIndex - 1);
-            }),
-            cheatAction("next", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(this.session.levelIndex + 1);
-            }),
-            cheatAction("pick", "Pick level...", () => {
-              this.shell.hideDialog("cheats");
-              this.showLevelsDialog();
-            }),
-          ]),
         ],
       };
     });
   }
 
-  private showLevelsDialog(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: MAX_LEVEL,
-      value: String(this.session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} handcrafted levels, then the deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best score: ${this.session.bestScore}. Clears: ${this.session.clears}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
-  }
-
-  private loadLevel(index: number): void {
+  loadLevel(index: number): void {
     this.shell.hideDialog("levels");
     this.shell.hideDialog("start");
     this.shell.hideDialog("result");
     if (index < 1 || !this.session.load(index)) return;
     this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      max: MAX_LEVEL,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   private nextLevel(): void {
@@ -756,11 +783,13 @@ export class TankCombatScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.newRun();
     this.resetView();
-    this.openMenu?.();
+    this.showHangar();
   }
 
   private closeDialogs(): void {
-    for (const name of ["start", "help", "cheats", "levels", "result"]) this.shell.hideDialog(name);
+    for (const name of ["hangar", "start", "help", "cheats", "levels", "result"]) {
+      this.shell.hideDialog(name);
+    }
   }
 
   private helpBody(): HTMLElement {
@@ -770,18 +799,17 @@ export class TankCombatScene extends Phaser.Scene {
     return h(
       "div",
       {},
-      section("Turn rules", [
-        "A coin toss decides who moves first in every level.",
-        "Each turn you may drive (limited by the tank's fuel), aim freely, then one shot ends the turn.",
-        "The Skip button passes the turn without firing so you can reposition.",
+      section("Realtime rules", [
+        "Both sides act at once: drive freely while every enemy reloads and fires on its own clock.",
+        "Your gun reloads between shots - each tank has its own rate. Shells fly live, so moving dodges them.",
+        "Destroy every enemy tank to clear the level; your tank being destroyed ends the run.",
       ]),
       section("Controls - desktop", [
         "A/D or arrows drive, W/S or up/down adjust the barrel, the mouse aims.",
-        "Space or click fires, E ends the turn, H help, C cheats, P pause, R restart, B toggles the pad.",
+        "Space or click fires, H help, C cheats, P pause, R restart, B toggles the pad.",
       ]),
       section("Controls - touch", [
         "Hold the left/right pad buttons to drive, up/down to adjust the barrel, drag the arena to aim, then tap FIRE.",
-        "END passes the turn without firing.",
       ]),
       section("Tips", [
         "The dotted line previews your shell: gravity pulls it down.",
@@ -1149,21 +1177,19 @@ export class TankCombatScene extends Phaser.Scene {
 
   private drawEnemies(g: Phaser.GameObjects.Graphics): void {
     const state = this.session.state;
-    const botActive = state.turn === 1 && (state.phase === "battle" || state.phase === "flight");
     state.enemies.forEach((enemy: EnemyState, i: number) => {
       if (enemy.hp <= 0) return;
       const x = this.dispEnemies[i] ?? enemy.x;
       const aim = this.dispEnemyAims[i] ?? enemy.aim;
-      const active = botActive && i === state.activeEnemy;
-      if (enemy.type === "bunker") this.drawBunker(g, x, aim, enemy.hp / enemy.maxHp, active);
-      else this.drawTank(g, x, aim, -1, enemy.type, enemy.hp / enemy.maxHp, { elite: enemy.elite, active });
+      if (enemy.type === "bunker") this.drawBunker(g, x, aim, enemy.hp / enemy.maxHp, false);
+      else this.drawTank(g, x, aim, -1, enemy.type, enemy.hp / enemy.maxHp, { elite: enemy.elite });
     });
   }
 
   private drawPlayer(g: Phaser.GameObjects.Graphics): void {
     const player = this.session.state.player;
     if (!player) return;
-    const active = this.session.state.phase === "battle" && this.session.state.turn === 0;
+    const active = this.session.state.phase === "battle";
     this.drawTank(g, this.dispPlayerX, this.dispPlayerAim, 1, player.veh, player.hp / Math.max(1, player.maxHp), {
       mine: true,
       active,
@@ -1398,7 +1424,7 @@ export class TankCombatScene extends Phaser.Scene {
   private drawAimGuide(g: Phaser.GameObjects.Graphics): void {
     const state = this.session.state;
     const player = state.player;
-    if (state.phase !== "battle" || state.turn !== 0 || !player) return;
+    if (state.phase !== "battle" || !player) return;
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
     const s = this.projection.s;
     const p = makeProjs(player.x, player.aim, 1, player.veh)[0];
@@ -1464,38 +1490,28 @@ export class TankCombatScene extends Phaser.Scene {
   }
 
   private drawShot(g: Phaser.GameObjects.Graphics): void {
-    const state = this.session.state;
-    const shot = state.shot;
-    if (state.phase !== "flight" || !shot) return;
+    const shots = this.session.state.shots;
+    if (shots.length === 0) return;
     const s = this.projection.s;
-    const elapsed = this.flightMs / 1000 / (shot.slow ? 2.2 : 1);
-    if (elapsed > shot.dur + 0.05) return;
-    const t = Math.min(elapsed, shot.dur);
-    const color = shot.side === 0 ? VGA.yellow : VGA.red;
-    const dark = shot.side === 0 ? VGA.olive : VGA.maroon;
-    for (const p of shot.projs) {
-      const pos = shotPos(p, t);
-      const prev = shotPos(p, Math.max(0, t - 0.02));
-      pixelLine(
-        g,
-        this.px(prev.x),
-        this.py(prev.y),
-        this.px(pos.x),
-        this.py(pos.y),
-        dark,
-        Math.max(1, Math.round(2 * s)),
-      );
-      for (let k = 5; k >= 0; k -= 1) {
-        const q = shotPos(p, Math.max(0, t - k * 0.018));
-        const size = Math.max(1, Math.round((k === 0 ? 4 : k < 3 ? 3 : 2) * s));
+    for (const shot of shots) {
+      const color = shot.side === 0 ? VGA.yellow : VGA.red;
+      const dark = shot.side === 0 ? VGA.olive : VGA.maroon;
+      for (const p of shot.projs) {
+        const x = this.px(p.x);
+        const y = this.py(p.y);
+        const tx = this.px(p.x - p.vx * 0.03);
+        const ty = this.py(p.y - p.vy * 0.03);
+        pixelLine(g, tx, ty, x, y, dark, Math.max(1, Math.round(2 * s)));
+        const size = Math.max(1, Math.round(3 * s));
         pixelRect(
           g,
-          Math.round(this.px(q.x) - size / 2),
-          Math.round(this.py(q.y) - size / 2),
+          Math.round(x) - Math.floor(size / 2),
+          Math.round(y) - Math.floor(size / 2),
           size,
           size,
-          k === 0 ? VGA.white : k < 3 ? color : dark,
+          color,
         );
+        pixelRect(g, Math.round(x) - 1, Math.round(y) - 1, 2, 2, VGA.white);
       }
     }
   }
@@ -1737,13 +1753,11 @@ export class TankCombatScene extends Phaser.Scene {
     const state = this.session.state;
     if (state.phase === "pick") return "H HELP  C CHEATS";
     if (state.phase === "rollout") return "A/D DRIVE  W/S AIM";
-    if (state.phase === "flight") return "SHELL IN FLIGHT";
     if (state.phase === "clear") return "LEVEL CLEAR";
     if (state.phase === "over") return "TANK DESTROYED";
-    if (state.turn === 1) return "ENEMY TURN - HOLD POSITION";
     const wide = VIEW_W * this.projection.s >= 460;
-    if (this.padVisible) return wide ? "DRAG AIM  TAP FIRE  END PASSES" : "DRAG AIM  TAP FIRE";
-    return wide ? "A/D DRIVE  W/S AIM  SPACE FIRE  E END" : "A/D DRIVE  W/S AIM  FIRE";
+    if (this.padVisible) return "DRAG AIM  TAP FIRE";
+    return wide ? "A/D DRIVE  W/S AIM  SPACE FIRE" : "A/D DRIVE  W/S AIM  FIRE";
   }
 
   private readoutLabel(): string {
@@ -1751,12 +1765,11 @@ export class TankCombatScene extends Phaser.Scene {
     const player = state.player;
     if (state.phase === "pick" || !player) return "PICK A TANK";
     if (state.phase === "rollout") return "ROLL OUT";
-    if (state.phase === "flight") return "IN FLIGHT";
     if (state.phase === "clear") return "CLEAR";
     if (state.phase === "over") return "DESTROYED";
-    if (state.turn === 1) return "ENEMY TURN";
     const deg = Math.round((player.aim * 180) / Math.PI);
-    return `AIM ${deg}\u00b0  FUEL ${this.fuelText()}`;
+    const gun = state.fireCd > 0 ? `RELOAD ${state.fireCd.toFixed(1)}s` : "READY";
+    return `AIM ${deg}\u00b0  ${gun}`;
   }
 
   private drawTexts(): void {
@@ -1815,20 +1828,11 @@ export class TankCombatScene extends Phaser.Scene {
     this.shell.setChip("level", this.session.endless ? `E${state.wave}` : `${state.wave}/${CAMPAIGN_LEVELS}`);
     this.shell.setChip("tank", player ? TANKS[player.veh].label : "\u2014");
     this.shell.setChip("hp", player ? `${Math.max(0, Math.round(player.hp))}/${player.maxHp}` : "-");
-    this.shell.setChip("fuel", this.fuelText());
+    this.shell.setChip("shells", String(state.shots.filter((shot) => shot.side === 0).length));
     this.shell.setChip("enemies", String(state.enemies.filter((e) => e.hp > 0).length));
     this.shell.setChip("score", String(state.score));
     this.shell.setChip("best", String(this.session.bestScore));
     this.shell.setChip("status", this.statusText());
-  }
-
-  private fuelText(): string {
-    const state = this.session.state;
-    const player = state.player;
-    if (!player) return "100%";
-    if (state.phase !== "battle" || state.turn !== 0) return "100%";
-    const frac = 1 - Math.abs(player.x - state.turnStartX) / Math.max(1, TANKS[player.veh].fuel);
-    return `${Math.round(clamp(frac, 0, 1) * 100)}%`;
   }
 
   private statusText(): string {
@@ -1839,14 +1843,12 @@ export class TankCombatScene extends Phaser.Scene {
         return "Pick a tank";
       case "rollout":
         return "Rolling out";
-      case "flight":
-        return "Shell in flight";
       case "clear":
         return "Level clear";
       case "over":
         return "Tank destroyed";
       case "battle":
-        return state.turn === 0 ? "Your turn - aim & fire" : "Enemy aiming";
+        return state.fireCd > 0 ? "Reloading" : "Engage - move, aim & fire";
       default:
         return "Ready";
     }

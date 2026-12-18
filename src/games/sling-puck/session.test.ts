@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PUCK_RADIUS, SPEED_CAP, gapTargets, lineClear } from "./logic";
 import { SlingPuckSession } from "./session";
+
+const KEY = "gamespace.v2.sling-puck";
 
 function seeded(): () => number {
   let state = 7;
@@ -32,6 +35,10 @@ function perfectShot(session: SlingPuckSession): boolean {
 }
 
 describe("sling-puck session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or round events from the constructor", () => {
     const onHud = vi.fn();
     const onRoundEnd = vi.fn();
@@ -90,5 +97,35 @@ describe("sling-puck session", () => {
     }
     expect(session.phase).toBe("over");
     expect(session.winner).toBe(1);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 5, bestTime: 12.5, wins: 4, losses: 3 }),
+    );
+    const session = new SlingPuckSession({}, seeded());
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(5);
+    expect(session.bestTime).toBe(12.5);
+    expect(session.score).toEqual({ wins: 4, losses: 3 });
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestTime).toBeNull();
+    expect(session.score).toEqual({ wins: 0, losses: 0 });
+    expect(session.phase).toBe("playing");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestTime?: number | null;
+      wins?: number;
+      losses?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestTime).toBeNull();
+    expect(stored.wins).toBe(0);
+    expect(stored.losses).toBe(0);
   });
 });

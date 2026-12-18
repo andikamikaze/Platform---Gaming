@@ -63,6 +63,7 @@ export class OddOneOutSession {
   private deadline: number;
   private frozenLeft: number;
   private pausedAt: number | null = null;
+  private practice = false;
   private readonly now: () => number;
 
   constructor(options: OddOneOutSessionOptions = {}) {
@@ -108,10 +109,26 @@ export class OddOneOutSession {
     this.frozenLeft = this.level.timerMs;
     this.deadline = this.now() + this.level.timerMs;
     this.pausedAt = null;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; cleared rounds never save progress. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = 0;
+    this.cheated = false;
+    this.start(1);
   }
 
   retry(): void {
@@ -224,6 +241,7 @@ export class OddOneOutSession {
   }
 
   private persistClear(level: number): void {
+    if (this.practice) return;
     if (level <= CAMPAIGN_LEVELS) {
       this.progress.highestCleared = Math.max(this.progress.highestCleared, level);
     } else {

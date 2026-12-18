@@ -109,6 +109,7 @@ export class CatsWarsSession {
   private readonly events: CatsWarsSessionEvents;
   private accumulator = 0;
   private tallied = false;
+  private practice = false;
 
   constructor(events: CatsWarsSessionEvents = {}, deps: CatsWarsSessionDeps = {}) {
     this.events = events;
@@ -174,10 +175,26 @@ export class CatsWarsSession {
     this.state = this.createState();
     this.accumulator = 0;
     this.tallied = false;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
+    return true;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -350,14 +367,16 @@ export class CatsWarsSession {
             : "Your team is down"
           : "Draw";
 
-    if (won) {
-      this.progress.wins += 1;
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.level = Math.max(this.progress.level, Math.min(MAX_LEVEL, this.levelIndex + 1));
-    } else {
-      this.progress.losses += 1;
+    if (!this.practice) {
+      if (won) {
+        this.progress.wins += 1;
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.level = Math.max(this.progress.level, Math.min(MAX_LEVEL, this.levelIndex + 1));
+      } else {
+        this.progress.losses += 1;
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onResult?.({

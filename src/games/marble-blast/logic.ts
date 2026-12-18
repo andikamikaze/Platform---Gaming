@@ -278,23 +278,46 @@ export function pickColor(
 }
 
 /**
- * Builds the incoming marble stream as shuffled same-colour pairs. Per-colour
- * totals stay multiples of 3, so the chain can always be fully cleared.
+ * Builds the incoming marble stream: every colour appears exactly its count
+ * times, interleaved smoothly instead of dealt as same-colour pairs. Uses
+ * smooth weighted round-robin (weight = colour count) with random tie-breaks,
+ * and avoids three of a colour in a row while another colour is available.
+ * Per-colour totals stay multiples of 3, so the chain can always be cleared.
  */
 export function genQueue(rnd: RandomFn, counts: readonly number[]): number[] {
-  const pool: number[] = [];
-  counts.forEach((count, color) => {
-    for (let k = 0; k < count / 2; k += 1) pool.push(color);
-  });
+  const weights = counts.map((count) => Math.max(0, Math.floor(count)));
+  const total = weights.reduce((sum, count) => sum + count, 0);
+  const remaining = weights.slice();
+  const current = weights.map(() => 0);
   const out: number[] = [];
   let last = -1;
-  while (pool.length > 0) {
-    let options = pool.filter((color) => color !== last);
-    if (options.length === 0) options = pool;
-    const color = options[Math.floor(rnd() * options.length)] ?? options[0] ?? 0;
-    pool.splice(pool.indexOf(color), 1);
-    out.push(color, color);
-    last = color;
+  let beforeLast = -1;
+  const isTriple = (color: number): boolean => color === last && color === beforeLast;
+
+  for (let n = 0; n < total; n += 1) {
+    for (let c = 0; c < current.length; c += 1) current[c] = (current[c] ?? 0) + (weights[c] ?? 0);
+    const options = current
+      .map((value, color) => ({ color, value }))
+      .filter((entry) => (remaining[entry.color] ?? 0) > 0)
+      .sort((a, b) => b.value - a.value);
+    if (options.length === 0) break;
+    const top = options[0]?.value ?? 0;
+    const tied = options.filter((entry) => entry.value === top);
+    let pool = tied.filter((entry) => !isTriple(entry.color));
+    if (pool.length === 0) {
+      const best = options.find((entry) => !isTriple(entry.color));
+      if (best) {
+        pool = options.filter((entry) => entry.value === best.value && !isTriple(entry.color));
+      }
+    }
+    if (pool.length === 0) pool = tied;
+    const picked = pool[Math.floor(rnd() * pool.length)] ?? pool[0];
+    if (!picked) break;
+    out.push(picked.color);
+    remaining[picked.color] = (remaining[picked.color] ?? 0) - 1;
+    current[picked.color] = (current[picked.color] ?? 0) - total;
+    beforeLast = last;
+    last = picked.color;
   }
   return out;
 }
@@ -552,7 +575,9 @@ export function passTurn(model: MarbleModel): void {
   const rnd: RandomFn = () => nextRandom(model.rng);
   if (present.length > 0) {
     if (!present.includes(shot.cur)) shot.cur = pickColor(rnd, model.balls, model.queue);
-    if (!present.includes(shot.next)) shot.next = pickColor(rnd, model.balls, model.queue, shot.cur);
+    if (!present.includes(shot.next) || shot.next === shot.cur) {
+      shot.next = pickColor(rnd, model.balls, model.queue, shot.cur);
+    }
   }
   model.phase = "aim";
 }
@@ -590,7 +615,7 @@ export function fireShot(model: MarbleModel, angle: number): boolean {
   };
   model.shots.cur = model.shots.next;
   const rnd: RandomFn = () => nextRandom(model.rng);
-  model.shots.next = pickColor(rnd, model.balls, model.queue);
+  model.shots.next = pickColor(rnd, model.balls, model.queue, model.shots.cur);
   model.shotsFired += 1;
   model.combo = 0;
   model.lastOwner = 0;

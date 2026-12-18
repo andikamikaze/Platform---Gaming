@@ -75,6 +75,8 @@ export class ArrowMazeSession {
   private progress: Progress;
   private lastSecond = -1;
   private readonly events: ArrowMazeEvents;
+  /** True after a cheat jump; such runs never save progress or best score. */
+  private practice = false;
 
   constructor(events: ArrowMazeEvents = {}) {
     this.events = events;
@@ -114,6 +116,13 @@ export class ArrowMazeSession {
     this.phase = "play";
     this.reason = "";
     this.lastSecond = Math.ceil(this.timeLeft);
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or best score. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Retries the current board, keeping the match score and cheat toggles. */
@@ -126,6 +135,13 @@ export class ArrowMazeSession {
     this.score = 0;
     this.cheats = { freeze: false, reveal: false, safe: false };
     this.start(1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.restartCampaign();
   }
 
   next(): void {
@@ -158,9 +174,11 @@ export class ArrowMazeSession {
       if (outcome.cleared) {
         this.score += 25;
         this.phase = "clear";
-        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-        this.bumpBest();
-        this.save();
+        if (!this.practice) {
+          this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+          this.bumpBest();
+          this.save();
+        }
         this.events.onHud?.();
         this.events.onWin?.({
           level: this.levelIndex,
@@ -233,12 +251,13 @@ export class ArrowMazeSession {
   }
 
   private bumpBest(): void {
-    if (this.score <= this.progress.bestScore) return;
+    if (this.practice || this.score <= this.progress.bestScore) return;
     this.progress.bestScore = this.score;
     this.save();
   }
 
   private save(): void {
+    if (this.practice) return;
     saveProgress(this.progress);
   }
 }

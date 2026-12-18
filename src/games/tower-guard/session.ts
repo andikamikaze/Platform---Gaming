@@ -121,6 +121,7 @@ export class TowerGuardSession {
 
   private progress: Progress;
   private readonly events: TowerGuardEvents;
+  private practice = false;
   private reported = false;
   private accumulator = 0;
   private shots: Shot[] = [];
@@ -210,7 +211,7 @@ export class TowerGuardSession {
 
   /* ------------------------------ lifecycle ------------------------------- */
 
-  start(index: number): void {
+  start(index: number, practice = false): void {
     const level = Math.max(1, Math.floor(Number(index) || 1));
     this.levelIndex = level;
     this.state = newMatch(levelData(level), level);
@@ -218,8 +219,17 @@ export class TowerGuardSession {
     this.accumulator = 0;
     this.shots = [];
     this.speed = 1;
-    this.progress.last = level;
-    saveProgress(this.progress);
+    this.practice = practice;
+    if (!practice) {
+      this.progress.last = level;
+      saveProgress(this.progress);
+    }
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    this.start(index, true);
+    this.state.cheatsUsed = true;
   }
 
   restart(): void {
@@ -236,6 +246,14 @@ export class TowerGuardSession {
 
   load(index: number): void {
     this.start(index);
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. No-op online. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   /* ------------------------------- actions -------------------------------- */
@@ -350,7 +368,7 @@ export class TowerGuardSession {
       this.progress.wins += 1;
       this.progress.last = this.levelIndex + 1;
       saveProgress(this.progress);
-    } else if (!win) {
+    } else if (!win && !this.practice) {
       this.progress.losses += 1;
       saveProgress(this.progress);
     }

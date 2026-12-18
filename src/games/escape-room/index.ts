@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { CheatKey } from "./session";
 import { EscapeRoomScene } from "./scene";
@@ -38,6 +38,10 @@ class EscapeRoomGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -69,6 +73,10 @@ class EscapeRoomGame implements GameInstance {
     });
   }
 
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
   destroy(): void {}
 }
 
@@ -95,6 +103,7 @@ function helpBody(): HTMLElement {
       "Petunjuk tersembunyi di jam, buku, bunga, poster dan wadah terkunci; baca di Catatan.",
       "Kunci ada di karpet/sofa/sampah. Obeng, linggis dan senter UV dari wadah.",
       "Urutan petunjuk tersimpan di lukisan atau wadah tertentu.",
+      "Ruangan bertema punya teka-teki: selesaikan dulu untuk membuka petunjuknya.",
       "Setiap aksi memakai 1 AP; salah kode −2 AP. Tombol Akhiri memulihkan AP.",
     ]),
     section("Kampanye", [
@@ -119,6 +128,7 @@ export const escapeRoomGame: GameDefinition = {
     pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1" },
+      { key: "room", label: "RUANGAN", initial: "-" },
       { key: "round", label: "RONDE", initial: "1/30" },
       { key: "ap", label: "AP", initial: "3" },
       { key: "best", label: "BEST", initial: "—" },

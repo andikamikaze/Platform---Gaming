@@ -173,6 +173,21 @@ export class PaperIoSession {
     if (this.canNavigate(this.levelIndex - 1)) this.start(this.levelIndex - 1);
   }
 
+  /** Loads any level for practice; results never save progress or bests. */
+  cheatJump(index: number): void {
+    this.begin(index, true);
+    this.events.onHud?.();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    for (const key of CHEAT_KEYS) this.cheatState[key] = false;
+    this.begin(1);
+    this.events.onHud?.();
+  }
+
   setDirection(dir: Dir): void {
     this.wantDir = dir;
   }
@@ -235,11 +250,14 @@ export class PaperIoSession {
     this.events.onHud?.();
   }
 
-  private begin(index: number): void {
-    const level = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
+  private begin(index: number, practice = false): void {
+    const cap = practice ? UNLOCKED_CAP : this.progress.unlocked;
+    const level = Math.max(1, Math.min(cap, Math.floor(index) || 1));
     this.levelIndex = level;
-    this.progress.current = level;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.current = level;
+      saveProgress(this.progress);
+    }
     this.level = levelConfig(level);
     this.targetArea = this.level.target;
     this.game = newGame(this.level.seed, {
@@ -257,7 +275,7 @@ export class PaperIoSession {
     this.wantDir = -1;
     this.phase = "playing";
     this.lastResult = null;
-    this.cheated = this.cheatState.slow || this.cheatState.dodge;
+    this.cheated = practice || this.cheatState.slow || this.cheatState.dodge;
     this.lastHudTick = -1;
   }
 

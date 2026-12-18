@@ -199,8 +199,14 @@ export function courseFromLevel(def: CountMasterLevel, index: number, repair = t
 
   def.gates.forEach((spec, i) => {
     const parts = String(spec).split("|");
-    const left = parts[0] ?? "0";
-    const right = parts[1] || left;
+    const first = parts[0] ?? "0";
+    const second = parts[1] || first;
+    // The campaign table always lists the better op first. Alternate the sides
+    // so the green gate is not permanently on the left: players must read each
+    // pair instead of holding one direction for the whole run.
+    const swapped = (index + i) % 2 === 1;
+    const left = swapped ? second : first;
+    const right = swapped ? first : second;
     const weaponRaw = parts[2] ?? "";
     const gap = MIN_GAP + ((index * 37 + i * 53) % 90);
     gates.push({

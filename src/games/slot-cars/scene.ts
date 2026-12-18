@@ -23,6 +23,7 @@ import {
   snapToPalette,
   stampSprite,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   CAR_COLORS,
@@ -265,6 +266,37 @@ export class SlotCarsScene extends Phaser.Scene {
     this.shell.setPaused(false);
     this.session.next();
     this.updateHud();
+  }
+
+  /** Pause menu: wipes progress and returns to the level 1 setup screen. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (!Number.isFinite(index)) return;
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.cheatGoTo(index);
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleHint(): boolean {

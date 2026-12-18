@@ -23,6 +23,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CAMPAIGN_LEVELS,
   type ClueKind,
@@ -210,6 +211,41 @@ export class ImposterScene extends Phaser.Scene {
   restartLevel(): void {
     for (const name of ["result", "clue", "guess"]) this.shell.hideDialog(name);
     this.session.retryLevel();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    for (const name of ["result", "clue", "guess", "help", "cheats"]) this.shell.hideDialog(name);
+    this.session.newGame();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never recorded. */
+  loadLevel(index: number): void {
+    for (const name of ["result", "clue", "guess"]) this.shell.hideDialog(name);
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelNum,
+        disabled: true,
+        hint: "Level navigation is off in an online room.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelNum,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelNum + 1),
+      prev: () => this.loadLevel(session.levelNum - 1),
+    };
   }
 
   applyCheat(id: CheatId): void {

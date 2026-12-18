@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_IN,
+  FOCUS_COST,
+  FOCUS_GAIN_HIT,
   GROUND,
   HEROES,
   MAX_JUMP_HEIGHT,
   type InputState,
   type SimState,
+  type StyleId,
   botInput,
   clampLevel,
   createMatch,
@@ -20,6 +23,7 @@ import {
   startMatch,
   stepSim,
 } from "./logic";
+import { FighterSession } from "./session";
 import { levelConfig } from "./levels";
 
 const STEP = 1 / 60;
@@ -190,6 +194,7 @@ describe("stickman-fighter combat", () => {
     const blaze = newMatch(1);
     blaze.f[0].hero = 0;
     blaze.f[0].sp = 0;
+    blaze.f[0].focus = FOCUS_COST;
     blaze.f[0].x = 400;
     blaze.f[1].x = 900;
     stepSim(blaze, [{ ...EMPTY_IN, s: true }, EMPTY_IN], STEP, null);
@@ -211,6 +216,7 @@ describe("stickman-fighter combat", () => {
     const volt = newMatch(3);
     volt.f[0].hero = 2;
     volt.f[0].sp = 0;
+    volt.f[0].focus = FOCUS_COST;
     volt.f[0].x = 400;
     volt.f[1].x = 430;
     stepSim(volt, [{ ...EMPTY_IN, s: true }, EMPTY_IN], STEP, null);
@@ -254,6 +260,8 @@ describe("stickman-fighter bot", () => {
         a: dist < 74 && !threat,
         b: threat,
         s: false,
+        spare: false,
+        finish: false,
       };
     };
     const S = newMatch(1);
@@ -299,5 +307,115 @@ describe("stickman-fighter levels", () => {
       S.phase = phase;
       expect(hintLine(S).length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("stickman-fighter pencak mechanics", () => {
+  it("charges stamina per attack and regenerates it", () => {
+    const S = newMatch(1);
+    S.f[0].x = 400;
+    S.f[1].x = 460;
+    const before = S.f[0].stam;
+    stepSim(S, [{ ...EMPTY_IN, a: true }, EMPTY_IN], STEP, null);
+    expect(S.f[0].stam).toBeLessThan(before);
+    const spent = S.f[0].stam;
+    for (let i = 0; i < 60; i += 1) stepSim(S, [EMPTY_IN, EMPTY_IN], STEP, null);
+    expect(S.f[0].stam).toBeGreaterThan(spent);
+  });
+
+  it("blocks attacks when stamina is empty", () => {
+    const S = newMatch(1);
+    S.f[0].x = 400;
+    S.f[1].x = 460;
+    S.f[0].stam = 0;
+    stepSim(S, [{ ...EMPTY_IN, a: true }, EMPTY_IN], STEP, null);
+    expect(S.f[0].atk).toBeNull();
+  });
+
+  it("builds focus on landed hits and spends it on the special", () => {
+    const S = newMatch(1);
+    S.f[0].hero = 0;
+    S.f[0].sp = 0;
+    S.f[0].focus = 0;
+    hit(S, 0, 8, 0, null);
+    expect(S.f[0].focus).toBe(FOCUS_GAIN_HIT);
+    S.f[0].focus = FOCUS_COST;
+    S.f[1].x = S.f[0].x + 400;
+    stepSim(S, [{ ...EMPTY_IN, s: true }, EMPTY_IN], STEP, null);
+    expect(S.f[0].focus).toBe(0);
+    expect(S.pr.length).toBe(1);
+  });
+
+  const styled = (style: StyleId): SimState =>
+    createMatch({
+      seed: 42,
+      heroes: [0, 0],
+      names: ["Kamu", "CPU"],
+      diff: 0,
+      hostSlot: 0,
+      vsBot: true,
+      style,
+    });
+
+  it("applies aliran stats: gesit moves faster, kuat hits harder", () => {
+    expect(styled("gesit").f[0].spd).toBeGreaterThan(styled("kuat").f[0].spd);
+    const punchDamage = (style: StyleId): number => {
+      const S = styled(style);
+      startMatch(S);
+      S.phase = "fight";
+      S.f[0].x = 400;
+      S.f[1].x = 430;
+      S.f[0].lock = 0;
+      S.f[1].lock = 0;
+      const hp = S.f[1].hp;
+      for (let i = 0; i < 40 && S.f[1].hp === hp; i += 1) {
+        stepSim(S, [{ ...EMPTY_IN, a: true }, EMPTY_IN], STEP, null);
+      }
+      return hp - S.f[1].hp;
+    };
+    expect(punchDamage("kuat")).toBeGreaterThan(punchDamage("tenang"));
+  });
+
+  it("sparing raises reputation, finishing lowers it", () => {
+    const S = newMatch(1);
+    S.f[1].hp = 1;
+    hit(S, 0, 10, 0, null);
+    expect(S.pendingSpare).toBe(true);
+    const before = S.rep;
+    stepSim(S, [{ ...EMPTY_IN, spare: true }, EMPTY_IN], STEP, null);
+    expect(S.rep).toBe(before + 12);
+    expect(S.spareResult).toBe("spare");
+
+    const T = newMatch(1);
+    T.f[1].hp = 1;
+    hit(T, 0, 10, 0, null);
+    const beforeT = T.rep;
+    stepSim(T, [{ ...EMPTY_IN, finish: true }, EMPTY_IN], STEP, null);
+    expect(T.rep).toBe(beforeT - 10);
+    expect(T.spareResult).toBe("finish");
+  });
+
+  it("runs the Jalanan gauntlet through minions, boss and the next area", () => {
+    const session = new FighterSession();
+    session.setMode("jalanan");
+    session.start();
+    const seen: string[] = [];
+    while (seen.length < 5) {
+      seen.push(session.jalananLabel);
+      const label = session.jalananLabel;
+      let guard = 0;
+      while (session.state.phase !== "fight" && guard < 600) {
+        session.advance(STEP, EMPTY_IN);
+        guard += 1;
+      }
+      session.cheatWinRound();
+      guard = 0;
+      while (session.jalananLabel === label && guard < 600) {
+        session.advance(STEP, EMPTY_IN);
+        guard += 1;
+      }
+      expect(guard).toBeLessThan(600);
+    }
+    expect(seen).toEqual(["Pasar 1/4", "Pasar 2/4", "Pasar 3/4", "Pasar 4/4", "Terminal 1/4"]);
   });
 });

@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BARRIERS,
   BUSHES,
@@ -53,7 +54,7 @@ import {
   lerp,
   mulberry32,
 } from "./logic";
-import { levelLabel } from "./levels";
+import { CAMPAIGN_TOTAL, levelLabel } from "./levels";
 import { type MbrResult, MiniBattleRoyaleSession, heroStats } from "./session";
 
 const MAP_KEY = "battle-royale-map";
@@ -569,6 +570,16 @@ export class MiniBattleRoyaleScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("info");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
@@ -579,6 +590,25 @@ export class MiniBattleRoyaleScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.previous();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress and rewards are never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_TOTAL} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

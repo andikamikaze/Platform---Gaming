@@ -1,5 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { targetLabel, type ChatLevel } from "./logic";
 import { SalahSambungScene } from "./scene";
@@ -23,6 +24,10 @@ class SalahSambungGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.showDialog("help", {
       title: "Cara Bermain",
@@ -30,6 +35,14 @@ class SalahSambungGame implements GameInstance {
       body: helpBody(this.scene.level),
       actions: [{ label: "Mengerti", variant: "primary" }],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
+  cheats(): void {
+    this.shell.showCheats({ sections: [] });
   }
 
   destroy(): void {}

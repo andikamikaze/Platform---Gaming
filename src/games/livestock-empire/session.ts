@@ -95,6 +95,14 @@ export class LivestockSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
     this.events.onHud?.();
@@ -102,6 +110,13 @@ export class LivestockSession {
 
   prev(): void {
     this.start(this.levelIndex - 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never records a best or unlock. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.cheated = true;
     this.events.onHud?.();
   }
 

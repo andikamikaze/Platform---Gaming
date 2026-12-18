@@ -39,6 +39,26 @@ afterEach(() => {
   window.matchMedia = originalMatchMedia;
 });
 
+describe("GameShell generic dialog", () => {
+  it("opens as a modal and restores focus on close", () => {
+    const shell = mount();
+    const opener = h("button", { type: "button" }, "Open");
+    document.body.append(opener);
+    opener.focus();
+
+    shell.showDialog("draft", { title: "LEVEL UP", body: h("p", { text: "Pick one" }) });
+    const card = shell.root.querySelector(".shell-dialog-head")?.closest(".shell-overlay-card");
+    expect(card?.getAttribute("role")).toBe("dialog");
+    expect(card?.getAttribute("aria-modal")).toBe("true");
+    expect(card?.querySelector("h2")?.textContent).toBe("LEVEL UP");
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape" }));
+    expect(shell.isDialogOpen("draft")).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+});
+
 describe("GameShell privacy shield", () => {
   it("passes straight through when hidden info is off", () => {
     const shell = mount({ hiddenInfo: false });
@@ -322,19 +342,21 @@ describe("GameShell actions drawer", () => {
 });
 
 describe("GameShell HUD drawer", () => {
-  it("keeps the four header action buttons and moves Restart to the pause menu", () => {
+  it("renders the five header actions and wires Restart", () => {
     const exit = vi.fn();
-    const shell = mount({ onExit: exit, onHelp: vi.fn(), onCheats: vi.fn(), onRestart: vi.fn() });
+    const restart = vi.fn();
+    const shell = mount({ onExit: exit, onHelp: vi.fn(), onCheats: vi.fn(), onRestart: restart });
     const header = shell.root.querySelector(".shell-header");
 
     expect(header).not.toBeNull();
     expect(shell.root.querySelector(".shell-back")).toBeNull();
-    for (const action of ["help", "cheats", "pause", "exit"]) {
+    for (const action of ["help", "cheats", "pause", "restart", "exit"]) {
       expect(header?.querySelector(`[data-action="${action}"]`)).not.toBeNull();
     }
-    expect(header?.querySelector('[data-action="restart"]')).toBeNull();
     expect(shell.root.querySelector(".shell-hud-panel [data-action]")).toBeNull();
 
+    header?.querySelector<HTMLButtonElement>('[data-action="restart"]')?.click();
+    expect(restart).toHaveBeenCalledOnce();
     header?.querySelector<HTMLButtonElement>('[data-action="exit"]')?.click();
     expect(exit).toHaveBeenCalledOnce();
   });
@@ -387,7 +409,7 @@ describe("GameShell HUD drawer", () => {
     expect(shell.isHudOpen()).toBe(false);
   });
 
-  it("opens by default on wide screens", () => {
+  it("stays closed on wide screens so the board keeps the space", () => {
     window.matchMedia = ((query: string) => ({
       matches: true,
       media: query,
@@ -400,7 +422,7 @@ describe("GameShell HUD drawer", () => {
     })) as unknown as typeof window.matchMedia;
 
     const shell = mount();
-    expect(shell.isHudOpen()).toBe(true);
+    expect(shell.isHudOpen()).toBe(false);
   });
 });
 
@@ -483,10 +505,56 @@ describe("GameShell shared cheats", () => {
     expect(shell.isDialogOpen("cheats")).toBe(false);
     expect(shell.isPaused()).toBe(false);
   });
+
+  it("injects the shared level block from the level provider", () => {
+    const shell = mount();
+    const next = vi.fn();
+    shell.setLevelNavProvider(() => ({
+      level: 7,
+      select: vi.fn(),
+      next,
+      prev: vi.fn(),
+    }));
+    shell.showCheats({ sections: [] });
+
+    const section = shell.root.querySelector('[data-section="level"]');
+    expect(section).not.toBeNull();
+    expect(section?.querySelector<HTMLInputElement>(".cheat-number-input")?.value).toBe("7");
+    buttonByText(section as HTMLElement, "Next level")?.click();
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a game-provided level section instead of duplicating it", () => {
+    const shell = mount();
+    shell.setLevelNavProvider(() => ({ level: 3, select: vi.fn(), next: vi.fn(), prev: vi.fn() }));
+    shell.showCheats({
+      sections: [
+        {
+          id: "level",
+          label: "Campaign",
+          controls: [{ kind: "action", id: "jump", label: "Jump", onSelect: vi.fn() }],
+        },
+      ],
+    });
+
+    expect(shell.root.querySelectorAll('[data-section="level"]')).toHaveLength(1);
+    expect(shell.root.querySelector('[data-section="level"] .cheat-section-title')?.textContent).toBe(
+      "Campaign",
+    );
+  });
+
+  it("shows a disabled level block when the game has no levels", () => {
+    const shell = mount();
+    shell.setLevelNavProvider(() => null);
+    shell.showCheats({ sections: [] });
+
+    expect(shell.root.querySelector<HTMLInputElement>(".cheat-number-input")?.disabled).toBe(true);
+    expect(buttonByText(shell.root, "Next level")?.disabled).toBe(true);
+  });
 });
 
 describe("GameShell pause window", () => {
-  it("renders the centered window with the five actions", () => {
+  it("renders the centered window with one primary action", () => {
     const shell = mount({ onRestart: vi.fn() });
     shell.setPaused(true);
 
@@ -494,21 +562,19 @@ describe("GameShell pause window", () => {
     expect(shell.root.querySelector("#shell-pause-title")?.textContent).toBe("PAUSED");
     expect([...shell.root.querySelectorAll(".pause-button")].map((button) => button.textContent)).toEqual([
       "Resume",
-      "Replay",
-      "Save game",
-      "Load game",
-      "Exit",
+      "Replay level",
+      "Exit to library",
     ]);
     expect(shell.root.querySelector(".pause-button.primary")?.textContent).toBe("Resume");
     expect(shell.root.querySelector(".pause-button.primary")).toBe(document.activeElement);
   });
 
-  it("disables save and load without a save adapter", () => {
+  it("hides save and load without a save adapter", () => {
     const shell = mount();
     shell.setPaused(true);
 
-    expect(buttonByText(shell.root, "Save game")?.disabled).toBe(true);
-    expect(buttonByText(shell.root, "Load game")?.disabled).toBe(true);
+    expect(buttonByText(shell.root, "Save game")).toBeUndefined();
+    expect(buttonByText(shell.root, "Load game")).toBeUndefined();
   });
 
   it("saves progress and a checkpoint into a slot", () => {
@@ -687,20 +753,28 @@ describe("GameShell orientation hint", () => {
 });
 
 describe("GameShell new game", () => {
-  it("only offers New Game when the game installs a reset, then confirms it", () => {
+  it("only offers New game when the game installs a reset, then confirms it", () => {
     const shell = mount();
     shell.setPaused(true);
-    expect(buttonByText(shell.root, "New Game")).toBeUndefined();
+    expect(buttonByText(shell.root, "New game")).toBeUndefined();
 
     const reset = vi.fn();
     shell.setNewGameHandler(reset);
-    expect(buttonByText(shell.root, "New Game")).toBeDefined();
+    expect(buttonByText(shell.root, "New game")).toBeDefined();
 
-    buttonByText(shell.root, "New Game")?.click();
+    buttonByText(shell.root, "New game")?.click();
     expect(buttonByText(shell.root, "Start over")).toBeDefined();
     buttonByText(shell.root, "Start over")?.click();
     expect(reset).toHaveBeenCalledOnce();
     expect(shell.isPaused()).toBe(false);
+  });
+
+  it("hides New game in shared rooms", () => {
+    const shell = mount({ room: { code: "ABC123", seat: 0, isHost: true, players: [] } });
+    shell.setNewGameHandler(() => {});
+    shell.setPaused(true);
+    expect(buttonByText(shell.root, "New game")).toBeUndefined();
+    expect(buttonByText(shell.root, "Exit to library")).toBeDefined();
   });
 });
 

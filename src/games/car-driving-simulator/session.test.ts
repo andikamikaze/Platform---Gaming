@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { FIXED_DT, autopilotInput } from "./logic";
 import { CarDrivingSession, type RunResult, freshProgress, updateProgress } from "./session";
+
+const KEY = "gamespace.v2.car-driving-simulator";
 
 describe("car-driving-simulator progress", () => {
   it("unlocks the next level and saves the best score on a win", () => {
@@ -70,5 +73,35 @@ describe("car-driving-simulator session", () => {
     expect(results[0]?.reason).toBe("target");
     expect(session.unlocked).toBe(2);
     expect(session.bestScore).toBeGreaterThan(0);
+  });
+});
+
+describe("car-driving-simulator new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 8, bestLevel: 7, bestScore: 260, clears: 3 }),
+    );
+    const session = new CarDrivingSession();
+    expect(session.levelIndex).toBe(8);
+    expect(session.unlocked).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).toBe("ready");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
+    localStorage.clear();
   });
 });

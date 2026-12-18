@@ -22,6 +22,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   ACT_RULE,
   CAMPAIGN_LEVELS,
@@ -305,6 +306,36 @@ export class OnePageQuestScene extends Phaser.Scene {
     this.session.restartRun();
     this.shopPage = 0;
     this.render();
+  }
+
+  /** Pause menu: wipes progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.hintMessage = "";
+    this.session.newGame();
+    this.shopPage = 0;
+    this.render();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.hintMessage = "";
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.shopPage = 0;
+    this.render();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.run?.levelNum ?? 1;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   hint(): void {

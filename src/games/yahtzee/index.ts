@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatCustom, cheatNumber, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatCustom, cheatNumber, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CATS, type YahtzeeState } from "./logic";
 import type { OnlineYahtzeeAction } from "./online";
@@ -36,6 +36,10 @@ class YahtzeeGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -83,13 +87,13 @@ class YahtzeeGame implements GameInstance {
             }),
             cheatAction("off", "All cheats off", () => this.scene.cheat("off")),
           ]),
-          cheatSection("level", "Level", [
-            cheatAction("previous", "Previous", () => this.scene.jumpLevel(-1)),
-            cheatAction("next", "Next", () => this.scene.jumpLevel(1)),
-          ]),
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   private diceEditor(view: CheatView): HTMLElement {

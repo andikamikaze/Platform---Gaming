@@ -139,4 +139,35 @@ describe("triple session", () => {
     const next = new TripleSession();
     expect(next.levelIndex).toBe(2);
   });
+
+  it("wipes saved progress and starts over at level 1 on new game", () => {
+    const session = new TripleSession();
+    session.sets = session.level.goalSets - 1;
+    const [a, b, c] = firstSet(session.table);
+    session.select(a);
+    session.select(b);
+    session.select(c);
+    expect(session.phase).toBe("won");
+    const next = new TripleSession();
+    expect(next.levelIndex).toBe(2);
+    expect(next.bestScore).toBeGreaterThan(0);
+
+    next.newGame();
+    expect(next.levelIndex).toBe(1);
+    expect(next.score).toBe(0);
+    expect(next.sets).toBe(0);
+    expect(next.strikes).toBe(0);
+    expect(next.phase).toBe("playing");
+    expect(next.unlockedLevel).toBe(1);
+    expect(next.bestScore).toBe(0);
+
+    const saved = JSON.parse(globalThis.localStorage.getItem("gamespace.v2.triple") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+      seenHelp?: boolean;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.bestScore).toBe(0);
+    expect(saved.seenHelp).toBe(false);
+  });
 });

@@ -96,6 +96,7 @@ export class ReversiSession {
   private onlineResultRound = 0;
   private progress: Progress;
   private cheated = false;
+  private practice = false;
   private lastAiPass = false;
   private readonly events: ReversiEvents;
   private readonly random: () => number;
@@ -231,6 +232,15 @@ export class ReversiSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     this.setup(this.levelIndex + 1);
@@ -240,6 +250,14 @@ export class ReversiSession {
   load(index: number): void {
     if (this.online) return;
     this.setup(index);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, true);
+    this.cheated = true;
     this.events.onHud?.();
   }
 
@@ -351,7 +369,7 @@ export class ReversiSession {
 
   /* -------------------------------- internals ------------------------------ */
 
-  private setup(index: number): void {
+  private setup(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.board = parseBoardRows(this.level.board) ?? createStandardBoard();
@@ -359,6 +377,7 @@ export class ReversiSession {
     this.aiDifficulty = this.level.ai;
     this.over = false;
     this.cheated = false;
+    this.practice = practice;
     this.cheats = { auto: false, hint: false };
     this.moves = 0;
     this.notice = null;
@@ -372,8 +391,10 @@ export class ReversiSession {
     }
     this.resolveInitialTurn();
 
-    this.progress.lastLevel = this.levelIndex;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.lastLevel = this.levelIndex;
+      saveProgress(this.progress);
+    }
   }
 
   /** Passes the turn when the side to move has no legal move (legacy boot flow). */
@@ -435,12 +456,12 @@ export class ReversiSession {
     const previous = this.progress.best[key];
     const best = !this.cheated && met && (previous === undefined || margin > previous.margin);
 
-    if (met) {
+    if (met && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress.lastLevel = this.levelIndex + 1;
     }
     if (best) this.progress.best[key] = { margin, moves: this.moves };
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     this.over = true;
     this.awaiting = "over";

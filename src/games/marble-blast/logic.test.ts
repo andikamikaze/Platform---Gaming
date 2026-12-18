@@ -66,6 +66,23 @@ describe("marble-blast logic", () => {
     });
   });
 
+  it("interleaves colours instead of dealing same-colour pairs", () => {
+    const queue = genQueue(seededRandom(7), [12, 6, 6]);
+    let longest = 0;
+    let run = 0;
+    let repeats = 0;
+    for (let i = 0; i < queue.length; i += 1) {
+      const same = i > 0 && queue[i] === queue[i - 1];
+      run = same ? run + 1 : 1;
+      if (same) repeats += 1;
+      longest = Math.max(longest, run);
+    }
+    expect(longest).toBeLessThanOrEqual(2);
+    // Occasional pairs stay possible (they are what makes a shot pop), but
+    // most marbles no longer arrive next to their own colour.
+    expect(repeats).toBeLessThan(queue.length / 2);
+  });
+
   it("detects same-colour runs", () => {
     expect(runAt([0, 0, 0, 1], 1)).toEqual({ i0: 0, i1: 2, len: 3 });
     expect(runAt([0, 0, 1], 0)).toBeNull();
@@ -161,6 +178,15 @@ describe("marble-blast logic", () => {
     expect(hint).not.toBeNull();
     expect(hint?.pops ?? 0).toBeGreaterThanOrEqual(3);
     expect(Number.isFinite(hint?.angle ?? Number.NaN)).toBe(true);
+  });
+
+  it("keeps the loaded and next shot different when possible", () => {
+    const model = modelFor(1);
+    model.balls = [marble(0, 800), marble(1, 774), marble(2, 748)];
+    model.queue = [];
+    model.shots = { cur: 0, next: 0 };
+    expect(fireShot(model, aimAt(model, 800))).toBe(true);
+    expect(model.shots.cur).not.toBe(model.shots.next);
   });
 
   it("swaps the loaded and next marbles", () => {

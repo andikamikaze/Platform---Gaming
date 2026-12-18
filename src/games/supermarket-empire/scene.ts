@@ -32,6 +32,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   ITEM_IDS,
   ITEM_LABELS,
@@ -49,6 +50,7 @@ import {
   type SupermarketAction,
 } from "./logic";
 import { SupermarketSession, type SupermarketResult } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 /* Cartridge roles: red field, white surface, yellow accent. */
 const C = cartridge("supermarket-empire");
@@ -253,12 +255,44 @@ export class SupermarketEmpireScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.tickAccum = 0;
+    this.renderAll();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
     this.tickAccum = 0;
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.tickAccum = 0;
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* --------------------------------- input ---------------------------------- */

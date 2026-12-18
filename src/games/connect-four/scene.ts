@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { COLS, type CellRef, type Player, ROWS, cellAt, lowRow } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ConnectFourSession, levelLabel, type RoundResult } from "./session";
@@ -196,6 +197,22 @@ export class ConnectFourScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.cancelAi();
+    this.cancelResult();
+    this.pendingResult = null;
+    this.oneShotHint = null;
+    this.busy = false;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.rebuild(true);
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.cancelAi();
     this.cancelResult();
@@ -206,6 +223,42 @@ export class ConnectFourScene extends Phaser.Scene {
     this.session.next();
     this.rebuild(true);
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.cancelAi();
+    this.cancelResult();
+    this.pendingResult = null;
+    this.oneShotHint = null;
+    this.busy = false;
+    this.shell.hideDialog("result");
+    this.session.cheatJump(index);
+    this.rebuild(true);
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   undoCheat(): void {

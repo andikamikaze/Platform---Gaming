@@ -11,7 +11,7 @@ import {
 } from "../core/stores/saves";
 import type { GamePadActionMeta, GamePadMeta, LayoutMode, SeatIndex } from "../shared/player";
 import type { GameMenuAction, GameMenuData } from "../engine/types";
-import { CheatMenu, type CheatMenuOptions } from "./CheatMenu";
+import { CheatMenu, cheatLevelSection, type CheatLevelNav, type CheatMenuOptions } from "./CheatMenu";
 import { HelpBook, normalizeHelpSections, type HelpSection } from "./HelpBook";
 import { MainMenu } from "./MainMenu";
 import { ResultMenu, type ResultStatus } from "./ResultMenu";
@@ -123,12 +123,21 @@ export interface DialogAction {
 export interface DialogOptions {
   title: string;
   body?: string | HTMLElement;
+  /** Structured block kept intact by the result window (stat grid, score). */
+  details?: HTMLElement;
   actions?: DialogAction[];
   wide?: boolean;
   /** Structured content for the shared `help` dialog. */
   sections?: HelpSection[];
   /** Optional explicit outcome for the shared `result` window. */
   outcome?: Exclude<ResultStatus, "info">;
+}
+
+export interface HelpDialogOptions extends Partial<DialogOptions> {
+  /** Masthead line under the game title. Defaults to "HOW TO PLAY". */
+  subtitle?: string;
+  /** Window title bar label. Defaults to "HELP.HLP". */
+  windowTitle?: string;
 }
 
 interface ActivePointer {
@@ -160,7 +169,6 @@ const DEFAULT_PLAYER_COUNTS: Record<LayoutMode, number> = {
 };
 
 const HUD_PANEL_ID = "shell-hud-panel";
-const HUD_DESKTOP_QUERY = "(min-width: 900px)";
 const ACTIONS_PANEL_ID = "shell-actions-panel";
 
 function clampSeat(value: number, playerCount: number): SeatIndex {
@@ -191,6 +199,7 @@ export class GameShell {
   private readonly stickPointers = new Map<number, StickPointer>();
   private readonly stickKeys = new Map<HTMLElement, { seat: SeatIndex; controls: Set<string> }>();
   private readonly hudRoot: HTMLElement;
+  private readonly toolbarExtra: HTMLElement;
   private readonly hudToggle: HTMLButtonElement;
   private readonly hudToggleIcon: HTMLElement;
   private readonly hudPanel: HTMLElement;
@@ -213,11 +222,14 @@ export class GameShell {
   private pauseStatus = "";
   private newGameHandler: (() => void) | null = null;
   private readonly dialogLayer: HTMLElement;
+  private readonly liveRegion: HTMLElement;
   private readonly dialogStack: string[] = [];
   private readonly dialogNodes = new Map<string, HTMLElement>();
+  private readonly dialogOpeners = new Map<string, HTMLElement>();
   private mainMenu: MainMenu | null = null;
   private helpBook: HelpBook | null = null;
   private cheatMenu: CheatMenu | null = null;
+  private levelNavProvider: (() => CheatLevelNav | null) | null = null;
   private readonly passDeviceOverlay: HTMLElement;
   private readonly passDeviceTitle: HTMLElement;
   private readonly passDeviceMessage: HTMLElement;
@@ -338,7 +350,8 @@ export class GameShell {
     const titleBlock = h(
       "div",
       { class: "shell-title" },
-      h("h1", { text: options.title }),
+      icon("gamepad2"),
+      h("h1", { text: `GAME.EXE - ${options.title}` }),
       options.categoryLabel ? h("span", { class: "shell-category", text: options.categoryLabel }) : null,
     );
 
@@ -376,10 +389,12 @@ export class GameShell {
 
     const actions = h(
       "div",
-      { class: "shell-actions" },
-      this.options.onHelp ? this.actionButton("Help", "helpCircle", () => this.options.onHelp?.()) : null,
-      this.options.onCheats ? this.actionButton("Cheats", "spark", () => this.options.onCheats?.()) : null,
+      { class: "shell-actions" },      this.options.onHelp ? this.actionButton("Help", "helpCircle", () => this.options.onHelp?.()) : null,
+      this.options.onCheats ? this.actionButton("Cheats", "sliders", () => this.options.onCheats?.()) : null,
       this.actionButton("Pause", "pause", () => this.togglePause()),
+      this.options.onRestart
+        ? this.actionButton("Restart", "rotateCcw", () => this.options.onRestart?.())
+        : null,
       this.actionButton("Exit", "logOut", () => this.options.onExit?.()),
     );
 
@@ -421,8 +436,14 @@ export class GameShell {
     this.hudToggleIcon = hudToggleIcon;
     this.hudPanel = hudPanel;
     this.hudRoot = h("div", { class: "shell-hud" }, hudToggle, hudPanel);
+    this.toolbarExtra = h("div", { class: "shell-toolbar-extra" });
 
-    const header = h("header", { class: "shell-header" }, titleBlock, seatStrip, this.hudRoot, actions);
+    const header = h(
+      "header",
+      { class: "shell-header" },
+      h("div", { class: "shell-titlebar" }, titleBlock),
+      h("div", { class: "shell-toolbar" }, seatStrip, this.toolbarExtra, this.hudRoot, actions),
+    );
     this.padLayer = h("div", { class: "shell-pads", "data-shell-pads": "" });
     if (options.pad) {
       const padSeats: SeatIndex[] =
@@ -510,6 +531,12 @@ export class GameShell {
     });
 
     this.dialogLayer = h("div", { class: "shell-dialog-layer", "data-shell-dialogs": "" });
+    this.liveRegion = h("div", {
+      class: "sr-only",
+      role: "status",
+      "aria-live": "polite",
+      "aria-atomic": "true",
+    });
 
     this.passDeviceTitle = h("h2", { text: "Next player" });
     this.passDeviceMessage = h("p", { text: "Pass the device to the next player, then tap Ready." });
@@ -615,11 +642,10 @@ export class GameShell {
       this.roomOverlay,
       this.pauseOverlay,
       this.dialogLayer,
+      this.liveRegion,
       this.passDeviceOverlay,
     );
-    this.setHudOpen(
-      typeof window.matchMedia === "function" && window.matchMedia(HUD_DESKTOP_QUERY).matches,
-    );
+    this.setHudOpen(false);
 
     window.addEventListener("keydown", this.keyHandler);
     window.addEventListener("pointerup", this.releasePointer);
@@ -671,7 +697,9 @@ export class GameShell {
 
     const acts = h("div", { class: "shell-acts" });
     for (const action of config.actions ?? []) {
-      acts.append(this.createPadButton(pad, action.id, action.label, "action", action.variant));
+      acts.append(
+        this.createPadButton(pad, action.id, action.label, "action", action.variant, action.icon),
+      );
     }
     if (acts.childElementCount > 0) pad.append(acts);
 
@@ -819,20 +847,25 @@ export class GameShell {
     label: string,
     kind: "dpad" | "action",
     variant?: "primary" | "ghost",
+    iconName?: string,
   ): HTMLButtonElement {
     const classes = ["shell-key", kind];
     if (variant) classes.push(variant);
-    const button = h(
-      "button",
-      {
-        class: classes.join(" "),
-        type: "button",
-        "data-control": control,
-        "data-pressed": "false",
-        "aria-label": control,
-      },
-      label,
-    );
+    const button = h("button", {
+      class: classes.join(" "),
+      type: "button",
+      "data-control": control,
+      "data-pressed": "false",
+      "aria-label": control,
+    });
+    if (iconName) {
+      button.append(
+        h("span", { class: "shell-key-icon" }, icon(iconName)),
+        h("span", { class: "shell-key-label", text: label }),
+      );
+    } else {
+      button.textContent = label;
+    }
 
     button.addEventListener("pointerdown", (event) => {
       event.preventDefault();
@@ -934,9 +967,25 @@ export class GameShell {
     if (this.paused) this.renderPause();
   }
 
-  setChip(key: string, value: string): void {
+  setChip(key: string, value: string, _ratio?: number): void {
     const node = this.chipNodes.get(key);
     if (node) node.textContent = value;
+  }
+
+  /** Hides a chip that has no meaning in the current state (no empty slots). */
+  setChipVisible(key: string, visible: boolean): void {
+    const chip = this.chipNodes.get(key)?.closest(".shell-chip");
+    if (chip instanceof HTMLElement) chip.hidden = !visible;
+  }
+
+  /** Announces a short state change to screen readers. */
+  announce(message: string): void {
+    this.liveRegion.textContent = message;
+  }
+
+  /** Lets a game inject live controls (its ability bar) into the toolbar. */
+  setToolbarExtra(content: HTMLElement | null): void {
+    this.toolbarExtra.replaceChildren(...(content ? [content] : []));
   }
 
   /** Opens or closes the HUD drawer; `focusToggle` returns focus on close. */
@@ -1142,6 +1191,8 @@ export class GameShell {
         h("div", { class: "pause-body" }, body),
       ),
     );
+    const card = this.pauseOverlay.querySelector<HTMLElement>(".pause-card");
+    if (card) this.trapFocus(card);
   }
 
   private pauseMain(canSave: boolean): HTMLElement {
@@ -1161,34 +1212,21 @@ export class GameShell {
       { class: "pause-menu" },
       h("p", { class: "pause-note", text: "The game is paused. Your progress is kept." }),
       button("Resume", () => this.setPaused(false), true),
-      this.newGameHandler ? button("New Game", () => this.openPauseView("new")) : null,
-      this.options.onRestart
-        ? button("Replay", () => {
-            this.setPaused(false);
-            this.options.onRestart?.();
-          })
-        : null,
       h(
-        "button",
-        {
-          class: "shell-button pause-button",
-          type: "button",
-          disabled: !canSave,
-          onclick: () => this.openPauseView("save"),
-        },
-        "Save game",
+        "div",
+        { class: "pause-group" },
+        h("span", { class: "pause-group-label", text: "Session" }),
+        this.options.onRestart
+          ? button("Replay level", () => {
+              this.setPaused(false);
+              this.options.onRestart?.();
+            })
+          : null,
+        canSave ? button("Save game", () => this.openPauseView("save")) : null,
+        canSave ? button("Load game", () => this.openPauseView("load")) : null,
+        this.newGameHandler && !this.options.room ? button("New game", () => this.openPauseView("new")) : null,
+        button("Exit to library", () => this.options.onExit?.()),
       ),
-      h(
-        "button",
-        {
-          class: "shell-button pause-button",
-          type: "button",
-          disabled: !canSave,
-          onclick: () => this.openPauseView("load"),
-        },
-        "Load game",
-      ),
-      button("Exit", () => this.options.onExit?.()),
       this.pauseStatus ? h("p", { class: "pause-status", role: "status", text: this.pauseStatus }) : null,
       !canSave
         ? h("p", {
@@ -1526,23 +1564,70 @@ export class GameShell {
       ),
     );
 
-    overlay.replaceChildren(
+    const titleId = `shell-dialog-title-${name}`;
+    const card = h(
+      "div",
+      {
+        class: `shell-overlay-card${options.wide ? " wide" : ""}`,
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": titleId,
+        tabindex: "-1",
+      },
       h(
         "div",
-        { class: `shell-overlay-card${options.wide ? " wide" : ""}` },
+        { class: "shell-dialog-head" },
+        h("h2", { id: titleId, text: options.title }),
         h(
-          "div",
-          { class: "shell-dialog-head" },
-          h("h2", { text: options.title }),
-          h("button", { class: "shell-button", type: "button", onclick: () => this.hideDialog(name) }, "Close"),
+          "button",
+          {
+            class: "shell-button",
+            type: "button",
+            "aria-label": "Close dialog",
+            onclick: () => this.hideDialog(name),
+          },
+          icon("x"),
         ),
-        body,
-        actions.childElementCount > 0 ? actions : null,
       ),
+      body,
+      actions.childElementCount > 0 ? actions : null,
     );
+    overlay.replaceChildren(card);
     overlay.hidden = false;
     if (!this.dialogStack.includes(name)) this.dialogStack.push(name);
+    this.rememberDialogOpener(name);
+    this.trapFocus(card);
+    card.focus();
     return overlay;
+  }
+
+  /** Keeps the element that opened a dialog so focus can return on close. */
+  private rememberDialogOpener(name: string): void {
+    if (this.dialogOpeners.has(name)) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) this.dialogOpeners.set(name, active);
+  }
+
+  /** Cycles Tab inside a modal card instead of leaking into the game behind. */
+  private trapFocus(container: HTMLElement): void {
+    container.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab") return;
+      const focusable = [
+        ...container.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
   }
 
   /**
@@ -1550,12 +1635,13 @@ export class GameShell {
    * `showDialog("help", ...)`; their heading + list bodies are normalized into
    * sections automatically, so no game needs to change.
    */
-  showHelp(options: Partial<DialogOptions> = {}): HTMLElement {
+  showHelp(options: HelpDialogOptions = {}): HTMLElement {
     const overlay = this.ensureDialogOverlay("help");
     this.helpBook?.destroy();
     this.helpBook = new HelpBook({
       gameTitle: this.options.title,
       sections: options.sections ?? normalizeHelpSections(options.body),
+      subtitle: options.subtitle,
       onDone: () => this.hideDialog("help"),
     });
 
@@ -1568,7 +1654,7 @@ export class GameShell {
         "aria-labelledby": "shell-help-title",
         tabindex: "-1",
       },
-      this.createWindowTitlebar("HELP.HLP", "Close help", "shell-help-title", () =>
+      this.createWindowTitlebar(options.windowTitle ?? "HELP.HLP", "Close help", "shell-help-title", () =>
         this.hideDialog("help"),
       ),
       this.helpBook.el,
@@ -1577,8 +1663,18 @@ export class GameShell {
     overlay.replaceChildren(card);
     overlay.hidden = false;
     if (!this.dialogStack.includes("help")) this.dialogStack.push("help");
+    this.rememberDialogOpener("help");
+    this.trapFocus(card);
     card.focus();
     return overlay;
+  }
+
+  /**
+   * Lets the host expose level navigation (current level, jump, next, prev)
+   * so every game's cheat menu gets the same Level block.
+   */
+  setLevelNavProvider(provider: (() => CheatLevelNav | null) | null): void {
+    this.levelNavProvider = provider;
   }
 
   /**
@@ -1588,7 +1684,29 @@ export class GameShell {
   showCheats(source: CheatMenuOptions | (() => CheatMenuOptions)): HTMLElement {
     const overlay = this.ensureDialogOverlay("cheats");
     this.cheatMenu?.destroy();
-    const provider = typeof source === "function" ? source : () => source;
+    const base = typeof source === "function" ? source : () => source;
+    const provider = (): CheatMenuOptions => {
+      const options = base();
+      if (!this.levelNavProvider) return options;
+      if (options.sections.some((section) => section.id === "level")) return options;
+      const nav = this.levelNavProvider();
+      return {
+        ...options,
+        sections: [
+          cheatLevelSection(
+            nav ?? {
+              level: 1,
+              disabled: true,
+              hint: "No levels in this game.",
+              select: () => {},
+              next: () => {},
+              prev: () => {},
+            },
+          ),
+          ...options.sections,
+        ],
+      };
+    };
     this.cheatMenu = new CheatMenu({ provider });
 
     const card = h(
@@ -1609,6 +1727,8 @@ export class GameShell {
     overlay.replaceChildren(card);
     overlay.hidden = false;
     if (!this.dialogStack.includes("cheats")) this.dialogStack.push("cheats");
+    this.rememberDialogOpener("cheats");
+    this.trapFocus(card);
     card.focus();
     return overlay;
   }
@@ -1629,6 +1749,7 @@ export class GameShell {
     const menu = new ResultMenu({
       title: options.title ?? "Result",
       body: options.body,
+      details: options.details,
       actions: options.actions,
       status: options.outcome,
       mode,
@@ -1654,6 +1775,8 @@ export class GameShell {
     overlay.replaceChildren(card);
     overlay.hidden = false;
     if (!this.dialogStack.includes("result")) this.dialogStack.push("result");
+    this.rememberDialogOpener("result");
+    this.trapFocus(card);
     card.focus();
     return overlay;
   }
@@ -1704,6 +1827,9 @@ export class GameShell {
     if (overlay) overlay.hidden = true;
     const position = this.dialogStack.indexOf(name);
     if (position >= 0) this.dialogStack.splice(position, 1);
+    const opener = this.dialogOpeners.get(name);
+    this.dialogOpeners.delete(name);
+    if (opener?.isConnected) opener.focus();
   }
 
   isDialogOpen(name?: string): boolean {

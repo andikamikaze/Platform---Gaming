@@ -99,6 +99,7 @@ export class DominoSession {
   private onlineEndedRound = 0;
   private progress: Progress;
   private history: DominoRound[] = [];
+  private practice = false;
   private readonly events: DominoEvents;
   private readonly random: RandomFn;
 
@@ -349,6 +350,13 @@ export class DominoSession {
     this.resetRoundState();
   }
 
+  /** Loads any campaign level for practice; results never change saved progress. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.startLevel(index);
+    this.practice = true;
+  }
+
   /** Starts a free-play round (Draw / Block / All Fives) with a random deal. */
   startFreePlay(mode: DominoMode, twoPlayer = this.twoPlayer): void {
     if (this.online) return;
@@ -383,6 +391,15 @@ export class DominoSession {
     }
     if (this.mode === "campaign") this.startLevel(this.levelIndex);
     else this.startFreePlay(this.freeMode);
+    this.events.onHud?.();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startLevel(1);
     this.events.onHud?.();
   }
 
@@ -523,6 +540,7 @@ export class DominoSession {
   private resetRoundState(): void {
     this.history = [];
     this.assisted = false;
+    this.practice = false;
     this.lastResult = null;
     this.cheats = { reveal: false, peek: false, hint: false };
     if (!this.twoPlayer) this.viewer = 0;
@@ -610,28 +628,30 @@ export class DominoSession {
     const key = String(this.levelIndex);
 
     let best = false;
-    if (campaign) {
-      if (met) {
-        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      }
-      if (tie) this.progress.record.draws += 1;
-      else if (met) this.progress.record.wins += 1;
-      else this.progress.record.losses += 1;
-      if (met && !this.assisted) {
-        const value = state.mode === "fives" ? state.roundPoints[seat] : Math.max(0, margin);
-        const previous = this.progress.best[key];
-        if (previous === undefined || value > previous) {
-          this.progress.best[key] = value;
-          best = true;
+    if (!this.practice) {
+      if (campaign) {
+        if (met) {
+          this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+          this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
         }
+        if (tie) this.progress.record.draws += 1;
+        else if (met) this.progress.record.wins += 1;
+        else this.progress.record.losses += 1;
+        if (met && !this.assisted) {
+          const value = state.mode === "fives" ? state.roundPoints[seat] : Math.max(0, margin);
+          const previous = this.progress.best[key];
+          if (previous === undefined || value > previous) {
+            this.progress.best[key] = value;
+            best = true;
+          }
+        }
+      } else if (!this.twoPlayer) {
+        if (tie) this.progress.record.draws += 1;
+        else if (state.winner === 0) this.progress.record.wins += 1;
+        else this.progress.record.losses += 1;
       }
-    } else if (!this.twoPlayer) {
-      if (tie) this.progress.record.draws += 1;
-      else if (state.winner === 0) this.progress.record.wins += 1;
-      else this.progress.record.losses += 1;
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     const result: DominoResult = {
       level: this.levelIndex,
@@ -647,7 +667,7 @@ export class DominoSession {
       score: [state.score[0], state.score[1]],
       margin,
       best,
-      cheated: this.assisted,
+      cheated: this.assisted || this.practice,
       matchOver: this.matchOver,
     };
     this.lastResult = result;

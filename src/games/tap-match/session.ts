@@ -122,8 +122,21 @@ export class TapMatchSession {
     this.lastEvent = null;
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.cheated = true;
+  }
+
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {

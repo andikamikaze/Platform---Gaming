@@ -23,6 +23,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_BOTTOM,
@@ -227,6 +228,38 @@ export class SlingPuckScene extends Phaser.Scene {
     this.resultPending = null;
     this.session.newLevel();
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelDrag();
+    this.aim = null;
+    this.resultPending = null;
+    this.session.newGame();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelDrag();
+    this.aim = null;
+    this.resultPending = null;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatSling(): void {

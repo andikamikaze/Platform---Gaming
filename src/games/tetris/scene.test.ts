@@ -138,8 +138,10 @@ describe("tetris scene", () => {
   it("mounts, renders and handles keyboard input", () => {
     const { shell, scene } = mount();
     scene.update(0, 16);
-    key("ArrowLeft");
-    key("ArrowUp");
+    key("KeyA");
+    key("KeyW");
+    key("KeyJ");
+    key("KeyL");
     key("Space");
     key("KeyR");
     scene.update(16, 16);
@@ -186,10 +188,14 @@ describe("tetris scene", () => {
       x: 480,
       y: 300,
       event: null,
+      wasTouch: false,
       rightButtonDown: () => false,
     };
-    state.pointerHandlers.get("pointerdown")?.(pointer);
     state.pointerHandlers.get("pointermove")?.(pointer);
+    state.pointerHandlers.get("pointermove")?.({ ...pointer, x: 520 });
+    state.pointerHandlers.get("pointerdown")?.(pointer);
+    state.pointerHandlers.get("pointerdown")?.({ ...pointer, rightButtonDown: () => true });
+    state.pointerHandlers.get("pointerdown")?.({ ...pointer, wasTouch: true });
     state.pointerHandlers.get("wheel")?.(pointer, null, 0, 1);
     scene.update(0, 16);
     state.pointerHandlers.get("gameout")?.();

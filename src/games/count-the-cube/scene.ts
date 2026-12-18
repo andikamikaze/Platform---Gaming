@@ -26,6 +26,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { CAMPAIGN_LEVELS } from "./logic";
 import { CountCubeSession } from "./session";
 
@@ -327,6 +328,40 @@ export class CountCubeScene extends Phaser.Scene {
     this.answerText = "";
     this.hintUntil = 0;
     this.render();
+  }
+
+  /** Pause menu: wipes progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.answerText = "";
+    this.hintUntil = 0;
+    this.render();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.cheatJump(index);
+    this.answerText = "";
+    this.hintUntil = 0;
+    this.render();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get revealOn(): boolean {

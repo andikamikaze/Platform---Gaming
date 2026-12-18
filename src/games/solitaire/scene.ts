@@ -23,6 +23,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   type Board,
   type Card,
@@ -33,6 +34,7 @@ import {
   isRed,
   rankLabel,
 } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import { SolitaireSession, levelLabel, type SolitaireResult } from "./session";
 
 const C = cartridge("solitaire");
@@ -300,6 +302,20 @@ export class SolitaireScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.cancelBanners();
+    this.session.newGame();
+    this.lastTap = null;
+    this.resetClock();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.resultTimer?.remove(false);
@@ -309,6 +325,32 @@ export class SolitaireScene extends Phaser.Scene {
     this.lastTap = null;
     this.resetClock();
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.cancelBanners();
+    this.session.cheatGoTo(Math.max(1, Math.floor(Number(index) || 1)));
+    this.lastTap = null;
+    this.resetClock();
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: CAMPAIGN_LEVELS + 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign deals, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   private cancelBanners(): void {

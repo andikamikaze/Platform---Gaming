@@ -112,4 +112,39 @@ describe("train-simulator session", () => {
     expect(results[0]?.won).toBe(true);
     expect(results[0]?.money).toBeGreaterThanOrEqual(level.targetMoney);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    vi.stubGlobal(
+      "localStorage",
+      memoryStorage({
+        [STORAGE_KEY]: JSON.stringify({
+          schema: 1,
+          unlocked: 5,
+          bestByLevel: { "4": 900 },
+          bestScore: 900,
+          clears: 3,
+        }),
+      }),
+    );
+    const session = new TrainSession();
+    expect(session.levelIndex).toBe(5);
+    expect(session.bestScore).toBe(900);
+    session.state.speed = 40;
+    session.state.distance = 250;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.clears).toBe(0);
+    expect(session.state.speed).toBe(0);
+    expect(session.state.distance).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      clears?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.clears).toBe(0);
+  });
 });

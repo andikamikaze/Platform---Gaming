@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { SlotCarsSession, type SlotCarsResult } from "./session";
 
+const KEY = "gamespace.v2.slot-cars";
+
 describe("slot-cars session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts in setup on the unlocked level", () => {
     const session = new SlotCarsSession();
     expect(session.phase).toBe("setup");
@@ -67,5 +74,33 @@ describe("slot-cars session", () => {
     expect(session.levelIndex).toBe(1);
     session.goTo(-3);
     expect(session.levelIndex).toBe(1);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 10,
+        cleared: 9,
+        bestByLevel: { "4": 40.1 },
+        sound: false,
+      }),
+    );
+    const session = new SlotCarsSession();
+    expect(session.levelIndex).toBe(10);
+    expect(session.unlocked).toBe(10);
+    expect(session.soundOn).toBe(false);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.cleared).toBe(false);
+    expect(session.bestForLevel(4)).toBeNull();
+    expect(session.phase).toBe("setup");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { unlocked?: number; cleared?: number };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.cleared).toBe(0);
   });
 });

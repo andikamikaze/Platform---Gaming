@@ -1,440 +1,859 @@
 /*
- * Pure Ship Simulator rules, sailing physics and campaign simulation, ported
- * from Gaming/ship-simulator.js. No Phaser, no DOM: the play session, the
- * Phaser scene, the campaign generator, the validator and the unit tests share
- * this file.
+ * Pure Ship Simulator rules: vessel physics, environment forces, collisions,
+ * grounding, weather, cargo contracts and the shipping economy. No Phaser and
+ * no DOM - the session, the scene and the tests all share this file.
  *
- * The player steers a ship along the bottom of a 960x540 sea. Rocks and coins
- * fall from the top: rocks cost a life, coins add score, surviving a spawn adds
- * one point. A mission is won when the target score is reached before the time
- * limit runs out, and lost when the clock expires or all lives are gone.
+ * The model is deliberately ship-like rather than arcade-like: a heavy hull
+ * with momentum, a stepped engine telegraph that spools up slowly, rudder
+ * authority that needs water flow, drift, wind, waves, draft that grows with
+ * cargo, and impacts that damage the hull. Units are world units per second
+ * (see world.ts); the HUD converts them to knots.
  */
+import { hashSeed, hashUnit, mulberry32 } from "./rng";
+import {
+  type Berth,
+  type Port,
+  type Quay,
+  type Segment,
+  type World,
+  angleDiff,
+  clamp,
+  depthAt,
+  nearestOnPolygon,
+  nearestOnRect,
+  nearestOnSegment,
+  portById,
+} from "./world";
 
-export const VIEW_W = 960;
-export const VIEW_H = 540;
-export const SHIP_Y = 460;
-export const SHIP_SPEED = 0.8;
-export const HIT_RADIUS = 35;
-export const SPAWN_Y = -0.1;
-export const DESPAWN_Y = 1.2;
-export const BASE_SPEED = 0.3;
-export const MAX_SPEED = 1.2;
-export const MIN_SHIP_X = 0.05;
-export const MAX_SHIP_X = 0.95;
-export const CAMPAIGN_LEVELS = 100;
-export const MAX_LEVEL = 9999;
-/** Fixed simulation step used by the session and the reference bot. */
 export const FIXED_DT = 1 / 60;
 
-export type ShipMod = "gold" | "tailwind" | "heavy";
-export const SHIP_MODS: readonly ShipMod[] = ["gold", "tailwind", "heavy"];
-export const MOD_LABELS: Record<ShipMod, string> = {
-  gold: "Gold coins",
-  tailwind: "Tailwind",
-  heavy: "Heavy rocks",
+/* ------------------------------ ship ------------------------------ */
+
+export const SHIP_LENGTH = 34;
+export const SHIP_BEAM = 9;
+export const HULL_MAX = 100;
+export const DRAFT_BASE = 3;
+export const KNOTS_PER_UNIT = 0.22;
+
+export const THRUST_AHEAD = 7;
+export const THRUST_ASTERN = 2.8;
+export const FORWARD_DRAG = 0.1;
+export const LATERAL_DRAG = 2.6;
+export const YAW_MAX = 0.24;
+export const RUDDER_RATE = 2.4;
+
+export const FUEL_MAX_BASE = 420;
+export const FUEL_PRICE = 3;
+
+/** Telegraph orders, astern to ahead. */
+export const TELEGRAPH_ORDERS = [-4, -3, -2, -1, 0, 1, 2, 3, 4] as const;
+
+export const ORDER_LABELS: Record<number, string> = {
+  [-4]: "FULL ASTERN",
+  [-3]: "HALF ASTERN",
+  [-2]: "SLOW ASTERN",
+  [-1]: "DEAD SLOW ASTERN",
+  [0]: "STOP",
+  [1]: "DEAD SLOW AHEAD",
+  [2]: "SLOW AHEAD",
+  [3]: "HALF AHEAD",
+  [4]: "FULL AHEAD",
 };
 
-export interface ShipTraffic {
-  spawnSec: number;
-  coinPct: number;
-  spreadMin: number;
-  spreadMax: number;
-}
+export const ORDER_SHORT: Record<number, string> = {
+  [-4]: "F AST",
+  [-3]: "H AST",
+  [-2]: "S AST",
+  [-1]: "DS AST",
+  [0]: "STOP",
+  [1]: "DS AHD",
+  [2]: "SLOW",
+  [3]: "HALF",
+  [4]: "FULL",
+};
 
-/** One campaign mission: the legacy LEVELS row shape (id assigned by index). */
-export interface ShipLevelDef {
-  id: number;
-  name: string;
-  target: { score: number };
-  timeLimitSec: number;
-  traffic: ShipTraffic;
-  speedMul: number;
-  speedRamp: number;
-  lives: number;
-  mods: ShipMod[];
-  note: string;
-  endless?: boolean;
-}
-
-export interface ShipModEffects {
-  coinValue: number;
-  shipSpeed: number;
-  hitRadius: number;
-}
-
-/** Flattened runtime tuning derived from a level definition. */
-export interface ShipRunConfig {
-  targetScore: number;
-  timeLimit: number;
-  spawnSec: number;
-  coinPct: number;
-  spreadMin: number;
-  spreadMax: number;
-  baseSpeed: number;
-  speedRamp: number;
-  maxSpeed: number;
-  shipSpeed: number;
-  hitRadius: number;
-  coinValue: number;
-  lives: number;
-}
-
-export type ObstacleType = "rock" | "coin";
-
-export interface ShipObstacle {
-  id: number;
-  /** Normalised screen position: 0..1 across both axes. */
+export interface ShipState {
   x: number;
   y: number;
-  type: ObstacleType;
+  heading: number;
+  vx: number;
+  vy: number;
+  angVel: number;
+  /** Commanded telegraph step, -4..4. */
+  order: number;
+  /** Actual engine response, -1..1 (spools toward order/4). */
+  power: number;
+  rudderCmd: number;
+  rudder: number;
+  fuel: number;
+  engineHeat: number;
+  hull: number;
+  cargoTons: number;
+  cargoIntegrity: number;
+  anchor: boolean;
+  grounded: boolean;
+  sinking: boolean;
 }
 
-export interface ShipInput {
+export interface RudderInput {
   left: boolean;
   right: boolean;
 }
 
-export interface ShipRngs {
-  type: () => number;
-  rock: () => number;
-  coin: () => number;
+export interface HullCircle {
+  x: number;
+  y: number;
+  r: number;
 }
 
-export interface ShipRun {
-  level: number;
-  def: ShipLevelDef;
-  cfg: ShipRunConfig;
-  seed: number;
-  rngs: ShipRngs;
-  shipX: number;
-  obstacles: ShipObstacle[];
-  score: number;
-  coins: number;
-  lives: number;
-  isGameOver: boolean;
-  isWin: boolean;
-  paused: boolean;
-  spawnAcc: number;
-  speed: number;
-  nextObstacleId: number;
-  playerInput: ShipInput;
+export interface TrafficBody {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+}
+
+export interface StepContext {
+  world: World;
+  weather: Weather;
   elapsed: number;
-  /** Reference-bot runs measure par without stopping at the target. */
-  ignoreTarget?: boolean;
+  traffic: TrafficBody[];
 }
 
-export interface ReferenceRun {
-  cleared: boolean;
-  score: number;
-  target: number;
-  lives: number;
-  coins: number;
-  elapsed: number;
-  survived: number;
-  reachedTargetAt: number | null;
+export interface StepReport {
+  /** Strongest impact this step, 0 when nothing was hit. */
+  impact: number;
+  hitKind: HullHitKind | null;
+  grounded: boolean;
+  fuelEmpty: boolean;
+  overheated: boolean;
 }
 
-export function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+export type HullHitKind = "land" | "pier" | "breakwater" | "buoy" | "ship" | "rock";
+
+export interface HullHit {
+  kind: HullHitKind;
+  nx: number;
+  ny: number;
+  pen: number;
+  /** Normal speed into the obstacle (positive), world units per second. */
+  impact: number;
 }
 
-export function clampLevel(value: number): number {
-  return clamp(Math.floor(Number(value) || 1), 1, MAX_LEVEL);
-}
-
-/** Legacy mulberry32 stream: level data never uses Math.random(). */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return function next(): number {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+export function createShip(x: number, y: number, heading: number): ShipState {
+  return {
+    x,
+    y,
+    heading,
+    vx: 0,
+    vy: 0,
+    angVel: 0,
+    order: 0,
+    power: 0,
+    rudderCmd: 0,
+    rudder: 0,
+    fuel: FUEL_MAX_BASE,
+    engineHeat: 0,
+    hull: HULL_MAX,
+    cargoTons: 0,
+    cargoIntegrity: 1,
+    anchor: false,
+    grounded: false,
+    sinking: false,
   };
 }
 
-export function levelSeed(n: number): number {
-  return ((n * 2654435761) ^ 0x9e3779b9) >>> 0;
+export function shipSpeed(ship: ShipState): number {
+  return Math.hypot(ship.vx, ship.vy);
 }
 
-export function isShipMod(value: string): value is ShipMod {
-  return (SHIP_MODS as readonly string[]).includes(value);
+export function shipKnots(ship: ShipState): number {
+  return shipSpeed(ship) * KNOTS_PER_UNIT;
 }
 
-const MOD_EFFECTS: Record<ShipMod, Partial<ShipModEffects>> = {
-  gold: { coinValue: 30 },
-  tailwind: { shipSpeed: 0.92 },
-  heavy: { hitRadius: 42 },
+/** Heading in compass degrees, 0 = north, clockwise. */
+export function compassDegrees(heading: number): number {
+  const degrees = (heading * 180) / Math.PI + 90;
+  return ((degrees % 360) + 360) % 360;
+}
+
+export function compassLabel(heading: number): string {
+  const labels = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return labels[Math.round(compassDegrees(heading) / 45) % 8] ?? "N";
+}
+
+export function shipDraft(ship: ShipState): number {
+  return DRAFT_BASE + ship.cargoTons * 0.006;
+}
+
+export function hullCircles(x: number, y: number, heading: number, length = SHIP_LENGTH, beam = SHIP_BEAM): HullCircle[] {
+  const offsets = [-length * 0.32, 0, length * 0.32];
+  const r = beam / 2 + 1;
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  return offsets.map((offset) => ({ x: x + cos * offset, y: y + sin * offset, r }));
+}
+
+/* ------------------------------ upgrades ------------------------------ */
+
+export type UpgradeId = "engine" | "rudder" | "tank" | "radar" | "hull";
+
+export interface UpgradeSpec {
+  id: UpgradeId;
+  name: string;
+  desc: string;
+  baseCost: number;
+  maxLevel: number;
+}
+
+export const UPGRADES: readonly UpgradeSpec[] = [
+  { id: "engine", name: "Mesin", desc: "Daya dorong +8% dan kecepatan puncak naik per level.", baseCost: 6000, maxLevel: 4 },
+  { id: "rudder", name: "Kemudi", desc: "Respon kemudi lebih cepat dan radius putar lebih rapat.", baseCost: 4500, maxLevel: 4 },
+  { id: "tank", name: "Tangki", desc: "Kapasitas bahan bakar +120 per level.", baseCost: 3800, maxLevel: 4 },
+  { id: "radar", name: "Radar", desc: "Jangkauan radar +140 unit per level.", baseCost: 3200, maxLevel: 4 },
+  { id: "hull", name: "Lambung", desc: "Kerusakan tabrakan berkurang 12% per level.", baseCost: 7000, maxLevel: 4 },
+];
+
+export function upgradeCost(id: UpgradeId, level: number): number {
+  const spec = UPGRADES.find((entry) => entry.id === id);
+  if (!spec) return 0;
+  return spec.baseCost * (level + 1) * (level + 1);
+}
+
+export interface Upgrades {
+  engine: number;
+  rudder: number;
+  tank: number;
+  radar: number;
+  hull: number;
+}
+
+export function freshUpgrades(): Upgrades {
+  return { engine: 0, rudder: 0, tank: 0, radar: 0, hull: 0 };
+}
+
+export function fuelCapacity(upgrades: Upgrades): number {
+  return FUEL_MAX_BASE + upgrades.tank * 120;
+}
+
+export function radarRange(upgrades: Upgrades): number {
+  return 620 + upgrades.radar * 140;
+}
+
+export function damageResistance(upgrades: Upgrades): number {
+  return Math.max(0.4, 1 - upgrades.hull * 0.12);
+}
+
+/* ------------------------------ cargo ------------------------------ */
+
+export type CargoId = "containers" | "cement" | "fuel" | "sugar" | "timber" | "sand" | "rice" | "steel";
+
+export interface CargoSpec {
+  id: CargoId;
+  name: string;
+  short: string;
+}
+
+export const CARGO_TYPES: readonly CargoSpec[] = [
+  { id: "containers", name: "Peti Kemas", short: "Kontainer" },
+  { id: "cement", name: "Semen Curah", short: "Semen" },
+  { id: "fuel", name: "Bahan Bakar", short: "BBM" },
+  { id: "sugar", name: "Gula Karung", short: "Gula" },
+  { id: "timber", name: "Kayu Gelondongan", short: "Kayu" },
+  { id: "sand", name: "Pasir Laut", short: "Pasir" },
+  { id: "rice", name: "Beras", short: "Beras" },
+  { id: "steel", name: "Baja Gulungan", short: "Baja" },
+];
+
+export function cargoSpec(id: CargoId): CargoSpec {
+  return CARGO_TYPES.find((entry) => entry.id === id) ?? CARGO_TYPES[0]!;
+}
+
+/* ------------------------------ contracts ------------------------------ */
+
+export interface ContractOffer {
+  id: string;
+  /** Port that offers the job. */
+  portId: string;
+  cargo: CargoId;
+  tons: number;
+  fromPort: string;
+  toPort: string;
+  distance: number;
+  reward: number;
+  /** Game minutes (clock) the delivery is due. */
+  deadlineMinutes: number;
+  createdMin: number;
+}
+
+export interface ActiveContract extends ContractOffer {
+  acceptedMin: number;
+  deadlineAt: number;
+  integrityStart: number;
+}
+
+export interface DeliveryResult {
+  contract: ActiveContract;
+  onTime: boolean;
+  lateMinutes: number;
+  integrity: number;
+  basePay: number;
+  conditionFactor: number;
+  lateFactor: number;
+  totalPay: number;
+  distance: number;
+}
+
+function hashText(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function portDistance(world: World, a: string, b: string): number {
+  const from = portById(world, a);
+  const to = portById(world, b);
+  if (!from || !to) return 0;
+  return Math.hypot(to.basin.x - from.basin.x, to.basin.y - from.basin.y);
+}
+
+/**
+ * Three offers on a port's board. Everything derives from the port, the hour
+ * and the player's reputation, so the board is stable until the hour turns.
+ */
+export function generateOffers(world: World, portId: string, clockMin: number, reputation: number): ContractOffer[] {
+  const port = portById(world, portId);
+  if (!port) return [];
+  const others = world.ports.filter((entry) => entry.id !== portId);
+  if (others.length === 0) return [];
+  const hour = Math.floor(clockMin / 60);
+  const rand = mulberry32(hashSeed(hashText(portId), hour, reputation));
+  const offers: ContractOffer[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const to = others[Math.floor(rand() * others.length)] ?? others[0]!;
+    const cargo = CARGO_TYPES[Math.floor(rand() * CARGO_TYPES.length)] ?? CARGO_TYPES[0]!;
+    const distance = Math.hypot(to.basin.x - port.basin.x, to.basin.y - port.basin.y);
+    const tons = 120 + Math.round(rand() * 160 + reputation * 22);
+    const raw = 900 + distance * 5.2 + tons * 15;
+    const reward = Math.round((raw * (0.88 + rand() * 0.3)) / 50) * 50;
+    const deadlineHours = Math.ceil(distance / 900) + 3 + Math.floor(rand() * 2);
+    offers.push({
+      id: `${portId}-${hour}-${i}`,
+      portId,
+      cargo: cargo.id,
+      tons,
+      fromPort: portId,
+      toPort: to.id,
+      distance,
+      reward,
+      deadlineMinutes: deadlineHours * 60,
+      createdMin: clockMin,
+    });
+  }
+  return offers;
+}
+
+export function acceptOffer(offer: ContractOffer, clockMin: number, integrity: number): ActiveContract {
+  return { ...offer, acceptedMin: clockMin, deadlineAt: clockMin + offer.deadlineMinutes, integrityStart: integrity };
+}
+
+export function payoutFor(contract: ActiveContract, arrivalMin: number, integrity: number): DeliveryResult {
+  const lateMinutes = Math.max(0, arrivalMin - contract.deadlineAt);
+  const onTime = lateMinutes <= 0;
+  const conditionFactor = clamp(0.45 + integrity * 0.55, 0.45, 1);
+  const lateFactor = onTime ? 1.12 : clamp(1 - lateMinutes / Math.max(60, contract.deadlineMinutes), 0.4, 1);
+  const basePay = contract.reward;
+  const totalPay = Math.round((basePay * conditionFactor * lateFactor) / 10) * 10;
+  return {
+    contract,
+    onTime,
+    lateMinutes,
+    integrity,
+    basePay,
+    conditionFactor,
+    lateFactor,
+    totalPay,
+    distance: contract.distance,
+  };
+}
+
+/* ------------------------------ weather & clock ------------------------------ */
+
+export type WeatherState = "clear" | "cloudy" | "fog" | "rain" | "storm";
+
+export interface Weather {
+  state: WeatherState;
+  /** Radians, direction the wind blows toward. */
+  windAngle: number;
+  windSpeed: number;
+  /** 0..1 sea state used by physics and the wave renderer. */
+  waveHeight: number;
+}
+
+export const WEATHER_LABELS: Record<WeatherState, string> = {
+  clear: "Cerah",
+  cloudy: "Berawan",
+  fog: "Kabut",
+  rain: "Hujan",
+  storm: "Badai",
 };
 
-export function modEffects(mods: readonly ShipMod[] = []): ShipModEffects {
-  const effects: ShipModEffects = { coinValue: 20, shipSpeed: SHIP_SPEED, hitRadius: HIT_RADIUS };
-  for (const mod of mods) Object.assign(effects, MOD_EFFECTS[mod] ?? {});
-  return effects;
+export const START_CLOCK = 6 * 60;
+/** One real second is two in-game minutes: a full day lasts twelve minutes. */
+export const MINUTES_PER_SECOND = 2;
+
+export function weatherAt(clockMin: number, seed: number): Weather {
+  const block = Math.floor(clockMin / 150);
+  const roll = hashUnit(block, seed);
+  const state: WeatherState =
+    roll < 0.42 ? "clear" : roll < 0.66 ? "cloudy" : roll < 0.8 ? "fog" : roll < 0.93 ? "rain" : "storm";
+  const windAngle = hashUnit(block, seed + 7) * Math.PI * 2;
+  const windSpeed = state === "storm" ? 24 + hashUnit(block, seed + 9) * 8 : 3 + hashUnit(block, seed + 9) * 15;
+  return { state, windAngle, windSpeed, waveHeight: clamp(windSpeed / 32, 0.12, 1) };
 }
 
-export function configFromDef(def: ShipLevelDef): ShipRunConfig {
-  const effects = modEffects(def.mods);
-  const baseSpeed = BASE_SPEED * def.speedMul;
-  return {
-    targetScore: def.target.score,
-    timeLimit: def.timeLimitSec,
-    spawnSec: def.traffic.spawnSec,
-    coinPct: def.traffic.coinPct,
-    spreadMin: def.traffic.spreadMin,
-    spreadMax: def.traffic.spreadMax,
-    baseSpeed,
-    speedRamp: def.speedRamp,
-    maxSpeed: Math.min(MAX_SPEED, baseSpeed + 0.85),
-    shipSpeed: effects.shipSpeed,
-    hitRadius: effects.hitRadius,
-    coinValue: effects.coinValue,
-    lives: def.lives || 3,
-  };
+export function clockLabel(clockMin: number): string {
+  const dayNames = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+  const day = Math.floor(clockMin / 1440);
+  const hours = Math.floor((clockMin % 1440) / 60);
+  const minutes = Math.floor(clockMin % 60);
+  return `${dayNames[((day % 7) + 7) % 7]} ${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
-export function createCampaignRun(def: ShipLevelDef, levelNum: number): ShipRun {
-  const cfg = configFromDef(def);
-  const seed = levelSeed(levelNum);
-  return {
-    level: levelNum,
-    def,
-    cfg,
-    seed,
-    rngs: {
-      type: mulberry32(seed ^ 0x9e3779b9),
-      rock: mulberry32(seed ^ 0x85ebca6b),
-      coin: mulberry32(seed ^ 0xc2b2ae35),
-    },
-    shipX: 0.5,
-    obstacles: [],
-    score: 0,
-    coins: 0,
-    lives: cfg.lives,
-    isGameOver: false,
-    isWin: false,
-    paused: false,
-    spawnAcc: 0,
-    speed: cfg.baseSpeed,
-    nextObstacleId: 0,
-    playerInput: { left: false, right: false },
-    elapsed: 0,
-  };
+export function clockHours(clockMin: number): number {
+  return ((clockMin % 1440) + 1440) % 1440 / 60;
 }
 
-/** One spawn: a coin is placed away from falling rocks so pickups stay fair. */
-export function spawnCampaignObstacle(run: ShipRun): ShipObstacle {
-  const isCoin = run.rngs.type() < run.cfg.coinPct / 100;
-  const { spreadMin, spreadMax } = run.cfg;
-  let x = spreadMin + run.rngs.rock() * (spreadMax - spreadMin);
-  if (isCoin) {
-    let bestX = x;
-    let bestGap = -1;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const candidate = spreadMin + run.rngs.coin() * (spreadMax - spreadMin);
-      let gap = Infinity;
-      for (const obs of run.obstacles) {
-        if (obs.type !== "rock") continue;
-        gap = Math.min(gap, Math.abs(obs.x - candidate) + Math.abs(obs.y - SPAWN_Y) * 0.15);
-      }
-      if (gap > bestGap) {
-        bestGap = gap;
-        bestX = candidate;
-      }
-    }
-    x = bestX;
+export function isNight(clockMin: number): boolean {
+  const hours = clockHours(clockMin);
+  return hours < 6 || hours >= 18;
+}
+
+/** 0 at noon, 1 at midnight, smooth in between (used to blend the night tint). */
+export function darkness(clockMin: number): number {
+  const hours = clockHours(clockMin);
+  const daylight = Math.max(0, Math.sin(((hours - 6) / 12) * Math.PI));
+  return clamp(1 - daylight, 0, 1);
+}
+
+/* ------------------------------ traffic ------------------------------ */
+
+export interface TrafficShipState {
+  routeId: string;
+  kind: "ferry" | "tug";
+  length: number;
+  beam: number;
+  /** Distance walked along the path. */
+  walked: number;
+  dir: 1 | -1;
+  x: number;
+  y: number;
+  heading: number;
+  vx: number;
+  vy: number;
+}
+
+interface RouteLengths {
+  total: number;
+  segments: number[];
+}
+
+const routeCache = new WeakMap<World, Map<string, RouteLengths>>();
+
+function routeLengths(world: World, routeId: string): RouteLengths | null {
+  let cache = routeCache.get(world);
+  if (!cache) {
+    cache = new Map();
+    routeCache.set(world, cache);
   }
-  const obstacle: ShipObstacle = {
-    id: run.nextObstacleId,
-    x,
-    y: SPAWN_Y,
-    type: isCoin ? "coin" : "rock",
-  };
-  run.nextObstacleId += 1;
-  run.obstacles.push(obstacle);
-  run.speed = Math.min(run.cfg.maxSpeed, run.speed + run.cfg.speedRamp);
-  run.score += 1; // survival point, same as the legacy endless mode
-  return obstacle;
+  const existing = cache.get(routeId);
+  if (existing) return existing;
+  const route = world.traffic.find((entry) => entry.id === routeId);
+  if (!route) return null;
+  const segments: number[] = [];
+  let total = 0;
+  for (let i = 0; i < route.path.length - 1; i += 1) {
+    const a = route.path[i]!;
+    const b = route.path[i + 1]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    segments.push(length);
+    total += length;
+  }
+  if (route.loop && route.path.length > 1) {
+    const a = route.path[route.path.length - 1]!;
+    const b = route.path[0]!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    segments.push(length);
+    total += length;
+  }
+  const lengths = { total, segments };
+  cache.set(routeId, lengths);
+  return lengths;
 }
 
-/** One simulation tick: steer, fall, collide, spawn and judge the mission. */
-export function stepCampaign(run: ShipRun, dt: number, input?: ShipInput): void {
-  if (run.isGameOver || run.isWin || run.paused) return;
-  const safeDt = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
-  if (safeDt <= 0) return;
-
-  const speed = run.cfg.shipSpeed;
-  if (input?.left) run.shipX = Math.max(MIN_SHIP_X, run.shipX - speed * safeDt);
-  if (input?.right) run.shipX = Math.min(MAX_SHIP_X, run.shipX + speed * safeDt);
-
-  run.elapsed += safeDt;
-  const fall = run.speed * safeDt;
-  const hitRadiusSq = run.cfg.hitRadius * run.cfg.hitRadius;
-  run.obstacles = run.obstacles.filter((obs) => {
-    obs.y += fall;
-    const dx = (run.shipX - obs.x) * VIEW_W;
-    const dy = SHIP_Y - obs.y * VIEW_H;
-    if (dx * dx + dy * dy < hitRadiusSq) {
-      if (obs.type === "rock") {
-        run.lives -= 1;
-        if (run.lives <= 0) run.isGameOver = true;
-      } else {
-        run.score += run.cfg.coinValue;
-        run.coins += 1;
-      }
-      return false;
+function pointAlong(world: World, routeId: string, walked: number): { x: number; y: number } {
+  const route = world.traffic.find((entry) => entry.id === routeId);
+  const lengths = routeLengths(world, routeId);
+  if (!route || !lengths) return { x: 0, y: 0 };
+  let remaining = walked;
+  for (let i = 0; i < lengths.segments.length; i += 1) {
+    const seg = lengths.segments[i] ?? 0;
+    if (remaining <= seg || i === lengths.segments.length - 1) {
+      const a = route.path[i]!;
+      const b = route.path[(i + 1) % route.path.length]!;
+      const t = seg > 0 ? clamp(remaining / seg, 0, 1) : 0;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
     }
-    return obs.y < DESPAWN_Y;
+    remaining -= seg;
+  }
+  return { ...route.path[0]! };
+}
+
+export function createTraffic(world: World): TrafficShipState[] {
+  return world.traffic.map((route, index) => {
+    const lengths = routeLengths(world, route.id);
+    const walked = (lengths?.total ?? 0) * ((index * 0.37) % 1);
+    const pos = pointAlong(world, route.id, walked);
+    return {
+      routeId: route.id,
+      kind: route.kind,
+      length: route.length,
+      beam: route.beam,
+      walked,
+      dir: 1,
+      x: pos.x,
+      y: pos.y,
+      heading: 0,
+      vx: 0,
+      vy: 0,
+    };
   });
+}
 
-  run.spawnAcc += safeDt;
-  while (run.spawnAcc >= run.cfg.spawnSec) {
-    run.spawnAcc -= run.cfg.spawnSec;
-    spawnCampaignObstacle(run);
-  }
-
-  if (!run.isGameOver) {
-    if (!run.ignoreTarget && run.score >= run.cfg.targetScore) run.isWin = true;
-    else if (run.elapsed >= run.cfg.timeLimit) run.isGameOver = true;
+export function stepTraffic(world: World, ships: TrafficShipState[], dt: number): void {
+  for (const ship of ships) {
+    const route = world.traffic.find((entry) => entry.id === ship.routeId);
+    const lengths = routeLengths(world, ship.routeId);
+    if (!route || !lengths || lengths.total <= 0) continue;
+    const before = pointAlong(world, ship.routeId, ship.walked);
+    ship.walked += route.speed * dt * ship.dir;
+    if (route.loop) {
+      ship.walked = ((ship.walked % lengths.total) + lengths.total) % lengths.total;
+    } else if (ship.walked > lengths.total) {
+      ship.walked = lengths.total;
+      ship.dir = -1;
+    } else if (ship.walked < 0) {
+      ship.walked = 0;
+      ship.dir = 1;
+    }
+    const after = pointAlong(world, ship.routeId, ship.walked);
+    ship.x = after.x;
+    ship.y = after.y;
+    if (Math.hypot(after.x - before.x, after.y - before.y) > 0.01) {
+      ship.heading = Math.atan2(after.y - before.y, after.x - before.x);
+    }
+    ship.vx = (after.x - before.x) / Math.max(dt, 1e-6);
+    ship.vy = (after.y - before.y) / Math.max(dt, 1e-6);
   }
 }
 
-/**
- * Reference bot ported from the legacy file: score each direction by the
- * projected gap to falling rocks, then chase coins when it is safe. Used to
- * prove handcrafted targets sit below par and that generated levels are fair.
- */
-export function botInput(run: ShipRun): ShipInput {
-  const shipY = SHIP_Y / VIEW_H;
-  const fallSpeed = Math.max(0.05, run.speed);
-  const threats: Array<{ x: number; t: number }> = [];
-  for (const obs of run.obstacles) {
-    if (obs.type !== "rock" || obs.y > shipY) continue;
-    const tHit = (shipY - obs.y) / fallSpeed;
-    if (tHit <= 2.2) threats.push({ x: obs.x, t: tHit });
-  }
-
-  let coinDir = 0;
-  let bestCoinDist = Infinity;
-  for (const obs of run.obstacles) {
-    if (obs.type !== "coin" || obs.y > shipY) continue;
-    const tHit = (shipY - obs.y) / fallSpeed;
-    const reach = Math.abs(obs.x - run.shipX) / run.cfg.shipSpeed;
-    if (reach > tHit + 0.35) continue;
-    const dist = Math.abs(obs.x - run.shipX) + obs.y * 0.05;
-    if (dist < bestCoinDist) {
-      bestCoinDist = dist;
-      coinDir = Math.sign(obs.x - run.shipX) || 0;
+export function trafficBodies(ships: readonly TrafficShipState[]): TrafficBody[] {
+  const bodies: TrafficBody[] = [];
+  for (const ship of ships) {
+    const cos = Math.cos(ship.heading);
+    const sin = Math.sin(ship.heading);
+    const r = ship.beam / 2 + 2;
+    for (const offset of [-ship.length * 0.3, 0, ship.length * 0.3]) {
+      bodies.push({ x: ship.x + cos * offset, y: ship.y + sin * offset, vx: ship.vx, vy: ship.vy, r });
     }
   }
-
-  let dir = 0;
-  if (threats.length > 0) {
-    let bestPenalty = Infinity;
-    for (const candidate of [-1, 0, 1]) {
-      let penalty = Math.abs(candidate) * 0.0005;
-      if (coinDir && candidate === coinDir) penalty -= 0.0002;
-      for (const threat of threats) {
-        const projected = clamp(run.shipX + candidate * run.cfg.shipSpeed * threat.t, MIN_SHIP_X, MAX_SHIP_X);
-        const gap = Math.abs(projected - threat.x);
-        const safe = 0.09;
-        if (gap < safe) penalty += (safe - gap) / Math.max(0.15, threat.t);
-      }
-      if (penalty < bestPenalty - 1e-9) {
-        bestPenalty = penalty;
-        dir = candidate;
-      }
-    }
-  } else if (coinDir) {
-    dir = coinDir;
-  } else {
-    dir = Math.sign(0.5 - run.shipX) || 0;
-  }
-  return { left: dir < 0, right: dir > 0 };
+  return bodies;
 }
 
-export function simulateReferenceRun(
-  def: ShipLevelDef,
-  levelNum: number = def.id || 1,
-  { stopAtTarget = true }: { stopAtTarget?: boolean } = {},
-): ReferenceRun {
-  const run = createCampaignRun(def, levelNum);
-  run.ignoreTarget = !stopAtTarget;
-  const dt = FIXED_DT;
-  const maxSteps = Math.ceil((run.cfg.timeLimit + 2) * 60);
-  let steps = 0;
-  let reachedTargetAt: number | null = null;
-  while (!run.isWin && !run.isGameOver && steps < maxSteps) {
-    stepCampaign(run, dt, botInput(run));
-    if (reachedTargetAt === null && run.score >= run.cfg.targetScore) reachedTargetAt = run.elapsed;
-    steps += 1;
-  }
+/* ------------------------------ collisions ------------------------------ */
+
+function collectPortObstacles(world: World): { piers: Quay[]; breakwaters: Segment[] } {
   return {
-    cleared: run.isWin,
-    score: run.score,
-    target: run.cfg.targetScore,
-    lives: run.lives,
-    coins: run.coins,
-    elapsed: run.elapsed,
-    survived: run.elapsed,
-    reachedTargetAt,
+    piers: world.ports.map((port) => port.pier),
+    breakwaters: world.ports.flatMap((port) => port.breakwaters),
   };
 }
 
-/** Structural problems with one mission definition (empty array = valid). */
-export function levelProblems(def: ShipLevelDef): string[] {
-  const problems: string[] = [];
-  if (!Number.isInteger(def.id) || def.id < 1 || def.id > MAX_LEVEL) {
-    problems.push("Level id must be an integer between 1 and 9999.");
+function hullHit(
+  ship: ShipState,
+  circle: HullCircle,
+  kind: HullHitKind,
+  x: number,
+  y: number,
+  inside: boolean,
+  obstacleRadius: number,
+): HullHit | null {
+  const dx = circle.x - x;
+  const dy = circle.y - y;
+  const dist = Math.hypot(dx, dy) || 0.0001;
+  let nx = dx / dist;
+  let ny = dy / dist;
+  let pen = obstacleRadius + circle.r - dist;
+  if (inside) {
+    nx = -nx;
+    ny = -ny;
+    pen = dist + circle.r;
   }
-  if (typeof def.name !== "string" || !def.name.trim()) problems.push("Level name is empty.");
-  if (!def.target || !Number.isFinite(def.target.score) || def.target.score <= 0) {
-    problems.push("Target score must be a positive number.");
-  }
-  if (!(def.timeLimitSec >= 10 && def.timeLimitSec <= 180)) {
-    problems.push(`Time limit ${def.timeLimitSec} must be between 10 and 180 seconds.`);
-  }
-  const traffic = def.traffic;
-  if (!traffic || !(traffic.spawnSec >= 0.2 && traffic.spawnSec <= 2)) {
-    problems.push("Spawn interval must be between 0.2 and 2 seconds.");
-  }
-  if (!traffic || !(traffic.coinPct >= 0 && traffic.coinPct <= 100)) {
-    problems.push("Coin percentage must be between 0 and 100.");
-  }
-  if (!traffic || !(traffic.spreadMin >= 0 && traffic.spreadMax <= 1) || traffic.spreadMin >= traffic.spreadMax) {
-    problems.push("Spawn spread must be an increasing 0..1 range.");
-  }
-  if (!(def.speedMul >= 0.5 && def.speedMul <= 3)) {
-    problems.push(`Speed multiplier ${def.speedMul} is out of range.`);
-  }
-  if (!(def.speedRamp >= 0 && def.speedRamp <= 0.1)) {
-    problems.push("Speed ramp must be between 0 and 0.1.");
-  }
-  if (!Number.isInteger(def.lives) || def.lives < 1 || def.lives > 9) {
-    problems.push("Lives must be an integer between 1 and 9.");
-  }
-  if (!Array.isArray(def.mods)) {
-    problems.push("Mods must be an array.");
-  } else {
-    const seen = new Set<string>();
-    for (const mod of def.mods) {
-      if (!isShipMod(String(mod))) problems.push(`Unknown modifier ${String(mod)}.`);
-      else if (seen.has(mod)) problems.push(`Duplicate modifier ${mod}.`);
-      else seen.add(mod);
+  if (pen <= 0) return null;
+  const vn = ship.vx * nx + ship.vy * ny;
+  return { kind, nx, ny, pen, impact: Math.max(0, -vn) };
+}
+
+/** Every obstacle the hull touches this step. */
+export function hullHits(ship: ShipState, world: World, traffic: readonly TrafficBody[]): HullHit[] {
+  const hits: HullHit[] = [];
+  const circles = hullCircles(ship.x, ship.y, ship.heading);
+  const { piers, breakwaters } = collectPortObstacles(world);
+  for (const circle of circles) {
+    for (const island of world.islands) {
+      const hit = nearestOnPolygon(island.polygon, circle.x, circle.y);
+      if (!hit.inside && hit.dist > circle.r) continue;
+      const found = hullHit(ship, circle, "land", hit.x, hit.y, hit.inside, 0);
+      if (found) hits.push(found);
+    }
+    for (const pier of piers) {
+      const hit = nearestOnRect(pier, circle.x, circle.y);
+      if (!hit.inside && hit.dist > circle.r) continue;
+      const found = hullHit(ship, circle, "pier", hit.x, hit.y, hit.inside, 0);
+      if (found) hits.push(found);
+    }
+    for (const arm of breakwaters) {
+      const hit = nearestOnSegment(arm.ax, arm.ay, arm.bx, arm.by, circle.x, circle.y);
+      if (hit.dist > circle.r + arm.r) continue;
+      const found = hullHit(ship, circle, "breakwater", hit.x, hit.y, false, arm.r);
+      if (found) hits.push(found);
+    }
+    for (const buoy of world.buoys) {
+      const hit = hullHit(ship, circle, "buoy", buoy.x, buoy.y, false, 4);
+      if (hit) hits.push(hit);
+    }
+    for (const rock of world.rocks) {
+      const hit = hullHit(ship, circle, "rock", rock.x, rock.y, false, rock.r);
+      if (hit) hits.push(hit);
+    }
+    for (const body of traffic) {
+      const hit = hullHit(ship, circle, "ship", body.x, body.y, false, body.r);
+      if (hit) hits.push(hit);
     }
   }
-  if (typeof def.note !== "string") problems.push("Level note must be a string.");
-  return problems;
+  return hits;
+}
+
+const HIT_DAMAGE: Record<HullHitKind, number> = {
+  land: 0.9,
+  pier: 0.8,
+  breakwater: 0.7,
+  buoy: 0.25,
+  ship: 0.75,
+  rock: 1.1,
+};
+
+/* ------------------------------ stepping ------------------------------ */
+
+export interface ShipParams {
+  thrust: number;
+  yawMax: number;
+  resistance: number;
+}
+
+export function shipParams(upgrades: Upgrades): ShipParams {
+  return {
+    thrust: 1 + upgrades.engine * 0.08,
+    yawMax: 1 + upgrades.rudder * 0.1,
+    resistance: damageResistance(upgrades),
+  };
 }
 
 /**
- * A level is solvable when it is well-formed and the reference bot reaches the
- * target with at least one life left. Handcrafted targets are below bot par by
- * design; the endless generator tunes itself until this passes.
+ * One physics step: engine spool, thrust, lateral grip, wind, waves, rudder
+ * authority, collisions, grounding, fuel, heat and hull damage.
  */
-export function isLevelSolvable(def: ShipLevelDef): boolean {
-  if (levelProblems(def).length > 0) return false;
-  const run = simulateReferenceRun(def, def.id || 1);
-  return run.cleared && run.lives > 0;
+export function stepShip(
+  ship: ShipState,
+  dt: number,
+  input: RudderInput,
+  ctx: StepContext,
+  params: ShipParams = shipParams(freshUpgrades()),
+): StepReport {
+  const report: StepReport = { impact: 0, hitKind: null, grounded: false, fuelEmpty: false, overheated: false };
+  if (ship.sinking) {
+    ship.vx *= 0.98;
+    ship.vy *= 0.98;
+    ship.x += ship.vx * dt;
+    ship.y += ship.vy * dt;
+    return report;
+  }
+
+  const mass = 1 + ship.cargoTons / 600;
+  const target = ship.order / 4;
+  const spoolRate = Math.abs(target) > Math.abs(ship.power) ? 0.42 : 0.6;
+  ship.power += clamp(target - ship.power, -spoolRate * dt, spoolRate * dt);
+
+  const fuelEmpty = ship.fuel <= 0;
+  if (fuelEmpty) report.fuelEmpty = true;
+  let power = ship.power;
+  if (fuelEmpty) power = 0;
+  if (ship.engineHeat >= 1) {
+    power *= 0.55;
+    report.overheated = true;
+  }
+  if (ship.anchor) power = 0;
+
+  const cos = Math.cos(ship.heading);
+  const sin = Math.sin(ship.heading);
+  const thrust = (power >= 0 ? power * THRUST_AHEAD : power * THRUST_ASTERN) * params.thrust;
+
+  let vFwd = ship.vx * cos + ship.vy * sin;
+  let vLat = -ship.vx * sin + ship.vy * cos;
+
+  // Engine and drag in the hull frame: strong lateral grip, weak forward drag.
+  const forwardDrag = FORWARD_DRAG * (1 + Math.abs(vFwd) / 130);
+  vFwd += (thrust / mass - vFwd * forwardDrag) * dt;
+  vLat += -vLat * LATERAL_DRAG * dt;
+
+  ship.vx = cos * vFwd - sin * vLat;
+  ship.vy = sin * vFwd + cos * vLat;
+
+  // Environment: wind pushes the superstructure, waves shove the bow.
+  const windPush = (ctx.weather.windSpeed / 22) * 0.85;
+  ship.vx += Math.cos(ctx.weather.windAngle) * windPush * dt / mass;
+  ship.vy += Math.sin(ctx.weather.windAngle) * windPush * dt / mass;
+  const wave = Math.sin(ctx.elapsed * 0.9) * ctx.weather.waveHeight;
+  ship.vx += Math.cos(ctx.weather.windAngle + Math.PI / 2) * wave * 0.35 * dt;
+  ship.vy += Math.sin(ctx.weather.windAngle + Math.PI / 2) * wave * 0.35 * dt;
+
+  if (ship.anchor) {
+    const damp = Math.exp(-2.4 * dt);
+    ship.vx *= damp;
+    ship.vy *= damp;
+  }
+
+  // Rudder: the command eases toward the requested angle and back to centre.
+  const rudderTarget = input.left === input.right ? 0 : input.left ? -1 : 1;
+  const rudderRate = (input.left || input.right ? RUDDER_RATE : RUDDER_RATE * 1.3) * (1 + params.yawMax * 0.1);
+  ship.rudderCmd = rudderTarget;
+  ship.rudder += clamp(rudderTarget - ship.rudder, -rudderRate * dt, rudderRate * dt);
+
+  // Rudder authority needs water flow; astern reverses the pivot.
+  const speed = Math.hypot(ship.vx, ship.vy);
+  const flow = clamp(speed / 24, 0, 1) + Math.abs(power) * 0.08;
+  const turn = ship.rudder * YAW_MAX * params.yawMax * flow * (vFwd >= 0 ? 1 : -1);
+  ship.angVel += (turn - ship.angVel) * Math.min(1, 3 * dt);
+  ship.heading += ship.angVel * dt;
+
+  ship.x += ship.vx * dt;
+  ship.y += ship.vy * dt;
+
+  // Grounding: shallow water drags the keel and can open the hull.
+  const depth = depthAt(ctx.world, ship.x, ship.y);
+  const draft = shipDraft(ship);
+  if (depth < draft + 0.4) {
+    report.grounded = true;
+    ship.grounded = true;
+    const bump = Math.max(0, depth - draft);
+    const drag = Math.exp(-(1.4 + bump * 2) * dt);
+    ship.vx *= drag;
+    ship.vy *= drag;
+    if (speed > 4) ship.hull = Math.max(0, ship.hull - (speed - 4) * 0.4 * dt * params.resistance);
+  } else {
+    ship.grounded = false;
+  }
+
+  // Collisions: push out, cancel inward velocity, damage by normal impact.
+  const hits = hullHits(ship, ctx.world, ctx.traffic);
+  for (const hit of hits) {
+    ship.x += hit.nx * hit.pen;
+    ship.y += hit.ny * hit.pen;
+    const vn = ship.vx * hit.nx + ship.vy * hit.ny;
+    if (vn < 0) {
+      ship.vx -= hit.nx * vn * 1.15;
+      ship.vy -= hit.ny * vn * 1.15;
+    }
+    ship.angVel += (hit.nx * Math.sin(ship.heading) - hit.ny * Math.cos(ship.heading)) * hit.impact * 0.004;
+    const damage = Math.max(0, hit.impact - 3) * HIT_DAMAGE[hit.kind] * params.resistance;
+    if (damage > 0) {
+      ship.hull = Math.max(0, ship.hull - damage * 0.16);
+      ship.cargoIntegrity = Math.max(0, ship.cargoIntegrity - damage * 0.012);
+    }
+    if (hit.impact > report.impact) {
+      report.impact = hit.impact;
+      report.hitKind = hit.kind;
+    }
+  }
+  if (ship.hull <= 0) ship.sinking = true;
+
+  // Engine: fuel burn, heat and hull stress from sustained full power.
+  const rpm = Math.abs(power);
+  ship.fuel = Math.max(0, ship.fuel - (0.22 + rpm * 0.42) * dt);
+  if (rpm > 0.55) ship.engineHeat = clamp(ship.engineHeat + (rpm - 0.55) * 0.014 * dt, 0, 1);
+  else ship.engineHeat = clamp(ship.engineHeat - 0.012 * dt, 0, 1);
+  if (ship.engineHeat >= 1 && rpm > 0.5) ship.hull = Math.max(0, ship.hull - 0.25 * dt);
+
+  return report;
+}
+
+/* ------------------------------ mooring ------------------------------ */
+
+export interface BerthCheck {
+  ok: boolean;
+  reason: string | null;
+  inBox: boolean;
+  speedOk: boolean;
+  angleOk: boolean;
+  speed: number;
+}
+
+export const MOOR_SPEED = 2.5;
+export const MOOR_ANGLE = (50 * Math.PI) / 180;
+
+export function checkBerth(berth: Berth, ship: ShipState): BerthCheck {
+  const quay: Quay = { x: berth.x, y: berth.y, angle: berth.angle, length: berth.length + 10, width: berth.width + 12 };
+  const hit = nearestOnRect(quay, ship.x, ship.y);
+  const inBox = hit.inside;
+  const speed = Math.hypot(ship.vx, ship.vy);
+  const speedOk = speed <= MOOR_SPEED;
+  const angleOk = Math.abs(angleDiff(ship.heading, berth.angle)) <= MOOR_ANGLE;
+  let reason: string | null = null;
+  if (!inBox) reason = "Kapal belum berada di kotak sandar.";
+  else if (!speedOk) reason = `Terlalu cepat - kurangi kecepatan di bawah ${MOOR_SPEED.toFixed(1).replace(".", ",")} m/s.`;
+  else if (!angleOk) reason = "Sudut kapal terlalu menyilang dermaga.";
+  return { ok: inBox && speedOk && angleOk, reason, inBox, speedOk, angleOk, speed };
+}
+
+export function snapToBerth(ship: ShipState, berth: Berth): void {
+  ship.x = berth.x;
+  ship.y = berth.y;
+  ship.heading = berth.angle;
+  ship.vx = 0;
+  ship.vy = 0;
+  ship.angVel = 0;
+  ship.rudder = 0;
+  ship.order = 0;
+  ship.power = 0;
+  ship.anchor = false;
+}
+
+/* ------------------------------ environment helpers ------------------------------ */
+
+/** Distance from the ship to the nearest port, for the radio hint. */
+export function nearestPort(world: World, x: number, y: number): Port {
+  let best = world.ports[0]!;
+  let bestDist = Infinity;
+  for (const port of world.ports) {
+    const distance = Math.hypot(x - port.basin.x, y - port.basin.y);
+    if (distance < bestDist) {
+      best = port;
+      bestDist = distance;
+    }
+  }
+  return best;
 }

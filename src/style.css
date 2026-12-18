@@ -691,39 +691,66 @@ h1 {
   position: relative;
   z-index: 10;
   display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
   min-width: 0;
-  padding: max(6px, var(--safe-top)) max(8px, var(--safe-right)) 6px max(8px, var(--safe-left));
   border-bottom: 2px solid var(--color-bevel-dark);
-  background: var(--color-surface);
+  background: var(--color-window);
   color: var(--color-text);
+}
+
+.shell-titlebar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 24px;
+  padding: max(2px, var(--safe-top)) max(6px, var(--safe-right)) 2px max(6px, var(--safe-left));
+  background: var(--color-title);
+  color: #ffffff;
+}
+
+.shell-titlebar > .icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
 }
 
 .shell-title {
   display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 8px;
+  align-items: baseline;
   min-width: 0;
 }
 
 .shell-title h1 {
   margin: 0;
   overflow: hidden;
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 400;
-  letter-spacing: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .shell-category {
-  color: var(--color-text-muted);
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid #ffffff;
+  color: #ffffff;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.shell-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px max(8px, var(--safe-right)) 4px max(8px, var(--safe-left));
 }
 
 /* HUD drawer: toggle lives in the header, the panel hangs from its right edge. */
@@ -864,7 +891,7 @@ h1 {
  * Desktop: the HUD becomes a fixed rail on the right. The stage reserves the
  * same width, so the board never sits under the panel.
  */
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   .game-shell[data-hud="open"] .shell-stage {
     margin-right: 328px;
   }
@@ -877,13 +904,99 @@ h1 {
 }
 
 /* Narrow windows: compact two-column chips and a shorter drawer. */
-@media (max-width: 899px) {
+@media (max-width: 1099px) {
   .shell-hud-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .shell-hud-panel {
     max-height: min(40dvh, 360px);
+  }
+}
+
+.shell-chip[hidden] {
+  display: none;
+}
+
+/* Ability bar injected by games through GameShell.setToolbarExtra. */
+
+.shell-toolbar-extra {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.shell-toolbar-extra:empty {
+  display: none;
+}
+
+.ability-bar {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ability-bar[hidden] {
+  display: none;
+}
+
+.ability-key {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 30px;
+  padding: 1px 3px;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ability-key[data-ready="true"] {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.ability-key:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.ability-key-icon {
+  display: inline-flex;
+}
+
+.ability-key-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.ability-key-line {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  line-height: 1;
+}
+
+.ability-key-line b {
+  font-size: 12px;
+}
+
+.ability-key-cd {
+  font-size: 12px;
+}
+
+@media (pointer: coarse) {
+  .ability-key {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -901,7 +1014,7 @@ h1 {
 }
 
 .shell-action-icon {
-  display: none;
+  display: inline-flex;
 }
 
 .shell-action-icon .icon {
@@ -1223,6 +1336,21 @@ h1 {
   color: var(--color-on-primary);
 }
 
+/* In-game control overlaid on the battlefield canvas (e.g. the arsenal). */
+.stage-weapons {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 5;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.stage-weapons-icon {
+  display: inline-flex;
+}
+
 .shell-stage {
   position: relative;
   display: flex;
@@ -1238,6 +1366,18 @@ h1 {
   min-height: 0;
   overflow: hidden;
   touch-action: none;
+}
+
+/* PAC-MAN keeps its arcade screen inside a thin silver matte. */
+.game-shell[data-game="pac-man"] .shell-viewport {
+  padding: 6px;
+  background: var(--color-window);
+}
+
+@media (max-width: 639px) {
+  .game-shell[data-game="pac-man"] .shell-viewport {
+    padding: 4px;
+  }
 }
 
 .shell-viewport canvas {
@@ -1302,6 +1442,438 @@ h1 {
   flex-wrap: wrap;
   gap: 5px;
   margin: 0 8px 8px;
+}
+
+/* Generic dialog chrome: navy title bar, silver body. */
+
+.shell-overlay-card.wide {
+  width: min(760px, 100%);
+}
+
+.shell-dialog-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 2px 8px;
+  background: var(--color-title);
+  color: #ffffff;
+}
+
+.shell-dialog-head h2 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.shell-dialog-head .shell-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 1px 4px;
+}
+
+.shell-dialog-head .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.shell-dialog-body {
+  padding: 8px;
+  overflow: auto;
+  color: var(--color-text);
+}
+
+/* Skill draft window. */
+
+.draft-window {
+  display: grid;
+  gap: 8px;
+}
+
+.draft-kicker,
+.draft-sub {
+  margin: 0;
+}
+
+.draft-kicker {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.draft-sub {
+  font-size: 12px;
+}
+
+.draft-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.draft-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 126px;
+  padding: 6px 6px 22px;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.draft-card:hover,
+.draft-card:focus-visible {
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-selection);
+  color: #ffffff;
+  outline: 1px dotted #ffffff;
+  outline-offset: -5px;
+}
+
+.draft-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+  color: #000000;
+}
+
+.draft-card-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.draft-card-name {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.draft-card-tag {
+  align-self: flex-start;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.draft-card-tag {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.draft-card-pips {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.draft-card-pips i {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+}
+
+.draft-card-level {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.draft-card:hover .draft-card-level,
+.draft-card:focus-visible .draft-card-level {
+  color: #ffffff;
+}
+
+.draft-card-desc {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.draft-card-key {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #000000;
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.draft-timer {
+  display: flex;
+  gap: 1px;
+  height: 10px;
+  padding: 1px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+}
+
+.draft-timer-seg {
+  flex: 1 1 auto;
+  background: var(--color-primary);
+}
+
+.draft-timer-seg[data-on="false"] {
+  background: var(--color-surface-muted);
+}
+
+.draft-timer[data-low="true"] .draft-timer-seg[data-on="true"] {
+  background: var(--color-danger);
+}
+
+.draft-timer-label {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .draft-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .draft-card {
+    min-height: 0;
+  }
+}
+
+/* Guide codex: bestiary plus the full upgrade list. */
+
+.shell-overlay[data-overlay="dialog-guide"] .shell-overlay-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(82dvh, 720px);
+}
+
+.shell-overlay[data-overlay="dialog-guide"] .shell-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.guide-window {
+  display: grid;
+  gap: 12px;
+}
+
+.guide-section {
+  display: grid;
+  gap: 6px;
+}
+
+.guide-heading {
+  margin: 0;
+  padding-bottom: 3px;
+  border-bottom: 2px solid var(--color-border);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.guide-enemies {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-enemy {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px;
+  border: 2px solid;
+  border-color: var(--color-bevel-light) var(--color-bevel-dark) var(--color-bevel-dark) var(--color-bevel-light);
+  background: var(--color-surface);
+}
+
+.guide-portrait {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-surface-muted);
+}
+
+.guide-portrait svg {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+}
+
+.guide-enemy-copy strong {
+  font-size: 14px;
+}
+
+.guide-enemy-copy p {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.guide-intro {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.guide-tier {
+  display: grid;
+  gap: 4px;
+}
+
+.guide-tier-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.guide-rarity-tag {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.guide-pips {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.guide-pips i {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+}
+
+.guide-tier-count {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.guide-skills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-skill {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.guide-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+  color: #000000;
+}
+
+.guide-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.guide-skill-copy {
+  min-width: 0;
+}
+
+.guide-skill-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.guide-skill-head strong {
+  font-size: 12px;
+}
+
+.guide-skill-copy p {
+  margin: 1px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.guide-active-tag,
+.guide-unique-tag {
+  padding: 0 3px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.guide-active-tag {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.guide-unique-tag {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.guide-footnote {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .guide-enemies,
+  .guide-skills {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- shared main menu ---------- */
@@ -1373,6 +1945,37 @@ h1 {
   text-align: right;
 }
 
+.main-menu-progress {
+  display: grid;
+  gap: 3px;
+}
+
+.main-menu-progress-label {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.main-menu-progress-track {
+  display: flex;
+  gap: 1px;
+  height: 10px;
+  padding: 1px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+}
+
+.main-menu-progress-seg {
+  flex: 1 1 auto;
+  background: var(--color-surface-muted);
+}
+
+.main-menu-progress-seg[data-on="true"] {
+  background: var(--color-primary);
+}
+
 .main-menu-actions {
   display: flex;
   flex-direction: column;
@@ -1423,6 +2026,13 @@ h1 {
 .main-menu-action-icon .icon {
   width: 16px;
   height: 16px;
+}
+
+.main-menu-action-thumb {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
 }
 
 .main-menu-action-copy {
@@ -1676,6 +2286,62 @@ h1 {
   .help-book .help-masthead-title {
     font-size: 28px;
   }
+}
+
+/* ---------- clash-smash guide ---------- */
+
+.guide-enemies {
+  display: grid;
+  gap: 8px;
+}
+
+.guide-enemy {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+}
+
+.guide-enemy-art {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-window-light);
+}
+
+.guide-enemy-art canvas {
+  display: block;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+
+.guide-enemy-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.guide-enemy-copy strong {
+  font-size: 14px;
+}
+
+.guide-enemy-stats {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.guide-enemy-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* ---------- shared cheat menu ---------- */
@@ -1994,6 +2660,25 @@ h1 {
   color: var(--color-on-primary);
 }
 
+.pause-group {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 2px solid var(--color-border);
+}
+
+.pause-group-label {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pause-group .pause-button {
+  min-height: 32px;
+  font-size: 12px;
+}
+
 .pause-button:disabled {
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
@@ -2195,6 +2880,71 @@ h1 {
 
 .result-lines li::marker {
   color: var(--color-title);
+}
+
+/* Structured result block: one big score, then a real stat table. */
+
+.result-summary {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.result-summary-score {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: var(--color-surface-muted);
+}
+
+.result-summary-score span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.result-summary-score strong {
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.result-summary-score i {
+  margin-left: auto;
+  padding: 0 4px;
+  background: var(--color-success);
+  color: #ffffff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+  font-size: 12px;
+}
+
+.result-stats dt {
+  color: var(--color-text-muted);
+  letter-spacing: 0.06em;
+}
+
+.result-stats dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
 }
 
 .result-actions {
@@ -2466,9 +3216,27 @@ html[data-orientation="landscape"] .shell-pads {
 }
 
 .shell-key.action {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   width: calc(var(--pad-key) * 1.15);
   height: calc(var(--pad-key) * 1.15);
   border-radius: 0;
+  font-size: 12px;
+}
+
+.shell-key-icon {
+  display: inline-flex;
+}
+
+.shell-key-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.shell-key-label {
+  font-size: 12px;
+  line-height: 1;
 }
 
 .shell-key.action.primary {
@@ -2500,13 +3268,13 @@ html[data-orientation="landscape"] .shell-pads {
     min-height: 120px;
   }
 
-  .shell-header {
-    flex-wrap: wrap;
-    gap: 6px 8px;
+  .shell-title {
+    flex: 1 1 auto;
   }
 
-  .shell-title {
-    flex: 1 1 120px;
+  .shell-toolbar {
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .shell-hud {
@@ -2515,13 +3283,9 @@ html[data-orientation="landscape"] .shell-pads {
 
   .shell-actions {
     width: 100%;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .shell-actions::-webkit-scrollbar {
-    display: none;
   }
 
   .shell-seat-name {
@@ -2584,19 +3348,27 @@ html[data-orientation="landscape"] .shell-pads {
     max-width: none;
   }
 
-  .shell-header {
+  .shell-titlebar {
+    min-height: 20px;
+    padding-top: max(2px, var(--safe-top));
+    padding-bottom: 2px;
+  }
+
+  .shell-toolbar {
     flex-wrap: nowrap;
-    gap: 8px;
-    padding-top: max(4px, var(--safe-top));
-    padding-bottom: 4px;
+    gap: 4px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .shell-toolbar::-webkit-scrollbar {
+    display: none;
   }
 
   .shell-title {
     flex: 1 1 auto;
-  }
-
-  .shell-title h1 {
-    font-size: 16px;
   }
 
   .shell-category,
@@ -2719,3 +3491,373 @@ html[data-orientation="landscape"] .shell-pads {
   font-size: 12px;
 }
 
+/* ---------- lost island: level ribbon + status bar ---------- */
+
+.lost-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 3px 8px;
+  border-bottom: 2px solid var(--color-bevel-dark);
+  background: var(--color-window);
+  box-shadow: inset 0 -2px 0 var(--color-bevel-light);
+  font-family: var(--font-ui);
+}
+
+.lost-turn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--color-title);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lost-turn-text {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+}
+
+/* A real state light: yellow when the player moves, red on the bot's turn. */
+.lost-turn-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--color-text);
+  background: #ffff00;
+}
+
+.lost-turn-dot[data-turn="bot"] {
+  background: var(--color-danger);
+}
+
+.lost-ribbon-spacer {
+  flex: 1 1 auto;
+}
+
+.lost-flat {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 5px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: 700 12px var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lost-flat .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.lost-flat:hover {
+  background: var(--color-surface-muted);
+}
+
+.lost-flat:focus-visible {
+  outline: 1px dotted var(--color-focus);
+  outline-offset: 1px;
+}
+
+.lost-flat:disabled {
+  background: transparent;
+  color: var(--color-border);
+  cursor: not-allowed;
+}
+
+.lost-status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  min-height: 24px;
+  overflow: hidden;
+  border-top: 2px solid var(--color-bevel-dark);
+  background: var(--color-window);
+  box-shadow: inset 0 2px 0 var(--color-bevel-light);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.lost-status-cell {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-right: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.lost-status-cell.is-wide {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  border-right: 0;
+}
+
+.lost-status-label {
+  color: var(--color-text-muted);
+  letter-spacing: 0.06em;
+}
+
+.lost-status-value {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.lost-status-name {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+}
+
+
+/* Airplane / Tank / Ship Combat hangar: an OS 9x list view over the game. */
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-picker {
+  display: grid;
+  gap: 8px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 3px 6px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+  color: #000000;
+  font-size: 12px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-meta b {
+  letter-spacing: 0.06em;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-hint {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-table {
+  display: grid;
+  gap: 2px;
+  padding: 2px 2px 4px;
+  border: 2px solid;
+  border-color: var(--color-bevel-dark) var(--color-bevel-light) var(--color-bevel-light) var(--color-bevel-dark);
+  background: #ffffff;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-head,
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row {
+  display: grid;
+  grid-template-columns: 48px minmax(92px, 1.5fr) minmax(78px, 1fr) repeat(5, 34px) 70px;
+  gap: 4px;
+  align-items: center;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-head {
+  padding: 2px 4px 3px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font: 700 12px var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row {
+  min-height: 34px;
+  padding: 2px 4px;
+  border: 2px solid transparent;
+  border-radius: 0;
+  background: #ffffff;
+  color: #000000;
+  font: 700 12px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row:hover {
+  outline: 1px dotted #000000;
+  outline-offset: -3px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row:focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: -3px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected {
+  background: var(--color-selection);
+  color: #ffffff;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected:hover,
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected:focus-visible {
+  outline-color: #ffffff;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .sprite-thumb {
+  display: block;
+  margin: 0 auto;
+  border: 2px solid #000000;
+  background: #000000;
+  image-rendering: pixelated;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-name,
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-special {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-special {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected .craft-special {
+  color: #ffffff;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-stat {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-stat-key {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-flag {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected .craft-flag {
+  color: #ffff00;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-note {
+  margin: 0;
+  padding: 2px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+:is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-note b {
+  color: var(--color-text);
+}
+
+/* Narrow screens: each craft becomes a two-line card instead of a table row. */
+
+@media (pointer: coarse) {
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-head {
+    display: none;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    align-items: center;
+    min-height: 44px;
+    padding: 4px;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .sprite-thumb {
+    margin: 0;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-name {
+    flex: 1 1 80px;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-flag {
+    order: 2;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-special {
+    order: 3;
+    flex: 1 1 100%;
+    margin-left: 56px;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-stat {
+    order: 4;
+    flex: 0 0 auto;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-stat-key {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--color-text-muted);
+    font-weight: 400;
+  }
+
+  :is([data-overlay="dialog-hangar"], [data-overlay="dialog-shipyard"]) .craft-row.selected .craft-stat-key {
+    color: #ffffff;
+  }
+}
+
+/* Enemy fleet: one sprite well beside each intel line. */
+
+[data-overlay="dialog-enemy"] .fleet-list {
+  display: grid;
+  gap: 4px;
+}
+
+[data-overlay="dialog-enemy"] .fleet-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 4px 2px;
+  border-bottom: 1px dotted var(--color-border);
+}
+
+[data-overlay="dialog-enemy"] .fleet-row:last-child {
+  border-bottom: 0;
+}
+
+[data-overlay="dialog-enemy"] .fleet-row p {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+[data-overlay="dialog-enemy"] .fleet-row .sprite-thumb {
+  display: block;
+  flex: 0 0 auto;
+  border: 2px solid #000000;
+  background: #000000;
+  image-rendering: pixelated;
+}

@@ -211,6 +211,8 @@ export class PestaSession {
   lastResult: PestaMatchResult | null = null;
   assisted = false;
 
+  private practice = false;
+
   private readonly random: RandomFn;
   private readonly events: PestaEvents;
   private readonly persist: boolean;
@@ -288,6 +290,14 @@ export class PestaSession {
     this.startMatch();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    if (this.persist) saveProgress(this.progress);
+    this.levelNum = 1;
+    this.startMatch();
+  }
+
   replay(): void {
     this.startMatch();
   }
@@ -301,13 +311,19 @@ export class PestaSession {
     this.startMatch();
   }
 
+  /** Loads any level for practice; the run never saves progress, bests or unlocks. */
+  cheatJump(levelNum: number): void {
+    this.levelNum = clampLevelNum(levelNum);
+    this.startMatch(true);
+  }
+
   stop(): void {
     this.cancelRunner();
   }
 
   /* --------------------------------- driver -------------------------------- */
 
-  private startMatch(): void {
+  private startMatch(practice = false): void {
     this.cancelRunner();
     const levelDef = levelConfig(this.levelNum);
     this.state = createMatchState(this.levelNum, levelDef, this.humanSeats);
@@ -327,10 +343,13 @@ export class PestaSession {
       startStar >= 0 && startStar < BOARD.length && startStar !== 0
         ? startStar
         : relocateStar(-1, this.random);
-    this.assisted = false;
+    this.assisted = practice;
+    this.practice = practice;
     this.lastResult = null;
-    this.progress.lastLevel = this.levelNum;
-    if (this.persist) saveProgress(this.progress);
+    if (!practice) {
+      this.progress.lastLevel = this.levelNum;
+      if (this.persist) saveProgress(this.progress);
+    }
     this.runner = this.matchLoop();
     this.waitMs = 0;
     this.waiting = null;
@@ -1055,12 +1074,14 @@ export class PestaSession {
     s.campaignResult = evaluateCampaign(s, 0);
     const passed = Boolean(s.campaignResult.passed);
     const level = this.levelNum;
-    if (passed) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(9999, level + 1));
-      this.progress.lastLevel = Math.min(9999, level + 1);
-      this.progress.wins += 1;
-    } else {
-      this.progress.lastLevel = level;
+    if (!this.practice) {
+      if (passed) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(9999, level + 1));
+        this.progress.lastLevel = Math.min(9999, level + 1);
+        this.progress.wins += 1;
+      } else {
+        this.progress.lastLevel = level;
+      }
     }
     const winner = s.ranking[0] ?? 0;
     const winnerStars = s.players[winner]?.stars ?? 0;
@@ -1068,7 +1089,7 @@ export class PestaSession {
       this.progress.bestStars = Math.max(this.progress.bestStars, winnerStars);
       if (winner === 0) this.progress.bestWins += 1;
     }
-    if (this.persist) saveProgress(this.progress);
+    if (this.persist && !this.practice) saveProgress(this.progress);
     note(s, passed ? `\u2705 Level ${level} cleared!` : `\u274C ${s.campaignResult.reason}`);
     const result: PestaMatchResult = {
       level,

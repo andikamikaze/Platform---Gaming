@@ -223,6 +223,15 @@ export class UnoSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startLevel(1);
+    this.events.onHud?.();
+  }
+
   setTwoPlayer(on: boolean): void {
     if (this.online) return;
     if (on === this.twoPlayer) return;

@@ -22,6 +22,7 @@ import {
   snapToPalette,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS, flagDesign, type FlagDesign, type GqQuestion } from "./logic";
 import { GqSession, type GqCheatAction, type GqPhase, type GqResult } from "./session";
@@ -267,11 +268,41 @@ export class GeographyQuizScene extends Phaser.Scene {
     this.session.restart();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.newGame();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.session.nextLevel();
+  }
+
+  /** Loads a level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): boolean {

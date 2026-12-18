@@ -21,6 +21,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   MAX_CHAIN,
   ROWS,
@@ -339,6 +340,18 @@ export class BeatMakerScene extends Phaser.Scene {
     this.afterLevelChange();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.onlineControls) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.stopPlayback();
+    this.session.newGame();
+    this.afterLevelChange();
+  }
+
   /** Always replays the current level, even after a clear. */
   replayLevel(): void {
     if (this.onlineControls) return;
@@ -365,6 +378,38 @@ export class BeatMakerScene extends Phaser.Scene {
     this.stopPlayback();
     this.session.prevLevel();
     this.afterLevelChange();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.onlineControls) return;
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.stopPlayback();
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.afterLevelChange();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (this.onlineControls) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleMode(): void {

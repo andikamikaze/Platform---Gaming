@@ -21,8 +21,11 @@ import {
   cheatSkip,
   createSim,
   stepSim,
+  syncAbilities,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import { charmMods, loadCharms } from "./charms";
+import { crestMods, resolveCrest } from "./crests";
 
 const STORAGE_KEY = "gamespace.v2.stickman-hack-slash";
 const SCHEMA = 1;
@@ -44,6 +47,8 @@ export interface HackResult {
   score: number;
   kills: number;
   hp: number;
+  lives: number;
+  boss: string;
   bestScore: number;
   newBest: boolean;
   campaignComplete: boolean;
@@ -110,6 +115,7 @@ export class HackSession {
   private lastEv = 0;
   private tallied = false;
   private cheatUsed = false;
+  private practice = false;
 
   // Loaded silently: the scene's session field is not assigned during the
   // constructor, so emitting HUD/dialog events here would crash the play page.
@@ -121,7 +127,8 @@ export class HackSession {
     this.level = levelConfig(this.levelIndex);
     this.sim = createSim(this.level, {
       seed: (this.random() * 1e9) | 0,
-      first: this.random() < 0.5 ? 0 : 1,
+      charms: charmMods(loadCharms()),
+      crest: crestMods(resolveCrest(this.levelIndex)),
     });
   }
 
@@ -163,18 +170,28 @@ export class HackSession {
     this.level = levelConfig(this.levelIndex);
     this.sim = createSim(this.level, {
       seed: (this.random() * 1e9) | 0,
-      first: this.random() < 0.5 ? 0 : 1,
       cheats,
+      charms: charmMods(loadCharms()),
+      crest: crestMods(resolveCrest(this.levelIndex)),
     });
     this.input = { ...IDLE_INPUT };
     this.lastEv = 0;
     this.tallied = false;
     this.cheatUsed = Object.values(cheats).some(Boolean);
+    this.practice = false;
     if (start) beginRound(this.sim);
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -192,6 +209,14 @@ export class HackSession {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.load(index);
     this.events.onHud?.();
+    return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
+    this.cheatUsed = true;
     return true;
   }
 
@@ -218,6 +243,7 @@ export class HackSession {
   toggleCheat(key: CheatKey): boolean {
     const on = !this.sim.cheats[key];
     this.sim.cheats[key] = on;
+    syncAbilities(this.sim);
     if (on) this.cheatUsed = true;
     this.events.onHud?.();
     return on;
@@ -268,7 +294,7 @@ export class HackSession {
     const me = this.sim.players[0];
     const won = this.sim.winner === 0;
     const previousBest = this.progress.bestScore;
-    if (won) {
+    if (won && !this.practice) {
       const key = String(this.levelIndex);
       this.progress.best[key] = Math.max(this.progress.best[key] ?? 0, this.sim.score);
       this.progress.bestScore = Math.max(this.progress.bestScore, this.sim.score);
@@ -285,6 +311,8 @@ export class HackSession {
       score: this.sim.score,
       kills: me?.kills ?? 0,
       hp: Math.max(0, Math.ceil(me?.hp ?? 0)),
+      lives: Math.max(0, this.sim.lives),
+      boss: this.sim.boss.name,
       bestScore: this.progress.bestScore,
       newBest: won && this.sim.score > previousBest,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,

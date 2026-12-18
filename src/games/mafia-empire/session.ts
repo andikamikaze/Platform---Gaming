@@ -160,9 +160,22 @@ export class MafiaSession {
     this.start(this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     if (!this.over || !this.won || this.cheated) return;
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never records progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.cheated = true;
   }
 
   setPaused(paused: boolean): void {

@@ -31,12 +31,13 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameMenuData } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
   ARENA_W,
   type Asteroid,
+  type Bullet,
   HEALTH,
   type Ship,
   type ShipInput,
@@ -142,6 +143,11 @@ const FLAME_OUTER: ReadonlyArray<readonly [number, number]> = [
   [5, 11],
   [0, 22],
 ];
+const FLAME_BOOST_OUTER: ReadonlyArray<readonly [number, number]> = [
+  [-7, 11],
+  [7, 11],
+  [0, 32],
+];
 
 interface Projection {
   s: number;
@@ -210,6 +216,9 @@ export class StarCatcherScene extends Phaser.Scene {
 
   private readonly keys = new Set<string>();
   private pointerAim: { x: number; y: number } | null = null;
+  /** Held mouse buttons: left boosts, right fires (pad buttons mirror them). */
+  private boostHeld = false;
+  private fireHeld = false;
 
   private lastStars = new Map<number, MapPoint>();
   private lastAsts = new Map<number, MapPoint & { kind: string }>();
@@ -288,6 +297,11 @@ export class StarCatcherScene extends Phaser.Scene {
     this.clockMs += delta;
     const dt = Math.min(0.1, delta / 1000);
     const frozen = this.shell.isPaused() || this.shell.isDialogOpen();
+    if (frozen) {
+      // A dialog swallowed the pointerup: never keep boost/fire latched.
+      this.boostHeld = false;
+      this.fireHeld = false;
+    }
     if (this.started && !frozen) this.session.advance(dt, this.buildInput());
     this.stepPoofs(dt);
     this.render();
@@ -304,6 +318,8 @@ export class StarCatcherScene extends Phaser.Scene {
     if (paused) {
       this.keys.clear();
       this.pointerAim = null;
+      this.boostHeld = false;
+      this.fireHeld = false;
       this.scene.pause();
     } else {
       this.scene.resume();
@@ -331,15 +347,36 @@ export class StarCatcherScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    for (const name of ["result", "start", "cheats", "help"]) this.shell.hideDialog(name);
+    this.session.newGame();
+    this.started = true;
+    this.resetView();
+    this.updateHud();
+  }
+
   loadLevel(index: number): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.shell.hideDialog("cheats");
     this.shell.hideDialog("help");
-    if (!this.session.load(index)) return;
+    if (!this.session.cheatGoTo(index)) return;
     this.started = true;
     this.resetView();
     this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleHelp(): void {
@@ -368,6 +405,7 @@ export class StarCatcherScene extends Phaser.Scene {
   /* -------------------------------- input -------------------------------- */
 
   private bindInput(): void {
+    this.input.mouse?.disableContextMenu();
     this.input.on("pointerdown", this.handlePointerDown, this);
     this.input.on("pointermove", this.handlePointerMove, this);
     this.input.on("pointerup", this.handlePointerUp, this);
@@ -378,20 +416,39 @@ export class StarCatcherScene extends Phaser.Scene {
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
     if (!this.started) {
-      this.startMode("solo");
+      if (!pointer.rightButtonDown()) this.startMode("solo");
       return;
     }
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return;
+    if (!pointer.wasTouch && pointer.rightButtonDown()) {
+      this.fireHeld = true;
+      this.pointerAim = this.toArena(pointer.x, pointer.y);
+      return;
+    }
     this.pointerAim = this.toArena(pointer.x, pointer.y);
+    if (!pointer.wasTouch && pointer.leftButtonDown()) this.boostHeld = true;
   }
 
+  /**
+   * Mouse hover steers while idle; touch still needs a held finger. Dragging
+   * keeps the clamp-to-arena behaviour, hover outside the field clears the aim.
+   */
   private handlePointerMove(pointer: Phaser.Input.Pointer): void {
-    if (!pointer.isDown || !this.started || this.shell.isPaused() || this.shell.isDialogOpen()) return;
+    if (!this.started || this.shell.isPaused() || this.shell.isDialogOpen()) return;
+    if (pointer.wasTouch && !pointer.isDown) return;
+    if (!pointer.isDown && !this.insideArena(pointer.x, pointer.y)) {
+      this.pointerAim = null;
+      return;
+    }
     this.pointerAim = this.toArena(pointer.x, pointer.y);
   }
 
-  private handlePointerUp(): void {
-    this.pointerAim = null;
+  private handlePointerUp(pointer: Phaser.Input.Pointer): void {
+    if (pointer.button === 0 || pointer.wasTouch) {
+      this.boostHeld = false;
+      if (pointer.wasTouch) this.pointerAim = null;
+    }
+    if (pointer.button === 2) this.fireHeld = false;
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
@@ -428,37 +485,45 @@ export class StarCatcherScene extends Phaser.Scene {
     this.keys.delete(event.code);
   }
 
-  private buildInput(): ShipInput {
+  private steeringInput(): { up: boolean; down: boolean; left: boolean; right: boolean } {
     const pad = (control: string): boolean => this.shell.isControlDown(0, control);
     return {
       up: this.keys.has("ArrowUp") || this.keys.has("KeyW") || pad("up"),
       down: this.keys.has("ArrowDown") || this.keys.has("KeyS") || pad("down"),
       left: this.keys.has("ArrowLeft") || this.keys.has("KeyA") || pad("left"),
       right: this.keys.has("ArrowRight") || this.keys.has("KeyD") || pad("right"),
-      aim: this.pointerAim,
+    };
+  }
+
+  /** Keyboard / pad win while pressed; the pointer steers only when idle. */
+  private buildInput(): ShipInput {
+    const dir = this.steeringInput();
+    const steering = dir.up || dir.down || dir.left || dir.right;
+    const pad = (control: string): boolean => this.shell.isControlDown(0, control);
+    return {
+      ...dir,
+      aim: steering ? null : this.pointerAim,
+      boost: this.boostHeld || pad("boost"),
+      fire: this.fireHeld || pad("fire"),
     };
   }
 
   private thrusting(): boolean {
-    if (this.pointerAim) return true;
-    if (
-      this.keys.has("ArrowUp") ||
-      this.keys.has("ArrowDown") ||
-      this.keys.has("ArrowLeft") ||
-      this.keys.has("ArrowRight") ||
-      this.keys.has("KeyW") ||
-      this.keys.has("KeyA") ||
-      this.keys.has("KeyS") ||
-      this.keys.has("KeyD")
-    ) {
-      return true;
-    }
-    return ["up", "down", "left", "right"].some((dir) => this.shell.isControlDown(0, dir));
+    const dir = this.steeringInput();
+    if (dir.up || dir.down || dir.left || dir.right) return true;
+    const aim = this.pointerAim;
+    const ship = this.session.state.ships[0];
+    return Boolean(aim && ship && Math.hypot(aim.x - ship.x, aim.y - ship.y) > 14);
   }
 
   private toArena(px: number, py: number): { x: number; y: number } {
     const { s, ox, oy } = this.projection;
     return { x: clamp((px - ox) / s, 0, ARENA_W), y: clamp((py - oy) / s, 0, ARENA_H) };
+  }
+
+  private insideArena(px: number, py: number): boolean {
+    const { s, ox, oy } = this.projection;
+    return px >= ox && py >= oy && px <= ox + ARENA_W * s && py <= oy + ARENA_H * s;
   }
 
   /* -------------------------------- panels -------------------------------- */
@@ -508,14 +573,17 @@ export class StarCatcherScene extends Phaser.Scene {
         "Steer the rocket, catch stars, dodge asteroids.",
         "Solo: reach the star target before the timer runs out. Race: first to the target wins.",
         "A hit costs 1 of your 3 hull points; 1.4 s of invulnerability follows.",
+        "Your gun breaks asteroids (iron needs two hits) - no score, just a clear path.",
       ]),
       section("Controls - desktop", [
-        "WASD / arrow keys steer; press & drag on the field to aim at the pointer.",
+        "WASD / arrow keys steer; hover the field to follow the pointer when idle, or press & drag to aim.",
+        "Hold left click to boost (energy bar under the rocket); right click fires the gun.",
         "H help, C cheats, R restart, P pause, Esc close the open panel.",
       ]),
       section("Controls - touch", [
         "Hold the on-screen D-pad to steer.",
         "Press & drag on the field to steer toward your finger.",
+        "BOOST and FIRE buttons sit next to the D-pad.",
       ]),
       section("Hazards", [
         "Rock: standard drifter, medium speed.",
@@ -831,6 +899,9 @@ export class StarCatcherScene extends Phaser.Scene {
       if (previous !== undefined && ship.hp < previous) this.poof(ship.x, ship.y, C.danger, 8);
       this.lastHp[index] = ship.hp;
     });
+
+    /* player bullets */
+    for (const bullet of st.bullets) this.drawBullet(g, bullet);
   }
 
   private drawStar(g: Phaser.GameObjects.Graphics, star: Star): void {
@@ -892,6 +963,18 @@ export class StarCatcherScene extends Phaser.Scene {
     }
   }
 
+  private drawBullet(g: Phaser.GameObjects.Graphics, bullet: Bullet): void {
+    const s = this.projection.s;
+    const x = Math.round(this.px(bullet.x));
+    const y = Math.round(this.py(bullet.y));
+    const d = Math.hypot(bullet.vx, bullet.vy) || 1;
+    const dx = bullet.vx / d;
+    const dy = bullet.vy / d;
+    const tail = Math.max(6, Math.round(12 * s));
+    pixelLine(g, x, y, x - dx * tail, y - dy * tail, VGA.cyan, Math.max(2, Math.round(3 * s)));
+    pixelLine(g, x, y, x - dx * tail * 0.5, y - dy * tail * 0.5, VGA.white, Math.max(1, Math.round(2 * s)));
+  }
+
   private drawShip(g: Phaser.GameObjects.Graphics, ship: Ship, index: number): void {
     const st = this.session.state;
     const s = this.projection.s;
@@ -906,14 +989,21 @@ export class StarCatcherScene extends Phaser.Scene {
 
     if (thrust) {
       const step = Math.floor(this.clockMs / 90) % 2;
-      this.poly(g, FLAME_OUTER, x, y, s, rot, COL.thrust[0] ?? VGA.red);
+      const boosting = index === 0 && ship.boost > 0 && (this.boostHeld || this.shell.isControlDown(0, "boost"));
+      this.poly(g, boosting ? FLAME_BOOST_OUTER : FLAME_OUTER, x, y, s, rot, COL.thrust[0] ?? VGA.red);
       this.poly(
         g,
-        [
-          [-3, 11],
-          [3, 11],
-          [0, 15 + step * 4],
-        ],
+        boosting
+          ? [
+              [-4, 11],
+              [4, 11],
+              [0, 24 + step * 6],
+            ]
+          : [
+              [-3, 11],
+              [3, 11],
+              [0, 15 + step * 4],
+            ],
         x,
         y,
         s,
@@ -942,6 +1032,19 @@ export class StarCatcherScene extends Phaser.Scene {
       this.poly(g, SHIP_COCKPIT, x, y, s, rot, trim);
       const glass = this.project(0, 1, x, y, s, rot);
       pixelRect(g, glass[0] - 1, glass[1] - 2, 2, 4, VGA.white);
+    }
+
+    /* boost energy bar under the player's rocket */
+    if (index === 0 && st.phase === "play" && (ship.boost < 1 || this.boostHeld || this.shell.isControlDown(0, "boost"))) {
+      const bw = Math.max(20, Math.round(30 * s));
+      const bh = Math.max(2, Math.round(4 * s));
+      const bx = x - Math.round(bw / 2);
+      const by = y + Math.max(14, Math.round(22 * s));
+      pixelRect(g, bx - 1, by - 1, bw + 2, bh + 2, VGA.black);
+      pixelRect(g, bx, by, bw, bh, MIX.deepGray);
+      const filled = Math.round(bw * clamp(ship.boost, 0, 1));
+      const color = ship.boost > 0.5 ? VGA.cyan : ship.boost > 0.25 ? VGA.yellow : VGA.red;
+      if (filled > 0) pixelRect(g, bx, by, filled, bh, color);
     }
 
     const tag = this.shipTags[index];
@@ -1099,6 +1202,8 @@ export class StarCatcherScene extends Phaser.Scene {
     this.lastAsts = new Map();
     this.lastHp = [];
     this.pointerAim = null;
+    this.boostHeld = false;
+    this.fireHeld = false;
     this.keys.clear();
   }
 

@@ -222,6 +222,14 @@ export class ReflexRaceSession {
     this.load(this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    for (const key of CHEAT_KEYS) this.cheats[key] = false;
+    this.load(1);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
   }
@@ -465,6 +473,6 @@ export class ReflexRaceSession {
     }
     if (this.lockout[0] > 0) return `Locked ${(this.lockout[0] / 1000).toFixed(1)}s`;
     if (this.suddenDeath) return "Sudden death!";
-    return this.isMatch ? "Find the exact match" : "Find the mismatch";
+    return this.isMatch ? "Find the match" : "Find the odd one out";
   }
 }

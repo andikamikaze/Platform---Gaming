@@ -149,6 +149,7 @@ export class SorrySession {
   private onlineEnded = false;
   private progress: Progress;
   private settled = false;
+  private practice = false;
   private readonly events: SorryEvents;
   private readonly random: RandomFn;
 
@@ -299,9 +300,25 @@ export class SorrySession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     this.setup(this.levelIndex + 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress, bests or unlocks. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, undefined, true);
     this.events.onHud?.();
   }
 
@@ -685,11 +702,12 @@ export class SorrySession {
     return this.seats.filter((other) => other !== seat);
   }
 
-  private setup(index: number, scores: SeatCounters = [0, 0, 0, 0]): void {
+  private setup(index: number, scores: SeatCounters = [0, 0, 0, 0], practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.hint = null;
-    this.cheated = false;
+    this.cheated = practice;
+    this.practice = practice;
     this.settled = false;
     const starts: SeatPawns = [
       this.level.starts[0].slice(),
@@ -722,6 +740,7 @@ export class SorrySession {
       cheated: false,
       msg: `Level ${this.levelIndex}: ${this.level.name} - ${SEAT_LABELS[first]} goes first.`,
     };
+    if (practice) return;
     this.progress.lastLevel = this.levelIndex;
     saveProgress(this.progress);
   }
@@ -810,7 +829,7 @@ export class SorrySession {
 
     const humanWon = winner === 0;
     let best = false;
-    if (humanWon) {
+    if (humanWon && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress.lastLevel = Math.min(9999, this.levelIndex + 1);
       if (!this.cheated) {

@@ -114,8 +114,21 @@ export class PusherSession {
     this.start(Math.max(1, Math.min(maxIndex, Math.floor(index))));
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.start(Math.max(1, Math.floor(index)));
+    this.cheated = true;
+  }
+
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {

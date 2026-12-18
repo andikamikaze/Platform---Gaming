@@ -11,18 +11,15 @@ import {
   type CombatState,
   type RandomFn,
   type TankKey,
-  advanceTurn,
   applyCheat,
   beginBattle,
   beginRun,
-  botFire,
-  botManeuver,
   createRun,
   fire,
   pickTank,
-  resolveShot,
   setPose,
   startWave,
+  stepCombat,
   toggleCheat,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
@@ -168,33 +165,16 @@ export class TankCombatSession {
     setPose(this.state, x, aim);
   }
 
-  fire(): void {
-    if (this.state.turn !== 0) return;
-    fire(this.state);
-    this.events.onHud?.();
+  fire(): boolean {
+    const fired = fire(this.state);
+    if (fired) this.events.onHud?.();
+    return fired;
   }
 
-  /** Applies the flying shell's impacts after the scene animation. */
-  resolve(): void {
-    resolveShot(this.state);
-    this.events.onHud?.();
+  /** Advances the realtime simulation: shells, enemy reloads and collisions. */
+  step(dt: number): void {
+    stepCombat(this.state, dt, this.random);
     this.checkEnded();
-  }
-
-  endTurn(): void {
-    if (this.state.phase !== "battle" || this.state.turn !== 0) return;
-    advanceTurn(this.state);
-    this.events.onHud?.();
-  }
-
-  botManeuver(): void {
-    botManeuver(this.state);
-    this.events.onHud?.();
-  }
-
-  botFire(): void {
-    botFire(this.state, this.random);
-    this.events.onHud?.();
   }
 
   restart(): void {
@@ -232,6 +212,7 @@ export class TankCombatSession {
       startWave(this.state, levelConfig(n), this.random);
     }
     this.reported = false;
+    this.state.cheated = true;
     this.events.onHud?.();
     return true;
   }
@@ -240,6 +221,13 @@ export class TankCombatSession {
     this.state = createRun(this.progress.unlocked);
     this.reported = false;
     this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and returns to the tank picker at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.newRun();
   }
 
   /* -------------------------------- cheats ------------------------------- */

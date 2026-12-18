@@ -71,6 +71,7 @@ export class MinesweeperSession {
   private holdAt: number | null = null;
   private paused = false;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: MinesweeperEvents;
   private readonly now: () => number;
 
@@ -108,8 +109,8 @@ export class MinesweeperSession {
     return this.phase === "won" || this.phase === "lost";
   }
 
-  start(index: number): void {
-    this.levelIndex = Math.max(1, Math.min(this.unlocked, Math.floor(index)));
+  start(index: number, force = false): void {
+    this.levelIndex = Math.max(1, force ? Math.floor(index) : Math.min(this.unlocked, Math.floor(index)));
     this.level = levelConfig(this.levelIndex);
     this.state = makeState(this.level.cols, this.level.rows);
     this.phase = "ready";
@@ -124,10 +125,19 @@ export class MinesweeperSession {
     this.holdAt = null;
     this.paused = false;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
   }
 
   next(): void {
@@ -136,6 +146,14 @@ export class MinesweeperSession {
 
   previous(): void {
     this.start(this.levelIndex - 1);
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.start(index, true);
+    this.practice = true;
+    this.cheated = true;
+    this.events.onHud?.();
   }
 
   /** Checkpoint for the shared pause menu. */
@@ -367,9 +385,11 @@ export class MinesweeperSession {
     const previous = this.best;
     const best = !this.cheated && (previous === null || timeSec < previous);
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    if (best) this.progress.completed[String(this.levelIndex)] = timeSec;
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (best) this.progress.completed[String(this.levelIndex)] = timeSec;
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({

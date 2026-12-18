@@ -21,6 +21,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { SIZE, foodAt, type Move } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -427,6 +428,42 @@ export class FoodMatchSwipeScene extends Phaser.Scene {
     this.session.next();
     this.resetBoard();
     this.updateHud();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.cancelResolve();
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetBoard();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelResolve();
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetBoard();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {

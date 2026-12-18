@@ -26,6 +26,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { ARTS, ART_HEIGHT, ART_WIDTH, artDataUrl, artName } from "./art";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TAB_RATIO, flattenPath, piecePath, type JigsawPiece, type PiecePath, type Vec2 } from "./logic";
@@ -312,15 +313,47 @@ export class JigsawScene extends Phaser.Scene {
     this.showReference();
   }
 
-  jumpToLevel(index: number): void {
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("preview");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
     this.clearHint();
-    this.session.start(index);
+    this.session.newGame();
     this.ensurePieces();
     this.layout();
     this.updateHud();
     this.showReference();
+  }
+
+  jumpToLevel(index: number, practice = false): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("preview");
+    this.clearHint();
+    if (practice) this.session.cheatJump(index);
+    else this.session.start(index);
+    this.ensurePieces();
+    this.layout();
+    this.updateHud();
+    this.showReference();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.jumpToLevel(Math.max(1, Math.floor(index)), true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------ actions -------------------------------- */

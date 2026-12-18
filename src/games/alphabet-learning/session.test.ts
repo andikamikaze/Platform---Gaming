@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { AlphabetLearningSession } from "./session";
 
 describe("alphabet-learning session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts at level 1 with a playable question", () => {
     const session = new AlphabetLearningSession();
     session.start(1);
@@ -81,5 +86,31 @@ describe("alphabet-learning session", () => {
     expect(session.phase).toBe("reveal");
     expect(session.tick(500)).toBe(true);
     expect(session.seq).toBe(2);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.alphabet-learning",
+      JSON.stringify({ schema: 1, unlocked: 9, best: 8, seenHelp: true }),
+    );
+    const session = new AlphabetLearningSession();
+    expect(session.levelIndex).toBe(9);
+    session.cheatLearn(1);
+    expect(session.correct).toBe(1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.correct).toBe(0);
+    expect(session.slips).toBe(0);
+    expect(session.phase).toBe("playing");
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.alphabet-learning") ?? "{}") as {
+      unlocked?: number;
+      best?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toBe(0);
   });
 });

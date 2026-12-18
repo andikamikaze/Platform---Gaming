@@ -109,7 +109,27 @@ vi.mock("phaser", () => {
 
 import { GameShell } from "../../shell/GameShell";
 import { lostIslandGame } from "./index";
-import type { LostIslandScene } from "./scene";
+import { fitBoardScale, type LostIslandScene } from "./scene";
+
+describe("lost-island board zoom", () => {
+  it("fills a desktop stage instead of snapping down to a whole step", () => {
+    const scale = fitBoardScale(1520, 756);
+    expect(scale).toBeGreaterThan(1.5);
+    // Height is the limiting edge: the board fills it minus margin and bezel.
+    expect(scale).toBeCloseTo((756 - 16 - 6 - 14) / 418, 5);
+  });
+
+  it("keeps the whole board on a phone portrait stage", () => {
+    const scale = fitBoardScale(390, 700, 130);
+    expect(scale).toBeLessThan(1);
+    expect(570 * scale).toBeLessThanOrEqual(390 - 20 + 0.001);
+  });
+
+  it("clamps degenerate and huge stages to a usable range", () => {
+    expect(fitBoardScale(0, 0)).toBeGreaterThanOrEqual(0.12);
+    expect(fitBoardScale(10000, 10000)).toBe(3.2);
+  });
+});
 
 describe("lost-island scene", () => {
   it("creates, renders, opens the panels and restarts without a canvas", () => {

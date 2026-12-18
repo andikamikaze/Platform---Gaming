@@ -31,7 +31,7 @@ import {
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
 
-const STORAGE_KEY = "gamespace.v2.stickman-ninja";
+const STORAGE_KEY = "gamespace.v4.stickman-ninja";
 const SCHEMA = 1;
 export const MAX_LEVEL = CAMPAIGN_LEVELS + 9999;
 
@@ -122,6 +122,7 @@ export class NinjaSession {
   private accumulator = 0;
   private finished = false;
   private cheated = false;
+  private practice = false;
 
   constructor(events: NinjaSessionEvents = {}, deps: NinjaSessionDeps = {}) {
     this.events = events;
@@ -195,19 +196,29 @@ export class NinjaSession {
   }
 
   /** Loads a level and starts a fresh match. Emits HUD only after construction. */
-  load(index: number): void {
+  load(index: number, practice = false): void {
     this.levelIndex = clamp(Math.floor(index), 1, MAX_LEVEL);
-    this.progress.level = this.levelIndex;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.level = this.levelIndex;
+      saveProgress(this.progress);
+    }
     this.match = this.createMatch();
     this.accumulator = 0;
     this.finished = false;
-    this.cheated = false;
+    this.cheated = practice;
+    this.practice = practice;
     this.events.onHud?.();
   }
 
   restart(): void {
     this.load(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
   }
 
   next(): void {
@@ -221,6 +232,13 @@ export class NinjaSession {
   goTo(index: number): boolean {
     if (!Number.isFinite(index) || index < 1 || index > MAX_LEVEL) return false;
     this.load(Math.floor(index));
+    return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): boolean {
+    if (!Number.isFinite(index) || index < 1 || index > MAX_LEVEL) return false;
+    this.load(Math.floor(index), true);
     return true;
   }
 
@@ -325,10 +343,10 @@ export class NinjaSession {
       this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       this.progress.unlocked = Math.min(MAX_LEVEL, Math.max(this.progress.unlocked, this.levelIndex + 1));
       this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
-    } else if (!won) {
+    } else if (!won && !this.practice) {
       this.progress.losses += 1;
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     const result: NinjaResult = {
       level: this.levelIndex,
@@ -370,8 +388,9 @@ export function hintLine(match: MatchState, mode: MatchKind): string {
 }
 
 export function gadgetText(racer: Racer | null, unlimited: boolean): string {
-  if (!racer) return `${GADGET_MAX.smoke}\u00b7${GADGET_MAX.stone}`;
-  return `${unlimited ? "\u221e" : racer.gad.smoke}\u00b7${unlimited ? "\u221e" : racer.gad.stone}`;
+  const count = (value: number): string => (unlimited ? "\u221e" : String(value));
+  if (!racer) return `${GADGET_MAX.smoke}\u00b7${GADGET_MAX.stone}\u00b7${GADGET_MAX.arrow}`;
+  return `${count(racer.gad.smoke)}\u00b7${count(racer.gad.stone)}\u00b7${count(racer.gad.arrow)}`;
 }
 
 export function formatTime(seconds: number): string {

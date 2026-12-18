@@ -128,6 +128,7 @@ export class WhackAMoleSession {
   private waveAttempt = 0;
   private resultSent = false;
   private autoPlan: Array<{ at: number; hole: number }> = [];
+  private practice = false;
 
   constructor(events: WhackAMoleEvents = {}) {
     this.events = events;
@@ -229,10 +230,25 @@ export class WhackAMoleSession {
     this.loadWave(true);
   }
 
+  /** Pause menu: wipes saved progress and starts the run over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.restartRun();
+  }
+
   /** Continues to the next level after a cleared wave. */
   nextLevel(): void {
     this.levelIndex = clampLevelIndex(this.levelIndex + 1);
     this.loadWave(true);
+  }
+
+  /** Loads any level for practice; progress and best score are never saved. */
+  cheatJump(index: number): void {
+    this.levelIndex = clampLevelIndex(index);
+    this.waveAttempt = 0;
+    this.loadWave(true);
+    this.practice = true;
   }
 
   tick(elapsed: number): void {
@@ -313,6 +329,7 @@ export class WhackAMoleSession {
   /* ------------------------------- internals ------------------------------ */
 
   private loadWave(emit: boolean): void {
+    this.practice = false;
     this.waveState = this.createWave();
     this.resultSent = false;
     this.autoPlan = this.cheats.auto ? buildAutoPlan(this.waveState.wave, 0) : [];
@@ -340,13 +357,13 @@ export class WhackAMoleSession {
     this.totals.decoys += this.waveState.waveDecoys;
     this.totals.misses += this.waveState.waveMisses;
 
-    if (!this.cheated && won) {
+    if (!this.cheated && !this.practice && won) {
       this.progress.unlocked = clampLevelIndex(Math.max(this.progress.unlocked, this.levelIndex + 1));
       saveProgress(this.progress);
     }
 
     let newBest = false;
-    if (final && !this.cheated) {
+    if (final && !this.cheated && !this.practice) {
       if (this.score > this.progress.bestScore) {
         this.progress.bestScore = this.score;
         newBest = true;
@@ -372,7 +389,7 @@ export class WhackAMoleSession {
       score: this.score,
       bestScore: this.progress.bestScore,
       newBest,
-      cheated: this.cheated,
+      cheated: this.cheated || this.practice,
       campaignComplete: won && this.levelIndex >= CAMPAIGN_LEVELS,
       totals: { ...this.totals },
     });

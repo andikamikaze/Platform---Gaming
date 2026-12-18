@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_MAX, LIVESTOCK_IDS, SPECIES, formatMoney } from "./logic";
 import { LivestockScene } from "./scene";
@@ -28,6 +28,10 @@ class LivestockEmpireGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -53,12 +57,12 @@ class LivestockEmpireGame implements GameInstance {
           cheatAction("mature", "Mature the herd", () => run("mature")),
           cheatAction("win", "Instant win", () => run("win"), { variant: "primary" }),
         ]),
-        cheatSection("campaign", "Campaign", [
-          cheatAction("prev", "Previous level", () => this.scene.changeLevel(-1)),
-          cheatAction("next", "Next level", () => this.scene.changeLevel(1)),
-        ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

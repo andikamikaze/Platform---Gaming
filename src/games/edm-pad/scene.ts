@@ -21,7 +21,9 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { BASE_STEP_MS, PAD_KEYS, PAD_LABELS, PADS, STEPS, type EdmEvent } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import {
   EdmPadSession,
   type BattleResult,
@@ -324,6 +326,52 @@ export class EdmPadScene extends Phaser.Scene {
     this.stepCursor = -1;
     this.hintEvents = [];
     this.updateHud();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.stepCursor = -1;
+    this.hintEvents = [];
+    this.layout();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.online) return;
+    this.shell.hideDialog("result");
+    if (this.session.mode !== "battle") this.setMode("battle");
+    this.session.cheatGoTo(index);
+    this.stepCursor = -1;
+    this.hintEvents = [];
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.online) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setMode(mode: EdmMode): void {

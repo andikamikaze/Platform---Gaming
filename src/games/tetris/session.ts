@@ -62,7 +62,7 @@ export type TetrisAction =
   | { type: "soft" }
   | { type: "hard" };
 
-export type CheatAction = "clearRow" | "skipLevel" | "garbage";
+export type CheatAction = "clearRow" | "clearAll";
 
 export interface PlayerState {
   board: Board;
@@ -258,6 +258,15 @@ export class TetrisSession {
     this.load(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "solo";
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
   }
@@ -276,6 +285,12 @@ export class TetrisSession {
     if (!this.canNavigate(index)) return false;
     this.load(index);
     return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): void {
+    this.load(Math.max(1, Math.floor(index)));
+    this.cheated = true;
   }
 
   setMode(mode: TetrisMode): void {
@@ -810,17 +825,20 @@ export class TetrisSession {
       this.events.onHud?.();
       return true;
     }
-    if (action === "skipLevel" && this.mode === "solo") {
+    if (action === "clearAll") {
+      if (player.clearing || player.dropping) return false;
+      const rows: number[] = [];
+      for (let y = 0; y < ROWS; y += 1) {
+        if (player.board[y]?.some((cell) => cell)) rows.push(y);
+      }
+      if (rows.length === 0) {
+        this.events.onToast?.("The board is already empty.");
+        return false;
+      }
       this.cheated = true;
-      player.linesLevel = this.goal;
-      this.levelComplete();
-      return true;
-    }
-    if (action === "garbage" && this.mode === "duel") {
-      this.cheated = true;
-      const rival = this.players[1];
-      if (rival) rival.pendingGarbage += 2;
-      this.events.onToast?.("2 garbage sent to the bot!");
+      player.clearing = rows;
+      player.clearMs = 0;
+      player.clearNoScore = true;
       this.events.onHud?.();
       return true;
     }

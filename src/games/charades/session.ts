@@ -237,6 +237,19 @@ export class CharadesSession {
     else this.loadLevel(state.levelNum);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progressValue = freshProgress();
+    saveProgress(this.progressValue, this.storage);
+    this.loadLevel(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress. */
+  cheatJump(levelNumber: number): void {
+    this.loadLevel(levelNumber);
+    if (this.current) this.current.cheated = true;
+  }
+
   retry(): void {
     this.restart();
   }

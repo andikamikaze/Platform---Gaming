@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BOARD_HEIGHT,
   BOARD_WIDTH,
@@ -257,6 +258,52 @@ export class SorryScene extends Phaser.Scene {
     this.tweens.killAll();
     this.session.next();
     this.resetView();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelAll();
+    this.tweens.killAll();
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.cancelAll();
+    this.tweens.killAll();
+    this.session.cheatJump(Math.max(1, Math.floor(Number(index) || 1)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: CAMPAIGN_LEVELS + 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get forcedCard(): SorryCard | null {

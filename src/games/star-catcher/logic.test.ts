@@ -3,6 +3,7 @@ import {
   ACCEL,
   ARENA_H,
   ARENA_W,
+  FIRE_COOLDOWN_MS,
   HEALTH,
   MAX_SPEED,
   NO_INPUT,
@@ -102,6 +103,75 @@ describe("star-catcher rules", () => {
     stepMatch(st, 1.5, NO_INPUT);
     expect(st.phase).toBe("play");
     expect(st.gt).toBe(0);
+  });
+
+  it("boosts acceleration, drains energy and refills when released", () => {
+    const run = (boost: boolean) => {
+      const st = createMatch({ levelIndex: 1, level: levelConfig(1), mode: "solo", seed: 7 });
+      st.phase = "play";
+      const ship = st.ships[0]!;
+      const input = { ...NO_INPUT, aim: { x: ARENA_W, y: ship.y }, boost };
+      for (let i = 0; i < 20; i += 1) stepMatch(st, 1 / 60, input);
+      return { st, ship };
+    };
+    const plain = run(false).ship;
+    const { st, ship: boosted } = run(true);
+    expect(boosted.boost).toBeLessThan(1);
+    expect(boosted.vx).toBeGreaterThan(plain.vx);
+
+    const drained = boosted.boost;
+    for (let i = 0; i < 20; i += 1) stepMatch(st, 1 / 60, NO_INPUT);
+    expect(boosted.boost).toBeGreaterThan(drained);
+  });
+
+  it("fires on cooldown from the rocket nose", () => {
+    const st = createMatch({ levelIndex: 1, level: levelConfig(1), mode: "solo", seed: 7 });
+    st.phase = "play";
+    stepMatch(st, 1 / 60, { ...NO_INPUT, fire: true });
+    expect(st.bullets).toHaveLength(1);
+    stepMatch(st, 1 / 60, { ...NO_INPUT, fire: true });
+    expect(st.bullets).toHaveLength(1);
+
+    const steps = Math.ceil(FIRE_COOLDOWN_MS / (1000 / 60)) + 1;
+    for (let i = 0; i < steps; i += 1) stepMatch(st, 1 / 60, { ...NO_INPUT, fire: true });
+    expect(st.bullets.length).toBeGreaterThan(1);
+  });
+
+  it("aims bullets at the pointer instead of the ship facing", () => {
+    const st = createMatch({ levelIndex: 1, level: levelConfig(1), mode: "solo", seed: 7 });
+    st.phase = "play";
+    const ship = st.ships[0]!;
+    // The rocket starts facing up; aiming right must win over the facing.
+    expect(ship.ang).toBeCloseTo(-Math.PI / 2);
+    stepMatch(st, 1 / 60, { ...NO_INPUT, aim: { x: ship.x + 200, y: ship.y }, fire: true });
+    const bullet = st.bullets[0]!;
+    expect(bullet.vx).toBeGreaterThan(0);
+    expect(Math.abs(bullet.vy)).toBeLessThan(1e-6);
+  });
+
+  it("breaks asteroids with bullets without scoring, iron takes two hits", () => {
+    const st = createMatch({ levelIndex: 1, level: levelConfig(1), mode: "solo", seed: 7 });
+    st.phase = "play";
+    const ship = st.ships[0]!;
+    const ast = spawnAsteroid(createSeededRandom(3), ARENA_W, ARENA_H, mission);
+    ast.id = st.nextId++;
+    ast.kind = "iron";
+    ast.hp = 2;
+    ast.r = 16;
+    ast.vx = 0;
+    ast.vy = 0;
+    ast.x = ship.x;
+    ast.y = ship.y - 60;
+    st.asts.push(ast);
+    const score = st.score;
+
+    for (let i = 0; i < 10; i += 1) stepMatch(st, 1 / 60, { ...NO_INPUT, fire: true });
+    expect(st.asts).toHaveLength(1);
+    expect(ast.hp).toBe(1);
+
+    for (let i = 0; i < 25; i += 1) stepMatch(st, 1 / 60, { ...NO_INPUT, fire: true });
+    expect(st.asts).toHaveLength(0);
+    expect(st.score).toBe(score);
   });
 
   it("sets up a two-ship race with a longer countdown", () => {

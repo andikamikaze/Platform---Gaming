@@ -24,6 +24,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameMenuData } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BALL_COLORS,
@@ -274,6 +275,19 @@ export class PoolScene extends Phaser.Scene {
     this.scheduleAi();
   }
 
+  /** Pause menu: wipes progress and starts a brand-new run at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.clearAiTimer();
+    this.session.newGame();
+    this.resetAim();
+    this.updateHud();
+    this.scheduleAi();
+  }
+
   nextLevel(): void {
     if (this.online) return;
     this.shell.hideDialog("result");
@@ -282,6 +296,39 @@ export class PoolScene extends Phaser.Scene {
     this.resetAim();
     this.updateHud();
     this.scheduleAi();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.online) return;
+    this.shell.hideDialog("result");
+    this.clearAiTimer();
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.resetAim();
+    this.updateHud();
+    this.scheduleAi();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    if (this.online) {
+      return {
+        level: this.session.levelIndex,
+        disabled: true,
+        hint: "Levels are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /** Cheat: snap the aim to the best available pot. */

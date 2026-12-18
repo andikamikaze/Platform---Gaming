@@ -181,6 +181,7 @@ describe("virtual-piano scene", () => {
 
     scene.setMode("challenge");
     scene.restartLevel();
+    scene.newGame();
     scene.setPaused(true);
     scene.setPaused(false);
     scene.update(0, 16);

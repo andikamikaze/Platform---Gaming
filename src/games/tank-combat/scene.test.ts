@@ -83,6 +83,12 @@ function mount(): {
   return { shell, scene, game };
 }
 
+function clickDialog(shell: GameShell, label: string): void {
+  const button = [...shell.root.querySelectorAll("button")].find((node) => node.textContent?.trim() === label);
+  if (!button) throw new Error(`Dialog button "${label}" not found.`);
+  button.click();
+}
+
 function tick(scene: TankCombatScene, frames: number): void {
   for (let step = 0; step < frames; step += 1) scene.update(step * 16, 16);
 }
@@ -109,10 +115,17 @@ function chip(shell: GameShell, label: string): string {
 describe("tank-combat scene", () => {
   beforeEach(() => localStorage.clear());
 
-  it("mounts, opens the tank picker and renders without a canvas", () => {
+  it("mounts, opens the tank bay and rolls out", () => {
     const { shell, scene, game } = mount();
-    expect(scene.menuData().actions.some((action) => action.id === "random")).toBe(true);
-    expect(scene.session.begin("medium")).toBe(true);
+    expect(shell.isDialogOpen("hangar")).toBe(true);
+    const row = [...shell.root.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("Medium Tank"),
+    );
+    expect(row).toBeDefined();
+    row?.click();
+    expect(scene.session.state.pick).toBe("medium");
+    clickDialog(shell, "Roll out");
+    expect(shell.isDialogOpen("hangar")).toBe(false);
     tick(scene, 40);
     expect(scene.session.state.phase).toBe("rollout");
 
@@ -133,14 +146,22 @@ describe("tank-combat scene", () => {
     shell.destroy();
   });
 
+  it("randomises the tank from the bay and keeps it open", () => {
+    const { shell, scene } = mount();
+    clickDialog(shell, "Random tank");
+    expect(scene.session.state.pick).not.toBeNull();
+    expect(shell.isDialogOpen("hangar")).toBe(true);
+    shell.destroy();
+  });
+
   it("opens the result dialog when a level ends and starts the next one", () => {
     const { shell, scene } = mount();
-    shell.hideDialog("start");
+    shell.hideDialog("hangar");
     scene.session.begin("medium");
     const state = scene.session.state;
     state.phase = "over";
     state.winner = 1;
-    scene.session.resolve();
+    scene.session.step(1 / 60);
     expect(shell.isDialogOpen("result")).toBe(true);
 
     const next = [...shell.root.querySelectorAll("button")].find(
@@ -155,7 +176,7 @@ describe("tank-combat scene", () => {
 
   it("keeps the cheat toggles and level picker working", () => {
     const { shell, scene } = mount();
-    shell.hideDialog("start");
+    shell.hideDialog("hangar");
     scene.session.begin("light");
     expect(scene.session.toggleCheat("god")).toBe(true);
     expect(scene.session.toggleCheat("god")).toBe(false);
@@ -177,7 +198,7 @@ describe("tank-combat scene", () => {
     expect(chip(shell, "BEST")).toBe("4321");
 
     // Starting a run continues at the resumed level instead of level 1.
-    shell.hideDialog("start");
+    shell.hideDialog("hangar");
     expect(scene.session.begin("medium")).toBe(true);
     expect(scene.session.state.wave).toBe(100);
     expect(chip(shell, "LEVEL")).toBe("100/100");

@@ -217,6 +217,13 @@ export class CatanSession {
     this.setup(this.setupKind, this.seatCount, this.targetVp, seed);
   }
 
+  /** Pause menu: starts a brand-new match at the default setup. */
+  newGame(): void {
+    this.forceRoll = null;
+    this.cheated = false;
+    this.setup("vsBot", 3, 10);
+  }
+
   /* ------------------------------ placement rules --------------------------- */
 
   legalSettlementVertex(seatIndex: number, vertexId: string, duringSetup: boolean): boolean {

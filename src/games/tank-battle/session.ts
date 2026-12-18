@@ -1,7 +1,7 @@
 /*
  * Tank Battle play session: campaign progress, battle lifecycle, cheats and
- * hint state. Rules/combat/bot AI live in logic.ts; the Phaser scene renders
- * this state and forwards input.
+ * hint state. The realtime simulation lives in logic.ts; the Phaser scene
+ * renders this state and forwards input.
  *
  * Progress uses the gamespace.v2 namespace; the legacy tankBattleCampaignV1
  * and tankBattleBest keys are intentionally ignored (the migration resets
@@ -9,14 +9,17 @@
  */
 import {
   type CheatFlags,
+  type PlayerInput,
   type RandomFn,
-  type TankAction,
   type TankState,
-  decideBot,
+  type WheelItem,
+  applyCheat,
+  buyWheelItem,
   hintLine,
   newGameFromLevel,
-  reduce,
   scoreOf,
+  setPlayerTank,
+  updateWorld,
 } from "./logic";
 import { CAMPAIGN_LEVELS, buildLevel, levelConfig } from "./levels";
 import type { TankLevel } from "./logic";
@@ -42,10 +45,15 @@ export interface TankResult {
   name: string;
   won: boolean;
   draw: boolean;
+  /** Why the battle ended. */
+  reason: "clear" | "base" | "lives";
   score: number;
   best: number;
   newBest: boolean;
-  turns: number;
+  /** Seconds the battle lasted. */
+  time: number;
+  /** End-of-level bonus for remaining lives and base HP. */
+  bonus: number;
   campaignComplete: boolean;
   endless: boolean;
 }
@@ -57,6 +65,8 @@ export interface TankSessionEvents {
 
 export interface TankSessionDeps {
   random?: RandomFn;
+  /** Starting tank tier chosen in the main menu. */
+  startTier?: number;
 }
 
 function clampLevel(value: number): number {
@@ -100,16 +110,19 @@ export class TankSession {
   level: TankLevel;
   state: TankState;
   hintOn = false;
-  readonly cheats: CheatFlags = { god: false, ap: false, onehit: false, freeze: false };
+  readonly cheats: CheatFlags = { god: false, rapid: false, onehit: false, freeze: false };
   readonly random: RandomFn;
 
   private progress: TankProgress;
   private readonly events: TankSessionEvents;
+  private startTier: number;
   private tallied = false;
+  private practice = false;
 
   constructor(events: TankSessionEvents = {}, deps: TankSessionDeps = {}) {
     this.events = events;
     this.random = deps.random ?? Math.random;
+    this.startTier = Math.max(0, Math.floor(Number(deps.startTier) || 0));
     this.progress = loadProgress();
     this.levelIndex = this.progress.level;
     this.level = levelConfig(this.levelIndex);
@@ -148,7 +161,16 @@ export class TankSession {
   }
 
   private createState(): TankState {
-    return newGameFromLevel(buildLevel(this.levelIndex), this.random, "playing");
+    const state = newGameFromLevel(buildLevel(this.levelIndex), this.random);
+    setPlayerTank(state, this.startTier);
+    return state;
+  }
+
+  /** Applies a new menu loadout now and to every following level. */
+  setStartTier(tier: number): void {
+    this.startTier = Math.max(0, Math.floor(Number(tier) || 0));
+    setPlayerTank(this.state, this.startTier);
+    this.events.onHud?.();
   }
 
   /* ------------------------------ campaign ------------------------------- */
@@ -160,10 +182,19 @@ export class TankSession {
     this.state = this.createState();
     this.hintOn = false;
     this.tallied = false;
+    this.practice = false;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -184,54 +215,20 @@ export class TankSession {
     return true;
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
+    this.events.onHud?.();
+  }
+
   /* -------------------------------- input -------------------------------- */
 
-  /** Applies one reducer action; notifies HUD and the end event. */
-  apply(action: TankAction, actor = 0): boolean {
-    if (this.tallied) return false;
-    this.state = reduce(this.state, action, actor, {
-      solo: true,
-      cheats: this.cheats,
-      rand: this.random,
-    });
-    this.events.onHud?.();
+  /** Advances the realtime simulation by one frame and ends the battle when it is over. */
+  tick(dtMs: number, input: PlayerInput): void {
+    if (this.tallied) return;
+    updateWorld(this.state, dtMs, input, { cheats: this.cheats, rand: this.random });
     if (this.state.phase === "over") this.finish();
-    return true;
-  }
-
-  /** Runs one bot decision for the red tank. */
-  botAct(frozen = false): boolean {
-    if (this.tallied) return false;
-    const action = decideBot(this.state, 1, this.random, frozen);
-    if (!action) return false;
-    return this.apply(action, 1);
-  }
-
-  move(dirs: readonly number[]): void {
-    this.apply({ type: "move", dirs: [...dirs] }, 0);
-  }
-
-  aim(dir: number): void {
-    this.apply({ type: "aim", dir: dir < 0 ? 3 : dir % 4 }, 0);
-  }
-
-  aimRelative(delta: number): void {
-    const me = this.state.tanks[0];
-    if (!me) return;
-    this.aim((me.dir + delta + 4) % 4);
-  }
-
-  fire(dir: number): void {
-    this.apply({ type: "fire", dir: dir < 0 ? 0 : dir % 4 }, 0);
-  }
-
-  fireCurrent(): void {
-    const me = this.state.tanks[0];
-    if (me) this.fire(me.dir);
-  }
-
-  endTurn(): void {
-    this.apply({ type: "end" }, 0);
   }
 
   /* -------------------------------- cheats ------------------------------- */
@@ -242,8 +239,16 @@ export class TankSession {
     return this.cheats[key];
   }
 
-  cheatAction(op: "heal" | "clear" | "skip"): void {
-    this.apply({ type: "cheat", op }, 0);
+  cheatAction(op: "heal" | "clear"): void {
+    applyCheat(this.state, op);
+    this.events.onHud?.();
+  }
+
+  /** Spends coins on a power-up wheel item. */
+  buyWheel(item: WheelItem): boolean {
+    const bought = buyWheelItem(this.state, item);
+    if (bought) this.events.onHud?.();
+    return bought;
   }
 
   /* --------------------------------- hint -------------------------------- */
@@ -267,28 +272,35 @@ export class TankSession {
     const winner = state.winner;
     const won = winner === 0;
     const draw = winner === null;
+    // Defending the eagle and staying alive pays out at the end of a level.
+    const bonus = won ? state.lives * 500 + state.base.hp * 1000 : 0;
+    if (bonus > 0) state.score[0] = (state.score[0] ?? 0) + bonus;
     const score = scoreOf(state, 0);
     const previousBest = this.progress.bestScore;
 
-    if (won) {
-      this.progress.wins += 1;
-      this.progress.bestScore = Math.max(this.progress.bestScore, score);
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
-    } else if (!draw) {
-      this.progress.losses += 1;
+    if (!this.practice) {
+      if (won) {
+        this.progress.wins += 1;
+        this.progress.bestScore = Math.max(this.progress.bestScore, score);
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
+      } else if (!draw) {
+        this.progress.losses += 1;
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     const result: TankResult = {
       level: this.levelIndex,
-      name: this.state.levelName,
+      name: state.levelName,
       won,
       draw,
+      reason: won ? "clear" : !state.base.alive ? "base" : "lives",
       score,
       best: this.progress.bestScore,
       newBest: won && score > previousBest,
-      turns: state.turnCount,
+      time: state.time,
+      bonus,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
     };

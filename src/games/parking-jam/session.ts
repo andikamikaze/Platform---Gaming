@@ -51,6 +51,7 @@ export class ParkingJamSession {
   private initialCars: Car[] = [];
   private initialPar = 0;
   private progress: Progress = freshProgress();
+  private practice = false;
   private readonly events: ParkingJamEvents;
 
   constructor(events: ParkingJamEvents = {}) {
@@ -105,12 +106,26 @@ export class ParkingJamSession {
     this.reset();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
   }
 
   prev(): void {
     this.start(Math.max(1, this.levelIndex - 1));
+  }
+
+  /** Loads any level for practice; wins never unlock or save a best. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.cheated = true;
   }
 
   /** Slides a car to a legal destination; multi-cell slides count as one move. */
@@ -210,6 +225,7 @@ export class ParkingJamSession {
     this.history = [];
     this.cheated = false;
     this.phase = "playing";
+    this.practice = false;
   }
 
   private pushHistory(): void {
@@ -228,9 +244,11 @@ export class ParkingJamSession {
 
     // The next level always unlocks, even on an assisted run; only the best
     // score is skipped.
-    this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(MAX_LEVEL, this.levelIndex + 1));
-    if (best) this.progress.bestByLevel[String(this.levelIndex)] = this.moves;
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(MAX_LEVEL, this.levelIndex + 1));
+      if (best) this.progress.bestByLevel[String(this.levelIndex)] = this.moves;
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({

@@ -53,6 +53,7 @@ export class NumberConnectSession {
   last: { r: number; c: number; seq: number } | null = null;
 
   private progress: Progress;
+  private practice = false;
   private readonly events: NumberConnectEvents;
 
   constructor(events: NumberConnectEvents = {}) {
@@ -85,6 +86,7 @@ export class NumberConnectSession {
     this.status = "playing";
     this.reason = "";
     this.last = null;
+    this.practice = false;
   }
 
   restart(): void {
@@ -92,8 +94,23 @@ export class NumberConnectSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = 0;
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Skip cheat: move on without unlocking or saving the level. */
@@ -185,14 +202,16 @@ export class NumberConnectSession {
     this.status = "round";
     this.reason = reason;
     const previousBest = this.progress.bestScore;
-    if (reason === "target") {
-      this.progress.unlocked = Math.max(
-        this.progress.unlocked,
-        Math.min(CAMPAIGN_LEVELS + 1, this.levelIndex + 1),
-      );
+    if (!this.practice) {
+      if (reason === "target") {
+        this.progress.unlocked = Math.max(
+          this.progress.unlocked,
+          Math.min(CAMPAIGN_LEVELS + 1, this.levelIndex + 1),
+        );
+      }
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      saveProgress(this.progress);
     }
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onRound?.({
       level: this.levelIndex,
@@ -200,7 +219,7 @@ export class NumberConnectSession {
       reason,
       score: this.score,
       moves: this.moves,
-      best: this.score > previousBest,
+      best: !this.practice && this.score > previousBest,
     });
   }
 }

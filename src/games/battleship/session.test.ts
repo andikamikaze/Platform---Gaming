@@ -48,6 +48,33 @@ describe("battleship session", () => {
     expect(saved.bestScore).toBeGreaterThan(0);
   });
 
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    storage.setItem(
+      "gamespace.v2.battleship",
+      JSON.stringify({ schema: 1, unlocked: 8, current: 8, bestScore: 500 }),
+    );
+    const session = new BattleshipSession({}, createSeededRandom(5));
+    expect(session.levelIndex).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.state.phase).toBe("setup");
+    expect(session.ended).toBe(false);
+
+    const saved = JSON.parse(storage.getItem("gamespace.v2.battleship") ?? "{}") as {
+      unlocked?: number;
+      current?: number;
+      bestScore?: number;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.current).toBe(1);
+    expect(saved.bestScore).toBe(0);
+  });
+
   it("hands placement to player 2 in local mode", () => {
     const session = new BattleshipSession({}, createSeededRandom(3));
     session.setMode("local");

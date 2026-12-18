@@ -2,8 +2,8 @@ import { h } from "../../app/dom";
 import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
-import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameDefinition, GameInstance, GameMenuAction } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { SnakeOnline } from "./online";
 import { SnakeScene } from "./scene";
@@ -39,12 +39,28 @@ class SnakeGame implements GameInstance {
     this.shell.hideRoomLobby();
   }
 
+  /** Extra main-menu entry: jump into the endless generator at level 101. */
+  menuActions(): GameMenuAction[] {
+    return [
+      {
+        id: "endless",
+        label: "Mode Endless",
+        hint: "Mulai dari level 101 \u00b7 generator endless",
+        onSelect: () => this.scene.startEndless(),
+      },
+    ];
+  }
+
   pause(paused: boolean): void {
     this.scene.setPaused(paused);
   }
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -94,6 +110,10 @@ class SnakeGame implements GameInstance {
   destroy(): void {
     this.online?.destroy();
   }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -122,6 +142,7 @@ function helpBody(): HTMLElement {
     ]),
     section("Campaign", [
       "Levels 1-100 are the handcrafted legacy campaign; 101+ is the deterministic endless generator.",
+      "Endless Mode in the main menu jumps straight to level 101 without touching campaign progress.",
       "Win a level to unlock the next one. Progress and best score are saved under gamespace.v2.snake.",
       "A duel uses the same arena: you play the green snake, the bot plays amber.",
     ]),

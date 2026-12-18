@@ -33,7 +33,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
-import { cheatAction, cheatCustom, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatCustom, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BUILD,
@@ -82,7 +82,7 @@ import type {
   Units,
 } from "./logic";
 import { LEGACY_LEVEL_COUNT, levelFor } from "./levels";
-import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel } from "./session";
+import { loadProgress, recordLoss, recordWin, rememberLevel, resetProgress } from "./session";
 import type { CampaignProgress } from "./session";
 
 /** Bottom strip kept clear for the shared touch pad. */
@@ -285,6 +285,7 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
 
   private state: RoeState;
   private levelIndex: number;
+  private practice = false;
   private tab: Tab = "map";
   private cursor = { col: 7, row: 5 };
   private cityCursor = 4;
@@ -413,6 +414,12 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     this.startLevel(this.levelIndex);
   }
 
+  /** Pause menu: wipe campaign progress and start over at level 1. */
+  newGame(): void {
+    resetProgress(this.progress);
+    this.startLevel(1);
+  }
+
   nextLevel(): void {
     this.startLevel(this.levelIndex + 1);
   }
@@ -424,6 +431,22 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
   setLevel(index: number): void {
     const allowed = Math.max(1, Math.min(Math.floor(index) || 1, this.progress.unlocked));
     this.startLevel(allowed);
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.startLevel(Math.max(1, Math.floor(index) || 1), true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    return {
+      level: this.levelIndex,
+      hint: `Levels 1-${LEGACY_LEVEL_COUNT} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(this.levelIndex + 1),
+      prev: () => this.loadLevel(this.levelIndex - 1),
+    };
   }
 
   openHelp(): void {
@@ -491,15 +514,6 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
           cheatSection("hint", "Hint", [
             cheatCustom("hint", "Hint", h("p", { text: hintText(this.state, 0) })),
           ]),
-          cheatSection("level", `Level ${this.levelIndex}`, [
-            cheatAction("prev", "Level sebelumnya", () => this.previousLevel(), {
-              disabled: this.levelIndex <= 1,
-            }),
-            cheatAction("next", "Level berikutnya", () => this.nextLevel(), {
-              disabled: this.levelIndex >= this.progress.unlocked,
-            }),
-            cheatAction("pick", "Pilih level...", () => this.openCampaignDialog()),
-          ]),
           cheatSection("city", "Kota", [
             cheatCustom(
               "stats",
@@ -535,8 +549,9 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     st.log.unshift({ r: st.round, m: line2 });
   }
 
-  private startLevel(index: number): void {
+  private startLevel(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
+    this.practice = practice;
     this.state = this.buildLevel(this.levelIndex);
     this.frac = 0.5;
     this.selectedNodeId = null;
@@ -546,7 +561,7 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     this.cityCursor = 4;
     const home = cityNode(this.state, 0);
     this.cursor = { col: home.col, row: home.row };
-    rememberLevel(this.progress, this.levelIndex);
+    if (!practice) rememberLevel(this.progress, this.levelIndex);
     for (const name of ["result", "help", "cheats", "node", "city", "troops", "campaign", "surrender"]) {
       this.shell.hideDialog(name);
     }
@@ -561,7 +576,9 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
     this.resultShown = true;
     const won = st.winner === 0;
     let bestLine = "";
-    if (won) {
+    if (this.practice) {
+      bestLine = "Practice run: progress was not saved.";
+    } else if (won) {
       const result = recordWin(this.progress, this.levelIndex, scoreOf(st, 0));
       bestLine = result.newBest ? `Skor terbaik baru: ${result.best}` : `Skor terbaik: ${result.best}`;
     } else {
@@ -966,35 +983,6 @@ export class RiseOfEmpiresScene extends Phaser.Scene {
       body,
       actions: [{ label: "Tutup" }],
     });
-  }
-
-  private openCampaignDialog(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 99999,
-      value: String(this.levelIndex),
-      "aria-label": "Level number",
-    });
-    const body = h(
-      "div",
-      {},
-      h("p", {
-        text:
-          `${LEGACY_LEVEL_COUNT} level handcrafted, lalu generator endless deterministik dari 101+. ` +
-          `Terbuka: ${this.progress.unlocked}. Menang: ${this.progress.wins}.`,
-      }),
-      h(
-        "div",
-        { class: "shell-cheats" },
-        this.button("Sebelumnya", () => this.previousLevel(), this.levelIndex <= 1),
-        this.button("Berikutnya", () => this.nextLevel(), this.levelIndex >= this.progress.unlocked),
-        input,
-        this.button("Muat level", () => this.setLevel(Number(input.value))),
-      ),
-      h("p", { text: `Skor terbaik level ini: ${bestFor(this.progress, this.levelIndex) ?? "-"}` }),
-    );
-    this.shell.showDialog("campaign", { title: "Campaign", body, actions: [{ label: "Tutup" }] });
   }
 
   private closeTopDialog(): void {

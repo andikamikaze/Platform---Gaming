@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { GRID_SIZE, createSeededRandom, maxArmy } from "./logic";
 import { ClashQuestSession } from "./session";
+
+const KEY = "gamespace.v2.clash-quest";
 
 function newSession(): { session: ClashQuestSession; advance: (ms: number) => void } {
   let now = 0;
@@ -91,5 +94,46 @@ describe("clash quest session", () => {
     const before = session.coins;
     expect(session.cheat("coins")).toBe("+500 coins");
     expect(session.coins).toBe(before + 500);
+  });
+});
+
+describe("clash quest new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and starts over at level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        coins: 900,
+        unlocked: 12,
+        stars: { "4": 3 },
+        best: 500,
+        tutorialSeen: true,
+      }),
+    );
+    const { session } = newSession();
+    expect(session.screen).toBe("map");
+    expect(session.unlocked).toBe(12);
+    expect(session.coins).toBe(900);
+
+    session.newGame();
+    expect(session.screen).toBe("play");
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.coins).toBe(0);
+    expect(session.best).toBe(0);
+    expect(session.starCount(4)).toBe(0);
+    expect(session.tutorialSeen).toBe(false);
+    expect(session.phase).toBe("deploy");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      stars?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.stars).toEqual({});
   });
 });

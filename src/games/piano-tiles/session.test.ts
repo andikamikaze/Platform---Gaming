@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { TILE_H, ZONE_CENTER } from "./logic";
 import { PianoTilesSession } from "./session";
 
@@ -9,6 +10,10 @@ function placeAtLine(session: PianoTilesSession, index: number): void {
 }
 
 describe("piano-tiles session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("scores perfect and good taps with combo bonuses", () => {
     const session = new PianoTilesSession();
     session.setMode("solo");
@@ -98,5 +103,36 @@ describe("piano-tiles session", () => {
     const tile = session.tiles[0];
     session.tap(tile?.lane ?? 0, 0);
     expect(session.hintTile()?.i).toBe(1);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.piano-tiles",
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, bestScore: 500 }),
+    );
+    const session = new PianoTilesSession();
+    expect(session.levelIndex).toBe(7);
+    expect(session.unlocked).toBe(7);
+    session.forceWin();
+    expect(session.over).toBe(true);
+    expect(session.result).not.toBeNull();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.result).toBeNull();
+    expect(session.resolved).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.piano-tiles") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.bestScore).toBe(0);
   });
 });

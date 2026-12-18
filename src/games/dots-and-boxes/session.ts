@@ -238,11 +238,27 @@ export class DotsSession {
     this.begin();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = { dumb: false, counts: false };
+    this.start(1);
+  }
+
   next(): void {
     if (this.online) return;
     this.levelIndex = clampLevel(this.levelIndex + 1);
     this.attempt = 0;
     this.begin();
+  }
+
+  /** Loads any level for practice; the round never saves progress or bests. */
+  cheatGoTo(index: number): void {
+    if (this.online) return;
+    this.start(index);
+    this.cheated = true;
   }
 
   private begin(): void {
@@ -380,9 +396,9 @@ export class DotsSession {
     const won = meetsObjective(this.level.objective, this.state);
     const you = this.you;
     const them = this.them;
-    const best = won && you > this.progress.bestScore;
+    const best = won && !this.cheated && you > this.progress.bestScore;
 
-    if (won) {
+    if (won && !this.cheated) {
       this.progress = {
         ...this.progress,
         unlocked: Math.max(this.progress.unlocked, this.levelIndex + 1),

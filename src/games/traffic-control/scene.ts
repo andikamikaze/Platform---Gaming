@@ -24,6 +24,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAR_COLORS,
@@ -310,6 +311,17 @@ export class TrafficScene extends Phaser.Scene {
     this.refreshHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("intro");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.syncMap(true);
+    this.refreshHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("intro");
@@ -327,12 +339,29 @@ export class TrafficScene extends Phaser.Scene {
   }
 
   goToLevel(index: number): void {
+    this.loadLevel(index);
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("intro");
-    this.session.goTo(index);
+    this.session.cheatGoTo(Math.max(1, Math.floor(index)));
     this.syncMap(true);
     this.refreshHud();
     if (this.session.state.phase === "intro") this.openIntro();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------- geometry ------------------------------- */

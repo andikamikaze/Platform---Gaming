@@ -3,12 +3,12 @@
  * GameShell (HUD chips, dialogs, pause, touch pad) and the Phaser scene.
  */
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import { mountRace } from "../../shell/RaceQuizScene";
 import { HINT_AT, LIVES } from "./logic";
 import { WORD_GUESS_ADAPTER, WORD_GUESS_RACE } from "./online";
 import { WordGuessScene } from "./scene";
-import { WordGuessSession, type WordGuessState } from "./session";
+import { CAMPAIGN_LEVELS, WordGuessSession, type WordGuessState } from "./session";
 
 const meta: GameMeta = {
   id: "word-guess",
@@ -99,6 +99,14 @@ export const wordGuessGame: GameDefinition = {
         startRoom: () => mounted.race.start(),
         pause: (paused) => mounted.scene.setPaused(paused),
         restart: () => mounted.race.rematch(),
+        cheatLevels: () => ({
+          level: 1,
+          disabled: true,
+          hint: "Level jumps are unavailable in room races.",
+          select: () => {},
+          next: () => {},
+          prev: () => {},
+        }),
         destroy: () => mounted.race.destroy(),
       };
     }
@@ -276,14 +284,33 @@ export const wordGuessGame: GameDefinition = {
       }
     });
 
+    const jump = (level: number): void => {
+      shell.hideDialog("result");
+      session.cheatJump(level);
+    };
+
     const instance: GameInstance = {
       scenes: [scene],
       pause(paused: boolean) {
         scene.setPaused(paused);
       },
       restart,
+      newGame() {
+        for (const name of ["result", "help", "cheats", "peek"]) shell.hideDialog(name);
+        session.newGame();
+      },
       help,
       cheats,
+      cheatLevels(): CheatLevelNav {
+        const level = session.state?.levelNum ?? session.progress.unlocked;
+        return {
+          level,
+          hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+          select: jump,
+          next: () => jump(level + 1),
+          prev: () => jump(level - 1),
+        };
+      },
       destroy() {
         window.removeEventListener("keydown", onKeyDown);
         offPad();

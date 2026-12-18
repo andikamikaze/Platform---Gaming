@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PemimpinScene } from "./scene";
 
@@ -25,6 +25,10 @@ class PemimpinNusantaraGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -115,6 +119,10 @@ class PemimpinNusantaraGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function section(title: string, items: string[]): HTMLElement {
@@ -133,6 +141,8 @@ function helpBody(): HTMLElement {
       "Bawahan: mulai Lurah/Camat kamu mengangkat tim. Atribut: Kompetensi, Loyalitas, Integritas.",
       "Musrenbang: awal jabatan, bagi 100% anggaran ke Infrastruktur, Bansos, Keamanan, Gaji pegawai.",
       "Sidak: 2 aksi per giliran, Kas -2, Per +4, Stb -3, memadamkan viral.",
+      "Khusus Presiden — tab Kenegaraan: APBN 5 domain (Ekonomi, Pendidikan, Kesehatan, Infrastruktur, Energi), subsidi, kabinet menteri, diplomasi 3 negara tetangga fiktif, dan krisis yang harus ditangani giliran demi giliran. Indikator Ekonomi hanya aktif di tier ini.",
+      "Kunjungan Presiden (V atau Sidak di tier Presiden): blusukan top-down — proyek dari alokasi APBN muncul di peta, warga bereaksi, dan masalah tersembunyi bisa ditemukan langsung di lapangan.",
       "Instruksi atasan muncul tiap 6 giliran. Menolak menurunkan Dukungan Pusat.",
     ]),
     section("Karier", [
@@ -143,7 +153,8 @@ function helpBody(): HTMLElement {
     ]),
     section("Kontrol", [
       "Desktop: klik kartu; panah kiri/atas sebelumnya, kanan/bawah berikutnya; angka 1-9 pilih langsung; Enter/Space konfirmasi. S sidak, A aspirasi, T tim, Tab ganti tab, L pilih level, H bantuan, C cheat, P atau Esc jeda, R ulang.",
-      "Mobile: ketuk kartu (termasuk janji kampanye), atau pakai pad bawah: stik arah untuk memilih di Meja Kerja/Musrenbang (kiri/atas sebelumnya, kanan/bawah berikutnya), Pilih (konfirmasi), Sidak, Aspirasi, Tim, Hint (sorot opsi terbaik), Level.",
+      "Mobile: ketuk kartu (termasuk janji kampanye), atau pakai pad bawah: stik arah untuk memilih di Meja Kerja/Musrenbang (kiri/atas sebelumnya, kanan/bawah berikutnya), Pilih (konfirmasi), Sidak, Aspirasi, Tim, Kenegaraan, Hint (sorot opsi terbaik), Level.",
+      "Tab Kenegaraan (khusus Presiden): panah memilih baris, +/- mengubah alokasi domain, Enter mengonfirmasi diplomasi/subsidi. K: Kenegaraan, V: kunjungan lapangan.",
     ]),
     section("HUD", [
       "STATUS fase berjalan atau jeda · LEVEL level aktif · JABATAN tier karier · GILIRAN bulan ke-n dari masa jabatan · SKOR skor berjalan · MISI misi yang terpenuhi · TERBAIK skor terbaik tersimpan.",
@@ -170,6 +181,7 @@ export const pemimpinNusantaraGame: GameDefinition = {
       { key: "tier", label: "JABATAN", initial: "Ketua RT" },
       { key: "round", label: "GILIRAN", initial: "1/30" },
       { key: "score", label: "SKOR", initial: "0" },
+      { key: "eko", label: "EKO", initial: "-" },
       { key: "mission", label: "MISI", initial: "0/2" },
       { key: "best", label: "TERBAIK", initial: "—" },
     ],
@@ -180,6 +192,7 @@ export const pemimpinNusantaraGame: GameDefinition = {
         { id: "sidak", label: "Sidak" },
         { id: "aspirasi", label: "Aspirasi", variant: "ghost" },
         { id: "tim", label: "Tim", variant: "ghost" },
+        { id: "kenegaraan", label: "Kenegaraan", variant: "ghost" },
         { id: "hint", label: "Hint", variant: "ghost" },
         { id: "level", label: "Level", variant: "ghost" },
       ],

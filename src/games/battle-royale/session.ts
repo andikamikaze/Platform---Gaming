@@ -162,6 +162,7 @@ export class MiniBattleRoyaleSession {
   private readonly events: MbrSessionEvents;
   private accumulator = 0;
   private cheated = false;
+  private practice = false;
   private frozen = false;
   private finished = false;
   private lastHudAt = -1;
@@ -221,12 +222,16 @@ export class MiniBattleRoyaleSession {
 
   /* ------------------------------ campaign ------------------------------- */
 
-  private begin(index: number): void {
-    const capped = clamp(Math.floor(index) || 1, 1, this.progress.unlocked);
+  private begin(index: number, practice = false): void {
+    const capped = practice
+      ? clamp(Math.floor(index) || 1, 1, MAX_CAMPAIGN_LEVEL)
+      : clamp(Math.floor(index) || 1, 1, this.progress.unlocked);
     this.levelIndex = capped;
     this.level = levelConfig(capped);
-    this.progress.level = capped;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.level = capped;
+      saveProgress(this.progress);
+    }
     this.match = createMatch({
       seed: this.level.seed,
       hero: this.hero,
@@ -238,7 +243,8 @@ export class MiniBattleRoyaleSession {
     });
     this.phase = "playing";
     this.finished = false;
-    this.cheated = false;
+    this.practice = practice;
+    this.cheated = practice;
     this.accumulator = 0;
     this.lastHudAt = -1;
     this.lastResult = null;
@@ -246,6 +252,15 @@ export class MiniBattleRoyaleSession {
 
   restart(): void {
     this.begin(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.hero = this.progress.hero;
+    this.begin(1);
     this.events.onHud?.();
   }
 
@@ -262,6 +277,12 @@ export class MiniBattleRoyaleSession {
   goTo(index: number): void {
     if (!this.canNavigate(index)) return;
     this.begin(index);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or rewards. */
+  cheatLoad(index: number): void {
+    this.begin(index, true);
     this.events.onHud?.();
   }
 
@@ -413,9 +434,9 @@ export class MiniBattleRoyaleSession {
     const killCoins = (kills - botKills) * 20 + botKills * 12;
     const totalCoins = placeCoins + killCoins + collected;
     const xp = PLACE_XP(place) + (kills - botKills) * 10 + botKills * 6;
-    const newBest = !this.cheated && score > this.progress.best;
+    const newBest = !this.cheated && !this.practice && score > this.progress.best;
 
-    if (!this.cheated) {
+    if (!this.cheated && !this.practice) {
       if (pass) {
         this.progress.cleared = Math.max(this.progress.cleared, this.levelIndex);
         this.progress.unlocked = Math.min(MAX_CAMPAIGN_LEVEL, Math.max(this.progress.unlocked, this.levelIndex + 1));

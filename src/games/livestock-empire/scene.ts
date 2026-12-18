@@ -32,6 +32,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_MAX,
@@ -336,6 +337,15 @@ export class LivestockScene extends Phaser.Scene {
     this.refreshLevelView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.session.newGame();
+    this.refreshLevelView();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     if (this.session.state.phase === "won") this.session.next();
@@ -348,6 +358,25 @@ export class LivestockScene extends Phaser.Scene {
     if (direction < 0) this.session.prev();
     else this.session.next();
     this.refreshLevelView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.refreshLevelView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: "Jumps are practice runs: no best or unlocks are saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   runCheat(id: LivestockCheatId): void {

@@ -16,12 +16,13 @@ import {
   cheatAction as applyCheat,
   createRun,
   hintLine,
+  markCheated,
   pickDraftOption,
   startLevel,
   stepRun,
   toggleCheat,
 } from "./logic";
-import { isEndless, levelConfig } from "./levels";
+import { CAMPAIGN_LEVELS, isEndless, levelConfig } from "./levels";
 import type { ZombieOnline, ZombieOnlineState } from "./online";
 
 const STORAGE_KEY = "gamespace.v2.zombie-survival";
@@ -98,6 +99,7 @@ export class ZombieSession {
   private accumulator = 0;
   private serial = 0;
   private reportedClear = 0;
+  private practice = false;
 
   constructor(events: ZombieSessionEvents = {}) {
     this.events = events;
@@ -167,6 +169,18 @@ export class ZombieSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
+  /** Starts a fresh roguelike run in the deterministic endless tiers. */
+  startEndless(): void {
+    this.start(CAMPAIGN_LEVELS + 1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
   }
@@ -174,6 +188,14 @@ export class ZombieSession {
   load(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.start(index);
+    return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): boolean {
+    if (!this.load(index)) return false;
+    this.practice = true;
+    markCheated(this.state);
     return true;
   }
 
@@ -202,9 +224,12 @@ export class ZombieSession {
     stepRun(run, STEP, input);
     if (run.clearedLevel !== null && run.clearedLevel > this.reportedClear) {
       this.reportedClear = run.clearedLevel;
-      this.progress.unlocked = clampLevel(Math.max(this.progress.unlocked, run.clearedLevel + 1));
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, run.clearedLevel);
-      saveProgress(this.progress);
+      // Endless tiers (101+) never move campaign progress.
+      if (run.clearedLevel <= CAMPAIGN_LEVELS && !this.practice) {
+        this.progress.unlocked = clampLevel(Math.max(this.progress.unlocked, run.clearedLevel + 1));
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, run.clearedLevel);
+        saveProgress(this.progress);
+      }
     }
     if (run.pendingLevel !== null) {
       this.levelIndex = clampLevel(run.pendingLevel);
@@ -254,6 +279,7 @@ export class ZombieSession {
     this.accumulator = 0;
     this.reportedClear = 0;
     this.hintOn = false;
+    this.practice = false;
     const seed = ((this.levelIndex * 2654435761) ^ (this.serial * 0x9e3779b9) ^ 0x5f3759df) >>> 0;
     return createRun({ level: levelConfig(this.levelIndex), levelNum: this.levelIndex, seed });
   }
@@ -265,7 +291,7 @@ export class ZombieSession {
     const over = run.over;
     const score = over?.score ?? run.score;
     const previousBest = this.progress.bestScore;
-    const saves = !run.cheated;
+    const saves = !run.cheated && !this.practice;
     if (saves && score > this.progress.bestScore) {
       this.progress.bestScore = score;
       saveProgress(this.progress);

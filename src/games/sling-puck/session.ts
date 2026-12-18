@@ -93,6 +93,7 @@ export class SlingPuckSession {
   private progress: Progress;
   private accumulator = 0;
   private assisted = false;
+  private practice = false;
   private tallied = false;
   private readonly events: SlingPuckEvents;
   private readonly random: RandomFn;
@@ -139,6 +140,7 @@ export class SlingPuckSession {
     this.winner = null;
     this.winTime = 0;
     this.assisted = false;
+    this.practice = false;
     this.tallied = false;
 
     this.first = this.random() < 0.5 ? 0 : 1;
@@ -155,6 +157,15 @@ export class SlingPuckSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = { wins: 0, losses: 0 };
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
     this.events.onHud?.();
@@ -167,6 +178,13 @@ export class SlingPuckSession {
     } else {
       this.start(this.levelIndex);
     }
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; progress is never saved. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
     this.events.onHud?.();
   }
 
@@ -379,19 +397,21 @@ export class SlingPuckSession {
     this.tallied = true;
     const won = this.winner === LOCAL_SIDE;
     let newBest = false;
-    if (won) {
-      this.score.wins += 1;
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      if (!this.assisted && (this.progress.bestTime === null || this.winTime < this.progress.bestTime)) {
-        this.progress.bestTime = this.winTime;
-        newBest = true;
+    if (!this.practice) {
+      if (won) {
+        this.score.wins += 1;
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        if (!this.assisted && (this.progress.bestTime === null || this.winTime < this.progress.bestTime)) {
+          this.progress.bestTime = this.winTime;
+          newBest = true;
+        }
+      } else {
+        this.score.losses += 1;
       }
-    } else {
-      this.score.losses += 1;
+      this.progress.wins = this.score.wins;
+      this.progress.losses = this.score.losses;
+      saveProgress(this.progress);
     }
-    this.progress.wins = this.score.wins;
-    this.progress.losses = this.score.losses;
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onRoundEnd?.({
@@ -400,7 +420,7 @@ export class SlingPuckSession {
       won,
       time: this.winTime,
       shots: this.shots[LOCAL_SIDE],
-      assisted: this.assisted,
+      assisted: this.assisted || this.practice,
       best: newBest,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
     });

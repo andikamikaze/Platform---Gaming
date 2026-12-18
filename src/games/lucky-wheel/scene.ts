@@ -25,6 +25,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   COLLECT_KEYS,
@@ -278,6 +279,16 @@ export class LuckyWheelScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelSpin();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelSpin();
@@ -297,6 +308,26 @@ export class LuckyWheelScene extends Phaser.Scene {
     this.cancelSpin();
     this.session.startAt(index);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelSpin();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: "Jumps are practice runs: no progress or bests are saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /** Used by the cheats dialog in index.ts. */

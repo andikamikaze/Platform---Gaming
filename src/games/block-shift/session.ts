@@ -75,6 +75,7 @@ export class BlockShiftSession {
   ghostOn = false;
 
   private progress: Progress;
+  private practice = false;
   private history: HistoryEntry[] = [];
   private startedAt: number;
   private elapsedMs = 0;
@@ -141,6 +142,7 @@ export class BlockShiftSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
@@ -151,8 +153,21 @@ export class BlockShiftSession {
     this.load(this.levelIndex + 1);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
   previous(): void {
     this.load(Math.max(1, this.levelIndex - 1));
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   /** Campaign levels are always reachable; endless levels need progress. */
@@ -368,7 +383,7 @@ export class BlockShiftSession {
   }
 
   private recordResult(): boolean {
-    if (this.cheated) return false;
+    if (this.cheated || this.practice) return false;
     const key = String(this.levelIndex);
     const previous = this.progress.bestByLevel[key] ?? 0;
     const best = previous === 0 || this.moves < previous;

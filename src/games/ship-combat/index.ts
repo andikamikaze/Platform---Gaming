@@ -3,7 +3,8 @@
  * Campaign progress is stored under gamespace.v2.ship-combat; the legacy
  * shipCombatCampaignV1 / shipCombatBest keys are intentionally ignored.
  */
-import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
+import type { GameDefinition, GameInstance } from "../../engine/types";
 import type { GameShell } from "../../shell/GameShell";
 import { ShipCombatScene } from "./scene";
 
@@ -11,13 +12,9 @@ class ShipCombatGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly scene: ShipCombatScene;
 
-  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
-    this.scene = new ShipCombatScene(shell, () => mainMenu?.show());
+  constructor(shell: GameShell) {
+    this.scene = new ShipCombatScene(shell);
     this.scenes = [this.scene];
-  }
-
-  menu(): GameMenuData {
-    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -28,12 +25,20 @@ class ShipCombatGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.toggleHelp();
   }
 
   cheats(): void {
     this.scene.toggleCheats();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -68,7 +73,7 @@ export const shipCombatGame: GameDefinition = {
       ],
     },
   },
-  create({ shell, mainMenu }) {
-    return new ShipCombatGame(shell, mainMenu);
+  create({ shell }) {
+    return new ShipCombatGame(shell);
   },
 };

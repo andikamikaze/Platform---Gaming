@@ -9,13 +9,12 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAP, UNITS, UNIT_KEYS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { StickmanOnline } from "./online";
 import { StickmanWarScene } from "./scene";
-import { MAX_LEVEL } from "./session";
 
 class StickmanWarGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -53,6 +52,10 @@ class StickmanWarGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -112,55 +115,18 @@ class StickmanWarGame implements GameInstance {
               this.shell.hideDialog("cheats");
               this.scene.nextLevel();
             }),
-            cheatAction("levels", "Pilih level...", () => {
-              this.shell.hideDialog("cheats");
-              this.openLevels();
-            }),
           ]),
         ],
       };
     });
   }
 
-  destroy(): void {
-    this.online?.destroy();
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
-  private openLevels(): void {
-    this.shell.hideDialog("result");
-    const session = this.scene.session;
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: MAX_LEVEL,
-      value: String(session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.shell.hideDialog("levels");
-      this.scene.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} level handcrafted, lalu generator endless deterministik 101+. Rekor: level ${session.bestLevel}. Menang ${session.wins} - kalah ${session.losses}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
+  destroy(): void {
+    this.online?.destroy();
   }
 }
 

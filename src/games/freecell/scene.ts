@@ -25,7 +25,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   fitFound,
@@ -214,6 +214,40 @@ export class FreeCellScene extends Phaser.Scene {
     this.resetClient();
     this.render();
     this.syncHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (!this.session) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetClient();
+    this.render();
+    this.syncHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (!this.session) return;
+    this.shell.hideDialog("result");
+    this.session.cheatJump(index);
+    this.resetClient();
+    this.render();
+    this.syncHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session?.level ?? 1;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (index) => this.loadLevel(index),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   showHelp(): void {

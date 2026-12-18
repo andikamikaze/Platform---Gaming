@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "./logic";
 import { CatVsDogSession } from "./session";
+
+const KEY = "gamespace.v2.cat-vs-dog";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 describe("cat-vs-dog session", () => {
   it("plays a full campaign duel to the end with auto-aim", () => {
@@ -35,5 +42,31 @@ describe("cat-vs-dog session", () => {
     session.restart();
     expect(session.levelIndex).toBe(150);
     expect(session.playerThrows).toBe(0);
+  });
+});
+
+describe("CatVsDogSession new game", () => {
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, level: 12, bestLevel: 11, wins: 6, losses: 4 }),
+    );
+    const session = new CatVsDogSession({}, { random: mulberry32(5) });
+    expect(session.levelIndex).toBe(12);
+    expect(session.wins).toBe(6);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.wins).toBe(0);
+    expect(session.losses).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      level?: number;
+      wins?: number;
+    };
+    expect(stored.level).toBe(1);
+    expect(stored.wins).toBe(0);
   });
 });

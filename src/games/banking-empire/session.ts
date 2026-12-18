@@ -160,6 +160,19 @@ export class BankingEmpireSession {
     this.start(this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.start(index);
+    this.cheated = true;
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
   }

@@ -6,10 +6,10 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CatVsDogScene } from "./scene";
-import { MAX_LEVEL, type CheatKey } from "./session";
+import { type CheatKey } from "./session";
 
 class CatVsDogGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -31,6 +31,10 @@ class CatVsDogGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -63,65 +67,17 @@ class CatVsDogGame implements GameInstance {
           ]),
           cheatSection("actions", "Actions", [
             cheatAction("auto", "Auto-aim now", () => this.scene.autoAim()),
-            cheatAction("prev", "Previous level", () => this.scene.previousLevel()),
-            cheatAction("next", "Next level", () => this.scene.nextLevel()),
-            cheatAction("pick", "Pick level...", () => this.openLevels()),
           ]),
         ],
       };
     });
   }
 
-  destroy(): void {}
-
-  private openLevels(): void {
-    this.shell.hideDialog("cheats");
-    const session = this.scene.session;
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: MAX_LEVEL,
-      value: String(session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.shell.hideDialog("levels");
-      this.scene.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `Levels 1-100 are handcrafted, 101+ is the endless generator. Best level: ${session.bestLevel}. Wins ${session.wins} - losses ${session.losses}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => load(session.levelIndex - 1) },
-            "Previous",
-          ),
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => load(session.levelIndex + 1) },
-            "Next",
-          ),
-          input,
-          h(
-            "button",
-            { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) },
-            "Load level",
-          ),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
+
+  destroy(): void {}
 }
 
 function helpBody(): HTMLElement {

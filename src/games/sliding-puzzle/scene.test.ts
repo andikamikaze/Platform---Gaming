@@ -175,6 +175,10 @@ describe("sliding-puzzle scene", () => {
     scene.restartLevel();
     scene.nextLevel();
     expect(session.levelIndex).toBe(2);
+
+    scene.loadLevel(7);
+    expect(session.levelIndex).toBe(7);
+
     scene.setPaused(true);
     scene.setPaused(false);
     scene.update();

@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { PAD, VIEW_W } from "./logic";
 import { StackTowerSession, updateProgress } from "./session";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 function setup(randomValue = 0.1): { clock: { value: number }; session: StackTowerSession } {
   const clock = { value: 1000 };
@@ -176,5 +181,38 @@ describe("stack-tower progress", () => {
     });
     expect(update.progress).toEqual(base);
     expect(update.best).toBe(false);
+  });
+});
+
+describe("stack-tower new game", () => {
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      "gamespace.v2.stack-tower",
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, bestScore: 500 }),
+    );
+    const { session } = setup(0.1);
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestScore).toBe(500);
+    session.toggleCheat("slow");
+    expect(session.cheated).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.drops).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.cheats.slow).toBe(false);
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.stack-tower") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.bestScore).toBe(0);
   });
 });

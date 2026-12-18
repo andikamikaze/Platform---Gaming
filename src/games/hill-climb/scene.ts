@@ -28,6 +28,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CAMPAIGN_LEVELS,
   CAR_HALF_H,
@@ -271,12 +272,44 @@ export class HillClimbScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and opens the campaign again at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.resetView();
+    this.updateHud();
+  }
+
   stepLevel(delta: number): void {
     if (this.shell.isPaused()) return;
     if (this.session.goTo(this.session.levelIndex + delta)) {
       this.resetView();
       this.updateHud();
     }
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.cheatGoTo(Math.max(1, Math.floor(index)));
+    this.resetView();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   startRace(): void {
@@ -1031,20 +1064,21 @@ export class HillClimbScene extends Phaser.Scene {
       `Time ${formatSeconds(result.time)} \u00b7 Target ${result.targetTime}s${result.targetMet ? " \u2713" : ""} \u00b7 Coins ${result.coins} \u00b7 Gap ${result.gap} m`,
     ];
     if (result.reason === "stall") lines.push(result.won ? "The rival ran dry." : "You ran dry.");
-    if (result.cheated) lines.push("Cheat run: the best time was not saved.");
+    if (result.practice) lines.push("Practice run: no coins, progress or best time saved.");
+    else if (result.cheated) lines.push("Cheat run: the best time was not saved.");
     else if (result.best) lines.push("New best time for this level!");
-    if (result.won) {
+    if (result.won && !result.practice) {
       lines.push(result.campaignComplete ? "Campaign complete! Endless 101+ unlocked." : `Level cleared \u2014 bank +15 coins.`);
     }
 
     const actions: DialogAction[] = [];
-    if (result.won) {
+    if (result.won && !result.practice) {
       actions.push({
         label: result.level >= CAMPAIGN_LEVELS ? "Endless 101" : "Next level",
         variant: "primary",
         onClick: () => this.nextLevel(),
       });
-    } else {
+    } else if (!result.won) {
       actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
     }
     actions.push({ label: "Replay", onClick: () => this.restartLevel() });

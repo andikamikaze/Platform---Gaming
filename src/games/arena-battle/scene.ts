@@ -26,6 +26,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BR,
@@ -429,6 +430,38 @@ export class ArenaBattleScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.next();
     this.resetView();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress and records are never saved. */
+  loadLevel(index: number): void {
+    if (this.session.online) return;
+    this.closeDialogs();
+    this.session.cheatJump(Math.max(1, Math.floor(Number(index) || 1)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = session.onlineMode;
+    return {
+      level: session.levelIndex,
+      disabled: online,
+      hint: online
+        ? "Cheat dinonaktifkan di room online."
+        : `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {

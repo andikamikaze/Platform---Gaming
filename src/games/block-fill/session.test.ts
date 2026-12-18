@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { levelConfig } from "./levels";
 import { BlockFillSession, type WinResult } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.block-fill";
 
 describe("block-fill session", () => {
   it("does not emit HUD events from its constructor", () => {
@@ -57,5 +60,39 @@ describe("block-fill session", () => {
     const session = new BlockFillSession({}, () => 0);
     expect(session.extend(1)).toBe(false); // must start on START
     expect(session.path).toHaveLength(0);
+  });
+});
+
+describe("block-fill new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 9, best: { "3": { score: 120, timeSec: 30 } } }),
+    );
+    const session = new BlockFillSession({}, () => 0);
+    expect(session.levelIndex).toBe(9);
+    expect(session.best).toBeNull();
+
+    expect(session.solve()).toBe(true);
+    expect(session.path.length).toBeGreaterThan(0);
+    expect(session.phase).toBe("won");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.phase).toBe("playing");
+    expect(session.path).toEqual([]);
+    expect(session.timeSec).toBe(0);
+    expect(session.best).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

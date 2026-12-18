@@ -22,6 +22,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   C,
@@ -382,6 +383,14 @@ export class TennisScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   goLevel(delta: number): void {
     if (this.session.onlineMode) return;
     const target = this.session.levelIndex + delta;
@@ -389,6 +398,36 @@ export class TennisScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    if (!this.session.cheatGoTo(Math.max(1, Math.floor(index)))) return;
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {

@@ -58,4 +58,16 @@ describe("stickman-ninja campaign", () => {
       expect(levelProblems(first.data), first.id).toEqual([]);
     }
   }, 300_000);
+
+  it("rotates archetypes and weather across the campaign", () => {
+    const levels = stickmanNinjaCampaign.levels;
+    expect(levels[0]?.data.archetype).toBe("street");
+    expect(levels[1]?.data.archetype).toBe("castle");
+    expect(levels[2]?.data.archetype).toBe("forest");
+    expect(levels[3]?.data.archetype).toBe("street");
+    expect(levels[0]?.data.weather).toBe("clear");
+    expect(levels[3]?.data.weather).toBe("mist");
+    expect(levels[6]?.data.weather).toBe("rain");
+    expect(stickmanNinjaCampaign.generate(102).data.archetype).toBe("forest");
+  });
 });

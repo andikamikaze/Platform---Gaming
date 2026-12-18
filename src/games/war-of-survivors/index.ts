@@ -3,8 +3,8 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import {
   cheatAction,
-  cheatNumber,
   cheatSection,
+  type CheatLevelNav,
 } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineWarAction, OnlineWarState } from "./online";
@@ -36,6 +36,10 @@ class WarOfSurvivorsGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -77,20 +81,12 @@ class WarOfSurvivorsGame implements GameInstance {
             this.shell.hideDialog("cheats");
           }),
         ]),
-        cheatSection("level", "Level", [
-          cheatNumber(
-            "level",
-            "Load level",
-            1,
-            (value) => {
-              scene.cheat("level", value);
-              this.shell.hideDialog("cheats");
-            },
-            { min: 1, max: 9999 },
-          ),
-        ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

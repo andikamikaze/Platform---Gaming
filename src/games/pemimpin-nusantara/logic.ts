@@ -380,6 +380,8 @@ export interface PlayerState {
   vehicle: string | null;
   cawapres: string | null;
   debt: number;
+  /** Presidential-tier economy meter (separate field, absent below tier 6). */
+  ekonomi?: number;
 }
 
 export function defaultAssets(): PlayerAssets {
@@ -718,6 +720,7 @@ export function promiseShort(player: PlayerState, level: BuiltLevel): string {
 export function scorePlayer(player: PlayerState, level: BuiltLevel): number {
   return (
     player.s.reduce((a, b) => a + b, 0) +
+    (level.tier >= 6 ? Math.round((player.ekonomi ?? 55) / 2) : 0) +
     20 * level.missions.filter((m) => (player.s[m.i] ?? 0) >= m.v).length +
     player.deb +
     promiseScore(player, level) +
@@ -748,6 +751,146 @@ export function gateMet(player: PlayerState, tier: number): boolean {
     case 6: return a.prestasi.length >= 2 && player.vehicle != null && player.cawapres != null;
     default: return true;
   }
+}
+
+/* ------------------------- presidential kenegaraan ------------------------ */
+/* Active only at tier 6 (Presiden). All states and statesmen fictional. */
+
+export const PRES_DOMAINS = ["Ekonomi", "Pendidikan", "Kesehatan", "Infrastruktur", "Energi"] as const;
+
+export const MINISTER_POSITIONS = [
+  "Menteri Ekonomi",
+  "Menteri Pendidikan",
+  "Menteri Kesehatan",
+  "Menteri Infrastruktur",
+  "Menteri Energi",
+] as const;
+
+export interface ApbnResult {
+  revenue: number;
+  spending: number;
+  deficit: number; // >0 shortfall, <0 surplus
+}
+
+export function computeApbn(ekonomi: number, subsidy: boolean): ApbnResult {
+  const revenue = 45 + Math.round(clamp(ekonomi, 0, 100) * 0.55);
+  const spending = 82 + (subsidy ? 18 : 0);
+  return { revenue, spending, deficit: spending - revenue };
+}
+
+export function domainEffects(allocPres: readonly number[]): { indicators: number[]; ekonomi: number } {
+  const d = (i: number) => (allocPres[i] ?? 20) - 20;
+  const indicators = [
+    0,
+    Math.round(d(0) / 5) + Math.round(d(4) / 8), // Kas
+    Math.round(d(3) / 6) + Math.round(d(4) / 12), // Stabilitas
+    Math.round(d(1) / 6) + Math.round(d(2) / 5) + Math.round(d(3) / 10), // Kesejahteraan
+    0,
+  ];
+  const ekonomi = Math.round(d(0) / 3) + Math.round(d(1) / 12);
+  return { indicators, ekonomi };
+}
+
+export const NEIGHBORS = [
+  { id: "utara", name: "Kepulauan Utara" },
+  { id: "timur", name: "Daratan Timur" },
+  { id: "seberang", name: "Negara Seberang" },
+] as const;
+
+export type DiplomacyAction = "agreement" | "protest" | "mediate";
+
+export interface DiplomacyOutcome {
+  relDelta: number;
+  effects: number[];
+  ekonomiDelta: number;
+  agreement?: boolean;
+  text: string;
+}
+
+export function diplomacyOutcome(action: DiplomacyAction, rel: number): DiplomacyOutcome {
+  if (action === "agreement") {
+    return { relDelta: 12, effects: [2, -2, 3, 1, 0], ekonomiDelta: 4, agreement: rel >= 35, text: "Perjanjian dagang ditandatangani." };
+  }
+  if (action === "protest") {
+    return { relDelta: -10, effects: [2, 0, -4, 0, 0], ekonomiDelta: -2, text: "Protes diplomatik dilayangkan. Hubungan menegang." };
+  }
+  return { relDelta: 6, effects: [3, 0, 5, 2, 0], ekonomiDelta: 1, text: "Mediasi damai membuka kembali dialog." };
+}
+
+export interface CrisisTemplate {
+  id: string;
+  name: string;
+  reliefDomain: number; // index into PRES_DOMAINS whose allocation helps
+  severity: number;
+}
+
+export const CRISES: readonly CrisisTemplate[] = [
+  { id: "wabah", name: "Wabah Penyakit", reliefDomain: 2, severity: 3 },
+  { id: "banjir-besar", name: "Banjir Besar", reliefDomain: 3, severity: 3 },
+  { id: "demo-nasional", name: "Demo Nasional", reliefDomain: 1, severity: 2 },
+  { id: "gejolak-harga", name: "Gejolak Harga", reliefDomain: 0, severity: 3 },
+  { id: "karhutla", name: "Karhutla Lintas Batas", reliefDomain: 4, severity: 2 },
+];
+
+export interface ActiveCrisis {
+  id: string;
+  name: string;
+  severity: number;
+  turnsLeft: number;
+}
+
+export function stepCrisis(
+  crisis: ActiveCrisis,
+  allocPres: readonly number[],
+  reliefDomain: number,
+): { crisis: ActiveCrisis | null; effects: number[]; ekonomiDelta: number; resolved: boolean; text: string } {
+  const alloc = allocPres[reliefDomain] ?? 20;
+  const relief = alloc >= 35 ? 2 : alloc >= 25 ? 1 : 0;
+  const severity = Math.max(0, crisis.severity - relief);
+  const turnsLeft = crisis.turnsLeft - 1;
+  const effects = [-3 * severity, -severity, -2 * severity, -2 * severity, 0];
+  const ekonomiDelta = crisis.id === "gejolak-harga" ? -3 * severity : -severity;
+  const resolved = severity <= 0 || turnsLeft <= 0;
+  return {
+    crisis: resolved ? null : { ...crisis, severity, turnsLeft },
+    effects,
+    ekonomiDelta,
+    resolved,
+    text: resolved
+      ? severity <= 0
+        ? `${crisis.name} teratasi berkat alokasi domain yang tepat.`
+        : `${crisis.name} mereda setelah beberapa giliran.`
+      : `${crisis.name} masih berlangsung (tingkat ${severity}).`,
+  };
+}
+
+export type VisitKind = "project" | "citizen" | "hidden" | "crisis";
+
+export interface VisitSite {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  kind: VisitKind;
+}
+
+export function visitSites(allocPres: readonly number[], crisisId: string | null): VisitSite[] {
+  const sites: VisitSite[] = [
+    { id: "ibukota", name: "Ibu Kota — warga", x: 2, y: 2, kind: "citizen" },
+    { id: "pasar", name: "Pasar Rakyat", x: 7, y: 3, kind: "citizen" },
+    { id: "pelabuhan", name: "Pelabuhan", x: 12, y: 5, kind: "citizen" },
+    { id: "desa", name: "Desa Terpencil", x: 4, y: 6, kind: "citizen" },
+  ];
+  if ((allocPres[3] ?? 0) >= 20) sites.push({ id: "proyek-jalan", name: "Proyek Jalan & Jembatan", x: 9, y: 2, kind: "project" });
+  if ((allocPres[4] ?? 0) >= 20) sites.push({ id: "proyek-energi", name: "Pembangkit Listrik", x: 11, y: 4, kind: "project" });
+  if ((allocPres[1] ?? 0) >= 20) sites.push({ id: "proyek-sekolah", name: "Sekolah Baru", x: 5, y: 2, kind: "project" });
+  if ((allocPres[2] ?? 0) >= 20) sites.push({ id: "proyek-rs", name: "Rumah Sakit Baru", x: 3, y: 5, kind: "project" });
+  sites.push(
+    crisisId
+      ? { id: "lokasi-krisis", name: "Lokasi Krisis", x: 10, y: 4, kind: "crisis" }
+      : { id: "masalah-tersembunyi", name: "Masalah Tersembunyi", x: 10, y: 4, kind: "hidden" },
+  );
+  return sites;
 }
 
 /** Rebalances a 100% budget when one sector changes (legacy rebal). */

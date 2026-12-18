@@ -60,6 +60,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "caseUpper"
   },
   {
+    "id": "angry-birds",
+    "name": "Angry Birds",
+    "category": "arcade",
+    "catLabel": "Arcade",
+    "description": "Sling birds, topple the towers, and knock out every pig across 100 handcrafted campaign stages, then endless 101+.",
+    "kind": "esm",
+    "bestKey": "angryBirdsBest",
+    "legacyModule": "../Gaming/angry-birds.js",
+    "icon": "lightning"
+  },
+  {
     "id": "arena-battle",
     "name": "Arena Battle",
     "category": "sports",
@@ -80,17 +91,6 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": null,
     "legacyModule": "../Gaming/arrow-maze.js",
     "icon": "navigation"
-  },
-  {
-    "id": "atom-merge",
-    "name": "Atom Merge",
-    "category": "puzzle",
-    "catLabel": "Puzzle",
-    "description": "Drop and merge atoms through 100 handcrafted campaign levels, then endless 101+ generator.",
-    "kind": "esm",
-    "bestKey": "atomMergeCampaign_v1",
-    "legacyModule": "../Gaming/atom-merge.js",
-    "icon": "atom"
   },
   {
     "id": "badminton",
@@ -137,6 +137,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "target"
   },
   {
+    "id": "battle-royale",
+    "name": "Battle Royale",
+    "category": "arcade",
+    "catLabel": "Arcade",
+    "description": "Battle royale kilat 12 pemain! Joystick untuk gerak, serang auto-aim (tahan & geser untuk bidik manual), skill + ultimate, potion, loot & crate, zona neon menyusut. Terakhir bertahan = menang. Desktop: WASD, Spasi serang, J/K skill, L ult, Shift dodge, 1/2 potion, E emote, I info.",
+    "kind": "esm",
+    "bestKey": "mbrBest",
+    "legacyModule": "../Gaming/mini-battle-royale.js",
+    "icon": "gamepad2"
+  },
+  {
     "id": "battleship",
     "name": "Battleship",
     "category": "board",
@@ -168,6 +179,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": null,
     "legacyModule": "../Gaming/blackjack.js",
     "icon": "coins"
+  },
+  {
+    "id": "block-color",
+    "name": "Block Color",
+    "category": "puzzle",
+    "catLabel": "Puzzle",
+    "description": "Place colorful blocks on a 9x9 grid. Clear 100 handcrafted campaign levels with score and line goals, then continue in endless mode from level 101+.",
+    "kind": "esm",
+    "bestKey": "colorBlockBest",
+    "legacyModule": "../Gaming/color-block.js",
+    "icon": "layout"
   },
   {
     "id": "block-fill",
@@ -302,17 +324,6 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "circleDot"
   },
   {
-    "id": "cat-crash",
-    "name": "Cat Crash",
-    "category": "arcade",
-    "catLabel": "Arcade",
-    "description": "Sling cats, topple the kennels, and knock out every dog across 100 handcrafted campaign stages, then endless 101+.",
-    "kind": "esm",
-    "bestKey": "catCrashBest",
-    "legacyModule": "../Gaming/cat-crash.js",
-    "icon": "lightning"
-  },
-  {
     "id": "cat-vs-dog",
     "name": "Cat vs Dog",
     "category": "arcade",
@@ -412,6 +423,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "flag"
   },
   {
+    "id": "city-builder",
+    "name": "City Builder",
+    "category": "simulation",
+    "catLabel": "Simulation",
+    "description": "Build a thriving city to 150 citizens. Place buildings beside roads, follow demand bars, and keep the treasury alive.",
+    "kind": "esm",
+    "bestKey": null,
+    "legacyModule": "../Gaming/mini-city-builder.js",
+    "icon": "layout"
+  },
+  {
     "id": "city-take-over",
     "name": "City Take Over",
     "category": "strategy",
@@ -487,17 +509,6 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": null,
     "legacyModule": "../Gaming/cluedo.js",
     "icon": "search"
-  },
-  {
-    "id": "block-color",
-    "name": "Block Color",
-    "category": "puzzle",
-    "catLabel": "Puzzle",
-    "description": "Place colorful blocks on a 9x9 grid. Clear 100 handcrafted campaign levels with score and line goals, then continue in endless mode from level 101+.",
-    "kind": "esm",
-    "bestKey": "colorBlockBest",
-    "legacyModule": "../Gaming/color-block.js",
-    "icon": "layout"
   },
   {
     "id": "connect-four",
@@ -621,6 +632,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "car"
   },
   {
+    "id": "dungeon",
+    "name": "Dungeon",
+    "category": "adventure",
+    "catLabel": "Adventure",
+    "description": "A beat-driven crypt crawl. 100 handcrafted crypts, then endless generated floors from 101+.",
+    "kind": "esm",
+    "bestKey": "miniDungeonCampaign_best_v1",
+    "legacyModule": "../Gaming/mini-dungeon.js",
+    "icon": "key"
+  },
+  {
     "id": "edm-pad",
     "name": "EDM Pad",
     "category": "music",
@@ -676,11 +698,22 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "leaf"
   },
   {
+    "id": "flappy-bird",
+    "name": "Flappy Bird",
+    "category": "arcade",
+    "catLabel": "Arcade",
+    "description": "One-button flight: flap through the pipe gaps, chase medals and clear 100 handcrafted levels plus endless 101+.",
+    "kind": "esm",
+    "bestKey": null,
+    "legacyModule": "",
+    "icon": "feather"
+  },
+  {
     "id": "flight-simulator",
     "name": "Flight Simulator",
     "category": "arcade",
     "catLabel": "Arcade",
-    "description": "Mengemudikan pesawat, hindari rintangan, dan raih skor tertinggi!",
+    "description": "Terbang top-down dengan siklus lepas landas dan mendarat: gas di landasan, hindari burung dan gedung, lalu sejajarkan landasan dan mendarat. 100 misi handcrafted lalu endless 101+.",
     "kind": "esm",
     "bestKey": "flightSimulatorBest",
     "legacyModule": "../Gaming/flight-simulator.js",
@@ -720,17 +753,6 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "spark"
   },
   {
-    "id": "game-of-life",
-    "name": "The Game of Life",
-    "category": "board",
-    "catLabel": "Board",
-    "description": "Spin a 1-10 wheel along the winding life path: career or college, marriage, houses, investments and surprise events. Richest retiree wins.",
-    "kind": "esm",
-    "bestKey": null,
-    "legacyModule": "../Gaming/game-of-life.js",
-    "icon": "car"
-  },
-  {
     "id": "geography-quiz",
     "name": "Geography Quiz",
     "category": "educational",
@@ -751,6 +773,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": null,
     "legacyModule": "../Gaming/golf-mini.js",
     "icon": "flag"
+  },
+  {
+    "id": "gta",
+    "name": "GTA",
+    "category": "action",
+    "catLabel": "Action",
+    "description": "Drive, shoot and finish jobs across the city. 100 handcrafted campaign levels plus endless jobs after 100.",
+    "kind": "esm",
+    "bestKey": null,
+    "legacyModule": "../Gaming/mini-gta.js",
+    "icon": "car"
   },
   {
     "id": "guess-who",
@@ -839,6 +872,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "knifeThrowBest_v2",
     "legacyModule": "../Gaming/knife-throw.js",
     "icon": "target"
+  },
+  {
+    "id": "kos-404",
+    "name": "Kos 404",
+    "category": "adventure",
+    "catLabel": "Adventure",
+    "description": "Investigasi ponsel temuan di kos tua: bongkar chat, foto, rekaman, dan bukti digital yang saling bertentangan untuk mengungkap misteri Kos 404.",
+    "kind": "esm",
+    "bestKey": "kos404Best",
+    "legacyModule": "app-only",
+    "icon": "smartphone"
   },
   {
     "id": "lane-rush",
@@ -984,61 +1028,6 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "alertTriangle"
   },
   {
-    "id": "battle-royale",
-    "name": "Battle Royale",
-    "category": "arcade",
-    "catLabel": "Arcade",
-    "description": "Battle royale kilat 12 pemain! Joystick untuk gerak, serang auto-aim (tahan & geser untuk bidik manual), skill + ultimate, potion, loot & crate, zona neon menyusut. Terakhir bertahan = menang. Desktop: WASD, Spasi serang, J/K skill, L ult, Shift dodge, 1/2 potion, E emote, I info.",
-    "kind": "esm",
-    "bestKey": "mbrBest",
-    "legacyModule": "../Gaming/mini-battle-royale.js",
-    "icon": "gamepad2"
-  },
-  {
-    "id": "city-builder",
-    "name": "City Builder",
-    "category": "simulation",
-    "catLabel": "Simulation",
-    "description": "Build a thriving city to 150 citizens. Place buildings beside roads, follow demand bars, and keep the treasury alive.",
-    "kind": "esm",
-    "bestKey": null,
-    "legacyModule": "../Gaming/mini-city-builder.js",
-    "icon": "layout"
-  },
-  {
-    "id": "dungeon",
-    "name": "Dungeon",
-    "category": "adventure",
-    "catLabel": "Adventure",
-    "description": "A beat-driven crypt crawl. 100 handcrafted crypts, then endless generated floors from 101+.",
-    "kind": "esm",
-    "bestKey": "miniDungeonCampaign_best_v1",
-    "legacyModule": "../Gaming/mini-dungeon.js",
-    "icon": "key"
-  },
-  {
-    "id": "gta",
-    "name": "GTA",
-    "category": "action",
-    "catLabel": "Action",
-    "description": "Drive, shoot and finish jobs across the city. 100 handcrafted campaign levels plus endless jobs after 100.",
-    "kind": "esm",
-    "bestKey": null,
-    "legacyModule": "../Gaming/mini-gta.js",
-    "icon": "car"
-  },
-  {
-    "id": "soccer",
-    "name": "Soccer",
-    "category": "sports",
-    "catLabel": "Sports",
-    "description": "Sepak bola arcade hingga 5 pemain per tim (termasuk kiper). 100 level campaign handcrafted + endless 101+ — vs bot, campaign, atau multiplayer.",
-    "kind": "esm",
-    "bestKey": "miniSoccerBestLevel_v2",
-    "legacyModule": "../Gaming/mini-soccer.js",
-    "icon": "activity"
-  },
-  {
     "id": "mob-control",
     "name": "Mob Control",
     "category": "arcade",
@@ -1070,6 +1059,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "motorcycleSimulatorBest",
     "legacyModule": "../Gaming/motorcycle-simulator.js",
     "icon": "bike"
+  },
+  {
+    "id": "mudik-survival",
+    "name": "Mudik Survival",
+    "category": "simulation",
+    "catLabel": "Simulation",
+    "description": "Roguelike perjalanan pulang kampung: pilih kendaraan dan tujuan emosional, kelola bensin, makanan, stamina, dan mood keluarga per leg.",
+    "kind": "esm",
+    "bestKey": "mudikSurvivalBest",
+    "legacyModule": "app-only",
+    "icon": "bus"
   },
   {
     "id": "music-memory",
@@ -1147,6 +1147,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "numberMergeCampaign_v1",
     "legacyModule": "../Gaming/number-merge.js",
     "icon": "plus"
+  },
+  {
+    "id": "nusantara-rpg",
+    "name": "Nusantara RPG",
+    "category": "rpg",
+    "catLabel": "RPG",
+    "description": "RPG berbasis giliran satu pulau: jelajahi desa dan hutan, bicara dengan Tetua, lalu hadapi Makhluk Hutan Kabut dengan pasukan atau diplomasi.",
+    "kind": "esm",
+    "bestKey": "nusantaraRpgBest",
+    "legacyModule": "app-only",
+    "icon": "compass"
   },
   {
     "id": "nuts-sort",
@@ -1501,6 +1512,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "loaderCircle"
   },
   {
+    "id": "rt-rw-simulator",
+    "name": "RT/RW Simulator",
+    "category": "simulation",
+    "catLabel": "Simulation",
+    "description": "Jadi Ketua RT: jawab pesan grup WA warga, datangi konflik di lapangan, jaga iuran kas, kerukunan, dan keamanan satu RW fiktif.",
+    "kind": "esm",
+    "bestKey": "rtRwBest",
+    "legacyModule": "app-only",
+    "icon": "users"
+  },
+  {
     "id": "salah-sambung",
     "name": "Salah Sambung",
     "category": "puzzle",
@@ -1532,6 +1554,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": null,
     "legacyModule": "../Gaming/screw-out.js",
     "icon": "wrench"
+  },
+  {
+    "id": "shape-merge",
+    "name": "Shape Merge",
+    "category": "puzzle",
+    "catLabel": "Puzzle",
+    "description": "Drop and merge shapes through 100 handcrafted campaign levels, then an endless 101+ generator.",
+    "kind": "esm",
+    "bestKey": "shapeMergeCampaign_v1",
+    "legacyModule": "../Gaming/shape-merge.js",
+    "icon": "hexagon"
   },
   {
     "id": "shape-sorter",
@@ -1571,7 +1604,7 @@ export const GAMES: readonly GameEntry[] = [
     "name": "Ship Simulator",
     "category": "arcade",
     "catLabel": "Arcade",
-    "description": "Kendalikan kapal Anda, hindari batu karang, dan kumpulkan koin untuk meraih skor tertinggi!",
+    "description": "Kemudikan kapal kargo di dunia laut terbuka: ambil kontrak di pelabuhan, antar kargo ke pulau lain, hadapi cuaca, arus dan karang, lalu kembangkan perusahaan pelayaranmu.",
     "kind": "esm",
     "bestKey": "shipSimulatorBest",
     "legacyModule": "../Gaming/ship-simulator.js",
@@ -1655,6 +1688,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "gitBranch"
   },
   {
+    "id": "soccer",
+    "name": "Soccer",
+    "category": "sports",
+    "catLabel": "Sports",
+    "description": "Sepak bola arcade hingga 5 pemain per tim (termasuk kiper). 100 level campaign handcrafted + endless 101+ — vs bot, campaign, atau multiplayer.",
+    "kind": "esm",
+    "bestKey": "miniSoccerBestLevel_v2",
+    "legacyModule": "../Gaming/mini-soccer.js",
+    "icon": "activity"
+  },
+  {
     "id": "solitaire",
     "name": "Solitaire",
     "category": "cards",
@@ -1699,8 +1743,8 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "rocket"
   },
   {
-    "id": "sprout-defense",
-    "name": "Sprout Defense",
+    "id": "plants-vs-zombies",
+    "name": "Plants vs. Zombies",
     "category": "arcade",
     "catLabel": "Arcade",
     "description": "Tanam pertahanan di 5 lane dan hentikan zombi. Lawan AI, bot, teman lokal, atau online.",
@@ -1846,7 +1890,7 @@ export const GAMES: readonly GameEntry[] = [
     "name": "Tank Battle",
     "category": "action",
     "catLabel": "Action",
-    "description": "Turn-based tank duel on random, always-solvable maps. Spend AP to move and fire, breach brick walls, and destroy the enemy tank. A coin toss decides who starts.",
+    "description": "Arcade tank battle: defend the eagle base against waves of enemies and upgrade through 22 tank tiers with power-ups. 100 level campaign + endless 101+.",
     "kind": "esm",
     "bestKey": "tankBattleBest",
     "legacyModule": "../Gaming/tank-battle.js",
@@ -1906,6 +1950,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "tetrisBest",
     "legacyModule": "../Gaming/tetris.js",
     "icon": "grid"
+  },
+  {
+    "id": "game-of-life",
+    "name": "The Game of Life",
+    "category": "board",
+    "catLabel": "Board",
+    "description": "Spin a 1-10 wheel along the winding life path: career or college, marriage, houses, investments and surprise events. Richest retiree wins.",
+    "kind": "esm",
+    "bestKey": null,
+    "legacyModule": "../Gaming/game-of-life.js",
+    "icon": "car"
   },
   {
     "id": "tic-tac-toe",
@@ -1989,9 +2044,9 @@ export const GAMES: readonly GameEntry[] = [
     "name": "Truck Simulator",
     "category": "arcade",
     "catLabel": "Arcade",
-    "description": "Mengendarai truk dan mengirim kargo ke tujuan. Gunakan tombol panah atau WASD untuk mengemudi.",
+    "description": "Karir sopir truk di dunia terbuka antar-kota: muat kargo di gudang, antar ke industri, kelola bensin, kerusakan, cuaca, lelah, tol dan perusahaanmu.",
     "kind": "esm",
-    "bestKey": "truckSimulatorBest",
+    "bestKey": null,
     "legacyModule": "../Gaming/truck-simulator.js",
     "icon": "car"
   },
@@ -2073,6 +2128,17 @@ export const GAMES: readonly GameEntry[] = [
     "icon": "puzzle"
   },
   {
+    "id": "wni-simulator",
+    "name": "WNI Simulator",
+    "category": "simulation",
+    "catLabel": "Simulation",
+    "description": "Satu kehidupan warga Indonesia dari kelahiran sampai meninggal: Bab 0 tumbuh kembang 0-25, lalu 46 pekerjaan dewasa dalam satu ekonomi dan satu save.",
+    "kind": "esm",
+    "bestKey": "wniSimulatorBest",
+    "legacyModule": "app-only",
+    "icon": "users"
+  },
+  {
     "id": "word-builder",
     "name": "Word Builder",
     "category": "words",
@@ -2093,6 +2159,17 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "wordChainBest",
     "legacyModule": "../Gaming/word-chain.js",
     "icon": "link"
+  },
+  {
+    "id": "word-finder",
+    "name": "Word Finder",
+    "category": "words",
+    "catLabel": "Word",
+    "description": "Swipe letters on the wheel to fill the crossword. 100 handcrafted levels, then endless 101+.",
+    "kind": "esm",
+    "bestKey": null,
+    "legacyModule": "app-only",
+    "icon": "spellCheck"
   },
   {
     "id": "word-guess",
@@ -2148,16 +2225,5 @@ export const GAMES: readonly GameEntry[] = [
     "bestKey": "zombieSurvivalBest",
     "legacyModule": "../Gaming/zombie-survival.js",
     "icon": "ghost"
-  },
-  {
-    "id": "word-finder",
-    "name": "Word Finder",
-    "category": "words",
-    "catLabel": "Word",
-    "description": "Swipe letters on the wheel to fill the crossword. 100 handcrafted levels, then endless 101+.",
-    "kind": "esm",
-    "bestKey": null,
-    "legacyModule": "app-only",
-    "icon": "spellCheck"
   }
 ];

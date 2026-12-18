@@ -158,6 +158,18 @@ export class ScrabbleSession {
     this.setup(this.mode, seed);
   }
 
+  /** Pause menu: wipes the saved best score and starts a fresh match. */
+  newGame(): void {
+    this.bestSoloScore = null;
+    try {
+      globalThis.localStorage?.removeItem(STORAGE_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    this.cheated = false;
+    this.setup(this.mode);
+  }
+
   /* ---------------------------------- draft -------------------------------- */
 
   tileById(seatIndex: number, tileId: number): Tile | null {

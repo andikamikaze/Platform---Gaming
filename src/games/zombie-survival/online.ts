@@ -49,6 +49,8 @@ export type ZombieOnlineInput =
       atk: boolean;
       aimMode: AimMode;
       dash: boolean;
+      /** Ability slot pressed this tick (0-2), or null. */
+      cast?: number | null;
     }
   | { type: "draft"; skill: SkillId };
 
@@ -60,6 +62,7 @@ export function isZombieOnlineInput(value: unknown): value is ZombieOnlineInput 
   }
   if (record.type !== "move") return false;
   const aim = record.aim;
+  const cast = record.cast;
   return (
     typeof record.mx === "number" &&
     Number.isFinite(record.mx) &&
@@ -68,7 +71,10 @@ export function isZombieOnlineInput(value: unknown): value is ZombieOnlineInput 
     (aim === null || (typeof aim === "number" && Number.isFinite(aim))) &&
     typeof record.atk === "boolean" &&
     (record.aimMode === "auto" || record.aimMode === "mouse") &&
-    typeof record.dash === "boolean"
+    typeof record.dash === "boolean" &&
+    (cast === undefined ||
+      cast === null ||
+      (typeof cast === "number" && Number.isInteger(cast) && cast >= 0 && cast <= 2))
   );
 }
 
@@ -131,6 +137,26 @@ function addCoopPlayer(run: RunState): void {
     coffee: 0,
     skills: {},
     stats: computeStats({}),
+    rage: 0,
+    rageT: 0,
+    combo: 0,
+    comboT: 0,
+    momentum: 0,
+    chaosT: 0,
+    charge: 0,
+    soul: 0,
+    soulT: 0,
+    companionT: 0,
+    adapt: 0,
+    furyT: 0,
+    furyMul: 1,
+    cloakT: 0,
+    counterT: 0,
+    orbitT: 0,
+    orbitBonus: 0,
+    summons: [],
+    abilities: [],
+    abilityCd: {},
     input: { ...NO_INPUT },
   });
 }
@@ -220,7 +246,14 @@ export function stepOnline(
       if (input.type !== "move") continue;
       const player = playerForSeat(run, seat);
       if (!player) continue;
-      player.input = { mx: input.mx, my: input.my, aim: input.aim, atk: input.atk, aimMode: input.aimMode };
+      player.input = {
+        mx: input.mx,
+        my: input.my,
+        aim: input.aim,
+        atk: input.atk,
+        aimMode: input.aimMode,
+        cast: input.cast ?? null,
+      };
       if (input.dash) tryDash(run, player);
     }
   }

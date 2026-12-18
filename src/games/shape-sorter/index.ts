@@ -2,7 +2,7 @@ import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
 import type { GameShell } from "../../shell/GameShell";
 import type { ShapeSorterLevel } from "./levels";
@@ -47,6 +47,11 @@ class ShapeSorterGame implements GameInstance {
   restart(): void {
     if (this.race) this.race.rematch();
     else this.scene?.restartMatch();
+  }
+
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
   }
 
   help(): void {
@@ -102,6 +107,20 @@ class ShapeSorterGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (!this.scene) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level select is unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

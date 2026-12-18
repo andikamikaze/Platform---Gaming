@@ -1,12 +1,12 @@
 /*
- * Pure Tank Combat rules, ballistics, wave building and bot AI, ported 1:1
- * from Gaming/tank-combat.js. No Phaser, no DOM: the Phaser scene, the play
+ * Pure Tank Combat rules, ballistics, wave building and bot AI, ported from
+ * Gaming/tank-combat.js. No Phaser, no DOM: the Phaser scene, the play
  * session, the campaign validator and the unit tests share this file.
  *
- * Side-view artillery duel: the player picks a tank, drives inside a fuel
- * budget, aims the barrel and fires one shell per turn. The bot answers with
- * its own ballistic solutions. Levels 1-100 are handcrafted; 101+ is the
- * deterministic endless wave generator.
+ * Side-view artillery duel in real time: the player drives freely, aims the
+ * barrel and fires on a reload timer while every enemy tank reloads and fires
+ * on its own clock. Shells fly and collide live, so moving can dodge them.
+ * Levels 1-100 are handcrafted; 101+ is the deterministic endless generator.
  */
 
 export const VIEW_W = 640;
@@ -24,8 +24,6 @@ export const ZONE: readonly [readonly [number, number], readonly [number, number
   [840, 1330],
 ];
 export const START_X: readonly [number, number] = [200, 1200];
-/** Online turn clock (kept for parity; the solo campaign has no timer). */
-export const TURN_MS = 45_000;
 export const P_HP = 2.6;
 export const P_DMG = 2.4;
 export const E_HP = 0.4;
@@ -46,8 +44,8 @@ export interface TankSpec {
   label: string;
   hp: number;
   armor: number;
-  /** Fuel budget per turn (0 for the bunker). */
-  fuel: number;
+  /** Drive speed in world px/s (0 for the bunker). */
+  speed: number;
   dmg: number;
   /** Max effective range. */
   rng: number;
@@ -56,6 +54,8 @@ export interface TankSpec {
   /** Gravity multiplier. */
   g: number;
   salvo: number;
+  /** Seconds between shots. */
+  rate: number;
   score: number;
   col: string;
   trait: string;
@@ -67,26 +67,28 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Light Tank",
     hp: 70,
     armor: 2,
-    fuel: 150,
+    speed: 150,
     dmg: 14,
     rng: 560,
     vs: 430,
     g: 1,
     salvo: 1,
+    rate: 0.85,
     score: 100,
     col: "#fbbf24",
-    trait: "Nimble, big fuel tank",
+    trait: "Nimble scout, fast reload",
   },
   medium: {
     label: "Medium Tank",
     hp: 100,
     armor: 4,
-    fuel: 110,
+    speed: 110,
     dmg: 20,
     rng: 600,
     vs: 415,
     g: 1,
     salvo: 1,
+    rate: 1,
     score: 150,
     col: "#a3e635",
     trait: "All-rounder",
@@ -95,12 +97,13 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Mortar",
     hp: 65,
     armor: 2,
-    fuel: 85,
+    speed: 85,
     dmg: 38,
     rng: 380,
     vs: 380,
     g: 1.5,
     salvo: 1,
+    rate: 1.5,
     score: 200,
     col: "#f97316",
     trait: "Huge damage, high arc, short range",
@@ -109,12 +112,13 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Main Battle Tank",
     hp: 140,
     armor: 8,
-    fuel: 80,
+    speed: 80,
     dmg: 28,
     rng: 640,
     vs: 440,
     g: 1,
     salvo: 1,
+    rate: 1.15,
     score: 250,
     col: "#f87171",
     trait: "Thick steel, steady damage",
@@ -123,12 +127,13 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Rocket Launcher",
     hp: 75,
     armor: 3,
-    fuel: 100,
+    speed: 100,
     dmg: 15,
     rng: 720,
     vs: 400,
     g: 0.5,
     salvo: 2,
+    rate: 1.35,
     score: 250,
     col: "#c084fc",
     trait: "Two-rocket salvo, flat trajectory",
@@ -137,12 +142,13 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Artillery",
     hp: 80,
     armor: 3,
-    fuel: 60,
+    speed: 60,
     dmg: 48,
     rng: 760,
     vs: 480,
     g: 0.55,
     salvo: 1,
+    rate: 1.8,
     score: 300,
     col: "#38bdf8",
     trait: "Long range, brutal damage, slow",
@@ -151,12 +157,13 @@ export const TANKS: Record<TankKey, TankSpec> = {
     label: "Command Bunker",
     hp: 300,
     armor: 6,
-    fuel: 0,
+    speed: 0,
     dmg: 26,
     rng: 1300,
     vs: 560,
     g: 1,
     salvo: 1,
+    rate: 2.4,
     score: 600,
     col: "#94a3b8",
     trait: "Campaign boss",
@@ -218,6 +225,8 @@ export interface EnemyState {
   dmg: number;
   elite: boolean;
   aim: number;
+  /** Seconds until this enemy can fire again. */
+  cd: number;
 }
 
 export interface WaveInfo {
@@ -461,7 +470,7 @@ export function ensureReachable(enemies: EnemyState[], veh: TankKey): void {
 }
 
 /**
- * Keeps the legacy fairness ratio "shots needed vs turns survived" >= 1.25 by
+ * Keeps the legacy fairness ratio "shots needed vs damage survived" >= 1.25 by
  * removing the deadliest enemy or softening the wave. Returns the wave report.
  */
 export function ensureMargin(
@@ -522,7 +531,7 @@ export function buildEnemies(
     const baseHp = s.hp * (e.t === "bunker" ? 1 : E_HP);
     const hp = Math.max(8, Math.round(baseHp * hpMul * (elite ? 1.6 : 1)));
     const dmg = Math.max(3, Math.round(s.dmg * E_DMG * dmgMul * (elite ? 1.25 : 1)));
-    return { id: i, type: e.t, x: e.x, hp, maxHp: hp, dmg, elite, aim: 0.7 };
+    return { id: i, type: e.t, x: e.x, hp, maxHp: hp, dmg, elite, aim: 0.7, cd: 0 };
   });
   ensureReachable(enemies, veh);
   return { enemies, info: ensureMargin(enemies, ps, st.hp, st.dmg) };
@@ -561,7 +570,7 @@ export function genWave(n: number, veh: TankKey, seed: number): { enemies: Enemy
     const hp = Math.max(8, Math.round(baseHp * hpMul * (elite ? 1.6 : 1)));
     const dmg = Math.max(3, Math.round(s.dmg * E_DMG * dmgMul * (elite ? 1.25 : 1)));
     const x = t === "bunker" ? 1290 : clamp(860 + i * 150 + r() * 60, 845, 1305);
-    enemies.push({ id: i, type: t, x, hp, maxHp: hp, dmg, elite, aim: 0.7 });
+    enemies.push({ id: i, type: t, x, hp, maxHp: hp, dmg, elite, aim: 0.7, cd: 0 });
   }
   ensureReachable(enemies, veh);
   const info = ensureMargin(enemies, ps, st.hp, st.dmg);
@@ -621,7 +630,7 @@ export function isLevelSolvable(level: TankCombatLevel, veh: TankKey = "medium")
 /* ------------------------------ combat state ----------------------------- */
 
 export type Side = 0 | 1;
-export type Phase = "pick" | "rollout" | "battle" | "flight" | "clear" | "over";
+export type Phase = "pick" | "rollout" | "battle" | "clear" | "over";
 
 export interface CheatFlags {
   god: boolean;
@@ -646,9 +655,8 @@ export interface PlayerState {
 export interface Shot {
   id: number;
   side: Side;
-  dur: number;
+  /** Live projectiles; each one is stepped and collided every frame. */
   projs: Projectile[];
-  impacts: SimImpact[];
   dmg: number;
   oneHit: boolean;
   slow: boolean;
@@ -688,13 +696,11 @@ export interface CombatState {
   pick: TankKey | null;
   player: PlayerState | null;
   enemies: EnemyState[];
-  activeEnemy: number;
-  turn: Side;
-  firstSide: Side;
-  turnStartX: number;
-  turnNo: number;
-  shot: Shot | null;
+  /** Shells currently in the air, for either side. */
+  shots: Shot[];
   shotSeq: number;
+  /** Seconds until the player's gun is ready again. */
+  fireCd: number;
   fx: Fx | null;
   fxSeq: number;
   msg: Msg | null;
@@ -723,13 +729,9 @@ export function createRun(startLevel = 1): CombatState {
     pick: null,
     player: null,
     enemies: [],
-    activeEnemy: 0,
-    turn: 0,
-    firstSide: 0,
-    turnStartX: 0,
-    turnNo: 0,
-    shot: null,
+    shots: [],
     shotSeq: 0,
+    fireCd: 0,
     fx: null,
     fxSeq: 0,
     msg: null,
@@ -787,15 +789,15 @@ export function startWave(state: CombatState, level: TankCombatLevel, rand: Rand
   state.enemies = built.enemies;
   state.waveInfo = built.info;
   state.scenery = level.terrain >>> 0;
-  state.activeEnemy = 0;
-  state.shot = null;
+  state.shots = [];
+  state.fireCd = 0;
   state.fx = null;
   state.winner = null;
-  state.firstSide = rand() < 0.5 ? 0 : 1;
-  state.turn = state.firstSide;
-  state.turnNo += 1;
+  /* Stagger the first volley so every enemy does not fire on the same frame. */
+  state.enemies.forEach((e, i) => {
+    e.cd = 1.2 + i * 0.8 + rand() * 1.2;
+  });
   state.phase = "rollout";
-  state.turnStartX = state.turn === 0 ? t.x : (state.enemies[0]?.x ?? START_X[1]);
   setMsg(
     state,
     (state.endless ? `Endless ${n - CAMPAIGN_TOTAL}` : `Level ${n} \u00b7 ${level.name}`) +
@@ -804,17 +806,12 @@ export function startWave(state: CombatState, level: TankCombatLevel, rand: Rand
   );
 }
 
-/** Ends the roll-out animation and hands the turn to the first side. */
+/** Ends the roll-out animation and starts the realtime battle. */
 export function beginBattle(state: CombatState): boolean {
   if (state.phase !== "rollout") return false;
   state.phase = "battle";
-  state.turnStartX =
-    state.turn === 0 ? (state.player?.x ?? START_X[0]) : (state.enemies[state.activeEnemy]?.x ?? START_X[1]);
-  setMsg(
-    state,
-    state.firstSide === 0 ? "Coin toss: YOU move first!" : "Coin toss: the ENEMY moves first!",
-    state.firstSide === 0 ? "good" : "warn",
-  );
+  state.fireCd = 0;
+  setMsg(state, "Engage! Drive, aim and fire - the enemy shoots back in real time.", "good");
   return true;
 }
 
@@ -828,125 +825,127 @@ export function moveZone(state: CombatState, side: Side): readonly [number, numb
   return [Math.max(200, (state.player?.x ?? 200) + 150), ZONE[1][1]];
 }
 
-/** Clamps a pose to the fuel budget of the current turn and the driving zone. */
+/** Clamps a pose to the driving zone; movement is free in real time. */
 export function setPose(state: CombatState, x: number, aim: number): void {
   const p = state.player;
-  if (!p || state.phase !== "battle" || state.turn !== 0) return;
-  const spec = TANKS[p.veh];
+  if (!p || state.phase !== "battle") return;
   const z = moveZone(state, 0);
-  const lo = Math.max(z[0], state.turnStartX - spec.fuel);
-  const hi = Math.min(z[1], state.turnStartX + spec.fuel);
-  p.x = clamp(Number.isFinite(x) ? x : p.x, lo, hi);
+  p.x = clamp(Number.isFinite(x) ? x : p.x, z[0], z[1]);
   p.aim = aimClamp(aim);
 }
 
-function shooterFor(
+/** Pushes one live shell for a side. */
+function spawnShot(
   state: CombatState,
   side: Side,
-): { x: number; aim: number; veh: TankKey; dmg: number; face: number } | null {
-  if (side === 0) {
-    const p = state.player;
-    return p ? { x: p.x, aim: p.aim, veh: p.veh, dmg: p.dmg, face: 1 } : null;
-  }
-  const e = state.enemies[state.activeEnemy];
-  return e && e.hp > 0 ? { x: e.x, aim: e.aim, veh: e.type, dmg: e.dmg, face: -1 } : null;
-}
-
-function targetsFor(state: CombatState, side: Side): SimTarget[] {
-  if (side === 0) {
-    const out: SimTarget[] = [];
-    state.enemies.forEach((e, i) => {
-      if (e.hp > 0) {
-        out.push({
-          x: e.x,
-          y: e.type === "bunker" ? GROUND - 30 : GROUND - 24,
-          r: e.type === "bunker" ? 48 : 24,
-          idx: i,
-        });
-      }
-    });
-    return out;
-  }
-  const p = state.player;
-  return p ? [{ x: p.x, y: GROUND - 24, r: 24, idx: 0 }] : [];
-}
-
-/** Fires one shell for a side and enters the flight phase. */
-export function fireShot(state: CombatState, side: Side): void {
-  if (state.phase !== "battle" || state.turn !== side) return;
-  const shooter = shooterFor(state, side);
-  if (!shooter) return;
-  const projs = makeProjs(shooter.x, shooter.aim, shooter.face, shooter.veh);
-  const targets = targetsFor(state, side);
-  const impacts = projs.map((p) => simulateShot(p, targets));
-  const dur = impacts.reduce((max, imp) => Math.max(max, imp.dur), 0);
+  x: number,
+  aim: number,
+  face: number,
+  veh: TankKey,
+  dmg: number,
+  oneHit: boolean,
+  slow: boolean,
+): void {
   state.shotSeq += 1;
-  state.shot = {
+  state.shots.push({
     id: state.shotSeq,
     side,
-    dur,
-    projs,
-    impacts,
-    dmg: shooter.dmg,
-    oneHit: side === 0 && state.cheats.onehit,
-    slow: side === 0 && state.cheats.slow,
-  };
-  state.phase = "flight";
+    projs: makeProjs(x, aim, face, veh),
+    dmg,
+    oneHit,
+    slow,
+  });
 }
 
-/** Player fire: only on the player's battle turn. */
-export function fire(state: CombatState): void {
-  if (state.turn !== 0) return;
-  fireShot(state, 0);
+/** Player fire: gated by the tank's reload, never by a turn. */
+export function fire(state: CombatState): boolean {
+  if (state.phase !== "battle") return false;
+  const p = state.player;
+  if (!p || state.fireCd > 0) return false;
+  state.fireCd = TANKS[p.veh].rate;
+  spawnShot(state, 0, p.x, p.aim, 1, p.veh, p.dmg, state.cheats.onehit, state.cheats.slow);
+  return true;
 }
 
-/** Applies the shell impacts, then resolves the level or passes the turn. */
-export function resolveShot(state: CombatState): void {
-  const sh = state.shot;
-  if (!sh || state.phase !== "flight") return;
+/**
+ * Advances the realtime battle by dt seconds: live shells move and collide,
+ * enemies reload and fire, and the wave is checked for clear or defeat.
+ */
+export function stepCombat(state: CombatState, dt: number, rand: RandomFn): void {
+  if (state.phase !== "battle" || dt <= 0) return;
+  state.fireCd = Math.max(0, state.fireCd - dt);
+
+  for (const e of state.enemies) {
+    if (e.hp <= 0) continue;
+    e.cd -= dt;
+    if (e.cd <= 0) enemyAct(state, e, rand);
+  }
+
   const impacts: FxImpact[] = [];
-  for (const imp of sh.impacts) {
-    if (imp.kind !== "hit") {
-      impacts.push({ x: imp.x, y: Math.min(imp.y, GROUND - 4), kind: "dirt", col: "#8a9a5b" });
-      continue;
-    }
-    let kill = false;
-    let col = "#f97316";
-    if (sh.side === 0) {
-      const e = state.enemies[imp.idx];
-      if (e && e.hp > 0) {
-        const d = sh.oneHit ? 9999 : effDamage(sh.dmg, TANKS[e.type].armor);
-        e.hp = Math.max(0, e.hp - d);
-        col = TANKS[e.type].col;
-        if (e.hp <= 0) {
-          kill = true;
-          state.score += Math.round(TANKS[e.type].score * (e.elite ? 2 : 1) + state.wave * 10);
+  let playerHit = false;
+
+  for (const shot of state.shots) {
+    const step = dt * (shot.slow ? 0.45 : 1);
+    const alive: Projectile[] = [];
+    for (const p of shot.projs) {
+      p.vy += GRAV * p.g * step;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+
+      if (p.x < -40 || p.x > WORLD_W + 40) continue;
+
+      let hit = false;
+      if (shot.side === 0) {
+        for (const e of state.enemies) {
+          if (e.hp <= 0) continue;
+          const ty = e.type === "bunker" ? GROUND - 30 : GROUND - 24;
+          const rr = (e.type === "bunker" ? 48 : 24) + 4;
+          if ((p.x - e.x) ** 2 + (p.y - ty) ** 2 > rr * rr) continue;
+          hit = true;
+          const d = shot.oneHit ? 9999 : effDamage(shot.dmg, TANKS[e.type].armor);
+          e.hp = Math.max(0, e.hp - d);
+          const kill = e.hp <= 0;
+          if (kill) state.score += Math.round(TANKS[e.type].score * (e.elite ? 2 : 1) + state.wave * 10);
+          impacts.push({ x: p.x, y: p.y, kind: kill ? "kill" : "boom", col: TANKS[e.type].col });
+          break;
+        }
+      } else {
+        const t = state.player;
+        if (t && t.hp > 0 && (p.x - t.x) ** 2 + (p.y - (GROUND - 24)) ** 2 <= 28 * 28) {
+          hit = true;
+          playerHit = true;
+          const d = state.cheats.god ? 0 : effDamage(shot.dmg, TANKS[t.veh].armor);
+          t.hp = Math.max(0, t.hp - d);
+          impacts.push({ x: p.x, y: p.y, kind: t.hp <= 0 ? "kill" : "boom", col: "#ef4444" });
         }
       }
-    } else {
-      const t = state.player;
-      if (t && t.hp > 0) {
-        const d = state.cheats.god ? 0 : effDamage(sh.dmg, TANKS[t.veh].armor);
-        t.hp = Math.max(0, t.hp - d);
-        col = "#ef4444";
-        if (t.hp <= 0) kill = true;
+      if (hit) continue;
+      if (p.y > GROUND - 2) {
+        impacts.push({ x: p.x, y: GROUND - 4, kind: "dirt", col: "#8a9a5b" });
+        continue;
       }
+      alive.push(p);
     }
-    impacts.push({ x: imp.x, y: imp.y, kind: kill ? "kill" : "boom", col });
+    shot.projs = alive;
   }
-  state.fxSeq += 1;
-  state.fx = { id: state.fxSeq, impacts, hitSide: sh.side === 1 ? 0 : -1 };
-  state.shot = null;
+  state.shots = state.shots.filter((shot) => shot.projs.length > 0);
 
-  const t = state.player;
-  if (t && t.hp <= 0) {
+  if (impacts.length > 0) {
+    state.fxSeq += 1;
+    state.fx = { id: state.fxSeq, impacts, hitSide: playerHit ? 0 : -1 };
+  }
+
+  const player = state.player;
+  if (player && player.hp <= 0) {
     state.phase = "over";
     state.winner = 1;
+    state.shots = [];
     setMsg(state, "\u{1F4A5} Your tank was destroyed!", "bad");
     return;
   }
-  if (state.enemies.every((e) => e.hp <= 0)) {
+  if (state.enemies.length > 0 && state.enemies.every((e) => e.hp <= 0)) {
     state.phase = "clear";
+    state.shots = [];
     const bonus = 100 + state.wave * 25;
     state.score += bonus;
     if (state.waveInfo) state.waveInfo.bonus = bonus;
@@ -955,49 +954,22 @@ export function resolveShot(state: CombatState): void {
       `\u2726 ${state.endless ? `Endless ${state.wave - CAMPAIGN_TOTAL}` : `Level ${state.wave}`} clear! Bonus ${bonus}.`,
       "good",
     );
-    return;
-  }
-  advanceTurn(state);
-}
-
-/** Passes the turn, refills the fuel budget and cycles the active enemy. */
-export function advanceTurn(state: CombatState): void {
-  state.turn = state.turn === 0 ? 1 : 0;
-  state.turnNo += 1;
-  state.phase = "battle";
-  if (state.turn === 1) {
-    const alive = state.enemies.some((e) => e.hp > 0);
-    if (alive && state.enemies.length > 0) {
-      let k = state.activeEnemy;
-      let guard = 0;
-      do {
-        k = (k + 1) % state.enemies.length;
-        guard += 1;
-      } while ((state.enemies[k]?.hp ?? 0) <= 0 && guard <= state.enemies.length);
-      state.activeEnemy = k;
-    }
-    state.turnStartX = state.enemies[state.activeEnemy]?.x ?? START_X[1];
-  } else {
-    state.turnStartX = state.player?.x ?? START_X[0];
   }
 }
 
-/* ---------------------------------- bot ---------------------------------- */
+/* -------------------------------- enemy AI ------------------------------- */
 
-/** Bot repositioning: close in or back off into the tank's effective band. */
-export function botManeuver(state: CombatState): void {
-  if (state.phase !== "battle" || state.turn !== 1) return;
-  const e = state.enemies[state.activeEnemy];
-  if (!e || e.hp <= 0) return;
+/** Repositions one enemy into its effective firing band. */
+function maneuverEnemy(state: CombatState, e: EnemyState): void {
   const s = TANKS[e.type];
-  if (!s.fuel) return;
+  if (!s.speed) return;
   const px = state.player?.x ?? START_X[0];
   const band = bandOf(e.type);
   const dist = Math.abs(e.x - px);
   const zlo = Math.max(200, px + 150);
-  const fuel = s.fuel * 1.5;
-  if (dist > band[1]) e.x = Math.max(zlo, e.x - Math.min(fuel, dist - band[1] * 0.92));
-  else if (dist < band[0]) e.x = Math.min(ZONE[1][1], e.x + Math.min(fuel, band[0] - dist));
+  const reach = s.speed * 1.5;
+  if (dist > band[1]) e.x = Math.max(zlo, e.x - Math.min(reach, dist - band[1] * 0.92));
+  else if (dist < band[0]) e.x = Math.min(ZONE[1][1], e.x + Math.min(reach, band[0] - dist));
   for (const o of state.enemies) {
     if (o !== e && o.hp > 0 && Math.abs(o.x - e.x) < 70) {
       e.x = clamp(o.x > e.x ? o.x - 70 : o.x + 70, zlo, ZONE[1][1]);
@@ -1005,15 +977,10 @@ export function botManeuver(state: CombatState): void {
   }
 }
 
-/** Bot aim solver plus a little jitter; fires or passes when nothing lines up. */
-export function botFire(state: CombatState, rand: RandomFn): void {
-  if (state.phase !== "battle" || state.turn !== 1) return;
-  const e = state.enemies[state.activeEnemy];
+/** Ballistic solution for one enemy against the player's current position. */
+function solveEnemyAim(state: CombatState, e: EnemyState): number | null {
   const player = state.player;
-  if (!e || e.hp <= 0 || !player) {
-    advanceTurn(state);
-    return;
-  }
+  if (!player) return null;
   const px = player.x;
   const zlo = Math.max(200, px + 150);
   const tryAt = (x: number): number | null => {
@@ -1039,14 +1006,29 @@ export function botFire(state: CombatState, rand: RandomFn): void {
       aim = tryAt(e.x);
     }
   }
+  return aim;
+}
+
+/** Seconds until this enemy's next shot, scaled by type, elite and wave. */
+function enemyReload(state: CombatState, e: EnemyState, rand: RandomFn): number {
+  const spec = TANKS[e.type];
+  const base = clamp(3.4 - state.wave * 0.012, 2.1, 3.4);
+  const type = spec.salvo > 1 ? 0.85 : spec.g > 1.2 ? 1.15 : spec.vs >= 470 ? 1.25 : spec.speed > 120 ? 0.9 : 1;
+  return base * type * (e.elite ? 0.8 : 1) * (0.85 + rand() * 0.3);
+}
+
+/** One enemy's ready moment: reposition, aim, fire (or retry shortly). */
+function enemyAct(state: CombatState, e: EnemyState, rand: RandomFn): void {
+  maneuverEnemy(state, e);
+  const aim = solveEnemyAim(state, e);
   if (aim === null) {
-    setMsg(state, `${TANKS[e.type].label} enemy maneuvers for a firing line\u2026`, "warn");
-    advanceTurn(state);
+    e.cd = 0.7 + rand() * 0.5;
     return;
   }
   const jm = Math.max(0.014, 0.09 - 0.005 * state.wave);
   e.aim = aimClamp(aim + (rand() - 0.5) * 2 * jm);
-  fireShot(state, 1);
+  spawnShot(state, 1, e.x, e.aim, -1, e.type, e.dmg, false, false);
+  e.cd = enemyReload(state, e, rand);
 }
 
 /* --------------------------------- cheats -------------------------------- */

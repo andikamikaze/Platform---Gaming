@@ -154,7 +154,7 @@ describe("pemimpin-nusantara scene", () => {
     const { shell, scene, game } = mount();
     expect(scene.session.state.phase).toBe("janji");
     const chips = shell.root.querySelectorAll(".shell-chip b");
-    expect(chips.length).toBe(7);
+    expect(chips.length).toBe(8);
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);
     game.cheats?.();

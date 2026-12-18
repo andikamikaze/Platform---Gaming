@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { SalahSambungSession, type EndingResult } from "./session";
 
 function play(session: SalahSambungSession, indexes: readonly number[]): void {
@@ -15,6 +16,10 @@ const SAFE_PATH = [0, 0, 1, 0] as const;
 const BAD_PATH = [0, 0, 0] as const;
 
 describe("salah-sambung session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts level 1 in the typing state and reveals the opener", () => {
     const session = new SalahSambungSession();
     expect(session.levelIndex).toBe(1);
@@ -68,5 +73,35 @@ describe("salah-sambung session", () => {
     session.next();
     expect(session.levelIndex).toBe(2);
     expect(session.chat.name).toBe("Pesan Tengah Malam");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.salah-sambung",
+      JSON.stringify({ schema: 1, unlocked: 5, completed: { 4: "safe" }, bestLevel: 4 }),
+    );
+    const session = new SalahSambungSession();
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(5);
+    expect(session.completed).toEqual({ 4: "safe" });
+    session.revealNow();
+    expect(session.messages).toHaveLength(1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.completed).toEqual({});
+    expect(session.messages).toEqual([]);
+    expect(session.ending).toBeNull();
+    expect(session.isTyping).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.salah-sambung") ?? "{}") as {
+      unlocked?: number;
+      completed?: object;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.completed).toEqual({});
+    expect(stored.bestLevel).toBe(1);
   });
 });

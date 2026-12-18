@@ -54,6 +54,7 @@ export class CountCubeSession {
   xray = false;
 
   private progress: Progress;
+  private practice = false;
   private readonly events: CountCubeEvents;
 
   constructor(events: CountCubeEvents = {}) {
@@ -86,19 +87,37 @@ export class CountCubeSession {
   }
 
   /** Loads a level. Never emits HUD events (the scene may not exist yet). */
-  start(index: number): void {
+  start(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.min(MAX_LEVEL, Math.floor(index) || 1));
     this.level = levelConfig(this.levelIndex);
     this.phase = "play";
     this.last = null;
     this.viewRot = 0;
+    this.practice = practice;
     this.persist();
+  }
+
+  /** Loads any level for practice; progress and bests are never saved. */
+  cheatJump(index: number): void {
+    this.start(index, true);
   }
 
   /** Restarts the run from level 1, keeping the saved bests. */
   restart(): void {
     this.score = 0;
     this.lives = LIVES;
+    this.start(1);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = 0;
+    this.lives = LIVES;
+    this.reveal = false;
+    this.xray = false;
     this.start(1);
     this.events.onHud?.();
   }
@@ -165,6 +184,7 @@ export class CountCubeSession {
   }
 
   private persist(): void {
+    if (this.practice) return;
     this.progress = {
       schema: SCHEMA,
       level: this.levelIndex,

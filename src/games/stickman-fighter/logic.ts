@@ -91,6 +91,43 @@ export const MOVES: Record<MoveKind, MoveDef> = {
 /** Hold ATTACK to chain this combo automatically. */
 export const COMBO: readonly MoveKind[] = ["punch", "punch", "kick"];
 
+/* --------------------------- styles & resources --------------------------- */
+
+/** Aliran styles absorbed from Pencak Silat: they tune speed, damage and regen. */
+export type StyleId = "tenang" | "gesit" | "kuat";
+
+export interface StyleDef {
+  id: StyleId;
+  name: string;
+  desc: string;
+  speedMul: number;
+  punchMul: number;
+  kickMul: number;
+  regenMul: number;
+}
+
+export const STYLES: readonly StyleDef[] = [
+  { id: "tenang", name: "Aliran Tenang", desc: "Stamina pulih cepat, pukulan lebih ringan.", speedMul: 0.94, punchMul: 0.9, kickMul: 1, regenMul: 1.7 },
+  { id: "gesit", name: "Aliran Gesit", desc: "Bergerak paling cepat di antara tiga gaya.", speedMul: 1.18, punchMul: 1, kickMul: 1.15, regenMul: 1 },
+  { id: "kuat", name: "Aliran Kuat", desc: "Pukulan & tendangan paling keras, gerak lebih berat.", speedMul: 0.88, punchMul: 1.35, kickMul: 1.2, regenMul: 0.85 },
+];
+
+export function styleAt(id: StyleId | string | null | undefined): StyleDef {
+  return STYLES.find((style) => style.id === id) ?? STYLES[1]!;
+}
+
+/** Stamina drains on attacks and regenerates over time (faster while blocking). */
+export const STAM_MAX = 100;
+export const STAM_REGEN = 20;
+export const STAM_REGEN_BLOCK = 32;
+export const STAM_COST: Record<MoveKind, number> = { punch: 10, kick: 16 };
+
+/** Focus builds from landed hits and pays for the hero special. */
+export const FOCUS_MAX = 100;
+export const FOCUS_COST = 50;
+export const FOCUS_GAIN_HIT = 10;
+export const FOCUS_GAIN_BLOCK = 4;
+
 /* ------------------------------- difficulty ------------------------------- */
 
 export interface DiffDef {
@@ -180,6 +217,11 @@ export interface Fighter {
   face: number;
   hp: number;
   maxHp: number;
+  stam: number;
+  stamMax: number;
+  focus: number;
+  focusMax: number;
+  style: StyleId;
   spd: number;
   mul: number;
   blk: boolean;
@@ -221,6 +263,11 @@ export function makeFighter(
     face,
     hp: maxHp,
     maxHp,
+    stam: STAM_MAX,
+    stamMax: STAM_MAX,
+    focus: 0,
+    focusMax: FOCUS_MAX,
+    style: "gesit",
     spd: BASE_SPD * spd,
     mul,
     blk: false,
@@ -251,13 +298,26 @@ export interface InputState {
   a: boolean;
   b: boolean;
   s: boolean;
+  /** Sadarkan the downed opponent (reputation up). */
+  spare: boolean;
+  /** Kalahkan the downed opponent (reputation down, more XP). */
+  finish: boolean;
 }
 
-export const EMPTY_IN: InputState = { l: false, r: false, j: false, a: false, b: false, s: false };
+export const EMPTY_IN: InputState = {
+  l: false,
+  r: false,
+  j: false,
+  a: false,
+  b: false,
+  s: false,
+  spare: false,
+  finish: false,
+};
 
 export function sanitizeIn(input: Partial<InputState> | null | undefined): InputState {
   const out: InputState = { ...EMPTY_IN };
-  for (const key of ["l", "r", "j", "a", "b", "s"] as const) out[key] = !!input?.[key];
+  for (const key of ["l", "r", "j", "a", "b", "s", "spare", "finish"] as const) out[key] = !!input?.[key];
   return out;
 }
 
@@ -374,6 +434,13 @@ export interface SimState {
   levelDef: StickmanLevel | null;
   winsNeeded: number;
   roundTime: number;
+  style: StyleId;
+  /** Reputation 0-100: sparing raises it, finishing lowers it. */
+  rep: number;
+  /** A KO just happened and G/F can still resolve it. */
+  pendingSpare: boolean;
+  /** What the player chose for the last KO, if anything. */
+  spareResult: "spare" | "finish" | null;
 }
 
 export interface MatchOptions {
@@ -384,6 +451,7 @@ export interface MatchOptions {
   hostSlot: number;
   vsBot: boolean;
   levelDef?: StickmanLevel | null;
+  style?: StyleId;
 }
 
 /** Deterministic combat RNG: state lives in S.rngS so it stays serialisable. */
@@ -392,6 +460,13 @@ export function rnd(S: SimState): number {
   let t = Math.imul(S.rngS ^ (S.rngS >>> 15), 1 | S.rngS);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Applies the chosen aliran to a fighter (speed here, damage/regen in the step). */
+function applyStyle(f: Fighter, id: StyleId): void {
+  const style = styleAt(id);
+  f.style = style.id;
+  f.spd *= style.speedMul;
 }
 
 export function createMatch(options: MatchOptions): SimState {
@@ -431,8 +506,13 @@ export function createMatch(options: MatchOptions): SimState {
     levelDef,
     winsNeeded: levelDef?.rules?.wins ?? WINS_NEEDED,
     roundTime: levelDef?.rules?.time ?? ROUND_TIME,
+    style: styleAt(options.style).id,
+    rep: 50,
+    pendingSpare: false,
+    spareResult: null,
   };
   S.timer = S.roundTime;
+  applyStyle(S.f[0], S.style);
   if (levelDef) {
     const en = levelDef.enemy;
     S.heroes[1] = heroIndex(en.hero);
@@ -458,6 +538,10 @@ export function resetToMenu(S: SimState): void {
     makeFighter(S.heroes[0], 240, 1, S.names[0], 1, 1, 100),
     makeFighter(S.heroes[1], S.worldW - 240, -1, S.names[1], 1, 1, 100),
   ];
+  applyStyle(S.f[0], S.style);
+  S.rep = 50;
+  S.pendingSpare = false;
+  S.spareResult = null;
 }
 
 export function startMatch(S: SimState): void {
@@ -488,6 +572,7 @@ export function startRound(S: SimState): void {
       S.vsBot && enemy ? enemy.hp : 100,
     ),
   ];
+  applyStyle(S.f[0], S.style);
   S.pr = [];
   S.ev = [];
   S.pIn = [{ ...EMPTY_IN }, { ...EMPTY_IN }];
@@ -495,6 +580,8 @@ export function startRound(S: SimState): void {
   S.first = rnd(S) < 0.5 ? 0 : 1;
   S.f[other(S.first)].lock = 0.8;
   S.bot = { t: 0, act: "approach", hold: 0 };
+  S.pendingSpare = false;
+  S.spareResult = null;
   S.phase = "intro";
   S.phaseT = 1.6;
   S.banner = `RONDE ${S.round}`;
@@ -557,8 +644,23 @@ export function hit(S: SimState, attI: Side, base: number, kb: number, mods: Che
   def.hp = Math.max(0, def.hp - dmg);
   def.flash = 0.18;
   def.x = clamp(def.x + att.face * kb * (def.blk ? 0.4 : 1), 24, S.worldW - 24);
+  att.focus = Math.min(att.focusMax, att.focus + (def.blk ? FOCUS_GAIN_BLOCK : FOCUS_GAIN_HIT));
   S.ev.push({ k: def.blk ? "block" : "hit", x: def.x, y: def.y - 52, d: dmg, c: att.color });
   if (def.hp <= 0) ko(S, attI);
+}
+
+/** Applies the spare/finish choice after a KO; reputation moves either way. */
+export function resolveSpare(S: SimState, choice: "spare" | "finish"): void {
+  if (!S.pendingSpare) return;
+  S.pendingSpare = false;
+  S.spareResult = choice;
+  if (choice === "spare") {
+    S.rep = clamp(S.rep + 12, 0, 100);
+    S.sub = "Lawan disadarkan. Reputasimu naik.";
+  } else {
+    S.rep = clamp(S.rep - 10, 0, 100);
+    S.sub = "Lawan dikalahkan. Warga mulai segan, bukan hormat.";
+  }
 }
 
 export function ko(S: SimState, winner: Side): void {
@@ -576,9 +678,11 @@ export function ko(S: SimState, winner: Side): void {
   S.pr = [];
   S.pIn = [{ ...EMPTY_IN }, { ...EMPTY_IN }];
   S.phase = "ko";
-  S.phaseT = 1.25;
+  S.phaseT = winner === 0 ? 2.4 : 1.25;
+  S.pendingSpare = winner === 0;
+  S.spareResult = null;
   S.banner = "K.O.!";
-  S.sub = `${S.names[winner]} memenangkan ronde ${S.round}`;
+  S.sub = winner === 0 ? "G Sadarkan \u00b7 F Kalahkan" : `${S.names[winner]} memenangkan ronde ${S.round}`;
   S.ev.push({ k: "ko", x: loser.x, y: loser.y - 40 });
 }
 
@@ -591,6 +695,7 @@ export function fighterStep(
 ): void {
   const f = S.f[i];
   const op = S.f[other(i)];
+  const style = i === 0 ? styleAt(f.style) : null;
   f.flash = Math.max(0, f.flash - dt);
   f.spPose = Math.max(0, f.spPose - dt);
   f.cd = Math.max(0, f.cd - dt);
@@ -598,7 +703,14 @@ export function fighterStep(
   f.lock = Math.max(0, f.lock - dt);
   f.comboT = Math.max(0, f.comboT - dt);
   if (f.comboT <= 0) f.combo = -1;
-  if (mods?.nocd && i === 0) f.sp = 0;
+  f.stam = Math.min(
+    f.stamMax,
+    f.stam + dt * (f.blk ? STAM_REGEN_BLOCK : STAM_REGEN) * (style?.regenMul ?? 1),
+  );
+  if (mods?.nocd && i === 0) {
+    f.sp = 0;
+    f.focus = f.focusMax;
+  }
   if (f.frz > 0) {
     f.frz -= dt;
     f.blk = false;
@@ -622,7 +734,16 @@ export function fighterStep(
   const prev = S.pIn[i] ?? EMPTY_IN;
   const jPress = input.j && !prev.j;
   const sPress = input.s && !prev.s;
-  S.pIn[i] = { l: !!input.l, r: !!input.r, j: !!input.j, a: !!input.a, b: !!input.b, s: !!input.s };
+  S.pIn[i] = {
+    l: !!input.l,
+    r: !!input.r,
+    j: !!input.j,
+    a: !!input.a,
+    b: !!input.b,
+    s: !!input.s,
+    spare: false,
+    finish: false,
+  };
   physics(S, f, dt);
   f.blk = !!input.b && f.onG && !f.atk;
   let mv = (input.r ? 1 : 0) - (input.l ? 1 : 0);
@@ -641,17 +762,22 @@ export function fighterStep(
     S.ev.push({ k: "dust", x: f.x, y: f.y });
   }
   if (input.a && f.cd <= 0 && !f.atk && !f.blk && f.lock <= 0) {
-    f.combo = (f.combo + 1) % COMBO.length;
-    const kind = COMBO[f.combo] ?? "punch";
+    const next = (f.combo + 1) % COMBO.length;
+    const kind = COMBO[next] ?? "punch";
     const m = MOVES[kind];
-    f.atk = { kind, t: 0, hit: false, step: f.combo };
-    f.cd = m.wind + m.act + m.rec + m.gap;
-    f.comboT = 1;
-    f.face = op.x >= f.x ? 1 : -1;
+    if (f.stam >= STAM_COST[kind]) {
+      f.stam -= STAM_COST[kind];
+      f.combo = next;
+      f.atk = { kind, t: 0, hit: false, step: f.combo };
+      f.cd = m.wind + m.act + m.rec + m.gap;
+      f.comboT = 1;
+      f.face = op.x >= f.x ? 1 : -1;
+    }
   }
-  if (sPress && f.sp <= 0 && !f.atk && f.lock <= 0) {
+  if (sPress && f.sp <= 0 && f.focus >= FOCUS_COST && !f.atk && f.lock <= 0) {
     const h = heroAt(f.hero);
     f.sp = f.spMax;
+    f.focus -= FOCUS_COST;
     f.spPose = 0.35;
     f.face = op.x >= f.x ? 1 : -1;
     if (h.key === "volt") {
@@ -678,7 +804,8 @@ export function fighterStep(
       const dx = op.x - f.x;
       if (dx * f.face > -12 && Math.abs(dx) <= m.reach && Math.abs(op.y - f.y) < 74) {
         f.atk.hit = true;
-        hit(S, i, m.dmg, m.kb, mods);
+        const styleMul = style ? (f.atk.kind === "punch" ? style.punchMul : style.kickMul) : 1;
+        hit(S, i, m.dmg * styleMul, m.kb, mods);
       }
     }
     if (f.atk.t >= m.wind + m.act + m.rec) f.atk = null;
@@ -703,9 +830,15 @@ export function stepSim(
     return;
   }
   if (S.phase === "ko") {
+    const choice = ins[0] ?? EMPTY_IN;
+    if (S.pendingSpare) {
+      if (choice.spare) resolveSpare(S, "spare");
+      else if (choice.finish) resolveSpare(S, "finish");
+    }
     S.phaseT -= dt;
     for (const f of S.f) physics(S, f, dt * 0.4);
     if (S.phaseT <= 0) {
+      S.pendingSpare = false;
       if (S.matchWinner >= 0) {
         S.phase = "matchend";
         S.banner = "";
@@ -779,7 +912,7 @@ export function botInput(S: SimState, dt: number): InputState {
     } else if (op.atk && dist < 95 && r < d.block) {
       B.act = "block";
       B.hold = 0.3 + rnd(S) * 0.3;
-    } else if (f.sp <= 0 && dist < 340 && r < d.sp) {
+    } else if (f.sp <= 0 && f.focus >= FOCUS_COST && dist < 340 && r < d.sp) {
       B.act = "special";
     } else if (dist > 72) {
       B.act = r < 0.08 ? "jump" : "approach";
@@ -842,11 +975,14 @@ export function cheatWinRound(S: SimState): void {
 export function hintLine(S: SimState): string {
   const me = S.f[0];
   const foe = S.f[1];
-  if (S.phase === "menu") return "Pilih jagoan & kesulitan, lalu mulai duel. Tahan SERANG untuk combo otomatis.";
+  if (S.phase === "menu") return "Pilih jagoan & aliran, lalu mulai duel. Tahan SERANG untuk combo otomatis.";
   if (S.phase === "intro") return `Ronde ${S.round}: ${S.names[S.first]} dapat serangan pertama. Siap-siap!`;
+  if (S.pendingSpare) return "Lawan tumbang! G untuk menyadarkan (reputasi naik) atau F untuk mengalahkan (reputasi turun).";
   if (S.phase === "ko" || S.phase === "roundend") return "Ronde selesai. Menang 2 ronde untuk juara (sesuai aturan level).";
   if (S.phase === "matchend") return S.matchWinner === 0 ? "Kamu juara! Lanjut ke level berikutnya atau ulangi." : "Kalah. Coba ganti jagoan, blokir lebih sering, atau ulangi level.";
   const dist = Math.abs(me.x - foe.x);
+  if (me.stam < 20) return "Stamina tipis! Tahan blokir untuk memulihkannya lebih cepat, lalu serang lagi.";
+  if (me.focus >= FOCUS_COST && me.sp <= 0) return "Fokus cukup! Tekan JURUS untuk melepas serangan spesial jagoanmu.";
   if (me.hp / me.maxHp < 0.3) return "HP rendah! Bertahan dengan TAHAN (blokir 80%) dan serang setelah lawan meleset.";
   if (foe.atk) return "Lawan menyerang - tahan blokir atau lompat menjauh!";
   if (me.sp <= 0) return "Jurus siap! Tekan JURUS untuk melepas serangan spesial jagoanmu.";
@@ -919,4 +1055,84 @@ export function levelProblems(level: StickmanLevel): string[] {
 export function isLevelSolvable(level: StickmanLevel): boolean {
   if (levelProblems(level).length > 0) return false;
   return level.rules.wins >= 1 && level.rules.time >= 20;
+}
+
+/* ------------------------------- jalanan mode ------------------------------ */
+
+/**
+ * "Jalanan" gauntlet: area progression absorbed from Pencak Silat. Each area
+ * is three street fighters followed by a local boss, played as chained 1v1
+ * duels with HP carried between bouts and +35 HP after each area.
+ */
+export interface JalananFoe {
+  name: string;
+  hero: HeroKey;
+  hp: number;
+  spd: number;
+  mul: number;
+  diff: number;
+}
+
+export interface JalananArea {
+  name: string;
+  minions: readonly JalananFoe[];
+  boss: JalananFoe;
+}
+
+export const JALANAN_AREAS: readonly JalananArea[] = [
+  {
+    name: "Pasar",
+    minions: [
+      { name: "Preman Pasar", hero: "blaze", hp: 60, spd: 0.8, mul: 0.8, diff: 0 },
+      { name: "Anak Pasar", hero: "frost", hp: 64, spd: 0.82, mul: 0.82, diff: 0 },
+      { name: "Penjaga Pasar", hero: "volt", hp: 72, spd: 0.84, mul: 0.85, diff: 0 },
+    ],
+    boss: { name: "Mandor Pasar", hero: "volt", hp: 110, spd: 0.9, mul: 1, diff: 1 },
+  },
+  {
+    name: "Terminal",
+    minions: [
+      { name: "Preman Terminal", hero: "volt", hp: 70, spd: 0.85, mul: 0.85, diff: 1 },
+      { name: "Calo Nakal", hero: "blaze", hp: 75, spd: 0.87, mul: 0.88, diff: 1 },
+      { name: "Penjaga Terminal", hero: "frost", hp: 80, spd: 0.89, mul: 0.9, diff: 1 },
+    ],
+    boss: { name: "Raja Terminal", hero: "blaze", hp: 130, spd: 0.95, mul: 1.1, diff: 1 },
+  },
+  {
+    name: "Pelabuhan",
+    minions: [
+      { name: "Preman Pelabuhan", hero: "frost", hp: 80, spd: 0.9, mul: 0.9, diff: 2 },
+      { name: "Anak Buah Galak", hero: "volt", hp: 85, spd: 0.92, mul: 0.92, diff: 2 },
+      { name: "Penjaga Dermaga", hero: "blaze", hp: 92, spd: 0.94, mul: 0.95, diff: 2 },
+    ],
+    boss: { name: "Mandor Pelabuhan", hero: "volt", hp: 160, spd: 1, mul: 1.2, diff: 2 },
+  },
+];
+
+/** Bouts per area: three minions then the boss. */
+export const JALANAN_BOUTS = 4;
+
+export function jalananArea(index: number): JalananArea {
+  return JALANAN_AREAS[clamp(Math.trunc(index) || 0, 0, JALANAN_AREAS.length - 1)] ?? JALANAN_AREAS[0]!;
+}
+
+export function jalananIsBoss(boutIndex: number): boolean {
+  return boutIndex >= JALANAN_BOUTS - 1;
+}
+
+/** Builds the level definition for one gauntlet bout. */
+export function jalananLevel(areaIndex: number, boutIndex: number): StickmanLevel {
+  const area = jalananArea(areaIndex);
+  const bout = clamp(Math.trunc(boutIndex) || 0, 0, JALANAN_BOUTS - 1);
+  const boss = bout >= area.minions.length;
+  const foe = boss ? area.boss : (area.minions[bout] ?? area.minions[0]!);
+  const seed = (((areaIndex + 1) * 0x9e3779b9 + bout * 0x85ebca6b) >>> 0) || 1;
+  return {
+    id: areaIndex * JALANAN_BOUTS + bout + 1,
+    name: `${area.name} ${bout + 1}/${JALANAN_BOUTS} \u00b7 ${foe.name}`,
+    arena: genArena(seed),
+    enemy: { hero: foe.hero, name: foe.name, diff: foe.diff, hp: foe.hp, spd: foe.spd, mul: foe.mul },
+    rules: { wins: 1, time: boss ? 75 : 55 },
+    seed,
+  };
 }

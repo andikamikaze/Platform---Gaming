@@ -111,14 +111,14 @@ export const GAME_MODES: Record<string, string[]> = {
   "alphabet-match": [
     "solo"
   ],
+  "angry-birds": [
+    "solo"
+  ],
   "arena-battle": [
     "team2v2",
     "versusOnline"
   ],
   "arrow-maze": [
-    "solo"
-  ],
-  "atom-merge": [
     "solo"
   ],
   "badminton": [
@@ -174,9 +174,6 @@ export const GAME_MODES: Record<string, string[]> = {
   "carrom": [
     "soloBot",
     "versusOnline"
-  ],
-  "cat-crash": [
-    "solo"
   ],
   "cat-vs-dog": [
     "soloBot",
@@ -275,6 +272,9 @@ export const GAME_MODES: Record<string, string[]> = {
     "versusOnline"
   ],
   "farming": [
+    "solo"
+  ],
+  "flappy-bird": [
     "solo"
   ],
   "food-match-swipe": [
@@ -514,6 +514,9 @@ export const GAME_MODES: Record<string, string[]> = {
     "soloBot",
     "versusOnline"
   ],
+  "shape-merge": [
+    "solo"
+  ],
   "shape-sorter": [
     "soloBot",
     "versusOnline"
@@ -569,7 +572,7 @@ export const GAME_MODES: Record<string, string[]> = {
     "soloBot",
     "versusOnline"
   ],
-  "sprout-defense": [
+  "plants-vs-zombies": [
     "soloBot",
     "versusLocal",
     "versusOnline"
@@ -791,8 +794,7 @@ export const GAME_MODES: Record<string, string[]> = {
     "versusOnline"
   ],
   "ship-simulator": [
-    "soloBot",
-    "versusOnline"
+    "solo"
   ],
   "supermarket-empire": [
     "soloBot",
@@ -807,8 +809,7 @@ export const GAME_MODES: Record<string, string[]> = {
     "versusOnline"
   ],
   "truck-simulator": [
-    "soloBot",
-    "versusOnline"
+    "solo"
   ],
   "nuts-sort": [
     "solo"
@@ -828,5 +829,20 @@ export const GAME_MODES: Record<string, string[]> = {
   "charades": [
     "soloBot",
     "party"
+  ],
+  "rt-rw-simulator": [
+    "solo"
+  ],
+  "kos-404": [
+    "solo"
+  ],
+  "mudik-survival": [
+    "solo"
+  ],
+  "nusantara-rpg": [
+    "solo"
+  ],
+  "wni-simulator": [
+    "solo"
   ]
 };

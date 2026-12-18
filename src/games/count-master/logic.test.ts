@@ -91,6 +91,21 @@ describe("count-master courses", () => {
     }
   });
 
+  it("alternates which side holds the better gate", () => {
+    for (const levelIndex of [1, 2, 7]) {
+      const course = courseFromLevel(levelConfig(levelIndex), levelIndex);
+      let previous: boolean | null = null;
+      for (const gate of course.gates) {
+        const goodOnLeft = isGoodOp(gate.left);
+        const goodOnRight = isGoodOp(gate.right);
+        if (goodOnLeft !== goodOnRight) {
+          if (previous !== null) expect(goodOnLeft).toBe(!previous);
+          previous = goodOnLeft;
+        }
+      }
+    }
+  });
+
   it("generates the same endless course for the same seed and keeps it fair", () => {
     const first = makeCourse(rng(7), 5);
     const second = makeCourse(rng(7), 5);

@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { FarmSession, type FarmResultInfo } from "./session";
 
+const KEY = "gamespace.v2.farming";
+
 describe("farming session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("stays silent in the constructor (the scene is not attached yet)", () => {
     let hud = 0;
     const session = new FarmSession({ onHud: () => (hud += 1) });
@@ -57,5 +64,27 @@ describe("farming session", () => {
     session.state.player.money = 1;
     session.restart();
     expect(session.state.player.money).toBe(session.level.startMoney);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 9, bestByLevel: { "3": 45 } }));
+    const session = new FarmSession();
+    expect(session.levelIndex).toBe(9);
+    session.state.player.money = 1;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBeNull();
+    expect(session.cheated).toBe(false);
+    expect(session.state.player.money).toBe(session.level.startMoney);
+    expect(session.state.phase).toBe("play");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

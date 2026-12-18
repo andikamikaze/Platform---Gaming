@@ -12,6 +12,7 @@
 import Phaser from "phaser";
 import { tokenColor } from "../../assets/tokens";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   DITHER,
   MIX,
@@ -53,6 +54,7 @@ import {
   rayCells,
 } from "./logic";
 import { BattleshipSession, type EndResult, levelLabel } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 /* ------------------------------- palette ---------------------------------- */
 
@@ -271,6 +273,47 @@ export class BattleshipScene extends Phaser.Scene {
     this.session.nextLevel();
     this.resetUi();
     this.refresh();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetUi();
+    this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.resetUi();
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

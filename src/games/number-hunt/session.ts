@@ -57,6 +57,7 @@ export class NumberHuntSession {
   quickNarrow = false;
 
   private progress: Progress;
+  private practice = false;
   private readonly events: NumberHuntEvents;
 
   constructor(events: NumberHuntEvents = {}) {
@@ -92,14 +93,30 @@ export class NumberHuntSession {
     this.state = newGame(this.level);
     this.phase = "play";
     this.win = false;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.reveal = false;
+    this.quickNarrow = false;
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Submits a guess and reports the outcome (bad guesses change nothing). */
@@ -147,14 +164,17 @@ export class NumberHuntSession {
     this.win = win;
     const cleared = this.levelIndex;
     const previousBest = this.bestTries;
-    if (win) {
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
-      this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
-      if (previousBest === null || this.state.tries < previousBest) {
-        this.progress.bestTries[String(cleared)] = this.state.tries;
+    const practice = this.practice;
+    if (!practice) {
+      if (win) {
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
+        this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
+        if (previousBest === null || this.state.tries < previousBest) {
+          this.progress.bestTries[String(cleared)] = this.state.tries;
+        }
       }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onResult?.({
       win,
@@ -163,7 +183,7 @@ export class NumberHuntSession {
       tries: this.state.tries,
       attempts: this.state.attempts,
       nextLevel: win ? cleared + 1 : cleared,
-      best: win && (previousBest === null || this.state.tries < previousBest),
+      best: !practice && win && (previousBest === null || this.state.tries < previousBest),
     });
   }
 }

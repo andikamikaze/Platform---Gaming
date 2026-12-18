@@ -58,9 +58,10 @@ export class YahtzeeSession {
 
   private readonly engine: YahtzeeEngine;
   private readonly events: YahtzeeSessionEvents;
-  private readonly progress: Progress;
+  private progress: Progress;
   private onlineView: YahtzeeState | null = null;
   private onlineResultSent = false;
+  private practice = false;
 
   constructor(events: YahtzeeSessionEvents, scheduler: YahtzeeScheduler) {
     this.events = events;
@@ -186,8 +187,18 @@ export class YahtzeeSession {
       if (this.state?.status === "over") this.online.send({ type: "rematch" });
       return;
     }
+    this.practice = false;
     this.engine.load(levelConfig(this.levelIndex), makeRng(levelConfig(this.levelIndex).seed));
     this.engine.begin();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.practice = false;
+    this.load(1);
   }
 
   next(): void {
@@ -201,15 +212,16 @@ export class YahtzeeSession {
     this.load(this.levelIndex - 1);
   }
 
-  /** Jump to a level, clamped to the unlocked range (used by the cheats dialog). */
+  /** Jump to a level for practice (cheat menu); progress and bests are never saved. */
   startAt(index: number): void {
     if (this.online) return;
+    this.practice = true;
     this.load(index);
   }
 
   private load(index: number): void {
     if (this.online) return;
-    this.levelIndex = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
+    this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.engine.load(levelConfig(this.levelIndex), makeRng(levelConfig(this.levelIndex).seed));
     this.engine.begin();
   }
@@ -298,7 +310,7 @@ export class YahtzeeSession {
   private handleLevelEnd(outcome: YahtzeeOutcome): void {
     const key = String(outcome.levelId);
     let newBest = false;
-    if (!outcome.cheated) {
+    if (!outcome.cheated && !this.practice) {
       const previous = this.progress.best[key] ?? 0;
       newBest = outcome.a > previous;
       if (newBest) this.progress.best[key] = outcome.a;
@@ -311,6 +323,7 @@ export class YahtzeeSession {
     }
     this.events.onLevelEnd?.({
       ...outcome,
+      cheated: outcome.cheated || this.practice,
       best: this.progress.best[key] ?? 0,
       newBest,
     });

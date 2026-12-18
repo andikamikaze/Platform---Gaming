@@ -189,7 +189,23 @@ export const stickmanShooterCampaign: LevelCampaign<StickmanShooterLevel> = {
 };
 
 export function levelConfig(index: number): StickmanShooterLevel {
-  return getLevel(stickmanShooterCampaign, clampLevel(index)).data;
+  const n = clampLevel(index);
+  const level = getLevel(stickmanShooterCampaign, n).data;
+  /* Every 10th campaign duel is a boss: more HP, a sharper bot and a crown. */
+  if (n <= CAMPAIGN_LEVELS && n % 10 === 0) {
+    return {
+      ...level,
+      name: `${level.name} \u2014 BOSS`,
+      boss: true,
+      enemyHp: 180,
+      enemy: {
+        ...level.enemy,
+        cd: Math.max(0.18, level.enemy.cd - 0.04),
+        spd: Math.min(1.35, level.enemy.spd + 0.08),
+      },
+    };
+  }
+  return level;
 }
 
 export function isEndless(index: number): boolean {

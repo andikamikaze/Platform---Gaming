@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { TicTacToeSession, type RoundResult } from "./session";
 
+const KEY = "gamespace.v2.tic-tac-toe";
+
 describe("tic tac toe session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or round events while constructing", () => {
     let hud = 0;
     let rounds = 0;
@@ -99,5 +106,37 @@ describe("tic tac toe session", () => {
     expect(session.canUndo).toBe(false);
     session.next();
     expect(session.levelIndex).toBe(8);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 5, bestLevel: 4, bestStreak: 3 }),
+    );
+    const session = new TicTacToeSession({}, () => 0);
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(5);
+    expect(session.bestLevel).toBe(4);
+    expect(session.bestStreak).toBe(3);
+    session.score = { wins: 2, losses: 1, draws: 1 };
+    session.puzzlesSolved = 2;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.bestStreak).toBe(0);
+    expect(session.score).toEqual({ wins: 0, losses: 0, draws: 0 });
+    expect(session.puzzlesSolved).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestStreak?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(1);
+    expect(stored.bestStreak).toBe(0);
   });
 });

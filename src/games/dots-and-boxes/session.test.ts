@@ -121,4 +121,35 @@ describe("dots-and-boxes session", () => {
     expect(session.levelIndex).toBe(2);
     expect(session.state.size).toBe(3);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const storage = localStorage as unknown as MemoryStorage;
+    storage.setItem(
+      "gamespace.v2.dots-and-boxes",
+      JSON.stringify({ schema: 1, unlocked: 6, completed: 5, bestLevel: 5, bestScore: 42 }),
+    );
+    const session = new DotsSession();
+    expect(session.levelIndex).toBe(6);
+    session.cheatGoTo(9);
+    expect(session.levelIndex).toBe(9);
+    session.toggleDumb();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.cheated).toBe(false);
+    expect(session.cheats.dumb).toBe(false);
+    expect(session.over).toBe(false);
+
+    const saved = JSON.parse(storage.getItem("gamespace.v2.dots-and-boxes") ?? "{}") as {
+      unlocked?: number;
+      completed?: number;
+      bestScore?: number;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.completed).toBe(0);
+    expect(saved.bestScore).toBe(0);
+  });
 });

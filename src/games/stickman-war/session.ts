@@ -197,6 +197,15 @@ export class StickmanSession {
     return true;
   }
 
+  /** Pause menu: wipe progress and start the campaign over. No-op online. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   /* ------------------------------- online -------------------------------- */
 
   setOnline(online: StickmanOnline): void {

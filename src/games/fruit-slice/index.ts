@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
-import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import type { GameDefinition, GameInstance, GameMenuData, MainMenuHost } from "../../engine/types";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { FruitSliceScene } from "./scene";
 
@@ -9,13 +9,18 @@ class FruitSliceGame implements GameInstance {
   private readonly shell: GameShell;
   private readonly scene: FruitSliceScene;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, mainMenu?: MainMenuHost) {
     this.shell = shell;
     this.scene = new FruitSliceScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
+      onMenu: () => mainMenu?.show(),
     });
     this.scenes = [this.scene];
+  }
+
+  menu(): GameMenuData {
+    return this.scene.menuData();
   }
 
   pause(paused: boolean): void {
@@ -24,6 +29,10 @@ class FruitSliceGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -60,6 +69,10 @@ class FruitSliceGame implements GameInstance {
     });
   }
 
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
   destroy(): void {}
 }
 
@@ -73,7 +86,7 @@ function helpBody(): HTMLElement {
     section("Goal", [
       "Target Run: hold the left button and slice fruit to climb to the target score (5,000 by default). Slicing a bomb costs a life; a missed fruit costs nothing.",
       "Campaign: clear the level's target before losing all lives. Levels 1-100 are handcrafted; 101+ is the endless generated campaign.",
-      "Home lets you switch between Target Run and Campaign at any time.",
+      "The GAME.EXE menu lets you switch between Target Run and Campaign, or reopen Settings and this guide, at any time.",
     ]),
     section("Controls", [
       "Hold the left mouse button and drag across fruit to slice everything the blade crosses. Releasing the button stops the swipe.",
@@ -119,7 +132,7 @@ export const fruitSliceGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new FruitSliceGame(shell);
+  create({ shell, mainMenu }) {
+    return new FruitSliceGame(shell, mainMenu);
   },
 };

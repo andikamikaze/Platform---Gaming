@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { pieceColor, pieceType, CAT_BOTS } from "./logic";
 import { ChessSession } from "./session";
 
 describe("chess session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts the campaign on the first level with the player to move", () => {
     const session = new ChessSession();
     expect(session.mode).toBe("campaign");
@@ -83,5 +88,32 @@ describe("chess session", () => {
     expect(index).toBeGreaterThanOrEqual(0);
     expect(session.cheatTarget(index)).toBe(true);
     expect(session.state.b[index]).toBe("wq");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.chess",
+      JSON.stringify({ schema: 1, unlocked: 9, lastLevel: 9, best: { 9: { moves: 4 } } }),
+    );
+    const session = new ChessSession();
+    expect(session.levelIndex).toBe(9);
+    session.startMode("bot");
+    expect(session.mode).toBe("bot");
+
+    session.newGame();
+    expect(session.mode).toBe("campaign");
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMoves).toBeNull();
+    expect(session.over).toBe(false);
+
+    const saved = JSON.parse(localStorage.getItem("gamespace.v2.chess") ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      best?: object;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.lastLevel).toBe(1);
+    expect(saved.best).toEqual({});
   });
 });

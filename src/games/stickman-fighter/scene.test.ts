@@ -142,7 +142,7 @@ describe("stickman-fighter scene", () => {
     scene.toggleHint();
     expect(scene.session.hintOn).toBe(true);
     const heroes = shell.root.querySelectorAll<HTMLButtonElement>(
-      '[data-overlay="dialog-menu"] .shell-cheats .shell-button',
+      '[data-overlay="dialog-menu"] [data-row="heroes"] .shell-button',
     );
     expect(heroes.length).toBe(3);
     heroes[2]?.click();

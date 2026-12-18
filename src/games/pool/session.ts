@@ -117,6 +117,7 @@ export class PoolSession {
   private progress: PoolProgress;
   private assisted = false;
   private cheated = false;
+  private practice = false;
   private bestThisRound = false;
   private readonly events: PoolEvents;
   private readonly random: RandomFn;
@@ -127,7 +128,7 @@ export class PoolSession {
     this.progress = loadProgress();
     this.levelIndex = clampLevel(this.progress.unlocked);
     // start() must not emit HUD/end events: the scene is not assigned yet.
-    this.state = this.newGame("solo", this.levelIndex);
+    this.state = this.createRack("solo", this.levelIndex);
   }
 
   get bestLevel(): number {
@@ -162,7 +163,7 @@ export class PoolSession {
   }
 
   start(mode: PoolMode, index = this.levelIndex): void {
-    this.state = this.newGame(mode, index);
+    this.state = this.createRack(mode, index);
   }
 
   restart(): void {
@@ -170,9 +171,25 @@ export class PoolSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts a brand-new run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.cheats = { guide: false, slow: false, noFoul: false };
+    this.start(this.state.mode, 1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.state.mode, this.levelIndex + 1);
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.start(this.state.mode, index);
+    this.practice = true;
+    this.cheated = true;
   }
 
   shoot(dx: number, dy: number, power: number, by: Side = 0): boolean {
@@ -281,8 +298,10 @@ export class PoolSession {
       s.reason = "Won via cheat.";
       s.msg = "Level cleared!";
       s.tone = "good";
-      this.unlockNext();
-      this.saveProgress();
+      if (!this.practice) {
+        this.unlockNext();
+        this.saveProgress();
+      }
       this.events.onHud?.();
       this.events.onEnd?.(this.result());
       return true;
@@ -306,8 +325,10 @@ export class PoolSession {
     s.msg = s.mode === "solo" ? "Level cleared!" : "You win!";
     s.tone = "good";
     this.sim = null;
-    this.unlockNext();
-    this.saveProgress();
+    if (!this.practice) {
+      this.unlockNext();
+      this.saveProgress();
+    }
     this.events.onHud?.();
     this.events.onEnd?.(this.result());
     return true;
@@ -330,13 +351,14 @@ export class PoolSession {
 
   /* ------------------------------- internals ------------------------------- */
 
-  private newGame(mode: PoolMode, level: number): PoolState {
+  private createRack(mode: PoolMode, level: number): PoolState {
     this.levelIndex = Math.max(1, Math.floor(level));
     const levelData: PoolLevelData = levelConfig(this.levelIndex, mode);
     const turn: Side = mode === "solo" ? 0 : this.random() < 0.5 ? 0 : 1;
     this.sim = null;
     this.assisted = false;
     this.cheated = false;
+    this.practice = false;
     this.bestThisRound = false;
     const toss =
       mode === "solo"
@@ -483,8 +505,8 @@ export class PoolSession {
           this.progress.bestLevel = s.level;
           this.bestThisRound = true;
         }
-        if (solo) this.unlockNext();
-        this.saveProgress();
+        if (solo && !this.practice) this.unlockNext();
+        if (!this.practice) this.saveProgress();
       }
     } else {
       s.phase = "aim";

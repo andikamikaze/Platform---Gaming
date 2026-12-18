@@ -174,6 +174,25 @@ export class WordleSession {
     else this.start();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progressValue = freshProgress();
+    saveProgress(this.progressValue, this.storage);
+    this.loadLevel(1);
+  }
+
+  /** Loads any level for practice; cheated so progress is never saved. */
+  cheatJump(levelNum: number): void {
+    this.loadLevel(levelNum);
+    const state = this.current;
+    if (!state) return;
+    state.cheated = true;
+    state.notice = "Practice run - progress is not saved.";
+    this.noticeCounter += 1;
+    state.noticeSeq = this.noticeCounter;
+    this.emit();
+  }
+
   next(): void {
     if (this.current) this.loadLevel(this.current.levelNum + 1);
     else this.start();

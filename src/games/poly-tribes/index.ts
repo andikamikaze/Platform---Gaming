@@ -1,4 +1,5 @@
 import type { GameDefinition } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { PolyTribesScene } from "./scene";
 
 /**
@@ -46,8 +47,10 @@ export const polyTribesGame: GameDefinition = {
       scenes: [scene],
       pause: (paused) => scene.setPaused(paused),
       restart: () => scene.restartLevel(),
+      newGame: () => scene.newGame(),
       help: () => scene.openHelp(),
       cheats: () => scene.openCheats(),
+      cheatLevels: (): CheatLevelNav => scene.cheatLevels(),
       destroy: () => scene.dispose(),
     };
   },

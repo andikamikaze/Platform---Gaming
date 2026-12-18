@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_INPUT,
+  FULL_CITY,
   HEAT,
   POI_DEFS,
-  RX,
-  RY,
-  T,
+  VEHICLES,
   WH,
   WW,
   addHeat,
@@ -13,24 +12,30 @@ import {
   copCount,
   damagePlayer,
   doUse,
+  driveVehicle,
   exportRun,
   fareCalc,
+  fire,
   genCity,
   hudSnapshot,
   importRun,
+  makeVehicle,
   missionForLevel,
   mulberry32,
   newGame,
+  pickZoom,
   raceReward,
   respawn,
   runCheatAction,
   sidePoints,
   solid,
+  spawnTraffic,
   startMission,
   stepGame,
   swapWeapon,
   tileAt,
   toggleCheat,
+  updatePlayer,
   useMedkit,
   wantedFromHeat,
 } from "./logic";
@@ -38,7 +43,7 @@ import type { GtaState } from "./logic";
 import { levelDataFor } from "./levels";
 
 function game(seed = 42, done = 0): GtaState {
-  return newGame(seed, done);
+  return newGame(seed, done, genCity(FULL_CITY));
 }
 
 describe("gta rules", () => {
@@ -66,19 +71,64 @@ describe("gta rules", () => {
     expect(raceReward(9)).toBe(60);
   });
 
-  it("builds the same city every time", () => {
-    const a = genCity();
-    const b = genCity();
+  it("builds the same organic city every time", () => {
+    const a = genCity(FULL_CITY);
+    const b = genCity(FULL_CITY);
     expect(a.buildings.length).toBe(b.buildings.length);
-    expect(Array.from(a.tiles)).toEqual(Array.from(b.tiles));
+    expect(a.roads.length).toBe(b.roads.length);
+    expect(a.props.length).toBeGreaterThan(0);
+    expect(Array.from(a.cells)).toEqual(Array.from(b.cells));
     expect(Object.keys(a.pois)).toHaveLength(Object.keys(POI_DEFS).length);
-    expect(tileAt(a, RX[0], 0)).toBe(0);
     expect(tileAt(a, -1, 0)).toBe(2);
     expect(tileAt(a, 0, -1)).toBe(2);
-    const building = a.buildings.find((entry) => !entry.park && entry.w > 40 && entry.h > 40);
+    const building = [...a.buildings].sort((l, r) => r.w * r.h - l.w * l.h)[0];
     if (!building) throw new Error("city has no buildings");
     expect(solid(a, building.x + building.w / 2, building.y + building.h / 2)).toBe(true);
-    expect(solid(a, RX[0] * T + T / 2, RY[0] * T + T / 2)).toBe(false);
+    const street = a.nodes.find((node) => !solid(a, node.x, node.y));
+    if (!street) throw new Error("city has no walkable node");
+    expect(solid(a, street.x, street.y)).toBe(false);
+    expect(a.cells.includes(4)).toBe(true);
+    // Every shop doorstep is reachable, never inside a wall or water.
+    for (const poi of Object.values(a.pois)) {
+      expect(solid(a, poi.dx, poi.dy), poi.label).toBe(false);
+    }
+  });
+
+  it("brakes harder with the handbrake", () => {
+    const st = game(41);
+    const spec = VEHICLES[0];
+    if (!spec) throw new Error("missing sedan");
+    const car = makeVehicle(st, spec, 600, 600, 0);
+    st.car = car;
+    car.spd = 200;
+    updatePlayer(st, 0.1, EMPTY_INPUT);
+    const coast = Math.abs(car.spd);
+    car.spd = 200;
+    updatePlayer(st, 0.1, { ...EMPTY_INPUT, fire: true });
+    expect(Math.abs(car.spd)).toBeLessThan(coast);
+  });
+
+  it("spawns traffic on the streets", () => {
+    const st = game(53);
+    const before = st.vehs.filter((v) => v.ai === "traffic").length;
+    spawnTraffic(st);
+    expect(st.vehs.filter((v) => v.ai === "traffic").length).toBeGreaterThan(before);
+  });
+
+  it("never leaves a driven car inside a wall", () => {
+    const st = game(52);
+    st.npcs = [];
+    const spec = VEHICLES[0];
+    if (!spec) throw new Error("missing sedan");
+    const node = st.city.nodes.find((n) => !solid(st.city, n.x, n.y));
+    if (!node) throw new Error("city has no road");
+    const car = makeVehicle(st, spec, node.x, node.y, 0);
+    st.car = car;
+    st.vehs = [car];
+    for (let i = 0; i < 180; i += 1) driveVehicle(st, car, 1, 0, 1 / 60);
+    expect(solid(st.city, car.x, car.y)).toBe(false);
+    expect(Number.isFinite(car.x)).toBe(true);
+    expect(Number.isFinite(car.y)).toBe(true);
   });
 
   it("produces deterministic random sequences", () => {
@@ -88,6 +138,22 @@ describe("gta rules", () => {
     const a = [first(), first(), first()];
     expect(a).toEqual([second(), second(), second()]);
     expect(a).not.toEqual([other(), other(), other()]);
+  });
+
+  it("keeps the camera zoom stable around the threshold", () => {
+    // The first pick uses the nearest whole step.
+    expect(pickZoom(1.86, null)).toBe(2);
+    expect(pickZoom(0.8, null)).toBe(1);
+    // Hysteresis: a small change must not flip an existing choice.
+    expect(pickZoom(1.94, 2)).toBe(2);
+    expect(pickZoom(1.46, 2)).toBe(2);
+    expect(pickZoom(1.86, 1)).toBe(2);
+    expect(pickZoom(1.55, 1)).toBe(1);
+    // Clearly past the midpoint switches.
+    expect(pickZoom(1.4, 2)).toBe(1);
+    expect(pickZoom(1.6, 1)).toBe(2);
+    expect(pickZoom(5, 1)).toBe(2);
+    expect(pickZoom(0.2, 2)).toBe(1);
   });
 
   it("creates a deterministic run for a seed", () => {
@@ -101,13 +167,23 @@ describe("gta rules", () => {
     expect(a.pickups.length).toBe(b.pickups.length);
   });
 
+  it("starts the player at the airport", () => {
+    const st = game(61);
+    expect(Math.hypot(st.px - st.city.airport.x, st.py - st.city.airport.y)).toBeLessThan(900);
+    expect(solid(st.city, st.px, st.py)).toBe(false);
+  });
+
   it("moves the player on foot and respects the map bounds", () => {
     const st = game(7);
     st.npcs = [];
     st.vehs = [];
     st.bullets = [];
-    st.px = RX[0] * T + T / 2;
-    st.py = RY[0] * T + T / 2;
+    const spot = st.city.nodes.find(
+      (node) => !solid(st.city, node.x, node.y) && !solid(st.city, node.x + 40, node.y),
+    );
+    if (!spot) throw new Error("city has no open street");
+    st.px = spot.x;
+    st.py = spot.y;
     const x0 = st.px;
     for (let i = 0; i < 10; i += 1) stepGame(st, 0.05, { ...EMPTY_INPUT, right: true });
     expect(st.px).toBeGreaterThan(x0);
@@ -142,15 +218,13 @@ describe("gta rules", () => {
   it("fires the equipped weapon and spends ammo", () => {
     const st = game(5);
     st.vehs = [];
-    st.npcs = [
-      { kind: "civ", x: st.px + 120, y: st.py, hp: 30, tx: st.px + 120, ty: st.py, cd: 0, flee: 0, col: "#fff" },
-    ];
+    st.npcs = [];
     st.dirX = 1;
     st.dirY = 0;
     st.cur = 1;
     st.ammo["pistol"] = 10;
     st.fireCd = 0;
-    stepGame(st, 0.05, { ...EMPTY_INPUT, fire: true });
+    fire(st);
     expect(st.ammo["pistol"]).toBe(9);
     expect(st.bullets).toHaveLength(1);
   });

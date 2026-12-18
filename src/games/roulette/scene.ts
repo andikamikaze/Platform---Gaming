@@ -25,6 +25,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   OUTSIDE_BETS,
   WHEEL_ORDER,
@@ -304,6 +305,18 @@ export class RouletteScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.clearTimers();
+    this.session.newGame();
+    this.chip = this.session.level.chips[0] ?? this.session.level.minBet;
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
@@ -311,6 +324,28 @@ export class RouletteScene extends Phaser.Scene {
     this.session.next();
     this.chip = this.session.level.chips[0] ?? this.session.level.minBet;
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.clearTimers();
+    this.session.cheatGoTo(index);
+    this.chip = this.session.level.chips[0] ?? this.session.level.minBet;
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: "Jumps are practice runs; progress and best scores are not saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------- cheat bridge ---------------------------- */

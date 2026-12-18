@@ -52,6 +52,7 @@ export class BeatMakerSession {
   score = 0;
 
   private progress: BeatMakerProgress;
+  private practice = false;
   private readonly events: BeatMakerEvents;
 
   constructor(events: BeatMakerEvents = {}) {
@@ -75,15 +76,26 @@ export class BeatMakerSession {
     return this.level.seq.length;
   }
 
-  startLevel(index: number): void {
-    this.levelIndex = clamp(Math.trunc(index), 1, Math.max(1, this.progress.unlocked));
+  startLevel(index: number, practice = false): void {
+    this.levelIndex = practice
+      ? clamp(Math.trunc(index), 1, CAMPAIGN_LEVELS + 9999)
+      : clamp(Math.trunc(index), 1, Math.max(1, this.progress.unlocked));
     this.level = levelConfig(this.levelIndex);
-    this.progress.lastLevel = this.levelIndex;
-    this.save();
+    if (!practice) {
+      this.progress.lastLevel = this.levelIndex;
+      this.save();
+    }
     this.seq = [];
     this.bpm = this.level.bpm || DEFAULT_BPM;
     this.cleared = false;
-    this.score = this.best;
+    this.practice = practice;
+    this.score = practice ? 0 : this.best;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.startLevel(index, true);
+    this.events.onHud?.();
   }
 
   /** Legacy restart: after a clear it advances, otherwise it clears the pads. */
@@ -96,6 +108,15 @@ export class BeatMakerSession {
     this.bpm = this.level.bpm || DEFAULT_BPM;
     this.cleared = false;
     this.score = this.best;
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.save();
+    this.campaignMode = true;
+    this.startLevel(1);
+    this.events.onHud?.();
   }
 
   nextLevel(): void {
@@ -183,14 +204,16 @@ export class BeatMakerSession {
     this.cleared = passed;
     const key = String(this.levelIndex);
     const previous = this.progress.bestScore[key] ?? 0;
-    const newBest = score > previous;
-    if (newBest) this.progress.bestScore[key] = score;
-    if (passed) {
-      this.progress.completed[key] = true;
-      if (this.progress.unlocked <= this.levelIndex) this.progress.unlocked = this.levelIndex + 1;
+    const newBest = !this.practice && score > previous;
+    if (!this.practice) {
+      if (newBest) this.progress.bestScore[key] = score;
+      if (passed) {
+        this.progress.completed[key] = true;
+        if (this.progress.unlocked <= this.levelIndex) this.progress.unlocked = this.levelIndex + 1;
+      }
+      this.progress.lastLevel = this.levelIndex;
+      this.save();
     }
-    this.progress.lastLevel = this.levelIndex;
-    this.save();
 
     const outcome: CheckOutcome = {
       level: this.levelIndex,
@@ -199,7 +222,7 @@ export class BeatMakerSession {
       passed,
       best: this.best,
       newBest,
-      campaignComplete: passed && this.levelIndex >= CAMPAIGN_LEVELS,
+      campaignComplete: passed && !this.practice && this.levelIndex >= CAMPAIGN_LEVELS,
     };
     this.events.onHud?.();
     this.events.onResult?.(outcome);

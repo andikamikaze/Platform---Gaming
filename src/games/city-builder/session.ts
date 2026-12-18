@@ -227,8 +227,25 @@ export class MiniCitySession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never records progress or bests. */
+  practice(index: number): void {
+    this.levelIndex = clampLevel(index);
+    this.ended = false;
+    this.paused = false;
+    this.match = this.buildMatch(this.levelIndex);
+    this.match.cheated = true;
+    this.events.onHud?.();
   }
 
   goto(index: number): void {

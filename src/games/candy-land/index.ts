@@ -36,6 +36,10 @@ class CandyLandGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   menu() {
     const setup = (kind: "vsBot" | "pass", seats: number) => () => {
       this.scene.setupGame(kind, seats);

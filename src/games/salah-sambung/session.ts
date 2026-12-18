@@ -80,6 +80,7 @@ export class SalahSambungSession {
   private currentNode = "";
   private typingLeftMs = 0;
   private progress: CampaignProgress;
+  private practice = false;
   private readonly events: SalahSambungEvents;
 
   constructor(events: SalahSambungEvents = {}) {
@@ -107,6 +108,7 @@ export class SalahSambungSession {
   }
 
   start(index: number): void {
+    this.practice = false;
     this.levelIndex = Math.max(1, Math.floor(index));
     this.chat = levelFor(this.levelIndex);
     this.messages = [];
@@ -118,8 +120,23 @@ export class SalahSambungSession {
     this.typingLeftMs = TYPING_MS;
   }
 
+  /** Loads any level for practice; endings never save progress. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+  }
+
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved campaign progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+    this.events.onChange?.();
   }
 
   next(): void {
@@ -191,6 +208,7 @@ export class SalahSambungSession {
   }
 
   private record(levelNum: number, ending: EndingType): void {
+    if (this.practice) return;
     if (levelNum >= this.progress.unlocked) this.progress.unlocked = levelNum + 1;
     this.progress.completed[String(levelNum)] = ending;
     this.progress.bestLevel = Math.max(this.progress.bestLevel, levelNum);

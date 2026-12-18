@@ -235,6 +235,13 @@ export class DragStripSession {
     this.load(this.levelIndex, true);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1, true);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1, true);
   }
@@ -243,6 +250,12 @@ export class DragStripSession {
     if (!this.canNavigate(index)) return false;
     this.load(index, true);
     return true;
+  }
+
+  /** Loads any level for practice; best ETs and unlocks are never saved. */
+  cheatGoTo(index: number): void {
+    this.load(Math.max(1, Math.floor(index)));
+    this.roundCheated = true;
   }
 
   /** Back to the vehicle picker on the current level. */

@@ -106,4 +106,31 @@ describe("paper-io session", () => {
     const session = new PaperIoSession();
     expect(Array.isArray(session.hint())).toBe(true);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const session = new PaperIoSession();
+    session.targetArea = 5;
+    claim(session, 100);
+    session.update(0.016);
+    expect(session.unlocked).toBe(2);
+    session.next();
+    expect(session.levelIndex).toBe(2);
+    session.toggleCheat("slow");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.cheatState.slow).toBe(false);
+    expect(session.phase).toBe("playing");
+
+    const stored = JSON.parse(store.get("gamespace.v2.paper-io") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+      current?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
+    expect(stored.current).toBe(1);
+  });
 });

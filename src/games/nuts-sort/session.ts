@@ -84,6 +84,7 @@ export class NutsSortSession {
   private pauseStart: number | null = null;
   private pauseTotal = 0;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: NutsSortEvents;
   private readonly now: () => number;
 
@@ -133,14 +134,28 @@ export class NutsSortSession {
     this.pauseStart = null;
     this.pauseTotal = 0;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Advances the clock; `externalPaused` covers shell pause and dialogs. */
@@ -250,13 +265,16 @@ export class NutsSortSession {
     const stars = starsFor(this.moves, this.level.par, this.level.moveLimit);
     this.earnedStars = stars;
     const key = String(this.levelIndex);
+    const practice = this.practice;
     const previousStars = this.progress.stars[key] ?? 0;
-    if (stars > previousStars) this.progress.stars[key] = stars;
     const previousBest = this.progress.bestMoves[key] ?? 0;
-    const best = previousBest === 0 || this.moves < previousBest;
-    if (best) this.progress.bestMoves[key] = this.moves;
-    if (this.levelIndex >= this.progress.unlocked) this.progress.unlocked = this.levelIndex + 1;
-    saveProgress(this.progress);
+    const best = !practice && (previousBest === 0 || this.moves < previousBest);
+    if (!practice) {
+      if (stars > previousStars) this.progress.stars[key] = stars;
+      if (best) this.progress.bestMoves[key] = this.moves;
+      if (this.levelIndex >= this.progress.unlocked) this.progress.unlocked = this.levelIndex + 1;
+      saveProgress(this.progress);
+    }
     this.events.onWin?.({
       level: this.levelIndex,
       moves: this.moves,

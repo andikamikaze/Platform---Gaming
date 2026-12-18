@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { type MobResult, MobSession, updateProgress } from "./session";
 
 describe("mob-control session", () => {
@@ -63,6 +64,38 @@ describe("mob-control session", () => {
     expect(session.levelIndex).toBe(3);
     session.next();
     expect(session.levelIndex).toBe(4);
+  });
+});
+
+describe("mob-control new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      "gamespace.v2.mob-control",
+      JSON.stringify({ schema: 1, unlocked: 12, bestLevel: 11, bestScore: 300 }),
+    );
+    const session = new MobSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestScore).toBe(300);
+    session.toggleCheat("rapid");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.cheats.rapid).toBe(false);
+    expect(session.sim.score[0]).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.mob-control") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });
 

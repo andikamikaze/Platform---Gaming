@@ -79,6 +79,7 @@ export class TripleSession {
 
   private progress: TripleProgress;
   private lastHudSec = -1;
+  private practice = false;
   private readonly events: TripleEvents;
 
   constructor(events: TripleEvents = {}) {
@@ -125,10 +126,24 @@ export class TripleSession {
     this.hintCards = [];
     this.shakeCards = [];
     this.lastHudSec = -1;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -335,9 +350,11 @@ export class TripleSession {
     this.reason = reason;
     this.selected = [];
     this.hintCards = [];
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    if (won) this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      if (won) this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
     this.events.onResult?.({
       level: this.levelIndex,

@@ -120,6 +120,7 @@ export class HoleIoSession {
   private input: HoleInput = { ...IDLE_INPUT };
   private frozen = false;
   private cheated = false;
+  private practice = false;
   private hudClock = 0;
   private headStartPending = true;
 
@@ -181,6 +182,14 @@ export class HoleIoSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.begin(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     const next = this.levelIndex + 1;
     this.start(this.canNavigate(next) ? next : this.levelIndex);
@@ -188,6 +197,12 @@ export class HoleIoSession {
 
   previous(): void {
     if (this.canNavigate(this.levelIndex - 1)) this.start(this.levelIndex - 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.begin(index, true);
+    this.events.onHud?.();
   }
 
   setDirection(dx: number, dy: number): void {
@@ -270,17 +285,21 @@ export class HoleIoSession {
     this.events.onHud?.();
   }
 
-  private begin(index: number): void {
-    const level = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
+  private begin(index: number, practice = false): void {
+    const wanted = Math.max(1, Math.floor(index) || 1);
+    const level = practice ? wanted : Math.max(1, Math.min(this.progress.unlocked, wanted));
     this.levelIndex = level;
-    this.progress.current = level;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.current = level;
+      saveProgress(this.progress);
+    }
 
     this.level = levelConfig(level);
     this.game = newGame(this.level.seed, { level: this.level, levelNumber: level });
     this.input = { ...IDLE_INPUT };
     for (const key of CHEAT_KEYS) this.cheatState[key] = false;
     this.cheated = false;
+    this.practice = practice;
     this.phase = "playing";
     this.lastResult = null;
     this.hudClock = 0;
@@ -295,9 +314,9 @@ export class HoleIoSession {
     const score = this.score;
     const ranking = rankHoles(g.holes);
     const rank = ranking.indexOf(0) + 1;
-    const best = !this.cheated && score > this.progress.bestScore;
+    const best = !this.cheated && !this.practice && score > this.progress.bestScore;
 
-    if (!this.cheated) {
+    if (!this.cheated && !this.practice) {
       if (won) {
         this.progress.unlocked = Math.max(
           this.progress.unlocked,
@@ -306,7 +325,7 @@ export class HoleIoSession {
       }
       if (score > this.progress.bestScore) this.progress.bestScore = score;
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     const endless = this.levelIndex > CAMPAIGN_LEVELS;
     const title = won
@@ -331,7 +350,7 @@ export class HoleIoSession {
       wave: g.wave,
       rank,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || this.practice,
       endless,
       campaignComplete: won && this.levelIndex >= CAMPAIGN_LEVELS,
     };

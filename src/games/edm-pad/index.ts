@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { EdmPadOnline } from "./online-controller";
 import type { EdmPadOnlineAction, EdmPadOnlineState } from "./online";
@@ -43,6 +43,10 @@ class EdmPadGame implements GameInstance {
     this.scene.restart();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.hideDialog("cheats");
     this.shell.showDialog("help", {
@@ -76,6 +80,10 @@ class EdmPadGame implements GameInstance {
         ),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

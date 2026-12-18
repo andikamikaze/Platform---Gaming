@@ -79,6 +79,14 @@ function loadProgress(): Progress {
   return { schema: SCHEMA, fastestWin: null, wins: 0 };
 }
 
+function saveProgress(progress: Progress): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function seatDisplayName(kind: SeatKind, index: number, setup: SetupKind): string {
   if (setup === "vsBot") {
     if (index === 0) return "You";
@@ -157,6 +165,15 @@ export class CandyLandSession {
 
   restart(seed?: number): void {
     this.setup(this.setupKind, this.seatCount, seed);
+  }
+
+  /** Pause menu: wipes saved wins and deals a fresh board. */
+  newGame(): void {
+    this.progress = { schema: SCHEMA, fastestWin: null, wins: 0 };
+    saveProgress(this.progress);
+    this.cheated = false;
+    this.cheats = { forceCard: null, stickyShield: false };
+    this.restart();
   }
 
   private drawFromDeck(): CandyCard {
@@ -256,19 +273,15 @@ export class CandyLandSession {
   private settle(): void {
     if (this.settled) return;
     this.settled = true;
-    try {
-      this.progress.wins += 1;
-      const winner = this.seats[this.winner as number];
-      if (winner && !this.cheated) {
-        const draws = winner.draws;
-        if (this.progress.fastestWin === null || draws < this.progress.fastestWin) {
-          this.progress.fastestWin = draws;
-        }
+    this.progress.wins += 1;
+    const winner = this.seats[this.winner as number];
+    if (winner && !this.cheated) {
+      const draws = winner.draws;
+      if (this.progress.fastestWin === null || draws < this.progress.fastestWin) {
+        this.progress.fastestWin = draws;
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.progress));
-    } catch {
-      /* storage unavailable */
     }
+    saveProgress(this.progress);
   }
 
   /* ------------------------------- cheats ---------------------------------- */

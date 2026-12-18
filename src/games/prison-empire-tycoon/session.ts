@@ -145,18 +145,34 @@ export class PrisonSession {
     return !this.paused && this.state.result === null;
   }
 
-  start(index: number): void {
+  start(index: number, practice = false): void {
     this.levelIndex = clampLevel(index);
     this.state = createPrisonState(levelConfig(this.levelIndex));
     this.ended = false;
     this.paused = false;
-    this.progress.current = this.levelIndex;
-    saveProgress(this.progress);
+    if (practice) {
+      this.state.cheated = true;
+    } else {
+      this.progress.current = this.levelIndex;
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatLoad(index: number): void {
+    this.start(index, true);
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {

@@ -157,3 +157,25 @@ describe("catan session play", () => {
     expect(session.result?.vp[session.result.winner]).toBeGreaterThanOrEqual(8);
   }, 120_000);
 });
+
+describe("catan session new game", () => {
+  it("starts a brand-new default match", () => {
+    const session = seeded("pass", 4);
+    session.turn = 2;
+    session.forceRoll = 7;
+    session.cheated = true;
+    session.winner = 1;
+
+    session.newGame();
+    expect(session.setupKind).toBe("vsBot");
+    expect(session.seatCount).toBe(3);
+    expect(session.seats).toHaveLength(3);
+    expect(session.phase).toBe("setup");
+    expect(session.turn).toBe(0);
+    expect(session.setupQueue).toEqual([0, 1, 2, 2, 1, 0]);
+    expect(session.forceRoll).toBeNull();
+    expect(session.cheated).toBe(false);
+    expect(session.winner).toBeNull();
+    expect(session.result).toBeNull();
+  });
+});

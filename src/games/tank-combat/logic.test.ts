@@ -10,25 +10,23 @@ import {
   applyCheat,
   beginBattle,
   beginRun,
-  botFire,
-  botManeuver,
   buildEnemies,
   createRun,
   effDamage,
   findSolution,
   fire,
-  fireShot,
   genWave,
   isLevelSolvable,
   levelProblems,
   makeProjs,
+  moveZone,
   pickTank,
   placeMix,
   playerStats,
-  resolveShot,
   rng,
   setPose,
   simulateShot,
+  stepCombat,
   toggleCheat,
   type EnemyPlan,
   type TankCombatLevel,
@@ -52,9 +50,6 @@ function battleState(level: TankCombatLevel = TEST_LEVEL, veh: "light" | "medium
   expect(pickTank(state, veh)).toBe(true);
   expect(beginRun(state, level, rng(11))).toBe(true);
   expect(beginBattle(state)).toBe(true);
-  // Pin the turn so the rules tests do not depend on the coin toss.
-  state.turn = 0;
-  state.turnStartX = state.player?.x ?? 0;
   return state;
 }
 
@@ -204,90 +199,91 @@ describe("tank-combat combat flow", () => {
     expect(state.phase).toBe("battle");
   });
 
-  it("fires, resolves and damages the enemy", () => {
+  it("fires on reload and damages the enemy when the live shell lands", () => {
     const state = battleState();
+    for (const e of state.enemies) e.cd = 999; // hold enemy fire while aiming
     aimAtFirstEnemy(state);
     const enemy = state.enemies[0];
     if (!enemy) throw new Error("missing enemy");
     const hpBefore = enemy.hp;
-    fire(state);
-    expect(state.phase).toBe("flight");
-    expect(state.shot?.side).toBe(0);
-    resolveShot(state);
+    expect(fire(state)).toBe(true);
+    expect(state.shots).toHaveLength(1);
+    expect(state.shots[0]?.side).toBe(0);
+    expect(fire(state)).toBe(false); // still reloading
+    const rand = rng(3);
+    for (let i = 0; i < 240 && state.shots.length > 0; i += 1) stepCombat(state, 1 / 60, rand);
     expect(enemy.hp).toBeLessThan(hpBefore);
-    expect(state.shot).toBeNull();
+    expect(state.shots).toHaveLength(0);
     expect(state.fx).not.toBeNull();
   });
 
   it("clears the level when every enemy is destroyed", () => {
     const state = battleState();
+    for (const e of state.enemies) e.cd = 999;
     const enemy = state.enemies[0];
     if (!enemy) throw new Error("missing enemy");
     enemy.hp = 1;
     state.cheats.onehit = true;
     aimAtFirstEnemy(state);
     fire(state);
-    resolveShot(state);
+    const rand = rng(3);
+    for (let i = 0; i < 240 && state.phase === "battle"; i += 1) stepCombat(state, 1 / 60, rand);
     expect(state.phase).toBe("clear");
     expect(state.score).toBeGreaterThan(0);
     expect(state.waveInfo?.bonus).toBe(100 + state.wave * 25);
   });
 
   it("loses when the player tank is destroyed, unless god mode absorbs it", () => {
+    const incoming = (x: number): { id: number; side: 1; projs: { x: number; y: number; vx: number; vy: number; g: number }[]; dmg: number; oneHit: boolean; slow: boolean } => ({
+      id: 999,
+      side: 1,
+      projs: [{ x: x - 10, y: GROUND - 24, vx: 120, vy: 0, g: 1 }],
+      dmg: 500,
+      oneHit: false,
+      slow: false,
+    });
+
     const state = battleState();
+    for (const e of state.enemies) e.cd = 999;
     const player = state.player;
-    const enemy = state.enemies[0];
-    if (!player || !enemy) throw new Error("missing tank");
-    state.turn = 1;
-    const sol = findSolution(-1, enemy.type, player.x, GROUND - 24, 24, [Math.max(200, player.x + 150), ZONE[1][1]]);
-    expect(sol).not.toBeNull();
-    if (!sol) return;
-    enemy.x = sol.x;
-    enemy.aim = sol.aim;
+    if (!player) throw new Error("missing tank");
     player.hp = 1;
-    fireShot(state, 1);
-    resolveShot(state);
+    state.shots.push(incoming(player.x));
+    stepCombat(state, 1 / 60, rng(7));
     expect(state.phase).toBe("over");
     expect(state.winner).toBe(1);
 
     const guarded = battleState();
+    for (const e of guarded.enemies) e.cd = 999;
     const gp = guarded.player;
-    const ge = guarded.enemies[0];
-    if (!gp || !ge) throw new Error("missing tank");
+    if (!gp) throw new Error("missing tank");
     guarded.cheats.god = true;
-    guarded.turn = 1;
-    const gsol = findSolution(-1, ge.type, gp.x, GROUND - 24, 24, [Math.max(200, gp.x + 150), ZONE[1][1]]);
-    if (!gsol) throw new Error("no enemy solution");
-    ge.x = gsol.x;
-    ge.aim = gsol.aim;
     gp.hp = 1;
-    fireShot(guarded, 1);
-    resolveShot(guarded);
+    guarded.shots.push(incoming(gp.x));
+    stepCombat(guarded, 1 / 60, rng(7));
     expect(guarded.phase).toBe("battle");
     expect(gp.hp).toBe(1);
   });
 
-  it("clamps movement to the fuel budget and the driving zone", () => {
+  it("drives freely inside the battlefield zone", () => {
     const state = battleState();
     const player = state.player;
     if (!player) throw new Error("missing player");
-    state.turnStartX = player.x;
-    const fuel = TANKS[player.veh].fuel;
     setPose(state, player.x + 10_000, 0.5);
-    expect(player.x).toBeLessThanOrEqual(state.turnStartX + fuel);
+    expect(player.x).toBe(moveZone(state, 0)[1]);
     expect(player.aim).toBe(0.5);
     setPose(state, player.x, 99);
     expect(player.aim).toBe(AIM_MAX);
   });
 
-  it("runs the bot maneuver and shot", () => {
+  it("lets each enemy reload and fire on its own clock", () => {
     const state = battleState();
-    state.turn = 1;
-    botManeuver(state);
-    botFire(state, rng(7));
-    const turnAfter: number = state.turn;
-    expect(state.phase === "flight" || turnAfter === 0).toBe(true);
-    if (state.phase === "flight") expect(state.shot?.side).toBe(1);
+    const enemy = state.enemies[0];
+    if (!enemy) throw new Error("missing enemy");
+    enemy.cd = 0;
+    stepCombat(state, 1 / 60, rng(7));
+    expect(state.shots.some((shot) => shot.side === 1)).toBe(true);
+    expect(enemy.cd).toBeGreaterThan(0);
   });
 
   it("applies cheat toggles, healing and bonus score", () => {

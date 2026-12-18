@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { colorOf, generateRound } from "./logic";
 import { levelConfig } from "./levels";
@@ -27,6 +27,10 @@ class ReflexRaceGame implements GameInstance {
 
   restart(): void {
     this.scene.restartMatch();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -62,6 +66,10 @@ class ReflexRaceGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

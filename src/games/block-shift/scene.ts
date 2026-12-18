@@ -24,6 +24,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   type BlockShiftMode,
   type PieceDef,
@@ -321,6 +322,19 @@ export class BlockShiftScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.shell.setPaused(false);
+    this.cancelDrag();
+    this.clearStatus();
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
   goLevel(delta: number): void {
     const target = this.session.levelIndex + delta;
     if (target < 1) return;
@@ -335,6 +349,28 @@ export class BlockShiftScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelDrag();
+    this.clearStatus();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVEL_COUNT} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
+  }
+
   jumpToMode(mode: BlockShiftMode): void {
     const entry = blockShiftCampaign.levels.find((level) => level.data.mode === mode);
     if (!entry) return;
@@ -344,7 +380,7 @@ export class BlockShiftScene extends Phaser.Scene {
     }
     this.shell.hideDialog("cheats");
     this.shell.hideDialog("result");
-    this.session.load(entry.index);
+    this.session.cheatJump(entry.index);
     this.clearStatus();
     this.renderAll();
     this.updateHud();

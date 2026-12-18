@@ -19,6 +19,16 @@ describe("tetris session", () => {
     expect(hud).toBe(0);
   });
 
+  it("slides the piece to a hovered column", () => {
+    const session = new TetrisSession();
+    forceSingleBlock(session, 4, 0);
+    expect(session.slideTo(0, 0)).toBe(true);
+    expect(session.players[0].piece?.x).toBe(0);
+    expect(session.slideTo(0, 9)).toBe(true);
+    expect(session.players[0].piece?.x).toBe(9);
+    expect(session.slideTo(0, 9)).toBe(false);
+  });
+
   it("clears a line, scores it and spawns the next piece", () => {
     const session = new TetrisSession();
     fillBottomRowExcept(session, 0);
@@ -82,6 +92,20 @@ describe("tetris session", () => {
     expect(session.cheated).toBe(true);
   });
 
+  it("clears every occupied row through the clear-all cheat", () => {
+    const session = new TetrisSession();
+    const player = session.players[0];
+    for (const row of player.board) row.fill(null);
+    player.board[18] = Array.from({ length: COLS }, () => ({ t: "G" as const }));
+    player.board[19] = Array.from({ length: COLS }, () => ({ t: "G" as const }));
+    expect(session.cheatAction("clearAll")).toBe(true);
+    expect(player.clearing).toEqual([18, 19]);
+    session.update(250);
+    expect(player.board.every((row) => row.every((cell) => !cell))).toBe(true);
+    expect(player.lines).toBe(0);
+    expect(session.cheated).toBe(true);
+  });
+
   it("runs a VS Bot duel with two boards and a working bot", () => {
     const session = new TetrisSession({}, { random: () => 0.5 });
     session.setMode("duel");
@@ -103,6 +127,29 @@ describe("tetris session", () => {
     expect(plan?.pieceId).toBe(session.players[0].piece?.id);
     expect(plan?.x).toBeGreaterThanOrEqual(-3);
     expect(plan?.x).toBeLessThan(COLS);
+  });
+
+  it("wipes progress and returns to level 1 on new game", () => {
+    const session = new TetrisSession();
+    session.players[0].linesLevel = session.goal - 1;
+    fillBottomRowExcept(session, 0);
+    forceSingleBlock(session, 0, 18);
+    session.hardDrop(0);
+    session.update(100);
+    session.update(250);
+    expect(session.unlocked).toBe(2);
+    expect(session.bestScore).toBeGreaterThan(0);
+    session.setMode("duel");
+    expect(session.twoBoards).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.twoBoards).toBe(false);
+    expect(session.players[0].score).toBe(0);
   });
 
   it("returns to solo mode after a duel", () => {

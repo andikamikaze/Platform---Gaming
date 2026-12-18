@@ -25,6 +25,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   DIRECTIONS,
@@ -310,15 +311,38 @@ export class PusherScene extends Phaser.Scene {
     this.rebuild();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("levels");
+    this.session.newGame();
+    this.rebuild();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
     this.rebuild();
   }
 
-  loadLevel(index: number): void {
-    this.session.load(index);
+  loadLevel(index: number, practice = false): void {
+    if (practice) this.session.cheatLoad(index);
+    else this.session.load(index);
     this.rebuild();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level, true),
+      next: () => this.loadLevel(session.levelIndex + 1, true),
+      prev: () => this.loadLevel(session.levelIndex - 1, true),
+    };
   }
 
   setPaused(paused: boolean): void {

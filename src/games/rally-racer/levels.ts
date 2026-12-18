@@ -6,12 +6,20 @@
  */
 import { defineCampaign, getLevel, staticLevels } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";
-import { CAMPAIGN_LEVELS, type RallyLevelData } from "./logic";
+import {
+  CAMPAIGN_LEVELS,
+  RALLY_STYLES,
+  RALLY_THEMES,
+  type RallyLevelData,
+  type RallyStyle,
+  type RallyTheme,
+  type SurfaceMode,
+} from "./logic";
 
 export { CAMPAIGN_LEVELS };
 
 /* Ported verbatim from Gaming/rally-racer.js (100 handcrafted stages). */
-const LEGACY_LEVELS: readonly RallyLevelData[] = [
+const LEGACY_STAGE_TABLE: readonly RallyLevelData[] = [
   { id: 1, name: "Debut Aspal", seed: "RR-001", surface: "asphalt", laps: 1, pace: 1.55, rivals: 0, skill: 0.5, damage: false, notes: false },
   { id: 2, name: "Tikungan Pertama", seed: "RR-002", surface: "asphalt", laps: 1, pace: 1.54, rivals: 0, skill: 0.51, damage: false, notes: false },
   { id: 3, name: "Gas Awal", seed: "RR-003", surface: "asphalt", laps: 1, pace: 1.53, rivals: 0, skill: 0.52, damage: false, notes: false },
@@ -115,18 +123,61 @@ const LEGACY_LEVELS: readonly RallyLevelData[] = [
 ];
 
 /**
+ * Layout and scenery per stage, derived from the stage surface and index so
+ * the verbatim stage table above stays untouched: asphalt stages favour fast
+ * circuit/sprint layouts on highways or villages, gravel and dirt stages get
+ * winding mountain/forest roads, mixed stages rotate through everything.
+ */
+const STYLES_BY_SURFACE: Record<SurfaceMode, readonly RallyStyle[]> = {
+  mixed: RALLY_STYLES,
+  single: RALLY_STYLES,
+  asphalt: ["circuit", "sprint"],
+  gravel: ["winding", "technical"],
+  dirt: ["technical", "winding"],
+  mud: ["technical", "winding"],
+  snow: ["circuit"],
+};
+
+const THEMES_BY_SURFACE: Record<SurfaceMode, readonly RallyTheme[]> = {
+  mixed: RALLY_THEMES,
+  single: RALLY_THEMES,
+  asphalt: ["fields", "highway", "village"],
+  gravel: ["forest", "mountain"],
+  dirt: ["mountain", "desert", "forest"],
+  mud: ["forest"],
+  snow: ["fields", "mountain"],
+};
+
+export function stageExtras(level: RallyLevelData): { style: RallyStyle; theme: RallyTheme } {
+  const styles = STYLES_BY_SURFACE[level.surface] ?? RALLY_STYLES;
+  const themes = THEMES_BY_SURFACE[level.surface] ?? RALLY_THEMES;
+  const position = Math.max(0, level.id - 1);
+  return {
+    style: styles[position % styles.length] ?? "circuit",
+    theme: themes[position % themes.length] ?? "fields",
+  };
+}
+
+const LEGACY_LEVELS: readonly RallyLevelData[] = LEGACY_STAGE_TABLE.map((level) => ({
+  ...level,
+  ...stageExtras(level),
+}));
+
+/**
  * Level 101+ · deterministic endless stage generator (seed = level number).
  * Ported from Gaming/rally-racer.js generateEndlessLevel.
  */
 export function generateEndlessLevel(levelNum: number): RallyLevelData {
   const n = Math.max(CAMPAIGN_LEVELS + 1, Math.floor(levelNum) || CAMPAIGN_LEVELS + 1);
   const tier = n - CAMPAIGN_LEVELS;
-  const surfaces = ["mixed", "asphalt", "gravel", "snow", "dirt"] as const;
+  const surfaces = ["mixed", "asphalt", "gravel", "snow", "dirt", "mud"] as const;
   return {
     id: n,
     name: `Endless Stage ${tier}`,
     seed: `RR-E${n}`,
     surface: surfaces[tier % surfaces.length] ?? "mixed",
+    style: RALLY_STYLES[tier % RALLY_STYLES.length] ?? "circuit",
+    theme: RALLY_THEMES[(tier * 2 + 1) % RALLY_THEMES.length] ?? "fields",
     laps: 1,
     pace: Math.max(1, 1.05 - tier * 0.0025),
     rivals: Math.min(5, 3 + Math.floor(tier / 4)),

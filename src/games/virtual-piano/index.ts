@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlinePianoAction, OnlinePianoState } from "./online";
 import { VirtualPianoOnline } from "./online-controller";
@@ -35,6 +35,11 @@ class VirtualPianoGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.online) return;
+    this.scene.newGame();
   }
 
   help(): void {
@@ -74,6 +79,20 @@ class VirtualPianoGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.online) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

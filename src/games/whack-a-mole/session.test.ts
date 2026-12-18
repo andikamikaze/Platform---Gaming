@@ -1,10 +1,11 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
 import { HIT_POINTS, buildAutoPlan, hitWindow, waveDuration } from "./logic";
 import { WhackAMoleSession, type LevelResult } from "./session";
 
 describe("whack-a-mole session", () => {
   beforeEach(() => {
-    globalThis.localStorage?.clear();
+    localStorage.clear();
   });
 
   it("scores a mole whack on the wave clock", () => {
@@ -54,5 +55,30 @@ describe("whack-a-mole session", () => {
     expect(results[0]?.won).toBe(true);
     expect(results[0]?.final).toBe(false);
     expect(session.unlocked).toBe(Math.max(startUnlocked, startLevel + 1));
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.whack-a-mole",
+      JSON.stringify({ schema: 1, unlocked: 6, bestScore: 1200, seenHelp: true }),
+    );
+    const session = new WhackAMoleSession();
+    expect(session.levelIndex).toBe(6);
+    expect(session.bestScore).toBe(1200);
+    session.addScore(300);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.waveState.elapsed).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.whack-a-mole") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

@@ -173,6 +173,21 @@ export class RoadCrossingSession {
     return true;
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = emptyCheats();
+    this.hintOn = false;
+    this.load(1, true);
+  }
+
+  /** Loads any level for practice; the race never saves progress or best rows. */
+  cheatGoTo(index: number): void {
+    this.load(Math.max(1, Math.floor(index)), true);
+    this.run.cheatsUsed = true;
+  }
+
   /** Leaves the intro overlay and starts the 3-2-1 countdown. */
   begin(): void {
     this.run.beginCountdown();

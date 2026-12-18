@@ -33,7 +33,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   MAX_LEVEL,
@@ -69,7 +69,7 @@ import {
 } from "./logic";
 import type { City, PolyAction, PolyState, Unit } from "./logic";
 import { LEGACY_LEVEL_COUNT, levelFor } from "./levels";
-import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel } from "./session";
+import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel, resetProgress } from "./session";
 import type { CampaignProgress } from "./session";
 
 /** Bottom strip kept clear for the shared touch pad. */
@@ -256,6 +256,7 @@ export class PolyTribesScene extends Phaser.Scene {
   private panY = 0;
   private paused = false;
   private resultShown = false;
+  private practice = false;
   private botClock = 0;
   private hudClock = 0;
   private dirty = true;
@@ -382,6 +383,12 @@ export class PolyTribesScene extends Phaser.Scene {
     this.startLevel(this.levelIndex);
   }
 
+  /** Pause menu: wipe campaign progress and start over at level 1. */
+  newGame(): void {
+    resetProgress(this.progress);
+    this.startLevel(1);
+  }
+
   nextLevel(): void {
     this.startLevel(this.levelIndex + 1);
   }
@@ -416,12 +423,6 @@ export class PolyTribesScene extends Phaser.Scene {
             this.shell.hideDialog("cheats");
             this.useHint();
           }),
-          cheatAction("previous", "Previous level", () => this.startLevel(this.levelIndex - 1)),
-          cheatAction("next", "Next level", () => this.startLevel(this.levelIndex + 1)),
-          cheatAction("pick", "Pick level...", () => {
-            this.shell.hideDialog("cheats");
-            this.openLevelPicker();
-          }),
           cheatAction("retry", "Retry level", () => this.restartLevel()),
         ]),
       ],
@@ -440,9 +441,26 @@ export class PolyTribesScene extends Phaser.Scene {
     return newState(levelFor(index));
   }
 
-  private startLevel(index: number): void {
+  /** Loads any level for practice; the run never saves progress or bests. */
+  loadLevel(index: number): void {
+    this.startLevel(index, true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    return {
+      level: this.levelIndex,
+      hint: `Levels 1-${LEGACY_LEVEL_COUNT} campaign, ${LEGACY_LEVEL_COUNT + 1}+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(this.levelIndex + 1),
+      prev: () => this.loadLevel(this.levelIndex - 1),
+    };
+  }
+
+  private startLevel(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.state = this.buildLevel(this.levelIndex);
+    this.practice = practice;
     this.selected = null;
     this.cityPick = null;
     this.cursor = { x: 1, y: 1 };
@@ -453,7 +471,7 @@ export class PolyTribesScene extends Phaser.Scene {
     this.zoomIdx = 0;
     this.panX = 0;
     this.panY = 0;
-    rememberLevel(this.progress, this.levelIndex);
+    if (!practice) rememberLevel(this.progress, this.levelIndex);
     for (const name of ["result", "city", "tech", "levels", "help", "cheats"]) {
       this.shell.hideDialog(name);
     }
@@ -470,8 +488,10 @@ export class PolyTribesScene extends Phaser.Scene {
     this.resultShown = true;
     const me = 0;
     const won = st.winner === me;
-    if (won) recordWin(this.progress, this.levelIndex, scoreOf(st, me));
-    else recordLoss(this.progress, this.levelIndex);
+    if (!this.practice) {
+      if (won) recordWin(this.progress, this.levelIndex, scoreOf(st, me));
+      else recordLoss(this.progress, this.levelIndex);
+    }
     const best = bestFor(this.progress, this.levelIndex);
     const body = h("div", {});
     body.append(h("p", { text: st.reason || (won ? "You won the war." : "Your capital has fallen.") }));

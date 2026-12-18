@@ -30,21 +30,30 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
+  BOSS_LABELS,
   COMBO_NEED,
+  DIFFICULTIES,
+  DIFFICULTY_KEYS,
   FOE_TYPES,
   GROUND_Y,
+  PARRY_WINDOW,
+  POWER_LABELS,
   VIEW_H,
   VIEW_W,
   WEAPONS,
   clamp,
+  rankFor,
+  type BoonKey,
   type CheatAction,
   type CheatKey,
   type FoeKind,
   type FoeState,
   type InputState,
   type PlayerState,
+  type PowerKey,
   type SimEvent,
   type WeaponKey,
 } from "./logic";
@@ -95,13 +104,27 @@ const FOE_SKIN: Record<FoeKind, number> = {
   punk: VGA.red,
   slinger: VGA.yellow,
   brute: VGA.magenta,
+  shield: VGA.blue,
+  ninja: VGA.green,
   boss: VGA.white,
 };
 const FOE_SHADE: Record<FoeKind, number> = {
   punk: VGA.maroon,
   slinger: VGA.olive,
   brute: VGA.purple,
+  shield: MIX.deepNavy,
+  ninja: MIX.deepGreen,
   boss: VGA.silver,
+};
+
+/** Colorblind-safe alternate palette (blue/orange/white/purple/yellow). */
+const CB_FOE_SKIN: Record<FoeKind, number> = {
+  punk: VGA.yellow,
+  slinger: VGA.blue,
+  brute: VGA.white,
+  shield: VGA.cyan,
+  ninja: VGA.magenta,
+  boss: VGA.red,
 };
 
 const WEAPON_SKIN: Record<WeaponKey, { shaft: number; glint: number }> = {
@@ -109,7 +132,25 @@ const WEAPON_SKIN: Record<WeaponKey, { shaft: number; glint: number }> = {
   pipe: { shaft: VGA.gray, glint: VGA.silver },
   knife: { shaft: VGA.silver, glint: VGA.white },
   sword: { shaft: VGA.silver, glint: VGA.white },
+  nunchaku: { shaft: MIX.brownLight, glint: VGA.silver },
+  sledge: { shaft: VGA.gray, glint: VGA.white },
 };
+
+const POWER_COLOR: Record<PowerKey, number> = {
+  shield: VGA.cyan,
+  speed: VGA.lime,
+  power: VGA.magenta,
+  bomb: VGA.red,
+  gem: VGA.yellow,
+};
+
+/** Player skins unlocked through achievements (index 0 is always free). */
+export const SKINS = [
+  { name: "Neon", color: VGA.cyan, shade: MIX.deepTeal },
+  { name: "Lime", color: VGA.lime, shade: MIX.deepGreen },
+  { name: "Gold", color: VGA.yellow, shade: MIX.deepOlive },
+  { name: "Crimson", color: VGA.red, shade: VGA.maroon },
+] as const;
 
 /** 8x8 title-bar icon: a stickman on guard. */
 const TITLE_ICON = [
@@ -188,15 +229,101 @@ interface Box {
   h: number;
 }
 
+export type ActionId = "left" | "right" | "jump" | "attack" | "special" | "guard";
+
+export interface KeyMap {
+  left: string[];
+  right: string[];
+  jump: string[];
+  attack: string[];
+  special: string[];
+  guard: string[];
+}
+
+export const DEFAULT_KEYS: KeyMap = {
+  left: ["KeyA", "ArrowLeft"],
+  right: ["KeyD", "ArrowRight"],
+  jump: ["KeyW", "ArrowUp", "Space"],
+  attack: ["KeyJ", "KeyZ"],
+  special: ["KeyK", "KeyX"],
+  guard: ["ShiftLeft", "ShiftRight", "KeyL"],
+};
+
+export interface BeatEmUpOptions {
+  shake: boolean;
+  numbers: boolean;
+  sparks: boolean;
+  colorblind: boolean;
+  keys: KeyMap;
+}
+
+export const DEFAULT_OPTIONS: BeatEmUpOptions = {
+  shake: true,
+  numbers: true,
+  sparks: true,
+  colorblind: false,
+  keys: DEFAULT_KEYS,
+};
+
+export const OPTIONS_STORAGE_KEY = "gamespace.v2.stickman-beat-em-up.options";
+
+/** Keys the shell owns; rebinding cannot take them. */
+const RESERVED_KEYS = new Set(["KeyH", "KeyC", "KeyM", "KeyB", "KeyR", "KeyO", "Tab", "Enter", "Escape"]);
+
+/** Short human label for a KeyboardEvent.code. */
+export function keyLabel(code: string): string {
+  if (code === "ShiftLeft" || code === "ShiftRight") return "SHIFT";
+  if (code === "Space") return "SPACE";
+  return code.replace(/^Key/, "").replace(/^Arrow/, "").replace(/^Digit/, "") || code;
+}
+
+function loadOptions(): BeatEmUpOptions {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(OPTIONS_STORAGE_KEY) ?? "null") as Record<string, unknown> | null;
+    if (!raw || typeof raw !== "object") return { ...DEFAULT_OPTIONS, keys: { ...DEFAULT_KEYS } };
+    const keys = { ...DEFAULT_KEYS };
+    const stored = raw.keys as Partial<Record<ActionId, unknown>> | undefined;
+    if (stored && typeof stored === "object") {
+      for (const action of Object.keys(DEFAULT_KEYS) as ActionId[]) {
+        const value = stored[action];
+        if (Array.isArray(value)) {
+          const codes = value.filter((code): code is string => typeof code === "string" && code.length > 0);
+          if (codes.length) keys[action] = codes;
+        }
+      }
+    }
+    return {
+      shake: raw.shake !== false,
+      numbers: raw.numbers !== false,
+      sparks: raw.sparks !== false,
+      colorblind: raw.colorblind === true,
+      keys,
+    };
+  } catch {
+    return { ...DEFAULT_OPTIONS, keys: { ...DEFAULT_KEYS } };
+  }
+}
+
 export interface BeatEmUpSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
   onLevels: () => void;
+  onMenu: () => void;
+  onBoons: () => void;
 }
 
 function hash01(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
+}
+
+/** System reduced-motion preference, safe in headless tests. */
+function motionReduced(): boolean {
+  try {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
 }
 
 function part(partial: Partial<Part> & { kind: PartKind }): Part {
@@ -358,6 +485,11 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
   private padVisible = false;
   private muted = false;
 
+  /** Player-facing accessibility/feedback options (persisted locally). */
+  readonly options: BeatEmUpOptions = loadOptions();
+  private rebindAction: ActionId | null = null;
+  private padPrev = { jump: false, special: false };
+
   private parts: Part[] = [];
   private floaters: Floater[] = [];
   private gateAnim = new Map<number, number>();
@@ -448,7 +580,7 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       .setOrigin(0, 0.5)
       .setDepth(4);
     this.hintText = this.add
-      .text(0, 0, "A/D MOVE \u00b7 J HIT \u00b7 K SP \u00b7 H HELP", pixelTextStyle(12, hex(MIX.inkMuted)))
+      .text(0, 0, "A/D MOVE \u00b7 J HIT \u00b7 K SP \u00b7 SHIFT GUARD \u00b7 H HELP", pixelTextStyle(12, hex(MIX.inkMuted)))
       .setOrigin(1, 0.5)
       .setDepth(4);
     for (let i = 0; i < 16; i += 1) {
@@ -499,7 +631,7 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       this.pending.jump = false;
       this.pending.special = false;
       this.specialPulse = false;
-      for (const control of ["left", "right", "up", "down", "jump", "attack", "special"]) {
+      for (const control of ["left", "right", "up", "down", "jump", "attack", "special", "guard"]) {
         this.shell.consumePress(0, control);
       }
     }
@@ -536,6 +668,16 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     this.session.next();
     this.resetView();
     this.handleEvents(this.session.takeEvents());
+    if (this.session.pendingBoons) this.hooks.onBoons();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+    this.handleEvents(this.session.takeEvents());
+    this.updateHud();
   }
 
   previousLevel(): void {
@@ -547,10 +689,90 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
 
   loadLevel(index: number): void {
     this.closeDialogs();
-    if (this.session.goTo(index)) {
+    if (this.session.cheatGoTo(index)) {
       this.resetView();
       this.handleEvents(this.session.takeEvents());
     }
+  }
+
+  /** Plays an unlocked campaign level without marking the run as cheated. */
+  playLevel(index: number): void {
+    this.closeDialogs();
+    if (this.session.playLevel(index)) {
+      this.resetView();
+      this.handleEvents(this.session.takeEvents());
+    }
+  }
+
+  startDaily(): void {
+    this.closeDialogs();
+    this.session.enterDaily();
+    this.resetView();
+    this.handleEvents(this.session.takeEvents());
+    this.updateHud();
+  }
+
+  /** Applies an endless boon picked in the shell dialog. */
+  chooseBoon(boon: BoonKey): void {
+    this.closeDialogs();
+    this.session.chooseBoon(boon);
+    this.resetView();
+    this.handleEvents(this.session.takeEvents());
+    this.updateHud();
+  }
+
+  /** Starts the ready level without picking a boon (skip). */
+  startLevel(): void {
+    this.closeDialogs();
+    this.session.discardBoons();
+    this.session.start();
+    this.resetView();
+    this.handleEvents(this.session.takeEvents());
+    this.updateHud();
+  }
+
+  /* --------------------------- options & remap --------------------------- */
+
+  setOption(key: "shake" | "numbers" | "sparks" | "colorblind", value: boolean): void {
+    this.options[key] = value;
+    this.saveOptions();
+  }
+
+  beginRebind(action: ActionId): void {
+    this.rebindAction = action;
+  }
+
+  get rebinding(): ActionId | null {
+    return this.rebindAction;
+  }
+
+  keysFor(action: ActionId): readonly string[] {
+    return this.options.keys[action];
+  }
+
+  resetKeys(): void {
+    this.options.keys = { ...DEFAULT_KEYS };
+    this.saveOptions();
+  }
+
+  private saveOptions(): void {
+    try {
+      globalThis.localStorage?.setItem(OPTIONS_STORAGE_KEY, JSON.stringify(this.options));
+    } catch {
+      /* storage blocked: options stay in memory */
+    }
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /** Restarts the stage from scratch while keeping the active cheat toggles. */
@@ -624,6 +846,14 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     this.keys.add(event.code);
     if (event.repeat) return;
+    if (this.rebindAction) {
+      if (RESERVED_KEYS.has(event.code)) return;
+      event.preventDefault();
+      this.options.keys[this.rebindAction] = [event.code];
+      this.rebindAction = null;
+      this.saveOptions();
+      return;
+    }
     switch (event.code) {
       case "KeyH":
         event.preventDefault();
@@ -640,6 +870,11 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       case "KeyB":
         event.preventDefault();
         this.togglePad();
+        return;
+      case "KeyO":
+      case "Tab":
+        event.preventDefault();
+        this.openMenu();
         return;
       case "KeyR":
         if (!this.shell.isDialogOpen() && !this.shell.isPaused()) {
@@ -658,18 +893,14 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
         }
         return;
       }
-      case "KeyW":
-      case "ArrowUp":
-      case "Space":
-        event.preventDefault();
-        this.pending.jump = true;
-        return;
-      case "KeyK":
-      case "KeyX":
-        event.preventDefault();
-        this.pending.special = true;
-        return;
       default:
+        if (this.options.keys.jump.includes(event.code)) {
+          event.preventDefault();
+          this.pending.jump = true;
+        } else if (this.options.keys.special.includes(event.code)) {
+          event.preventDefault();
+          this.pending.special = true;
+        }
         return;
     }
   };
@@ -679,22 +910,60 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
   };
 
   private playerInput(): InputState {
-    const held = (code: string): boolean => this.keys.has(code);
+    const held = (codes: readonly string[]): boolean => codes.some((code) => this.keys.has(code));
     const padJump = this.shell.consumePress(0, "jump");
     const padUp = this.shell.consumePress(0, "up");
     const padSpecial = this.shell.consumePress(0, "special");
-    const jump = this.pending.jump || padJump || padUp;
-    const special = this.pending.special || this.specialPulse || padSpecial;
+    const keys = this.options.keys;
+    const input: InputState = {
+      l: held(keys.left) || this.shell.isControlDown(0, "left"),
+      r: held(keys.right) || this.shell.isControlDown(0, "right"),
+      j: this.pending.jump || padJump || padUp,
+      a: held(keys.attack) || this.attackHeld || this.shell.isControlDown(0, "attack"),
+      s: this.pending.special || this.specialPulse || padSpecial,
+      g: held(keys.guard) || this.shell.isControlDown(0, "guard"),
+    };
     this.pending.jump = false;
     this.pending.special = false;
     this.specialPulse = false;
-    return {
-      l: held("KeyA") || held("ArrowLeft") || this.shell.isControlDown(0, "left"),
-      r: held("KeyD") || held("ArrowRight") || this.shell.isControlDown(0, "right"),
-      j: jump,
-      a: held("KeyJ") || held("KeyZ") || this.attackHeld || this.shell.isControlDown(0, "attack"),
-      s: special,
+    return this.pollGamepad(input);
+  }
+
+  /** Merges the first connected gamepad: stick/dpad, A jump, X attack, B special, Y guard. */
+  private pollGamepad(input: InputState): InputState {
+    if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return input;
+    let pad: Gamepad | null = null;
+    try {
+      for (const candidate of navigator.getGamepads()) {
+        if (candidate) {
+          pad = candidate;
+          break;
+        }
+      }
+    } catch {
+      return input;
+    }
+    if (!pad) {
+      this.padPrev = { jump: false, special: false };
+      return input;
+    }
+    const dead = 0.35;
+    const ax = pad.axes[0] ?? 0;
+    const button = (i: number): boolean => !!pad.buttons[i]?.pressed;
+    const jump = button(0);
+    const special = button(1);
+    const attack = button(2);
+    const guard = button(3) || button(5) || button(7);
+    const out: InputState = {
+      l: input.l || ax < -dead || button(14),
+      r: input.r || ax > dead || button(15),
+      j: input.j || (jump && !this.padPrev.jump),
+      a: input.a || attack,
+      s: input.s || (special && !this.padPrev.special),
+      g: input.g || guard,
     };
+    this.padPrev = { jump, special };
+    return out;
   }
 
   private togglePad(): void {
@@ -721,14 +990,27 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     this.hooks.onCheats();
   }
 
+  private openMenu(): void {
+    if (this.shell.isDialogOpen("menu")) {
+      this.shell.hideDialog("menu");
+      return;
+    }
+    if (this.shell.isDialogOpen("help") || this.shell.isDialogOpen("cheats")) return;
+    this.shell.hideDialog("ready");
+    this.hooks.onMenu();
+  }
+
   private closeDialogs(): void {
-    for (const name of ["ready", "help", "cheats", "levels", "result"]) this.shell.hideDialog(name);
+    for (const name of ["ready", "help", "cheats", "levels", "result", "menu", "boons", "options", "achievements"]) {
+      this.shell.hideDialog(name);
+    }
   }
 
   /* -------------------------------- dialogs ------------------------------- */
 
-  private openReadyDialog(): void {
-    if (this.shell.isDialogOpen("ready")) return;
+  private openReadyDialog(force = false): void {
+    if (!force && this.shell.isDialogOpen("ready")) return;
+    this.shell.hideDialog("ready");
     const session = this.session;
     const S = session.state;
     const level = session.level;
@@ -738,10 +1020,30 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
         : "Coin toss: the gang ambushes you - defend!";
     const rules = [
       "Move & jump to the gate. Knock out every foe in the block to open it.",
-      "Hold ATTACK to auto-chain a 3-hit combo. Attack in the air = flying kick.",
-      `Land ${COMBO_NEED} hits to charge the SPECIAL - a spin blast that hits both sides.`,
-      'Watch the "!" - attacks are telegraphed. Jump or step away, then punish.',
+      "Hold ATTACK to auto-chain a 3-hit combo; the third hit launches. Attack in the air = flying kick.",
+      "SHIFT taps into a dash (i-frames) and holds into a guard - the first frames parry.",
+      `Land ${COMBO_NEED} hits to charge the SPECIAL. Attack a stunned foe to GRAB and throw them.`,
+      "Guard + ATTACK throws your weapon. Barrels drop power-ups or explode.",
+      'Watch the "!" - attacks are telegraphed. Jump or guard, then punish.',
     ];
+    const difficultyRow = h(
+      "div",
+      { class: "shell-cheats" },
+      ...DIFFICULTY_KEYS.map((key) =>
+        h(
+          "button",
+          {
+            class: "shell-button",
+            type: "button",
+            onclick: () => {
+              this.session.setDifficulty(key);
+              this.openReadyDialog(true);
+            },
+          },
+          key === session.difficulty ? `\u2022 ${DIFFICULTIES[key].label}` : DIFFICULTIES[key].label,
+        ),
+      ),
+    );
     this.shell.showDialog("ready", {
       title: `LEVEL ${session.levelIndex} \u00b7 ${level.name.toUpperCase()}`,
       wide: true,
@@ -755,7 +1057,12 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
         h("ul", {}, rules.map((line) => h("li", { text: line }))),
         h("p", {
           class: "shell-cheat-note",
-          text: `Best score ${session.bestScore} \u00b7 clears ${session.clears}. M mutes sound, B toggles the touch pad, H opens help. Cheats disable best-score saving.`,
+          text: `Difficulty - score x${DIFFICULTIES[session.difficulty].score}:`,
+        }),
+        difficultyRow,
+        h("p", {
+          class: "shell-cheat-note",
+          text: `Best ${session.bestScore} \u00b7 clears ${session.clears} \u00b7 daily best ${session.dailyBest} (streak ${session.dailyStreak}). O menu, H help, M sound, B touch pad.`,
         }),
       ),
       actions: [
@@ -764,6 +1071,8 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
           variant: "primary",
           onClick: () => this.startRun(),
         },
+        { label: "Daily challenge", onClick: () => this.startDaily() },
+        { label: "Choose level", onClick: () => this.hooks.onLevels() },
       ],
     });
   }
@@ -779,24 +1088,30 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
   private showResult(result: BeatEmUpResult): void {
     this.updateHud();
     const actions: DialogAction[] = [];
-    if (result.won) {
+    if (result.daily) {
+      actions.push({ label: "Replay daily", variant: "primary", onClick: () => this.restartLevel() });
+      actions.push({ label: "Choose level", onClick: () => this.hooks.onLevels() });
+    } else if (result.won) {
       actions.push({
-        label: result.level >= CAMPAIGN_LEVELS ? "Enter endless" : "Next level",
+        label: result.endless ? "Next stage" : result.level >= CAMPAIGN_LEVELS ? "Enter endless" : "Next level",
         variant: "primary",
         onClick: () => this.nextLevel(),
       });
       actions.push({ label: "Replay", onClick: () => this.restartLevel() });
+      actions.push({ label: "Choose level", onClick: () => this.hooks.onLevels() });
     } else {
       actions.push({ label: "Retry", variant: "primary", onClick: () => this.restartLevel() });
+      actions.push({ label: "Choose level", onClick: () => this.hooks.onLevels() });
     }
-    actions.push({ label: "Choose level", onClick: () => this.hooks.onLevels() });
 
     const lines: string[] = [];
+    const stars = `${"\u2605".repeat(result.stars)}${"\u2606".repeat(3 - result.stars)}`;
     if (result.won) {
       lines.push(
         `Level ${result.level} \u00b7 ${result.name} cleared in ${result.timeSec.toFixed(1)}s (par ${result.par}s) \u00b7 KO ${result.kos}.`,
       );
       if (result.parHit) lines.push("TARGET BEATEN! You cleared under par.");
+      lines.push(`Medals ${stars} \u00b7 best rank ${result.rank} \u00b7 ${DIFFICULTIES[result.difficulty].label} difficulty.`);
       lines.push(
         result.level === CAMPAIGN_LEVELS
           ? "Endless 101+ unlocked."
@@ -806,8 +1121,12 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       );
     } else {
       lines.push(`The gang dropped you in block ${this.session.state.areaIdx + 1} of level ${result.level}.`);
-      lines.push("Apples and specials help a lot.");
+      lines.push("Apples, guards and specials help a lot.");
     }
+    if (result.daily) {
+      lines.push(`Daily challenge \u00b7 best today ${result.dailyBest} \u00b7 streak ${result.dailyStreak} day${result.dailyStreak === 1 ? "" : "s"}.`);
+    }
+    for (const name of result.achievements) lines.push(`Achievement unlocked: ${name}!`);
     if (result.cheated) lines.push("Cheats used - best score not saved.");
     else if (result.newBest) lines.push(`New best score: ${result.bestScore}!`);
 
@@ -817,6 +1136,7 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       h("div", { class: "shell-stat" }, h("b", { text: "Score" }), h("span", { text: String(result.score) })),
       h("div", { class: "shell-stat" }, h("b", { text: "Best" }), h("span", { text: String(result.bestScore) })),
       h("div", { class: "shell-stat" }, h("b", { text: "KO" }), h("span", { text: String(result.kos) })),
+      h("div", { class: "shell-stat" }, h("b", { text: "Rank" }), h("span", { text: result.rank })),
     );
 
     this.shell.showDialog("result", {
@@ -933,9 +1253,11 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
 
   private handleEvent(event: SimEvent): void {
     if (event.type === "hit") {
-      this.sparks(event.x ?? 0, event.y ?? 0, event.kill ? VGA.yellow : VGA.red, event.kill ? 10 : 6);
-      this.addTxt(event.x ?? 0, (event.y ?? 0) - 14, String(event.dmg ?? 0), event.boss ? C.reward : VGA.white, 14);
-      this.shake = Math.min(10, this.shake + (event.kill ? 4 : 1.6));
+      if (this.options.sparks) this.sparks(event.x ?? 0, event.y ?? 0, event.kill ? VGA.yellow : VGA.red, event.kill ? 10 : 6);
+      if (this.options.numbers) {
+        this.addTxt(event.x ?? 0, (event.y ?? 0) - 14, String(event.dmg ?? 0), event.boss ? C.reward : VGA.white, 14);
+      }
+      this.shakeFor(event.kill ? 4 : 1.6);
       if (event.kill) this.hitStop = Math.max(this.hitStop, 0.05);
       this.synth.sfx(event.kill ? "ko" : "hit");
     } else if (event.type === "ko") {
@@ -943,14 +1265,14 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       this.addTxt(event.x ?? 0, GROUND_Y - 84, `+${event.score ?? 0}`, C.reward, 14);
     } else if (event.type === "special") {
       this.ring(event.x ?? 0, event.y ?? 0, VGA.cyan, 95);
-      this.sparks(event.x ?? 0, event.y ?? 0, VGA.cyan, 14);
-      this.shake = Math.min(12, this.shake + 7);
+      if (this.options.sparks) this.sparks(event.x ?? 0, event.y ?? 0, VGA.cyan, 14);
+      this.shakeFor(7);
       this.hitStop = Math.max(this.hitStop, 0.07);
       this.synth.sfx("special");
     } else if (event.type === "hurt") {
       this.hurtFlash = 0.22;
-      this.shake = Math.min(10, this.shake + 3.5);
-      this.addTxt(event.x ?? 0, GROUND_Y - 90, `-${event.dmg ?? 0}`, C.danger, 14);
+      this.shakeFor(3.5);
+      if (this.options.numbers) this.addTxt(event.x ?? 0, GROUND_Y - 90, `-${event.dmg ?? 0}`, C.danger, 14);
       this.synth.sfx("hurt");
     } else if (event.type === "down") {
       this.addTxt(event.x ?? 0, GROUND_Y - 96, "DOWN!", C.danger, 16);
@@ -960,11 +1282,13 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       this.synth.sfx("pickup");
     } else if (event.type === "crate") {
       this.shards(event.x ?? 0, GROUND_Y - 16, MIX.brownLight);
-      this.addTxt(event.x ?? 0, GROUND_Y - 58, WEAPONS[event.w ?? "bat"].label.toUpperCase(), C.accent, 12);
+      if (event.power) this.addTxt(event.x ?? 0, GROUND_Y - 58, POWER_LABELS[event.power], C.accent, 12);
+      else this.addTxt(event.x ?? 0, GROUND_Y - 58, WEAPONS[event.w ?? "bat"].label.toUpperCase(), C.accent, 12);
+      if (event.secret) this.showBanner("SECRET STASH", "Rare gear found");
       this.synth.sfx("pickup");
     } else if (event.type === "apple") {
       this.sparks(event.x ?? 0, GROUND_Y - 30, VGA.green, 6);
-      this.addTxt(event.x ?? 0, GROUND_Y - 58, "+30", VGA.lime, 12);
+      this.addTxt(event.x ?? 0, GROUND_Y - 58, "HEAL", VGA.lime, 12);
       this.synth.sfx("apple");
     } else if (event.type === "break") {
       this.shards(event.x ?? 0, GROUND_Y - 46, VGA.gray);
@@ -985,13 +1309,13 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     } else if (event.type === "land") {
       this.dust(event.x ?? 0, GROUND_Y);
     } else if (event.type === "charge") {
-      this.shake = Math.min(10, this.shake + 3);
+      this.shakeFor(3);
       this.synth.sfx("charge");
     } else if (event.type === "bossStun") {
       this.addTxt(event.x ?? 0, GROUND_Y - 110, "PUNISH!", C.reward, 16);
     } else if (event.type === "sweep") {
       this.ring(event.x ?? 0, event.y ?? 0, VGA.red, 100);
-      this.shake = Math.min(10, this.shake + 4);
+      this.shakeFor(4);
     } else if (event.type === "throw") {
       this.synth.sfx("throw");
     } else if (event.type === "rockland") {
@@ -1004,7 +1328,41 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       this.synth.sfx("win");
     } else if (event.type === "lose") {
       this.synth.sfx("lose");
+    } else if (event.type === "dash") {
+      this.dust(event.x ?? 0, GROUND_Y);
+    } else if (event.type === "parry") {
+      this.sparks(event.x ?? 0, GROUND_Y - 48, VGA.white, 8);
+      this.addTxt(event.x ?? 0, GROUND_Y - 96, "PARRY!", VGA.white, 14);
+      this.hitStop = Math.max(this.hitStop, 0.06);
+      this.shakeFor(2);
+      this.synth.sfx("ready");
+    } else if (event.type === "rank") {
+      this.addTxt(event.x ?? 0, GROUND_Y - 110, `RANK ${event.rank ?? ""}`, C.reward, 16);
+      this.synth.sfx("ready");
+    } else if (event.type === "grab") {
+      this.addTxt(event.x ?? 0, GROUND_Y - 80, "GRAB", C.accent, 12);
+    } else if (event.type === "power") {
+      this.sparks(event.x ?? 0, GROUND_Y - 40, VGA.cyan, 8);
+      this.addTxt(event.x ?? 0, GROUND_Y - 70, event.name ?? "POWER", C.accent, 12);
+      this.synth.sfx("pickup");
+    } else if (event.type === "barrel") {
+      this.shards(event.x ?? 0, GROUND_Y - 18, MIX.brownLight);
+      this.shakeFor(5);
+      this.hitStop = Math.max(this.hitStop, 0.04);
+      this.synth.sfx("break");
+    } else if (event.type === "blink") {
+      this.dust(event.x ?? 0, GROUND_Y);
+    } else if (event.type === "slam") {
+      this.ring(event.x ?? 0, event.y ?? GROUND_Y - 16, VGA.red, 130);
+      this.shakeFor(6);
+      this.synth.sfx("charge");
     }
+  }
+
+  /** Screen shake respects the game option and the reduced-motion preference. */
+  private shakeFor(amount: number): void {
+    if (!this.options.shake || motionReduced()) return;
+    this.shake = Math.min(12, this.shake + amount);
   }
 
   /* ------------------------------- effects -------------------------------- */
@@ -1349,7 +1707,21 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       if (crate.taken) continue;
       const x = this.sx(crate.x);
       if (x < -50 || x > this.scale.width + 50) continue;
-      this.drawCrate(g, x, groundY, s, crate.w);
+      this.drawCrate(g, x, groundY, s, crate.w, crate.power, crate.secret);
+    }
+
+    // Breakable barrels and timed steam vents.
+    for (const barrel of S.barrels) {
+      if (barrel.taken) continue;
+      const x = this.sx(barrel.x);
+      if (x < -50 || x > this.scale.width + 50) continue;
+      this.drawBarrel(g, x, groundY, s);
+    }
+    for (const hazard of S.hazards) {
+      const x = this.sx(hazard.x);
+      if (x < -60 || x > this.scale.width + 60) continue;
+      const active = ((S.t + hazard.phase) % Math.max(0.5, hazard.period)) < 0.9;
+      this.drawVent(g, x, groundY, s, active);
     }
 
     // Apples.
@@ -1383,7 +1755,7 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     for (const foe of S.foes) {
       const x = this.sx(foe.x);
       if (x < -90 || x > this.scale.width + 90) continue;
-      this.drawFoe(g, foe, x, groundY, s);
+      this.drawFoe(g, foe, x, this.sy(foe.y), s);
     }
 
     // Players.
@@ -1482,9 +1854,54 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     }
   }
 
-  private drawCrate(g: Phaser.GameObjects.Graphics, x: number, groundY: number, s: number, weapon: WeaponKey): void {
+  private drawCrate(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    groundY: number,
+    s: number,
+    weapon: WeaponKey,
+    power?: PowerKey,
+    secret?: boolean,
+  ): void {
     const w = Math.max(10, Math.round(30 * s));
     const hgt = Math.max(9, Math.round(25 * s));
+    const left = Math.round(x - w / 2);
+    const top = groundY - hgt;
+    ditherEllipse(g, x, groundY + Math.round(3 * s), Math.round(w * 0.7), Math.max(1, Math.round(3 * s)), VGA.black, {
+      cellX: 2,
+      cellY: 2,
+    });
+    hardShadow(g, left, top, w, hgt, 2);
+    bevelRect(g, left, top, w, hgt, {
+      fill: secret ? MIX.deepOlive : MIX.brown,
+      light: secret ? C.reward : MIX.brownLight,
+      dark: MIX.deepMaroon,
+      thickness: Math.max(1, Math.round(2 * s)),
+    });
+    const t = Math.max(1, Math.round(2 * s));
+    pixelLine(g, left + t, top + t, left + w - t, top + hgt - t, MIX.deepMaroon, 1);
+    pixelLine(g, left + w - t, top + t, left + t, top + hgt - t, MIX.deepMaroon, 1);
+    const cy = top + Math.round(hgt / 2);
+    if (power) {
+      // Power-ups get a glowing orb instead of a weapon silhouette.
+      const r = Math.max(2, Math.round(6 * s));
+      pixelEllipse(g, x, cy, r + 1, r + 1, VGA.black);
+      pixelEllipse(g, x, cy, r, r, POWER_COLOR[power]);
+      pixelEllipse(g, x - 1, cy - 1, Math.max(1, r - 2), Math.max(1, r - 2), VGA.white);
+      return;
+    }
+    // Weapon icon stamped on the lid.
+    const skin = WEAPON_SKIN[weapon];
+    const len = Math.max(4, Math.round((weapon === "sword" || weapon === "sledge" ? 11 : weapon === "knife" ? 6 : 9) * s));
+    const rise = Math.round(4 * s);
+    pixelLine(g, x - len, cy + rise, x + len, cy - rise, VGA.black, Math.max(2, Math.round(5 * s)));
+    pixelLine(g, x - len, cy + rise, x + len, cy - rise, skin.shaft, Math.max(1, Math.round(3 * s)));
+    pixelLine(g, x, cy, x + len, cy - rise, skin.glint, 1);
+  }
+
+  private drawBarrel(g: Phaser.GameObjects.Graphics, x: number, groundY: number, s: number): void {
+    const w = Math.max(9, Math.round(22 * s));
+    const hgt = Math.max(9, Math.round(26 * s));
     const left = Math.round(x - w / 2);
     const top = groundY - hgt;
     ditherEllipse(g, x, groundY + Math.round(3 * s), Math.round(w * 0.7), Math.max(1, Math.round(3 * s)), VGA.black, {
@@ -1498,17 +1915,27 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       dark: MIX.deepMaroon,
       thickness: Math.max(1, Math.round(2 * s)),
     });
-    const t = Math.max(1, Math.round(2 * s));
-    pixelLine(g, left + t, top + t, left + w - t, top + hgt - t, MIX.deepMaroon, 1);
-    pixelLine(g, left + w - t, top + t, left + t, top + hgt - t, MIX.deepMaroon, 1);
-    // Weapon icon stamped on the lid.
-    const skin = WEAPON_SKIN[weapon];
-    const len = Math.max(4, Math.round((weapon === "sword" ? 11 : weapon === "knife" ? 6 : 9) * s));
-    const cy = top + Math.round(hgt / 2);
-    const rise = Math.round(4 * s);
-    pixelLine(g, x - len, cy + rise, x + len, cy - rise, VGA.black, Math.max(2, Math.round(5 * s)));
-    pixelLine(g, x - len, cy + rise, x + len, cy - rise, skin.shaft, Math.max(1, Math.round(3 * s)));
-    pixelLine(g, x, cy, x + len, cy - rise, skin.glint, 1);
+    const band = Math.max(1, Math.round(2 * s));
+    for (const by of [top + Math.round(hgt * 0.24), top + Math.round(hgt * 0.7)]) {
+      pixelRect(g, left, by, w, band, MIX.inkMuted);
+      pixelRect(g, left, by, w, 1, VGA.silver);
+    }
+    pixelRect(g, left + Math.round(w * 0.3), top + band, Math.max(1, Math.round(2 * s)), hgt - band * 2, MIX.brownLight);
+  }
+
+  private drawVent(g: Phaser.GameObjects.Graphics, x: number, groundY: number, s: number, active: boolean): void {
+    const w = Math.max(12, Math.round(28 * s));
+    const left = Math.round(x - w / 2);
+    const top = groundY - Math.max(2, Math.round(3 * s));
+    pixelRect(g, left, top, w, Math.max(2, Math.round(3 * s)), VGA.gray);
+    pixelRect(g, left, top, w, 1, VGA.silver);
+    const rib = Math.max(2, Math.round(3 * s));
+    for (let rx = left + 2; rx < left + w - 2; rx += rib * 2) {
+      pixelRect(g, rx, top, rib, Math.max(1, Math.round(2 * s)), MIX.deepGray);
+    }
+    if (!active) return;
+    const steamH = Math.max(8, Math.round(34 * s));
+    ditherFill(g, left + 2, top - steamH, w - 4, steamH, VGA.silver, VGA.white, DITHER.check50, 2);
   }
 
   private drawApple(
@@ -1539,13 +1966,17 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     const wind = foe.state === "wind" || foe.state === "tele" || foe.state === "sweepWind";
     const wobble = wind ? Math.round(Math.sin(this.clockMs / 25) * 1.4 * s) : 0;
     const stunned = foe.stun > 0;
+    const baseSkin = this.options.colorblind ? CB_FOE_SKIN[foe.type] : FOE_SKIN[foe.type];
+    const baseShade = this.options.colorblind ? VGA.black : FOE_SHADE[foe.type];
+    const eliteTint =
+      foe.elite === "volatile" ? VGA.yellow : foe.elite === "swift" ? VGA.lime : foe.elite === "armored" ? VGA.silver : null;
     this.drawFighter(g, {
       x: x + wobble,
       y: groundY,
       dir: foe.dir,
       scale,
-      color: stunned ? C.reward : FOE_SKIN[foe.type],
-      shade: stunned ? MIX.deepOlive : FOE_SHADE[foe.type],
+      color: stunned ? C.reward : eliteTint ?? baseSkin,
+      shade: stunned ? MIX.deepOlive : baseShade,
       walk: foe.walk,
       moving: foe.state === "charge" || (!wind && foe.state !== "stun"),
       wind,
@@ -1553,13 +1984,49 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
       t: this.clockMs / 1000,
     });
 
+    // Shield foes carry a plate on their front side.
+    if (foe.type === "shield") {
+      const plateW = Math.max(3, Math.round(6 * s));
+      const plateH = Math.max(10, Math.round(30 * s));
+      const plateX = Math.round(x + foe.dir * Math.round(13 * scale) - plateW / 2);
+      bevelRect(g, plateX, Math.round(groundY - 42 * scale), plateW, plateH, {
+        fill: VGA.blue,
+        light: VGA.silver,
+        dark: MIX.deepNavy,
+        thickness: 1,
+      });
+    }
+
     // HP pip bar: a sunken VGA well over the head.
     const barW = Math.max(12, Math.round(26 * scale));
     const barH = Math.max(2, Math.round(4 * s));
     const barX = Math.round(x - barW / 2);
     const barY = Math.round(groundY - 78 * scale);
     pixelRect(g, barX - 1, barY - 1, barW + 2, barH + 2, VGA.black);
-    this.miniBar(g, barX, barY, barW, barH, foe.hp / Math.max(1, foe.maxHp), stunned ? C.reward : FOE_SKIN[foe.type]);
+    this.miniBar(g, barX, barY, barW, barH, foe.hp / Math.max(1, foe.maxHp), stunned ? C.reward : baseSkin);
+
+    // Shape badge for colourblind play, plus an elite marker.
+    if (this.options.colorblind) {
+      const badgeY = barY - Math.max(4, Math.round(7 * s));
+      const arm = Math.max(2, Math.round(3 * s));
+      if (foe.type === "slinger") {
+        fillPolygon(g, [[x, badgeY - arm], [x + arm, badgeY + arm], [x - arm, badgeY + arm]], baseSkin);
+      } else if (foe.type === "ninja") {
+        fillPolygon(g, [[x, badgeY - arm], [x + arm, badgeY], [x, badgeY + arm], [x - arm, badgeY]], baseSkin);
+      } else if (foe.type === "shield") {
+        pixelRect(g, x - arm, badgeY - 1, arm * 2, Math.max(2, arm), baseSkin);
+      } else if (foe.type === "brute") {
+        pixelRect(g, x - arm, badgeY - arm, arm * 2, arm * 2, baseSkin);
+      } else {
+        pixelRect(g, x - 1, badgeY - 1, Math.max(2, arm), Math.max(2, arm), baseSkin);
+      }
+    }
+    if (foe.elite) {
+      const markY = barY - Math.max(9, Math.round(14 * s));
+      const mark = Math.max(2, Math.round(3 * s));
+      pixelRect(g, x - mark, markY, mark * 2, 1, VGA.yellow);
+      pixelRect(g, x, markY - mark, 1, mark * 2, VGA.yellow);
+    }
 
     // Telegraph: an exclamation mark built from two hard blocks.
     if (wind) {
@@ -1605,8 +2072,9 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
   private drawPlayer(g: Phaser.GameObjects.Graphics, player: PlayerState, x: number, groundY: number, s: number): void {
     const y = this.sy(player.y);
     const now = this.clockMs;
-    const skin = PLAYER_SKIN[player.i] ?? VGA.cyan;
-    const shade = PLAYER_SHADE[player.i] ?? MIX.deepTeal;
+    const skinDef = SKINS[this.session.skin] ?? SKINS[0]!;
+    const skin = player.i === 0 ? skinDef.color : (PLAYER_SKIN[player.i] ?? VGA.cyan);
+    const shade = player.i === 0 ? skinDef.shade : (PLAYER_SHADE[player.i] ?? MIX.deepTeal);
     if (player.down) {
       this.drawFighter(g, { x, y: groundY, dir: player.dir, scale: s, color: VGA.gray, shade: MIX.deepGray, down: true });
       this.downLabel
@@ -1617,7 +2085,8 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     }
     this.downLabel?.setVisible(false);
 
-    const specialReady = player.combo >= COMBO_NEED || this.session.state.cheats.infSp;
+    const specialReady =
+      player.combo >= COMBO_NEED - (this.session.state.boons.includes("fury") ? 1 : 0) || this.session.state.cheats.infSp;
     if (specialReady) {
       const pulse = Math.floor(now / 160) % 2;
       pixelEllipseOutline(
@@ -1633,6 +2102,37 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
     }
 
     const blinking = player.invuln > 0 && player.hurtT <= 0 && Math.floor(now / 90) % 2 === 0;
+    const buffs: number[] = [];
+    if (player.shieldT > 0) buffs.push(VGA.cyan);
+    if (player.speedT > 0) buffs.push(VGA.lime);
+    if (player.powerT > 0) buffs.push(VGA.magenta);
+    buffs.forEach((color, k) => {
+      pixelRect(g, Math.round(x - 8 * s + k * 6 * s), Math.round(groundY - 84 * s), Math.max(2, Math.round(4 * s)), Math.max(2, Math.round(4 * s)), color);
+    });
+    if (player.guarding) {
+      const gx = x + player.dir * Math.round(16 * s);
+      pixelEllipseOutline(
+        g,
+        gx,
+        Math.round(groundY - 34 * s),
+        Math.max(3, Math.round(9 * s)),
+        Math.max(5, Math.round(24 * s)),
+        player.guardT <= PARRY_WINDOW ? VGA.white : VGA.cyan,
+        Math.max(1, Math.round(2 * s)),
+      );
+    }
+    if (player.dashT > 0) {
+      for (let k = 1; k <= 3; k += 1) {
+        pixelRect(
+          g,
+          x - player.dashDir * k * Math.max(3, Math.round(7 * s)),
+          Math.round(groundY - 30 * s),
+          Math.max(2, Math.round(4 * s)),
+          Math.max(2, Math.round(8 * s)),
+          k === 1 ? VGA.white : MIX.inkMuted,
+        );
+      }
+    }
     this.drawFighter(g, {
       x,
       y,
@@ -1786,7 +2286,8 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
 
     if (o.weapon) {
       const skin = WEAPON_SKIN[o.weapon];
-      const weaponLength = (o.weapon === "sword" ? 26 : o.weapon === "knife" ? 12 : 18) * s;
+      const weaponLength =
+        (o.weapon === "sword" || o.weapon === "sledge" ? 26 : o.weapon === "knife" ? 12 : o.weapon === "nunchaku" ? 14 : 18) * s;
       const bladeAngle = punch ? -0.15 : -0.5;
       const tipX = h1[0] + d * weaponLength * Math.cos(bladeAngle);
       const tipY = h1[1] + weaponLength * Math.sin(bladeAngle);
@@ -1894,7 +2395,7 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
         const color = i >= segments - 2 ? VGA.white : i < filled ? C.danger : MIX.deepMaroon;
         pixelRect(g, barX + i * segW, barY, Math.max(2, segW - 1), barH, color);
       }
-      this.bossLabel?.setVisible(true).setPosition(bx + 6, by + Math.floor(bh / 2));
+      this.bossLabel?.setVisible(true).setText(BOSS_LABELS[boss.bossKind ?? "kingpin"]).setPosition(bx + 6, by + Math.floor(bh / 2));
     } else {
       this.bossLabel?.setVisible(false);
     }
@@ -1994,13 +2495,14 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
 
     const combo = this.hudWells.combo;
     if (combo.w > 0) {
-      const count = Math.min(COMBO_NEED, me?.combo ?? 0);
+      const need = COMBO_NEED - (this.session.state.boons.includes("fury") ? 1 : 0);
+      const count = Math.min(need, me?.combo ?? 0);
       const pip = 7;
       const gap = 3;
-      const total = COMBO_NEED * pip + (COMBO_NEED - 1) * gap;
+      const total = need * pip + (need - 1) * gap;
       const startX = combo.x + Math.max(4, Math.floor((combo.w - total) / 2));
       const pipY = combo.y + HUD_H - 10;
-      for (let i = 0; i < COMBO_NEED; i += 1) {
+      for (let i = 0; i < need; i += 1) {
         const px = startX + i * (pip + gap);
         if (i < count) {
           pixelRect(g, px, pipY, pip, pip, C.accent);
@@ -2010,6 +2512,16 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
           pixelRect(g, px, pipY, pip, 1, MIX.inkMuted);
         }
       }
+    }
+
+    const wpn = this.hudWells.wpn;
+    if (wpn.w > 0 && me?.weapon) {
+      const max = WEAPONS[me.weapon.key].dur;
+      const fraction = clamp(me.weapon.dur / Math.max(1, max), 0, 1);
+      const barW = wpn.w - 8;
+      const barY = wpn.y + HUD_H - 8;
+      pixelRect(g, wpn.x + 4, barY, barW, 3, MIX.deepGray);
+      pixelRect(g, wpn.x + 4, barY, Math.max(1, Math.round(barW * fraction)), 3, fraction > 0.4 ? VGA.silver : C.danger);
     }
   }
 
@@ -2029,8 +2541,9 @@ export class StickmanBeatEmUpScene extends Phaser.Scene {
   private updateHud(): void {
     const S = this.session.state;
     const me = S.players[0];
+    const need = COMBO_NEED - (S.boons.includes("fury") ? 1 : 0);
     this.hpText?.setText(`HP ${Math.max(0, Math.ceil(me?.hp ?? 0))}/${me?.maxHp ?? 0}`);
-    this.comboText?.setText(`COMBO ${Math.min(COMBO_NEED, me?.combo ?? 0)}/${COMBO_NEED}`);
+    this.comboText?.setText(`CMB ${rankFor(me?.combo ?? 0).letter} ${Math.min(need, me?.combo ?? 0)}/${need}`);
     const scoreLine = `SCORE ${S.score}`;
     this.scoreText?.setText(
       scoreLine.length <= Math.floor((this.hudWells.score.w - 10) / 7) ? scoreLine : `SC ${Math.floor(S.score / 1000)}K`,

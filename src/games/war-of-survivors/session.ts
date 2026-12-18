@@ -214,6 +214,14 @@ export class WarSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     if (this.online) {
       if (this.state.phase !== "play") this.online.rematch();
@@ -259,7 +267,10 @@ export class WarSession {
     if (this.online) return;
     if (op === "level") {
       const target = Math.floor(Number(value));
-      if (Number.isFinite(target) && target >= 1) this.start(Math.min(MAX_LEVEL, target));
+      if (Number.isFinite(target) && target >= 1) {
+        this.start(Math.min(MAX_LEVEL, target));
+        this.state.cheats.used = true;
+      }
       return;
     }
     if (this.state.phase !== "play") return;

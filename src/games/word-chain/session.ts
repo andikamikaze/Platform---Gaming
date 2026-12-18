@@ -181,6 +181,14 @@ export class WordChainSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.begin(1);
+    this.events.onHud?.();
+  }
+
   /* -------------------------------- clock ------------------------------- */
 
   /** Advances the per-word countdown. Returns true when the shown second changed. */

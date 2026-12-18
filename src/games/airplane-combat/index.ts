@@ -1,4 +1,5 @@
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { AirplaneCombatScene } from "./scene";
 
@@ -19,12 +20,20 @@ class AirplaneCombatGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.toggleHelp();
   }
 
   cheats(): void {
     this.scene.toggleCheats();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

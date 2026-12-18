@@ -4,22 +4,28 @@
  * No Phaser, no DOM, so the whole loop is testable headlessly.
  */
 import {
+  MODS,
   type MatchInput,
   type MatchState,
   PLAYER_SEAT,
   SEG,
+  START_SEGS,
   type SnakesIoLevelDef,
   checkEnd,
   createMatch,
   killSnake,
+  respawnBots,
   segs,
   stepMatch,
+  tuneBots,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
 
 const STORAGE_KEY = "gamespace.v2.snakes-io";
 const SCHEMA = 1;
 const UNLOCKED_CAP = CAMPAIGN_LEVELS + 9999;
+/** Seconds survived before the survival difficulty tier rises. */
+const TIER_SECONDS = 20;
 
 export type CheatKey = "god" | "magnet" | "slow" | "freeBoost";
 export const CHEAT_KEYS: readonly CheatKey[] = ["god", "magnet", "slow", "freeBoost"];
@@ -49,6 +55,8 @@ export interface SnakesIoResult {
   best: boolean;
   cheated: boolean;
   endless: boolean;
+  /** True when the run was the survival endless mode (tier in `level`). */
+  survival: boolean;
   campaignComplete: boolean;
 }
 
@@ -64,10 +72,12 @@ interface SnakesIoProgress {
   bestLevel: number;
   bestScore: number;
   current: number;
+  /** Highest survival tier reached; survival runs continue from here. */
+  endlessTier: number;
 }
 
 function freshProgress(): SnakesIoProgress {
-  return { schema: SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0, current: 1 };
+  return { schema: SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0, current: 1, endlessTier: 1 };
 }
 
 function loadProgress(): SnakesIoProgress {
@@ -82,6 +92,7 @@ function loadProgress(): SnakesIoProgress {
       bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
       bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
       current: Math.max(1, Math.floor(Number(raw.current) || 1)),
+      endlessTier: Math.max(1, Math.min(9999, Math.floor(Number(raw.endlessTier) || 1))),
     };
   } catch {
     return freshProgress();
@@ -116,6 +127,9 @@ export class SnakesIoSession {
   private cheated = false;
   private input: MatchInput = { steer: 0, boost: false, aim: null };
   private hudAcc = 0;
+  private mode: "campaign" | "endless" = "campaign";
+  private runTier = 1;
+  private tierSeconds = 0;
 
   constructor(events: SnakesIoEvents = {}) {
     this.events = events;
@@ -134,6 +148,26 @@ export class SnakesIoSession {
 
   get unlocked(): number {
     return this.progress.unlocked;
+  }
+
+  /** True while the survival endless mode owns the session. */
+  get survival(): boolean {
+    return this.mode === "endless";
+  }
+
+  /** Current survival tier (rises every TIER_SECONDS survived). */
+  get tier(): number {
+    return this.runTier;
+  }
+
+  /** 0..1 progress toward the next survival tier (footer timer bar). */
+  get tierProgress(): number {
+    return Math.max(0, Math.min(1, this.tierSeconds / TIER_SECONDS));
+  }
+
+  /** Saved survival checkpoint tier used by the main menu. */
+  get endlessTier(): number {
+    return this.progress.endlessTier;
   }
 
   get score(): number {
@@ -158,6 +192,7 @@ export class SnakesIoSession {
   }
 
   canNavigate(index: number): boolean {
+    if (this.mode === "endless") return false;
     if (!Number.isInteger(index) || index < 1) return false;
     return index <= this.progress.unlocked;
   }
@@ -168,8 +203,24 @@ export class SnakesIoSession {
     this.events.onToast?.(`Turn order: ${this.turnOrder.join(" → ")}`);
   }
 
+  /** Starts survival endless at the saved tier checkpoint. */
+  startEndless(): void {
+    const tier = this.progress.endlessTier;
+    this.begin(CAMPAIGN_LEVELS + tier, false, tier);
+    this.events.onHud?.();
+    this.events.onToast?.(`Endless survival - tier ${tier}`);
+  }
+
   restart(): void {
-    this.start(this.levelIndex);
+    if (this.mode === "endless") this.startEndless();
+    else this.start(this.levelIndex);
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -178,6 +229,12 @@ export class SnakesIoSession {
 
   previous(): void {
     this.start(Math.max(1, this.levelIndex - 1));
+  }
+
+  /** Loads any level for practice; the run never saves progress, bests or unlocks. */
+  cheatJump(index: number): void {
+    this.begin(index, true);
+    this.events.onHud?.();
   }
 
   setInput(steer: number, boost: boolean, aim: number | null): void {
@@ -197,12 +254,35 @@ export class SnakesIoSession {
     if (dt <= 0) return;
 
     stepMatch(state, dt, this.input, this.cheatState);
+    if (this.mode === "endless" && state.status === "running") this.updateEndless(dt);
     this.hudAcc += dt;
     if (this.hudAcc >= 0.25) {
       this.hudAcc = 0;
       this.events.onHud?.();
     }
     if (state.status === "over") this.finish();
+  }
+
+  /** Survival escalation: the tier rises on a timer and bots respawn per wave. */
+  private updateEndless(dt: number): void {
+    const state = this.state;
+    if (!state) return;
+    const mod = MODS[this.level.mod] ?? MODS.normal;
+    this.tierSeconds += dt;
+    if (this.tierSeconds >= TIER_SECONDS) {
+      this.tierSeconds -= TIER_SECONDS;
+      this.runTier += 1;
+      tuneBots(state, this.runTier, mod);
+      if (!this.cheated) {
+        this.progress.endlessTier = Math.max(this.progress.endlessTier, this.runTier);
+        saveProgress(this.progress);
+      }
+      this.events.onToast?.(`Tier ${this.runTier} - rivals speed up`);
+    }
+    if (state.snakes.every((snake) => !snake.ai || !snake.alive)) {
+      const revived = respawnBots(state, this.runTier, mod);
+      if (revived > 0) this.events.onToast?.(`Wave clear - ${revived} rivals respawned`);
+    }
   }
 
   toggleCheat(key: CheatKey): boolean {
@@ -238,20 +318,39 @@ export class SnakesIoSession {
     this.events.onHud?.();
   }
 
-  private begin(index: number): void {
-    const level = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
+  private begin(index: number, practice = false, survivalTier: number | null = null): void {
+    const survival = survivalTier != null;
+    const cap = practice || survival ? UNLOCKED_CAP : this.progress.unlocked;
+    const level = Math.max(1, Math.min(cap, Math.floor(index) || 1));
     this.levelIndex = level;
-    this.progress.current = level;
-    saveProgress(this.progress);
+    if (!practice && !survival) {
+      this.progress.current = level;
+      saveProgress(this.progress);
+    }
     this.level = levelConfig(level);
-    this.state = createMatch(this.level, level);
+    this.state = createMatch(this.level, level, survival ? { survival: true, tier: survivalTier } : {});
+    this.mode = survival ? "endless" : "campaign";
+    this.runTier = survival ? survivalTier : 1;
+    this.tierSeconds = 0;
+    if (survival) {
+      /* Longer starting snake at higher tiers, so a checkpoint is not instant death. */
+      const me = this.state.snakes[PLAYER_SEAT];
+      if (me) {
+        me.len = Math.min(60, START_SEGS + survivalTier) * SEG;
+        const need = Math.floor(me.len / SEG) + 1;
+        while (me.path.length < need) {
+          const tail = me.path[me.path.length - 1] ?? { x: me.x, y: me.y };
+          me.path.push({ x: tail.x - Math.cos(me.ang) * SEG, y: tail.y - Math.sin(me.ang) * SEG });
+        }
+      }
+    }
     this.turnOrder = [...this.state.snakes]
       .sort((a, b) => a.wait - b.wait)
       .map((snake) => snake.name);
     this.input = { steer: 0, boost: false, aim: null };
     this.phase = "playing";
     this.lastResult = null;
-    this.cheated = CHEAT_KEYS.some((key) => this.cheatState[key]);
+    this.cheated = practice || CHEAT_KEYS.some((key) => this.cheatState[key]);
     this.hudAcc = 0;
   }
 
@@ -266,6 +365,32 @@ export class SnakesIoSession {
     const length = me ? segs(me) : 0;
     const target = state.target;
     const best = !this.cheated && score > this.progress.bestScore;
+
+    if (this.mode === "endless") {
+      if (best) this.progress.bestScore = score;
+      if (!this.cheated) {
+        this.progress.endlessTier = Math.max(this.progress.endlessTier, this.runTier);
+      }
+      saveProgress(this.progress);
+      const survivalResult: SnakesIoResult = {
+        level: this.runTier,
+        won: false,
+        title: "Endless run over",
+        reason: state.reason || "You were eliminated.",
+        score,
+        length,
+        target,
+        best,
+        cheated: this.cheated,
+        endless: true,
+        survival: true,
+        campaignComplete: false,
+      };
+      this.lastResult = survivalResult;
+      this.events.onHud?.();
+      this.events.onResult?.(survivalResult);
+      return;
+    }
 
     if (won && !this.cheated) {
       this.progress.unlocked = Math.max(
@@ -298,6 +423,7 @@ export class SnakesIoSession {
       best,
       cheated: this.cheated,
       endless: this.levelIndex > CAMPAIGN_LEVELS,
+      survival: false,
       campaignComplete,
     };
     this.lastResult = result;

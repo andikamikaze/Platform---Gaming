@@ -6,6 +6,7 @@ import {
   PLAYER_MAX,
   PLAYER_MIN,
   PLAYER_W,
+  STEER_MAX,
   botTargetX,
   clamp,
   createRunState,
@@ -15,10 +16,12 @@ import {
   levelProblems,
   levelSeed,
   mulberry32,
+  partnerChance,
   runSpeed,
   simulateLevel,
   spawnEntity,
   spawnIntervalMs,
+  spawnPartner,
   touchesCoin,
   validateLevel,
 } from "./logic";
@@ -249,6 +252,65 @@ describe("motorcycle-simulator live run", () => {
     }
     expect(normal.spawned).toBeGreaterThan(1);
     expect(slow.spawned).toBeLessThan(normal.spawned);
+  });
+});
+
+describe("motorcycle-simulator riding feel", () => {
+  it("carries momentum through a turn instead of teleporting", () => {
+    const run = new MotorcycleRun(levelConfig(1));
+    const start = run.x;
+    run.step(1);
+    const firstStep = run.x - start;
+    expect(firstStep).toBeGreaterThan(0);
+    expect(firstStep).toBeLessThan(2.5);
+
+    for (let index = 0; index < 20; index += 1) run.step(1);
+    expect(run.vx).toBeGreaterThan(firstStep);
+    expect(run.vx).toBeLessThanOrEqual(STEER_MAX);
+
+    const beforeRelease = run.x;
+    run.step(0);
+    expect(run.x).toBeGreaterThan(beforeRelease); // still sliding after release
+    for (let index = 0; index < 60; index += 1) run.step(0);
+    expect(Math.abs(run.vx)).toBeLessThan(0.2);
+  });
+
+  it("raises speed with throttle and lowers it with the brake", () => {
+    const level = { ...levelConfig(1), target: { score: 100000 }, timeLimitSec: 100 };
+    const cruise = new MotorcycleRun(level);
+    const brake = new MotorcycleRun(level);
+    const boost = new MotorcycleRun(level);
+    for (let index = 0; index < 90; index += 1) {
+      cruise.step(0);
+      brake.step(0, emptyCheats(), -1);
+      boost.step(0, emptyCheats(), 1);
+    }
+    expect(brake.speed).toBeLessThan(cruise.speed);
+    expect(boost.speed).toBeGreaterThan(cruise.speed);
+    // Braking also slows the score trickle: speed is a risk/reward lever.
+    expect(brake.score).toBeLessThan(cruise.score);
+  });
+
+  it("pairs traffic on busy levels without closing the gap", () => {
+    expect(partnerChance(0.7)).toBe(0);
+    expect(partnerChance(1.66)).toBeGreaterThan(0.2);
+
+    const level = levelConfig(100);
+    const state = createRunState(level);
+    let pairs = 0;
+    for (let index = 0; index < 400; index += 1) {
+      state.obstacles = [];
+      spawnEntity(state, level);
+      const lead = state.obstacles[0];
+      if (!lead) continue;
+      const partner = spawnPartner(state, level);
+      if (!partner) continue;
+      pairs += 1;
+      const left = Math.min(lead.x, partner.x);
+      const right = Math.max(lead.x, partner.x);
+      expect(right - (left + 40)).toBeGreaterThanOrEqual(PLAYER_W + 10);
+    }
+    expect(pairs).toBeGreaterThan(0);
   });
 });
 

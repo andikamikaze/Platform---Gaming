@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { CROPS, CROP_IDS, WITHER_MS } from "./logic";
@@ -26,6 +26,10 @@ class FarmingMiniGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -57,19 +61,13 @@ class FarmingMiniGame implements GameInstance {
             cheatAction("win", "Instant win", () => this.scene.runCheat("win")),
             cheatAction("hint", "Hint", () => this.scene.showHint()),
           ]),
-          cheatSection("campaign", "Campaign", [
-            cheatAction("prev", "Previous level", () => {
-              this.shell.hideDialog("cheats");
-              this.scene.changeLevel(-1);
-            }),
-            cheatAction("next", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              this.scene.changeLevel(1);
-            }),
-          ]),
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

@@ -29,6 +29,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   COLORS,
   type UnoCard,
@@ -41,6 +42,7 @@ import {
   topCard,
 } from "./logic";
 import { UnoSession, type UnoResult } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 const C = cartridge("uno");
 const BACKGROUND = MIX.night;
@@ -284,6 +286,19 @@ export class UnoScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("menu");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("menu");
@@ -291,6 +306,42 @@ export class UnoScene extends Phaser.Scene {
     this.pendingResult = null;
     this.session.next();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("menu");
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.session.startLevel(Math.max(1, Math.floor(index)));
+    this.session.assisted = true;
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode || session.twoPlayer) {
+      return {
+        level: Math.max(1, session.levelIndex),
+        disabled: true,
+        hint: session.onlineMode
+          ? "Level jumps are unavailable in online rooms."
+          : "Level jumps are disabled in 2-player pass & play.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get twoPlayer(): boolean {

@@ -110,6 +110,15 @@ export const SHIPS: Record<ShipKey, ShipSpec> = {
 
 export const SHIP_KEYS: readonly ShipKey[] = ["frigate", "destroyer", "submarine", "lsd", "carrier"];
 
+/** Player-facing names for each special weapon, used by the Shipyard table. */
+export const SPECIAL_LABEL: Record<SpecialKind, string> = {
+  torpedo: "TORPEDO",
+  depth: "DEPTH CHARGE",
+  dive: "DIVE",
+  craft: "LANDING CRAFT",
+  strike: "AIR STRIKE",
+};
+
 /* One single enemy archetype - difficulty scales by wave, never by type. */
 export const ENEMY = {
   label: "Raider",

@@ -190,6 +190,13 @@ export class LaneRushSession {
     this.load(this.levelIndex, true);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1, true);
+  }
+
   next(): void {
     // Always advance one level: at the resume frontier levelIndex already
     // equals progress.unlocked, so clamping here would replay the same level.
@@ -204,6 +211,12 @@ export class LaneRushSession {
 
   selectLevel(index: number): boolean {
     return this.goTo(index);
+  }
+
+  /** Loads any level for practice; the run never saves progress or best times. */
+  cheatJump(index: number): void {
+    this.load(index, true);
+    this.cheated = true;
   }
 
   setVehicle(id: RideId): void {

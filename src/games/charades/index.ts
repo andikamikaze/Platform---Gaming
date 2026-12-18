@@ -10,7 +10,7 @@ import { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance, GameServices, GameMeta } from "../../engine/types";
 import { RaceQuizScene } from "../../shell/RaceQuizScene";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DEFAULT_PARTY_TIME, PARTY_TIMES, type CharadesRound } from "./logic";
 import { CHARADES_ADAPTER, CHARADES_RACE } from "./online";
@@ -123,6 +123,11 @@ class CharadesGame implements GameInstance {
     else this.scene?.restartLevel();
   }
 
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
+  }
+
   help(): void {
     this.shell.showDialog("help", {
       title: "How to play",
@@ -175,6 +180,20 @@ class CharadesGame implements GameInstance {
         ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (!this.scene) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   party(): void {

@@ -188,4 +188,32 @@ describe("word-builder session", () => {
     expect(session.phase).toBe("ready");
     expect(session.timeLeftMs).toBe(120_000);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const first = new WordBuilderSession();
+    first.begin();
+    const words = buildableWords(first.letters.join("")).slice(0, first.target);
+    for (const word of words) first.submit(word);
+    expect(first.phase).toBe("over");
+    expect(localStorage.getItem("gamespace.v2.word-builder")).not.toBeNull();
+
+    const session = new WordBuilderSession();
+    expect(session.levelIndex).toBe(2);
+    expect(session.maxUnlocked).toBe(2);
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.maxUnlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.words).toEqual([]);
+    expect(session.phase).toBe("ready");
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.word-builder") ?? "{}") as {
+      maxUnlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.maxUnlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
+  });
 });

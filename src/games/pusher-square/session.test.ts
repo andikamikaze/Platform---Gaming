@@ -63,4 +63,25 @@ describe("pusher-square session resume", () => {
     expect(session.levelIndex).toBe(CAMPAIGN_LEVELS + 2);
     expect(levelLabel(session.levelIndex)).toBe(`${CAMPAIGN_LEVELS + 2}/∞`);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    saveAt(CAMPAIGN_LEVELS, { [String(CAMPAIGN_LEVELS)]: { moves: 12, stars: 3 } });
+    const session = new PusherSession();
+    expect(session.levelIndex).toBe(CAMPAIGN_LEVELS);
+    expect(session.stars).toBe(3);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBeNull();
+    expect(session.moves).toBe(0);
+    expect(session.won).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
+  });
 });

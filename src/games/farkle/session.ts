@@ -54,9 +54,10 @@ export class FarkleSession {
   private readonly engine: FarkleEngine;
   private readonly events: FarkleSessionEvents;
   private readonly salt: () => number;
-  private readonly progress: Progress;
+  private progress: Progress;
   private onlineView: FarkleState | null = null;
   private onlineResultSent = false;
+  private practice = false;
 
   constructor(
     events: FarkleSessionEvents,
@@ -189,8 +190,18 @@ export class FarkleSession {
       if (this.state?.phase === "over") this.online.send({ type: "rematch" });
       return;
     }
+    this.practice = false;
     this.engine.load(this.levelFor(this.levelIndex), this.rngFor(this.levelIndex));
     this.engine.begin();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.levelIndex = 1;
+    this.restart();
   }
 
   next(): void {
@@ -203,6 +214,15 @@ export class FarkleSession {
     if (this.online) return;
     this.levelIndex = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
     this.restart();
+  }
+
+  /** Loads any level for practice; progress and bests are never saved. */
+  cheatGoTo(index: number): void {
+    if (this.online) return;
+    this.levelIndex = Math.max(1, Math.floor(index) || 1);
+    this.practice = true;
+    this.engine.load(this.levelFor(this.levelIndex), this.rngFor(this.levelIndex));
+    this.engine.begin();
   }
 
   dispose(): void {
@@ -262,7 +282,7 @@ export class FarkleSession {
     if (this.online) return;
     const key = String(outcome.level);
     let newBest = false;
-    if (outcome.cleared) {
+    if (outcome.cleared && !this.practice) {
       const previous = this.progress.best[key] ?? 0;
       newBest = outcome.playerScore > previous;
       if (newBest) this.progress.best[key] = outcome.playerScore;
@@ -272,6 +292,7 @@ export class FarkleSession {
     }
     this.events.onLevelEnd?.({
       ...outcome,
+      cheated: outcome.cheated || this.practice,
       best: this.progress.best[key] ?? 0,
       newBest,
     });

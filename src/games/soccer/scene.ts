@@ -24,6 +24,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BALL_R,
   BOT,
@@ -340,6 +341,14 @@ export class MiniSoccerScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   goLevel(delta: number): void {
     if (this.session.online) return;
     const target = this.session.mode === "match" ? this.session.levelIndex : this.session.levelIndex + delta;
@@ -347,6 +356,38 @@ export class MiniSoccerScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.online) return;
+    this.closeDialogs();
+    this.session.cheatGoTo(Math.max(1, Math.floor(Number(index) || 1)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheat dinonaktifkan di room online.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: CAMPAIGN_LEVELS + 9999,
+      hint: `Level 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Lompatan level adalah latihan.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {

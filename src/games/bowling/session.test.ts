@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { lcg, scoreGame } from "./logic";
 import {
   BowlingSession,
@@ -35,7 +36,37 @@ function playFullGame(): {
   return { session, banners, result };
 }
 
+const STORAGE_KEY = "gamespace.v2.bowling";
+
 describe("bowling session", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 5, bestLevel: 5, bestScore: 180, muted: true, seenHelp: true }),
+    );
+    const session = new BowlingSession({}, lcg(3));
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(5);
+    expect(session.bestScore).toBe(180);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.state.frame).toBe(0);
+    expect(session.state.rolls).toEqual([[], []]);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as {
+      unlocked: number;
+      bestScore: number;
+    } | null;
+    expect(stored?.unlocked).toBe(1);
+    expect(stored?.bestScore).toBe(0);
+  });
+
   it("plays all ten frames for both seats and finishes with a perfect game", () => {
     const { session, result } = playFullGame();
     expect(session.state.phase).toBe("over");

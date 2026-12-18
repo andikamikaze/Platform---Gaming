@@ -25,6 +25,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BASE_MAX,
   BASE_MIN,
@@ -392,6 +393,35 @@ export class VirtualPianoScene extends Phaser.Scene {
     }
     this.updateHud();
     this.drawLane();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.session.newGame();
+    this.setMode("challenge");
+  }
+
+  /** Loads an arbitrary challenge level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    if (this.mode !== "challenge") this.setMode("challenge");
+    this.session.cheatStart(Math.max(1, Math.floor(index)));
+    this.updateChallengeHint();
+    this.updateHud();
+    this.setStatus(this.challengeIntro());
+    this.drawLane();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatEnabled(name: CheatName): boolean {

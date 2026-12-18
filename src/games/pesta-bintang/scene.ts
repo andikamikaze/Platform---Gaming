@@ -33,6 +33,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BOARD,
   BOARD_DESIGN,
@@ -449,6 +450,50 @@ export class PestaScene extends Phaser.Scene {
     this.viewKey = "";
     this.updateHud();
     this.render();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.isOnline || !(this.session instanceof PestaSession)) return;
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.viewKey = "";
+    this.updateHud();
+    this.render();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.isOnline || !(this.session instanceof PestaSession)) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.viewKey = "";
+    this.updateHud();
+    this.render();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    if (this.isOnline) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    const level = this.levelNum;
+    return {
+      level,
+      hint: "Jumps are practice runs: progress, bests and unlocks are not saved.",
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   requestHint(): void {

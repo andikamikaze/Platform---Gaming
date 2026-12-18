@@ -131,6 +131,7 @@ export class MiniSoccerSession {
   private readonly random: () => number;
   private accumulator = 0;
   private tallied = false;
+  private practice = false;
   private pendingEdges = { rel: false, sl: false, pa: false, sw: false };
 
   constructor(events: SoccerSessionEvents = {}, deps: SoccerSessionDeps = {}) {
@@ -188,6 +189,7 @@ export class MiniSoccerSession {
     this.state = this.createState();
     this.accumulator = 0;
     this.tallied = false;
+    this.practice = false;
     this.clearEdges();
   }
 
@@ -200,6 +202,14 @@ export class MiniSoccerSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
     this.events.onHud?.();
@@ -209,6 +219,13 @@ export class MiniSoccerSession {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.load(index);
     this.events.onHud?.();
+    return true;
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
     return true;
   }
 
@@ -343,7 +360,7 @@ export class MiniSoccerSession {
     const won =
       phase === "clear" ? true : phase === "end" ? st.score[0] > st.score[1] : false;
     const previousBest = this.progress.bestLevel;
-    if (!friendly) {
+    if (!friendly && !this.practice) {
       if (phase === "clear") this.commitWin();
       else if (phase === "fail") this.commitLoss();
     }
@@ -353,8 +370,9 @@ export class MiniSoccerSession {
       won,
       phase,
       score: [st.score[0], st.score[1]],
-      best: !friendly && phase === "clear" && this.progress.bestLevel > previousBest,
-      campaignComplete: !friendly && phase === "clear" && this.levelIndex >= CAMPAIGN_LEVELS,
+      best: !friendly && !this.practice && phase === "clear" && this.progress.bestLevel > previousBest,
+      campaignComplete:
+        !friendly && !this.practice && phase === "clear" && this.levelIndex >= CAMPAIGN_LEVELS,
       endless: this.endless,
       friendly,
     };

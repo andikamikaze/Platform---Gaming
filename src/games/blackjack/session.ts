@@ -50,6 +50,7 @@ export class BlackjackSession {
   private readonly engine: BlackjackEngine;
   private readonly events: BlackjackEvents;
   private progress: Progress;
+  private practice = false;
 
   constructor(events: BlackjackEvents, scheduler: BlackjackScheduler) {
     this.events = events;
@@ -136,19 +137,37 @@ export class BlackjackSession {
   }
 
   restart(): void {
+    this.practice = false;
     this.engine.load(levelConfig(this.levelIndex));
     this.engine.begin();
   }
 
   next(): void {
+    this.practice = false;
     this.levelIndex += 1;
     this.engine.load(levelConfig(this.levelIndex));
     this.engine.begin();
   }
 
   startAt(index: number): void {
+    this.practice = false;
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
     this.engine.load(levelConfig(this.levelIndex));
+    this.engine.begin();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startAt(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): void {
+    this.levelIndex = Math.max(1, Math.floor(index) || 1);
+    this.engine.load(levelConfig(this.levelIndex));
+    this.practice = true;
     this.engine.begin();
   }
 
@@ -196,18 +215,20 @@ export class BlackjackSession {
 
   private handleLevelEnd(result: EngineLevelResult): void {
     let newBest = false;
-    if (result.cleared) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, result.level + 1);
-      if (!result.cheated) {
-        this.progress.bestLevel = Math.max(this.progress.bestLevel, result.level);
-        this.progress.handsWon += 1;
-        if (result.bank > this.progress.bestBank) {
-          this.progress.bestBank = result.bank;
-          newBest = true;
+    if (!this.practice) {
+      if (result.cleared) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, result.level + 1);
+        if (!result.cheated) {
+          this.progress.bestLevel = Math.max(this.progress.bestLevel, result.level);
+          this.progress.handsWon += 1;
+          if (result.bank > this.progress.bestBank) {
+            this.progress.bestBank = result.bank;
+            newBest = true;
+          }
         }
       }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onLevelEnd?.({
       ...result,

@@ -62,6 +62,34 @@ describe("screw-out session resume", () => {
   });
 });
 
+describe("screw-out new game", () => {
+  it("wipes saved progress and starts over at level 1", () => {
+    withSavedProgress(12, { "3": 120 });
+    const session = new ScrewOutSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.unlocked).toBe(12);
+
+    session.start("solo", 12);
+    session.addTime();
+    session.newGame();
+
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.scores).toEqual([0, 0]);
+    expect(session.phase).toBe("playing");
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScores?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScores).toEqual({});
+  });
+});
+
 describe("screw-out session", () => {
   it("starts a solo run on the requested level", () => {
     const session = new ScrewOutSession();

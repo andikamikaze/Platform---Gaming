@@ -24,6 +24,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { type ChompMove, biteSize, isLegalMove } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -221,6 +222,18 @@ export class ChompScene extends Phaser.Scene {
     this.layout();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.cancelTimers();
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetView();
+    this.layout();
+  }
+
   nextLevel(): void {
     this.cancelTimers();
     this.shell.hideDialog("result");
@@ -235,6 +248,33 @@ export class ChompScene extends Phaser.Scene {
     this.session.previous();
     this.resetView();
     this.layout();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.cancelTimers();
+    this.shell.hideDialog("result");
+    this.session.load(index);
+    this.session.assisted = true;
+    this.resetView();
+    this.layout();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = session.onlineMode;
+    return {
+      level: session.levelIndex,
+      hint: online
+        ? "Cheats are disabled in online rooms."
+        : `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice rounds.`,
+      disabled: online,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get modeLabel(): string {

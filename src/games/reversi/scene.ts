@@ -17,6 +17,7 @@ import {
   pixelTextStyle,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { BLACK, WHITE, type Move, type Player, legalMoves, objectiveText } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ReversiSession, type ReversiResult } from "./session";
@@ -173,6 +174,58 @@ export class ReversiScene extends Phaser.Scene {
     this.cursor = { row: 3, col: 3 };
     this.refreshBoard();
     this.flushNotice();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.drainPad();
+    this.tweens.killAll();
+    this.session.newGame();
+    this.lastMove = null;
+    this.cursor = { row: 3, col: 3 };
+    this.refreshBoard();
+    this.flushNotice();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.cancelTimers();
+    this.drainPad();
+    this.tweens.killAll();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.lastMove = null;
+    this.cursor = { row: 3, col: 3 };
+    this.refreshBoard();
+    this.flushNotice();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

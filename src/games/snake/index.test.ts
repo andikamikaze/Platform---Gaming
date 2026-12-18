@@ -48,6 +48,22 @@ describe("snake game wiring", () => {
     shell.destroy();
   });
 
+  it("offers an endless shortcut in the main menu", () => {
+    const shell = createShell();
+    const game = snakeGame.create({ shell });
+
+    const actions = game.menuActions?.() ?? [];
+    expect(actions.map((action) => action.id)).toEqual(["endless"]);
+    expect(actions[0]?.label).toBe("Mode Endless");
+
+    // The standard menu runs the action before Phaser mounts the scene.
+    expect(() => actions[0]?.onSelect?.()).not.toThrow();
+    expect(shell.root.textContent).toContain("Endless 1");
+
+    game.destroy();
+    shell.destroy();
+  });
+
   it("opens help and cheat dialogs and restarts safely", () => {
     const shell = createShell();
     const game = snakeGame.create({ shell });

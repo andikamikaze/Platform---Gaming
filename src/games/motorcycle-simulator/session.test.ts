@@ -64,4 +64,27 @@ describe("motorcycle-simulator session resume", () => {
     expect(session.endless).toBe(true);
     expect(session.level.endless).toBe(true);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    withSavedProgress(12, 900);
+    const session = new MotorcycleSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestScore).toBe(900);
+    session.toggleCheat("auto");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.run.score).toBe(0);
+    expect(session.cheats.auto).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
+  });
 });

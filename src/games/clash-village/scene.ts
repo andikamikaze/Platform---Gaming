@@ -391,6 +391,14 @@ export class ClashVillageScene extends Phaser.Scene {
     this.afterAction();
   }
 
+  /** Pause menu: wipes campaign progress and starts over at mission 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.resetSelection();
+    this.session.newGame();
+    this.afterAction();
+  }
+
   hint(): void {
     if (this.keysBlocked()) return;
     const hint = this.session.hint();

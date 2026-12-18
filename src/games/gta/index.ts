@@ -20,14 +20,8 @@ export const miniGtaGame: GameDefinition = {
     pixelArt: true,
     hud: [
       { key: "level", label: "LEVEL", initial: "1/100" },
-      { key: "cash", label: "CASH", initial: "$300" },
-      { key: "hp", label: "HP", initial: "100" },
-      { key: "armor", label: "ARMOR", initial: "0" },
       { key: "med", label: "MED", initial: "1" },
-      { key: "wanted", label: "WANTED", initial: "\u2606\u2606\u2606\u2606\u2606" },
-      { key: "weapon", label: "WEAPON", initial: "Pistol 48" },
       { key: "time", label: "TIME", initial: "-" },
-      { key: "objective", label: "OBJECTIVE", initial: "Meet Vinnie at the bar" },
       { key: "best", label: "BEST", initial: "\u2013" },
     ],
     pad: {
@@ -47,8 +41,10 @@ export const miniGtaGame: GameDefinition = {
       scenes: [scene],
       pause: (paused) => scene.setPaused(paused),
       restart: () => scene.restartLevel(),
+      newGame: () => scene.newGame(),
       help: () => scene.openHelp(),
       cheats: () => scene.openCheats(),
+      cheatLevels: () => scene.cheatLevels(),
       destroy: () => scene.dispose(),
     };
   },

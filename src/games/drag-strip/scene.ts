@@ -30,6 +30,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   AMBERS,
   CAM_LEAD,
@@ -498,9 +499,38 @@ export class DragStripScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.resetView();
+    if (this.session.phase === "pick") this.openVehicle();
+  }
+
   stepLevel(delta: number): void {
     const target = this.session.levelIndex + delta;
     if (this.session.goTo(target)) this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; best ETs are never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.shell.setPaused(false);
+    this.session.cheatGoTo(index);
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleHint(): boolean {

@@ -33,6 +33,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BASE_PROCESS_INCOME,
@@ -281,6 +282,34 @@ export class PoliceEmpireScene extends Phaser.Scene {
     this.session.next();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.cheatStart(Math.max(1, Math.floor(index)));
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${MAX_PREDEFINED} campaign, ${MAX_PREDEFINED + 1}+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(id: Parameters<PoliceSession["cheat"]>[0]): void {

@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { bestArrow, isRemovable, solveBoard } from "./logic";
 import { ArrowMazeSession } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.arrow-maze";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 function blockedCell(session: ArrowMazeSession): number {
   const board = session.board;
@@ -118,5 +125,32 @@ describe("arrow-maze session", () => {
     expect(session.levelIndex).toBe(1);
     expect(session.score).toBe(0);
     expect(session.phase).toBe("play");
+  });
+});
+
+describe("arrow-maze new game", () => {
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 6, bestScore: 250 }),
+    );
+    const session = new ArrowMazeSession();
+    expect(session.levelIndex).toBe(6);
+    expect(session.unlocked).toBe(6);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.phase).toBe("play");
+    expect(session.cheats).toEqual({ freeze: false, reveal: false, safe: false });
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

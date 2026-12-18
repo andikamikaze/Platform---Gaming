@@ -5,7 +5,7 @@
 import { h } from "../../app/dom";
 import { settingsStore } from "../../core/stores/settings";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { WordFinderScene } from "./scene";
 import { HINT_LETTER_COST, HINT_WORD_COST } from "./session";
@@ -34,6 +34,14 @@ class WordFinderGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

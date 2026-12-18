@@ -54,6 +54,7 @@ export class GuessWhoSession {
   round: RoundState;
 
   private progress: GuessWhoProgress;
+  private practice = false;
   private readonly events: GuessWhoSessionEvents;
 
   constructor(events: GuessWhoSessionEvents = {}) {
@@ -85,11 +86,25 @@ export class GuessWhoSession {
   start(index: number): void {
     this.levelIndex = clampLevel(index);
     this.round = prepareRound(this.levelIndex, levelConfig(this.levelIndex));
+    this.practice = false;
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -150,14 +165,14 @@ export class GuessWhoSession {
   private afterGuess(outcome: GuessOutcome): void {
     this.events.onHud?.();
     if (outcome.kind === "correct") {
-      this.persistClear(this.levelIndex);
+      if (!this.practice) this.persistClear(this.levelIndex);
       this.events.onWin?.({
         level: this.levelIndex,
         answer: this.round.answer,
         nextLevel: this.levelIndex + 1,
       });
     } else if (outcome.kind === "lost") {
-      this.persistRetry(this.levelIndex);
+      if (!this.practice) this.persistRetry(this.levelIndex);
       this.events.onLose?.({ level: this.levelIndex, answer: this.round.answer });
     }
   }

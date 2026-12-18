@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   type DominoMove,
   type DominoTile,
@@ -34,6 +35,7 @@ import {
   TARGET,
   otherSeat,
 } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import { DominoSession, MODE_NAMES, type DominoResult } from "./session";
 
 /* Domino has no cartridge entry yet: the fallback set supplies the accents. */
@@ -304,6 +306,23 @@ export class DominoScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.session.newGame();
+    this.selected = null;
+    this.oneShotHint = null;
+    this.chainPan = 0;
+    this.chainPop = 1;
+    this.renderAll();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelTimers();
@@ -315,6 +334,43 @@ export class DominoScene extends Phaser.Scene {
     this.chainPop = 1;
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary campaign level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.session.cheatJump(index);
+    this.selected = null;
+    this.oneShotHint = null;
+    this.chainPan = 0;
+    this.chainPop = 1;
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------ cheat bridge ------------------------------ */

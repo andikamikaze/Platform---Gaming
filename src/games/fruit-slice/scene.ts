@@ -24,6 +24,8 @@ import {
   pixelTextStyle,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { GameMenuData } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_HEIGHT,
@@ -58,7 +60,7 @@ import {
   type TargetRun,
 } from "./target";
 
-type GameMode = "home" | "campaign" | "target";
+type GameMode = "idle" | "campaign" | "target";
 
 const C = cartridge("fruit-slice");
 
@@ -310,6 +312,8 @@ function bombRows(): string[] {
 export interface FruitSliceSceneHooks {
   onHelp: () => void;
   onCheats: () => void;
+  /** Reopens the launcher menu (GAME.EXE) after a run ends. */
+  onMenu?: () => void;
 }
 
 /** Phaser view for Fruit Slice; rules and campaign state live in logic/session. */
@@ -341,10 +345,9 @@ export class FruitSliceScene extends Phaser.Scene {
   private hintId = -1;
   private hintUntil = 0;
 
-  private mode: GameMode = "home";
+  private mode: GameMode = "idle";
   private target: TargetRun | null = null;
   private targetRng: () => number = Math.random;
-  private homeLayer: Phaser.GameObjects.Container | null = null;
   private progressGfx: Phaser.GameObjects.Graphics | null = null;
   private progressText: Phaser.GameObjects.Text | null = null;
   private timerText: Phaser.GameObjects.Text | null = null;
@@ -409,7 +412,6 @@ export class FruitSliceScene extends Phaser.Scene {
       .text(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, "READY", pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }))
       .setOrigin(0.5)
       .setVisible(false);
-    this.homeLayer = this.add.container(0, 0);
 
     this.board.add([
       background,
@@ -425,11 +427,9 @@ export class FruitSliceScene extends Phaser.Scene {
       this.toastBox,
       this.toastText,
       this.readyText,
-      this.homeLayer,
     ]);
 
     this.layout();
-    this.populateHome();
     this.applyTargetSettings();
     this.updateHud();
     this.bindInput();
@@ -495,37 +495,19 @@ export class FruitSliceScene extends Phaser.Scene {
   restartLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
-    if (this.mode === "home") return;
-    if (this.mode === "target") {
-      this.startTargetRun();
+    if (this.mode === "campaign") {
+      this.session.restart();
+      this.resetField();
       return;
     }
-    this.session.restart();
-    this.resetField();
-  }
-
-  showHome(): void {
-    this.shell.hideDialog("result");
-    this.cancelResult();
-    this.mode = "home";
-    this.target = null;
-    this.swiping = false;
-    this.cursor.visible = false;
-    this.clearField();
-    this.homeLayer?.setVisible(true);
-    this.populateHome();
-    this.canvasCursor(false);
-    this.trailLife = TRAIL_SECONDS;
-    this.drawCursor();
-    this.updateHud();
-    this.updateProgress();
+    // Idle or Target Run: replay the arcade mode.
+    this.startTargetRun();
   }
 
   startTargetRun(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
     this.mode = "target";
-    this.homeLayer?.setVisible(false);
     this.clearField();
     this.target = createTargetRun(this.session.targetSettings, this.session.anyCheat());
     this.targetRng = Math.random;
@@ -545,7 +527,6 @@ export class FruitSliceScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.cancelResult();
     this.mode = "campaign";
-    this.homeLayer?.setVisible(false);
     this.target = null;
     this.suppressPointerUntil = performance.now() + 150;
     this.trailLife = TRAIL_SECONDS;
@@ -554,11 +535,51 @@ export class FruitSliceScene extends Phaser.Scene {
     this.resetField();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.mode = "campaign";
+    this.target = null;
+    this.suppressPointerUntil = performance.now() + 150;
+    this.trailLife = TRAIL_SECONDS;
+    this.canvasCursor(false);
+    this.session.newGame();
+    this.resetField();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelResult();
     this.session.next();
     this.resetField();
+  }
+
+  /** Loads a campaign level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.mode = "campaign";
+    this.target = null;
+    this.suppressPointerUntil = performance.now() + 150;
+    this.trailLife = TRAIL_SECONDS;
+    this.canvasCursor(false);
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetField();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {
@@ -571,7 +592,7 @@ export class FruitSliceScene extends Phaser.Scene {
   }
 
   cheatScore(): void {
-    if (this.mode === "home") return;
+    if (this.mode === "idle") return;
     if (this.mode === "target" && this.target && this.target.run.status === "playing") {
       this.target.cheated = true;
       this.target.run.score += 50;
@@ -606,7 +627,7 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private isFrozen(): boolean {
     if (this.shell.isPaused() || this.shell.isDialogOpen()) return true;
-    if (this.mode === "home") return true;
+    if (this.mode === "idle") return true;
     if (this.mode === "target") return !this.target || this.target.run.status !== "playing";
     return this.session.run.status !== "playing";
   }
@@ -739,7 +760,7 @@ export class FruitSliceScene extends Phaser.Scene {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     if (pointer.rightButtonDown()) return;
-    if (this.mode === "home") return;
+    if (this.mode === "idle") return;
     if (performance.now() < this.suppressPointerUntil) return;
     if (!this.boardContains(pointer.x, pointer.y)) return;
     if (this.isFrozen()) return;
@@ -797,23 +818,6 @@ export class FruitSliceScene extends Phaser.Scene {
     const target = event.target;
     if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
 
-    if (this.mode === "home" && !this.shell.isDialogOpen() && !this.shell.isPaused()) {
-      if (event.code === "Enter" || event.code === "Space") {
-        event.preventDefault();
-        this.startTargetRun();
-        return;
-      }
-      if (event.code === "KeyC") {
-        event.preventDefault();
-        this.startCampaign();
-        return;
-      }
-      if (event.code === "KeyS") {
-        event.preventDefault();
-        this.openSettings();
-        return;
-      }
-    }
     if (event.code === "KeyH") {
       event.preventDefault();
       this.toggleHelp();
@@ -1082,7 +1086,7 @@ export class FruitSliceScene extends Phaser.Scene {
   }
 
   private activeItems(): readonly SliceItem[] {
-    if (this.mode === "home") return [];
+    if (this.mode === "idle") return [];
     return this.mode === "target" && this.target ? this.target.run.items : this.session.run.items;
   }
 
@@ -1415,8 +1419,8 @@ export class FruitSliceScene extends Phaser.Scene {
   /* ----------------------------------- HUD ----------------------------------- */
 
   private updateHud(): void {
-    if (this.mode === "home") {
-      this.shell.setChip("level", "HOME");
+    if (this.mode === "idle") {
+      this.shell.setChip("level", "READY");
       this.shell.setChip("score", "\u2013");
       this.shell.setChip("target", "\u2013");
       this.shell.setChip("lives", heartString(3, 3));
@@ -1476,7 +1480,7 @@ export class FruitSliceScene extends Phaser.Scene {
         }${cheated ? " \u00b7 Cheat run, not saved." : ""}`,
         actions: [
           { label: "Play Again", variant: "primary", onClick: () => this.startTargetRun() },
-          { label: "Home", onClick: () => this.showHome() },
+          { label: "Menu", onClick: () => this.hooks.onMenu?.() },
         ],
       });
     });
@@ -1510,118 +1514,65 @@ export class FruitSliceScene extends Phaser.Scene {
     );
   }
 
-  /* ------------------------------- home & settings ---------------------------- */
+  /* ------------------------------ menu & settings ----------------------------- */
 
-  private populateHome(): void {
-    const layer = this.homeLayer;
-    if (!layer) return;
-    layer.removeAll(true);
-
-    const panel = this.add.graphics();
-    hardShadow(panel, 56, 58, BOARD_WIDTH - 112, 400, 4);
-    bevelRect(panel, 54, 56, BOARD_WIDTH - 108, 400, {
-      fill: MIX.deepNavy,
-      light: VGA.teal,
-      dark: VGA.black,
-      thickness: 3,
-    });
-    bevelRect(panel, 62, 64, BOARD_WIDTH - 124, 384, {
-      raised: false,
-      fill: MIX.night,
-      light: MIX.deepTeal,
-      dark: VGA.black,
-      thickness: 2,
-    });
-
-    const title = this.add
-      .text(
-        BOARD_WIDTH / 2,
-        106,
-        "FRUIT SLICE",
-        pixelTextStyle(32, hex(VGA.white), { family: "display", bold: true }),
-      )
-      .setOrigin(0.5);
-    title.setShadow(3, 3, "#000000", 0, true, true);
-    const subtitle = this.add
-      .text(
-        BOARD_WIDTH / 2,
-        138,
-        "TARGET RUN",
-        pixelTextStyle(16, hex(VGA.cyan), { family: "display", bold: true }),
-      )
-      .setOrigin(0.5);
-    const best = this.add
-      .text(
-        BOARD_WIDTH / 2,
-        168,
-        `BEST ${this.session.targetBestScore}  \u00b7  TIME ${
-          this.session.targetBestTime !== null
-            ? formatTime(this.session.targetBestTime)
-            : "--:--"
-        }`,
-        pixelTextStyle(12, hex(VGA.silver)),
-      )
-      .setOrigin(0.5);
-
-    const config = this.add
-      .text(
-        BOARD_WIDTH / 2,
-        188,
-        `TARGET ${this.session.targetSettings.target}  \u00b7  LIVES ${this.session.targetSettings.lives}`,
-        pixelTextStyle(12, hex(VGA.yellow)),
-      )
-      .setOrigin(0.5);
-
-    const buttons = [
-      this.homeButton(BOARD_WIDTH / 2, 214, "PLAY TARGET RUN", () => this.startTargetRun()),
-      this.homeButton(
-        BOARD_WIDTH / 2,
-        256,
-        `CAMPAIGN \u00b7 LEVEL ${this.session.levelIndex}`,
-        () => this.startCampaign(),
-      ),
-      this.homeButton(BOARD_WIDTH / 2, 298, "SETTINGS", () => this.openSettings()),
-      this.homeButton(BOARD_WIDTH / 2, 340, "HOW TO PLAY", () => this.hooks.onHelp()),
-    ];
-    const footer = this.add
-      .text(
-        BOARD_WIDTH / 2,
-        392,
-        "HOLD LEFT BUTTON AND SLICE",
-        pixelTextStyle(12, hex(MIX.silverLight)),
-      )
-      .setOrigin(0.5);
-
-    layer.add([panel, title, subtitle, best, config, ...buttons, footer]);
+  /** Launcher menu content: the options that used to live on the in-game home screen. */
+  menuData(): GameMenuData {
+    const settings = this.session.targetSettings;
+    const best = this.session.targetBestScore;
+    const bestTime = this.session.targetBestTime;
+    return {
+      eyebrow: "Action",
+      title: "Fruit Slice",
+      tagline:
+        "Slice flying fruit in Target Run or across 100 handcrafted campaign levels plus an endless generated campaign.",
+      badges: ["Solo"],
+      stats: [
+        {
+          label: "BEST",
+          value:
+            best > 0
+              ? bestTime !== null
+                ? `${best} \u00b7 ${formatTime(bestTime)}`
+                : String(best)
+              : "\u2014",
+        },
+        { label: "TARGET", value: String(settings.target) },
+        { label: "LIVES", value: String(settings.lives) },
+        { label: "CAMPAIGN", value: `Level ${this.session.levelIndex}` },
+      ],
+      actions: [
+        {
+          id: "target",
+          label: "Target Run",
+          hint: `Reach ${settings.target} points`,
+          primary: true,
+          onSelect: () => this.startTargetRun(),
+        },
+        {
+          id: "campaign",
+          label: `Campaign \u00b7 Level ${this.session.levelIndex}`,
+          hint: `${CAMPAIGN_LEVELS} handcrafted levels + endless`,
+          onSelect: () => this.startCampaign(),
+        },
+        {
+          id: "settings",
+          label: "Settings",
+          hint: "Target, lives, sound, motion, blade",
+          keepOpen: true,
+          onSelect: () => this.openSettings(),
+        },
+        {
+          id: "help",
+          label: "How to play",
+          keepOpen: true,
+          onSelect: () => this.hooks.onHelp(),
+        },
+      ],
+    };
   }
 
-  private homeButton(
-    x: number,
-    y: number,
-    label: string,
-    onClick: () => void,
-  ): Phaser.GameObjects.Container {
-    const width = 260;
-    const height = 32;
-    const box = this.add.graphics();
-    hardShadow(box, -width / 2 + 2, -height / 2 + 2, width, height, 2);
-    bevelRect(box, -width / 2, -height / 2, width, height, {
-      fill: ART.frame,
-      light: ART.frameLight,
-      dark: ART.frameDark,
-    });
-    const text = this.add
-      .text(0, 0, label, pixelTextStyle(14, hex(VGA.black), { family: "display", bold: true }))
-      .setOrigin(0.5);
-    const hit = this.add
-      .zone(0, 0, width, height)
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", onClick);
-    return this.add.container(x, y, [box, text, hit]);
-  }
-
-  private openSettings(): void {
+  openSettings(): void {
     const settings = this.session.targetSettings;
     const cycle = <T,>(values: readonly T[], current: T): T => {
       const index = values.indexOf(current);
@@ -1677,7 +1628,6 @@ export class FruitSliceScene extends Phaser.Scene {
       actions: [{ label: "Done", variant: "primary" }],
     });
     this.applyTargetSettings();
-    this.time.delayedCall(0, () => this.populateHome());
   }
 
   private applyTargetSettings(): void {
@@ -1754,7 +1704,7 @@ export class FruitSliceScene extends Phaser.Scene {
       } else {
         actions.push({ label: "Retry Level", variant: "primary", onClick: () => this.restartLevel() });
       }
-      actions.push({ label: "Home", onClick: () => this.showHome() });
+      actions.push({ label: "Menu", onClick: () => this.hooks.onMenu?.() });
       this.shell.showDialog("result", {
         title,
         body: `${levelLabel(result.level)} \u00b7 ${this.session.run.reason} \u00b7 Score ${result.score}/${result.target}. Best ${this.session.bestScore}.${note}`,

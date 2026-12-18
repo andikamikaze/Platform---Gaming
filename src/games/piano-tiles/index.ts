@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./logic";
 import { PianoTilesScene } from "./scene";
@@ -26,6 +26,10 @@ class PianoTilesGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -67,14 +71,6 @@ class PianoTilesGame implements GameInstance {
             this.shell.hideDialog("cheats");
             scene.toggleMode();
           }),
-          cheatAction("previous", "Previous level", () => {
-            this.shell.hideDialog("cheats");
-            scene.goLevel(-1);
-          }),
-          cheatAction("next", "Next level", () => {
-            this.shell.hideDialog("cheats");
-            scene.goLevel(1);
-          }),
           cheatAction("win", "Win instantly", () => {
             this.shell.hideDialog("cheats");
             scene.cheatWin();
@@ -82,6 +78,10 @@ class PianoTilesGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

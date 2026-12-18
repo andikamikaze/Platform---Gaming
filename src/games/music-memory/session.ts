@@ -74,6 +74,7 @@ export class MusicMemorySession {
   readonly cheats: MusicMemoryCheats = { slow: false, noFail: false, hint: false };
 
   private progress: MusicMemoryProgress;
+  private practice = false;
   private readonly events: MusicMemoryEvents;
 
   /*
@@ -125,6 +126,7 @@ export class MusicMemorySession {
     this.phase = "idle";
     this.over = false;
     this.won = false;
+    this.practice = false;
   }
 
   restart(): void {
@@ -133,6 +135,12 @@ export class MusicMemorySession {
 
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /** Enters the watch phase and returns the notes to flash for this round. */
@@ -190,6 +198,11 @@ export class MusicMemorySession {
 
   /** Cheat: wipe the campaign and drop back to level 1. */
   resetProgress(): void {
+    this.newGame();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
     this.progress = freshProgress();
     saveProgress(this.progress);
     this.start(1);
@@ -202,12 +215,14 @@ export class MusicMemorySession {
     this.phase = "clear";
     this.score = this.level.sequence.length;
     const cleared = this.levelIndex;
-    this.progress.unlocked = Math.max(
-      this.progress.unlocked,
-      Math.min(MAX_LEVEL, cleared + 1),
-    );
-    this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(
+        this.progress.unlocked,
+        Math.min(MAX_LEVEL, cleared + 1),
+      );
+      this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
     this.events.onWin?.({
       level: cleared,

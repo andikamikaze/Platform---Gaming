@@ -8,6 +8,11 @@ import {
   beamSolve,
   buildLevelFromSpec,
   clamp,
+  computeApbn,
+  diplomacyOutcome,
+  domainEffects,
+  stepCrisis,
+  visitSites,
   gateMet,
   generateEndlessLevel,
   makeRng,
@@ -224,5 +229,50 @@ describe("pemimpin-nusantara rules", () => {
       { h: "Tenang", o: [{ l: "Aman", e: [1, 1, 1, 1, 1] }, { l: "Lebih aman", e: [2, 2, 2, 2, 2] }, { l: "Biasa", e: [0, 0, 0, 0, 0] }] },
     ];
     expect(beamSolve(deck, [1, 1, 1, 1, 1], [50, 50, 50, 50, 50])).toHaveLength(1);
+  });
+});
+
+describe("pemimpin-nusantara presidential kenegaraan", () => {
+  it("computes APBN revenue from ekonomi and subsidy spending", () => {
+    expect(computeApbn(55, false)).toEqual({ revenue: 75, spending: 82, deficit: 7 });
+    expect(computeApbn(55, true).spending).toBe(100);
+    expect(computeApbn(100, false).deficit).toBeLessThan(0);
+  });
+
+  it("domain allocation moves ekonomi and indicators in the right direction", () => {
+    const balanced = domainEffects([20, 20, 20, 20, 20]);
+    expect(balanced.ekonomi).toBe(0);
+    const economyHeavy = domainEffects([40, 15, 15, 15, 15]);
+    expect(economyHeavy.ekonomi).toBeGreaterThan(0);
+    const healthHeavy = domainEffects([15, 15, 40, 15, 15]);
+    expect(healthHeavy.indicators[3]).toBeGreaterThan(0);
+  });
+
+  it("diplomacy agreement needs decent relations and improves them", () => {
+    const ok = diplomacyOutcome("agreement", 60);
+    expect(ok.agreement).toBe(true);
+    expect(ok.relDelta).toBeGreaterThan(0);
+    const cold = diplomacyOutcome("agreement", 20);
+    expect(cold.agreement).toBe(false);
+    expect(diplomacyOutcome("protest", 50).relDelta).toBeLessThan(0);
+  });
+
+  it("crisis steps down faster with relief-domain allocation", () => {
+    const crisis = { id: "wabah", name: "Wabah Penyakit", severity: 3, turnsLeft: 3 };
+    const helped = stepCrisis({ ...crisis }, [10, 10, 40, 20, 20], 2);
+    expect(helped.crisis?.severity).toBe(1);
+    const ignored = stepCrisis({ ...crisis }, [20, 20, 20, 20, 20], 2);
+    expect(ignored.crisis?.severity).toBe(3);
+    expect(ignored.effects[0]).toBeLessThan(0);
+  });
+
+  it("visit sites appear only for funded domains plus citizens and crisis", () => {
+    const sites = visitSites([20, 20, 20, 20, 20], null);
+    expect(sites.some((s) => s.kind === "citizen")).toBe(true);
+    expect(sites.some((s) => s.id === "proyek-jalan")).toBe(true);
+    expect(sites.some((s) => s.kind === "hidden")).toBe(true);
+    const starved = visitSites([0, 0, 0, 100, 0], "wabah");
+    expect(starved.some((s) => s.id === "proyek-sekolah")).toBe(false);
+    expect(starved.some((s) => s.kind === "crisis")).toBe(true);
   });
 });

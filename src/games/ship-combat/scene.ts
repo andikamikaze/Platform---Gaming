@@ -32,8 +32,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
-import type { GameMenuData } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CHEATS,
@@ -41,6 +40,7 @@ import {
   SEA_W,
   SHIPS,
   SHIP_KEYS,
+  SPECIAL_LABEL,
   WATER,
   W,
   type CheatId,
@@ -51,7 +51,8 @@ import {
   type SoloState,
   clamp,
 } from "./logic";
-import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import { shipThumb } from "./art";
+import { CAMPAIGN_LEVELS, levelConfig, waveDefinition } from "./levels";
 import { ShipCombatSession, type ShipResult } from "./session";
 
 const C = cartridge("ship-combat");
@@ -155,11 +156,10 @@ export class ShipCombatScene extends Phaser.Scene {
   private pointerFire = false;
   private padVisible = false;
   private started = false;
-  private selectedShip: ShipKey = "frigate";
   private hudAccumulator = 0;
   private waveTime = 0;
 
-  constructor(shell: GameShell, private readonly openMenu?: () => void) {
+  constructor(shell: GameShell) {
     super("ship-combat");
     this.shell = shell;
     this.session = new ShipCombatSession({
@@ -191,6 +191,7 @@ export class ShipCombatScene extends Phaser.Scene {
     this.bindInput();
     this.scale.on("resize", this.layout, this);
     this.updateHud();
+    this.showShipyard();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
@@ -230,6 +231,8 @@ export class ShipCombatScene extends Phaser.Scene {
   }
 
   restartLevel(): void {
+    this.shell.hideDialog("shipyard");
+    this.shell.hideDialog("enemy");
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
     this.session.restart();
@@ -239,6 +242,8 @@ export class ShipCombatScene extends Phaser.Scene {
   }
 
   nextLevel(): void {
+    this.shell.hideDialog("shipyard");
+    this.shell.hideDialog("enemy");
     this.shell.hideDialog("result");
     this.session.next();
     this.started = true;
@@ -247,7 +252,8 @@ export class ShipCombatScene extends Phaser.Scene {
   }
 
   loadLevel(index: number): void {
-    this.shell.hideDialog("levels");
+    this.shell.hideDialog("shipyard");
+    this.shell.hideDialog("enemy");
     this.shell.hideDialog("result");
     if (!this.session.load(index)) return;
     this.started = true;
@@ -255,13 +261,38 @@ export class ShipCombatScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("shipyard");
+    this.shell.hideDialog("enemy");
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("start");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.started = true;
+    this.clearInput();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
+  }
+
   toLobby(): void {
     this.shell.hideDialog("result");
-    this.selectedShip = this.session.ship;
     this.started = false;
     this.session.toLobby();
     this.updateHud();
-    this.openMenu?.();
+    this.showShipyard();
   }
 
   special(): void {
@@ -336,6 +367,7 @@ export class ShipCombatScene extends Phaser.Scene {
     this.keys.add(code);
     if (event.repeat) return;
 
+    if (this.shell.isDialogOpen("shipyard") && this.handleShipyardKey(event)) return;
     if (code === "KeyH") {
       event.preventDefault();
       this.toggleHelp();
@@ -356,10 +388,30 @@ export class ShipCombatScene extends Phaser.Scene {
       this.restartLevel();
       return;
     }
-    if (code === "KeyX" || code === "KeyK") {
+    if (code === "KeyX" || code === "KeyK" || code === "ShiftLeft" || code === "ShiftRight") {
       event.preventDefault();
       this.special();
     }
+  }
+
+  /** Shipyard hotkeys: 1-5 pick a hull, Enter sets sail from the window itself. */
+  private handleShipyardKey(event: KeyboardEvent): boolean {
+    const slot = /^Digit([1-5])$/.exec(event.code);
+    if (slot) {
+      const key = SHIP_KEYS[Number(slot[1]) - 1];
+      if (key) {
+        event.preventDefault();
+        this.session.selectShip(key);
+        this.showShipyard();
+      }
+      return true;
+    }
+    if (event.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      this.startRun();
+      return true;
+    }
+    return false;
   }
 
   private handleKeyUp(event: KeyboardEvent): void {
@@ -373,7 +425,7 @@ export class ShipCombatScene extends Phaser.Scene {
       return;
     }
     if (this.shell.isDialogOpen()) return;
-    if (!this.started) this.openMenu?.();
+    if (!this.started) this.showShipyard();
   }
 
   private pollPad(): void {
@@ -387,7 +439,7 @@ export class ShipCombatScene extends Phaser.Scene {
       r: key("KeyD", "ArrowRight") || this.shell.isControlDown(0, "right"),
       u: key("KeyW", "ArrowUp") || this.shell.isControlDown(0, "up"),
       d: key("KeyS", "ArrowDown") || this.shell.isControlDown(0, "down"),
-      f: key("Space") || this.pointerFire || this.shell.isControlDown(0, "fire"),
+      f: key("Space", "KeyF") || this.pointerFire || this.shell.isControlDown(0, "fire"),
     };
   }
 
@@ -398,53 +450,127 @@ export class ShipCombatScene extends Phaser.Scene {
 
   /* -------------------------------- dialogs -------------------------------- */
 
-  menuData(): GameMenuData {
-    const unlocked = this.session.unlocked;
-    const spec = SHIPS[this.selectedShip];
-    const shipActions = SHIP_KEYS.map((key) => {
+  /** Ship picker, laid out like the Airplane Combat hangar. */
+  private showShipyard(): void {
+    const session = this.session;
+    const selected = session.ship;
+    const spec = SHIPS[selected];
+    const mission = session.unlocked;
+    const missionLabel = mission > CAMPAIGN_LEVELS ? `ENDLESS ${mission - CAMPAIGN_LEVELS}` : `${mission}/${CAMPAIGN_LEVELS}`;
+    const rows = SHIP_KEYS.map((key) => {
       const ship = SHIPS[key];
-      return {
-        id: `ship-${key}`,
-        label: `${ship.label}${key === this.selectedShip ? " · dipilih" : ""}`,
-        hint: `HP ${ship.hp} / DMG ${ship.gun} / SPD ${ship.spd}`,
-        keepOpen: true,
-        onSelect: () => {
-          this.selectedShip = key;
-          this.openMenu?.();
-        },
-      };
-    });
-    return {
-      eyebrow: "Arcade",
-      title: "Ship Combat",
-      tagline:
-        unlocked > CAMPAIGN_LEVELS
-          ? `Endless waters - level ${unlocked}. Pick a ship and keep sailing.`
-          : `Campaign level ${unlocked}/${CAMPAIGN_LEVELS} unlocked. Pick a ship and set sail.`,
-      badges: ["Solo"],
-      stats: [
-        { label: "TERBUKA", value: String(unlocked) },
-        { label: "BEST", value: String(this.session.bestScore) },
-      ],
-      actions: [
-        ...shipActions,
+      const on = key === selected;
+      const stat = (label: string, value: string): HTMLElement =>
+        h("span", { class: "craft-stat" }, h("span", { class: "craft-stat-key", text: `${label} ` }), value);
+      return h(
+        "button",
         {
-          id: "sail",
-          label: `Set sail · ${spec.label}`,
-          hint: `Special: ${spec.special}`,
-          primary: true,
-          onSelect: () => this.startRun(),
+          class: `craft-row${on ? " selected" : ""}`,
+          type: "button",
+          "aria-pressed": on ? "true" : "false",
+          onclick: () => {
+            session.selectShip(key);
+            this.showShipyard();
+          },
         },
-        { id: "help", label: "How to play", keepOpen: true, onSelect: () => this.toggleHelp() },
+        shipThumb(key, HULL[key]),
+        h("span", { class: "craft-name", text: ship.label }),
+        h("span", { class: "craft-special", text: SPECIAL_LABEL[ship.special] }),
+        stat("SPD", String(ship.spd)),
+        stat("ARM", String(ship.armor)),
+        stat("PWR", String(ship.gun)),
+        stat("HP", String(ship.hp)),
+        stat("RLD", ship.grate.toFixed(1)),
+        h("span", { class: "craft-flag", "aria-hidden": on ? "false" : "true", text: on ? "SELECTED" : "" }),
+      );
+    });
+
+    this.shell.showDialog("shipyard", {
+      title: `Shipyard - ${levelConfig(mission).name}`,
+      wide: true,
+      body: h(
+        "div",
+        { class: "craft-picker" },
+        h(
+          "div",
+          { class: "craft-meta" },
+          h("span", {}, h("b", { text: "MISSION" }), ` ${missionLabel}`),
+          h("span", {}, h("b", { text: "UNLOCKED" }), ` ${session.unlocked}`),
+          h("span", {}, h("b", { text: "BEST" }), ` ${session.bestScore}`),
+          h("span", {}, h("b", { text: "CLEARS" }), ` ${session.wins}`),
+        ),
+        h("p", { class: "craft-hint", text: "Pick a ship, inspect the raider fleet or set sail." }),
+        h(
+          "div",
+          { class: "craft-table", role: "group", "aria-label": "Ships" },
+          h(
+            "div",
+            { class: "craft-head", "aria-hidden": "true" },
+            h("span", { text: "" }),
+            h("span", { text: "Ship" }),
+            h("span", { text: "Special" }),
+            h("span", { text: "SPD" }),
+            h("span", { text: "ARM" }),
+            h("span", { text: "PWR" }),
+            h("span", { text: "HP" }),
+            h("span", { text: "RLD" }),
+            h("span", { text: "Status" }),
+          ),
+          ...rows,
+        ),
+        h(
+          "p",
+          { class: "craft-note" },
+          h("b", { text: "SELECTED" }),
+          ` ${spec.label} · HULL ${spec.hp} · SPECIAL COOLDOWN ${spec.sCd}s · RELOAD ${spec.grate}s`,
+        ),
+      ),
+      actions: [
+        { label: "Raider fleet", onClick: () => this.showRaiderFleet() },
+        { label: "Set sail", variant: "primary", onClick: () => this.startRun() },
       ],
-      note: "Sink every raider to clear. Clear = bonus + 20% hull. 1-100 handcrafted, 101+ endless.",
-    };
+    });
+  }
+
+  /** Enemy intel, mirroring the hangar's "Enemy fleet" window. */
+  private showRaiderFleet(): void {
+    const mission = this.session.unlocked;
+    const wave = waveDefinition(mission, this.session.ship);
+    this.shell.showDialog("enemy", {
+      title: "Raider fleet",
+      wide: true,
+      body: h(
+        "div",
+        { class: "fleet-list" },
+        h(
+          "div",
+          { class: "fleet-row" },
+          shipThumb("raider", HULL.raider),
+          h(
+            "p",
+            {},
+            h("strong", { text: "Raider · SEA" }),
+            h("span", { text: ` · HP ${wave.hp} · DMG ${wave.gun} · FIRE ${wave.rate.toFixed(2)}s · PTS ${20 + mission * 3}` }),
+            h("span", { text: " · Closes to broadside range and arcs shells over the sea; the lead two carry torpedoes." }),
+            wave.boss ? h("span", { text: " [BOSS]" }) : null,
+          ),
+        ),
+        h("p", {
+          text: `Mission ${mission} · ${wave.count} raider${wave.count === 1 ? "" : "s"}${wave.boss ? " + boss" : ""}${
+            wave.torp > 0 ? ` · torpedo every ${wave.torp.toFixed(1)}s` : ""
+          }.`,
+        }),
+      ),
+      actions: [{ label: "Back to shipyard", variant: "primary", onClick: () => this.showShipyard() }],
+    });
   }
 
   private startRun(): void {
+    this.shell.hideDialog("shipyard");
+    this.shell.hideDialog("enemy");
     this.shell.hideDialog("result");
     this.started = true;
-    this.session.start(this.selectedShip, this.session.unlocked);
+    this.session.start(this.session.ship, this.session.unlocked);
     this.clearInput();
     this.updateHud();
   }
@@ -489,52 +615,8 @@ export class ShipCombatScene extends Phaser.Scene {
             cheatAction("repair", "Full repair", () => this.cheatHeal()),
             cheatAction("clear", "Clear wave", () => this.cheatSkip()),
           ]),
-          cheatSection("level", "Level", [
-            cheatAction("prev", "Previous level", () =>
-              this.loadLevel(this.session.levelIndex - 1),
-            ),
-            cheatAction("next", "Next level", () =>
-              this.loadLevel(this.session.levelIndex + 1),
-            ),
-            cheatAction("pick", "Pick level...", () => this.showLevelsDialog()),
-          ]),
         ],
       };
-    });
-  }
-
-  private showLevelsDialog(): void {
-    this.shell.hideDialog("cheats");
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.shell.hideDialog("levels");
-      this.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign missions",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} handcrafted sea missions, then the deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best score: ${this.session.bestScore}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
     });
   }
 
@@ -546,10 +628,11 @@ export class ShipCombatScene extends Phaser.Scene {
       "div",
       {},
       section("Desktop", [
-        "A/D or arrows - sail. W/S - gun elevation.",
-        "Space (hold) - fire. X - special weapon.",
-        "Mouse move - aim. Hold click - fire. Right-click - special.",
-        "H help - C cheats - P pause - R restart - Enter next/retry.",
+        "A/D or arrows - sail. W/S - aim up/down.",
+        "Space or F (hold) - fire. X / Shift / right-click - special.",
+        "Mouse move - aim. Hold left click - fire.",
+        "Shipyard: 1-5 pick a ship, Enter set sail.",
+        "H help - C cheats - P/Esc pause - R restart - Enter next/retry.",
       ]),
       section("Mobile", [
         "On-screen buttons: sail, aim, hold fire, special.",
@@ -752,7 +835,7 @@ export class ShipCombatScene extends Phaser.Scene {
 
     this.drawPort(g, sx);
     if (st.phase === "lobby") {
-      this.drawShip(g, sx(110), this.py(WATER), this.selectedShip);
+      this.drawShip(g, sx(110), this.py(WATER), this.session.ship);
       return;
     }
 

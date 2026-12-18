@@ -1,4 +1,5 @@
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { NumberMergeScene } from "./scene";
 
@@ -19,6 +20,10 @@ class NumberMergeGame implements GameInstance {
     this.scene.restartRun();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.showHelp();
   }
@@ -28,6 +33,10 @@ class NumberMergeGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 export const numberMergeGame: GameDefinition = {

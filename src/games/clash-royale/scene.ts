@@ -28,6 +28,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BRIDGES,
   BRIDGE_W,
@@ -324,6 +325,16 @@ export class ClashRoyaleScene extends Phaser.Scene {
     this.showBanner(`Level ${this.session.levelIndex}: ${this.session.level.name}`, 1600, COL.accent);
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    this.session.newGame();
+    this.cursor = { x: W / 2, y: H * 0.72 };
+    this.cursorActive = false;
+    this.showBanner(`Level 1: ${this.session.level.name}`, 1800, COL.accent);
+  }
+
   nextLevel(): void {
     if (this.session.onlineMode) return;
     this.closeDialogs();
@@ -331,6 +342,32 @@ export class ClashRoyaleScene extends Phaser.Scene {
     this.cursor = { x: W / 2, y: H * 0.72 };
     this.cursorActive = false;
     this.showBanner(`Level ${this.session.levelIndex}: ${this.session.level.name}`, 1600, COL.accent);
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    if (!this.session.cheatGoTo(index)) return;
+    this.cursor = { x: W / 2, y: H * 0.72 };
+    this.cursorActive = false;
+    this.showBanner(`Level ${this.session.levelIndex}: ${this.session.level.name}`, 1600, COL.accent);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = session.onlineMode;
+    return {
+      level: session.levelIndex,
+      hint: online
+        ? "Cheats are disabled in online rooms."
+        : `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      disabled: online,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {
@@ -1292,16 +1329,20 @@ export class ClashRoyaleScene extends Phaser.Scene {
     const lines: string[] = [
       `Level ${result.level}${result.endless ? "" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}`,
       `Crowns ${result.crowns[0]} - ${result.crowns[1]}`,
-      `Trophies: ${result.trophies}${result.won ? ` (+${result.reward})` : ""}`,
     ];
-    if (result.won) {
-      if (result.campaignComplete) lines.push("Campaign complete! Endless mode 101+ unlocked.");
-      else lines.push(`Victory \u2014 level ${result.level + 1} unlocked.`);
-      if (result.best) lines.push("New best level!");
-    } else if (result.draw) {
-      lines.push("Draw \u2014 no trophies lost, try again.");
+    if (result.practice) {
+      lines.push("Practice run \u2014 progress, trophies and unlocks were not saved.");
     } else {
-      lines.push("Defeat \u2014 -5 trophies, try again.");
+      lines.push(`Trophies: ${result.trophies}${result.won ? ` (+${result.reward})` : ""}`);
+      if (result.won) {
+        if (result.campaignComplete) lines.push("Campaign complete! Endless mode 101+ unlocked.");
+        else lines.push(`Victory \u2014 level ${result.level + 1} unlocked.`);
+        if (result.best) lines.push("New best level!");
+      } else if (result.draw) {
+        lines.push("Draw \u2014 no trophies lost, try again.");
+      } else {
+        lines.push("Defeat \u2014 -5 trophies, try again.");
+      }
     }
 
     const actions: DialogAction[] = [{ label: "Retry", onClick: () => this.restartLevel() }];

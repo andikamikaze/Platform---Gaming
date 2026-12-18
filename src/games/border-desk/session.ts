@@ -133,6 +133,7 @@ export class BorderDeskSession {
 
   private dayStartMoney: number;
   private dayStartScore: number;
+  private practice = false;
   private progress: BorderDeskProgress;
   private readonly storage: StorageLike | null;
 
@@ -258,17 +259,21 @@ export class BorderDeskSession {
 
     if (this.money < 0) {
       this.phase = "over";
-      this.saveBest();
-      this.progress = { ...freshProgress(), best: this.best };
-      saveProgress(this.storage, this.progress);
+      if (!this.practice) {
+        this.saveBest();
+        this.progress = { ...freshProgress(), best: this.best };
+        saveProgress(this.storage, this.progress);
+      }
       return;
     }
 
     this.score += 20 * this.day;
     this.phase = "dayEnd";
-    this.saveBest();
-    this.progress = { schema: SCHEMA, day: this.day + 1, money: this.money, score: this.score, best: this.best };
-    saveProgress(this.storage, this.progress);
+    if (!this.practice) {
+      this.saveBest();
+      this.progress = { schema: SCHEMA, day: this.day + 1, money: this.money, score: this.score, best: this.best };
+      saveProgress(this.storage, this.progress);
+    }
   }
 
   private saveBest(): void {
@@ -290,8 +295,28 @@ export class BorderDeskSession {
     this.totalMs = 0;
     this.dayStartMoney = this.money;
     this.dayStartScore = this.score;
-    this.progress = { schema: SCHEMA, day: this.day, money: this.money, score: this.score, best: this.best };
-    saveProgress(this.storage, this.progress);
+    if (!this.practice) {
+      this.progress = { schema: SCHEMA, day: this.day, money: this.money, score: this.score, best: this.best };
+      saveProgress(this.storage, this.progress);
+    }
+  }
+
+  /** Loads an arbitrary day for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): void {
+    this.day = clampDay(index);
+    this.plan = this.makePlan(this.day);
+    this.phase = "brief";
+    this.idx = 0;
+    this.correct = 0;
+    this.mistakes = 0;
+    this.feedback = null;
+    this.report = null;
+    this.remainingMs = 0;
+    this.totalMs = 0;
+    this.dayStartMoney = this.money;
+    this.dayStartScore = this.score;
+    this.resetCheats();
+    this.practice = true;
   }
 
   /** Restarts the current shift (or begins a new campaign after a game over). */
@@ -331,8 +356,15 @@ export class BorderDeskSession {
     this.dayStartMoney = this.money;
     this.dayStartScore = this.score;
     this.resetCheats();
+    this.practice = false;
     this.progress = { ...freshProgress(), best: this.best };
     saveProgress(this.storage, this.progress);
+  }
+
+  /** Pause menu: wipes saved progress and starts a brand-new campaign. */
+  newGame(): void {
+    this.best = 0;
+    this.newShift();
   }
 
   private resetCheats(): void {

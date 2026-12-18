@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MinesweeperScene } from "./scene";
 
@@ -26,6 +26,10 @@ class MinesweeperGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.shell.showDialog("help", {
       title: "How to play",
@@ -47,11 +51,13 @@ class MinesweeperGame implements GameInstance {
         cheatSection("actions", "Actions", [
           cheatAction("flag", "Flag every mine", () => scene.flagAll()),
           cheatAction("reveal", "Reveal every safe cell", () => scene.revealAll()),
-          cheatAction("prev", "Previous level", () => scene.prevLevel()),
-          cheatAction("next", "Next level", () => scene.nextLevel()),
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   saveState(): unknown {

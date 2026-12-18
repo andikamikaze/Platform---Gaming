@@ -27,16 +27,21 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   JANJI,
+  NEIGHBORS,
+  PRES_DOMAINS,
   SECT,
   ST,
   TIER_CFG,
   allocVec,
   clamp,
+  computeApbn,
   rebalanceBudget,
   teamVec,
   vecText,
+  visitSites,
   type GameOption,
 } from "./logic";
 import { PemimpinSession } from "./session";
@@ -140,7 +145,7 @@ export interface PemimpinSceneHooks {
   onLevel: () => void;
 }
 
-type Tab = "desk" | "aspirasi" | "tim";
+type Tab = "desk" | "aspirasi" | "tim" | "kenegaraan";
 
 export class PemimpinScene extends Phaser.Scene {
   readonly session: PemimpinSession;
@@ -151,6 +156,8 @@ export class PemimpinScene extends Phaser.Scene {
   private wallpaper: Phaser.GameObjects.TileSprite | null = null;
 
   private tab: Tab = "desk";
+  private visitActive = false;
+  private visitPos = { x: 7, y: 3 };
   private sel = 0;
   private janjiPick: number[] = [];
   private budget: number[] = [25, 25, 25, 25];
@@ -220,6 +227,17 @@ export class PemimpinScene extends Phaser.Scene {
     this.build();
   }
 
+  /** Pause menu: wipe saved progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("level");
+    this.session.resetCampaign();
+    this.resetView();
+    this.build();
+  }
+
   /** Legacy "Main dari Level Saat Ini": resumes the saved campaign level. */
   playSavedLevel(): void {
     this.shell.hideDialog("result");
@@ -236,8 +254,31 @@ export class PemimpinScene extends Phaser.Scene {
     this.build();
   }
 
+  /** Loads any level for practice; progress is never saved. */
+  loadLevel(level: number): void {
+    this.shell.hideDialog("level");
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(level)));
+    this.resetView();
+    this.build();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelNum,
+      hint: "Level 1-100 terkurasi, 101+ endless. Lompatan adalah mode latihan.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelNum + 1),
+      prev: () => this.loadLevel(session.levelNum - 1),
+    };
+  }
+
   private resetView(): void {
     this.tab = "desk";
+    this.visitActive = false;
+    this.visitPos = { x: 7, y: 3 };
     this.sel = 0;
     this.janjiPick = [];
     this.budget = [25, 25, 25, 25];
@@ -437,8 +478,9 @@ export class PemimpinScene extends Phaser.Scene {
       ["aspirasi", `Aspirasi (${state.reports.filter((r) => r.p == null).length})`],
       ["tim", "Bawahan"],
     ];
+    if (state.lv.tier >= 6) tabs.push(["kenegaraan", "Kenegaraan"]);
     const gap = 4;
-    const tabW = (w - gap * 2) / 3;
+    const tabW = (w - gap * (tabs.length - 1)) / tabs.length;
     tabs.forEach(([id, text], i) => {
       const tx = x + i * (tabW + gap);
       const active = this.tab === id;
@@ -517,6 +559,8 @@ export class PemimpinScene extends Phaser.Scene {
     if (state.phase === "staff") return this.buildStaff(parent, x, y, w);
     if (state.phase === "janji") return this.buildJanji(parent, x, y, w);
     if (state.phase === "budget") return this.buildBudget(parent, x, y, w);
+    if (this.visitActive && state.phase === "play" && state.lv.tier >= 6) return this.buildVisit(parent, x, y, w);
+    if (this.tab === "kenegaraan" && state.lv.tier >= 6) return this.buildKenegaraan(parent, x, y, w);
     if (this.tab === "aspirasi") return this.buildReports(parent, x, y, w);
     if (this.tab === "tim") return this.buildTeam(parent, x, y, w);
     return this.buildDesk(parent, x, y, w);
@@ -853,6 +897,198 @@ export class PemimpinScene extends Phaser.Scene {
       { wrap: w, maxLines: 2 },
     );
     return cursor + 38 - y;
+  }
+
+  private buildKenegaraan(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
+    const state = this.session.state;
+    const pres = state.pres;
+    const p = state.p;
+    const ekonomi = Math.round(p.ekonomi ?? 55);
+    const apbn = computeApbn(ekonomi, pres.subsidy);
+    let cursor = this.docHead(parent, x, y, w, "KENEGARAAN · APBN, KABINET & DIPLOMASI", "Presiden Nusantara Raya");
+    this.label(
+      parent,
+      x,
+      cursor,
+      `Ekonomi ${ekonomi} · Utang ${p.debt} · APBN per giliran: masuk ${apbn.revenue}, keluar ${apbn.spending} (subsidi ${pres.subsidy ? "aktif" : "mati"})`,
+      12,
+      INK,
+      { maxLines: 1, wrap: w },
+    );
+    cursor += 20;
+    this.label(
+      parent,
+      x,
+      cursor,
+      pres.crisis
+        ? `KRISIS AKTIF: ${pres.crisis.name} · parah ${pres.crisis.severity} · sisa ${pres.crisis.turnsLeft} giliran`
+        : "Tidak ada krisis aktif.",
+      12,
+      pres.crisis ? DANGER : MUTED,
+      { maxLines: 1, wrap: w },
+    );
+    cursor += 20;
+
+    PRES_DOMAINS.forEach((name, i) => {
+      const value = pres.allocPres[i] ?? 20;
+      const active = this.sel === i;
+      const g = this.add.graphics();
+      parent.add(g);
+      if (active) {
+        wellRect(g, x, cursor, w, 26, PAPER, { thickness: 2 });
+        this.frameRect(g, x, cursor, w, 26, ACCENT, 2);
+      } else {
+        bevelRect(g, x, cursor, w, 26, { fill: CHROME, light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 });
+      }
+      this.label(parent, x + 8, cursor + 3, name, 12, INK, { maxLines: 1 });
+      this.meter(g, x + 110, cursor + 9, w - 230, 6, value, ACCENT);
+      this.label(parent, x + w - 86, cursor + 3, `${value}%`, 12, INK, { bold: true, originX: 1, maxLines: 1 });
+      this.smallButton(parent, x + w - 60, cursor + 3, 26, 20, "\u2212", () => this.presStep(i, -5));
+      this.smallButton(parent, x + w - 30, cursor + 3, 26, 20, "+", () => this.presStep(i, 5));
+      cursor += 30;
+    });
+
+    this.label(parent, x, cursor, `Subsidi: ${pres.subsidy ? "AKTIF" : "MATI"} (belanja ${pres.subsidy ? "+18" : "normal"})`, 12, INK, { maxLines: 1 });
+    this.smallButton(parent, x + w - 110, cursor - 2, 102, 22, pres.subsidy ? "Cabut subsidi" : "Aktifkan subsidi", () => {
+      this.session.toggleSubsidy();
+      this.build();
+    });
+    cursor += 28;
+
+    this.label(parent, x, cursor, "KABINET", 12, MUTED, { maxLines: 1 });
+    cursor += 18;
+    if (!p.staff.length) {
+      this.label(parent, x, cursor, "Belum ada menteri.", 12, MUTED, { maxLines: 1 });
+      cursor += 18;
+    }
+    p.staff.forEach((m) => {
+      this.label(parent, x, cursor, `${m.pos} — ${m.n} (${m.ty}) · Kom ${m.kom} · Loy ${m.loy} · Itg ${m.int}`, 12, INK, {
+        maxLines: 1,
+        wrap: w,
+      });
+      cursor += 18;
+    });
+    cursor += 4;
+
+    this.label(parent, x, cursor, "DIPLOMASI", 12, MUTED, { maxLines: 1 });
+    cursor += 18;
+    NEIGHBORS.forEach((n, ni) => {
+      const d = pres.diplomacy[n.id] ?? { rel: 50, agreement: false };
+      this.label(parent, x, cursor + 3, `${n.name}: relasi ${Math.round(d.rel)}${d.agreement ? " · perjanjian aktif" : ""}`, 12, INK, {
+        maxLines: 1,
+        wrap: w - 220,
+      });
+      const baseSel = 6 + ni * 2;
+      if (this.sel === baseSel) {
+        const frame = this.add.graphics();
+        parent.add(frame);
+        this.frameRect(frame, x - 2, cursor, w + 4, 24, ACCENT, 1);
+      }
+      this.smallButton(parent, x + w - 190, cursor, 58, 22, "Janji", () => {
+        this.session.diplomacyAction(n.id, "agreement");
+        this.afterAction();
+      });
+      this.smallButton(parent, x + w - 126, cursor, 58, 22, "Protes", () => {
+        this.session.diplomacyAction(n.id, "protest");
+        this.afterAction();
+      });
+      this.smallButton(parent, x + w - 62, cursor, 58, 22, "Mediasi", () => {
+        this.session.diplomacyAction(n.id, "mediate");
+        this.afterAction();
+      });
+      cursor += 28;
+    });
+    this.label(parent, x, cursor, "Sidak/V: kunjungan lapangan top-down. Proyek dari alokasi APBN muncul di peta.", 12, MUTED, {
+      maxLines: 1,
+      wrap: w,
+    });
+    return cursor + 20 - y;
+  }
+
+  private buildVisit(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
+    const state = this.session.state;
+    const pres = state.pres;
+    let cursor = this.docHead(parent, x, y, w, "KUNJUNGAN LAPANGAN · SIDAK PRESIDEN", "Blusukan: proyek nyata, warga nyata");
+    const tile = 24;
+    const mapW = tile * 15;
+    const mapH = tile * 7;
+    const mapX = x + Math.max(0, Math.floor((w - mapW) / 2));
+    const g = this.add.graphics();
+    parent.add(g);
+    for (let ty = 0; ty < 7; ty += 1) {
+      for (let tx = 0; tx < 15; tx += 1) {
+        pixelRect(g, mapX + tx * tile, cursor + ty * tile, tile - 1, tile - 1, ty === 3 ? MIX.brown : (tx + ty) % 2 === 0 ? MIX.deepGreen : VGA.green);
+      }
+    }
+    // Ibu kota marker row label area is implicit; sites:
+    const sites = visitSites(pres.allocPres, pres.crisis?.id ?? null);
+    for (const site of sites) {
+      const sx = mapX + site.x * tile;
+      const sy = cursor + site.y * tile;
+      const done = pres.visitedSites.includes(site.id);
+      const color = site.kind === "project" ? WARNING : site.kind === "citizen" ? VGA.blue : site.kind === "crisis" ? DANGER_BRIGHT : VGA.purple;
+      pixelRect(g, sx + 3, sy + 3, tile - 6, tile - 6, done ? VGA.silver : color);
+      if (done) this.label(parent, sx + tile / 2, sy + 3, "✓", 12, INK, { originX: 0.5, bold: true });
+    }
+    // Player avatar
+    pixelRect(g, mapX + this.visitPos.x * tile + 5, cursor + this.visitPos.y * tile + 4, 14, 16, ACCENT);
+    pixelRect(g, mapX + this.visitPos.x * tile + 9, cursor + this.visitPos.y * tile + 1, 6, 5, PAPER);
+    cursor += mapH + 8;
+
+    const here = sites.find((s) => s.x === this.visitPos.x && s.y === this.visitPos.y);
+    const visitedHere = here ? pres.visitedSites.includes(here.id) : false;
+    this.label(
+      parent,
+      x,
+      cursor,
+      here
+        ? visitedHere
+          ? `${here.name} — sudah dikunjungi giliran ini.`
+          : `${here.name} — Spasi/Enter untuk ${here.kind === "project" ? "meresmikan" : here.kind === "hidden" ? "menyelidiki masalah tersembunyi" : here.kind === "crisis" ? "menangani krisis" : "mendengar warga"}.`
+        : "Berjalan ke titik berwarna (proyek/warga/kuil). Masalah tersembunyi hanya terlihat di lapangan.",
+      12,
+      INK,
+      { wrap: w, maxLines: 2 },
+    );
+    cursor += 38;
+    this.label(parent, x, cursor, `Sidak tersisa: ${state.p.sidak} · V keluar kunjungan · Panah/WASD bergerak`, 12, MUTED, {
+      maxLines: 1,
+      wrap: w,
+    });
+    return cursor + 20 - y;
+  }
+
+  private visitInteract(): void {
+    const state = this.session.state;
+    const sites = visitSites(state.pres.allocPres, state.pres.crisis?.id ?? null);
+    const site = sites.find((s) => s.x === this.visitPos.x && s.y === this.visitPos.y);
+    if (!site) {
+      this.build();
+      return;
+    }
+    this.session.visitField(site.id);
+    if (this.session.state.over) this.visitActive = false;
+    this.afterAction();
+  }
+
+  private presStep(index: number, delta: number): void {
+    const alloc = [...this.session.state.pres.allocPres];
+    const cur = alloc[index] ?? 20;
+    const next = clamp(cur + delta, 0, 100);
+    const d = next - cur;
+    if (d === 0) return;
+    const others = alloc.map((v, j) => ({ v, j })).filter((o) => o.j !== index).sort((a, b) => b.v - a.v);
+    const biggest = others[0]!;
+    if (d > 0) {
+      const take = Math.min(d, biggest.v);
+      if (take <= 0) return;
+      alloc[biggest.j] = biggest.v - take;
+      alloc[index] = cur + take;
+    } else {
+      alloc[index] = cur + d;
+      alloc[biggest.j] = biggest.v - d;
+    }
+    if (this.session.setPresidentialBudget(alloc)) this.build();
   }
 
   private buildTeam(parent: Phaser.GameObjects.Container, x: number, y: number, w: number): number {
@@ -1315,6 +1551,7 @@ export class PemimpinScene extends Phaser.Scene {
     this.shell.setChip("tier", lv.tierName);
     this.shell.setChip("round", `${Math.min(s.state.round + 1, lv.term)}/${lv.term}`);
     this.shell.setChip("score", String(s.score));
+    this.shell.setChip("eko", lv.tier >= 6 ? String(Math.round(s.state.p.ekonomi ?? 55)) : "-");
     this.shell.setChip("mission", `${s.missionMet}/${lv.missions.length}`);
     this.shell.setChip("best", s.best ? String(s.best) : "—");
   }
@@ -1374,7 +1611,10 @@ export class PemimpinScene extends Phaser.Scene {
     if (key === "Tab") {
       event.preventDefault();
       if (state.phase === "play" && !state.over) {
-        this.tab = this.tab === "desk" ? "aspirasi" : this.tab === "aspirasi" ? "tim" : "desk";
+        const order: Tab[] = state.lv.tier >= 6 ? ["desk", "aspirasi", "tim", "kenegaraan"] : ["desk", "aspirasi", "tim"];
+        const at = order.indexOf(this.tab);
+        this.tab = order[(at + 1) % order.length] ?? "desk";
+        this.visitActive = false;
         this.sel = 0;
         this.build();
       }
@@ -1389,6 +1629,18 @@ export class PemimpinScene extends Phaser.Scene {
     if (key === "t") {
       this.tab = "tim";
       this.sel = 0;
+      this.build();
+      return;
+    }
+    if (key === "k" && state.lv.tier >= 6) {
+      this.tab = "kenegaraan";
+      this.visitActive = false;
+      this.sel = 0;
+      this.build();
+      return;
+    }
+    if (key === "v" && state.phase === "play" && state.lv.tier >= 6) {
+      this.visitActive = !this.visitActive;
       this.build();
       return;
     }
@@ -1449,9 +1701,35 @@ export class PemimpinScene extends Phaser.Scene {
     }
 
     if (state.phase !== "play") return;
+    if (this.visitActive && state.lv.tier >= 6) {
+      if (event.code === "ArrowUp" || key === "w") this.visitPos.y = Math.max(0, this.visitPos.y - 1);
+      else if (event.code === "ArrowDown" || key === "s" && false) this.visitPos.y = Math.min(6, this.visitPos.y + 1);
+      else if (event.code === "ArrowLeft" || key === "a") this.visitPos.x = Math.max(0, this.visitPos.x - 1);
+      else if (event.code === "ArrowRight" || key === "d") this.visitPos.x = Math.min(14, this.visitPos.x + 1);
+      else if (key === "s") this.visitPos.y = Math.min(6, this.visitPos.y + 1);
+      else if (event.code === "Enter" || event.code === "Space") {
+        event.preventDefault();
+        this.visitInteract();
+        return;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      this.build();
+      return;
+    }
+    if (this.tab === "kenegaraan" && state.lv.tier >= 6 && this.sel < 5 && (key === "-" || key === "_" || key === "+" || key === "=")) {
+      this.presStep(this.sel, key === "-" || key === "_" ? -5 : 5);
+      return;
+    }
     if (key === "s") {
-      this.session.fieldInspection();
-      this.afterAction();
+      if (state.lv.tier >= 6) {
+        this.visitActive = true;
+        this.build();
+      } else {
+        this.session.fieldInspection();
+        this.afterAction();
+      }
       return;
     }
     const list = this.currentListLength();
@@ -1475,6 +1753,7 @@ export class PemimpinScene extends Phaser.Scene {
   private currentListLength(): number {
     const state = this.session.state;
     if (state.phase !== "play") return 1;
+    if (this.tab === "kenegaraan" && state.lv.tier >= 6) return 12;
     if (this.tab === "aspirasi") return Math.max(1, state.reports.length);
     if (this.tab === "tim") return Math.max(1, state.p.staff.length);
     return state.sub === "instr" ? state.instr?.o.length ?? 1 : state.lv.deck[state.round]?.o.length ?? 1;
@@ -1483,6 +1762,21 @@ export class PemimpinScene extends Phaser.Scene {
   private confirmSelection(index: number): void {
     const state = this.session.state;
     if (state.phase !== "play") return;
+    if (this.tab === "kenegaraan" && state.lv.tier >= 6) {
+      if (index < 5) this.presStep(index, 5);
+      else if (index === 5) {
+        this.session.toggleSubsidy();
+        this.afterAction();
+      } else {
+        const rel = index - 6;
+        const neighbor = NEIGHBORS[Math.floor(rel / 2)];
+        if (neighbor) {
+          this.session.diplomacyAction(neighbor.id, rel % 2 === 0 ? "agreement" : "protest");
+          this.afterAction();
+        }
+      }
+      return;
+    }
     if (this.tab === "aspirasi") {
       const report = state.reports[index];
       if (report && report.p == null) {
@@ -1529,6 +1823,7 @@ export class PemimpinScene extends Phaser.Scene {
       sidak: shell.consumePress(0, "sidak"),
       aspirasi: shell.consumePress(0, "aspirasi"),
       tim: shell.consumePress(0, "tim"),
+      kenegaraan: shell.consumePress(0, "kenegaraan"),
       hint: shell.consumePress(0, "hint"),
       level: shell.consumePress(0, "level"),
     };
@@ -1546,14 +1841,36 @@ export class PemimpinScene extends Phaser.Scene {
       this.sel = 0;
       this.build();
     }
-    if (pressed.tim) {
+    if (pressed.tim && !this.visitActive) {
       this.tab = "tim";
       this.sel = 0;
       this.build();
     }
+    const padState = this.session.state;
+    if (this.visitActive && padState.lv.tier >= 6) {
+      let moved = false;
+      if (pressed.up) { this.visitPos.y = Math.max(0, this.visitPos.y - 1); moved = true; }
+      if (pressed.down) { this.visitPos.y = Math.min(6, this.visitPos.y + 1); moved = true; }
+      if (pressed.left) { this.visitPos.x = Math.max(0, this.visitPos.x - 1); moved = true; }
+      if (pressed.right) { this.visitPos.x = Math.min(14, this.visitPos.x + 1); moved = true; }
+      if (pressed.ok) { this.visitInteract(); return; }
+      if (pressed.sidak) { this.visitActive = false; this.build(); return; }
+      if (moved) this.build();
+      return;
+    }
+    if (pressed.kenegaraan && padState.lv.tier >= 6) {
+      this.tab = "kenegaraan";
+      this.sel = 0;
+      this.build();
+    }
     if (pressed.sidak) {
-      this.session.fieldInspection();
-      this.afterAction();
+      if (padState.lv.tier >= 6) {
+        this.visitActive = true;
+        this.build();
+      } else {
+        this.session.fieldInspection();
+        this.afterAction();
+      }
     }
     const state = this.session.state;
     if (state.over) {

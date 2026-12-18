@@ -22,6 +22,7 @@ import {
   pixelTextStyle,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   DECOY_POINTS,
   HIT_POINTS,
@@ -246,6 +247,20 @@ export class WhackAMoleScene extends Phaser.Scene {
     this.toast("Run restarted");
   }
 
+  /** Pause menu: wipes progress and starts the run over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    this.hideResult();
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.session.newGame();
+    this.shownSeconds = -1;
+    this.hintHole = -1;
+    this.drawCritters();
+    this.updateHud();
+    this.toast("New game");
+  }
+
   nextLevel(): void {
     if (this.session.online) return;
     this.hideResult();
@@ -256,6 +271,45 @@ export class WhackAMoleScene extends Phaser.Scene {
     this.drawCritters();
     this.updateHud();
     this.toast(this.session.levelIndex > CAMPAIGN_LEVELS ? `Endless ${this.session.levelIndex}` : `Level ${this.session.levelIndex}`);
+  }
+
+  /** Loads an arbitrary level for practice; progress and best score are never saved. */
+  loadLevel(index: number): void {
+    if (this.session.online) return;
+    this.hideResult();
+    this.shell.hideDialog("cheats");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.shownSeconds = -1;
+    this.hintHole = -1;
+    this.drawCritters();
+    this.updateHud();
+    this.toast(
+      this.session.levelIndex > CAMPAIGN_LEVELS
+        ? `Endless ${this.session.levelIndex} (practice)`
+        : `Level ${this.session.levelIndex} (practice)`,
+    );
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.online) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

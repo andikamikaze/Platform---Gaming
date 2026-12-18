@@ -4,21 +4,25 @@ import {
   CAMPAIGN_TOTAL,
   type FlightLevelDef,
   MAX_LEVEL,
-  OBS_SIZE,
-  PLANE_MAX_Y,
-  PLANE_MIN_Y,
-  PLANE_X,
-  botInput,
+  RUNWAY_CENTER_X,
+  RUNWAY_WIDTH,
+  ROTATE_SPEED,
+  STALL_SPEEDS,
   clampNum,
   createRandom,
+  cycleFlaps,
   fmtDist,
+  landingRunway,
   levelProblems,
   makeRunState,
   naturalTimeSec,
   planeHits,
   simulateLevel,
   speedAt,
+  stallSpeedFor,
   stepWorld,
+  takeoffRunway,
+  toggleGear,
   validateLevel,
   windAt,
 } from "./logic";
@@ -35,8 +39,36 @@ const TEST_LEVEL: FlightLevelDef = {
   note: "",
 };
 
+const OPEN_LEVEL: FlightLevelDef = {
+  ...TEST_LEVEL,
+  target: { distance: Number.POSITIVE_INFINITY },
+  timeLimitSec: Number.POSITIVE_INFINITY,
+};
+
 function runFrame(state: ReturnType<typeof makeRunState>, def: FlightLevelDef, rng = createRandom(7), input = {}): void {
   stepWorld(state, def, 1, rng, input);
+}
+
+/** A plane lined up 100 px past the destination threshold, low and slow. */
+function onFinal(def: FlightLevelDef, overrides: Partial<ReturnType<typeof makeRunState>> = {}) {
+  const state = makeRunState(def);
+  const runway = landingRunway(def);
+  Object.assign(state, {
+    posX: runway.centerX,
+    posY: runway.nearY - 120,
+    heading: 0,
+    onGround: false,
+    phase: "approach",
+    targetReached: true,
+    airspeed: 200,
+    altitude: 30,
+    verticalSpeed: -120,
+    gear: true,
+    flaps: 2,
+    runway: null,
+    ...overrides,
+  });
+  return state;
 }
 
 describe("flight-simulator pure rules", () => {
@@ -55,7 +87,7 @@ describe("flight-simulator pure rules", () => {
     expect(createRandom(1)()).not.toBe(createRandom(2)());
   });
 
-  it("scales scroll speed with distance and the level multiplier", () => {
+  it("scales cruise speed with distance and the level multiplier", () => {
     expect(speedAt(TEST_LEVEL, 0)).toBe(BASE_SPEED);
     expect(speedAt(TEST_LEVEL, 1000)).toBe(BASE_SPEED + 1);
     expect(speedAt(TEST_LEVEL, 2500)).toBe(BASE_SPEED + 2);
@@ -81,155 +113,220 @@ describe("flight-simulator pure rules", () => {
     expect(Math.abs(windAt(windy, 0) - windAt(windy, Math.PI / 4.4))).toBeGreaterThan(0.1);
   });
 
-  it("creates the legacy run state", () => {
+  it("starts on the takeoff runway, gear down, at zero speed", () => {
     const state = makeRunState(TEST_LEVEL);
-    expect(state.planeY).toBe(270);
-    expect(state.planeVelY).toBe(0);
-    expect(state.obstacles).toEqual([]);
-    expect(state.speed).toBe(BASE_SPEED);
-    expect(state.elapsed).toBe(0);
+    expect(state.onGround).toBe(true);
+    expect(state.phase).toBe("takeoff");
+    expect(state.airspeed).toBe(0);
+    expect(state.altitude).toBe(0);
+    expect(state.gear).toBe(true);
+    expect(state.posX).toBe(RUNWAY_CENTER_X);
+    expect(state.posY).toBe(takeoffRunway().nearY);
     expect(state.gameOver).toBe(false);
   });
 
-  it("detects plane/obstacle overlap including the swept span", () => {
-    const state = makeRunState(TEST_LEVEL);
-    state.planeY = 100;
-    const overlapping = { x: PLANE_X - 10, y: 90, width: OBS_SIZE, height: OBS_SIZE, type: "cloud" as const };
-    expect(planeHits(state, overlapping, overlapping.x)).toBe(true);
-
-    const farAway = { x: 700, y: 90, width: OBS_SIZE, height: OBS_SIZE, type: "cloud" as const };
-    expect(planeHits(state, farAway, farAway.x)).toBe(false);
-
-    /* At the current position the obstacle is behind the plane, but the swept span catches it. */
-    const swept = { x: 90, y: 90, width: OBS_SIZE, height: OBS_SIZE, type: "cloud" as const };
-    expect(planeHits(state, swept, 140)).toBe(true);
-    expect(planeHits(state, swept, 90)).toBe(false);
-  });
-
-  it("moves the plane up and down and clamps to the arena", () => {
-    const open: FlightLevelDef = {
-      ...TEST_LEVEL,
-      target: { distance: Number.POSITIVE_INFINITY },
-      timeLimitSec: Number.POSITIVE_INFINITY,
-    };
-    const state = makeRunState(open);
-    /* A stream that never spawns keeps the clamp test free of collisions. */
-    const quiet = (): number => 1;
-    runFrame(state, open, quiet, { up: true });
-    expect(state.planeY).toBe(270 - 6);
-    runFrame(state, open, quiet, { down: true });
-    expect(state.planeY).toBe(270);
-
-    for (let i = 0; i < 200; i += 1) runFrame(state, open, quiet, { up: true });
-    expect(state.planeY).toBe(PLANE_MIN_Y);
-    for (let i = 0; i < 400; i += 1) runFrame(state, open, quiet, { down: true });
-    expect(state.planeY).toBe(PLANE_MAX_Y);
-  });
-
-  it("advances distance, score, speed and elapsed time", () => {
-    const state = makeRunState(TEST_LEVEL);
-    const rng = createRandom(5);
-    runFrame(state, TEST_LEVEL, rng);
-    expect(state.distance).toBe(BASE_SPEED);
-    expect(state.score).toBe(0);
-    expect(state.elapsed).toBeCloseTo(1 / 60);
-
-    for (let i = 0; i < 300; i += 1) runFrame(state, TEST_LEVEL, rng);
-    expect(state.distance).toBeGreaterThan(1000);
-    expect(state.speed).toBeGreaterThan(BASE_SPEED);
-    expect(state.score).toBe(Math.floor(state.distance / 10));
-  });
-
-  it("applies wind push when there is no input", () => {
-    const windy: FlightLevelDef = { ...TEST_LEVEL, mods: { ...TEST_LEVEL.mods, wind: 1 } };
-    const state = makeRunState(windy);
-    runFrame(state, windy, createRandom(1));
-    expect(state.planeY).toBeGreaterThan(270);
-  });
-
-  it("keeps spawns inside the arena with a flyable vertical gap", () => {
-    const state = makeRunState(TEST_LEVEL);
-    const rng = createRandom(99);
-    for (let i = 0; i < 1200; i += 1) runFrame(state, TEST_LEVEL, rng);
-    expect(state.obstacles.length).toBeGreaterThan(0);
-    for (const obs of state.obstacles) {
-      expect(obs.y).toBeGreaterThanOrEqual(PLANE_MIN_Y);
-      expect(obs.y).toBeLessThanOrEqual(PLANE_MAX_Y - OBS_SIZE);
-      expect(["bird", "cloud"]).toContain(obs.type);
+  it("accelerates down the runway and lifts off when rotated", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(3);
+    let frames = 0;
+    while (state.onGround && frames < 600) {
+      runFrame(state, OPEN_LEVEL, rng, { up: state.airspeed >= ROTATE_SPEED });
+      frames += 1;
+      if (!state.onGround) break;
     }
-    /* Horizontal separation keeps two spawns from forming a wall. */
-    for (let i = 1; i < state.obstacles.length; i += 1) {
-      const previous = state.obstacles[i - 1];
-      const current = state.obstacles[i];
-      if (!previous || !current) continue;
-      expect(current.x - previous.x).toBeGreaterThanOrEqual(70);
-    }
+    expect(state.onGround).toBe(false);
+    expect(state.airspeed).toBeGreaterThanOrEqual(ROTATE_SPEED);
+    expect(state.altitude).toBeGreaterThan(0);
+    expect(state.phase).toBe("cruise");
   });
 
-  it("is deterministic for the same seed and inputs", () => {
-    const run = (): ReturnType<typeof makeRunState> => {
-      const state = makeRunState(TEST_LEVEL);
-      const rng = createRandom(1234);
-      for (let i = 0; i < 600; i += 1) runFrame(state, TEST_LEVEL, rng, i % 2 ? { up: true } : {});
-      return state;
-    };
-    const a = run();
-    const b = run();
-    expect(a.planeY).toBe(b.planeY);
-    expect(a.distance).toBe(b.distance);
-    expect(a.obstacles.map((obs) => [obs.x, obs.y, obs.type])).toEqual(b.obstacles.map((obs) => [obs.x, obs.y, obs.type]));
-  });
-
-  it("ends the run on a collision", () => {
-    const state = makeRunState(TEST_LEVEL);
-    state.planeY = 200;
-    state.obstacles.push({ x: PLANE_X - 10, y: 190, width: OBS_SIZE, height: OBS_SIZE, type: "cloud" });
-    runFrame(state, TEST_LEVEL, createRandom(2));
+  it("overruns the runway when the plane never rotates", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(3);
+    for (let i = 0; i < 600 && !state.gameOver; i += 1) runFrame(state, OPEN_LEVEL, rng);
     expect(state.gameOver).toBe(true);
-    expect(state.failReason).toContain("obstacle");
+    expect(state.failReason).toContain("runway");
+  });
+
+  it("crashes when the plane steers off the runway", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(3);
+    for (let i = 0; i < 200 && !state.gameOver; i += 1) runFrame(state, OPEN_LEVEL, rng, { right: true });
+    expect(state.gameOver).toBe(true);
+    expect(state.failReason).toContain("runway");
+  });
+
+  it("climbs, dives and clamps altitude to the envelope", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(9);
+    state.onGround = false;
+    state.airspeed = 300;
+    state.altitude = 500;
+    for (let i = 0; i < 120; i += 1) runFrame(state, OPEN_LEVEL, rng, { up: true });
+    expect(state.altitude).toBeGreaterThan(500);
+    for (let i = 0; i < 600; i += 1) runFrame(state, OPEN_LEVEL, rng, { down: true });
+    expect(state.altitude).toBe(0);
+    expect(state.gameOver).toBe(true);
+  });
+
+  it("turns with the bank and drifts with the crosswind", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(11);
+    Object.assign(state, { onGround: false, airspeed: 300, altitude: 800 });
+    const heading = state.heading;
+    for (let i = 0; i < 30; i += 1) runFrame(state, OPEN_LEVEL, rng, { right: true });
+    expect(state.heading).toBeGreaterThan(heading);
+
+    const windy: FlightLevelDef = { ...OPEN_LEVEL, mods: { ...OPEN_LEVEL.mods, wind: 0.5 } };
+    const drifting = makeRunState(windy);
+    Object.assign(drifting, { onGround: false, airspeed: 300, altitude: 800 });
+    const x = drifting.posX;
+    for (let i = 0; i < 30; i += 1) runFrame(drifting, windy, rng);
+    expect(drifting.posX).toBeGreaterThan(x);
+  });
+
+  it("stalls below the stall speed and recovers by diving", () => {
+    const state = makeRunState(OPEN_LEVEL);
+    const rng = createRandom(13);
+    Object.assign(state, { onGround: false, airspeed: 120, altitude: 1200 });
+    runFrame(state, OPEN_LEVEL, rng, { up: true });
+    expect(state.stall).toBe(true);
+    expect(state.verticalSpeed).toBeLessThan(0);
+    for (let i = 0; i < 120; i += 1) runFrame(state, OPEN_LEVEL, rng, { down: true });
+    expect(state.airspeed).toBeGreaterThan(120);
+  });
+
+  it("cycles flaps and lowers the stall speed with them", () => {
+    expect(STALL_SPEEDS[0]).toBeGreaterThan(STALL_SPEEDS[1]);
+    expect(STALL_SPEEDS[1]).toBeGreaterThan(STALL_SPEEDS[2]);
+    expect(stallSpeedFor(2)).toBe(STALL_SPEEDS[2]);
+    const state = makeRunState(TEST_LEVEL);
+    expect(state.flaps).toBe(0);
+    cycleFlaps(state);
+    expect(state.flaps).toBe(1);
+    cycleFlaps(state);
+    expect(state.flaps).toBe(2);
+    cycleFlaps(state);
+    expect(state.flaps).toBe(0);
+  });
+
+  it("toggles the landing gear", () => {
+    const state = makeRunState(TEST_LEVEL);
+    expect(state.gear).toBe(true);
+    toggleGear(state);
+    expect(state.gear).toBe(false);
+  });
+
+  it("only lets a bird hit at its own altitude", () => {
+    const state = makeRunState(TEST_LEVEL);
+    state.onGround = false;
+    state.altitude = 500;
+    const bird = { kind: "bird" as const, x: state.posX, y: state.posY - 10, width: 32, height: 32, altitude: 500, drift: 0 };
+    expect(planeHits(state, bird, state.posX, state.posY)).toBe(true);
+    const high = { ...bird, altitude: 900 };
+    expect(planeHits(state, high, state.posX, state.posY)).toBe(false);
+  });
+
+  it("lets a building hit below the roof but not above it", () => {
+    const state = makeRunState(TEST_LEVEL);
+    state.onGround = false;
+    const building = {
+      kind: "building" as const,
+      x: state.posX,
+      y: state.posY - 10,
+      width: 80,
+      height: 80,
+      altitude: 300,
+      drift: 0,
+    };
+    state.altitude = 200;
+    expect(planeHits(state, building, state.posX, state.posY)).toBe(true);
+    state.altitude = 400;
+    expect(planeHits(state, building, state.posX, state.posY)).toBe(false);
+  });
+
+  it("lands a lined-up plane on the destination runway", () => {
+    const state = onFinal(TEST_LEVEL);
+    const rng = createRandom(5);
+    for (let i = 0; i < 240 && !state.gameOver; i += 1) {
+      stepWorld(state, TEST_LEVEL, 1, rng, { brake: state.onGround });
+    }
+    expect(state.cleared).toBe(true);
+    expect(state.gameOver).toBe(true);
+  });
+
+  it("crashes on a hard landing", () => {
+    const state = onFinal(TEST_LEVEL, { altitude: 2, verticalSpeed: -900 });
+    runFrame(state, TEST_LEVEL, createRandom(5));
+    expect(state.gameOver).toBe(true);
+    expect(state.failReason).toContain("Hard landing");
+  });
+
+  it("crashes on a belly landing", () => {
+    const state = onFinal(TEST_LEVEL, { gear: false });
+    const rng = createRandom(5);
+    for (let i = 0; i < 120 && !state.gameOver; i += 1) stepWorld(state, TEST_LEVEL, 1, rng, {});
+    expect(state.gameOver).toBe(true);
+    expect(state.failReason).toContain("gear");
+  });
+
+  it("crashes into the ground away from a runway", () => {
+    const state = onFinal(TEST_LEVEL, { posX: RUNWAY_CENTER_X + RUNWAY_WIDTH, altitude: 1 });
+    runFrame(state, TEST_LEVEL, createRandom(5));
+    expect(state.gameOver).toBe(true);
+    expect(state.failReason).toContain("ground");
   });
 
   it("ends the run when the time limit expires", () => {
     const timed: FlightLevelDef = { ...TEST_LEVEL, target: { distance: Number.POSITIVE_INFINITY }, timeLimitSec: 1 };
     const state = makeRunState(timed);
     const rng = createRandom(2);
-    for (let i = 0; i < 61; i += 1) runFrame(state, timed, rng);
+    for (let i = 0; i < 400 && !state.gameOver; i += 1) {
+      stepWorld(state, timed, 1, rng, { up: state.airspeed >= ROTATE_SPEED });
+    }
     expect(state.gameOver).toBe(true);
     expect(state.cleared).toBe(false);
     expect(state.failReason).toBe("Time is up");
   });
 
-  it("clears the level when the target distance is reached", () => {
-    const state = makeRunState(TEST_LEVEL);
-    const rng = createRandom(7);
-    let guard = 0;
-    while (!state.gameOver && guard < 4000) {
-      stepWorld(state, TEST_LEVEL, 1, rng, botInput(state, TEST_LEVEL));
-      guard += 1;
-    }
-    expect(state.cleared).toBe(true);
-    expect(state.distance).toBeGreaterThanOrEqual(TEST_LEVEL.target.distance);
-  });
-
-  it("steers the reference bot toward the nearest safe gap", () => {
-    const state = makeRunState(TEST_LEVEL);
-    state.planeY = 100;
-    state.obstacles.push({ x: PLANE_X + 30, y: 0, width: OBS_SIZE, height: OBS_SIZE, type: "cloud" });
-    expect(botInput(state, TEST_LEVEL)).toEqual({ down: true });
-
-    state.planeY = 400;
-    expect(botInput(state, TEST_LEVEL)).toEqual({ up: true });
+  it("is deterministic for the same seed and inputs", () => {
+    const run = (): ReturnType<typeof makeRunState> => {
+      const state = makeRunState(TEST_LEVEL);
+      const rng = createRandom(1234);
+      for (let i = 0; i < 600; i += 1) {
+        runFrame(state, TEST_LEVEL, rng, i % 2 ? { up: true } : {});
+      }
+      return state;
+    };
+    const a = run();
+    const b = run();
+    expect(a.posX).toBe(b.posX);
+    expect(a.posY).toBe(b.posY);
+    expect(a.altitude).toBe(b.altitude);
+    expect(a.obstacles.map((obs) => [obs.x, obs.y, obs.kind])).toEqual(
+      b.obstacles.map((obs) => [obs.x, obs.y, obs.kind]),
+    );
   });
 
   it("simulates and validates a level deterministically", () => {
     const first = simulateLevel(TEST_LEVEL, 12345);
     const second = simulateLevel(TEST_LEVEL, 12345);
     expect(first).toEqual(second);
-    expect(first.cleared).toBe(true);
+    expect(first.cleared, first.reason).toBe(true);
 
     const report = validateLevel(TEST_LEVEL);
     expect(report.ok, `${report.cleared}/${report.seeds} max ${report.maxTime}s`).toBe(true);
     expect(report.cleared).toBe(report.seeds);
+  });
+
+  it("keeps the reference bot in the air over the campaign table", () => {
+    /* Levels 1, 10, 50 and 100 span the whole difficulty curve. */
+    for (const index of [0, 9, 49, 99]) {
+      const def = LEVELS[index];
+      if (!def) throw new Error(`missing level ${index + 1}`);
+      const result = simulateLevel(def, 987654321);
+      expect(result.cleared, `level ${def.id}: ${result.reason}`).toBe(true);
+    }
   });
 
   it("accepts the whole legacy level table structurally", () => {

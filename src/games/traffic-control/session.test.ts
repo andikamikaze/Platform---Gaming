@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { TrafficSession, type TrafficResult } from "./session";
 
 describe("traffic control session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or result events from the constructor", () => {
     let hud = 0;
     let result = 0;
@@ -77,5 +82,31 @@ describe("traffic control session", () => {
     expect(session.state.passed).toBe(0);
     expect(session.state.phase).toBe("running");
     expect(session.unlocked).toBe(1);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.traffic-control",
+      JSON.stringify({ schema: 1, unlocked: 7, best: 120 }),
+    );
+    const session = new TrafficSession();
+    expect(session.levelIndex).toBe(7);
+    expect(session.best).toBe(120);
+    session.startGame();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.state.phase).toBe("running");
+    expect(session.state.passed).toBe(0);
+    expect(session.state.mode).toBe("solo");
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.traffic-control") ?? "{}") as {
+      unlocked?: number;
+      best?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toBe(0);
   });
 });

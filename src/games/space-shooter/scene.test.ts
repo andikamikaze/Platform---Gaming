@@ -107,6 +107,21 @@ describe("space-shooter scene", () => {
     shell.destroy();
   });
 
+  it("opens the Guide from the main menu with enemy stats and skills", () => {
+    const { shell, scene } = mount();
+    const action = scene.menuData().actions.find((item) => item.id === "guide");
+    expect(action?.keepOpen).toBe(true);
+    action?.onSelect?.();
+    expect(shell.isDialogOpen("help")).toBe(true);
+    const text = shell.root.textContent ?? "";
+    expect(text).toContain("Drone");
+    expect(text).toContain("Flagship");
+    expect(text).toContain("Player skills");
+    shell.hideDialog("help");
+    expect(shell.isDialogOpen("help")).toBe(false);
+    shell.destroy();
+  });
+
   it("switches to VS Bot and mounts an endless flagship sector", () => {
     const { shell, scene } = mount();
     startMode(scene, "duel");

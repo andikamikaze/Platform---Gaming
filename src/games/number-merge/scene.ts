@@ -25,7 +25,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { COLS, ROWS, height, resolveDrop } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -365,6 +365,38 @@ export class NumberMergeScene extends Phaser.Scene {
     this.resetView();
     this.session.restart();
     this.refresh();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("modes");
+    this.resetView();
+    this.session.newGame();
+    this.refresh();
+  }
+
+  /** Loads an arbitrary campaign level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.resetView();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const level = session.mode === "campaign" ? session.level : 1;
+    return {
+      level,
+      hint: `Campaign levels 1-${CAMPAIGN_LEVELS}, endless 101+. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   /* --------------------------------------------------------------- rendering */

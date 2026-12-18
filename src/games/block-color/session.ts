@@ -80,6 +80,7 @@ export class ColorBlockSession {
 
   private progress: Progress;
   private trayRng: () => number = mulberry32(1);
+  private practice = false;
   private readonly events: ColorBlockEvents;
 
   constructor(events: ColorBlockEvents = {}) {
@@ -127,6 +128,7 @@ export class ColorBlockSession {
     this.easy = false;
     this.cheated = false;
     this.hint = null;
+    this.practice = false;
   }
 
   restart(): void {
@@ -135,6 +137,19 @@ export class ColorBlockSession {
 
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   shapeFor(slot: number): string | null {
@@ -254,19 +269,22 @@ export class ColorBlockSession {
 
   private finish(won: boolean): void {
     const previousBest = this.progress.bestScore;
-    if (won) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+    const practice = this.practice;
+    if (!practice) {
+      if (won) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      }
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      saveProgress(this.progress);
     }
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    saveProgress(this.progress);
     const result: WinResult = {
       level: this.levelIndex,
       won,
       score: this.score,
       lines: this.lines,
       moves: this.moves,
-      best: this.score > previousBest,
-      cheated: this.cheated,
+      best: !practice && this.score > previousBest,
+      cheated: this.cheated || practice,
       hintsUsed: this.hintsUsed,
     };
     this.events.onHud?.();

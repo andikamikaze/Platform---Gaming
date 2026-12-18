@@ -54,6 +54,7 @@ export interface ClashMatchResult {
   best: boolean;
   campaignComplete: boolean;
   endless: boolean;
+  practice: boolean;
 }
 
 export interface ClashSessionEvents {
@@ -123,6 +124,7 @@ export class ClashSession {
   private readonly random: RandomFn;
   private accumulator = 0;
   private tallied = false;
+  private practice = false;
   private onlineEnded = false;
 
   constructor(events: ClashSessionEvents = {}, deps: ClashSessionDeps = {}) {
@@ -231,10 +233,20 @@ export class ClashSession {
     this.state = this.createState();
     this.accumulator = 0;
     this.tallied = false;
+    this.practice = false;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -250,6 +262,13 @@ export class ClashSession {
     return true;
   }
 
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
+    return true;
+  }
+
   private createState(): MatchState {
     return newMatch(this.levelIndex, this.level, this.random);
   }
@@ -261,16 +280,18 @@ export class ClashSession {
     const draw = state.winner === "draw";
     const reward = Math.max(0, Math.floor(this.level.reward || 0));
     const previousBest = this.progress.bestLevel;
-    if (won) {
-      this.progress.trophies += reward;
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex + 1);
-      this.progress.level = Math.max(this.progress.level, this.levelIndex + 1);
-      this.progress.wins += 1;
-    } else if (!draw) {
-      this.progress.trophies = Math.max(0, this.progress.trophies - 5);
-      this.progress.losses += 1;
+    if (!this.practice) {
+      if (won) {
+        this.progress.trophies += reward;
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex + 1);
+        this.progress.level = Math.max(this.progress.level, this.levelIndex + 1);
+        this.progress.wins += 1;
+      } else if (!draw) {
+        this.progress.trophies = Math.max(0, this.progress.trophies - 5);
+        this.progress.losses += 1;
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onMatchEnd?.({
       level: this.levelIndex,
@@ -283,6 +304,7 @@ export class ClashSession {
       best: won && this.progress.bestLevel > previousBest,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
+      practice: this.practice,
     });
   }
 

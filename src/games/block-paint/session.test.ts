@@ -64,4 +64,28 @@ describe("block-paint session", () => {
     expect(session.moves).toBe(0);
     expect(session.paintedTotal).toBe(1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 6, best: { "6": { moves: 10, score: 80 } } }),
+    );
+    const session = new BlockPaintSession();
+    expect(session.levelIndex).toBe(6);
+    expect(session.best).not.toBeNull();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.phase).toBe("playing");
+    expect(session.moves).toBe(0);
+    expect(session.paintedTotal).toBe(1);
+    expect(session.best).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
+  });
 });

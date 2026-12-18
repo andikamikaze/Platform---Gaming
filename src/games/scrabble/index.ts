@@ -26,6 +26,10 @@ class ScrabbleGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   menu() {
     return {
       eyebrow: "Word",

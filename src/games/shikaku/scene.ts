@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { type Rect, clueInRect, sameRect, validateRect } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { ShikakuSession, formatTime, levelLabel, type WinResult } from "./session";
@@ -292,10 +293,36 @@ export class ShikakuScene extends Phaser.Scene {
     this.rebuild();
   }
 
+  /** Pause menu: wipe progress and start over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.session.newGame();
+    this.rebuild();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
     this.rebuild();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.rebuild();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

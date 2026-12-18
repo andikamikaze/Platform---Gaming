@@ -194,8 +194,24 @@ export class MobSession {
     this.load(this.progress.unlocked, "opening");
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = freshCheats();
+    this.load(1, "opening");
+    this.events.onHud?.();
+  }
+
   previous(): void {
     this.load(Math.max(1, this.levelIndex - 1), "opening");
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.load(index, "opening");
+    this.cheatUsed = true;
+    this.events.onHud?.();
   }
 
   canNavigate(index: number): boolean {

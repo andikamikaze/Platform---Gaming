@@ -79,6 +79,19 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Jawab atau cocokkan semua pertanyaan dengan tepat.",
     "win": "Jumlah jawaban benar memenuhi target; nyawa atau waktu habis berarti kalah."
   },
+  "angry-birds": {
+    "overview": "Luncurkan burung ke benteng babak untuk meruntuhkannya. Singkirkan semua babak di tiga arena yang berbeda.",
+    "obstacles": [
+      "Babak penjaga",
+      "Benteng babak"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Tarik burung lalu lepas untuk meluncurkannya. Atur sudut dan kekuatan sebelum melepas, lalu amati pantulan di arena.",
+    "goal": "Runtuhkan benteng dan singkirkan semua babak di arena.",
+    "win": "Semua babak tersingkir dalam batas burung yang tersedia."
+  },
   "arena-battle": {
     "overview": "Brawl bola 2v2 di arena oktagon: pukul bola ke gawang lawan, pakai skill & dash, rebut 2 kemenangan ronde. WASD gerak, mouse bidik, klik kiri serang, klik kanan skill, Spasi dash, E ambil/oper, Esc jeda.",
     "obstacles": [
@@ -95,19 +108,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
   },
   "arrow-maze": {
     "overview": "Pull every winding neon arrow out along its own path before time ends.",
-    "obstacles": [
-      "Tata letak atau urutan yang harus dipecahkan",
-      "Batas gerak, waktu, atau skor target"
-    ],
-    "modes": [
-      "solo"
-    ],
-    "controls": "Klik, geser, atau seret elemen di layar untuk menyusun, menghubungkan, atau memindahkan bagian.",
-    "goal": "Selesaikan teka-teki sesuai aturan level.",
-    "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
-  },
-  "atom-merge": {
-    "overview": "Drop and merge atoms through 100 handcrafted campaign levels, then endless 101+ generator.",
     "obstacles": [
       "Tata letak atau urutan yang harus dipecahkan",
       "Batas gerak, waktu, atau skor target"
@@ -379,19 +379,6 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Klik/tap bidak atau kartu untuk memilih, lalu pilih langkah atau posisi tujuan yang tersedia.",
     "goal": "Gunakan giliranmu untuk mencapai kondisi kemenangan.",
     "win": "Aturan kemenangan game terpenuhi lebih dulu dari lawan."
-  },
-  "cat-crash": {
-    "overview": "Lempar kucing ke kennel untuk meruntuhkannya. Singkirkan semua anjing di tiga arena yang berbeda.",
-    "obstacles": [
-      "Anjing penjaga",
-      "Kennel"
-    ],
-    "modes": [
-      "solo"
-    ],
-    "controls": "Tarik kucing lalu lepas untuk menembakkan. Atur sudut dan kekuatan sebelum melepas, lalu amati pantulan di arena.",
-    "goal": "Runtuhkan kennel dan singkirkan semua anjing di arena.",
-    "win": "Semua anjing tersingkir dalam batas tembakan yang tersedia."
   },
   "cat-vs-dog": {
     "overview": "Duel lempar kucing vs anjing: angin, tembok tengah, dan ability.",
@@ -851,19 +838,33 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Kelola sumber daya dan selesaikan target sebelum rival melakukannya.",
     "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
-  "flight-simulator": {
-    "overview": "Mengemudikan pesawat, hindari rintangan, dan raih skor tertinggi!",
+  "flappy-bird": {
+    "overview": "One-button flight: tap to flap through endless pipe pairs, chase medals and clear the 100-level campaign.",
     "obstacles": [
-      "Gelombang musuh atau rintangan yang muncul berulang",
-      "Batas waktu, nyawa, atau target skor"
+      "Pasangan pipa dengan celah sempit yang bergeser",
+      "Gravitasi yang terus menarik burung ke bawah",
+      "Batas atas layar dan tanah"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Space/panah atas/W/klik atau tap untuk flap. P atau Esc pause, R restart, H help, C cheats, M mute. Di mobile gunakan tombol FLAP atau tap area permainan.",
+    "goal": "Lewati celah setiap pasangan pipa tanpa menabrak apa pun.",
+    "win": "Setiap pipa yang dilewati menambah skor; campaign selesai saat target level tercapai, endless berakhir saat menabrak."
+  },
+  "flight-simulator": {
+    "overview": "Terbang top-down dengan siklus lepas landas dan mendarat: gas di landasan, hindari burung dan gedung, lalu sejajarkan landasan dan mendarat.",
+    "obstacles": [
+      "Burung di ketinggianmu dan gedung yang menjulang di bawahmu",
+      "Batas waktu sampai landasan tujuan tercapai"
     ],
     "modes": [
       "soloBot",
       "versusOnline"
     ],
-    "controls": "Gunakan mouse, keyboard, atau tombol di layar untuk menggerakkan karakter dan melakukan aksi utama.",
-    "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
-    "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
+    "controls": "Panah/WASD: belok kiri-kanan, tarik/turun untuk naik-turun. F flap, G gear, B atau Space rem di darat. Di mobile: stik dan tombol FLAP/GEAR/BRAKE.",
+    "goal": "Lepas landas dari landasan, terbangi rute ke landasan tujuan, lalu mendarat dengan aman.",
+    "win": "Sentuh landasan dengan kecepatan turun dan kecepatan yang aman, lalu rem sampai berhenti; menabrak atau mendarat terlalu keras berarti gagal."
   },
   "food-match-swipe": {
     "overview": "Solo match-3 puzzle: swap adjacent treats, chain cascades and clear 100 handcrafted campaign levels, then endless 101+ generated levels.",
@@ -1917,6 +1918,19 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Selesaikan teka-teki sesuai aturan level.",
     "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
   },
+  "shape-merge": {
+    "overview": "Drop and merge shapes through 100 handcrafted campaign levels, then an endless 101+ generator.",
+    "obstacles": [
+      "Tata letak atau urutan yang harus dipecahkan",
+      "Batas gerak, waktu, atau skor target"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Klik, geser, atau seret elemen di layar untuk menyusun, menghubungkan, atau memindahkan bagian.",
+    "goal": "Selesaikan teka-teki sesuai aturan level.",
+    "win": "Tata letak atau target tercapai; kebuntuan atau waktu habis berarti kalah."
+  },
   "shape-sorter": {
     "overview": "Race a rival: solve each shape puzzle and tap the matching bin. First to 8 points wins — wrong picks cost hearts!",
     "obstacles": [
@@ -1961,18 +1975,18 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
   },
   "ship-simulator": {
-    "overview": "Kendalikan kapal Anda, hindari batu karang, dan kumpulkan koin untuk meraih skor tertinggi!",
+    "overview": "Kemudikan kapal kargo di dunia laut terbuka: ambil kontrak di pelabuhan, antar kargo ke pulau lain, hadapi cuaca, arus dan karang, lalu kembangkan perusahaan pelayaranmu.",
     "obstacles": [
-      "Gelombang musuh atau rintangan yang muncul berulang",
-      "Batas waktu, nyawa, atau target skor"
+      "Karang, dermaga dan kapal lain yang bisa merusak lambung",
+      "Air dangkal dekat pantai, kabut, hujan dan badai",
+      "Tenggat kontrak dan kondisi kargo yang memotong bayaran"
     ],
     "modes": [
-      "soloBot",
-      "versusOnline"
+      "solo"
     ],
-    "controls": "Gunakan mouse, keyboard, atau tombol di layar untuk menggerakkan karakter dan melakukan aksi utama.",
-    "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
-    "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
+    "controls": "W/S atau panah atas/bawah untuk telegraph mesin, A/D untuk kemudi, F radio sandar, Space ikat tali atau jangkar, M peta, E layanan pelabuhan.",
+    "goal": "Antar kargo dari satu pelabuhan ke pelabuhan tujuan, kumpulkan uang untuk bahan bakar, perbaikan dan upgrade kapal.",
+    "win": "Tidak ada level: kontrak yang selesai menambah reputasi; kapal tenggelam atau kontrak terlambat memotong hasil."
   },
   "sliding-puzzle": {
     "overview": "Slide tiles into the gap and order the board. 100 handcrafted campaign levels, then endless 101+ generated puzzles.",
@@ -2129,7 +2143,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "goal": "Serang musuh dan hindari bahaya yang datang.",
     "win": "Musuh/bos dikalahkan atau skor target tercapai; nyawa habis berarti kalah."
   },
-  "sprout-defense": {
+  "plants-vs-zombies": {
     "overview": "Tanam pertahanan di 5 lane dan hentikan zombi. Lawan AI, bot, teman lokal, atau online.",
     "obstacles": [
       "Gelombang musuh atau rintangan yang muncul berulang",
@@ -2202,7 +2216,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "win": "Musuh/bos dikalahkan atau skor target tercapai; nyawa habis berarti kalah."
   },
   "stickman-hack-slash": {
-    "overview": "Balapan pedang 2D side-scrolling: tebas musuh, lompati jurang, dan capai bendera sebelum bot atau lawanmu.",
+    "overview": "Petualangan pedang 2D side-scrolling: susuri rute, tebas musuh, lalu kalahkan boss AI di ujungnya. Tiga nyawa per ronde.",
     "obstacles": [
       "Musuh atau proyektil yang datang",
       "Bahaya yang harus dihindari"
@@ -2316,7 +2330,7 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "win": "Semua potongan terpasang dan siluet tertutup penuh; lanjut ke level berikutnya."
   },
   "tank-battle": {
-    "overview": "Turn-based tank duel on random, always-solvable maps. Spend AP to move and fire, breach brick walls, and destroy the enemy tank. A coin toss decides who starts.",
+    "overview": "Arcade tank battle: defend the eagle base against waves of enemies and upgrade through 22 tank tiers with power-ups. 100 level campaign + endless 101+.",
     "obstacles": [
       "Musuh atau proyektil yang datang",
       "Bahaya yang harus dihindari"
@@ -2325,9 +2339,9 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
       "soloBot",
       "versusOnline"
     ],
-    "controls": "Arahkan gerakan atau bidikan dengan mouse/sentuhan, lalu klik/tap untuk menyerang.",
-    "goal": "Serang musuh dan hindari bahaya yang datang.",
-    "win": "Musuh/bos dikalahkan atau skor target tercapai; nyawa habis berarti kalah."
+    "controls": "WASD/panah menggerakkan tank, mouse membidik 360\u00b0, klik atau Spasi menembak (tahan untuk tembak otomatis), Q/E memutar turret. Di layar sentuh: d-pad, ketuk arena untuk membidik, tombol FIRE.",
+    "goal": "Pertahankan base eagle dan hancurkan seluruh gelombang musuh; 3 nyawa, base 3 HP.",
+    "win": "Semua musuh level hancur. Base hancur atau nyawa habis berarti kalah."
   },
   "tank-combat": {
     "overview": "Duel artileri tank arcade: pilih tank, lengkungkan peluru, dan taklukkan 100 level campaign terkurasi lalu endless 101+.",
@@ -2499,18 +2513,20 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "win": "Target selesai lebih dulu; pengelolaan yang buruk membuatmu tertinggal."
   },
   "truck-simulator": {
-    "overview": "Mengendarai truk dan mengirim kargo ke tujuan. Gunakan tombol panah atau WASD untuk mengemudi.",
+    "overview": "Karir sopir truk di dunia terbuka antar-kota: muat kargo di gudang, antar ke industri, kelola bensin, kerusakan, cuaca, lelah, tol dan perusahaanmu.",
     "obstacles": [
-      "Gelombang musuh atau rintangan yang muncul berulang",
-      "Batas waktu, nyawa, atau target skor"
+      "Lalu lintas kota dan jalan tol yang padat",
+      "Hujan, kabut dan malam yang mengurangi pandangan",
+      "Kelelahan sopir, kerusakan truk dan kargo",
+      "Denda kecepatan, kelebihan muatan dan biaya tol",
+      "Tenggat kontrak dan cicilan utang"
     ],
     "modes": [
-      "soloBot",
-      "versusOnline"
+      "solo"
     ],
-    "controls": "Gunakan mouse, keyboard, atau tombol di layar untuk menggerakkan karakter dan melakukan aksi utama.",
-    "goal": "Capai skor tertinggi atau selesaikan seluruh gelombang yang tersedia.",
-    "win": "Skor target tercapai atau semua gelombang selesai; nyawa habis berarti kalah."
+    "controls": "W/panah atas gas, S/panah bawah rem dan mundur, A/D atau kiri/kanan setir, Spasi rem tangan. E aksi di fasilitas, M papan kontrak, R derek ke depo, H bantuan.",
+    "goal": "Ambil kontrak, muat di gudang, antar kargo ke industri tujuan, bongkar, lalu kembangkan usaha trukmu.",
+    "win": "Tidak ada level: pengiriman yang selesai menambah uang dan reputasi; kargo rusak atau terlambat memotong bayaran."
   },
   "true-or-false": {
     "overview": "Fakta atau mitos? 100 level campaign terkurasi, lalu endless dari level 101+.",
@@ -2704,5 +2720,71 @@ export const GAME_INFO: Record<string, ResolvedGameInfo> = {
     "controls": "Arahkan gerakan atau bidikan dengan mouse/sentuhan, lalu klik/tap untuk menyerang.",
     "goal": "Serang musuh dan hindari bahaya yang datang.",
     "win": "Musuh/bos dikalahkan atau skor target tercapai; nyawa habis berarti kalah."
+  },
+  "rt-rw-simulator": {
+    "overview": "Jadi Ketua RT: jawab pesan grup WA warga, datangi konflik di lapangan, jaga iuran kas, kerukunan, dan keamanan satu RW fiktif.",
+    "obstacles": [
+      "Pesan warga yang terus datang dan saling bertabrakan",
+      "Konflik yang menuntut hadir langsung di lapangan"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Panah/WASD berjalan di peta RW, tombol 1-3 atau ketuk opsi untuk membalas.",
+    "goal": "Jaga kepercayaan, kerukunan, keamanan, dan kas selama seminggu.",
+    "win": "Semua pesan mingguan terselesaikan; skor kerukunan terbaik disimpan."
+  },
+  "kos-404": {
+    "overview": "Investigasi ponsel temuan di kos tua: bongkar chat, foto, rekaman, dan bukti digital yang saling bertentangan untuk mengungkap misteri Kos 404.",
+    "obstacles": [
+      "Informasi dari chat, galeri, dan panggilan yang saling bertentangan",
+      "Kode dan file terkunci yang harus dibuka dengan petunjuk dari aplikasi lain",
+      "Pengirim tak dikenal yang tidak selalu berkata jujur"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Ketuk aplikasi di layar ponsel. Tab/Enter untuk keyboard, Escape untuk kembali atau menutup dialog.",
+    "goal": "Kumpulkan bukti dari isi ponsel, jawab pengirim tak dikenal, dan tutup setiap kasus.",
+    "win": "Berkas Kasus menyatakan kasus selesai setelah semua bukti utama terkumpul; pilihan balasan memengaruhi cerita."
+  },
+  "mudik-survival": {
+    "overview": "Roguelike perjalanan pulang kampung: pilih kendaraan dan tujuan emosional, kelola bensin, makanan, stamina, dan mood keluarga per leg.",
+    "obstacles": [
+      "Kejadian acak macet, banjir, ban bocor, dan hujan",
+      "Sumber daya yang habis di tengah jalan"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Ketuk kartu kendaraan/tujuan, lalu pilih aksi tiap leg lewat tombol atau angka 1-4.",
+    "goal": "Tempuh 10 leg sampai kampung halaman dengan skor setinggi mungkin.",
+    "win": "Tiba di kampung; pingsan atau kehabisan bensin dan uang berarti gagal."
+  },
+  "nusantara-rpg": {
+    "overview": "RPG berbasis giliran satu pulau: jelajahi desa dan hutan, bicara dengan Tetua, lalu hadapi Makhluk Hutan Kabut dengan pasukan atau diplomasi.",
+    "obstacles": [
+      "Makhluk Hutan Kabut dan teka-teki keluhannya",
+      "HP pasukan, fokus pusaka, dan daun obat yang terbatas"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Panah/WASD menjelajah, Spasi bicara; di pertempuran pilih Serang/Pusaka/Sembuh/Diplomasi dengan 1-4.",
+    "goal": "Dapatkan pusaka hutan melalui pertempuran atau perdamaian.",
+    "win": "Makhluk dikalahkan atau dibujuk damai; seluruh pasukan tumbang berarti mundur."
+  },
+  "wni-simulator": {
+    "overview": "Satu kehidupan warga Indonesia dari kelahiran sampai meninggal: Bab 0 tumbuh kembang 0-25, lalu 46 pekerjaan dewasa dalam satu ekonomi dan satu save.",
+    "obstacles": [
+      "Kebutuhan bayi yang harus dipenuhi orang tua pendamping",
+      "Stres, energi, dan kesehatan yang menentukan panjang umur"
+    ],
+    "modes": [
+      "solo"
+    ],
+    "controls": "Panah/WASD berjalan di hub, angka memilih aksi/pekerjaan, Q/E ganti bab pekerjaan, R istirahat, T lanjut tahun.",
+    "goal": "Tumbuh dari bayi sampai dewasa, tekuni pekerjaan dan usaha, lalu tutup hidup dengan Life Report sebaik mungkin.",
+    "win": "Karakter meninggal setelah hidup penuh; Life Grade S-E dan skor terbaik disimpan."
   }
 };

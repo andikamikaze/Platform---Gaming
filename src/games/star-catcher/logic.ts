@@ -24,6 +24,17 @@ export const MAX_TARGET = 20;
 export const CAMPAIGN_TOTAL = 100;
 export const DEFAULT_MIX: AsteroidMix = [44, 24, 20, 12];
 
+/* Player boost (left click) and gun (right click). */
+export const BOOST_ACCEL = 1.8;
+export const BOOST_MAX = 1.2;
+/** Energy units per second: a full tank lasts ~1.4 s, refills in ~3 s. */
+export const BOOST_DRAIN = 1 / 1.4;
+export const BOOST_REGEN = 1 / 3;
+export const FIRE_COOLDOWN_MS = 300;
+export const BULLET_SPEED = 520;
+export const BULLET_LIFE = 0.9;
+export const BULLET_R = 3;
+
 export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 
 export const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -224,6 +235,8 @@ export interface Asteroid extends Point {
   vx: number;
   vy: number;
   r: number;
+  /** Remaining hits: iron takes two bullets, everything else one. */
+  hp: number;
   pts: Array<[number, number]>;
   craters: Crater[];
   /** Degrees for rocks, velocity angle for comets. */
@@ -339,6 +352,7 @@ export function spawnAsteroid(rnd: Random, w: number, h: number, cfg: LevelConfi
     vx,
     vy,
     r,
+    hp: kind === "iron" ? 2 : 1,
     pts,
     craters,
     rot: kind === "comet" ? (Math.atan2(vy, vx) * 180) / Math.PI : rnd() * 360,
@@ -362,9 +376,19 @@ export interface ShipInput {
   left: boolean;
   right: boolean;
   aim: Aim | null;
+  boost: boolean;
+  fire: boolean;
 }
 
-export const NO_INPUT: ShipInput = { up: false, down: false, left: false, right: false, aim: null };
+export const NO_INPUT: ShipInput = {
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  aim: null,
+  boost: false,
+  fire: false,
+};
 
 export interface Ship {
   x: number;
@@ -378,6 +402,9 @@ export interface Ship {
   alive: boolean;
   unlockAt: number;
   inv: number;
+  /** Boost energy 0..1 and gun cooldown in ms (player seat). */
+  boost: number;
+  fireCd: number;
   /** Bot jitter timer / angle. */
   jt: number;
   ja: number;
@@ -396,6 +423,8 @@ export function freshShip(x: number, y: number): Ship {
     alive: true,
     unlockAt: 0,
     inv: 0,
+    boost: 1,
+    fireCd: 0,
     jt: 0,
     ja: 0,
   };
@@ -423,6 +452,14 @@ export function anyCheats(cheats: CheatFlags): boolean {
 
 export interface Star extends Point {
   id: number;
+}
+
+export interface Bullet extends Point {
+  id: number;
+  owner: number;
+  vx: number;
+  vy: number;
+  life: number;
 }
 
 export interface SoloClearResult {
@@ -457,6 +494,7 @@ export interface StarMatch {
   ships: Ship[];
   stars: Star[];
   asts: Asteroid[];
+  bullets: Bullet[];
   result: RoundResult | null;
   score: number;
   cheated: boolean;
@@ -505,6 +543,7 @@ export function createMatch(options: MatchOptions): StarMatch {
     ships: baseShips(options.mode),
     stars: [],
     asts: [],
+    bullets: [],
     result: null,
     score: 0,
     cheated: false,
@@ -584,6 +623,32 @@ export function botInput(s: Ship, st: StarMatch, dt: number): [number, number] {
   return [ax / L, ay / L];
 }
 
+/** One bullet from the rocket nose, aimed at the pointer when given. */
+export function spawnBullet(st: StarMatch, ship: Ship, owner: number, aim: Aim | null = null): Bullet {
+  let dx = Math.cos(ship.ang);
+  let dy = Math.sin(ship.ang);
+  if (aim) {
+    const ax = aim.x - ship.x;
+    const ay = aim.y - ship.y;
+    const d = Math.hypot(ax, ay);
+    if (d > 8) {
+      dx = ax / d;
+      dy = ay / d;
+    }
+  }
+  const bullet: Bullet = {
+    id: st.nextId++,
+    owner,
+    x: ship.x + dx * 18,
+    y: ship.y + dy * 18,
+    vx: dx * BULLET_SPEED,
+    vy: dy * BULLET_SPEED,
+    life: BULLET_LIFE,
+  };
+  st.bullets.push(bullet);
+  return bullet;
+}
+
 export function finishSoloClear(st: StarMatch): void {
   if (st.phase !== "play") return;
   const left = Math.max(0, st.cfg.timeMs - st.gt);
@@ -633,10 +698,13 @@ export function stepMatch(st: StarMatch, dt: number, input: ShipInput = NO_INPUT
   /* controls -> physics */
   st.ships.forEach((ship, index) => {
     if (!ship.alive) return;
+    if (ship.fireCd > 0) ship.fireCd = Math.max(0, ship.fireCd - dt * 1000);
+    const isBot = st.mode === "duel" && index === 1;
     let ax = 0;
     let ay = 0;
+    let boosting = false;
     if (st.gt >= ship.unlockAt) {
-      if (st.mode === "duel" && index === 1) {
+      if (isBot) {
         [ax, ay] = botInput(ship, st, dt);
       } else {
         ax = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -650,10 +718,23 @@ export function stepMatch(st: StarMatch, dt: number, input: ShipInput = NO_INPUT
             ay = dy / d;
           }
         }
+        boosting = input.boost && ship.boost > 0 && (ax !== 0 || ay !== 0);
+        if (input.fire && ship.fireCd <= 0) {
+          spawnBullet(st, ship, index, input.aim);
+          ship.fireCd = FIRE_COOLDOWN_MS;
+        }
       }
     }
-    const isBot = st.mode === "duel" && index === 1;
-    physics(ship, ax, ay, dt, isBot ? ACCEL * 0.92 : ACCEL, isBot ? MAX_SPEED * 0.88 : MAX_SPEED);
+    if (boosting) ship.boost = Math.max(0, ship.boost - dt * BOOST_DRAIN);
+    else ship.boost = Math.min(1, ship.boost + dt * BOOST_REGEN);
+    physics(
+      ship,
+      ax,
+      ay,
+      dt,
+      isBot ? ACCEL * 0.92 : boosting ? ACCEL * BOOST_ACCEL : ACCEL,
+      isBot ? MAX_SPEED * 0.88 : boosting ? MAX_SPEED * BOOST_MAX : MAX_SPEED,
+    );
   });
 
   /* asteroid spawn (density capped so the mission stays solvable) */
@@ -711,6 +792,34 @@ export function stepMatch(st: StarMatch, dt: number, input: ShipInput = NO_INPUT
         ship.vy = (dy / d) * 260;
         break;
       }
+    }
+  }
+
+  /* player bullets: fly, expire and break asteroids (no score) */
+  for (let i = st.bullets.length - 1; i >= 0; i -= 1) {
+    const bullet = st.bullets[i];
+    if (!bullet) continue;
+    bullet.x += bullet.vx * dt;
+    bullet.y += bullet.vy * dt;
+    bullet.life -= dt;
+    if (
+      bullet.life <= 0 ||
+      bullet.x < -20 ||
+      bullet.x > ARENA_W + 20 ||
+      bullet.y < -20 ||
+      bullet.y > ARENA_H + 20
+    ) {
+      st.bullets.splice(i, 1);
+      continue;
+    }
+    for (let ai = st.asts.length - 1; ai >= 0; ai -= 1) {
+      const ast = st.asts[ai];
+      if (!ast) continue;
+      if (!hitTest(bullet.x, bullet.y, BULLET_R, ast.x, ast.y, ast.r * 0.85)) continue;
+      ast.hp -= 1;
+      st.bullets.splice(i, 1);
+      if (ast.hp <= 0) st.asts.splice(ai, 1);
+      break;
     }
   }
 

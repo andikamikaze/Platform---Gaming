@@ -198,6 +198,7 @@ export class ClashTacticSession {
   private readonly events: ClashTacticEvents;
   private readonly random: () => number;
   private progress: Progress;
+  private practice = false;
   private uidCounter = 0;
   private botsDeployedRound = 0;
   private onlineRoom: RoomContext<OnlineClashState, OnlineClashAction> | null = null;
@@ -310,12 +311,26 @@ export class ClashTacticSession {
     this.loadLevel(index, true);
   }
 
+  /** Loads any stage for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    if (this.online) return;
+    this.loadLevel(index, true, true);
+  }
+
   restart(): void {
     if (this.online) {
       if (this.online.state.over) this.online.send({ type: "rematch" });
       return;
     }
     this.loadLevel(this.levelIndex, true);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.loadLevel(1, true);
   }
 
   nextLevel(): void {
@@ -416,11 +431,12 @@ export class ClashTacticSession {
     this.events.onHud?.();
   }
 
-  private loadLevel(index: number, emit: boolean): void {
+  private loadLevel(index: number, emit: boolean, practice = false): void {
     const num = clamp(Math.floor(Number(index) || 1), 1, MAX_LEVEL);
     const level = levelConfig(num);
     this.levelIndex = num;
     this.level = level;
+    this.practice = practice;
     this.phase = "deploy";
     this.round = 1;
     this.timer = DEPLOY_SECONDS;
@@ -459,8 +475,10 @@ export class ClashTacticSession {
 
     this.player = player;
     this.enemy = enemy;
-    this.progress.lastLevel = num;
-    this.saveProgress();
+    if (!practice) {
+      this.progress.lastLevel = num;
+      this.saveProgress();
+    }
     this.addLog(`${this.label}: ${level.name}`);
     this.addLog(`Objective: defeat the enemy. Enemy HP ${level.enemyHp}, rounds ${level.maxRounds}.`);
     if (level.tip) this.addLog(level.tip);
@@ -883,20 +901,26 @@ export class ClashTacticSession {
     this.phase = won ? "won" : "lost";
     const score = won ? this.scoreForWin() : this.levelIndex * 50 + Math.max(0, this.player.hp);
     if (won) {
-      const nextUnlock = Math.max(this.progress.maxUnlocked, this.levelIndex + 1);
-      this.progress.maxUnlocked = nextUnlock;
-      this.progress.cleared = Math.max(this.progress.cleared, this.levelIndex);
-      this.progress.lastLevel = Math.min(nextUnlock, this.levelIndex + 1);
-      this.progress.bestScore = Math.max(this.progress.bestScore, score);
-      this.progress.wins += 1;
-      this.saveProgress();
+      if (!this.practice) {
+        const nextUnlock = Math.max(this.progress.maxUnlocked, this.levelIndex + 1);
+        this.progress.maxUnlocked = nextUnlock;
+        this.progress.cleared = Math.max(this.progress.cleared, this.levelIndex);
+        this.progress.lastLevel = Math.min(nextUnlock, this.levelIndex + 1);
+        this.progress.bestScore = Math.max(this.progress.bestScore, score);
+        this.progress.wins += 1;
+        this.saveProgress();
+      }
       this.addLog(
-        `Stage cleared! ${this.levelIndex >= LEVEL_TOTAL ? "Endless continues." : "Next stage unlocked."}`,
+        this.practice
+          ? "Stage cleared (practice - progress was not saved)."
+          : `Stage cleared! ${this.levelIndex >= LEVEL_TOTAL ? "Endless continues." : "Next stage unlocked."}`,
       );
     } else {
-      this.progress.lastLevel = this.levelIndex;
-      this.progress.losses += 1;
-      this.saveProgress();
+      if (!this.practice) {
+        this.progress.lastLevel = this.levelIndex;
+        this.progress.losses += 1;
+        this.saveProgress();
+      }
       this.addLog("Stage failed. Retry when ready.");
     }
 

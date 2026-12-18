@@ -71,4 +71,32 @@ describe("railway-empire-tycoon session", () => {
     expect(session.board.budget).toBe(budget);
     expect(session.board.tracks).toBe(0);
   });
+
+  it("wipes progress and returns to level 1 on a new game", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, bestMoney: 1200, bestByLevel: { "6": 1200 } }),
+    );
+    vi.stubGlobal("localStorage", storage);
+    const session = new RailwaySession();
+    expect(session.levelIndex).toBe(7);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.level.id).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMoney).toBe(0);
+
+    const stored = JSON.parse(storage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestMoney?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.bestMoney).toBe(0);
+    expect(stored.bestByLevel).toEqual({});
+  });
 });

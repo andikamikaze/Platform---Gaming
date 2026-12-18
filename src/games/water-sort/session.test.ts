@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { legalMoves, solve } from "./logic";
 import { WaterSortSession } from "./session";
+
+const KEY = "gamespace.v2.water-sort";
 
 function playLevelOne(): WaterSortSession {
   const session = new WaterSortSession({}, () => 0);
@@ -11,6 +14,9 @@ function playLevelOne(): WaterSortSession {
 }
 
 describe("water sort session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
   it("pours and undoes back to the exact board", () => {
     const session = new WaterSortSession({}, () => 0);
     const before = session.bottles.map((bottle) => [...bottle]);
@@ -59,5 +65,34 @@ describe("water sort session", () => {
     expect(session.addEmptyBottle()).toBe(true);
     expect(session.addEmptyBottle()).toBe(true);
     expect(session.addEmptyBottle()).toBe(false);
+  });
+
+  it("wipes saved progress and starts over at level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 5, best: { "2": { moves: 9, timeSec: 20, score: 500 } } }),
+    );
+    const session = new WaterSortSession({}, () => 0);
+    expect(session.levelIndex).toBe(5);
+    expect(session.bestLevel).toBe(4);
+    session.addEmptyBottle();
+    expect(session.cheated).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.moves).toBe(0);
+    expect(session.history).toEqual([]);
+    expect(session.cheated).toBe(false);
+    expect(session.extraEmpties).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.best).toBeNull();
+    expect(session.bestLevel).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

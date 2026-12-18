@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { LaneRushSession } from "./session";
 
@@ -85,5 +86,36 @@ describe("lane-rush resume", () => {
 
     expect(session.levelIndex).toBe(unlocked);
     expect(session.level.id).toBe(unlocked);
+  });
+});
+
+describe("lane-rush new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 12,
+        bestTimes: { "7": 9.9 },
+        bestOverall: 9.1,
+      }),
+    );
+    const session = new LaneRushSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.unlocked).toBe(12);
+    expect(session.bestOverall).toBe(9.1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestOverall).toBeNull();
+    expect(session.bestForLevel(7)).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as { unlocked?: number };
+    expect(stored.unlocked).toBe(1);
   });
 });

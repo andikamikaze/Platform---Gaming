@@ -108,4 +108,30 @@ describe("charades session", () => {
     session.advance(1_000);
     expect(session.state?.remainingMs).toBe(before - 1_000);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      PROGRESS_KEY,
+      JSON.stringify({ schema: 1, highestCleared: 5, endlessBest: 100, bestScore: 8, partyBest: 3 }),
+    );
+    const session = new CharadesSession({ storage, seed: () => 1 });
+    session.start();
+    expect(session.state?.levelNum).toBe(6);
+
+    session.newGame();
+    expect(session.state?.levelNum).toBe(1);
+    expect(session.state?.correct).toBe(0);
+    expect(session.progress.highestCleared).toBe(0);
+    expect(session.progress.bestScore).toBe(0);
+
+    const stored = JSON.parse(storage.getItem(PROGRESS_KEY) ?? "{}") as {
+      highestCleared?: number;
+      bestScore?: number;
+      partyBest?: number;
+    };
+    expect(stored.highestCleared).toBe(0);
+    expect(stored.bestScore).toBe(0);
+    expect(stored.partyBest).toBe(0);
+  });
 });

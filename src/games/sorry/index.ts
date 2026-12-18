@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { SorryCard } from "./logic";
 import type { OnlineSorryAction } from "./online";
@@ -37,6 +37,10 @@ class SorryGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -98,11 +102,7 @@ class SorryGame implements GameInstance {
             boardAction("reset", "Reset Blue", () => scene.resetFoe()),
             boardAction("skip", "Skip Blue turn", () => scene.skipFoe()),
           ]),
-          cheatSection("level", "Level", [
-            cheatAction("next-level", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              scene.nextLevel();
-            }),
+          cheatSection("finish", "Finish", [
             cheatAction("instant-win", "Instant win", () => {
               this.shell.hideDialog("cheats");
               scene.winInstantly();
@@ -115,6 +115,10 @@ class SorryGame implements GameInstance {
 
   destroy(): void {
     this.online?.destroy();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 }
 

@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { PacSession, type PacResult } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.pac-man";
 
 describe("pac-man session", () => {
   it("starts at the unlocked level with a full maze and lives", () => {
@@ -74,5 +77,39 @@ describe("pac-man session", () => {
     expect(path.length).toBeGreaterThan(1);
     const [x, y] = path[path.length - 1] ?? [0, 0];
     expect([".", "o"]).toContain(session.tiles[y]?.[x]);
+  });
+});
+
+describe("pac-man new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 12, bestLevel: 11, bestScore: 4000 }),
+    );
+    const session = new PacSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestScore).toBe(4000);
+    session.toggleCheat("god");
+    session.addScoreCheat();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.pac.score).toBe(0);
+    expect(session.cheats.god).toBe(false);
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

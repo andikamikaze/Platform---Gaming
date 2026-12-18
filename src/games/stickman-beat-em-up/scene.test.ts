@@ -163,4 +163,23 @@ describe("stickman-beat-em-up scene", () => {
     tick(scene, 30);
     shell.destroy();
   });
+
+  it("supports daily runs, options and unlocked level play", () => {
+    const { shell, scene } = mount();
+    clickPrimary(shell, "ready");
+    scene.setOption("shake", false);
+    expect(scene.options.shake).toBe(false);
+    expect(localStorage.getItem("gamespace.v2.stickman-beat-em-up.options")).toContain("shake");
+    expect(scene.keysFor("guard")).toContain("ShiftLeft");
+    scene.beginRebind("attack");
+    expect(scene.rebinding).toBe("attack");
+    scene.startDaily();
+    expect(scene.session.isDaily).toBe(true);
+    expect(scene.session.phase).toBe("play");
+    scene.playLevel(1);
+    expect(scene.session.isDaily).toBe(false);
+    expect(scene.session.levelIndex).toBe(1);
+    tick(scene, 30);
+    shell.destroy();
+  });
 });

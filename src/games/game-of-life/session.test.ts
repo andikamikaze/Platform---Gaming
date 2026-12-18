@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LifeSession } from "./session";
+import { LifeSession, START_ID } from "./session";
 import { mulberry32 } from "./logic";
 
 function seeded(): LifeSession {
@@ -86,5 +86,26 @@ describe("game-of-life session", () => {
     session.choosePath(true); // $100K tuition from $10K cash
     expect(seat.loans).toBeGreaterThanOrEqual(80_000);
     expect(seat.money).toBeGreaterThanOrEqual(0);
+  });
+
+  it("starts a brand-new run on new game", () => {
+    const session = seeded();
+    session.spin();
+    session.choosePath(false);
+    session.chooseCareer(0);
+    session.cheats.nextSpin = 10;
+    session.cheated = true;
+
+    session.newGame();
+    expect(session.setupKind).toBe("vsBot");
+    expect(session.seatCount).toBe(2);
+    expect(session.turn).toBe(0);
+    expect(session.pending).toBeNull();
+    expect(session.over).toBe(false);
+    expect(session.cheated).toBe(false);
+    expect(session.cheats).toEqual({ nextSpin: null, noLoans: false });
+    expect(session.seats[0]?.pos).toBe(START_ID);
+    expect(session.seats[0]?.money).toBe(200_000);
+    expect(session.seats.every((seat) => !seat.finished)).toBe(true);
   });
 });

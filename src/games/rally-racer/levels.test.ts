@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LevelProblem, LevelValidator } from "../../engine/levels/types";
 import { formatIssues, hasErrors, validateCampaign } from "../../engine/levels/validate";
-import { type RallyLevelData, isLevelSolvable, levelProblems } from "./logic";
+import { RALLY_STYLES, RALLY_THEMES, type RallyLevelData, isLevelSolvable, levelProblems } from "./logic";
 import { CAMPAIGN_LEVELS, rallyRacerCampaign } from "./levels";
 
 function problemsFor(level: RallyLevelData): LevelProblem[] {
@@ -47,6 +47,17 @@ describe("rally-racer campaign", () => {
       expect(isLevelSolvable(level.data), level.id).toBe(true);
     }
   }, 180_000);
+
+  it("spreads layouts and scenery across the campaign", () => {
+    const styles = new Set(rallyRacerCampaign.levels.map((level) => level.data.style));
+    const themes = new Set(rallyRacerCampaign.levels.map((level) => level.data.theme));
+    expect(styles).toEqual(new Set(RALLY_STYLES));
+    expect(themes).toEqual(new Set(RALLY_THEMES));
+    // Endless stages keep rotating through the same variety.
+    const endless = [101, 102, 103, 104].map((index) => rallyRacerCampaign.generate(index).data);
+    expect(new Set(endless.map((level) => level.style)).size).toBeGreaterThan(1);
+    expect(new Set(endless.map((level) => level.theme)).size).toBeGreaterThan(1);
+  });
 
   it("generates deterministic levels past 100", () => {
     for (const index of [101, 102, 110, 150, 500]) {

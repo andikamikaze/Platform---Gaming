@@ -96,6 +96,7 @@ export class TrafficSession {
 
   private progress: TrafficProgress;
   private rng: () => number;
+  private practice = false;
   private reported = false;
   private readonly events: TrafficSessionEvents;
 
@@ -153,6 +154,7 @@ export class TrafficSession {
     this.rng = mulberry32((this.map.seed ^ 0x2545f491) >>> 0);
     this.state = makeState(this.map, { mode: this.mode, phase, level: this.levelIndex, rng: this.rng });
     this.cheated = false;
+    this.practice = false;
     this.reported = false;
     if (emit) this.events.onHud?.();
   }
@@ -167,6 +169,14 @@ export class TrafficSession {
     this.load(this.levelIndex, "running", true);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "solo";
+    this.load(1, "running", true);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1, "running", true);
   }
@@ -177,6 +187,12 @@ export class TrafficSession {
 
   goTo(index: number): void {
     this.load(index, "intro", true);
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    this.goTo(index);
+    this.practice = true;
   }
 
   setMode(mode: TrafficMode): void {
@@ -253,7 +269,7 @@ export class TrafficSession {
     if (!over || this.reported) return;
     this.reported = true;
     const won = over.kind === "win";
-    if (this.state.mode === "solo") {
+    if (this.state.mode === "solo" && !this.practice) {
       if (won) {
         this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(MAX_LEVEL, this.levelIndex + 1));
       }

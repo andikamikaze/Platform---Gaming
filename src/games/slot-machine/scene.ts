@@ -28,6 +28,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BET_VALUES,
   REEL_DUR,
@@ -40,7 +41,7 @@ import {
   type SpinSyms,
   type SymbolId,
 } from "./logic";
-import { THEMES, type SlotTheme } from "./levels";
+import { CAMPAIGN_LEVELS, THEMES, type SlotTheme } from "./levels";
 import { SlotMachineSession, type SlotLevelResult } from "./session";
 
 const C = cartridge("slot-machine");
@@ -373,6 +374,19 @@ export class SlotMachineScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelBot();
+    this.cancelAnim();
+    this.pendingSpin = false;
+    this.pendingResult = null;
+    this.session.newGame();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.cancelBot();
@@ -391,6 +405,18 @@ export class SlotMachineScene extends Phaser.Scene {
     this.pendingResult = null;
     this.session.startAt(index);
     this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.startAt(level),
+      next: () => this.startAt(session.levelIndex + 1),
+      prev: () => this.startAt(session.levelIndex - 1),
+    };
   }
 
   /* ------------------------------- cheat bridge ---------------------------- */

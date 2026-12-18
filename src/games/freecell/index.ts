@@ -35,8 +35,10 @@ export const freecellGame: GameDefinition = {
       scenes: [scene],
       pause: (paused) => scene.setPaused(paused),
       restart: () => scene.restartLevel(),
+      newGame: () => scene.newGame(),
       help: () => scene.showHelp(),
       cheats: () => scene.showCheats(),
+      cheatLevels: () => scene.cheatLevels(),
       destroy: () => scene.dispose(),
     };
   },

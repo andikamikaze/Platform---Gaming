@@ -13,6 +13,8 @@ export interface GameHudChipMeta {
 export interface GamePadActionMeta {
   id: string;
   label: string;
+  /** Optional pixel icon id rendered above the label on touch pads. */
+  icon?: string;
   variant?: "primary" | "ghost";
 }
 

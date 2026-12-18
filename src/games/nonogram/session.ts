@@ -65,6 +65,7 @@ export class NonogramSession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: NonogramEvents;
   private readonly now: () => number;
 
@@ -126,14 +127,29 @@ export class NonogramSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   markAt(x: number, y: number): number {
@@ -313,18 +329,21 @@ export class NonogramSession {
     this.phase = "won";
     const score = this.score;
     const previous = this.best;
-    const best = !this.cheated && (!previous || score > previous.score);
+    const practice = this.practice;
+    const best = !practice && !this.cheated && (!previous || score > previous.score);
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-    if (best) {
-      this.progress.best[String(this.levelIndex)] = {
-        score,
-        timeSec: this.timeSec,
-        mistakes: this.mistakes,
-      };
+    if (!practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+      if (best) {
+        this.progress.best[String(this.levelIndex)] = {
+          score,
+          timeSec: this.timeSec,
+          mistakes: this.mistakes,
+        };
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onWin?.({
@@ -334,7 +353,7 @@ export class NonogramSession {
       mistakes: this.mistakes,
       score,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || practice,
       campaignComplete: this.levelIndex === CAMPAIGN_LEVELS,
     });
   }

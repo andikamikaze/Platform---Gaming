@@ -165,6 +165,7 @@ describe("stickman-shooter scene", () => {
     expect(scene.session.state.arena.crates.length).toBeGreaterThan(0);
     expect(shell.root.querySelector("[data-shell-stage]")).not.toBeNull();
     expect(shell.root.querySelector("[data-control='fire']")).not.toBeNull();
+    expect(shell.root.querySelector("[data-control='prone']")).not.toBeNull();
     shell.destroy();
   });
 
@@ -196,6 +197,18 @@ describe("stickman-shooter scene", () => {
     tick(scene, 10);
     expect(scene.session.levelIndex).toBe(5);
     expect(scene.session.state.phase).not.toBe("matchEnd");
+    shell.destroy();
+  });
+
+  it("handles stance, grenade, dash, mute and reduced-fx keys", () => {
+    const { shell, scene } = mount();
+    scene.menuData().actions.find((action) => action.id === "start")?.onSelect?.();
+    tick(scene, 200);
+    for (const code of ["KeyX", "KeyG", "ShiftLeft", "KeyM", "KeyK", "KeyS"]) key(code);
+    tick(scene, 30);
+    expect(scene.session.state.phase).not.toBe("lobby");
+    expect(shell.root.querySelector("[data-control='grenade']")).not.toBeNull();
+    expect(shell.root.querySelector("[data-control='dash']")).not.toBeNull();
     shell.destroy();
   });
 });

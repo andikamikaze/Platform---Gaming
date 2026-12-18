@@ -66,6 +66,7 @@ export class DontBlinkSession {
   private findAt = 0;
   private pausedAt: number | null = null;
   private autoDone = false;
+  private practice = false;
   private readonly now: () => number;
 
   constructor(now: () => number = () => Date.now()) {
@@ -144,6 +145,13 @@ export class DontBlinkSession {
     this.beginLevel(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts a fresh match at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startMatch(1);
+  }
+
   nextLevel(): void {
     this.beginLevel(this.levelIndex + 1);
   }
@@ -157,7 +165,14 @@ export class DontBlinkSession {
     this.levelIndex = clampLevel(index);
     this.level = levelConfig(this.levelIndex);
     this.round = makeRound(this.level, this.cheats.slow);
+    this.practice = false;
     this.armLevel();
+  }
+
+  /** Loads any level for practice; clears never save progress or bests. */
+  cheatJump(index: number): void {
+    this.beginLevel(index);
+    this.practice = true;
   }
 
   /** Advances the phase clock. The scene calls this once per frame. */
@@ -245,7 +260,7 @@ export class DontBlinkSession {
     this.good = good;
     if (good) {
       this.score = Math.min(MAX_SCORE, this.score + 1);
-      this.persistClear();
+      if (!this.practice) this.persistClear();
     } else if (!this.cheats.lives) {
       this.lives = Math.max(0, this.lives - 1);
     }
@@ -265,8 +280,10 @@ export class DontBlinkSession {
     this.phase = "over";
     this.reason = reason;
     this.endsAt = 0;
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      saveProgress(this.progress);
+    }
   }
 }
 

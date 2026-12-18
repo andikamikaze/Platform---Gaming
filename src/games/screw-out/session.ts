@@ -95,6 +95,7 @@ export class ScrewOutSession {
 
   private progress: Progress;
   private paused = false;
+  private practice = false;
   private lastClock = -1;
   private readonly events: ScrewOutEvents;
 
@@ -171,12 +172,30 @@ export class ScrewOutSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start("solo", 1);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
     this.turn = this.startingTurn();
     this.phase = "playing";
     const endless = this.levelIndex > CAMPAIGN_LEVELS ? " (Endless)" : "";
     this.message = `Level ${this.levelIndex}${endless} - unscrew every panel.`;
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.turn = this.startingTurn();
+    this.phase = "playing";
+    this.cheated = true;
+    this.practice = true;
+    this.message = `Level ${this.levelIndex} (practice) - unscrew every panel.`;
     this.events.onHud?.();
   }
 
@@ -198,6 +217,7 @@ export class ScrewOutSession {
     this.cheated = false;
     this.autoPlay = false;
     this.frozen = false;
+    this.practice = false;
     this.lastClock = -1;
   }
 
@@ -287,18 +307,20 @@ export class ScrewOutSession {
   private finishLevel(): void {
     this.phase = "between";
     const cleared = this.levelIndex;
-    this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
-    this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
 
     let best = false;
-    if (!this.cheated) {
-      const previous = this.progress.bestScores[String(cleared)] ?? 0;
-      if (this.score > previous) {
-        this.progress.bestScores[String(cleared)] = this.score;
-        best = true;
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
+      this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
+      if (!this.cheated) {
+        const previous = this.progress.bestScores[String(cleared)] ?? 0;
+        if (this.score > previous) {
+          this.progress.bestScores[String(cleared)] = this.score;
+          best = true;
+        }
       }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     this.message =
       cleared >= CAMPAIGN_LEVELS
@@ -432,10 +454,12 @@ export class ScrewOutSession {
   skipLevel(): void {
     if (this.phase !== "playing" && this.phase !== "between") return;
     this.cheated = true;
-    const cleared = this.levelIndex;
-    this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
-    this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
-    saveProgress(this.progress);
+    if (!this.practice) {
+      const cleared = this.levelIndex;
+      this.progress.unlocked = Math.max(this.progress.unlocked, cleared + 1);
+      this.progress.bestLevel = Math.max(this.progress.bestLevel, cleared);
+      saveProgress(this.progress);
+    }
     this.next();
   }
 }

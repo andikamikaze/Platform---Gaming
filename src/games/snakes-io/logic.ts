@@ -436,18 +436,30 @@ export interface MatchState {
   foods: FoodOrb[];
   snakes: ArenaSnake[];
   rng: () => number;
+  /** Survival endless: no target win, the run ends only when the player dies. */
+  survival: boolean;
+  /** Survival difficulty tier (1+); raises bot speed, turning and aggression. */
+  tier: number;
+  /** Spawn points kept for respawning bots between survival waves. */
+  spawns: Spawn[];
 }
 
 export interface MatchOptions {
   /** Extra seed mixed into the runtime RNG (default 0: fully deterministic). */
   runSeed?: number;
   playerName?: string;
+  /** Survival endless rules: no target win, only the player's death ends it. */
+  survival?: boolean;
+  /** Starting survival difficulty tier (default 1). */
+  tier?: number;
 }
 
 /** Builds a fresh four-snake match for a campaign arena. */
 export function createMatch(level: SnakesIoLevelDef, levelNum = 1, options: MatchOptions = {}): MatchState {
   const arena = arenaFor(level, levelNum);
   const mod = MODS[level.mod] ?? MODS.normal;
+  const survival = options.survival === true;
+  const tier = Math.max(1, Math.floor(options.tier ?? 1));
   const rng = mulberry32((arena.seed ^ 0x9e3779b9 ^ (options.runSeed ?? 0)) >>> 0);
   const spotOrder = shuffleInPlace([0, 1, 2, 3], rng);
   const order = shuffleInPlace([0, 1, 2, 3], rng);
@@ -463,7 +475,7 @@ export function createMatch(level: SnakesIoLevelDef, levelNum = 1, options: Matc
     return snake;
   });
 
-  return {
+  const state: MatchState = {
     seed: arena.seed,
     level: levelNum,
     target: level.target,
@@ -475,7 +487,12 @@ export function createMatch(level: SnakesIoLevelDef, levelNum = 1, options: Matc
     foods: arena.foods.map((f) => ({ ...f })),
     snakes,
     rng,
+    survival,
+    tier,
+    spawns: arena.spawns.map((spawn) => ({ ...spawn })),
   };
+  if (survival) tuneBots(state, tier, mod);
+  return state;
 }
 
 /* --------------------------------- rules ---------------------------------- */
@@ -677,6 +694,14 @@ function finishMatch(state: MatchState, winner: ArenaSnake | null, reason: strin
 /** Win/lose conditions: player target length, all humans dead, last alive. */
 export function checkEnd(state: MatchState): void {
   if (state.status !== "running") return;
+  if (state.survival) {
+    /* Survival: no target win and waves keep coming; only the player's death ends it. */
+    const human = state.snakes.find((s) => !s.ai);
+    if (human && human.alive) return;
+    const alive = state.snakes.filter((s) => s.alive);
+    finishMatch(state, alive[0] ?? null, "You were eliminated.");
+    return;
+  }
   const champ = state.snakes.find((s) => s.alive && segs(s) >= state.target && !s.ai);
   if (champ) {
     finishMatch(state, champ, `${champ.name} reached length ${state.target}.`);
@@ -691,6 +716,45 @@ export function checkEnd(state: MatchState): void {
   if (alive.length <= 1) {
     finishMatch(state, alive[0] ?? null, "Last snake standing.");
   }
+}
+
+/**
+ * Survival difficulty for a tier: bots speed up, turn harder and hunt more
+ * as the tier rises. Deterministic (no RNG), so a run stays reproducible.
+ */
+export function tuneBots(state: MatchState, tier: number, mod: ModProfile = MODS.normal): void {
+  const t = Math.max(1, Math.floor(tier));
+  state.tier = t;
+  state.huntChance = Math.min(0.9, mod.hunt * 0.6 + Math.min(0.45, t * 0.02));
+  const speed = Math.min(150, (96 + 2.5) * mod.speed * (1 + (t - 1) * 0.02));
+  const turn = Math.min(5.2, (3.0 + 0.06) * mod.turn * (1 + (t - 1) * 0.015));
+  for (const snake of state.snakes) {
+    if (!snake.ai) continue;
+    snake.speed = speed;
+    snake.turnRate = turn;
+  }
+}
+
+/** Revives every dead bot at a spawn for the next survival wave. */
+export function respawnBots(state: MatchState, tier: number, mod: ModProfile = MODS.normal): number {
+  const dead = state.snakes.filter((snake) => snake.ai && !snake.alive);
+  if (dead.length === 0) return 0;
+  const player = state.snakes[PLAYER_SEAT];
+  const spots = [...state.spawns].sort((a, b) => {
+    const da = player ? (a.x - player.x) ** 2 + (a.y - player.y) ** 2 : 0;
+    const db = player ? (b.x - player.x) ** 2 + (b.y - player.y) ** 2 : 0;
+    return db - da;
+  });
+  dead.forEach((snake, index) => {
+    const spawn = spots[index % Math.max(1, spots.length)] ?? FALLBACK_SPAWN;
+    Object.assign(
+      snake,
+      makeSnake(snake.id, { name: snake.name, color: snake.color, ai: true }, spawn, 100 + tier, mod),
+    );
+    snake.wait = index * 0.45;
+  });
+  tuneBots(state, tier, mod);
+  return dead.length;
 }
 
 /**

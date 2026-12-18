@@ -27,6 +27,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CAMPAIGN_LEVELS,
@@ -230,6 +231,17 @@ export class LittleDetectiveScene extends Phaser.Scene {
     this.render();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.activeSuspect = null;
+    this.whereDetail = null;
+    this.session.newGame();
+    this.render();
+  }
+
   nextLevel(): void {
     this.activeSuspect = null;
     this.whereDetail = null;
@@ -240,6 +252,26 @@ export class LittleDetectiveScene extends Phaser.Scene {
     this.activeSuspect = null;
     this.whereDetail = null;
     this.session.dispatch({ t: "retry" });
+  }
+
+  /** Loads an arbitrary case for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.activeSuspect = null;
+    this.whereDetail = null;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.render();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: "Jumps are practice runs: no progress or bests are saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* -------------------------------- cheats ------------------------------- */

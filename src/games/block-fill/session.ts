@@ -59,6 +59,7 @@ export class BlockFillSession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: BlockFillEvents;
   private readonly now: () => number;
 
@@ -98,6 +99,7 @@ export class BlockFillSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
@@ -106,6 +108,19 @@ export class BlockFillSession {
 
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   tick(): void {
@@ -216,11 +231,14 @@ export class BlockFillSession {
 
     const score = this.score;
     const previous = this.best;
-    const best = !this.cheated && (!previous || score > previous.score);
+    const practice = this.practice;
+    const best = !this.cheated && !practice && (!previous || score > previous.score);
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    if (best) this.progress.best[String(this.levelIndex)] = { score, timeSec: this.timeSec };
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (best) this.progress.best[String(this.levelIndex)] = { score, timeSec: this.timeSec };
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({
@@ -228,7 +246,7 @@ export class BlockFillSession {
       timeSec: this.timeSec,
       score,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || practice,
       campaignComplete: this.levelIndex === 100,
     });
   }

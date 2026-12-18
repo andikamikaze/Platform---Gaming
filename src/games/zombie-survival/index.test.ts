@@ -34,6 +34,11 @@ describe("zombie-survival game wiring", () => {
       "dash",
       "hint",
     ]);
+    expect(zombieSurvivalGame.meta.pad?.actions?.map((action) => action.icon)).toEqual([
+      "swords",
+      "wind",
+      "lightbulb",
+    ]);
     expect(game.scenes).toHaveLength(1);
     expect(shell.root.querySelectorAll(".shell-chip")).toHaveLength(8);
     expect(shell.root.querySelectorAll(".shell-stick")).toHaveLength(1);

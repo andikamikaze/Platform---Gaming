@@ -102,4 +102,30 @@ describe("remember-where resume", () => {
     expect(session.lives).toBe(3);
     expect(session.levelIndex).toBe(100);
   });
+
+  it("wipes saved progress and starts over at level 1 on new game", () => {
+    saveProgress(100);
+    let clock = 0;
+    const session = new RememberSession({}, () => clock);
+    expect(session.levelIndex).toBe(100);
+    expect(session.best).toBe(500);
+    session.startRun("solo");
+    session.setCheat("god");
+    expect(session.cheats.god).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.lives).toBe(3);
+    expect(session.scores).toEqual([0, 0]);
+    expect(session.cheats.god).toBe(false);
+    expect(session.phase).toBe("memorize");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      best?: number;
+      bestLevel?: number;
+    };
+    expect(stored.best).toBe(0);
+    expect(stored.bestLevel).toBe(1);
+  });
 });

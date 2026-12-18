@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { SIZE, cellAt } from "./logic";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { MOVE_LIMIT, SIZE, cellAt } from "./logic";
 import { PipeConnectSession } from "./session";
 
 function findCell(session: PipeConnectSession, wanted: (mask: number) => boolean): { r: number; c: number } | null {
@@ -15,6 +16,10 @@ function findCell(session: PipeConnectSession, wanted: (mask: number) => boolean
 }
 
 describe("pipe-connect session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("draws the first turn from the injected rng", () => {
     expect(new PipeConnectSession({}, () => 0).turn).toBe(0);
     expect(new PipeConnectSession({}, () => 0.9).turn).toBe(1);
@@ -78,5 +83,31 @@ describe("pipe-connect session", () => {
     session.skipBot();
     expect(session.turn).toBe(0);
     expect(session.isYourTurn).toBe(true);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.pipe-connect",
+      JSON.stringify({ schema: 1, unlocked: 8, bestByLevel: { 8: 9 } }),
+    );
+    const session = new PipeConnectSession({}, () => 0);
+    expect(session.levelIndex).toBe(8);
+    expect(session.best).toBe(9);
+    session.begin();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.best).toBeNull();
+    expect(session.moves).toBe(0);
+    expect(session.turns).toBe(MOVE_LIMIT);
+    expect(session.phase).toBe("ready");
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.pipe-connect") ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

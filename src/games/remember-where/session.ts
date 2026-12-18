@@ -77,7 +77,7 @@ export class RememberSession {
 
   private readonly events: RememberEvents;
   private readonly now: () => number;
-  private readonly progress: Progress;
+  private progress: Progress;
   private memEndsAt = 0;
   private pickStartedAt = 0;
   private clearEndsAt = 0;
@@ -130,6 +130,23 @@ export class RememberSession {
 
   restart(): void {
     this.startRun(this.mode);
+  }
+
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.best = this.progress.best;
+    this.cheats = { xray: false, slow: false, god: false };
+    this.levelIndex = 1;
+    this.startRun(this.mode);
+  }
+
+  /** Loads any level for practice; the run never saves best or campaign position. */
+  cheatJump(index: number): void {
+    this.levelIndex = clampLevel(index);
+    this.startRun(this.mode);
+    this.cheated = true;
   }
 
   resetToLobby(): void {

@@ -4,7 +4,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { QUESTIONS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -34,6 +34,10 @@ class NumberLearningGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -75,6 +79,10 @@ class NumberLearningGame implements GameInstance {
 
   destroy(): void {
     for (const name of ["help", "cheats", "result"]) this.shell.hideDialog(name);
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 }
 

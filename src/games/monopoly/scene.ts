@@ -28,6 +28,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_TILES,
@@ -362,6 +363,39 @@ export class MonopolyScene extends Phaser.Scene {
     this.cancelAnimations();
     this.session.next();
     this.resetView();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelAuto();
+    this.cancelAnimations();
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelAuto();
+    this.cancelAnimations();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   applyCheat(op: string, a?: number, b?: number): void {

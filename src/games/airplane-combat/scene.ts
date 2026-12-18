@@ -30,7 +30,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
-import type { CheatMenuOptions } from "../../shell/CheatMenu";
+import type { CheatLevelNav, CheatMenuOptions } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
@@ -52,7 +52,7 @@ import {
   themeOf,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel, missionName } from "./levels";
-import { AirplaneCombatSession, type AirplaneResult, clampCampaignLevel } from "./session";
+import { AirplaneCombatSession, type AirplaneResult } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
@@ -459,6 +459,23 @@ export class AirplaneCombatScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("levels");
+    this.shell.hideDialog("hangar");
+    this.shell.hideDialog("enemy");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.keys.clear();
+    this.aim = { active: false, x: 0, y: 0 };
+    this.pointerFire = false;
+    this.specialQueued = false;
+    this.flareQueued = false;
+    this.session.newGame();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
@@ -471,6 +488,18 @@ export class AirplaneCombatScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     if (!this.session.load(index)) return;
     this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Missions 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   openHangar(): void {
@@ -626,64 +655,8 @@ export class AirplaneCombatScene extends Phaser.Scene {
             },
           })),
         },
-        {
-          id: "mission",
-          label: "Mission",
-          controls: [
-            {
-              kind: "action" as const,
-              id: "prev-mission",
-              label: "Previous mission",
-              onSelect: () => this.loadLevel(this.session.levelIndex - 1),
-            },
-            {
-              kind: "action" as const,
-              id: "next-mission",
-              label: "Next mission",
-              onSelect: () => this.loadLevel(this.session.levelIndex + 1),
-            },
-            {
-              kind: "action" as const,
-              id: "pick-mission",
-              label: "Pick mission...",
-              onSelect: () => this.showLevelsDialog(),
-            },
-          ],
-        },
       ],
     };
-  }
-
-  private showLevelsDialog(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.session.levelIndex),
-      "aria-label": "Mission number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Mission list",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text: `${CAMPAIGN_LEVELS} handcrafted missions, then a deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best score: ${this.session.best}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(clampCampaignLevel(Number(input.value))) }, "Load mission"),
-        ),
-      ),
-    });
   }
 
   /* --------------------------------- help --------------------------------- */

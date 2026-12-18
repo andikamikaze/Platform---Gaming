@@ -230,6 +230,16 @@ export class TfSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.race) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = { reveal: false, freeze: false, lives: false, auto: false };
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   nextLevel(): void {
     this.start(this.levelIndex + 1);
     this.events.onHud?.();

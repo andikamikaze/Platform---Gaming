@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { SIZE, findMatches, swapped } from "./logic";
 import { FoodMatchSession } from "./session";
 
+const KEY = "gamespace.v2.food-match-swipe";
+
 describe("food-match-swipe session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("deals level 1 and plays a greedy run to a win", () => {
     const session = new FoodMatchSession();
     expect(session.levelIndex).toBe(1);
@@ -74,5 +81,30 @@ describe("food-match-swipe session", () => {
     session.next();
     expect(session.levelIndex).toBe(2);
     expect(session.phase).toBe("playing");
+  });
+
+  it("wipes saved progress and restarts at level 1 on new game", () => {
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 7, bestScore: 90 }));
+    const session = new FoodMatchSession();
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestScore).toBe(90);
+    session.winCheat();
+    expect(session.phase).toBe("over");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlockedLevel).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.collected).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.winner).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

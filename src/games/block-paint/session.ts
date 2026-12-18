@@ -51,6 +51,7 @@ export class BlockPaintSession {
   cheated = false;
 
   private progress: Progress;
+  private practice = false;
   private readonly events: BlockPaintEvents;
 
   constructor(events: BlockPaintEvents = {}) {
@@ -95,6 +96,7 @@ export class BlockPaintSession {
     this.moves = 0;
     this.phase = "playing";
     this.cheated = false;
+    this.practice = false;
   }
 
   restart(): void {
@@ -103,6 +105,19 @@ export class BlockPaintSession {
 
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   /** Skip cheat: move on without unlocking or saving anything. */
@@ -181,9 +196,10 @@ export class BlockPaintSession {
     this.phase = won ? "won" : "stuck";
     const score = this.score;
     const previous = this.best;
-    const best = won && !this.cheated && (!previous || score > previous.score);
+    const practice = this.practice;
+    const best = won && !this.cheated && !practice && (!previous || score > previous.score);
 
-    if (won) {
+    if (won && !practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       if (best) this.progress.best[String(this.levelIndex)] = { moves: this.moves, score };
       saveProgress(this.progress);
@@ -196,7 +212,7 @@ export class BlockPaintSession {
       moves: this.moves,
       score,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || practice,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
     });
   }

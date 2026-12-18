@@ -114,6 +114,8 @@ export class ArenaSession {
   private accumulator = 0;
   private streak = 0;
   private tallied = false;
+  /** True after a cheat jump; such runs never save progress, streaks or records. */
+  private practice = false;
 
   constructor(events: ArenaSessionEvents = {}, deps: ArenaSessionDeps = {}) {
     this.events = events;
@@ -180,10 +182,26 @@ export class ArenaSession {
     this.state = this.createState();
     this.accumulator = 0;
     this.tallied = false;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or records. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.streak = 0;
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -194,7 +212,7 @@ export class ArenaSession {
 
   goTo(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
-    this.load(index);
+    this.cheatJump(index);
     this.events.onHud?.();
     return true;
   }
@@ -320,9 +338,11 @@ export class ArenaSession {
     const winner = matchWinner(st);
     const won = winner === 0;
     const previousBest = this.progress.bestStreak;
-    this.streak = won ? this.streak + 1 : 0;
-    if (won) this.commitWin();
-    else this.commitLoss();
+    if (!this.practice) {
+      this.streak = won ? this.streak + 1 : 0;
+      if (won) this.commitWin();
+      else this.commitLoss();
+    }
     const result: ArenaMatchResult = {
       level: this.levelIndex,
       name: this.level.name,
@@ -330,7 +350,7 @@ export class ArenaSession {
       score: [st.score[0], st.score[1]],
       wins: [st.wins[0], st.wins[1]],
       round: st.round,
-      best: won && this.streak > previousBest,
+      best: !this.practice && won && this.streak > previousBest,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
     };

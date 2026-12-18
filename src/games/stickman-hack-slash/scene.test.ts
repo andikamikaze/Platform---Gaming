@@ -81,20 +81,12 @@ function tick(scene: StickmanHackSlashScene, frames: number): void {
   for (let step = 0; step < frames; step += 1) scene.update(0, 16);
 }
 
-function clickPrimary(shell: GameShell, dialog: string): void {
-  const button = shell.root.querySelector(`[data-overlay="dialog-${dialog}"] .shell-button.primary`);
-  expect(button).toBeInstanceOf(HTMLElement);
-  (button as HTMLElement).click();
-}
-
 describe("stickman-hack-slash scene", () => {
   beforeEach(() => localStorage.clear());
 
-  it("mounts, starts from the menu and reaches the play phase", () => {
+  it("mounts, starts the round and reaches the play phase", () => {
     const { shell, scene, game } = mount();
     tick(scene, 3);
-    expect(shell.isDialogOpen("menu")).toBe(true);
-    clickPrimary(shell, "menu");
     expect(shell.isDialogOpen("menu")).toBe(false);
     expect(scene.session.phase).toBe("count");
     tick(scene, 120);
@@ -103,6 +95,9 @@ describe("stickman-hack-slash scene", () => {
 
     game.help?.();
     expect(shell.isDialogOpen("help")).toBe(true);
+    game.guide?.();
+    expect(shell.isDialogOpen("guide")).toBe(true);
+    expect(shell.root.querySelectorAll('[data-overlay="dialog-guide"] .guide-portrait svg').length).toBeGreaterThan(0);
     game.cheats?.();
     expect(shell.isDialogOpen("cheats")).toBe(true);
     game.pause?.(true);
@@ -114,7 +109,6 @@ describe("stickman-hack-slash scene", () => {
 
   it("opens the result dialog when a skipped round ends", () => {
     const { shell, scene } = mount();
-    clickPrimary(shell, "menu");
     tick(scene, 120);
     expect(scene.session.phase).toBe("play");
     scene.cheatAction("skip");

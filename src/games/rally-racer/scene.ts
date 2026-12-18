@@ -25,6 +25,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   SAMPLE_SPACING,
@@ -33,11 +34,14 @@ import {
   type RallyCar,
   type RallyCheatKey,
   type RallyInput,
+  type RallyTheme,
   type RallyTrack,
   type SurfaceId,
   clamp,
   formatTime,
   ghostAt,
+  hashString,
+  mulberry32,
   pointAt,
   wrapAngle,
 } from "./logic";
@@ -57,11 +61,22 @@ const FIELD_SNOW_DEEP = MIX.silverLight;
 const VERGE = MIX.brown;
 const VERGE_DEEP = MIX.deepOlive;
 
+/** Field base + dither step per scenery theme. */
+const THEME_FIELDS: Record<RallyTheme, readonly [number, number]> = {
+  fields: [FIELD, FIELD_DEEP],
+  forest: [MIX.deepGreen, VGA.black],
+  highway: [MIX.inkMuted, MIX.deepGray],
+  mountain: [VGA.gray, MIX.inkMuted],
+  desert: [MIX.brownLight, MIX.brown],
+  village: [VGA.green, MIX.deepGreen],
+};
+
 /** Base + texture step per surface, all snapped onto the VGA set. */
 const SURFACE_PAIRS: Record<SurfaceId, readonly [number, number]> = {
   asphalt: [MIX.inkMuted, VGA.gray],
   gravel: [VGA.gray, VGA.silver],
   dirt: [MIX.brown, MIX.brownLight],
+  mud: [MIX.brown, MIX.deepOlive],
   snow: [VGA.white, MIX.silverLight],
   grass: [VGA.green, MIX.deepGreen],
 };
@@ -87,6 +102,104 @@ const SHADES: Readonly<Record<number, number>> = {
 
 function shadeOf(color: number): number {
   return SHADES[color] ?? MIX.inkMuted;
+}
+
+/* -------------------------------- scenery -------------------------------- */
+
+type DecorKind = "bush" | "pine" | "sign" | "rock" | "cactus" | "house";
+
+/** How many roadside props to scatter outside the verge per theme. */
+const THEME_DECOR: Record<RallyTheme, { kind: DecorKind; count: number }> = {
+  fields: { kind: "bush", count: 16 },
+  forest: { kind: "pine", count: 110 },
+  highway: { kind: "sign", count: 22 },
+  mountain: { kind: "rock", count: 64 },
+  desert: { kind: "cactus", count: 44 },
+  village: { kind: "house", count: 30 },
+};
+
+function drawDecor(g: Phaser.GameObjects.Graphics, kind: DecorKind, x: number, y: number, roll: number): void {
+  switch (kind) {
+    case "pine": {
+      const tall = roll < 0.5 ? 0 : 3;
+      pixelRect(g, x - 1, y - 2, 3, 8 + tall, MIX.brown);
+      pixelRect(g, x - 6, y - 5 - tall, 13, 3, VGA.green);
+      pixelRect(g, x - 4, y - 9 - tall, 9, 4, MIX.deepGreen);
+      pixelRect(g, x - 2, y - 13 - tall, 5, 5, VGA.green);
+      pixelRect(g, x - 1, y - 13 - tall, 2, 2, VGA.lime);
+      break;
+    }
+    case "bush": {
+      pixelRect(g, x - 3, y - 2, 7, 4, MIX.deepGreen);
+      pixelRect(g, x - 2, y - 4, 4, 3, VGA.green);
+      pixelRect(g, x - 1, y - 4, 2, 1, VGA.lime);
+      break;
+    }
+    case "rock": {
+      pixelRect(g, x - 5, y - 3, 11, 6, VGA.gray);
+      pixelRect(g, x - 4, y - 5, 7, 3, VGA.silver);
+      pixelRect(g, x - 3, y - 5, 3, 2, VGA.white);
+      pixelRect(g, x + 2, y + 1, 3, 2, MIX.inkMuted);
+      break;
+    }
+    case "cactus": {
+      pixelRect(g, x - 1, y - 8, 3, 12, VGA.green);
+      pixelRect(g, x - 5, y - 5, 3, 3, VGA.green);
+      pixelRect(g, x - 5, y - 8, 2, 5, VGA.green);
+      pixelRect(g, x + 3, y - 3, 3, 3, VGA.green);
+      pixelRect(g, x + 4, y - 6, 2, 5, VGA.green);
+      pixelRect(g, x, y - 8, 1, 3, VGA.lime);
+      break;
+    }
+    case "house": {
+      const roof = roll < 0.5 ? VGA.maroon : VGA.red;
+      pixelRect(g, x - 8, y - 2, 17, 9, VGA.white);
+      pixelRect(g, x - 8, y - 2, 17, 2, VGA.silver);
+      pixelRect(g, x - 9, y - 5, 19, 4, roof);
+      pixelRect(g, x - 5, y + 2, 4, 5, MIX.brown);
+      pixelRect(g, x + 3, y + 1, 4, 4, VGA.yellow);
+      pixelRect(g, x + 4, y + 2, 2, 2, VGA.olive);
+      break;
+    }
+    case "sign": {
+      pixelRect(g, x - 1, y - 2, 3, 12, VGA.silver);
+      pixelRect(g, x - 9, y - 10, 19, 10, VGA.green);
+      pixelRect(g, x - 8, y - 9, 17, 8, MIX.deepGreen);
+      pixelRect(g, x - 6, y - 7, 10, 2, VGA.white);
+      pixelRect(g, x - 6, y - 4, 7, 2, VGA.white);
+      pixelRect(g, x + 6, y - 6, 2, 2, VGA.lime);
+      break;
+    }
+  }
+}
+
+/** Scatters theme props in the field, never on the track or its verge. */
+function scatterDecor(track: RallyTrack, g: Phaser.GameObjects.Graphics): void {
+  const spec = THEME_DECOR[track.theme] ?? THEME_DECOR.fields;
+  const random = mulberry32(hashString(`${track.seed}|${track.style}|${track.theme}|scenery`));
+  const [minX, minY, maxX, maxY] = track.bounds;
+  const width = Math.max(SAMPLE_SPACING, maxX - minX);
+  const height = Math.max(SAMPLE_SPACING, maxY - minY);
+  const clearance = TRACK_WIDTH / 2 + 72;
+  const clearance2 = clearance * clearance;
+  let placed = 0;
+  for (let tries = 0; tries < spec.count * 40 && placed < spec.count; tries += 1) {
+    const x = minX + random() * width;
+    const y = minY + random() * height;
+    let nearest = Infinity;
+    for (let i = 0; i < track.N; i += 2) {
+      const p = track.pts[i];
+      if (!p) continue;
+      const dx = p[0] - x;
+      const dy = p[1] - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < nearest) nearest = d2;
+      if (nearest < clearance2) break;
+    }
+    if (nearest < clearance2) continue;
+    drawDecor(g, spec.kind, Math.round(x), Math.round(y), random());
+    placed += 1;
+  }
 }
 
 /* -------------------------------- sprites -------------------------------- */
@@ -213,7 +326,7 @@ export class RallyRacerScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(FIELD);
     this.fieldSprite = this.add
-      .tileSprite(0, 0, 8, 8, patternKey(this, false))
+      .tileSprite(0, 0, 8, 8, patternKey(this, "fields", false))
       .setOrigin(0, 0);
     this.trackGraphics = this.add.graphics();
     this.marksGraphics = this.add.graphics();
@@ -350,6 +463,15 @@ export class RallyRacerScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.resetView();
+  }
+
   goLevel(delta: number): void {
     const target = this.session.levelIndex + delta;
     if (!this.session.canNavigate(target)) return;
@@ -357,6 +479,27 @@ export class RallyRacerScene extends Phaser.Scene {
     this.cancelResult();
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary stage for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.cheatLoad(index);
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Stages 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatEnabled(key: RallyCheatKey): boolean {
@@ -389,7 +532,7 @@ export class RallyRacerScene extends Phaser.Scene {
       {},
       h("p", { text: `Stage ${session.levelIndex}${session.endless ? " (endless)" : ""} \u00b7 ${level.name}` }),
       h("p", {
-        text: `${level.surface} surface \u00b7 ${session.laps} lap \u00b7 ${level.rivals} rivals \u00b7 skill ${level.skill.toFixed(2)}`,
+        text: `${level.surface} surface \u00b7 ${level.style ?? "circuit"} layout \u00b7 ${level.theme ?? "fields"} scenery \u00b7 ${session.laps} lap \u00b7 ${level.rivals} rivals \u00b7 skill ${level.skill.toFixed(2)}`,
       }),
       h("p", { text: `Mode: ${session.modeInfo.label}` }),
       h("p", { text: `Par (bot): ${formatTime(session.par)} \u00b7 Target: ${session.targetLabel}` }),
@@ -697,9 +840,10 @@ export class RallyRacerScene extends Phaser.Scene {
     const [minX, minY, maxX, maxY] = track.bounds;
     camera.setBounds(minX - 800, minY - 800, maxX - minX + 1600, maxY - minY + 1600);
     const snowy = this.isSnowy(track);
-    camera.setBackgroundColor(snowy ? FIELD_SNOW : FIELD);
+    const field = snowy ? FIELD_SNOW : (THEME_FIELDS[track.theme] ?? THEME_FIELDS.fields)[0];
+    camera.setBackgroundColor(field);
     this.fieldSprite
-      ?.setTexture(patternKey(this, snowy))
+      ?.setTexture(patternKey(this, track.theme, snowy))
       .setPosition(minX - 800, minY - 800)
       .setSize(maxX - minX + 1600, maxY - minY + 1600);
     if (this.followTarget) camera.startFollow(this.followTarget, true, 0.12, 0.12);
@@ -857,6 +1001,31 @@ export class RallyRacerScene extends Phaser.Scene {
         pixelRect(g, x - 2, y - 2, 4, 4, C.reward);
       }
     }
+
+    /* Highway barrier rails with reflector posts on both shoulders. */
+    if (track.theme === "highway") {
+      for (const side of [1, -1] as const) {
+        fillPolygon(g, band(0, N, side * (half + 76), side * (half + 70)), VGA.silver);
+        ditherPolygon(g, band(0, N, side * (half + 70), side * (half + 64)), MIX.inkMuted, {
+          rowStep: 6,
+          period: 8,
+          duty: 3,
+        });
+      }
+      for (let i = 0; i < N; i += 10) {
+        const p = point(i);
+        const n = normal(i);
+        const reflector = i % 20 === 0 ? VGA.yellow : VGA.white;
+        for (const side of [1, -1] as const) {
+          const x = Math.round(p[0] + n[0] * side * (half + 73));
+          const y = Math.round(p[1] + n[1] * side * (half + 73));
+          pixelRect(g, x - 2, y - 2, 4, 4, reflector);
+        }
+      }
+    }
+
+    /* Theme scenery in the field: pines, cacti, rocks, houses or signs. */
+    scatterDecor(track, g);
   }
 
   private buildCarNodes(): void {
@@ -1181,8 +1350,8 @@ export class RallyRacerScene extends Phaser.Scene {
 }
 
 /** Field dither tile: grass checker normally, a light snow weave on snow stages. */
-function patternKey(scene: Phaser.Scene, snowy: boolean): string {
-  return snowy
-    ? patternTexture(scene, "rally-field-snow", FIELD_SNOW, FIELD_SNOW_DEEP, DITHER.check25, 4)
-    : patternTexture(scene, "rally-field-grass", FIELD, FIELD_DEEP, DITHER.check50, 4);
+function patternKey(scene: Phaser.Scene, theme: RallyTheme, snowy: boolean): string {
+  if (snowy) return patternTexture(scene, "rally-field-snow", FIELD_SNOW, FIELD_SNOW_DEEP, DITHER.check25, 4);
+  const [field, deep] = THEME_FIELDS[theme] ?? THEME_FIELDS.fields;
+  return patternTexture(scene, `rally-field-${theme}`, field, deep, DITHER.check50, 4);
 }

@@ -5,7 +5,7 @@
  */
 import { getLevel, staticLevels } from "../../engine/levels/campaign";
 import type { LevelCampaign } from "../../engine/levels/types";
-import { type LevelDef, clamp, generateLevelDef } from "./logic";
+import { type Archetype, type LevelDef, type Weather, clamp, generateLevelDef } from "./logic";
 
 export const CAMPAIGN_LEVELS = 100;
 
@@ -117,15 +117,34 @@ function difficultyFor(index: number): number {
   return Math.max(1, Math.min(10, 1 + Math.floor((index - 1) / 10)));
 }
 
+const ARCHETYPE_CYCLE: Archetype[] = ["street", "castle", "forest"];
+const WEATHER_CYCLE: Weather[] = ["clear", "mist", "rain"];
+
+/**
+ * Mixed rotation: the family cycles every level and the night mood every
+ * three, so no two neighbouring levels look the same.
+ */
+function withTheme(def: LevelDef): LevelDef {
+  const index = Math.max(0, def.id - 1);
+  return {
+    ...def,
+    archetype: ARCHETYPE_CYCLE[index % ARCHETYPE_CYCLE.length] ?? "street",
+    weather: WEATHER_CYCLE[Math.floor(index / ARCHETYPE_CYCLE.length) % WEATHER_CYCLE.length] ?? "clear",
+  };
+}
+
 export const stickmanNinjaCampaign: LevelCampaign<LevelDef> = {
   gameId: "stickman-ninja",
-  levels: staticLevels("stickman-ninja", LEGACY_LEVELS, { difficulty: difficultyFor }),
+  levels: staticLevels("stickman-ninja", LEGACY_LEVELS, { difficulty: difficultyFor }).map((level) => ({
+    ...level,
+    data: withTheme(level.data),
+  })),
   generate(index) {
     return {
       id: `stickman-ninja-${String(index).padStart(3, "0")}`,
       index,
       difficulty: 10,
-      data: generateLevelDef(index),
+      data: withTheme(generateLevelDef(index)),
     };
   },
 };

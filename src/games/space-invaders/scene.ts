@@ -22,7 +22,7 @@ import {
   stampSprite,
 } from "../../engine/pixel";
 import type { GameMenuData } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
@@ -241,14 +241,48 @@ export class SpaceInvadersScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.online) return;
+    for (const name of ["result", "start", "levels", "help", "cheats"]) this.shell.hideDialog(name);
+    this.session.newGame();
+    this.started = true;
+    this.resetView();
+    this.updateHud();
+  }
+
   loadLevel(index: number): void {
     if (this.session.online) return;
     this.shell.hideDialog("levels");
     this.shell.hideDialog("result");
-    if (!this.session.load(index)) return;
+    if (!this.session.load(Math.max(1, Math.floor(Number(index) || 1)))) return;
     this.started = true;
     this.resetView();
     this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.online) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {
@@ -462,55 +496,8 @@ export class SpaceInvadersScene extends Phaser.Scene {
               this.hint();
             }),
           ]),
-          cheatSection("levels", "Levels", [
-            cheatAction("prev", "Previous level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(session.levelIndex - 1);
-            }),
-            cheatAction("next", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(session.levelIndex + 1);
-            }),
-            cheatAction("pick", "Pick level...", () => {
-              this.shell.hideDialog("cheats");
-              this.showLevelsDialog();
-            }),
-          ]),
         ],
       };
-    });
-  }
-
-  private showLevelsDialog(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} handcrafted formations, then a deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best score: ${this.session.bestScore}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
     });
   }
 

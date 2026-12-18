@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { PacManScene } from "./scene";
 import { CHEAT_DESCRIPTIONS, CHEAT_KEYS, CHEAT_LABELS } from "./session";
@@ -25,6 +25,10 @@ class PacManGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -69,6 +73,10 @@ class PacManGame implements GameInstance {
   }
 
   destroy(): void {}
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
 }
 
 function helpBody(): HTMLElement {
@@ -103,7 +111,7 @@ function helpBody(): HTMLElement {
 export const pacManGame: GameDefinition = {
   meta: {
     id: "pac-man",
-    name: "Pac Man",
+    name: "PAC-MAN",
     category: "arcade",
     catLabel: "Arcade",
     description:

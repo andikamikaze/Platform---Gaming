@@ -2,16 +2,15 @@
  * Stickman Ninja - side-scrolling stealth campaign migrated from
  * Gaming/stickman-ninja.js. The campaign keeps the legacy 100 handcrafted
  * levels and the endless generator for 101+, with progress stored under
- * gamespace.v2.stickman-ninja.
+ * gamespace.v4.stickman-ninja.
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatNumber, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { CHEAT_KEYS, CHEAT_LABELS } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { StickmanNinjaScene } from "./scene";
-import { MAX_LEVEL } from "./session";
 
 class StickmanNinjaGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
@@ -33,6 +32,10 @@ class StickmanNinjaGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -80,17 +83,13 @@ class StickmanNinjaGame implements GameInstance {
             cheatToggle("hint", "Hint", session.hintOn, () => scene.toggleHint()),
             cheatToggle("sound", "Sound", !session.muted, () => scene.toggleMute()),
           ]),
-          cheatSection("level", "Level", [
-            cheatAction("prev", "\u25c0 Level", () => scene.previousLevel()),
-            cheatAction("next", "Level \u25b6", () => scene.nextLevel()),
-            cheatNumber("level", "Level", session.levelIndex, (value) => scene.loadLevel(value), {
-              min: 1,
-              max: MAX_LEVEL,
-            }),
-          ]),
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -107,15 +106,16 @@ function helpBody(): HTMLElement {
       "Ambil gulungan, lalu masuk gerbang torii (keduanya otomatis). Di mode balapan, sentuh pembawa gulungan untuk merebutnya.",
     ]),
     section("Desktop controls", [
-      "A/D atau \u2190/\u2192 lari \u00b7 Space/W/\u2191 atau klik kiri lompat (dua kali untuk lompat ganda).",
-      "S/\u2193 crouch \u2014 sembunyi di semak dan kegelapan.",
-      "E / J / klik kanan takedown (prompt muncul saat bisa).",
+      "A/D atau \u2190/\u2192 lari \u00b7 Space/W/\u2191 lompat (dua kali untuk lompat ganda).",
+      "Di tangga: \u2191 memanjat naik, \u2193 turun, \u2190/\u2192 melepas tangga.",
+      "Klik kiri strike: takedown senyap bila memenuhi syarat, melee bila musuh sudah waspada \u00b7 klik kanan bidik, klik kanan lagi tembak \u00b7 K panah dari keyboard.",
+      "S/\u2193 crouch \u2014 sembunyi di semak, bayangan, alcove, noren, dan kegelapan.",
       "1 smoke bomb \u00b7 2 lempar batu untuk mengalihkan penjaga.",
       "H bantuan \u00b7 C cheat \u00b7 P/ Esc pause \u00b7 R ulang \u00b7 I hint \u00b7 M suara \u00b7 [ ] level.",
     ]),
     section("Mobile controls", [
-      "Pad sentuh di bawah papan: kiri/kanan, atas lompat, bawah crouch, plus tombol Action, Smoke, Stone dan Hint.",
-      "Ketuk area game untuk lompat.",
+      "Pad sentuh di bawah papan: kiri/kanan, atas lompat, bawah crouch, plus tombol Action, Bow, Smoke, Stone dan Hint.",
+      "Action melakukan strike, Bow membidik lalu menembak panah, dan ketuk area game juga memicu strike.",
     ]),
     section("Rules", [
       "Meter deteksi penuh = tertangkap dan kembali ke checkpoint. Tiga tangkapan menggagalkan run.",
@@ -123,10 +123,18 @@ function helpBody(): HTMLElement {
       "Lampu berarti terang dan deteksi lebih cepat. Crouch di kegelapan membuat hampir tak terlihat.",
       "Terkadang siapa yang jalan duluan diundi di awal laga.",
     ]),
+    section("Musuh", [
+      "Ashigaru: penjaga dasar bertopi kasa dan bertombak yari.",
+      "Samurai: lebih lambat dan berpandangan pendek, tapi meter deteksi naik lebih cepat saat melihatmu.",
+      "Oni: pandangan lebar dan tidak bisa di-takedown saat sedang waspada. Putus pandangannya dulu, atau pakai asap.",
+      "Pengintai: cepat dengan pandangan sempit panjang. Saat berhenti mendengar (lingkaran tampak), berhenti berlari atau crouch.",
+      "Kalau ketahuan, penjaga mengejar dan menyerang. Sembunyi di semak, asap, bayangan, alcove pintu, atau tirai noren untuk memutus pengejaran.",
+    ]),
     section("Campaign", [
       "Level 1-100 adalah stage stealth handcrafted dari game lama.",
+      "Tiap level berotasi antar arketipe: jalanan Edo, istana bertingkat, dan hutan bambu, dengan cuaca malam cerah, kabut, atau hujan.",
       "Level 101+ memakai generator endless deterministik yang divalidasi bisa dilewati.",
-      "Progress dan rekor disimpan di gamespace.v2.stickman-ninja; progress lama sengaja di-reset.",
+      "Progress dan rekor disimpan di gamespace.v4.stickman-ninja; progress lama sengaja di-reset.",
     ]),
     section("Cheats", [
       "Free takedowns, super speed, super jump, freeze guards, unlimited gadgets.",
@@ -154,7 +162,7 @@ export const stickmanNinjaGame: GameDefinition = {
       { key: "time", label: "TIME", initial: "0.0s" },
       { key: "scroll", label: "SCROLL", initial: "belum" },
       { key: "alarm", label: "ALARM", initial: "0/3" },
-      { key: "gadgets", label: "SMOKE\u00b7STONE", initial: "2\u00b73" },
+      { key: "gadgets", label: "SMOKE\u00b7STONE\u00b7ARROW", initial: "2\u00b73\u00b74" },
       { key: "best", label: "BEST", initial: "\u2014" },
       { key: "status", label: "STATUS", initial: "Bersiap" },
     ],
@@ -166,6 +174,7 @@ export const stickmanNinjaGame: GameDefinition = {
         { id: "crouch", label: "Crouch" },
         { id: "smoke", label: "Smoke", variant: "ghost" },
         { id: "stone", label: "Stone", variant: "ghost" },
+        { id: "bow", label: "Bow", variant: "ghost" },
         { id: "hint", label: "Hint", variant: "ghost" },
       ],
     },

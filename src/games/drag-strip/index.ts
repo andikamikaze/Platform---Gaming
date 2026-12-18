@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DragStripScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -25,6 +25,10 @@ class DragStripGame implements GameInstance {
 
   restart(): void {
     this.scene.restartMatch();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -53,6 +57,10 @@ class DragStripGame implements GameInstance {
         ),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

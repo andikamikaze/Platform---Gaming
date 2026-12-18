@@ -137,6 +137,15 @@ describe("cats-wars scene", () => {
   it("mounts, paints the terrain and plays a shot without a canvas", () => {
     const { shell, scene, game } = mount();
     expect(scene.session.state.phase).toBe("aim");
+
+    const weaponsButton = [...shell.root.querySelectorAll(".stage-weapons")].find(
+      (node) => node.textContent?.includes("Senjata"),
+    );
+    expect(weaponsButton).toBeTruthy();
+    (weaponsButton as HTMLButtonElement | undefined)?.click();
+    expect(shell.isDialogOpen("weapons")).toBe(true);
+    shell.hideDialog("weapons");
+
     tick(scene, 8);
 
     scene.session.startCharge();

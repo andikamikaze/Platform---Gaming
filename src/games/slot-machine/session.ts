@@ -70,6 +70,7 @@ export class SlotMachineSession {
   private readonly randomSeed: () => number;
   private progress: Progress;
   private resultSent = false;
+  private practice = false;
 
   constructor(events: SlotSessionEvents, options: SlotSessionOptions = {}) {
     this.events = events;
@@ -146,6 +147,14 @@ export class SlotMachineSession {
     this.publish();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.loadRound(1, null);
+    this.publish();
+  }
+
   next(): void {
     const state = this.round;
     if (!state || state.phase !== "over") return;
@@ -157,6 +166,7 @@ export class SlotMachineSession {
 
   startAt(index: number): void {
     this.loadRound(index, null);
+    this.practice = true;
     this.publish();
   }
 
@@ -250,6 +260,7 @@ export class SlotMachineSession {
     this.random = mulberry32(seed);
     this.round = newRound({ prev, level, random: this.random });
     this.resultSent = false;
+    this.practice = false;
   }
 
   private publish(): void {
@@ -264,7 +275,7 @@ export class SlotMachineSession {
     const human = state.seats[this.mySeat];
     const won = state.winner === this.mySeat;
     let newBest = false;
-    if (won) {
+    if (won && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, state.level.num + 1);
       if (!state.cheated) {
         this.progress.wins += 1;
@@ -282,7 +293,7 @@ export class SlotMachineSession {
     this.events.onLevelEnd?.({
       level: state.level.num,
       cleared: won,
-      cheated: state.cheated,
+      cheated: state.cheated || this.practice,
       credits: human.credits,
       target: state.level.target,
       bestLevel: this.progress.bestLevel,

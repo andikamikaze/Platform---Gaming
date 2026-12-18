@@ -119,6 +119,19 @@ export class ScrabbleScene extends Phaser.Scene {
     }
   }
 
+  /** Pause menu: wipe the best score and start a fresh match. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.resetTransient();
+    this.session.newGame();
+    this.layout();
+    this.refreshHud();
+    this.maybeScheduleBot();
+  }
+
   private resetTransient(): void {
     this.selectedTileId = null;
     this.exchangeMode = false;

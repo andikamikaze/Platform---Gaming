@@ -60,6 +60,22 @@ describe("ResultMenu", () => {
     expect(menu.el.querySelector(".result-action.primary")?.textContent).toBe("Next mission");
   });
 
+  it("renders an optional structured details block", () => {
+    const details = h(
+      "dl",
+      { class: "result-stats" },
+      h("dt", { text: "KILLS" }),
+      h("dd", { text: "12" }),
+    );
+    const menu = new ResultMenu({
+      title: "Game over",
+      details,
+      onClose: vi.fn(),
+    });
+    expect(menu.el.querySelector(".result-stats dd")?.textContent).toBe("12");
+    expect(menu.el.querySelector(".result-heading")?.nextElementSibling).toBe(details);
+  });
+
   it("closes before running an action unless close is false", () => {
     const order: string[] = [];
     const onClose = vi.fn(() => order.push("close"));

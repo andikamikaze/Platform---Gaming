@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { START_LEN } from "./logic";
-import { type SnakeResult, SnakeSession } from "./session";
+import { type SnakeEnd, type SnakeResult, SnakeSession } from "./session";
+
+const KEY = "gamespace.v2.snake";
 
 describe("snake session", () => {
   it("does not emit HUD events from the constructor", () => {
@@ -42,5 +45,78 @@ describe("snake session", () => {
     expect(session.cheatState.ghost).toBe(true);
     session.disableCheats();
     expect(session.cheatState.ghost).toBe(false);
+  });
+});
+
+describe("SnakeSession endless shortcut", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("jumps to the endless generator at level 101 without marking the run cheated", () => {
+    const session = new SnakeSession();
+    session.startEndless();
+    expect(session.levelIndex).toBe(101);
+    expect(session.level.name).toBe("Endless 1");
+    expect(session.cheated).toBe(false);
+    expect(session.phase).toBe("count");
+    expect(session.snakes[0]).toHaveLength(START_LEN);
+    expect(session.arena.size).toBeGreaterThan(0);
+  });
+
+  it("does not move campaign progress when a shortcut run is won", () => {
+    const session = new SnakeSession();
+    session.startEndless();
+    (session as unknown as { finish(end: SnakeEnd, winner: number): void }).finish(
+      { type: "race", slot: 0 },
+      0,
+    );
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+  });
+
+  it("still extends endless progression once endless was reached through the campaign", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 101, bestLevel: 100, bestScore: 500 }),
+    );
+    const session = new SnakeSession();
+    expect(session.levelIndex).toBe(101);
+    (session as unknown as { finish(end: SnakeEnd, winner: number): void }).finish(
+      { type: "race", slot: 0 },
+      0,
+    );
+    expect(session.unlocked).toBe(102);
+    expect(session.bestLevel).toBe(101);
+  });
+});
+
+describe("SnakeSession new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 12, bestLevel: 11, bestScore: 300 }),
+    );
+    const session = new SnakeSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestScore).toBe(300);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.scores).toEqual([0, 0]);
+    expect(session.phase).toBe("count");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

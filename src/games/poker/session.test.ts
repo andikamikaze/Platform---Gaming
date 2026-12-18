@@ -58,4 +58,28 @@ describe("poker session", () => {
     session.begin();
     expect(session.state?.phase).toBe("dealing");
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, handsWon: 3 }));
+    const session = new PokerSession({}, new ManualScheduler());
+    expect(session.levelIndex).toBe(7);
+    expect(session.bestLevel).toBe(6);
+    expect(session.handsWon).toBe(3);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.handsWon).toBe(0);
+    expect(session.level?.num).toBe(1);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      handsWon?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(1);
+    expect(stored.handsWon).toBe(0);
+  });
 });

@@ -187,6 +187,12 @@ export class RiskSession {
     this.setup(this.setupKind, this.seatCount, seed);
   }
 
+  /** Pause menu: abandon the match and start a fresh default game. */
+  newGame(): void {
+    this.cheated = false;
+    this.setup("vsBot", 3);
+  }
+
   /* --------------------------------- helpers -------------------------------- */
 
   ownedTerritories(seatIndex: number): string[] {

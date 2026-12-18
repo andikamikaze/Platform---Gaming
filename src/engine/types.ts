@@ -1,6 +1,7 @@
 import type Phaser from "phaser";
 import type { RoomContext } from "../core/rooms/types";
 import type { LockableOrientation } from "../core/platform";
+import type { CheatLevelNav } from "../shell/CheatMenu";
 import type { GameHudChipMeta, GamePadMeta, LayoutMode } from "../shared/player";
 import type { GameShell } from "../shell/GameShell";
 export type { LayoutMode } from "../shared/player";
@@ -43,6 +44,8 @@ export interface GameMenuAction {
   label: string;
   /** Secondary line: mode, level, difficulty or availability. */
   hint?: string;
+  /** Optional thumbnail image URL, shown instead of the leading icon. */
+  thumb?: string;
   /** Renders as the filled primary button. */
   primary?: boolean;
   /** Keep the menu open after the action (e.g. opening Help on top). */
@@ -62,6 +65,8 @@ export interface GameMenuData {
   tagline?: string;
   badges?: string[];
   stats?: { label: string; value: string }[];
+  /** Optional campaign progress bar; segmented, never a smooth meter. */
+  progress?: { label: string; value: number; max: number };
   actions: GameMenuAction[];
   note?: string;
 }
@@ -87,12 +92,27 @@ export interface GameInstance {
   pause?(paused: boolean): void;
   restart?(): void;
   help?(): void;
+  /** Game-specific guide (enemies, skills). Added to the main menu when present. */
+  guide?(): void;
   cheats?(): void;
+  /**
+   * Level navigation shown in the shared cheat menu. Return null (or omit)
+   * when the game has no level concept. Jumping this way must never save
+   * progress or best scores.
+   */
+  cheatLevels?(): CheatLevelNav | null;
   /**
    * Main menu content shown before (or over) the match. Omit for the standard
    * menu built from the game meta; return null for no menu at all.
    */
   menu?(): GameMenuData | null;
+  /**
+   * Extra actions merged into the standard main menu right after Start, for
+   * game-specific setup (e.g. picking a fighter) before the match mounts.
+   */
+  menuActions?(): GameMenuAction[];
+  /** Runs when the standard menu's Start action is chosen, before the scene mounts. */
+  menuStart?(): void;
   /** Optional checkpoint support for the shared pause menu save slots. */
   saveState?(): unknown;
   loadState?(state: unknown): void;

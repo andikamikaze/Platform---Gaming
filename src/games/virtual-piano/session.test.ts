@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChallengeSession, freshProgress, loadProgress, saveProgress } from "./session";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("virtual-piano challenge session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("clears a level when the melody is repeated", () => {
     const wins: number[] = [];
     const session = new ChallengeSession({ onWin: (result) => wins.push(result.level) });
@@ -83,5 +88,34 @@ describe("virtual-piano challenge session", () => {
     expect(loaded.level).toBe(12);
     expect(loaded.bestLevel).toBe(11);
     expect(loaded.bestScore).toBe(87);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.virtual-piano",
+      JSON.stringify({ schema: 1, level: 12, bestLevel: 11, bestScore: 87 }),
+    );
+    const session = new ChallengeSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestLevel).toBe(11);
+    expect(session.bestScore).toBe(87);
+    session.press(session.targetNote ?? "");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.progress).toBe(0);
+    expect(session.mistakes).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.virtual-piano") ?? "{}") as {
+      level?: number;
+      bestLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.level).toBe(1);
+    expect(stored.bestLevel).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

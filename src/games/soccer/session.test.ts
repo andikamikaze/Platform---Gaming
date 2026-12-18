@@ -55,6 +55,31 @@ describe("soccer session", () => {
     expect(session.state.type).toBe("level");
   });
 
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, level: 6, bestLevel: 6, wins: 5, losses: 1 }),
+    );
+    const session = new MiniSoccerSession({}, { random: mulberry32(3) });
+    expect(session.levelIndex).toBe(6);
+    expect(session.bestLevel).toBe(6);
+    expect(session.record).toEqual({ wins: 5, losses: 1 });
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.record).toEqual({ wins: 0, losses: 0 });
+    expect(session.mode).toBe("level");
+    expect(session.state.type).toBe("level");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as {
+      level: number;
+      bestLevel: number;
+    } | null;
+    expect(stored?.level).toBe(1);
+    expect(stored?.bestLevel).toBe(1);
+  });
+
   it("navigates levels and keeps the endless generator reachable", () => {
     const session = new MiniSoccerSession();
     session.goTo(101);

@@ -23,6 +23,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import {
   GRID_CELL,
@@ -270,11 +271,51 @@ export class SnakesIoScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.hideDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   previousLevel(): void {
     if (!this.session.canNavigate(this.session.levelIndex - 1)) return;
     this.shell.hideDialog("result");
     this.session.previous();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(Number(index) || 1)));
+    this.resetView();
+  }
+
+  /** Main menu entry: survival endless from the saved tier checkpoint. */
+  startEndless(): void {
+    this.hideDialogs();
+    this.session.startEndless();
+    this.resetView();
+  }
+
+  /** Saved survival checkpoint tier, shown in the main menu. */
+  get endlessTier(): number {
+    return this.session.endlessTier;
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: CAMPAIGN_LEVELS + 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {
@@ -778,10 +819,12 @@ export class SnakesIoScene extends Phaser.Scene {
     well(f.scoreX, f.scoreY, f.scoreW, 16);
     well(f.lengthX, f.lengthY, f.lengthW, 16);
 
-    /* Length/target as a segmented progress track. */
+    /* Length/target as a segmented progress track; survival shows the tier timer. */
     well(f.barX, f.barY, f.barW, f.barH);
     const segments = Math.max(1, Math.floor((f.barW - 4) / 4));
-    const fraction = clamp(this.session.length / Math.max(1, this.session.target), 0, 1);
+    const fraction = this.session.survival
+      ? this.session.tierProgress
+      : clamp(this.session.length / Math.max(1, this.session.target), 0, 1);
     const filled = Math.round(fraction * segments);
     const barColor = fraction >= 1 ? VGA.green : VGA.navy;
     for (let i = 0; i < filled; i += 1) {
@@ -843,22 +886,31 @@ export class SnakesIoScene extends Phaser.Scene {
 
   private updateHud(): void {
     const session = this.session;
-    this.shell.setChip("level", levelLabel(session.levelIndex));
+    const survival = session.survival;
+    this.shell.setChip("level", survival ? `S${session.tier}` : levelLabel(session.levelIndex));
     this.shell.setChip("score", String(session.score));
     this.shell.setChip("length", String(session.length));
-    this.shell.setChip("target", String(session.target));
+    this.shell.setChip("target", survival ? "\u221e" : String(session.target));
     this.shell.setChip("rivals", String(session.rivalsAlive));
     this.shell.setChip("best", String(session.bestScore));
 
     const mod = MODS[session.level.mod];
     this.captionText?.setText(
-      `${levelLabel(session.levelIndex)} · ${session.level.name}${mod ? ` · ${mod.label}` : ""}`,
+      survival
+        ? `ENDLESS · Tier ${session.tier}${mod ? ` · ${mod.label}` : ""}`
+        : `${levelLabel(session.levelIndex)} · ${session.level.name}${mod ? ` · ${mod.label}` : ""}`,
     );
 
     const f = this.footer;
     this.scoreText?.setText(f.scoreW < 90 ? String(session.score) : `SCORE ${session.score}`);
     this.lengthText?.setText(
-      f.lengthW < 90 ? `${session.length}/${session.target}` : `LEN ${session.length}/${session.target}`,
+      survival
+        ? f.lengthW < 90
+          ? String(session.length)
+          : `LEN ${session.length}`
+        : f.lengthW < 90
+          ? `${session.length}/${session.target}`
+          : `LEN ${session.length}/${session.target}`,
     );
 
     const snakes = session.state?.snakes ?? [];
@@ -885,21 +937,34 @@ export class SnakesIoScene extends Phaser.Scene {
     this.resultTimer = this.time.delayedCall(300, () => {
       this.resultTimer = null;
       const actions: DialogAction[] = [];
-      if (result.won && this.session.canNavigate(result.level + 1)) {
+      if (result.survival) {
+        actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
+      } else if (result.won && this.session.canNavigate(result.level + 1)) {
         actions.push({ label: "Next level", variant: "primary", onClick: () => this.nextLevel() });
       } else {
         actions.push({ label: "Try again", variant: "primary", onClick: () => this.restartLevel() });
       }
-      actions.push({ label: "Replay", onClick: () => this.restartLevel() });
+      if (!result.survival) actions.push({ label: "Replay", onClick: () => this.restartLevel() });
 
       const lines = [result.reason];
-      lines.push(
-        `Level ${result.level} · score ${result.score} · length ${result.length}/${result.target}`,
-      );
-      if (result.cheated) lines.push("Cheat run: best score and level unlocks were not saved.");
-      else if (result.best) lines.push("New best score!");
-      if (result.campaignComplete) lines.push("Campaign complete! Endless levels 101+ are next.");
-      else if (result.level >= CAMPAIGN_LEVELS) lines.push("Endless arena: levels continue past 100.");
+      if (result.survival) {
+        lines.push(`Tier ${result.level} · score ${result.score} · length ${result.length}`);
+      } else {
+        lines.push(
+          `Level ${result.level} · score ${result.score} · length ${result.length}/${result.target}`,
+        );
+      }
+      if (result.cheated) {
+        lines.push(
+          result.survival
+            ? "Cheat run: best score and tier checkpoint were not saved."
+            : "Cheat run: best score and level unlocks were not saved.",
+        );
+      } else if (result.best) lines.push("New best score!");
+      if (!result.survival) {
+        if (result.campaignComplete) lines.push("Campaign complete! Endless levels 101+ are next.");
+        else if (result.level >= CAMPAIGN_LEVELS) lines.push("Endless arena: levels continue past 100.");
+      }
 
       this.shell.showDialog("result", {
         title: result.title,

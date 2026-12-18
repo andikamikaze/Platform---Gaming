@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { movesFor } from "./logic";
 import { CheckersSession } from "./session";
 
 describe("checkers session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts the campaign on the first level with Red to move", () => {
     const session = new CheckersSession();
     expect(session.mode).toBe("campaign");
@@ -89,5 +94,32 @@ describe("checkers session", () => {
     expect(session.hint).toEqual(hint);
     session.clearHint();
     expect(session.hint).toBeNull();
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.checkers",
+      JSON.stringify({ schema: 1, unlocked: 9, lastLevel: 9, best: { 9: { moves: 11 } } }),
+    );
+    const session = new CheckersSession();
+    expect(session.levelIndex).toBe(9);
+    session.startMode("bot");
+    expect(session.mode).toBe("bot");
+
+    session.newGame();
+    expect(session.mode).toBe("campaign");
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMoves).toBeNull();
+    expect(session.over).toBe(false);
+
+    const saved = JSON.parse(localStorage.getItem("gamespace.v2.checkers") ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      best?: object;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.lastLevel).toBe(1);
+    expect(saved.best).toEqual({});
   });
 });

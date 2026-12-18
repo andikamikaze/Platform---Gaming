@@ -22,6 +22,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CATS,
   MAX_ROLLS,
@@ -36,6 +37,7 @@ import {
   type YahtzeeHint,
   type YahtzeeState,
 } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import { YahtzeeSession, type YahtzeeLevelResult } from "./session";
 
 const C = cartridge("yahtzee");
@@ -256,6 +258,15 @@ export class YahtzeeScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.closeDialogs();
+    this.cancelResult();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.cancelResult();
@@ -276,6 +287,36 @@ export class YahtzeeScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.startAt(this.session.levelIndex + delta);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelResult();
+    this.shell.hideDialog("result");
+    this.session.startAt(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    if (this.session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /** Cheat bridge for the shell cheats dialog (works while the dialog is open). */

@@ -49,6 +49,8 @@ export class AlphabetMatchSession {
   reveal = false;
 
   private progress: AlphabetMatchProgress;
+  /** True after a cheat jump; such runs never save progress or best score. */
+  private practice = false;
 
   constructor() {
     this.progress = loadProgress();
@@ -93,10 +95,26 @@ export class AlphabetMatchSession {
     this.order = pictureOrder(this.level, clamped);
     this.matched = [];
     this.selected = null;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or best score. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = 0;
+    this.misses = 0;
+    this.start(1);
   }
 
   pickLetter(letter: Letter): PickOutcome {
@@ -190,15 +208,19 @@ export class AlphabetMatchSession {
   private advanceIfComplete(): PickOutcome | null {
     if (this.matched.length < this.totalPairs) return null;
     const cleared = this.levelIndex;
-    this.progress.bestLevel = Math.max(this.progress.bestLevel, Math.min(MAX_LEVEL, cleared + 1));
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
-    saveProgress(this.progress);
+    const practice = this.practice;
+    if (!practice) {
+      this.progress.bestLevel = Math.max(this.progress.bestLevel, Math.min(MAX_LEVEL, cleared + 1));
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.score);
+      saveProgress(this.progress);
+    }
     this.start(cleared + 1);
+    this.practice = practice;
     return { kind: "advanced", cleared };
   }
 
   private recordScore(): void {
-    if (this.score <= this.progress.bestScore) return;
+    if (this.practice || this.score <= this.progress.bestScore) return;
     this.progress.bestScore = this.score;
     saveProgress(this.progress);
   }

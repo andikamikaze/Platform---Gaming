@@ -26,6 +26,7 @@ import {
 } from "../../engine/pixel";
 import type { DialogAction } from "../../shell/GameShell";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   COLS,
   GRID_SIZE,
@@ -480,10 +481,44 @@ export class ClashQuestScene extends Phaser.Scene {
     this.refresh();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.refresh();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.nextLevel();
     this.refresh();
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.session.cheatGoTo(index);
+    this.refresh();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const online = session.onlineMode;
+    return {
+      level: session.levelIndex,
+      hint: online
+        ? "Cheats are disabled in online rooms."
+        : `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      disabled: online,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   openMap(): void {

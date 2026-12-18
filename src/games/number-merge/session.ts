@@ -128,12 +128,26 @@ export class NumberMergeSession {
     else this.startEndless();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.startCampaign(1);
+  }
+
   nextLevel(): void {
     if (this.mode !== "campaign") {
       this.startEndless();
       return;
     }
     this.startCampaign(Math.min(MAX_LEVEL, this.level + 1));
+  }
+
+  /** Loads a campaign level for practice; the run never saves progress. */
+  cheatJump(level: number): void {
+    this.loadCampaign(Math.max(1, Math.floor(level)));
+    this.cheated = true;
+    this.events.onChange?.();
   }
 
   drop(column: number): void {

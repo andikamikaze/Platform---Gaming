@@ -21,6 +21,7 @@ import {
   pixelTextStyle,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import type { Player } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -237,6 +238,42 @@ export class TicTacToeScene extends Phaser.Scene {
     this.session.newPuzzle(101 + Math.floor(Math.random() * 300));
     this.rebuild(true);
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.busy = false;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.rebuild(true);
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelTimers();
+    this.pendingResult = null;
+    this.busy = false;
+    this.shell.hideDialog("result");
+    this.session.start(Math.max(1, Math.floor(index)), true);
+    this.rebuild(true);
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get hintEnabled(): boolean {

@@ -23,8 +23,23 @@ export const TOP_SPEED = 430;
 
 export type Point = [number, number];
 
-export type SurfaceId = "asphalt" | "gravel" | "dirt" | "snow" | "grass";
-export type SurfaceMode = "mixed" | "single" | "asphalt" | "gravel" | "dirt" | "snow";
+export type SurfaceId = "asphalt" | "gravel" | "dirt" | "mud" | "snow" | "grass";
+export type SurfaceMode = "mixed" | "single" | "asphalt" | "gravel" | "dirt" | "mud" | "snow";
+
+/** Track layout archetype: shapes how the circuit generator bends the loop. */
+export type RallyStyle = "circuit" | "sprint" | "winding" | "technical";
+/** Scenery theme: drives field colours and roadside decoration. */
+export type RallyTheme = "fields" | "forest" | "highway" | "mountain" | "desert" | "village";
+
+export const RALLY_STYLES: readonly RallyStyle[] = ["circuit", "sprint", "winding", "technical"];
+export const RALLY_THEMES: readonly RallyTheme[] = [
+  "fields",
+  "forest",
+  "highway",
+  "mountain",
+  "desert",
+  "village",
+];
 
 export interface SurfaceSpec {
   name: string;
@@ -37,6 +52,7 @@ export const SURFACES: Record<SurfaceId, SurfaceSpec> = {
   asphalt: { name: "Asphalt", color: "#5d636b", grip: 1, speed: 1 },
   gravel: { name: "Gravel", color: "#a8a49b", grip: 0.62, speed: 0.93 },
   dirt: { name: "Dirt", color: "#a8805a", grip: 0.72, speed: 0.95 },
+  mud: { name: "Mud", color: "#6b5636", grip: 0.34, speed: 0.82 },
   snow: { name: "Snow", color: "#e8eef3", grip: 0.42, speed: 0.88 },
   grass: { name: "Grass", color: "#5f7a44", grip: 0.5, speed: 0.55 },
 };
@@ -47,6 +63,7 @@ export const SURFACE_MODES: readonly SurfaceMode[] = [
   "asphalt",
   "gravel",
   "dirt",
+  "mud",
   "snow",
 ];
 
@@ -56,6 +73,10 @@ export interface RallyLevelData {
   name: string;
   seed: string;
   surface: SurfaceMode;
+  /** Loop shape archetype (default circuit). */
+  style?: RallyStyle;
+  /** Scenery theme (default fields). */
+  theme?: RallyTheme;
   laps: number;
   /** Target time = par (bot lap) x pace. */
   pace: number;
@@ -113,6 +134,8 @@ export interface PaceNote {
 /** A sampled, closed rally circuit with surfaces and pace notes. */
 export interface RallyTrack {
   seed: string;
+  style: RallyStyle;
+  theme: RallyTheme;
   pts: Point[];
   N: number;
   /** Heading of the segment starting at each sample. */
@@ -282,33 +305,113 @@ function isStarShaped(points: readonly Point[]): boolean {
 }
 
 /**
+ * Shape knobs per style. Circuit is exactly the legacy profile, so stage
+ * geometry for the existing 100 levels does not change.
+ */
+interface StyleProfile {
+  countMin: number;
+  countSpread: number;
+  variationStart: number;
+  variationFloor: number;
+  radiusX: number;
+  radiusY: number;
+  smoothing: number;
+  attempts: number;
+}
+
+const STYLE_PROFILES: Record<RallyStyle, StyleProfile> = {
+  circuit: {
+    countMin: 9,
+    countSpread: 5,
+    variationStart: 0.5,
+    variationFloor: 0.06,
+    radiusX: 1900,
+    radiusY: 1500,
+    smoothing: 2,
+    attempts: 16,
+  },
+  /* Few control points on a stretched loop: long flat straights. */
+  sprint: {
+    countMin: 6,
+    countSpread: 3,
+    variationStart: 0.24,
+    variationFloor: 0.04,
+    radiusX: 3400,
+    radiusY: 1280,
+    smoothing: 2,
+    attempts: 16,
+  },
+  /* Many control points and little smoothing: a serpentine, berliku-liku. */
+  winding: {
+    countMin: 13,
+    countSpread: 5,
+    variationStart: 0.52,
+    variationFloor: 0.06,
+    radiusX: 1750,
+    radiusY: 1450,
+    smoothing: 1,
+    attempts: 24,
+  },
+  /* Between the two: frequent direction changes without losing the flow. */
+  technical: {
+    countMin: 10,
+    countSpread: 5,
+    variationStart: 0.44,
+    variationFloor: 0.05,
+    radiusX: 1800,
+    radiusY: 1500,
+    smoothing: 1,
+    attempts: 20,
+  },
+};
+
+/** Surface pool per theme: mud favours the wet forest, asphalt the highway. */
+const THEME_SURFACES: Record<RallyTheme, readonly SurfaceId[]> = {
+  fields: ["asphalt", "gravel", "dirt", "snow"],
+  forest: ["dirt", "gravel", "mud", "asphalt"],
+  highway: ["asphalt", "asphalt", "gravel", "dirt"],
+  mountain: ["gravel", "dirt", "snow", "asphalt"],
+  desert: ["dirt", "dirt", "gravel", "asphalt"],
+  village: ["asphalt", "asphalt", "dirt", "gravel"],
+};
+
+export interface TrackOptions {
+  style?: RallyStyle;
+  theme?: RallyTheme;
+}
+
+/**
  * Builds a rally circuit from a seed string. Retries with less variation
  * until the loop is star-shaped and every corner is wider than MIN_RADIUS;
- * falls back to a smooth ellipse. Ported 1:1 from the legacy generator.
+ * falls back to a smooth ellipse. Ported 1:1 from the legacy generator; the
+ * optional style and theme only reshape the same algorithm.
  */
-export function buildTrack(seed: string, surfaceMode: SurfaceMode): RallyTrack {
+export function buildTrack(seed: string, surfaceMode: SurfaceMode, options: TrackOptions = {}): RallyTrack {
+  const style = options.style ?? "circuit";
+  const theme = options.theme ?? "fields";
+  const profile = STYLE_PROFILES[style] ?? STYLE_PROFILES.circuit;
   const random = mulberry32(hashString(seed));
   let points: Point[] | null = null;
   let radiusList: number[] | null = null;
 
-  for (let attempt = 0; attempt < 16 && !points; attempt += 1) {
-    const count = 9 + Math.floor(random() * 5);
-    const variation = Math.max(0.06, 0.5 - attempt * 0.035);
+  for (let attempt = 0; attempt < profile.attempts && !points; attempt += 1) {
+    const count = profile.countMin + Math.floor(random() * profile.countSpread);
+    const variation = Math.max(profile.variationFloor, profile.variationStart - attempt * 0.035);
     let radii: number[] = [];
     const angles: number[] = [];
     for (let k = 0; k < count; k += 1) {
       angles.push((TAU * k) / count + (random() - 0.5) * ((TAU / count) * 0.5));
       radii.push(1 - variation * random());
     }
-    for (let pass = 0; pass < 2 + Math.floor(attempt / 2); pass += 1) {
+    for (let pass = 0; pass < profile.smoothing + Math.floor(attempt / 2); pass += 1) {
       radii = radii.map(
         (radius, i) =>
           ((radii[(i + count - 1) % count] ?? radius) + 2 * radius + (radii[(i + 1) % count] ?? radius)) / 4,
       );
     }
     const ctrl: Point[] = angles.map((angle, i) => [
-      Math.cos(angle) * (radii[i] ?? 1) * 1900,
-      Math.sin(angle) * (radii[i] ?? 1) * 1500,
+      Math.cos(angle) * (radii[i] ?? 1) * profile.radiusX,
+      Math.sin(angle) * (radii[i] ?? 1) * profile.radiusY,
     ]);
     const sampled = resample(catmullRom(ctrl, 20), SAMPLE_SPACING);
     const sampledRadii = sampleRadii(sampled);
@@ -336,7 +439,8 @@ export function buildTrack(seed: string, surfaceMode: SurfaceMode): RallyTrack {
   }
 
   const surf: SurfaceId[] = new Array(N).fill("asphalt");
-  const ids: SurfaceId[] = ["asphalt", "gravel", "dirt", "snow"];
+  const ids: SurfaceId[] = ["asphalt", "gravel", "dirt", "snow", "mud"];
+  const themeIds = THEME_SURFACES[theme] ?? ids;
   if (surfaceMode === "mixed") {
     let i = 0;
     let last = "";
@@ -344,7 +448,7 @@ export function buildTrack(seed: string, surfaceMode: SurfaceMode): RallyTrack {
       const length = 30 + Math.floor(random() * 50);
       let next: SurfaceId;
       do {
-        next = ids[Math.floor(random() * 4)] ?? "asphalt";
+        next = themeIds[Math.floor(random() * themeIds.length)] ?? "asphalt";
       } while (next === last);
       for (let k = 0; k < length && i < N; k += 1, i += 1) surf[i] = next;
       last = next;
@@ -352,7 +456,7 @@ export function buildTrack(seed: string, surfaceMode: SurfaceMode): RallyTrack {
     for (let i = 0; i < 10 && i < N; i += 1) surf[i] = "asphalt";
     for (let i = 0; i < 10 && i < N; i += 1) surf[N - 1 - i] = "asphalt";
   } else if (surfaceMode === "single") {
-    surf.fill(ids[Math.floor(random() * 4)] ?? "asphalt");
+    surf.fill(ids[Math.floor(random() * ids.length)] ?? "asphalt");
   } else {
     surf.fill(surfaceMode);
   }
@@ -411,6 +515,8 @@ export function buildTrack(seed: string, surfaceMode: SurfaceMode): RallyTrack {
   const snowTrack = surf[Math.floor(N / 2)] === "snow" && (surfaceMode === "single" || surfaceMode === "snow");
   return {
     seed,
+    style,
+    theme,
     pts: points,
     N,
     ang,
@@ -809,6 +915,12 @@ export function levelProblems(level: RallyLevelData): string[] {
   if (!level.name.trim()) problems.push("Level name is empty.");
   if (!level.seed.trim()) problems.push("Level seed is empty.");
   if (!SURFACE_MODES.includes(level.surface)) problems.push(`Unknown surface "${String(level.surface)}".`);
+  if (level.style !== undefined && !RALLY_STYLES.includes(level.style)) {
+    problems.push(`Unknown style "${String(level.style)}".`);
+  }
+  if (level.theme !== undefined && !RALLY_THEMES.includes(level.theme)) {
+    problems.push(`Unknown theme "${String(level.theme)}".`);
+  }
   if (!Number.isInteger(level.laps) || level.laps < 1 || level.laps > 5) {
     problems.push(`Laps ${level.laps} must be an integer between 1 and 5.`);
   }
@@ -842,14 +954,16 @@ function validateTrack(track: RallyTrack): number | null {
  * drives one clean lap, then keeps the bot lap time as par. The legacy
  * fallback uses a smooth ellipse, which is always drivable.
  */
-export function makeSolvable(seed: string, surfaceMode: SurfaceMode): RallyTrack {
-  const key = `${seed}|${surfaceMode}`;
+export function makeSolvable(seed: string, surfaceMode: SurfaceMode, options: TrackOptions = {}): RallyTrack {
+  const style = options.style ?? "circuit";
+  const theme = options.theme ?? "fields";
+  const key = `${seed}|${surfaceMode}|${style}|${theme}`;
   const cached = trackCache.get(key);
   if (cached) return cached;
 
   let result: RallyTrack | null = null;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const candidate = buildTrack(attempt ? `${seed}~${attempt}` : seed, surfaceMode);
+    const candidate = buildTrack(attempt ? `${seed}~${attempt}` : seed, surfaceMode, { style, theme });
     const par = validateTrack(candidate);
     if (par) {
       candidate.par = par;
@@ -858,7 +972,7 @@ export function makeSolvable(seed: string, surfaceMode: SurfaceMode): RallyTrack
     }
   }
   if (!result) {
-    const fallback = buildTrack(seed, surfaceMode);
+    const fallback = buildTrack(seed, surfaceMode, { style, theme });
     fallback.par = validateTrack(fallback) ?? 60;
     result = fallback;
   }
@@ -872,7 +986,7 @@ export function makeSolvable(seed: string, surfaceMode: SurfaceMode): RallyTrack
  */
 export function isLevelSolvable(level: RallyLevelData): boolean {
   if (levelProblems(level).length > 0) return false;
-  const track = makeSolvable(level.seed, level.surface);
+  const track = makeSolvable(level.seed, level.surface, { style: level.style, theme: level.theme });
   if (track.par === null || !Number.isFinite(track.par) || track.par <= 0) return false;
   // The target is rounded to centiseconds, so allow half a cent of slack.
   return levelTarget(level, track.par) >= track.par - 0.01;

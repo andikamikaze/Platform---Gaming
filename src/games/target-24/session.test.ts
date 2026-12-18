@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { solveSteps } from "./logic";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { TIME_LIMIT_SECONDS, solveSteps } from "./logic";
 import { Target24Session } from "./session";
 
 describe("target-24 session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD events from the constructor", () => {
     const events: string[] = [];
     new Target24Session({ onHud: () => events.push("hud"), onResult: () => events.push("result") });
@@ -73,5 +78,30 @@ describe("target-24 session", () => {
     expect(session.status).toBe("failed");
     expect(results).toEqual(["failed"]);
     expect(session.undo()).toBe(false);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.target-24",
+      JSON.stringify({ schema: 1, unlocked: 12, bestCleared: 8 }),
+    );
+    const session = new Target24Session();
+    expect(session.levelIndex).toBe(12);
+    session.cleared = 5;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.cleared).toBe(0);
+    expect(session.bestCleared).toBe(0);
+    expect(session.status).toBe("playing");
+    expect(session.tiles).toHaveLength(4);
+    expect(session.remainingMs).toBe(TIME_LIMIT_SECONDS * 1000);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.target-24") ?? "{}") as {
+      unlocked?: number;
+      bestCleared?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestCleared).toBe(0);
   });
 });

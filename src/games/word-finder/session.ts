@@ -193,6 +193,7 @@ export class WordFinderSession {
   private cellsByWord = new Map<string, number[]>();
   private revealedCells = new Set<number>();
   private shuffleCount = 1;
+  private practice = false;
   private progress: Progress;
   private readonly events: WordFinderEvents;
 
@@ -284,10 +285,26 @@ export class WordFinderSession {
     this.hints = record.hints;
     this.revealedCells = new Set(record.revealedCells);
     this.over = this.found.size === this.targets.size;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress, coins or unlocks. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.coins = 0;
+    this.start(1);
+    this.events.onHud?.();
   }
 
   next(): void {
@@ -436,6 +453,20 @@ export class WordFinderSession {
   private finishIfComplete(): boolean {
     if (this.found.size < this.targets.size || this.over) return false;
     this.over = true;
+    if (this.practice) {
+      this.events.onHud?.();
+      this.events.onWin?.({
+        level: this.levelIndex,
+        coins: 0,
+        bonus: this.bonusFound.size,
+        hints: this.hints,
+        noHint: false,
+        allBonus: false,
+        firstClear: false,
+        campaignComplete: false,
+      });
+      return true;
+    }
     const record = this.record();
     const firstClear = !record.rewarded;
     const noHint = this.hints === 0;

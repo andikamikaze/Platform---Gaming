@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { GqSession, type GqResult } from "./session";
 
 function makeSession(): {
@@ -26,6 +27,10 @@ function answerWrong(session: GqSession): void {
 }
 
 describe("geography-quiz session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("scores a correct answer and reveals the explanation", () => {
     const { session } = makeSession();
     const item = session.question;
@@ -187,5 +192,35 @@ describe("geography-quiz session", () => {
       if (original === undefined) delete scope.localStorage;
       else Object.defineProperty(globalThis, "localStorage", { configurable: true, value: original });
     }
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.geography-quiz",
+      JSON.stringify({ schema: 1, unlocked: 10, bestLevel: 9, lastLevel: 10 }),
+    );
+    const { session } = makeSession();
+    expect(session.levelIndex).toBe(10);
+    expect(session.hint()).toBe(true);
+    expect(session.cheated).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.unlocked).toBe(1);
+    expect(session.correct).toBe(0);
+    expect(session.questionIndex).toBe(0);
+    expect(session.phase).toBe("ask");
+    expect(session.hintVisible).toBe(false);
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.geography-quiz") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      lastLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.lastLevel).toBe(1);
   });
 });

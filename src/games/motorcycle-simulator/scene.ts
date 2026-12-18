@@ -29,6 +29,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   FRAME_MS,
   MAX_SPEED,
@@ -364,6 +365,7 @@ export class MotorcycleSimulatorScene extends Phaser.Scene {
     this.pollPad(frozen);
     if (!frozen) {
       this.session.setDirection(this.readDirection());
+      this.session.setThrottle(this.readThrottle());
       this.session.advance(Math.min(100, delta));
       this.scroll += (this.session.run.speed * delta) / FRAME_MS;
     }
@@ -411,6 +413,36 @@ export class MotorcycleSimulatorScene extends Phaser.Scene {
     this.shell.setPaused(false);
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   hint(): void {
@@ -536,7 +568,7 @@ export class MotorcycleSimulatorScene extends Phaser.Scene {
       if (target.closest("button") && (event.code === "Space" || event.code === "Enter")) return;
     }
 
-    const driving = ["ArrowLeft", "ArrowRight", "KeyA", "KeyD"];
+    const driving = ["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "KeyW", "KeyS"];
     if (driving.includes(event.code)) {
       if (event.code.startsWith("Arrow")) event.preventDefault();
       this.keys.add(event.code);
@@ -615,6 +647,16 @@ export class MotorcycleSimulatorScene extends Phaser.Scene {
       if (Math.abs(delta) > 4) return delta > 0 ? 1 : -1;
     }
     return 0;
+  }
+
+  /** -1 brake (Down/S), 1 throttle (Up/W), 0 cruise. */
+  private readThrottle(): number {
+    const up =
+      this.keys.has("ArrowUp") || this.keys.has("KeyW") || this.shell.isControlDown(0, "up");
+    const down =
+      this.keys.has("ArrowDown") || this.keys.has("KeyS") || this.shell.isControlDown(0, "down");
+    if (up === down) return 0;
+    return up ? 1 : -1;
   }
 
   private pollPad(frozen: boolean): void {

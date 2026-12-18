@@ -79,6 +79,7 @@ export class NumberLearningSession {
 
   private progress: Progress;
   private advanceInMs = 0;
+  private practice = false;
 
   constructor() {
     this.progress = loadProgress();
@@ -138,14 +139,30 @@ export class NumberLearningSession {
     this.answered = null;
     this.buffer = "";
     this.advanceInMs = 0;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = { reveal: false, lives: false, auto: false };
+    this.cheated = false;
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   markHelpSeen(): void {
@@ -253,9 +270,9 @@ export class NumberLearningSession {
     this.saveBest();
   }
 
-  /** Legacy saveBest(): cheated runs never touch the record. */
+  /** Legacy saveBest(): cheated or practice runs never touch the record. */
   private saveBest(): void {
-    if (this.cheated) return;
+    if (this.cheated || this.practice) return;
     if (this.winner === "win") {
       this.markLevelCleared(this.levelIndex, this.score);
       return;

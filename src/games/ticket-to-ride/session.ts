@@ -195,6 +195,13 @@ export class RideSession {
     this.setup(this.setupKind, this.seatCount, seed);
   }
 
+  /** Pause menu: starts a brand-new match with the current table setup. */
+  newGame(): void {
+    this.cheated = false;
+    this.forceLocoDraw = false;
+    this.setup(this.setupKind, this.seatCount);
+  }
+
   /* ---------------------------------- deck --------------------------------- */
 
   private drawFromDeck(): CardColor | null {

@@ -104,4 +104,30 @@ describe("ticket-to-ride session", () => {
     expect(session.result?.totals).toHaveLength(2);
     expect(session.result?.winner).toBeGreaterThanOrEqual(0);
   });
+
+  it("starts a brand-new match on new game", () => {
+    const session = seeded();
+    keepSetup(session);
+    const seat = session.seats[0] as (typeof session.seats)[number];
+    const route = session.routes.find((r) => r.length === 1 && r.color !== "gray") as
+      | (typeof session.routes)[number]
+      | undefined;
+    if (route) {
+      seat.hand[route.color] = Math.max(seat.hand[route.color] ?? 0, route.length);
+      session.claimRoute(route.id);
+    }
+    session.cheated = true;
+    session.forceLocoDraw = true;
+
+    session.newGame();
+    expect(session.claimedBy.size).toBe(0);
+    expect(session.turn).toBe(0);
+    expect(session.drawsLeft).toBe(2);
+    expect(session.pendingTickets?.setup).toBe(true);
+    expect(session.winner).toBeNull();
+    expect(session.result).toBeNull();
+    expect(session.cheated).toBe(false);
+    expect(session.forceLocoDraw).toBe(false);
+    expect(session.seats.every((entry) => session.handTotal(entry) === 4)).toBe(true);
+  });
 });

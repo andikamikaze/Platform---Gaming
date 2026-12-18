@@ -3,7 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { GqQuestion } from "./logic";
 import { GEO_ADAPTER, GEO_RACE } from "./online";
@@ -47,6 +47,11 @@ class GeographyQuizGame implements GameInstance {
   restart(): void {
     if (this.race) this.race.rematch();
     else this.scene?.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
   }
 
   help(): void {
@@ -100,6 +105,29 @@ class GeographyQuizGame implements GameInstance {
         ]),
       ],
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.race) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level navigation is disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return (
+      this.scene?.cheatLevels() ?? {
+        level: 1,
+        disabled: true,
+        hint: "No levels in this game.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      }
+    );
   }
 
   destroy(): void {

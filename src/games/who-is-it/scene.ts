@@ -25,6 +25,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { faceBitmap } from "./art";
 import {
   CAMPAIGN_LEVELS,
@@ -266,10 +267,55 @@ export class WhoIsItScene extends Phaser.Scene {
     if (this.session.restart()) this.refresh();
   }
 
+  /** Pause menu: wipe progress and start a new campaign at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    for (const name of ["result", "guess", "history", "help", "cheats"]) this.shell.hideDialog(name);
+    this.lastHandoffKey = "";
+    this.guessMode = false;
+    this.cursor = 0;
+    this.questionIndex = 0;
+    this.hintTarget = null;
+    this.downState.clear();
+    this.botTimer?.remove(false);
+    this.botTimer = null;
+    this.session.newGame();
+    this.showGame();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.lastHandoffKey = "";
     if (this.session.next()) this.refresh();
+  }
+
+  /** Loads an arbitrary campaign level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.startMode({ campaign: true, levelNum: Math.max(1, Math.floor(index)) });
+    this.session.markPractice();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    if (this.session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    const session = this.session;
+    const level = session.state.campaign ? session.state.levelNum : session.unlockedLevel;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   /* --------------------------------- cheats -------------------------------- */

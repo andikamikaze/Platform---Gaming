@@ -88,6 +88,45 @@ export interface CheatMenuConfig {
   provider: () => CheatMenuOptions;
 }
 
+/**
+ * Level navigation a game exposes to the shared cheat menu. The shell renders
+ * the standard Level block (number picker, previous, next) from this.
+ */
+export interface CheatLevelNav {
+  /** Current level, 1-based. */
+  level: number;
+  /** Lowest level; defaults to 1. */
+  min?: number;
+  /** Highest level the picker accepts; defaults to 9999 (campaign + endless). */
+  max?: number;
+  /** Extra line under the Level row (e.g. campaign length or locked reason). */
+  hint?: string;
+  /** True when the game has no level concept (or cheats are off in this mode). */
+  disabled?: boolean;
+  select: (level: number) => void;
+  next: () => void;
+  prev: () => void;
+}
+
+/** Standard Level section shared by every game's cheat menu. */
+export function cheatLevelSection(nav: CheatLevelNav): CheatSection {
+  const min = nav.min ?? 1;
+  const max = nav.max ?? 9999;
+  const disabled = nav.disabled ?? false;
+  return cheatSection("level", "Level", [
+    cheatNumber("select", "Level", nav.level, nav.select, {
+      min,
+      max,
+      disabled,
+      hint: nav.hint,
+    }),
+    cheatAction("prev", "Previous level", nav.prev, {
+      disabled: disabled || nav.level <= min,
+    }),
+    cheatAction("next", "Next level", nav.next, { disabled }),
+  ]);
+}
+
 const DEFAULT_ICON: Record<CheatControl["kind"], string> = {
   toggle: "lightning",
   number: "sliders",

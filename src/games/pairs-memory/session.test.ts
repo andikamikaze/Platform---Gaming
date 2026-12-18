@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { PairsMemorySession } from "./session";
 
 function fakeClock(): { now: () => number; advance: (ms: number) => void } {
@@ -25,6 +26,10 @@ function flipMiss(session: PairsMemorySession): void {
 }
 
 describe("pairs memory session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("matches every pair and records a win with a best score", () => {
     const clock = fakeClock();
     const wins: number[] = [];
@@ -103,5 +108,32 @@ describe("pairs memory session", () => {
     expect(session.moves).toBe(1);
     session.resetMoves();
     expect(session.moves).toBe(0);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.pairs-memory",
+      JSON.stringify({ schema: 1, unlocked: 9, best: { 3: { moves: 4, timeSec: 9 } } }),
+    );
+    const clock = fakeClock();
+    const session = new PairsMemorySession({}, clock.now);
+    expect(session.levelIndex).toBe(9);
+    clock.advance(5_000);
+    session.tick();
+    expect(session.timeSec).toBe(5);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.best).toBeNull();
+    expect(session.timeSec).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.matched).toEqual([]);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.pairs-memory") ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

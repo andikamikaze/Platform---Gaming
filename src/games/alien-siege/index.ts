@@ -3,7 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import type { CheatMenuOptions } from "../../shell/CheatMenu";
+import type { CheatLevelNav, CheatMenuOptions } from "../../shell/CheatMenu";
 import type { GameActionSection, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { AlienSiegeOnline } from "./online";
@@ -55,6 +55,10 @@ class AlienSiegeGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -138,26 +142,12 @@ class AlienSiegeGame implements GameInstance {
             ),
           ],
         },
-        {
-          id: "campaign",
-          label: "Campaign",
-          controls: [
-            action("prev", "Previous level", () => {
-              this.shell.hideDialog("cheats");
-              this.scene.prevLevel();
-            }),
-            action("next", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              this.scene.nextLevel();
-            }),
-            action("pick", "Pick level...", () => {
-              this.shell.hideDialog("cheats");
-              this.openLevels();
-            }),
-          ],
-        },
       ],
     };
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {
@@ -264,7 +254,7 @@ class AlienSiegeGame implements GameInstance {
     const load = (index: number): void => {
       if (!Number.isFinite(index) || index < 1) return;
       this.shell.hideDialog("levels");
-      this.scene.loadLevel(Math.floor(index));
+      this.scene.cheatJump(Math.floor(index));
     };
     this.shell.showDialog("levels", {
       title: "Campaign levels",

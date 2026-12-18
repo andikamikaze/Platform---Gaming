@@ -29,6 +29,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ACTION_LABELS,
@@ -236,11 +237,39 @@ export class MafiaEmpireScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.hideDialogs();
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.hideDialogs();
     this.session.next();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.hideDialogs();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: "Jumps are practice runs: no progress or bests are saved.",
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   perform(action: MafiaActionType): void {

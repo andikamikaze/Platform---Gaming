@@ -109,17 +109,22 @@ export async function createGamePreview(
         }
       : null,
   });
+  shell.root.dataset.game = id;
 
   const startHost = (): void => {
     if (hostMounted || disposed) return;
     hostMounted = true;
     const start = (): void => {
       if (disposed) return;
-      host.mount({ parent: shell.viewport, scenes: instance?.scenes ?? [], pixelArt: meta.pixelArt });
+      const scenes = instance?.scenes ?? [];
+      // DOM-first games mount their own UI into the viewport and return no
+      // scenes, so Phaser should not create an idle canvas for them.
+      if (scenes.length === 0) return;
+      host.mount({ parent: shell.viewport, scenes, pixelArt: meta.pixelArt });
     };
     // Canvas text does not re-render when a webfont swaps in, so pixel games
     // wait for the self-hosted fonts once before the scene starts.
-    if (meta.pixelArt) void waitForFonts().then(start);
+    if (meta.pixelArt && (instance?.scenes.length ?? 0) > 0) void waitForFonts().then(start);
     else start();
   };
 
@@ -129,7 +134,10 @@ export async function createGamePreview(
     return standardMenuData({
       meta,
       onHelp: instance.help ? () => instance?.help?.() : undefined,
+      onGuide: instance.guide ? () => instance?.guide?.() : undefined,
       onRoom: options.onNavigate ? () => options.onNavigate?.("/rooms") : undefined,
+      extraActions: instance.menuActions?.() ?? [],
+      onStart: instance.menuStart ? () => instance?.menuStart?.() : undefined,
     });
   };
 
@@ -170,6 +178,7 @@ export async function createGamePreview(
   const stopLobby = room?.onState(() => shell.hideRoomLobby());
   instance = definition.create(room ? { shell, room, mainMenu } : { shell, mainMenu });
   const created = instance;
+  shell.setLevelNavProvider(() => instance?.cheatLevels?.() ?? null);
   if (created.loadState) saveConfig.loadState = (state) => created.loadState?.(state);
   shell.setNewGameHandler(created.newGame ? () => created.newGame?.() : null);
 

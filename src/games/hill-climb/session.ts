@@ -68,6 +68,7 @@ export interface HillResult {
   gap: number;
   best: boolean;
   cheated: boolean;
+  practice: boolean;
   campaignComplete: boolean;
   endless: boolean;
 }
@@ -168,6 +169,7 @@ export class HillClimbSession {
   cheated = false;
 
   private progress: HillProgress;
+  private practice = false;
   private readonly events: HillEvents;
   private readonly random: () => number;
 
@@ -246,6 +248,7 @@ export class HillClimbSession {
     this.winTime = null;
     this.first = this.random() < 0.5 ? 0 : 1;
     this.cheated = anyCheat(this.cheats);
+    this.practice = false;
   }
 
   /** Opens a level in the garage and refreshes the HUD. */
@@ -254,6 +257,13 @@ export class HillClimbSession {
     this.load(index);
     this.events.onHud?.();
     return true;
+  }
+
+  /** Loads any level for practice; wins never save coins, progress or bests. */
+  cheatGoTo(index: number): void {
+    this.load(index);
+    this.practice = true;
+    this.events.onHud?.();
   }
 
   previous(): void {
@@ -286,6 +296,14 @@ export class HillClimbSession {
 
   restart(): void {
     this.startRace();
+  }
+
+  /** Pause menu: wipes saved progress, upgrades and coins, then opens level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.events.onHud?.();
   }
 
   next(): void {
@@ -332,7 +350,7 @@ export class HillClimbSession {
     const playerWon = winner === 0;
     let best = false;
 
-    if (playerWon) {
+    if (playerWon && !this.practice) {
       this.progress.bank += WIN_BANK;
       if (reason === "flag" && !this.cheated) {
         const key = String(this.levelIndex);
@@ -365,6 +383,7 @@ export class HillClimbSession {
       gap: Math.round(this.world.cars[0].x - this.world.cars[1].x),
       best,
       cheated: this.cheated,
+      practice: this.practice,
       campaignComplete: playerWon && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
     });

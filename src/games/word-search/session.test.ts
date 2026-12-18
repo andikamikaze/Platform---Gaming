@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
-import { WordSearchSession, formatTime, type WinResult } from "./session";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { STORAGE_KEY, WordSearchSession, formatTime, type WinResult } from "./session";
 
 function cellOf(value: readonly [number, number]): [number, number] {
   return [value[0], value[1]];
 }
 
 describe("word-search session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("never emits HUD or win events while constructing", () => {
     let hud = 0;
     let win = 0;
@@ -127,5 +132,32 @@ describe("word-search session", () => {
     expect(formatTime(0)).toBe("0:00");
     expect(formatTime(75)).toBe("1:15");
     expect(formatTime(-3)).toBe("0:00");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 6, bestByLevel: { "6": 30 }, seenHelp: true }),
+    );
+    const session = new WordSearchSession();
+    expect(session.levelIndex).toBe(6);
+    expect(session.bestTime).toBe(30);
+    session.solveAll();
+    expect(session.over).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestTime).toBeNull();
+    expect(session.foundCount).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.moves).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

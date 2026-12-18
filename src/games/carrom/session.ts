@@ -93,6 +93,7 @@ export class CarromSession {
   private before: ShotSnapshot = { o: 0, q: 0, s: false };
   private acc = 0;
   private simTime = 0;
+  private practice = false;
   private readonly events: CarromEvents;
   private readonly random: RandomFn;
 
@@ -136,10 +137,25 @@ export class CarromSession {
     this.acc = 0;
     this.simTime = 0;
     this.state = this.freshState(this.level);
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or a best. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.start(1);
     this.events.onHud?.();
   }
 
@@ -241,9 +257,7 @@ export class CarromSession {
       this.state.winner = "w";
       this.state.phase = "over";
       this.state.campaignResult = "win";
-      this.finishBest();
-      this.unlockNext();
-      this.saveProgress();
+      this.recordWin();
       this.events.onHud?.();
       this.events.onEnd?.(this.result("objective"));
       return true;
@@ -358,9 +372,7 @@ export class CarromSession {
       this.state.winner = "w";
       this.state.phase = "over";
       this.state.campaignResult = "win";
-      this.finishBest();
-      this.unlockNext();
-      this.saveProgress();
+      this.recordWin();
       this.events.onHud?.();
       this.events.onEnd?.(this.result("objective"));
       return;
@@ -396,9 +408,7 @@ export class CarromSession {
       this.state.phase = "over";
       this.state.campaignResult = playerWon ? "win" : "lose";
       if (playerWon) {
-        this.finishBest();
-        this.unlockNext();
-        this.saveProgress();
+        this.recordWin();
       }
       this.events.onHud?.();
       this.events.onEnd?.(this.result("duel"));
@@ -409,6 +419,13 @@ export class CarromSession {
     this.respawn(this.state.turn);
     this.state.phase = "aim";
     this.events.onHud?.();
+  }
+
+  private recordWin(): void {
+    if (this.practice) return;
+    this.finishBest();
+    this.unlockNext();
+    this.saveProgress();
   }
 
   private finishBest(): void {

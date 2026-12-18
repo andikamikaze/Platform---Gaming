@@ -161,6 +161,17 @@ export class TicTacToeSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = { wins: 0, losses: 0, draws: 0 };
+    this.puzzlesSolved = 0;
+    this.streak = 0;
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   /** Legacy "Puzzle" control: deal a generated practice position. */
   newPuzzle(levelNumber: number): void {
     this.start(levelNumber, true);
@@ -355,7 +366,9 @@ export class TicTacToeSession {
         this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
         this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       }
-      if (!assisted) this.progress.bestStreak = Math.max(this.progress.bestStreak, this.streak);
+      if (!assisted && !this.practice) {
+        this.progress.bestStreak = Math.max(this.progress.bestStreak, this.streak);
+      }
     }
     saveProgress(this.progress);
 

@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { DIFF_NAME, LIVES, TOTAL, type TfQuestion } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { TfSession, type TfCheatKey, type TfLoseResult, type TfWinResult } from "./session";
@@ -252,6 +253,50 @@ export class TrueOrFalseScene extends Phaser.Scene {
     this.resultTimer?.remove(false);
     this.resultTimer = null;
     this.session.nextLevel();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.newGame();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.onlineMode) return;
+    this.shell.hideDialog("result");
+    this.resultTimer?.remove(false);
+    this.resultTimer = null;
+    this.session.start(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.handleChange();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are unavailable in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): boolean {

@@ -51,6 +51,7 @@ export class PipeConnectSession {
   private progress: Progress;
   private readonly events: PipeConnectEvents;
   private readonly rnd: () => number;
+  private practice = false;
 
   constructor(events: PipeConnectEvents = {}, rnd: () => number = Math.random) {
     this.events = events;
@@ -95,14 +96,29 @@ export class PipeConnectSession {
     this.unlimited = false;
     this.botFrozen = false;
     this.cheated = false;
+    this.practice = false;
   }
 
   restart(): void {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.cheated = true;
   }
 
   begin(): void {
@@ -229,9 +245,11 @@ export class PipeConnectSession {
     const youWon = winner === this.youSeat;
     const best = youWon && !this.cheated && (previous === null || this.moves < previous);
 
-    if (youWon) this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    if (best) this.progress.bestByLevel[String(this.levelIndex)] = this.moves;
-    saveProgress(this.progress);
+    if (!this.practice) {
+      if (youWon) this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (best) this.progress.bestByLevel[String(this.levelIndex)] = this.moves;
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({

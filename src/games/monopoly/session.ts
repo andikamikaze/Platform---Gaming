@@ -63,6 +63,7 @@ export class MonopolySession {
   private onlineResultSent = false;
   private progress: Progress;
   private resultSent = false;
+  private practice = false;
   private readonly events: MonopolyEvents;
 
   constructor(events: MonopolyEvents = {}) {
@@ -238,6 +239,16 @@ export class MonopolySession {
     this.events.onHud?.();
   }
 
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, false);
+    this.practice = true;
+    this.cheated = true;
+    this.state = createGame(this.startOptions());
+    this.events.onHud?.();
+  }
+
   selectLevel(index: number): void {
     const target = Math.max(1, Math.min(this.progress.unlocked, Math.floor(index) || 1));
     this.setup(target);
@@ -251,6 +262,12 @@ export class MonopolySession {
     this.setup(1);
     this.state = createGame(this.startOptions());
     this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.resetProgress();
   }
 
   /** Monopoly bills for the human wallet, biggest denomination first. */
@@ -344,13 +361,16 @@ export class MonopolySession {
     };
   }
 
-  private setup(index: number): void {
+  private setup(index: number, persist = true): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.cheated = false;
+    this.practice = false;
     this.resultSent = false;
-    this.progress.selected = this.levelIndex;
-    saveProgress(this.progress);
+    if (persist) {
+      this.progress.selected = this.levelIndex;
+      saveProgress(this.progress);
+    }
   }
 
   private afterChange(): void {
@@ -374,7 +394,7 @@ export class MonopolySession {
     const won = s.campaignResult === "win";
     const worth = netWorth(s, 0);
     let best = false;
-    if (won) {
+    if (won && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress.completed = Math.max(this.progress.completed, this.levelIndex);
       if (!this.cheated) {

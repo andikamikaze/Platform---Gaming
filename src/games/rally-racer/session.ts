@@ -10,17 +10,22 @@
 import {
   CAMPAIGN_LEVELS,
   FIXED_DT,
+  RALLY_STYLES,
+  RALLY_THEMES,
   type RallyCar,
   type RallyCheatKey,
   type RallyCheats,
   type RallyInput,
   type RallyLevelData,
+  type RallyStyle,
+  type RallyTheme,
   type RallyTrack,
   carSeed,
   clamp,
   collideCars,
   emptyCheats,
   formatTime,
+  hashString,
   idleInput,
   levelTarget,
   makeCar,
@@ -104,6 +109,8 @@ export interface RallySessionOptions {
 interface ModeConfig {
   seed: string;
   surface: RallyLevelData["surface"];
+  style: RallyStyle;
+  theme: RallyTheme;
   laps: number;
   rivals: number;
   skill: number;
@@ -215,7 +222,10 @@ export class RallySession {
     this.dateKey = options.dateKey ?? (() => new Date().toISOString().slice(0, 10));
     this.progress = loadProgress();
     this.level = levelConfig(1);
-    this.track = makeSolvable(this.level.seed, this.level.surface);
+    this.track = makeSolvable(this.level.seed, this.level.surface, {
+      style: this.level.style,
+      theme: this.level.theme,
+    });
     // load() emits nothing: the scene's session field is not assigned yet.
     this.load(clamp(this.progress.current, 1, this.progress.unlocked), false);
   }
@@ -272,11 +282,11 @@ export class RallySession {
    * Loads a level (and the current mode) and starts a fresh race. Emits
    * nothing unless `emit` is true.
    */
-  load(index: number, emit = true): void {
+  load(index: number, emit = true, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     const config = this.modeConfig();
-    this.track = makeSolvable(config.seed, config.surface);
+    this.track = makeSolvable(config.seed, config.surface, { style: config.style, theme: config.theme });
     this.par = this.track.par;
     this.targetTime =
       config.targetPace !== null && this.par !== null
@@ -298,10 +308,10 @@ export class RallySession {
     this.markVersion += 1;
     this.controls = idleInput();
     this.cheats = emptyCheats();
-    this.cheated = false;
+    this.cheated = practice;
     this.version += 1;
 
-    if (this.mode === "campaign") {
+    if (this.mode === "campaign" && !practice) {
       this.progress.current = this.levelIndex;
       saveProgress(this.progress);
     }
@@ -310,6 +320,13 @@ export class RallySession {
 
   restart(): void {
     this.load(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress, ghosts and daily records, then restarts level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
   }
 
   next(): void {
@@ -330,6 +347,11 @@ export class RallySession {
     if (!this.canNavigate(index)) return false;
     this.load(index);
     return true;
+  }
+
+  /** Loads any level for practice; records and unlocks are never saved. */
+  cheatLoad(index: number): void {
+    this.load(Math.max(1, Math.floor(index)), true, true);
   }
 
   setMode(mode: RallyMode): void {
@@ -540,6 +562,8 @@ export class RallySession {
         return {
           seed: level.seed,
           surface: level.surface,
+          style: level.style ?? "circuit",
+          theme: level.theme ?? "fields",
           laps: 1,
           rivals: 0,
           skill: 0.9,
@@ -551,6 +575,8 @@ export class RallySession {
         return {
           seed: level.seed,
           surface: "mixed",
+          style: level.style ?? "winding",
+          theme: level.theme ?? "forest",
           laps: 1,
           rivals: Math.min(3, level.rivals + 1),
           skill: level.skill,
@@ -558,10 +584,13 @@ export class RallySession {
           notes: true,
           targetPace: null,
         };
-      case "daily":
+      case "daily": {
+        const stamp = hashString(`RR-D${this.dateKey()}`);
         return {
           seed: `RR-D${this.dateKey()}`,
           surface: "mixed",
+          style: RALLY_STYLES[stamp % RALLY_STYLES.length] ?? "winding",
+          theme: RALLY_THEMES[(stamp >>> 4) % RALLY_THEMES.length] ?? "forest",
           laps: 1,
           rivals: 0,
           skill: 0.9,
@@ -569,11 +598,14 @@ export class RallySession {
           notes: true,
           targetPace: null,
         };
+      }
       case "campaign":
       default:
         return {
           seed: level.seed,
           surface: level.surface,
+          style: level.style ?? "circuit",
+          theme: level.theme ?? "fields",
           laps: level.laps,
           rivals: level.rivals,
           skill: level.skill,

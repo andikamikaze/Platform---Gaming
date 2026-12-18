@@ -10,6 +10,7 @@ import {
   CLUE_KINDS,
   CLUE_LABELS,
   DORM_S,
+  FLOOR_Y,
   GAME_SECONDS,
   GHOST_FLEE,
   GHOST_HUNT,
@@ -131,6 +132,8 @@ interface HauntedProgress {
   schema: number;
   maxUnlocked: number;
   bestTimes: Record<string, number>;
+  /** Onboarding guide already shown once. */
+  helpSeen: boolean;
 }
 
 export function formatTime(totalSeconds: number): string {
@@ -168,6 +171,7 @@ export class HauntedSession {
   revision = 0;
 
   private progress: HauntedProgress;
+  private practice = false;
   private readonly events: HauntedEvents;
   private readonly random: () => number;
 
@@ -208,6 +212,17 @@ export class HauntedSession {
     return typeof value === "number" ? value : null;
   }
 
+  /** Whether the onboarding guide has already been shown once. */
+  get helpSeen(): boolean {
+    return this.progress.helpSeen;
+  }
+
+  markHelpSeen(): void {
+    if (this.progress.helpSeen) return;
+    this.progress.helpSeen = true;
+    saveProgress(this.progress);
+  }
+
   get unlocked(): number {
     return this.progress.maxUnlocked;
   }
@@ -225,8 +240,22 @@ export class HauntedSession {
     this.start(this.levelNum);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.loadRun(1, false);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelNum + 1);
+  }
+
+  /** Loads any level for practice; the run never unlocks or records a best time. */
+  cheatJump(levelNum: number): void {
+    this.start(levelNum);
+    this.practice = true;
   }
 
   setPaused(paused: boolean): void {
@@ -293,9 +322,9 @@ export class HauntedSession {
       return;
     }
     const player = this.player;
-    if (dir === "up" && player.f === stair.fBot && Math.abs(player.x - (stair.x - STAIR_HALF)) < 30) {
+    if (dir === "up" && player.f === stair.fBot && Math.abs(player.x - (stair.x - STAIR_HALF)) < 38) {
       player.stair = { id: stair.id, t: 0 };
-    } else if (dir === "down" && player.f === stair.fTop && Math.abs(player.x - (stair.x + STAIR_HALF)) < 30) {
+    } else if (dir === "down" && player.f === stair.fTop && Math.abs(player.x - (stair.x + STAIR_HALF)) < 38) {
       player.stair = { id: stair.id, t: 1 };
     }
   }
@@ -405,18 +434,18 @@ export class HauntedSession {
       if (f === player.f && Math.abs(x - player.x) <= r) out.push({ kind, id, x, f, r, d: Math.abs(x - player.x) });
     };
     this.level.items.forEach((item) => {
-      if (!item.taken) add("item", item.id, item.x, item.f, 42);
+      if (!item.taken) add("item", item.id, item.x, item.f, 54);
     });
     this.level.rooms.forEach((room) => {
-      if (room.sw) add("switch", room.id, room.sw.x, room.f, 42);
+      if (room.sw) add("switch", room.id, room.sw.x, room.f, 54);
     });
-    this.level.doors.forEach((door) => add("door", door.id, door.x, door.f, 46));
+    this.level.doors.forEach((door) => add("door", door.id, door.x, door.f, 60));
     this.level.stairs.forEach((stair) => {
       if (!stair.locked) return;
-      add("hatch", stair.id, stair.x - STAIR_HALF, stair.fBot, 42);
-      add("hatch", stair.id, stair.x + STAIR_HALF, stair.fTop, 42);
+      add("hatch", stair.id, stair.x - STAIR_HALF, stair.fBot, 54);
+      add("hatch", stair.id, stair.x + STAIR_HALF, stair.fTop, 54);
     });
-    add("exit", "exit", this.level.exit.x, this.level.exit.f, 62);
+    add("exit", "exit", this.level.exit.x, this.level.exit.f, 80);
     out.sort((a, b) => a.d - b.d);
     return out;
   }
@@ -456,12 +485,14 @@ export class HauntedSession {
     };
     this.nervesMax = Math.max(1, this.levelDef.nerves || NERVES);
     this.nerves = this.nervesMax;
-    this.timeLeft = Math.max(30, this.levelDef.time || GAME_SECONDS);
+    /* Rooms are ~1.6x wider than the legacy house; give the clock 10% more. */
+    this.timeLeft = Math.max(30, Math.round((this.levelDef.time || GAME_SECONDS) * 1.1));
     this.found = { books: null, clock: null, roses: null, calendar: null };
     this.orderKnown = false;
     this.hasKey = false;
     this.cheats = { god: false, freeze: false, light: false, power: false, reveal: false };
     this.cheatsUsed = false;
+    this.practice = false;
     this.phase = "playing";
     this.result = "";
     this.timeUsed = 0;
@@ -489,7 +520,7 @@ export class HauntedSession {
     const total = Math.max(30, this.levelDef.time || GAME_SECONDS);
     this.timeUsed = Math.max(0, Math.round(total - this.timeLeft));
     let newBest = false;
-    if (win && !this.cheatsUsed) {
+    if (win && !this.cheatsUsed && !this.practice) {
       const key = String(this.levelNum);
       this.progress.maxUnlocked = Math.max(this.progress.maxUnlocked || 1, this.levelNum + 1);
       const prev = Number(this.progress.bestTimes[key]);
@@ -561,11 +592,11 @@ export class HauntedSession {
     }
     if (input.u || input.d) {
       for (const stair of this.level.stairs) {
-        if (input.u && player.f === stair.fBot && Math.abs(player.x - (stair.x - STAIR_HALF)) < 24) {
+        if (input.u && player.f === stair.fBot && Math.abs(player.x - (stair.x - STAIR_HALF)) < 32) {
           if (!stair.locked) player.stair = { id: stair.id, t: 0 };
           break;
         }
-        if (input.d && player.f === stair.fTop && Math.abs(player.x - (stair.x + STAIR_HALF)) < 24) {
+        if (input.d && player.f === stair.fTop && Math.abs(player.x - (stair.x + STAIR_HALF)) < 32) {
           if (!stair.locked) player.stair = { id: stair.id, t: 1 };
           break;
         }
@@ -771,11 +802,11 @@ export class HauntedSession {
 }
 
 function floorY(f: number): number {
-  return [110, 250, 390, 530][f] ?? 110;
+  return FLOOR_Y[f] ?? FLOOR_Y[0];
 }
 
 function freshProgress(): HauntedProgress {
-  return { schema: PROGRESS_SCHEMA, maxUnlocked: 1, bestTimes: {} };
+  return { schema: PROGRESS_SCHEMA, maxUnlocked: 1, bestTimes: {}, helpSeen: false };
 }
 
 function loadProgress(): HauntedProgress {
@@ -798,6 +829,7 @@ function loadProgress(): HauntedProgress {
           Math.min(ENDLESS_BASE + 999, Math.floor(Number(raw.maxUnlocked) || 1)),
         ),
         bestTimes,
+        helpSeen: raw.helpSeen === true,
       };
     }
   } catch {

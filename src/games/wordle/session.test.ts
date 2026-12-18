@@ -133,4 +133,34 @@ describe("wordle session", () => {
     const resumed = new WordleSession({ storage });
     expect(resumed.progress.seenHelp).toBe(true);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      PROGRESS_KEY,
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 6, seenHelp: true }),
+    );
+    const session = makeSession({ storage });
+    expect(session.state?.levelNum).toBe(7);
+    expect(session.bestLevel).toBe(6);
+    session.press("A");
+    session.cheatReveal();
+    expect(session.state?.cheated).toBe(true);
+
+    session.newGame();
+    expect(session.state?.levelNum).toBe(1);
+    expect(session.state?.rows).toEqual([]);
+    expect(session.state?.current).toBe("");
+    expect(session.state?.status).toBe("playing");
+    expect(session.state?.cheated).toBe(false);
+    expect(session.progress.unlocked).toBe(1);
+    expect(session.progress.bestLevel).toBe(0);
+
+    const stored = JSON.parse(storage.getItem(PROGRESS_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+  });
 });

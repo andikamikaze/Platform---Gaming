@@ -69,4 +69,28 @@ describe("block shift session", () => {
     session.applySteps(move.id, move.dr, move.dc, 1);
     expect(session.winner).toBe(0);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.block-shift",
+      JSON.stringify({ schema: 1, unlocked: 6, bestByLevel: { "2": 9 } }),
+    );
+    const session = new BlockShiftSession({}, () => 0);
+    expect(session.levelIndex).toBe(6);
+    expect(session.unlocked).toBe(6);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.moves).toBe(0);
+    expect(session.winner).toBe(-1);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.block-shift") ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
+  });
 });

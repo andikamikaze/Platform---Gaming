@@ -74,6 +74,7 @@ export class MathChallengeSession {
   private suspendedAt: number | null = null;
   private suspendedRemaining: number | null = null;
   private lastSecond = -1;
+  private practice = false;
 
   constructor(events: MathSessionEvents = {}, now: () => number = () => performance.now()) {
     this.events = events;
@@ -142,6 +143,7 @@ export class MathChallengeSession {
     this.hintVisible = false;
     this.suspendedAt = null;
     this.suspendedRemaining = null;
+    this.practice = false;
     this.beginQuestion();
   }
 
@@ -150,8 +152,24 @@ export class MathChallengeSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   nextLevel(): void {
     this.start(this.levelIndex + 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
+    this.cheated = true;
     this.events.onHud?.();
   }
 
@@ -288,16 +306,18 @@ export class MathChallengeSession {
     this.revealDeadline = 0;
 
     let newBest = false;
-    if (!this.cheated && this.score > this.progress.bestScore) {
-      this.progress.bestScore = this.score;
-      newBest = true;
+    if (!this.practice) {
+      if (!this.cheated && this.score > this.progress.bestScore) {
+        this.progress.bestScore = this.score;
+        newBest = true;
+      }
+      if (winner === "win") {
+        this.progress.completed = Math.max(this.progress.completed, this.levelIndex);
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+      }
+      saveProgress(this.progress);
     }
-    if (winner === "win") {
-      this.progress.completed = Math.max(this.progress.completed, this.levelIndex);
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-    }
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     if (winner === "win") {

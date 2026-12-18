@@ -132,4 +132,24 @@ describe("cluedo session", () => {
     }
     expect(session.over).toBe(true);
   }, 60_000);
+
+  it("deals a brand-new case on new game", () => {
+    const session = seeded("pass", 4);
+    session.roll();
+    const previousCase = session.caseFile;
+    session.cheated = true;
+
+    session.newGame();
+    expect(session.setupKind).toBe("pass");
+    expect(session.seatCount).toBe(4);
+    expect(session.turn).toBe(0);
+    expect(session.phase).toBe("move");
+    expect(session.dice).toBeNull();
+    expect(session.winner).toBeNull();
+    expect(session.over).toBe(false);
+    expect(session.cheated).toBe(false);
+    expect(session.caseFile).not.toBe(previousCase);
+    expect(session.seats).toHaveLength(4);
+    expect(session.seats.every((seat) => seat.active)).toBe(true);
+  });
 });

@@ -18,6 +18,13 @@ export const PLAYER_H = 50;
 export const PLAYER_Y = 450;
 export const BASE_SPEED = 5;
 export const MAX_SPEED = 15;
+/** Live-run steering feel: lateral acceleration, drag and top lateral speed. */
+export const STEER_ACCEL = 1.1;
+export const STEER_DRAG = 0.9;
+export const STEER_MAX = 6.2;
+/** Throttle lever range: full brake below 1, full throttle above. */
+export const THROTTLE_MIN = 0.55;
+export const THROTTLE_MAX = 1.15;
 /** Legacy fixed frame: 60 simulation steps per second. */
 export const FRAME_MS = 1000 / 60;
 export const CAMPAIGN_LEVELS = 100;
@@ -138,6 +145,37 @@ export function spawnEntity(
     w: 40,
     h: 40,
   });
+}
+
+/** Chance that a busy road sends a second vehicle in the same row. */
+export function partnerChance(traffic: number): number {
+  return clamp((traffic - 1) * 0.45, 0, 0.35);
+}
+
+/**
+ * Live-run difficulty: on busy levels the road sometimes spawns a second
+ * vehicle on the opposite side of the safe corridor, narrowing the gap while
+ * keeping it rideable. The reference simulation keeps the legacy single
+ * spawner so campaign par stays comparable.
+ */
+export function spawnPartner(
+  target: Pick<RunState, "rng" | "safeX" | "obstacles">,
+  level: MotorcycleLevel,
+): Obstacle | null {
+  const chance = partnerChance(level.traffic);
+  // Calm levels never roll: their road stays identical to the legacy spawner.
+  if (chance <= 0 || target.rng() >= chance) return null;
+  const lead = target.obstacles[target.obstacles.length - 1];
+  if (!lead) return null;
+  const side = lead.x + lead.w / 2 < target.safeX ? 1 : -1;
+  const obstacle: Obstacle = {
+    x: clamp(target.safeX + side * (56 + target.rng() * 24), PLAYER_MIN, PLAYER_MAX),
+    y: SPAWN_Y,
+    w: 40,
+    h: 40,
+  };
+  target.obstacles.push(obstacle);
+  return obstacle;
 }
 
 /** AABB overlap between the bike box and one obstacle. */
@@ -339,6 +377,10 @@ export class MotorcycleRun {
   readonly level: MotorcycleLevel;
   x = 480;
   safeX = 480;
+  /** Lateral velocity in px per 60 Hz frame: the bike leans, it does not teleport. */
+  vx = 0;
+  /** Speed multiplier from the throttle lever (1 = cruise). */
+  throttle = 1;
   obstacles: Obstacle[] = [];
   coins: Coin[] = [];
   score = 0;
@@ -377,21 +419,37 @@ export class MotorcycleRun {
   }
 
   /**
-   * Advances exactly one legacy frame. direction is -1 / 0 / 1; the
-   * autopilot cheat replaces it with the reference bot.
+   * Advances exactly one legacy frame. direction is -1 / 0 / 1 and speedInput
+   * is the throttle lever (-1 brake, 0 cruise, 1 throttle); the autopilot
+   * cheat replaces steering with the reference bot.
    */
-  step(direction: number, cheats: RunCheats = emptyCheats()): void {
+  step(direction: number, cheats: RunCheats = emptyCheats(), speedInput = 0): void {
     if (this.over) return;
     this.elapsedMs += FRAME_MS;
 
-    const move = cheats.auto
-      ? clamp(botTargetX(this) - this.x, -6, 6)
-      : clamp(direction, -1, 1) * 6;
-    this.x = clamp(this.x + move, PLAYER_MIN, PLAYER_MAX);
+    const throttleTarget = speedInput > 0 ? THROTTLE_MAX : speedInput < 0 ? THROTTLE_MIN : 1;
+    this.throttle += (throttleTarget - this.throttle) * 0.08;
+    this.speed = runSpeed(this.level, this.score) * this.throttle;
+
+    if (cheats.auto) {
+      // The autopilot rides the ideal line: no momentum, like the bot.
+      this.vx = 0;
+      this.x = clamp(this.x + clamp(botTargetX(this) - this.x, -6, 6), PLAYER_MIN, PLAYER_MAX);
+    } else {
+      // Momentum steering: lean into the turn, drag straightens the bike.
+      if (direction !== 0) this.vx += clamp(direction, -1, 1) * STEER_ACCEL;
+      this.vx = clamp(this.vx * STEER_DRAG, -STEER_MAX, STEER_MAX);
+      this.x = clamp(this.x + this.vx, PLAYER_MIN, PLAYER_MAX);
+      if ((this.x <= PLAYER_MIN && this.vx < 0) || (this.x >= PLAYER_MAX && this.vx > 0)) {
+        this.vx = 0;
+      }
+    }
 
     if (this.elapsedMs >= this.spawnAt) {
+      const before = this.obstacles.length;
       spawnEntity(this, this.level);
       this.spawned += 1;
+      if (this.obstacles.length > before) spawnPartner(this, this.level);
       this.spawnAt =
         this.elapsedMs + spawnIntervalMs(this.speed, this.level) * (cheats.slow ? 1.6 : 1);
     }
@@ -416,8 +474,8 @@ export class MotorcycleRun {
       return;
     }
 
-    this.score += 0.1;
-    this.speed = runSpeed(this.level, this.score);
+    // Speed pays: braking slows the score trickle as well as the road.
+    this.score += 0.1 * this.throttle;
     this.timeLeftMs -= FRAME_MS;
     if (this.score >= this.target) this.finish(true, null);
     else if (this.timeLeftMs <= 0) this.finish(false, "time");

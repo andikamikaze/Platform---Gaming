@@ -22,6 +22,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { PET_SPRITES, TITLE_MARK, petPalette } from "./art";
 import { BOARD_SIZE, PETS, PET_COUNT, cellCol, cellIndex, cellRow, coordName, safeMoves } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -267,12 +268,44 @@ export class PetdokuScene extends Phaser.Scene {
     this.afterRebuild();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.selectedPet = -1;
+    this.cursor = 14;
+    this.session.newGame();
+    this.afterRebuild();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.selectedPet = -1;
     this.cursor = 14;
     this.session.next();
     this.afterRebuild();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.selectedPet = -1;
+    this.cursor = 14;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.afterRebuild();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* -------------------------------- cheats ------------------------------- */

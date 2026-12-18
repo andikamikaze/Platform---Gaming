@@ -17,7 +17,7 @@ import {
   pixelRect,
   pixelTextStyle,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   ARENA_H,
@@ -29,6 +29,8 @@ import {
   SHIP_Y,
   clamp,
 } from "./logic";
+import { BOSS_ROWS, ENEMY_ROWS, SHIP_ROWS } from "./art";
+import { spaceGuideSections } from "./guide";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { SpaceSession, type SpaceResult } from "./session";
 
@@ -56,52 +58,6 @@ const ART = {
   hull: VGA.magenta,
   hullLow: VGA.red,
 } as const;
-
-/** Player ship bitmap: 15x12, nose up. */
-const SHIP_ROWS = [
-  ".......C.......",
-  "......CCC......",
-  "......CCC......",
-  ".....CCCCC.....",
-  ".....CWWWC.....",
-  "....CCWWWCC....",
-  "....CCCCCCC....",
-  "...CCCCCCCCC...",
-  "..CCCCCCCCCCC..",
-  "..CD.CCCCC.DC..",
-  ".CD...CCC...DC.",
-  "......D.D......",
-] as const;
-
-/** Drone bitmap: 13x9, magenta saucer. */
-const ENEMY_ROWS = [
-  "......E......",
-  ".....EEE.....",
-  ".....EEE.....",
-  "....EEEEE....",
-  "...EEWWWEE...",
-  "..EEEEEEEEE..",
-  ".EEEEEEEEEEE.",
-  "E.EEEEEEEEE.E",
-  "...E.....E...",
-] as const;
-
-/** Flagship bitmap: 29x13, purple hull with a magenta canopy. */
-const BOSS_ROWS = [
-  ".............BBB.............",
-  "...........BBBBBBB...........",
-  ".........BBBBBBBBBBB.........",
-  "........BBBBBDDBBBBBB........",
-  "..BBBBBBBBBBBBBBBBBBBBBBBBB..",
-  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-  "BBBBBBBBBBBBBWWWBBBBBBBBBBBBB",
-  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-  ".BBBBBBBBBBBBBBBBBBBBBBBBBBB.",
-  "..BBBBBBBBBBB...BBBBBBBBBBB..",
-  "....BBBBBBB.......BBBBBBB....",
-  "......BBB...........BBB......",
-  ".............BBB.............",
-] as const;
 
 interface Projection {
   s: number;
@@ -254,6 +210,18 @@ export class SpaceShooterScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and starts over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("start");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.started = true;
+    this.resetView();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.shell.hideDialog("start");
@@ -266,10 +234,24 @@ export class SpaceShooterScene extends Phaser.Scene {
   loadLevel(index: number): void {
     this.shell.hideDialog("levels");
     this.shell.hideDialog("result");
-    if (!this.session.load(index)) return;
+    if (!this.session.load(Math.max(1, Math.floor(Number(index) || 1)))) return;
     this.started = true;
     this.resetView();
     this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      min: 1,
+      max: 9999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   hint(): void {
@@ -410,6 +392,14 @@ export class SpaceShooterScene extends Phaser.Scene {
       actions: [
         { id: "solo", label: "Solo campaign", primary: true, onSelect: () => this.startMode("solo") },
         { id: "duel", label: "VS Bot", onSelect: () => this.startMode("duel") },
+        {
+          id: "guide",
+          label: "Guide",
+          hint: "Enemy stats & player skills",
+          keepOpen: true,
+          start: false,
+          onSelect: () => this.guide(),
+        },
       ],
       note: "H help · C cheats · I hint · R restart · P pause.",
     };
@@ -434,6 +424,16 @@ export class SpaceShooterScene extends Phaser.Scene {
       wide: true,
       body: this.helpBody(),
       actions: [{ label: "Got it", variant: "primary" }],
+    });
+  }
+
+  /** Enemy stat cards and the player skill sheet, opened from the main menu. */
+  guide(): void {
+    this.shell.hideDialog("cheats");
+    this.shell.showHelp({
+      subtitle: "ENEMY & SKILL GUIDE",
+      windowTitle: "GUIDE.HLP",
+      sections: spaceGuideSections(),
     });
   }
 
@@ -467,55 +467,8 @@ export class SpaceShooterScene extends Phaser.Scene {
               this.hint();
             }),
           ]),
-          cheatSection("levels", "Levels", [
-            cheatAction("prev", "Previous level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(session.levelIndex - 1);
-            }),
-            cheatAction("next", "Next level", () => {
-              this.shell.hideDialog("cheats");
-              this.loadLevel(session.levelIndex + 1);
-            }),
-            cheatAction("pick", "Pick level...", () => {
-              this.shell.hideDialog("cheats");
-              this.showLevelsDialog();
-            }),
-          ]),
         ],
       };
-    });
-  }
-
-  private showLevelsDialog(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.loadLevel(Math.floor(index));
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign sectors",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} handcrafted sectors, then a deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best score: ${this.session.bestScore}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
     });
   }
 

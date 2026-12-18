@@ -74,8 +74,15 @@ function mount(): { shell: GameShell; scene: ShipCombatScene } {
   return { shell, scene };
 }
 
-function startSail(scene: ShipCombatScene): void {
-  scene.menuData().actions.find((action) => action.id === "sail")?.onSelect?.();
+function clickButton(shell: GameShell, label: string): void {
+  const button = [...shell.root.querySelectorAll("button")].find((node) => node.textContent?.trim() === label);
+  if (!button) throw new Error(`Dialog button "${label}" not found.`);
+  button.click();
+}
+
+function pressKey(scene: ShipCombatScene, code: string): void {
+  const handler = scene as unknown as { handleKeyDown(event: KeyboardEvent): void };
+  handler.handleKeyDown(new KeyboardEvent("keydown", { code }));
 }
 
 function tick(scene: ShipCombatScene, frames: number): void {
@@ -85,39 +92,91 @@ function tick(scene: ShipCombatScene, frames: number): void {
 describe("ship-combat scene", () => {
   beforeEach(() => localStorage.clear());
 
-  it("mounts the play route pieces and sets sail", () => {
+  it("mounts the shipyard and sets sail", () => {
     const { shell, scene } = mount();
-    expect(scene.menuData().actions.some((action) => action.id === "sail")).toBe(true);
-    startSail(scene);
+    expect(shell.isDialogOpen("shipyard")).toBe(true);
+    expect(shell.root.querySelectorAll(".craft-row")).toHaveLength(5);
+    clickButton(shell, "Set sail");
+    expect(shell.isDialogOpen("shipyard")).toBe(false);
     tick(scene, 200);
     expect(scene.session.state.phase).toBe("battle");
     expect(shell.root.querySelector("[data-shell-stage]")).not.toBeNull();
     shell.destroy();
   });
 
-  it("runs the cheat and result dialogs", () => {
+  it("selects a ship from the shipyard table", () => {
     const { shell, scene } = mount();
-    startSail(scene);
-    tick(scene, 200);
-    scene.cheatSkip();
-    expect(shell.isDialogOpen("result")).toBe(true);
-    scene.restartLevel();
-    expect(shell.isDialogOpen("result")).toBe(false);
-    scene.toggleCheat("god");
-    expect(scene.cheats.god).toBe(true);
-    scene.toggleHelp();
-    expect(shell.isDialogOpen("help")).toBe(true);
-    shell.hideDialog("help");
+    expect(scene.session.ship).toBe("frigate");
+    const row = [...shell.root.querySelectorAll(".craft-row")].find((node) =>
+      node.textContent?.includes("Aircraft Carrier"),
+    );
+    if (!row) throw new Error("ship row not found");
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(scene.session.ship).toBe("carrier");
+    expect(shell.isDialogOpen("shipyard")).toBe(true);
+    expect(shell.root.querySelector(".craft-note")?.textContent).toContain("Aircraft Carrier");
+    clickButton(shell, "Set sail");
+    expect(scene.session.state.players[0]?.ship).toBe("carrier");
     shell.destroy();
   });
 
-  it("opens the ship picker with all five hulls", () => {
+  it("picks a ship with number keys and launches with Enter", () => {
     const { shell, scene } = mount();
-    const labels = scene.menuData().actions.map((action) => action.label);
-    expect(labels.some((text) => text.includes("Frigate"))).toBe(true);
-    expect(labels.some((text) => text.includes("Aircraft Carrier"))).toBe(true);
+    pressKey(scene, "Digit4");
+    expect(scene.session.ship).toBe("lsd");
+    expect(shell.isDialogOpen("shipyard")).toBe(true);
+    pressKey(scene, "Enter");
+    expect(shell.isDialogOpen("shipyard")).toBe(false);
+    expect(scene.session.state.players[0]?.ship).toBe("lsd");
+    shell.destroy();
+  });
+
+  it("fires the special with Shift as well as X", () => {
+    const { shell, scene } = mount();
+    clickButton(shell, "Set sail");
+    tick(scene, 200);
+    pressKey(scene, "ShiftLeft");
+    expect(scene.session.state.players[0]?.sCd).toBeGreaterThan(0);
+    shell.destroy();
+  });
+
+  it("opens help, cheats and the raider fleet", () => {
+    const { shell, scene } = mount();
+    scene.toggleHelp();
+    expect(shell.isDialogOpen("help")).toBe(true);
+    shell.hideDialog("help");
     scene.toggleCheats();
     expect(shell.isDialogOpen("cheats")).toBe(true);
+    shell.hideDialog("cheats");
+    clickButton(shell, "Raider fleet");
+    expect(shell.isDialogOpen("enemy")).toBe(true);
+    clickButton(shell, "Back to shipyard");
+    expect(shell.isDialogOpen("shipyard")).toBe(true);
+    shell.destroy();
+  });
+
+  it("runs the result flow and returns to the shipyard", () => {
+    const { shell, scene } = mount();
+    clickButton(shell, "Set sail");
+    tick(scene, 200);
+    scene.cheatSkip();
+    expect(shell.isDialogOpen("result")).toBe(true);
+    clickButton(shell, "Change ship");
+    expect(shell.isDialogOpen("result")).toBe(false);
+    expect(shell.isDialogOpen("shipyard")).toBe(true);
+    shell.destroy();
+  });
+
+  it("restarts and toggles cheats without errors", () => {
+    const { shell, scene } = mount();
+    clickButton(shell, "Set sail");
+    tick(scene, 40);
+    scene.toggleCheat("god");
+    expect(scene.cheats.god).toBe(true);
+    scene.restartLevel();
+    expect(scene.session.state.phase).toBe("sailing");
+    scene.setPaused(true);
+    scene.setPaused(false);
     shell.destroy();
   });
 });

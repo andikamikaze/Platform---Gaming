@@ -28,6 +28,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   COUNTDOWN,
   CROWD_Y,
@@ -380,6 +381,18 @@ export class CountMasterScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.session.newGame();
+    this.resetVisuals();
+    this.updateHud();
+  }
+
   retryLevel(): void {
     this.shell.setPaused(false);
     this.shell.hideDialog("result");
@@ -416,6 +429,28 @@ export class CountMasterScene extends Phaser.Scene {
     this.session.goTo(target);
     this.resetVisuals();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.session.cheatJump(index);
+    this.resetVisuals();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

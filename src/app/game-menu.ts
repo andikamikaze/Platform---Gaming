@@ -9,6 +9,12 @@ export interface StandardMenuOptions {
   onRoom?: () => void;
   /** Opens the game's shared help dialog. */
   onHelp?: () => void;
+  /** Opens the game's own guide (enemy stats, skills) when it has one. */
+  onGuide?: () => void;
+  /** Game-specific setup actions placed right after Start. */
+  extraActions?: GameMenuAction[];
+  /** Runs when Start is chosen, before the game mounts. */
+  onStart?: () => void;
 }
 
 /**
@@ -16,7 +22,14 @@ export interface StandardMenuOptions {
  * the game meta, modes from the legacy mode map, best score from local stats.
  * Games with special needs override pieces through `GameInstance.menu()`.
  */
-export function standardMenuData({ meta, onRoom, onHelp }: StandardMenuOptions): GameMenuData {
+export function standardMenuData({
+  meta,
+  onRoom,
+  onHelp,
+  onGuide,
+  extraActions,
+  onStart,
+}: StandardMenuOptions): GameMenuData {
   const infos = [];
   const seen = new Set<string>();
   for (const token of playModes(meta.id)) {
@@ -27,7 +40,8 @@ export function standardMenuData({ meta, onRoom, onHelp }: StandardMenuOptions):
   }
 
   const actions: GameMenuAction[] = [
-    { id: "start", label: "Mulai", hint: "Buka permainan", primary: true },
+    { id: "start", label: "Mulai", hint: "Buka permainan", primary: true, ...(onStart ? { onSelect: onStart } : {}) },
+    ...(extraActions ?? []),
   ];
   if (onRoom && infos.some((info) => info.value === "room" || info.value === "coop")) {
     actions.push({
@@ -37,6 +51,15 @@ export function standardMenuData({ meta, onRoom, onHelp }: StandardMenuOptions):
       keepOpen: true,
       start: false,
       onSelect: onRoom,
+    });
+  }
+  if (onGuide) {
+    actions.push({
+      id: "guide",
+      label: "Guide",
+      hint: "Daftar enemy & skill",
+      keepOpen: true,
+      onSelect: onGuide,
     });
   }
   if (onHelp) {

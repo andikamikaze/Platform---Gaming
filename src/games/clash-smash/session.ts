@@ -128,6 +128,7 @@ export class ClashSession {
   private readonly events: ClashSessionEvents;
   private readonly random: RandomFn;
   private tallied = false;
+  private practice = false;
   /** Legacy god toggle lived on the DOM and survived stage changes. */
   private godMode = false;
 
@@ -198,6 +199,7 @@ export class ClashSession {
     this.level = levelConfig(this.levelIndex);
     this.run = this.createRun();
     this.tallied = false;
+    this.practice = false;
   }
 
   restart(): void {
@@ -233,6 +235,13 @@ export class ClashSession {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.load(index);
     this.events.onHud?.();
+    return true;
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
     return true;
   }
 
@@ -290,7 +299,7 @@ export class ClashSession {
     this.tallied = true;
     const run = this.run;
     const won = run.phase === "win";
-    const cheatedRun = run.cheated;
+    const cheatedRun = run.cheated || this.practice;
     const previousBestScore = this.progress.bestScore;
     let coinsEarned = 0;
 
@@ -310,7 +319,7 @@ export class ClashSession {
       this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     const result: ClashResult = {
       level: this.levelIndex,

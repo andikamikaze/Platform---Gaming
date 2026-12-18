@@ -7,6 +7,7 @@
  * key is intentionally ignored (the migration resets progress).
  */
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import { varyIslandLayout } from "./layout";
 import {
   BARRIER_TOOL,
   RECIPES,
@@ -243,7 +244,13 @@ export class LostIslandSession {
   /* ------------------------------- campaign ------------------------------ */
 
   private makeState(index: number, seed: number): IslandState {
-    return newGame(seed, { bot: 1, levelNum: index, levelDef: levelConfig(index) });
+    // Deterministic per (level, seed): restarts rebuild the same island while
+    // the "new island" cheat (which advances the seed) reshapes it.
+    return newGame(seed, {
+      bot: 1,
+      levelNum: index,
+      levelDef: varyIslandLayout(levelConfig(index), index, seed),
+    });
   }
 
   /** Loads a level and starts a fresh match. Emits nothing. */
@@ -275,6 +282,14 @@ export class LostIslandSession {
     this.emitLevel();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.emitLevel();
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
     this.emitLevel();
@@ -282,6 +297,13 @@ export class LostIslandSession {
 
   previous(): void {
     this.load(Math.max(1, this.levelIndex - 1));
+    this.emitLevel();
+  }
+
+  /** Loads any level for practice; the run never advances the campaign. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.state.cheated = true;
     this.emitLevel();
   }
 

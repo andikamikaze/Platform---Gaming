@@ -144,4 +144,30 @@ describe("word finder session", () => {
     expect(session.hints).toBeGreaterThan(0);
     expect(session.coins).toBe(200 - session.hints * 40 + REWARD_LEVEL);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const first = new WordFinderSession();
+    findEveryTarget(first);
+    expect(first.coins).toBeGreaterThan(0);
+    expect(first.unlocked).toBe(2);
+
+    const session = new WordFinderSession();
+    expect(session.levelIndex).toBe(2);
+    expect(session.coins).toBeGreaterThan(0);
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.coins).toBe(0);
+    expect(session.foundCount).toBe(0);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(globalThis.localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      coins?: number;
+      levels?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.coins).toBe(0);
+    expect(stored.levels).toEqual({});
+  });
 });

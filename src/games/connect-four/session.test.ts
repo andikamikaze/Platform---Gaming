@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { ConnectFourSession, type RoundResult } from "./session";
 
 describe("connect four session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or round events while constructing", () => {
     let hud = 0;
     let rounds = 0;
@@ -72,5 +77,36 @@ describe("connect four session", () => {
     expect(session.canUndo).toBe(false);
     session.next();
     expect(session.levelIndex).toBe(22);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.connect-four",
+      JSON.stringify({ schema: 1, unlocked: 7, bestLevel: 7, bestStreak: 3 }),
+    );
+    const session = new ConnectFourSession({}, () => 0);
+    expect(session.levelIndex).toBe(7);
+    session.start(21);
+    session.drop(0, 1);
+    session.score.wins = 4;
+    session.toggleWeak();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.bestStreak).toBe(0);
+    expect(session.score).toEqual({ wins: 0, losses: 0, draws: 0 });
+    expect(session.cheats.weak).toBe(false);
+    expect(session.over).toBe(false);
+
+    const saved = JSON.parse(localStorage.getItem("gamespace.v2.connect-four") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestStreak?: number;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.bestLevel).toBe(1);
+    expect(saved.bestStreak).toBe(0);
   });
 });

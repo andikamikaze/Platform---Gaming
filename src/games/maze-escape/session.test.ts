@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { type Direction, directionBetween, shortestPath } from "./logic";
 import { START_LIVES, MazeSession } from "./session";
+
+const KEY = "gamespace.v2.maze-escape";
 
 /** Steps along a BFS path, ticking the cooldown and keeping ghosts harmless. */
 function walkPath(session: MazeSession, target: { x: number; y: number }): void {
@@ -18,6 +21,10 @@ function walkPath(session: MazeSession, target: { x: number; y: number }): void 
 }
 
 describe("maze-escape session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts on the first level with three lives", () => {
     const session = new MazeSession();
     expect(session.levelIndex).toBe(1);
@@ -100,5 +107,31 @@ describe("maze-escape session", () => {
     expect(session.player).toEqual(session.maze.exit);
     expect(session.status).toBe("won");
     expect(session.cheated).toBe(true);
+  });
+
+  it("wipes saved progress and starts over at level 1 on new game", () => {
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 6, best: 900 }));
+    const session = new MazeSession();
+    expect(session.levelIndex).toBe(6);
+    expect(session.unlocked).toBe(6);
+    expect(session.best).toBe(900);
+    session.toggleCheat("shield");
+    expect(session.cheats.shield).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.lives).toBe(START_LIVES);
+    expect(session.cheats.shield).toBe(false);
+    expect(session.status).toBe("playing");
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toBe(0);
   });
 });

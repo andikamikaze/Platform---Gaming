@@ -42,6 +42,8 @@ export interface ShooterProgress {
   bestLevel: number;
   /** Best duel score. */
   bestScore: number;
+  /** Best score per level, keyed by level number. */
+  bestByLevel?: Record<string, number>;
 }
 
 export interface ShooterResult {
@@ -52,6 +54,7 @@ export interface ShooterResult {
   round: number;
   score: number;
   bestScore: number;
+  levelBest: number;
   newBest: boolean;
   campaignComplete: boolean;
   endless: boolean;
@@ -64,7 +67,7 @@ export interface ShooterSessionEvents {
 }
 
 function freshProgress(): ShooterProgress {
-  return { schema: SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+  return { schema: SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0, bestByLevel: {} };
 }
 
 function clampIndex(value: number): number {
@@ -76,11 +79,19 @@ function loadProgress(): ShooterProgress {
   try {
     const raw = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? "null") as Partial<ShooterProgress> | null;
     if (!raw || raw.schema !== SCHEMA) return freshProgress();
+    const bestByLevel: Record<string, number> = {};
+    if (raw.bestByLevel && typeof raw.bestByLevel === "object") {
+      for (const [key, value] of Object.entries(raw.bestByLevel)) {
+        const score = Math.max(0, Math.floor(Number(value) || 0));
+        if (score > 0) bestByLevel[key] = score;
+      }
+    }
     return {
       schema: SCHEMA,
       unlocked: clampIndex(Number(raw.unlocked) || 1),
       bestLevel: Math.max(0, Math.min(MAX_LEVEL, Math.floor(Number(raw.bestLevel) || 0))),
       bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+      bestByLevel,
     };
   } catch {
     return freshProgress();
@@ -108,6 +119,7 @@ export class ShooterSession {
   private lastEventId = 0;
   private tallied = false;
   private cheatUsed = false;
+  private practice = false;
 
   constructor(events: ShooterSessionEvents = {}) {
     this.events = events;
@@ -126,6 +138,10 @@ export class ShooterSession {
 
   get bestScore(): number {
     return this.progress.bestScore;
+  }
+
+  get levelBest(): number {
+    return this.progress.bestByLevel?.[String(this.levelIndex)] ?? 0;
   }
 
   get unlocked(): number {
@@ -169,10 +185,19 @@ export class ShooterSession {
     this.lastEventId = 0;
     this.tallied = false;
     this.cheatUsed = false;
+    this.practice = false;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.start();
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.start();
   }
 
@@ -190,6 +215,14 @@ export class ShooterSession {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.load(index);
     this.start();
+    return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(Math.max(1, Math.floor(index)))) return false;
+    this.practice = true;
+    this.cheatUsed = true;
     return true;
   }
 
@@ -265,8 +298,9 @@ export class ShooterSession {
     const state = this.state;
     const won = state.matchWinner === 0;
     const score = state.score[0];
-    const previousBest = this.progress.bestScore;
-    const cheated = this.cheated;
+    const levelKey = String(this.levelIndex);
+    const previousLevelBest = this.progress.bestByLevel?.[levelKey] ?? 0;
+    const cheated = this.cheated || this.practice;
 
     if (!cheated) {
       if (won) {
@@ -274,6 +308,8 @@ export class ShooterSession {
         this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       }
       this.progress.bestScore = Math.max(this.progress.bestScore, score);
+      this.progress.bestByLevel ??= {};
+      this.progress.bestByLevel[levelKey] = Math.max(previousLevelBest, score);
       saveProgress(this.progress);
     }
 
@@ -285,7 +321,8 @@ export class ShooterSession {
       round: state.round,
       score,
       bestScore: this.progress.bestScore,
-      newBest: !cheated && score > previousBest,
+      levelBest: this.progress.bestByLevel?.[levelKey] ?? previousLevelBest,
+      newBest: !cheated && score > previousLevelBest,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
       cheated,

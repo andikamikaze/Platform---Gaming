@@ -77,6 +77,7 @@ export class GolfSession {
   private accumulator = 0;
   private shotStart = { x: 0, y: 0 };
   private bestThisLevel = false;
+  private practice = false;
   private progress: GolfProgress;
   private readonly events: GolfEvents;
 
@@ -126,14 +127,30 @@ export class GolfSession {
     this.phase = "aim";
     this.assisted = false;
     this.bestThisLevel = false;
+    this.practice = false;
     const { tee, cup } = this.level.hole;
     this.aimAngle = ((Math.atan2(cup.y - tee.y, cup.x - tee.x) * 180) / Math.PI + 360) % 360;
     const ai = this.level.ai;
     this.message = `Level ${this.levelIndex}: ${this.level.name}. Par ${this.level.par}, target ${this.level.targetStrokes}. Rival ${ai.name} aims for ${ai.target}.`;
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.loadLevel(index);
+    this.practice = true;
+    this.events.onHud?.();
+  }
+
   restart(): void {
     this.loadLevel(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.loadLevel(1);
     this.events.onHud?.();
   }
 
@@ -310,13 +327,15 @@ export class GolfSession {
     const cleared = this.strokes <= this.level.targetStrokes;
     const beatAi = this.strokes <= this.level.ai.target;
     if (cleared) {
-      const best = this.best;
-      if (this.strokes > 0 && (best === null || this.strokes < best)) {
-        this.progress.best[String(this.levelIndex)] = this.strokes;
-        this.bestThisLevel = true;
+      if (!this.practice) {
+        const best = this.best;
+        if (this.strokes > 0 && (best === null || this.strokes < best)) {
+          this.progress.best[String(this.levelIndex)] = this.strokes;
+          this.bestThisLevel = true;
+        }
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+        this.saveProgress();
       }
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-      this.saveProgress();
       this.message = `In the cup! Level ${this.levelIndex} cleared in ${this.strokes} stroke${this.strokes === 1 ? "" : "s"} (par ${this.level.par}).`;
     } else {
       this.message = `Holed in ${this.strokes}, but target was ${this.level.targetStrokes}. Try again.`;

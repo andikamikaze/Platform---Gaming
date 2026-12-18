@@ -3,7 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { ONLINE_MAX_SEATS, MiniSoccerOnline } from "./online";
 import { CHEAT_LIST } from "./session";
@@ -46,6 +46,10 @@ class MiniSoccerGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -91,8 +95,6 @@ class MiniSoccerGame implements GameInstance {
           }),
           cheatAction("friendly", "Friendly match", () => scene.startFriendly()),
           cheatAction("campaign", "Kembali ke campaign", () => scene.resumeCampaign()),
-          cheatAction("level-prev", "Level -1", () => scene.goLevel(-1)),
-          cheatAction("level-next", "Level +1", () => scene.goLevel(1)),
         ]),
       ],
     }));
@@ -100,6 +102,10 @@ class MiniSoccerGame implements GameInstance {
 
   destroy(): void {
     this.online?.destroy();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 }
 

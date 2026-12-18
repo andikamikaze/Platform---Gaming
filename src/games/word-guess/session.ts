@@ -130,6 +130,7 @@ export class WordGuessSession {
   private readonly random: () => number;
   private progressValue: WordGuessProgress;
   private current: WordGuessState | null = null;
+  private practice = false;
 
   constructor(options: WordGuessSessionOptions = {}) {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage;
@@ -175,7 +176,15 @@ export class WordGuessSession {
       between: null,
       cheatsUsed: false,
     };
+    this.practice = false;
     this.emit();
+  }
+
+  /** Loads any level for practice; the run never saves progress or best score. */
+  cheatJump(levelNum: number): void {
+    this.loadLevel(levelNum, false);
+    this.practice = true;
+    if (this.current) this.current.cheatsUsed = true;
   }
 
   retry(): void {
@@ -184,6 +193,13 @@ export class WordGuessSession {
       return;
     }
     this.loadLevel(this.current.levelNum, false);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progressValue = freshProgress();
+    saveProgress(this.progressValue, this.storage);
+    this.loadLevel(1, false);
   }
 
   next(): void {
@@ -319,7 +335,7 @@ export class WordGuessSession {
     state.phase = "between";
     state.between = bonus === undefined ? { type, word: state.word.word } : { type, word: state.word.word, bonus };
 
-    if (type === "solved") {
+    if (type === "solved" && !this.practice) {
       this.progressValue.solved[String(state.levelNum)] = true;
       this.progressValue.unlocked = Math.max(this.progressValue.unlocked, state.levelNum + 1);
       this.progressValue.bestLevel = Math.max(this.progressValue.bestLevel, state.levelNum + 1);
@@ -327,7 +343,7 @@ export class WordGuessSession {
         this.progressValue.bestScore = state.score;
       }
     }
-    saveProgress(this.progressValue, this.storage);
+    if (!this.practice) saveProgress(this.progressValue, this.storage);
   }
 
   private emit(): void {

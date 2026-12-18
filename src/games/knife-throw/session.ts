@@ -109,6 +109,7 @@ export class KnifeThrowSession {
 
   private nextLevel = -1;
   private progress: KnifeThrowProgress;
+  private practice = false;
   private readonly events: KnifeThrowEvents;
 
   constructor(events: KnifeThrowEvents = {}) {
@@ -151,6 +152,7 @@ export class KnifeThrowSession {
     // Cheat toggles survive a restart like the legacy game; the run still
     // counts as assisted while any of them is on.
     this.cheated = Object.values(this.cheats).some(Boolean);
+    this.practice = false;
     this.loadLevel(index);
   }
 
@@ -182,8 +184,24 @@ export class KnifeThrowSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.loadLevel(this.levelIndex + 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; clears never unlock or save. */
+  cheatJump(index: number): void {
+    this.loadLevel(index);
+    this.practice = true;
+    this.cheated = true;
     this.events.onHud?.();
   }
 
@@ -306,11 +324,13 @@ export class KnifeThrowSession {
   }
 
   private levelClear(): void {
-    this.progress.unlocked = Math.max(
-      this.progress.unlocked,
-      Math.min(UNLOCKED_CAP, this.levelIndex + 1),
-    );
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(
+        this.progress.unlocked,
+        Math.min(UNLOCKED_CAP, this.levelIndex + 1),
+      );
+      saveProgress(this.progress);
+    }
     if (this.levelIndex === CAMPAIGN_LEVELS) {
       this.banner = "LEVEL 100 CLEAR! ENDLESS UNLOCKED";
       this.holdT = 1.4;
@@ -334,7 +354,7 @@ export class KnifeThrowSession {
       this.progress.bestScore = this.score;
       best = true;
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onResult?.({
       level: this.levelIndex,

@@ -59,6 +59,7 @@ export class JigsawSession {
 
   private variant = 0;
   private progress: Progress;
+  private practice = false;
   private startedAt: number | null = null;
   private elapsedMs = 0;
   private pausedAt: number | null = null;
@@ -131,8 +132,21 @@ export class JigsawSession {
     this.begin();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or a best score. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   skip(): void {
@@ -282,6 +296,7 @@ export class JigsawSession {
     this.misses = 0;
     this.peek = false;
     this.cheated = false;
+    this.practice = false;
     this.selectedId = null;
     this.cursorCol = 0;
     this.cursorRow = 0;
@@ -310,7 +325,7 @@ export class JigsawSession {
 
     const previousBest = this.progress.bestScore;
     let best = false;
-    if (!this.cheated) {
+    if (!this.cheated && !this.practice) {
       this.progress.unlocked = Math.max(
         this.progress.unlocked,
         Math.min(MAX_LEVEL, this.levelIndex + 1),
@@ -329,7 +344,7 @@ export class JigsawSession {
       timeSec: this.timeSec,
       score: this.finalScore,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || this.practice,
     });
   }
 }

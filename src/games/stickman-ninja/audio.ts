@@ -87,6 +87,18 @@ export class NinjaAudio {
     this.beep(180, 0.25, "sine", 0.05, -60);
   }
 
+  swing(): void {
+    this.beep(320, 0.08, "triangle", 0.05, -180);
+  }
+
+  hit(): void {
+    this.beep(120, 0.1, "square", 0.08, -40);
+  }
+
+  block(): void {
+    this.beep(760, 0.08, "square", 0.06, -220);
+  }
+
   checkpoint(): void {
     this.beep(760, 0.09, "sine", 0.05);
   }

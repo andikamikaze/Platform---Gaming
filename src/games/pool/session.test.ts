@@ -199,4 +199,31 @@ describe("pool session", () => {
       }
     }
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.pool",
+      JSON.stringify({ schema: 1, unlocked: 5, bestLevel: 4, seenHelp: true }),
+    );
+    const session = new PoolSession({}, seeded());
+    expect(session.levelIndex).toBe(5);
+    expect(session.bestLevel).toBe(4);
+
+    session.toggleCheat("guide");
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.cheats.guide).toBe(false);
+    expect(session.state.winner).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.pool") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      seenHelp?: boolean;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.seenHelp).toBe(false);
+  });
 });

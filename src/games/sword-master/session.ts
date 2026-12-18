@@ -126,6 +126,7 @@ export class SwordSession {
   private readonly random: RandomFn;
   private rng: RandomFn;
   private reported = false;
+  private practice = false;
 
   constructor(events: SwordSessionEvents = {}, random: RandomFn = Math.random) {
     this.events = events;
@@ -192,6 +193,7 @@ export class SwordSession {
     this.asc = Math.max(0, Math.min(5, Math.floor(asc) || 0));
     this.cheats = { god: false, energy: false, gold: false };
     this.cheated = false;
+    this.practice = false;
     this.reported = false;
     const seed = Math.floor(this.random() * 0xffffffff) >>> 0;
     this.rng = mulberry32(seed);
@@ -210,8 +212,23 @@ export class SwordSession {
     return true;
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(this.asc, index);
+    this.practice = true;
+    this.cheated = true;
+    this.events.onHud?.();
+  }
+
   restart(): void {
     this.start(this.run?.asc ?? this.asc, 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts a new run at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(this.asc, 1);
   }
 
   continueEndless(): void {
@@ -348,6 +365,7 @@ export class SwordSession {
   }
 
   private markCleared(level: number): void {
+    if (this.practice) return;
     this.progress.bestLevel = Math.max(this.progress.bestLevel, level);
     this.progress.unlocked = Math.max(this.progress.unlocked, Math.min(UNLOCK_CAP, level + 1));
     saveProgress(this.progress);
@@ -375,9 +393,11 @@ export class SwordSession {
     }
     if (run.screen === "win" && !this.reported) {
       this.reported = true;
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, CAMPAIGN_LEVELS);
-      this.progress.unlocked = Math.max(this.progress.unlocked, CAMPAIGN_LEVELS + 1);
-      saveProgress(this.progress);
+      if (!this.practice) {
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, CAMPAIGN_LEVELS);
+        this.progress.unlocked = Math.max(this.progress.unlocked, CAMPAIGN_LEVELS + 1);
+        saveProgress(this.progress);
+      }
       this.events.onHud?.();
       this.events.onResult?.({
         kind: "won",

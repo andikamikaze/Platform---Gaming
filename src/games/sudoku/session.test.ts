@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { candidateMask } from "./logic";
 import { SudokuSession, type WinResult } from "./session";
 
 describe("sudoku session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("fills the board from correct digits and records a best time", () => {
     let clock = 0;
     const wins: WinResult[] = [];
@@ -63,5 +68,31 @@ describe("sudoku session", () => {
     expect(session.over).toBe(true);
     expect(session.solved).toBe(true);
     expect(session.cheated).toBe(true);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const KEY = "gamespace.v2.sudoku";
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, unlocked: 7, best: { "2": 45 } }));
+    const session = new SudokuSession({}, () => 0);
+    expect(session.levelIndex).toBe(7);
+    session.useHint();
+    session.next();
+    expect(session.levelIndex).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.mistakes).toBe(0);
+    expect(session.hints).toBe(3);
+    expect(session.over).toBe(false);
+    expect(session.solved).toBe(false);
+    expect(session.cheated).toBe(false);
+    expect(session.bestTimeSec).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

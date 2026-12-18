@@ -84,4 +84,28 @@ describe("supermarket-empire session", () => {
     expect(session.state.money).toBe(session.level.startMoney);
     expect(session.state.day).toBe(1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    storage.set(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 9, last: 9, bestMoney: 7777 }),
+    );
+    const session = new SupermarketSession();
+    expect(session.levelIndex).toBe(9);
+    expect(session.bestMoney).toBe(7777);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMoney).toBe(0);
+    expect(session.state.money).toBe(session.level.startMoney);
+    expect(session.state.day).toBe(1);
+
+    expect(JSON.parse(storage.get(STORAGE_KEY) ?? "{}")).toMatchObject({
+      schema: 1,
+      unlocked: 1,
+      last: 1,
+      bestMoney: 0,
+    });
+  });
 });

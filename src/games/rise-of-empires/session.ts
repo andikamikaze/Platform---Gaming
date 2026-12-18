@@ -87,6 +87,13 @@ export function bestFor(progress: CampaignProgress, level: number): number | nul
   return progress.best[String(level)] ?? null;
 }
 
+/** Pause menu: wipes campaign progress in place and returns it. */
+export function resetProgress(progress: CampaignProgress): CampaignProgress {
+  Object.assign(progress, emptyProgress());
+  saveProgress(progress);
+  return progress;
+}
+
 /** Remembers the current level so a reload continues where the player left. */
 export function rememberLevel(progress: CampaignProgress, level: number): void {
   progress.last = clampLevel(level);

@@ -1,7 +1,7 @@
 import { h } from "../../app/dom";
 import type { RoomContext } from "../../core/rooms/types";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import type { OnlineChessAction, OnlineChessState } from "./online";
 import { ChessScene } from "./scene";
@@ -33,6 +33,10 @@ class ChessGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -76,11 +80,13 @@ class ChessGame implements GameInstance {
           cheatAction("remove", "Remove an enemy piece (then tap it)", () => scene.armCheat("remove")),
           cheatAction("promote", "Promote a pawn (then tap it)", () => scene.armCheat("promote")),
           cheatAction("flip", "Flip board", () => scene.flipBoard()),
-          cheatAction("previous", "Previous level", () => scene.previousLevel()),
-          cheatAction("next", "Next level", () => scene.nextLevel()),
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

@@ -25,6 +25,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { CAMPAIGN_LEVELS } from "./levels";
 import type { Color, PatternTile } from "./logic";
 import { PatternPartySession, type CheatName, type RevealResult } from "./session";
@@ -288,6 +289,46 @@ export class PatternPartyScene extends Phaser.Scene {
     this.resetBlink();
     this.sync();
     this.updateHud();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.cancelAdvance();
+    this.cancelAuto();
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.selection = 0;
+    this.selectionVisible = false;
+    this.resetBlink();
+    this.sync();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelAdvance();
+    this.cancelAuto();
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.selection = 0;
+    this.selectionVisible = false;
+    this.resetBlink();
+    this.sync();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   isCheatOn(name: CheatName): boolean {

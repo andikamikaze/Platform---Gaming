@@ -101,6 +101,8 @@ export class MotorcycleSession {
   hintOn = false;
   cheated = false;
   direction = 0;
+  /** Throttle lever: -1 brake, 0 cruise, 1 throttle. */
+  speedInput = 0;
 
   private progress: MotorcycleProgress;
   private accumulator = 0;
@@ -152,6 +154,7 @@ export class MotorcycleSession {
     this.run = new MotorcycleRun(this.level);
     this.accumulator = 0;
     this.direction = 0;
+    this.speedInput = 0;
     this.resultSent = false;
     this.cheated = Object.values(this.cheats).some(Boolean);
     if (emit) this.events.onHud?.();
@@ -175,10 +178,30 @@ export class MotorcycleSession {
     return true;
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = emptyCheats();
+    this.hintOn = false;
+    this.load(1, true);
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.load(index, false);
+    this.cheated = true;
+    this.events.onHud?.();
+  }
+
   /* --------------------------------- input ---------------------------------- */
 
   setDirection(direction: number): void {
     this.direction = direction > 0 ? 1 : direction < 0 ? -1 : 0;
+  }
+
+  setThrottle(input: number): void {
+    this.speedInput = input > 0 ? 1 : input < 0 ? -1 : 0;
   }
 
   toggleHint(): boolean {
@@ -212,7 +235,7 @@ export class MotorcycleSession {
     this.accumulator += Math.max(0, dtMs);
     let steps = 0;
     while (this.accumulator >= FRAME_MS && steps < 8) {
-      this.run.step(this.direction, this.cheats);
+      this.run.step(this.direction, this.cheats, this.speedInput);
       this.accumulator -= FRAME_MS;
       steps += 1;
       if (this.run.over) {

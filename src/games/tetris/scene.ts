@@ -20,8 +20,9 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { levelLabel } from "./levels";
+import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import {
   type ActivePiece,
   type CellType,
@@ -56,7 +57,6 @@ const TITLE_DEEP = MIX.deepNavy;
 const WELL = VGA.black;
 const GRID = MIX.deepGray;
 const GRID_MAJOR = MIX.inkMuted;
-const AIM = C.accent;
 const HINT = C.reward;
 
 /** VGA block faces: base colour plus a bevel highlight and shade. */
@@ -135,8 +135,8 @@ export class TetrisScene extends Phaser.Scene {
   private lastCount = 0;
 
   private readonly padHeld = new Map<string, { held: number; repeat: number }>();
-  private lastClick: { at: number; slot: number; column: number } | null = null;
-  private aim: { slot: number; column: number } | null = null;
+  private followColumn: number | null = null;
+  private lastDropAt = -Infinity;
 
   constructor(shell: GameShell, hooks: TetrisSceneHooks) {
     super("tetris");
@@ -265,6 +265,16 @@ export class TetrisScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.hintPlan = null;
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.hintPlan = null;
@@ -278,6 +288,26 @@ export class TetrisScene extends Phaser.Scene {
     this.hintPlan = null;
     this.session.previous();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.hintPlan = null;
+    this.session.cheatGoTo(index);
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleMode(): void {
@@ -358,27 +388,28 @@ export class TetrisScene extends Phaser.Scene {
     }
     const session = this.session;
     switch (event.code) {
-      case "ArrowLeft":
+      case "KeyA":
         session.perform({ type: "move", dx: -1 });
         event.preventDefault();
         break;
-      case "ArrowRight":
+      case "KeyD":
         session.perform({ type: "move", dx: 1 });
         event.preventDefault();
         break;
-      case "ArrowDown":
+      case "KeyS":
         session.perform({ type: "soft" });
         event.preventDefault();
         break;
-      case "ArrowUp":
-      case "KeyX":
+      case "KeyW":
+      case "KeyK":
         session.perform({ type: "rot", dir: 1 });
         event.preventDefault();
         break;
-      case "KeyZ":
+      case "KeyJ":
         session.perform({ type: "rot", dir: -1 });
         event.preventDefault();
         break;
+      case "KeyL":
       case "Space":
         event.preventDefault();
         if (session.over) this.restartLevel();
@@ -414,37 +445,43 @@ export class TetrisScene extends Phaser.Scene {
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) return;
     const slot = this.slotAt(pointer.x, pointer.y);
-    if (slot < 0) return;
+    if (slot !== 0) return;
     if (pointer.rightButtonDown()) {
       this.session.perform({ type: "rot", dir: 1 }, slot);
       return;
     }
-    const column = this.columnAt(slot, pointer.x);
-    const now = this.time.now;
-    const last = this.lastClick;
-    this.session.slideTo(slot, column);
-    if (last && last.slot === slot && last.column === column && now - last.at < 320) {
-      this.lastClick = null;
-      this.session.perform({ type: "hard" }, slot);
+    // Touch has no hover: a tap slides the piece and the pad handles drops.
+    if (pointer.wasTouch) {
+      this.session.slideTo(slot, this.columnAt(slot, pointer.x));
       return;
     }
-    this.lastClick = { at: now, slot, column };
-    if (pointer.event instanceof MouseEvent && pointer.event.shiftKey) {
-      this.session.perform({ type: "hard" }, slot);
-    }
+    // Left click hard drops at the column the piece already follows. The
+    // short guard keeps a double click from dropping the next piece too.
+    const now = this.time.now;
+    if (now - this.lastDropAt < 150) return;
+    this.lastDropAt = now;
+    this.session.perform({ type: "hard" }, slot);
   }
 
   private handlePointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) {
-      this.aim = null;
+      this.followColumn = null;
       return;
     }
+    if (pointer.wasTouch) return;
     const slot = this.slotAt(pointer.x, pointer.y);
-    this.aim = slot >= 0 ? { slot, column: this.columnAt(slot, pointer.x) } : null;
+    if (slot !== 0) {
+      this.followColumn = null;
+      return;
+    }
+    const column = this.columnAt(slot, pointer.x);
+    if (column === this.followColumn) return;
+    this.followColumn = column;
+    this.session.slideTo(slot, column);
   }
 
   private handlePointerOut(): void {
-    this.aim = null;
+    this.followColumn = null;
   }
 
   private handleWheel(
@@ -455,7 +492,7 @@ export class TetrisScene extends Phaser.Scene {
   ): void {
     if (this.shell.isPaused() || this.shell.isDialogOpen() || this.session.over) return;
     const slot = this.slotAt(pointer.x, pointer.y);
-    if (slot < 0) return;
+    if (slot !== 0) return;
     this.session.perform({ type: "rot", dir: dy > 0 ? 1 : -1 }, slot);
   }
 
@@ -764,9 +801,6 @@ export class TetrisScene extends Phaser.Scene {
     const cell = view.cell;
     graphics.clear();
 
-    const aim = this.aim;
-    if (aim && aim.slot === slot && player.piece) this.drawAim(graphics, view, aim.column);
-
     const clearing = player.clearing ? new Set(player.clearing) : null;
     const flashOn = clearing ? Math.floor(player.clearMs / 55) % 2 === 0 : false;
 
@@ -911,18 +945,6 @@ export class TetrisScene extends Phaser.Scene {
         graphics.fillRect(px + cell - arm, py + cell - tick, arm, tick);
         graphics.fillRect(px + cell - tick, py + cell - arm, tick, arm);
       }
-    }
-  }
-
-  private drawAim(
-    graphics: Phaser.GameObjects.Graphics,
-    view: BoardView,
-    column: number,
-  ): void {
-    const x = Math.round(view.left + column * view.cell + view.cell / 2);
-    graphics.fillStyle(AIM, 0.55);
-    for (let y = view.top + 2; y < view.top + ROWS * view.cell - 2; y += 6) {
-      graphics.fillRect(x, y, 1, 3);
     }
   }
 

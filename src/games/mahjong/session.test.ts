@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { allPairs } from "./logic";
 import { MahjongSession, type WinResult } from "./session";
 
+const KEY = "gamespace.v2.mahjong";
+
 describe("mahjong session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or win events while constructing", () => {
     let hud = 0;
     let wins = 0;
@@ -100,5 +107,35 @@ describe("mahjong session", () => {
     expect(session.tiles).toHaveLength(0);
     expect(session.score).toBeGreaterThan(0);
     expect(wins.at(-1)?.won).toBe(true);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 12, bestScore: 300, bestLevel: 11 }),
+    );
+    const session = new MahjongSession({}, () => 0);
+    expect(session.levelIndex).toBe(12);
+    expect(session.best).toBe(300);
+    session.load(30);
+    session.toggleInfinite();
+    expect(session.cheats.infinite).toBe(true);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.bestLevel).toBe(1);
+    expect(session.score).toBe(0);
+    expect(session.moves).toBe(0);
+    expect(session.cheats.infinite).toBe(false);
+    expect(session.over).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

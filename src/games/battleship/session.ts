@@ -273,9 +273,24 @@ export class BattleshipSession {
     this.reset();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.loadLevel(1);
+  }
+
   nextLevel(): void {
     if (this.online) return;
     this.loadLevel(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    if (this.online) return;
+    this.loadLevel(index);
+    this.cheated = true;
   }
 
   setMode(mode: GameMode): void {

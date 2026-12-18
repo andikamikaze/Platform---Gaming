@@ -98,6 +98,7 @@ export class ConnectFourSession {
   private streak = 0;
   private tallied = false;
   private assistedRound = false;
+  private practice = false;
   private hintCache: { key: number; col: number | null } = { key: -1, col: null };
   private threatCache: { key: number; map: ReturnType<typeof analyzeThreats> } | null = null;
   online: OnlineTurnRoom<OnlineConnectState, OnlineConnectAction> | null = null;
@@ -234,6 +235,7 @@ export class ConnectFourSession {
     this.skipAi = false;
     this.tallied = false;
     this.assistedRound = false;
+    this.practice = false;
     this.hintCache = { key: -1, col: null };
     this.threatCache = null;
   }
@@ -247,10 +249,29 @@ export class ConnectFourSession {
     this.events.onHud?.();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = { wins: 0, losses: 0, draws: 0 };
+    this.streak = 0;
+    this.cheats = { weak: false, threats: false, hint: false };
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     this.start(this.levelIndex + 1);
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the round never saves progress or bests. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.start(index);
+    this.practice = true;
   }
 
   /** Drops a disc for one seat. Returns false when the move is not legal. */
@@ -446,19 +467,20 @@ export class ConnectFourSession {
     this.tallied = true;
     const won = this.winner === 1;
     const draw = this.winner === 0;
-    const assisted = this.assistedRound || this.cheats.weak || this.cheats.hint || this.cheats.threats;
+    const assisted =
+      this.practice || this.assistedRound || this.cheats.weak || this.cheats.hint || this.cheats.threats;
     if (draw) this.score.draws += 1;
     else if (won) this.score.wins += 1;
     else this.score.losses += 1;
 
-    this.streak = won ? this.streak + 1 : 0;
-    const nextUnlocked = won && this.levelIndex >= this.progress.unlocked;
-    if (won) {
+    if (!this.practice) this.streak = won ? this.streak + 1 : 0;
+    const nextUnlocked = !this.practice && won && this.levelIndex >= this.progress.unlocked;
+    if (won && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       if (!assisted) this.progress.bestStreak = Math.max(this.progress.bestStreak, this.streak);
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onRoundEnd?.({
@@ -468,7 +490,7 @@ export class ConnectFourSession {
       draw,
       assisted,
       nextUnlocked,
-      campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
+      campaignComplete: won && !this.practice && this.levelIndex === CAMPAIGN_LEVELS,
       score: { ...this.score },
     });
   }

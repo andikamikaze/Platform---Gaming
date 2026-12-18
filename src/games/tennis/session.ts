@@ -232,6 +232,7 @@ export class TennisSession {
   private progress: TennisProgress;
   private variation = 0;
   private seq = 0;
+  private practice = false;
   private readonly events: TennisEvents;
   private readonly random: () => number;
 
@@ -372,10 +373,20 @@ export class TennisSession {
     this.levelIndex = clampLevel(index);
     this.level = levelConfig(this.levelIndex, this.variation);
     this.state = this.createMatch(this.levelIndex, this.level);
+    this.practice = false;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.variation = 0;
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -388,6 +399,13 @@ export class TennisSession {
     if (index < 1) return false;
     this.load(index);
     this.events.onHud?.();
+    return true;
+  }
+
+  /** Loads any level for practice; the match never changes saved progress. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
     return true;
   }
 
@@ -759,7 +777,7 @@ export class TennisSession {
     st.phase = "over";
     const won = w === 0;
     let best = false;
-    if (won) {
+    if (won && !this.practice) {
       const next = this.levelIndex + 1;
       if (next > this.progress.best) {
         this.progress.best = next;

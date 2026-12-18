@@ -12,6 +12,7 @@ import {
   inWall,
   killSnake,
   mulberry32,
+  respawnBots,
   segs,
   stepMatch,
   type MatchState,
@@ -195,6 +196,31 @@ describe("snakes-io logic", () => {
     checkEnd(state);
     expect(state.status).toBe("over");
     expect(state.winner).not.toBe(PLAYER_SEAT);
+  });
+
+  it("keeps a survival match running at the target and ends it when the player dies", () => {
+    const state = createMatch(levelFor({ target: 20 }), 1, { survival: true, tier: 3 });
+    const me = state.snakes[PLAYER_SEAT];
+    if (!me) throw new Error("missing player");
+    me.len = 24 * SEG;
+    checkEnd(state);
+    expect(state.status).toBe("running");
+
+    killSnake(state, me);
+    checkEnd(state);
+    expect(state.status).toBe("over");
+    expect(state.reason).toBe("You were eliminated.");
+  });
+
+  it("respawns dead bots with higher stats on a higher survival tier", () => {
+    const state = createMatch(levelFor(), 1, { survival: true, tier: 1 });
+    const bots = state.snakes.filter((snake) => snake.ai);
+    const speedBefore = bots[0]?.speed ?? 0;
+    for (const bot of bots) killSnake(state, bot);
+    expect(respawnBots(state, 12)).toBe(bots.length);
+    expect(bots.every((bot) => bot.alive)).toBe(true);
+    expect(bots[0]?.speed ?? 0).toBeGreaterThan(speedBefore);
+    expect(state.tier).toBe(12);
   });
 
   it("drops orange orbs along a dead snake", () => {

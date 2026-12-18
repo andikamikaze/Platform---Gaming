@@ -1,227 +1,180 @@
 import { describe, expect, it } from "vitest";
 import {
-  BASE_SPEED,
-  HIT_RADIUS,
-  MAX_SHIP_X,
-  MAX_SPEED,
-  SHIP_SPEED,
-  SHIP_Y,
-  VIEW_H,
-  type ShipLevelDef,
-  type ShipRun,
-  botInput,
-  configFromDef,
-  createCampaignRun,
-  isLevelSolvable,
-  levelProblems,
-  levelSeed,
-  modEffects,
-  mulberry32,
-  simulateReferenceRun,
-  spawnCampaignObstacle,
-  stepCampaign,
+  FIXED_DT,
+  START_CLOCK,
+  acceptOffer,
+  cargoSpec,
+  checkBerth,
+  clockLabel,
+  createShip,
+  darkness,
+  generateOffers,
+  isNight,
+  payoutFor,
+  shipDraft,
+  shipKnots,
+  shipSpeed,
+  stepShip,
+  upgradeCost,
+  weatherAt,
+  type ShipState,
+  type StepContext,
 } from "./logic";
-import { levelConfig } from "./levels";
+import { WORLD } from "./world";
 
-function baseDef(): ShipLevelDef {
-  return {
-    id: 1,
-    name: "Test Waters",
-    target: { score: 40 },
-    timeLimitSec: 30,
-    traffic: { spawnSec: 1, coinPct: 30, spreadMin: 0.1, spreadMax: 0.9 },
-    speedMul: 1,
-    speedRamp: 0.01,
-    lives: 3,
-    mods: [],
-    note: "Test mission.",
-  };
+const OPEN = { x: 2300, y: 2150 };
+
+function context(): StepContext {
+  return { world: WORLD, weather: weatherAt(START_CLOCK, 991), elapsed: 1, traffic: [] };
 }
 
-/** A run with spawning disabled so collision tests stay deterministic. */
-function quietRun(level: number = 1): ShipRun {
-  const run = createCampaignRun(levelConfig(level), level);
-  run.cfg.spawnSec = 999;
-  run.obstacles = [];
-  return run;
+function advance(ship: ShipState, seconds: number, input = { left: false, right: false }, ctx = context()): void {
+  const steps = Math.round(seconds / FIXED_DT);
+  for (let i = 0; i < steps; i += 1) stepShip(ship, FIXED_DT, input, ctx);
 }
 
-describe("ship simulator rules", () => {
-  it("keeps the seeded RNG deterministic and level seeds stable", () => {
-    const a = mulberry32(42);
-    const b = mulberry32(42);
-    const first = [a(), a(), a()];
-    const second = [b(), b(), b()];
-    expect(first).toEqual(second);
-    expect(first[0]).not.toBe(mulberry32(43)());
-    expect(levelSeed(7)).toBe(levelSeed(7));
-    expect(levelSeed(7)).not.toBe(levelSeed(8));
+describe("ship physics", () => {
+  it("spools the telegraph gradually and builds real speed", () => {
+    const ship = createShip(OPEN.x, OPEN.y, 0);
+    ship.order = 4;
+    advance(ship, 2);
+    const early = shipSpeed(ship);
+    advance(ship, 12);
+    expect(shipSpeed(ship)).toBeGreaterThan(early);
+    expect(shipKnots(ship)).toBeGreaterThan(3);
+    expect(ship.power).toBeGreaterThan(0.9);
   });
 
-  it("applies the legacy modifier effects", () => {
-    expect(modEffects()).toEqual({ coinValue: 20, shipSpeed: SHIP_SPEED, hitRadius: HIT_RADIUS });
-    expect(modEffects(["gold"]).coinValue).toBe(30);
-    expect(modEffects(["tailwind"]).shipSpeed).toBe(0.92);
-    expect(modEffects(["heavy"]).hitRadius).toBe(42);
-    expect(modEffects(["gold", "heavy"])).toMatchObject({ coinValue: 30, hitRadius: 42 });
+  it("keeps momentum after the engine is ordered to stop", () => {
+    const ship = createShip(OPEN.x, OPEN.y, 0);
+    ship.order = 4;
+    advance(ship, 14);
+    const cruise = shipSpeed(ship);
+    ship.order = 0;
+    advance(ship, 1);
+    expect(shipSpeed(ship)).toBeGreaterThan(cruise * 0.6);
   });
 
-  it("derives run tuning from a level definition", () => {
-    const def = baseDef();
-    const cfg = configFromDef(def);
-    expect(cfg.targetScore).toBe(40);
-    expect(cfg.baseSpeed).toBeCloseTo(BASE_SPEED);
-    expect(cfg.maxSpeed).toBeCloseTo(Math.min(MAX_SPEED, BASE_SPEED + 0.85));
-    expect(cfg.lives).toBe(3);
-    expect(createCampaignRun(def, 3).shipX).toBe(0.5);
+  it("sails astern with a negative forward speed", () => {
+    const ship = createShip(OPEN.x, OPEN.y, 0);
+    ship.order = -2;
+    advance(ship, 12);
+    expect(ship.vx).toBeLessThan(0);
   });
 
-  it("spawns deterministically, adds survival score and speeds up", () => {
-    const first = createCampaignRun(levelConfig(1), 1);
-    const second = createCampaignRun(levelConfig(1), 1);
-    first.cfg.spawnSec = 999;
-    second.cfg.spawnSec = 999;
-    for (let i = 0; i < 5; i += 1) {
-      spawnCampaignObstacle(first);
-      spawnCampaignObstacle(second);
-    }
-    expect(first.obstacles).toEqual(second.obstacles);
-    expect(first.score).toBe(5);
-    expect(first.nextObstacleId).toBe(5);
-    expect(first.speed).toBeGreaterThan(first.cfg.baseSpeed);
-    expect(first.speed).toBeLessThanOrEqual(first.cfg.maxSpeed);
+  it("turns only while water flows past the rudder", () => {
+    const still = createShip(OPEN.x, OPEN.y, 0);
+    advance(still, 3, { left: false, right: true });
+    expect(Math.abs(still.heading)).toBeLessThan(0.02);
+
+    const moving = createShip(OPEN.x, OPEN.y, 0);
+    moving.order = 3;
+    advance(moving, 6);
+    const before = moving.heading;
+    advance(moving, 6, { left: false, right: true });
+    expect(moving.heading).toBeGreaterThan(before + 0.05);
   });
 
-  it("steers the ship and keeps it inside the sea", () => {
-    const run = quietRun();
-    stepCampaign(run, 0.1, { left: false, right: true });
-    expect(run.shipX).toBeCloseTo(0.58);
-    stepCampaign(run, 0.1, { left: true, right: false });
-    expect(run.shipX).toBeCloseTo(0.5);
-    run.shipX = 0.94;
-    stepCampaign(run, 0.1, { left: false, right: true });
-    expect(run.shipX).toBe(MAX_SHIP_X);
+  it("grounds on an island and damages the hull when driven fast", () => {
+    const island = WORLD.islands[0]!;
+    const ship = createShip(island.cx, island.cy, 0);
+    ship.vx = 25;
+    const report = stepShip(ship, FIXED_DT, { left: false, right: false }, context());
+    expect(report.grounded).toBe(true);
+    expect(ship.hull).toBeLessThan(100);
   });
 
-  it("loses a life when a rock hits and ends after the last life", () => {
-    const run = quietRun();
-    run.obstacles = [{ id: 1, x: run.shipX, y: SHIP_Y / VIEW_H, type: "rock" }];
-    stepCampaign(run, 1 / 60);
-    expect(run.lives).toBe(2);
-    expect(run.obstacles).toHaveLength(0);
-    expect(run.isGameOver).toBe(false);
-
-    run.lives = 1;
-    run.obstacles = [{ id: 2, x: run.shipX, y: SHIP_Y / VIEW_H, type: "rock" }];
-    stepCampaign(run, 1 / 60);
-    expect(run.lives).toBe(0);
-    expect(run.isGameOver).toBe(true);
+  it("damages the hull when ramming a breakwater", () => {
+    const arm = WORLD.ports[0]!.breakwaters[0]!;
+    const mx = (arm.ax + arm.bx) / 2;
+    const my = (arm.ay + arm.by) / 2;
+    const dx = arm.bx - arm.ax;
+    const dy = arm.by - arm.ay;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    const ship = createShip(mx + nx * 20, my + ny * 20, Math.atan2(-ny, -nx));
+    ship.vx = -nx * 30;
+    ship.vy = -ny * 30;
+    let impact = 0;
+    for (let i = 0; i < 30; i += 1) impact = Math.max(impact, stepShip(ship, FIXED_DT, { left: false, right: false }, context()).impact);
+    expect(impact).toBeGreaterThan(0);
+    expect(ship.hull).toBeLessThan(100);
   });
 
-  it("collects coins for the level coin value", () => {
-    const run = quietRun();
-    run.obstacles = [{ id: 1, x: run.shipX, y: SHIP_Y / VIEW_H, type: "coin" }];
-    stepCampaign(run, 1 / 60);
-    expect(run.score).toBe(20);
-    expect(run.coins).toBe(1);
+  it("grows the draft with cargo", () => {
+    const light = createShip(OPEN.x, OPEN.y, 0);
+    const loaded = createShip(OPEN.x, OPEN.y, 0);
+    loaded.cargoTons = 400;
+    expect(shipDraft(loaded)).toBeGreaterThan(shipDraft(light));
+  });
+});
 
-    const gold = quietRun(4);
-    gold.obstacles = [{ id: 1, x: gold.shipX, y: SHIP_Y / VIEW_H, type: "coin" }];
-    stepCampaign(gold, 1 / 60);
-    expect(gold.score).toBe(30);
+describe("berthing", () => {
+  it("accepts a slow, aligned ship inside the berth box", () => {
+    const berth = WORLD.ports[0]!.berths[0]!;
+    const ship = createShip(berth.x, berth.y, berth.angle);
+    expect(checkBerth(berth, ship).ok).toBe(true);
+    ship.vx = 10;
+    expect(checkBerth(berth, ship).speedOk).toBe(false);
+    ship.vx = 0;
+    ship.heading = berth.angle + Math.PI / 2;
+    expect(checkBerth(berth, ship).angleOk).toBe(false);
+  });
+});
+
+describe("weather & clock", () => {
+  it("is deterministic for a clock value and seed", () => {
+    expect(weatherAt(120, 7)).toEqual(weatherAt(120, 7));
+    const a = weatherAt(0, 3);
+    expect(a.waveHeight).toBeGreaterThan(0);
+    expect(a.waveHeight).toBeLessThanOrEqual(1);
+    expect(["clear", "cloudy", "fog", "rain", "storm"]).toContain(a.state);
   });
 
-  it("wins at the target score and loses when the clock expires", () => {
-    const win = quietRun();
-    win.score = win.cfg.targetScore - 1;
-    win.obstacles = [{ id: 1, x: win.shipX, y: SHIP_Y / VIEW_H, type: "coin" }];
-    stepCampaign(win, 1 / 60);
-    expect(win.isWin).toBe(true);
-    expect(win.isGameOver).toBe(false);
-
-    const timeout = quietRun();
-    timeout.elapsed = timeout.cfg.timeLimit - 0.001;
-    stepCampaign(timeout, 1 / 60);
-    expect(timeout.isGameOver).toBe(true);
-    expect(timeout.isWin).toBe(false);
+  it("labels the clock with day names", () => {
+    expect(clockLabel(0)).toBe("Sen 00:00");
+    expect(clockLabel(6 * 60)).toBe("Sen 06:00");
+    expect(clockLabel(1440 + 75)).toBe("Sel 01:15");
   });
 
-  it("ignores the target for reference runs and freezes when paused", () => {
-    const run = quietRun();
-    run.ignoreTarget = true;
-    run.score = run.cfg.targetScore + 10;
-    stepCampaign(run, 1 / 60);
-    expect(run.isWin).toBe(false);
-
-    const paused = quietRun();
-    paused.paused = true;
-    const x = paused.shipX;
-    stepCampaign(paused, 0.1, { left: false, right: true });
-    expect(paused.shipX).toBe(x);
-    expect(paused.elapsed).toBe(0);
+  it("knows when it is night and how dark", () => {
+    expect(isNight(0)).toBe(true);
+    expect(isNight(12 * 60)).toBe(false);
+    expect(isNight(20 * 60)).toBe(true);
+    expect(darkness(0)).toBeGreaterThan(darkness(12 * 60));
+    expect(darkness(12 * 60)).toBeLessThan(0.2);
   });
+});
 
-  it("steers the reference bot away from an imminent rock", () => {
-    const run = quietRun();
-    run.obstacles = [{ id: 1, x: run.shipX, y: SHIP_Y / VIEW_H - 0.05, type: "rock" }];
-    const input = botInput(run);
-    expect(input.left || input.right).toBe(true);
-    expect(input.left && input.right).toBe(false);
-  });
-
-  it("clears the legacy campaign with the reference bot", () => {
-    const first = simulateReferenceRun(levelConfig(1), 1);
-    const second = simulateReferenceRun(levelConfig(1), 1);
-    expect(first).toEqual(second);
-    expect(first.cleared).toBe(true);
-    expect(first.lives).toBeGreaterThan(0);
-    expect(first.score).toBeGreaterThanOrEqual(first.target);
-    expect(simulateReferenceRun(levelConfig(100), 100).cleared).toBe(true);
-  });
-
-  it("matches the legacy reference-run results exactly", () => {
-    /* Fixtures computed with Gaming/ship-simulator.js TEST.simulateReferenceRun. */
-    const fixtures = [
-      { level: 1, score: 40, target: 40, lives: 3, coins: 1, elapsed: 22 },
-      { level: 50, score: 200, target: 200, lives: 3, coins: 8, elapsed: 27.283333333333065 },
-      { level: 100, score: 361, target: 350, lives: 3, coins: 14, elapsed: 39.99999999999901 },
-      { level: 101, score: 174, target: 160, lives: 3, coins: 7, elapsed: 25.449999999999836 },
-    ];
-    for (const fixture of fixtures) {
-      const label = String(fixture.level);
-      const run = simulateReferenceRun(levelConfig(fixture.level), fixture.level);
-      expect(run.cleared, label).toBe(true);
-      expect(run.score, label).toBe(fixture.score);
-      expect(run.target, label).toBe(fixture.target);
-      expect(run.lives, label).toBe(fixture.lives);
-      expect(run.coins, label).toBe(fixture.coins);
-      expect(run.elapsed, label).toBeCloseTo(fixture.elapsed, 9);
+describe("contracts & economy", () => {
+  it("generates stable, payable offers that never target the offering port", () => {
+    const a = generateOffers(WORLD, "merak", 6 * 60, 0);
+    const b = generateOffers(WORLD, "merak", 6 * 60, 0);
+    expect(a).toEqual(b);
+    expect(a.length).toBe(3);
+    for (const offer of a) {
+      expect(offer.toPort).not.toBe("merak");
+      expect(offer.reward).toBeGreaterThan(0);
+      expect(offer.distance).toBeGreaterThan(0);
+      expect(cargoSpec(offer.cargo).name.length).toBeGreaterThan(0);
     }
   });
 
-  it("reports structural problems and rejects impossible missions", () => {
-    expect(levelProblems(baseDef())).toEqual([]);
-    const broken: ShipLevelDef = {
-      ...baseDef(),
-      id: 0,
-      name: " ",
-      target: { score: 0 },
-      timeLimitSec: 5,
-      traffic: { spawnSec: 0, coinPct: 150, spreadMin: 0.9, spreadMax: 0.1 },
-      speedMul: 0,
-      speedRamp: -1,
-      lives: 0,
-      mods: ["storm" as ShipLevelDef["mods"][number]],
-    };
-    expect(levelProblems(broken).length).toBeGreaterThan(5);
+  it("pays less for late or damaged cargo", () => {
+    const offer = generateOffers(WORLD, "merak", 6 * 60, 0)[0]!;
+    const contract = acceptOffer(offer, 0, 1);
+    const clean = payoutFor(contract, contract.deadlineAt - 10, 1);
+    const late = payoutFor(contract, contract.deadlineAt + 120, 1);
+    const damaged = payoutFor(contract, contract.deadlineAt - 10, 0.4);
+    expect(clean.onTime).toBe(true);
+    expect(late.onTime).toBe(false);
+    expect(late.totalPay).toBeLessThan(clean.totalPay);
+    expect(damaged.totalPay).toBeLessThan(clean.totalPay);
+  });
 
-    const impossible: ShipLevelDef = {
-      ...baseDef(),
-      target: { score: 100000 },
-      timeLimitSec: 10,
-    };
-    expect(simulateReferenceRun(impossible, 1).cleared).toBe(false);
-    expect(isLevelSolvable(impossible)).toBe(false);
-    expect(isLevelSolvable(levelConfig(1))).toBe(true);
+  it("makes each upgrade level pricier", () => {
+    expect(upgradeCost("engine", 1)).toBeGreaterThan(upgradeCost("engine", 0));
+    expect(upgradeCost("engine", 3)).toBeGreaterThan(upgradeCost("engine", 2));
   });
 });

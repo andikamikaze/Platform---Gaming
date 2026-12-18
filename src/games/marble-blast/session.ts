@@ -48,6 +48,7 @@ export class MarbleBlastSession {
   private readonly events: MarbleSessionEvents;
   private resultSent = false;
   private clearHandled = false;
+  private practice = false;
 
   constructor(events: MarbleSessionEvents = {}) {
     this.events = events;
@@ -86,6 +87,7 @@ export class MarbleBlastSession {
     this.model = createModel(rulesOf(this.level), this.levelIndex, levelSeed(this.levelIndex));
     this.resultSent = false;
     this.clearHandled = false;
+    this.practice = false;
   }
 
   restart(): void {
@@ -93,8 +95,24 @@ export class MarbleBlastSession {
     this.events.onHud?.();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
+    this.model.cheated = true;
     this.events.onHud?.();
   }
 
@@ -140,6 +158,7 @@ export class MarbleBlastSession {
   }
 
   private saveLevelClear(): void {
+    if (this.practice) return;
     const nextUnlock = Math.max(this.progress.unlocked, this.levelIndex + 1);
     const nextBest = this.model.cheated
       ? this.progress.bestScore
@@ -154,7 +173,7 @@ export class MarbleBlastSession {
     if (this.resultSent) return;
     this.resultSent = true;
     let best = false;
-    if (!this.model.cheated && this.model.score > this.progress.bestScore) {
+    if (!this.practice && !this.model.cheated && this.model.score > this.progress.bestScore) {
       this.progress = { ...this.progress, bestScore: this.model.score };
       saveProgress(this.progress);
       best = true;

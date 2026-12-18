@@ -521,21 +521,21 @@ const CARTRIDGES: Record<string, Cartridge> = {
     prop: VGA.gray,
     text: VGA.white,
   },
-  "cat-crash": {
+  "angry-birds": {
     field: VGA.navy,
     fieldDeep: MIX.deepNavy,
     surface: VGA.green,
     surfaceDeep: MIX.deepGreen,
     ink: VGA.black,
     paper: VGA.white,
-    accent: VGA.cyan,
-    rival: VGA.magenta,
+    accent: VGA.yellow,
+    rival: VGA.green,
     danger: VGA.red,
     reward: VGA.yellow,
     prop: VGA.gray,
     text: VGA.white,
   },
-  "sprout-defense": {
+  "plants-vs-zombies": {
     field: VGA.green,
     fieldDeep: MIX.deepGreen,
     surface: MIX.deepOlive,
@@ -1473,7 +1473,7 @@ const CARTRIDGES: Record<string, Cartridge> = {
     prop: VGA.gray,
     text: VGA.white,
   },
-  "atom-merge": {
+  "shape-merge": {
     field: VGA.black,
     fieldDeep: MIX.night,
     surface: VGA.silver,
@@ -2703,6 +2703,20 @@ const CARTRIDGES: Record<string, Cartridge> = {
     danger: VGA.maroon,
     reward: VGA.yellow,
     prop: VGA.gray,
+    text: VGA.white,
+  },
+  "flappy-bird": {
+    field: VGA.cyan,
+    fieldDeep: VGA.teal,
+    surface: VGA.green,
+    surfaceDeep: MIX.deepGreen,
+    ink: VGA.black,
+    paper: VGA.white,
+    accent: VGA.yellow,
+    rival: VGA.red,
+    danger: VGA.maroon,
+    reward: VGA.lime,
+    prop: MIX.brown,
     text: VGA.white,
   },
 };

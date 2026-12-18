@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { FLY_SECONDS, MIN_GAP, largestGap, norm } from "./logic";
 import { KnifeThrowSession, type KnifeThrowEvents, type KnifeThrowResult } from "./session";
+
+const STORAGE_KEY = "gamespace.v2.knife-throw";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 /** Advances the session in fixed sub-steps like the scene's frame loop. */
 function step(session: KnifeThrowSession, seconds: number): void {
@@ -175,5 +182,30 @@ describe("knife-throw session", () => {
     expect(session.stuckCount).toBe(15);
     expect(session.hold).toBe(true);
     expect(session.banner).toBe("LEVEL 100 CLEAR! ENDLESS UNLOCKED");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ schema: 1, unlocked: 8, bestScore: 40 }),
+    );
+    const session = new KnifeThrowSession();
+    expect(session.levelIndex).toBe(8);
+    expect(session.unlocked).toBe(8);
+    session.score = 5;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.lives).toBe(3);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

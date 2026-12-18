@@ -31,6 +31,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   CITIES,
@@ -281,10 +282,37 @@ export class TruckEmpireScene extends Phaser.Scene {
     this.sync(true);
   }
 
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.sync(true);
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
     this.sync(true);
+  }
+
+  /** Loads an arbitrary level for practice; progress and best money are never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.start(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.sync(true);
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(kind: CheatKind): void {

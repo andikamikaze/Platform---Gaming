@@ -155,6 +155,20 @@ export class MilitarySession {
     this.start(this.levelIndex + 1);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+  }
+
+  /** Loads any level for practice; progress, best and unlocks are never saved. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.state.cheated = true;
+    this.events.onHud?.();
+  }
+
   /** Real-time clock: accumulates milliseconds and steps whole seconds. */
   tick(dtMs: number): void {
     if (this.paused || this.state.over) return;

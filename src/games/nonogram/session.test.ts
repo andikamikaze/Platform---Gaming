@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { MAX_MISTAKES, NonogramSession } from "./session";
+
+const KEY = "gamespace.v2.nonogram";
 
 function firstCell(session: NonogramSession, wanted: 0 | 1): { x: number; y: number } {
   for (let y = 0; y < session.height; y += 1) {
@@ -11,6 +14,10 @@ function firstCell(session: NonogramSession, wanted: 0 | 1): { x: number; y: num
 }
 
 describe("nonogram session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("fills correct cells, clears marks and never wins on a wrong fill", () => {
     const session = new NonogramSession();
     const good = firstCell(session, 1);
@@ -121,5 +128,40 @@ describe("nonogram session", () => {
     session.resetTime();
     expect(session.timeSec).toBe(0);
     expect(session.cheated).toBe(true);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 9,
+        bestLevel: 8,
+        best: { "8": { score: 500, timeSec: 30, mistakes: 1 } },
+      }),
+    );
+    const session = new NonogramSession({}, () => 0);
+    expect(session.levelIndex).toBe(9);
+    expect(session.bestLevel).toBe(8);
+    session.solvePicture();
+    expect(session.phase).toBe("won");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.best).toBeNull();
+    expect(session.phase).toBe("playing");
+    expect(session.mistakes).toBe(0);
+    expect(session.filledCount).toBe(0);
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      best?: Record<string, unknown>;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

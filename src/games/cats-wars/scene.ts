@@ -6,6 +6,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import { icon } from "../../app/components/icon";
 import {
   DITHER,
   MIX,
@@ -27,6 +28,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   H,
   TEAMS,
@@ -238,6 +240,7 @@ export class CatsWarsScene extends Phaser.Scene {
   private aimG: Phaser.GameObjects.Graphics | null = null;
   private plateG: Phaser.GameObjects.Graphics | null = null;
   private frameG: Phaser.GameObjects.Graphics | null = null;
+  private weaponsButton: HTMLElement | null = null;
   private bannerText: Phaser.GameObjects.Text | null = null;
   private windText: Phaser.GameObjects.Text | null = null;
 
@@ -269,6 +272,12 @@ export class CatsWarsScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(DESK);
+
+    // Screen-space OS frame stays crisp by drawing in screen space. It is
+    // created before the world so its filled bevel plate stays *behind* the
+    // battlefield instead of covering it.
+    this.frameG = this.add.graphics();
+
     const world = this.add.container(0, 0);
     this.world = world;
 
@@ -311,9 +320,6 @@ export class CatsWarsScene extends Phaser.Scene {
       .setOrigin(1, 0);
     world.add([this.bannerText, this.windText]);
 
-    // Screen-space OS frame drawn after the world, so it stays crisp.
-    this.frameG = this.add.graphics();
-
     this.padVisible = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.shell.setPadsVisible(this.padVisible);
 
@@ -322,7 +328,24 @@ export class CatsWarsScene extends Phaser.Scene {
     this.scale.on("resize", this.layout, this);
     this.updateHud();
 
+    // In-game arsenal button, overlaid on the battlefield (same dialog as Tab).
+    this.weaponsButton = h(
+      "button",
+      {
+        class: "shell-button stage-weapons",
+        type: "button",
+        title: "Senjata (Tab)",
+        "aria-label": "Senjata",
+        onclick: () => this.openWeapons(),
+      },
+      h("span", { class: "stage-weapons-icon" }, icon("backpack")),
+      h("span", { text: "Senjata" }),
+    );
+    this.shell.viewport.append(this.weaponsButton);
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.weaponsButton?.remove();
+      this.weaponsButton = null;
       this.scale.off("resize", this.layout, this);
       this.input.off("pointerdown", this.handlePointerDown, this);
       this.input.off("pointerup", this.handlePointerUp, this);
@@ -366,6 +389,13 @@ export class CatsWarsScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
@@ -380,8 +410,20 @@ export class CatsWarsScene extends Phaser.Scene {
 
   loadLevel(index: number): void {
     this.closeDialogs();
-    this.session.goTo(index);
+    if (!this.session.cheatGoTo(index)) return;
     this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   refreshHud(): void {
@@ -1190,7 +1232,9 @@ export class CatsWarsScene extends Phaser.Scene {
 
   /* ------------------------------- dialogs ------------------------------- */
 
-  private openWeapons(): void {
+  /** Opens the arsenal dialog: Tab key, pad button and the in-game button. */
+  openWeapons(): void {
+    if (this.frozen()) return;
     this.resetCharge();
     const state = this.session.state;
     const team = state.turnTeam;
@@ -1210,7 +1254,7 @@ export class CatsWarsScene extends Phaser.Scene {
       grid.append(button);
     });
     this.shell.showDialog("weapons", {
-      title: `Weapons \u00b7 ${TEAMS[team]?.name ?? "Team"} \u00b7 line ${WEAPONS[state.weapon]?.line ?? 1}`,
+      title: `Weapons \u00b7 ${TEAMS[team]?.name ?? "Team"} \u00b7 ${WEAPONS.length} weapons \u00b7 line ${WEAPONS[state.weapon]?.line ?? 1}/12`,
       wide: true,
       body: grid,
       actions: [{ label: "Close" }],

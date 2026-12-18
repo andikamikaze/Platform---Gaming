@@ -6,7 +6,7 @@
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { HEROES, HERO_IDS } from "./logic";
 import { MiniBattleRoyaleScene } from "./scene";
@@ -31,6 +31,10 @@ class MiniBattleRoyaleGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -76,14 +80,6 @@ class MiniBattleRoyaleGame implements GameInstance {
           ]),
           cheatSection("heroes", "Hero", heroControls),
           cheatSection("match", "Match", [
-            cheatAction("prev", "Level sebelumnya", () => {
-              this.scene.previousLevel();
-              this.shell.hideDialog("cheats");
-            }),
-            cheatAction("next", "Level berikutnya", () => {
-              this.scene.nextLevel();
-              this.shell.hideDialog("cheats");
-            }),
             cheatAction("info", "Info pertandingan", () => {
               this.scene.openInfo();
               this.shell.hideDialog("cheats");
@@ -96,6 +92,10 @@ class MiniBattleRoyaleGame implements GameInstance {
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}

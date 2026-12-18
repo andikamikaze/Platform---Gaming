@@ -222,6 +222,17 @@ export class ChompSession {
     this.events.onHud?.();
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = { wins: 0, losses: 0 };
+    this.streak = 0;
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     this.setup(this.levelIndex + 1);

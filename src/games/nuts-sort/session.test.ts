@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { legalMoves, solve } from "./logic";
 import { NutsSortSession } from "./session";
 
@@ -15,6 +16,10 @@ function playLevelOne(): NutsSortSession {
 }
 
 describe("nuts sort session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("places and undoes back to the exact board", () => {
     const session = new NutsSortSession({}, () => 0);
     const before = session.bolts.map((bolt) => [...bolt]);
@@ -77,5 +82,33 @@ describe("nuts sort session", () => {
     session.setClockPaused(false);
     clock = 31_000;
     expect(session.timeSec).toBe(2);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.nuts-sort",
+      JSON.stringify({ schema: 1, unlocked: 9, stars: { 3: 3 }, bestMoves: { 3: 12 } }),
+    );
+    const session = new NutsSortSession({}, () => 0);
+    expect(session.levelIndex).toBe(9);
+    expect(session.hintsLeft).toBe(3);
+    session.hint();
+    expect(session.hintsLeft).toBe(2);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.moves).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.history).toEqual([]);
+    expect(session.bestMoves).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.nuts-sort") ?? "{}") as {
+      unlocked?: number;
+      stars?: object;
+      bestMoves?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.stars).toEqual({});
+    expect(stored.bestMoves).toEqual({});
   });
 });

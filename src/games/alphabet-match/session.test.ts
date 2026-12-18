@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { letterForWord, wordFor } from "./logic";
 import { AlphabetMatchSession } from "./session";
 
 describe("alphabet-match session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("selects a letter and matches its picture", () => {
     const session = new AlphabetMatchSession();
     expect(session.levelIndex).toBe(1);
@@ -90,5 +95,31 @@ describe("alphabet-match session", () => {
     expect(session.levelIndex).toBe(2);
     expect(session.score).toBe(2);
     expect(session.matchedCount).toBe(0);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.alphabet-match",
+      JSON.stringify({ schema: 1, bestLevel: 7, bestScore: 90, seenHelp: true }),
+    );
+    const session = new AlphabetMatchSession();
+    expect(session.levelIndex).toBe(7);
+    session.cheatClear();
+    expect(session.score).toBeGreaterThan(0);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.score).toBe(0);
+    expect(session.misses).toBe(0);
+    expect(session.matchedCount).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.alphabet-match") ?? "{}") as {
+      bestLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.bestLevel).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

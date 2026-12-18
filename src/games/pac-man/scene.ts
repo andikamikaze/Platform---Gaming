@@ -1,10 +1,11 @@
 /*
- * Phaser view for Pac Man. Rules, ghost AI and campaign state live in
- * logic.ts and session.ts; this file draws the maze and actors inside a
- * retro OS 9x window and turns keyboard, pointer and touch-pad input into
- * session actions.
+ * Phaser view for PAC-MAN. Rules, ghost AI and campaign state live in
+ * logic.ts and session.ts; this file draws the arcade screen (HUD, maze,
+ * actors, status line) inside the shared OS 9x game shell and turns keyboard,
+ * pointer and touch-pad input into session actions.
  */
 import Phaser from "phaser";
+import { tokenColor, type TokenName } from "../../assets/tokens";
 import { h } from "../../app/dom";
 import {
   DITHER,
@@ -14,9 +15,7 @@ import {
   cartridge,
   ditherFill,
   fillPolygon,
-  hardShadow,
   hex,
-  patternTexture,
   pixelEllipse,
   pixelRect,
   pixelTextStyle,
@@ -25,21 +24,35 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { COLS, DIRS, GHOST_DEFS, ROWS, ROTATION, type Dir, floatPos } from "./logic";
 import { CAMPAIGN_LEVELS, levelLabel } from "./levels";
 import { type CheatKey, PacSession, type PacGhost, type PacResult } from "./session";
 
 const C = cartridge("pac-man");
 
-/* Desktop teal, silver application chrome, black wells: the OS 9x frame. */
-const DESK = VGA.teal;
-const DESK_DEEP = MIX.deepTeal;
-const CHROME = VGA.silver;
-const CHROME_LIGHT = VGA.white;
-const CHROME_DARK = MIX.inkMuted;
-const TITLE = VGA.navy;
-const TITLE_DEEP = MIX.deepNavy;
+/* Platform chrome follows the active theme. Arcade art keeps the VGA set. */
+interface Chrome {
+  window: number;
+  windowLight: number;
+  windowDark: number;
+}
+
+function readChrome(): Chrome {
+  const theme =
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
+      ? "dark"
+      : "light";
+  const read = (name: TokenName, fallback: number): number => tokenColor(name, theme) ?? fallback;
+  return {
+    window: read("color-window", VGA.silver),
+    windowLight: read("color-bevel-light", VGA.white),
+    windowDark: read("color-bevel-dark", MIX.inkMuted),
+  };
+}
+
 const WELL = VGA.black;
+const SCREEN = VGA.black;
 
 /* Maze: navy blocks with a lit top-left bevel and a deep bottom-right one. */
 const WALL = VGA.navy;
@@ -66,18 +79,6 @@ const GHOST_SKINS: ReadonlyArray<{ base: number; shade: number }> = [
   { base: VGA.yellow, shade: VGA.olive },
 ];
 
-/** Pac-Man wedge icon for the title bar, 8x8, mouth right. */
-const PAC_ICON = [
-  "..YYYY..",
-  ".YYYYYY.",
-  "YYYYYY..",
-  "YYYYY...",
-  "YYYYY...",
-  "YYYYYY..",
-  ".YYYYYY.",
-  "..YYYY..",
-] as const;
-
 /** Decorative cherry for the HUD fruit well. */
 const CHERRY = [
   "..G..G..",
@@ -89,13 +90,12 @@ const CHERRY = [
   ".RR.RR..",
 ] as const;
 
-const FRAME = 6;
-const TITLE_H = 18;
 const HUD_H = 28;
 const STATUS_H = 18;
 const GAP = 6;
-const CHROME_TOP = 3 + TITLE_H + 4;
-const OVERHEAD = CHROME_TOP + HUD_H + GAP * 2 + STATUS_H + 4;
+const MARGIN = 8;
+const MIN_CELL = 5;
+const MAX_CELL = 52;
 
 interface BoardMetrics {
   left: number;
@@ -111,6 +111,7 @@ interface Box {
 }
 
 interface HudWells {
+  level: Box;
   score: Box;
   dots: Box;
   lives: Box;
@@ -127,42 +128,49 @@ export class PacManScene extends Phaser.Scene {
   private readonly hooks: PacManSceneHooks;
   private readonly session: PacSession;
 
-  private desk: Phaser.GameObjects.TileSprite | null = null;
+  private chrome: Chrome = readChrome();
+  private reduceMotion = false;
+
   private staticG: Phaser.GameObjects.Graphics | null = null;
   private hudG: Phaser.GameObjects.Graphics | null = null;
+  private statusG: Phaser.GameObjects.Graphics | null = null;
   private dotG: Phaser.GameObjects.Graphics | null = null;
   private actorG: Phaser.GameObjects.Graphics | null = null;
   private hintG: Phaser.GameObjects.Graphics | null = null;
+  private readyG: Phaser.GameObjects.Graphics | null = null;
 
-  private titleText: Phaser.GameObjects.Text | null = null;
-  private levelText: Phaser.GameObjects.Text | null = null;
   private readyText: Phaser.GameObjects.Text | null = null;
+  private levelLabel: Phaser.GameObjects.Text | null = null;
+  private levelValue: Phaser.GameObjects.Text | null = null;
   private scoreLabel: Phaser.GameObjects.Text | null = null;
   private scoreValue: Phaser.GameObjects.Text | null = null;
   private dotsLabel: Phaser.GameObjects.Text | null = null;
   private dotsValue: Phaser.GameObjects.Text | null = null;
   private statusText: Phaser.GameObjects.Text | null = null;
+  private statusHint: Phaser.GameObjects.Text | null = null;
 
   private metrics: BoardMetrics = { left: 0, top: 0, cell: 24 };
-  private windowBox: Box = { x: 0, y: 0, w: 0, h: 0 };
   private hudWells: HudWells = {
+    level: { x: 0, y: 0, w: 0, h: 0 },
     score: { x: 0, y: 0, w: 0, h: 0 },
     dots: { x: 0, y: 0, w: 0, h: 0 },
     lives: { x: 0, y: 0, w: 0, h: 0 },
     fruit: { x: 0, y: 0, w: 0, h: 0 },
   };
   private statusBox: Box = { x: 0, y: 0, w: 0, h: 0 };
-  private statusMaxChars = 24;
+  private readyBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private statusMaxWidth = 120;
 
   private padVisible = false;
   private lastLevelKey = "";
   private lastDotsKey = "";
   private lastStatus = "";
-  private toasting = false;
+  private lastAnnounced = "";
+  private toastT = 0;
   private chompPhase = 0;
   private dragging = false;
+  private hintT = 0;
   private hintTween: Phaser.Tweens.Tween | null = null;
-  private toastTween: Phaser.Tweens.Tween | null = null;
 
   constructor(shell: GameShell, hooks: PacManSceneHooks) {
     super("pac-man");
@@ -176,41 +184,32 @@ export class PacManScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(DESK);
-    this.desk = this.add
-      .tileSprite(
-        0,
-        0,
-        this.scale.width,
-        this.scale.height,
-        patternTexture(this, "pac-desk", DESK, DESK_DEEP, DITHER.check50, 4),
-      )
-      .setOrigin(0, 0)
-      .setDepth(-1);
+    this.chrome = readChrome();
+    this.reduceMotion =
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.cameras.main.setBackgroundColor(SCREEN);
 
     this.staticG = this.add.graphics().setDepth(0);
     this.hudG = this.add.graphics().setDepth(1);
+    this.statusG = this.add.graphics().setDepth(1);
     this.dotG = this.add.graphics().setDepth(2);
     this.actorG = this.add.graphics().setDepth(3);
     this.hintG = this.add.graphics().setDepth(4);
+    this.readyG = this.add.graphics().setDepth(5);
 
-    this.titleText = this
-      .makeText(12, VGA.white, { bold: true })
-      .setText("PAC-MAN")
-      .setOrigin(0, 0.5);
-    this.levelText = this
-      .makeText(12, VGA.yellow, { bold: true })
-      .setOrigin(1, 0.5);
     this.readyText = this
       .makeText(24, VGA.yellow, { family: "display", bold: true })
       .setText("READY!")
       .setOrigin(0.5)
       .setDepth(6);
-    this.scoreLabel = this.makeText(12, VGA.gray, { bold: true }).setText("SCORE");
+    this.levelLabel = this.makeText(12, this.chrome.window, { bold: true }).setText("LV");
+    this.levelValue = this.makeText(14, VGA.white, { bold: true }).setText("1");
+    this.scoreLabel = this.makeText(12, this.chrome.window, { bold: true }).setText("SCORE");
     this.scoreValue = this.makeText(14, VGA.yellow, { bold: true }).setText("0");
-    this.dotsLabel = this.makeText(12, VGA.gray, { bold: true }).setText("DOTS");
-    this.dotsValue = this.makeText(14, VGA.yellow, { bold: true }).setText("0");
-    this.statusText = this.makeText(12, MIX.silverLight).setOrigin(0, 0.5);
+    this.dotsLabel = this.makeText(12, this.chrome.window, { bold: true }).setText("DOTS");
+    this.dotsValue = this.makeText(14, VGA.white, { bold: true }).setText("0");
+    this.statusText = this.makeText(12, this.chrome.windowLight).setOrigin(0, 0.5);
+    this.statusHint = this.makeText(12, this.chrome.window).setOrigin(1, 0.5).setText("P PAUSE");
 
     this.layout();
     this.bindInput();
@@ -218,7 +217,6 @@ export class PacManScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off("resize", this.layout, this);
       this.hintTween?.stop();
-      this.toastTween?.stop();
       this.input.keyboard?.off("keydown", this.handleKey, this);
       this.input.off("pointerdown", this.handlePointerDown, this);
       this.input.off("pointermove", this.handlePointerMove, this);
@@ -229,16 +227,41 @@ export class PacManScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    const dt = delta / 1000;
     if (this.shell.isPaused() || this.shell.isDialogOpen()) {
-      this.readyText?.setVisible(false);
+      this.setReadyVisible(false);
       return;
     }
+    this.tickTimers(dt);
     this.pollPad();
-    this.session.update(delta / 1000);
+    this.session.update(dt);
     this.chompPhase += delta * 0.013;
     this.sync();
     this.updateStatus();
-    this.readyText?.setVisible(this.session.phase === "ready");
+    this.setReadyVisible(this.session.phase === "ready");
+  }
+
+  private tickTimers(dt: number): void {
+    if (this.toastT > 0) {
+      this.toastT = Math.max(0, this.toastT - dt);
+      if (this.toastT === 0) {
+        this.lastStatus = "";
+        this.drawStatusChrome();
+        this.updateStatus();
+      }
+    }
+    if (this.hintT > 0 && !this.hintTween) {
+      this.hintT = Math.max(0, this.hintT - dt);
+      if (this.hintT === 0) {
+        this.hintG?.clear();
+        this.hintG?.setAlpha(1);
+      }
+    }
+  }
+
+  private setReadyVisible(visible: boolean): void {
+    this.readyText?.setVisible(visible);
+    this.readyG?.setVisible(visible);
   }
 
   /* ------------------------------- public API ------------------------------- */
@@ -259,6 +282,35 @@ export class PacManScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.next();
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.load(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.resetView();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get cheatState(): Readonly<Record<CheatKey, boolean>> {
@@ -310,7 +362,13 @@ export class PacManScene extends Phaser.Scene {
       }
     }
     this.hintTween?.stop();
+    this.hintTween = null;
+    this.hintT = 0;
     graphics.setAlpha(1);
+    if (this.reduceMotion) {
+      this.hintT = 1.2;
+      return;
+    }
     this.hintTween = this.tweens.add({
       targets: graphics,
       alpha: 0.15,
@@ -465,7 +523,6 @@ export class PacManScene extends Phaser.Scene {
 
   private layout(): void {
     const { width, height } = this.scale;
-    const margin = 8;
 
     this.padVisible =
       typeof matchMedia === "function" &&
@@ -477,57 +534,72 @@ export class PacManScene extends Phaser.Scene {
     const padReserve =
       this.padVisible && height < width ? Math.min(90, Math.round(height * 0.18)) : 0;
 
-    const availableW = Math.max(100, width - margin * 2 - FRAME * 2);
-    const availableH = Math.max(90, height - margin * 2 - padReserve - OVERHEAD);
+    const availableW = Math.max(100, width - MARGIN * 2);
+    const availableH = Math.max(
+      90,
+      height - MARGIN * 2 - padReserve - HUD_H - GAP * 2 - STATUS_H,
+    );
     const cell = Math.max(
-      5,
-      Math.min(44, Math.floor(Math.min(availableW / COLS, availableH / ROWS))),
+      MIN_CELL,
+      Math.min(MAX_CELL, Math.floor(Math.min(availableW / COLS, availableH / ROWS))),
     );
 
     const boardW = cell * COLS;
     const boardH = cell * ROWS;
-    const winW = boardW + FRAME * 2;
-    const winH = OVERHEAD + boardH;
-    const winX = Math.round((width - winW) / 2);
-    const winY = Math.round(
-      margin + Math.max(0, (height - margin * 2 - padReserve - winH) / 2),
+    const columnH = HUD_H + GAP + boardH + GAP + STATUS_H;
+    const columnX = Math.round((width - boardW) / 2);
+    const columnY = Math.round(
+      MARGIN + Math.max(0, (height - MARGIN * 2 - padReserve - columnH) / 2),
     );
 
-    this.windowBox = { x: winX, y: winY, w: winW, h: winH };
-    this.metrics = {
-      left: winX + FRAME,
-      top: winY + CHROME_TOP + HUD_H + GAP,
-      cell,
+    this.metrics = { left: columnX, top: columnY + HUD_H + GAP, cell };
+
+    const gap = 2;
+    const usable = Math.max(0, boardW - gap * 4);
+    const narrow = boardW < 300;
+    const levelW = narrow ? 0 : Math.max(40, Math.min(64, Math.round(usable * 0.1)));
+    const scoreW = narrow ? Math.round(usable * 0.46) : Math.round(usable * 0.32);
+    const dotsW = narrow ? Math.round(usable * 0.14) : Math.round(usable * 0.12);
+    const livesW = narrow ? usable - scoreW - dotsW : Math.round(usable * 0.22);
+    const fruitW = narrow ? 0 : usable - levelW - scoreW - dotsW - livesW;
+
+    const hudY = columnY;
+    let cursor = columnX;
+    const take = (w: number): Box => {
+      const box = { x: cursor, y: hudY, w, h: HUD_H };
+      cursor += w + gap;
+      return box;
+    };
+    this.hudWells = {
+      level: take(levelW),
+      score: take(scoreW),
+      dots: take(dotsW),
+      lives: take(livesW),
+      fruit: take(fruitW),
     };
 
-    const hudX = winX + FRAME;
-    const hudY = winY + CHROME_TOP;
-    const hudW = winW - FRAME * 2;
-    const gap = 2;
-    const scoreW = Math.round(hudW * 0.4);
-    const dotsW = Math.round(hudW * 0.18);
-    const livesW = Math.round(hudW * 0.22);
-    const fruitW = hudW - scoreW - dotsW - livesW - gap * 3;
-    this.hudWells = {
-      score: { x: hudX, y: hudY, w: scoreW, h: HUD_H },
-      dots: { x: hudX + scoreW + gap, y: hudY, w: dotsW, h: HUD_H },
-      lives: { x: hudX + scoreW + dotsW + gap * 2, y: hudY, w: livesW, h: HUD_H },
-      fruit: { x: hudX + scoreW + dotsW + livesW + gap * 3, y: hudY, w: fruitW, h: HUD_H },
-    };
     this.statusBox = {
-      x: hudX,
+      x: columnX,
       y: this.metrics.top + boardH + GAP,
-      w: hudW,
+      w: boardW,
       h: STATUS_H,
     };
-    this.statusMaxChars = Math.max(8, Math.floor((this.statusBox.w - 10) / 7.5));
+    const hintW = this.statusHint?.width ?? 0;
+    const showHint = boardW >= 280;
+    this.statusHint?.setVisible(showHint);
+    this.statusMaxWidth = Math.max(
+      24,
+      this.statusBox.w - 14 - (showHint ? hintW + 8 : 0),
+    );
 
-    this.desk?.setPosition(0, 0).setSize(width, height);
-
-    this.titleText?.setPosition(winX + 21, winY + 3 + TITLE_H / 2);
-    this.levelText
-      ?.setVisible(winW >= 210)
-      .setPosition(winX + winW - 9, winY + 3 + TITLE_H / 2);
+    const plateW = Math.min(boardW - 8, Math.max(96, cell * 7));
+    const plateH = Math.max(30, Math.min(46, Math.round(cell * 1.2)));
+    this.readyBox = {
+      x: Math.round(columnX + (boardW - plateW) / 2),
+      y: Math.round(this.metrics.top + boardH * 0.56 - plateH / 2),
+      w: plateW,
+      h: plateH,
+    };
 
     this.placeHudText();
     this.readyText
@@ -538,29 +610,38 @@ export class PacManScene extends Phaser.Scene {
         }),
       )
       .setPosition(
-        this.metrics.left + Math.round(boardW / 2),
-        this.metrics.top + Math.round(boardH * 0.66),
+        this.readyBox.x + Math.round(this.readyBox.w / 2),
+        this.readyBox.y + Math.round(this.readyBox.h / 2),
       );
     this.statusText?.setPosition(this.statusBox.x + 5, this.statusBox.y + STATUS_H / 2);
+    this.statusHint?.setPosition(
+      this.statusBox.x + this.statusBox.w - 5,
+      this.statusBox.y + STATUS_H / 2,
+    );
 
     this.hintG?.clear();
     this.hintG?.setAlpha(1);
     this.sync(true);
     this.drawHud();
+    this.drawReadyPlate();
+    this.drawStatusChrome();
+    this.drawStatusText();
   }
 
   private placeHudText(): void {
-    const wells = this.hudWells;
-    const score = wells.score;
-    const dots = wells.dots;
-
-    const scoreWide = score.w >= 54;
-    this.scoreLabel?.setVisible(scoreWide).setPosition(score.x + 4, score.y + 2);
-    this.scoreValue?.setPosition(score.x + 4, score.y + (scoreWide ? 13 : 7));
-
-    const dotsWide = dots.w >= 38;
-    this.dotsLabel?.setVisible(dotsWide).setPosition(dots.x + 4, dots.y + 2);
-    this.dotsValue?.setPosition(dots.x + 4, dots.y + (dotsWide ? 13 : 7));
+    const place = (well: Box, label: Phaser.GameObjects.Text | null, value: Phaser.GameObjects.Text | null): void => {
+      if (well.w <= 0) {
+        label?.setVisible(false);
+        value?.setVisible(false);
+        return;
+      }
+      const wide = well.w >= 44;
+      label?.setVisible(wide).setPosition(well.x + 4, well.y + 3);
+      value?.setVisible(true).setPosition(well.x + 4, well.y + (wide ? 14 : 8));
+    };
+    place(this.hudWells.level, this.levelLabel, this.levelValue);
+    place(this.hudWells.score, this.scoreLabel, this.scoreValue);
+    place(this.hudWells.dots, this.dotsLabel, this.dotsValue);
   }
 
   /* -------------------------------- rendering ------------------------------ */
@@ -583,70 +664,49 @@ export class PacManScene extends Phaser.Scene {
     const g = this.staticG;
     if (!g) return;
     g.clear();
-    const win = this.windowBox;
-    if (win.w <= 0) return;
-    const boardW = COLS * this.metrics.cell;
-    const boardH = ROWS * this.metrics.cell;
-
-    hardShadow(g, win.x, win.y, win.w, win.h, 3);
-    bevelRect(g, win.x, win.y, win.w, win.h, {
-      fill: CHROME,
-      light: CHROME_LIGHT,
-      dark: CHROME_DARK,
-      thickness: 2,
-    });
-
-    pixelRect(g, win.x + 3, win.y + 3, win.w - 6, TITLE_H, TITLE);
-    pixelRect(g, win.x + 3, win.y + 3 + TITLE_H - 1, win.w - 6, 1, TITLE_DEEP);
-    stampSprite(g, PAC_ICON, { Y: VGA.yellow }, win.x + 12, win.y + 3 + TITLE_H / 2, 1);
-
-    wellRect(
-      g,
-      this.metrics.left - 2,
-      this.metrics.top - 2,
-      boardW + 4,
-      boardH + 4,
-      WELL,
-      { light: CHROME_LIGHT, dark: CHROME_DARK, thickness: 2 },
-    );
+    if (this.metrics.cell <= 0) return;
     this.drawMaze(g);
+  }
 
-    const status = this.statusBox;
-    wellRect(g, status.x, status.y, status.w, status.h, WELL, {
-      light: CHROME_LIGHT,
-      dark: CHROME_DARK,
-      thickness: 2,
-    });
+  private drawReadyPlate(): void {
+    const g = this.readyG;
+    if (!g) return;
+    g.clear();
+    const box = this.readyBox;
+    if (box.w <= 0 || box.h <= 0) return;
+    pixelRect(g, box.x, box.y, box.w, box.h, VGA.black);
+    pixelRect(g, box.x, box.y, box.w, 1, this.chrome.windowLight);
+    pixelRect(g, box.x, box.y + box.h - 1, box.w, 1, this.chrome.windowDark);
+    pixelRect(g, box.x, box.y, 1, box.h, this.chrome.windowLight);
+    pixelRect(g, box.x + box.w - 1, box.y, 1, box.h, this.chrome.windowDark);
   }
 
   private drawMaze(g: Phaser.GameObjects.Graphics): void {
     const { left, top, cell } = this.metrics;
     const tiles = this.session.tiles;
-    const t = cell >= 10 ? 2 : 1;
+    if (cell <= 0) return;
+    const t = Math.max(1, Math.min(3, Math.floor(cell / 12)));
+    const isWall = (x: number, y: number): boolean =>
+      x >= 0 && y >= 0 && x < COLS && y < ROWS && tiles[y]?.[x] === "#";
 
+    // Solid body first, so neighbouring wall tiles merge without a seam.
     for (let y = 0; y < ROWS; y += 1) {
-      let x = 0;
-      while (x < COLS) {
-        if (tiles[y]?.[x] !== "#") {
-          x += 1;
-          continue;
-        }
-        let x2 = x;
-        while (x2 + 1 < COLS && tiles[y]?.[x2 + 1] === "#") x2 += 1;
-        const rx = left + x * cell + 1;
-        const ry = top + y * cell + 1;
-        const rw = (x2 - x + 1) * cell - 2;
-        const rh = cell - 2;
+      for (let x = 0; x < COLS; x += 1) {
+        if (!isWall(x, y)) continue;
+        pixelRect(g, left + x * cell, top + y * cell, cell, cell, WALL);
+      }
+    }
 
-        pixelRect(g, rx, ry, rw, rh, WALL);
-        if (cell >= 14) {
-          ditherFill(g, rx + t, ry + t, rw - t * 2, rh - t * 2, WALL, WALL_DARK, DITHER.check25, 2);
-        }
-        pixelRect(g, rx, ry, rw, t, WALL_LIGHT);
-        pixelRect(g, rx, ry, t, rh, WALL_LIGHT);
-        pixelRect(g, rx, ry + rh - t, rw, t, WALL_DARK);
-        pixelRect(g, rx + rw - t, ry, t, rh, WALL_DARK);
-        x = x2 + 1;
+    // Bevel only the edges that face a corridor, never an internal join.
+    for (let y = 0; y < ROWS; y += 1) {
+      for (let x = 0; x < COLS; x += 1) {
+        if (!isWall(x, y)) continue;
+        const rx = left + x * cell;
+        const ry = top + y * cell;
+        if (!isWall(x, y - 1)) pixelRect(g, rx, ry, cell, t, WALL_LIGHT);
+        if (!isWall(x - 1, y)) pixelRect(g, rx, ry, t, cell, WALL_LIGHT);
+        if (!isWall(x, y + 1)) pixelRect(g, rx, ry + cell - t, cell, t, WALL_DARK);
+        if (!isWall(x + 1, y)) pixelRect(g, rx + cell - t, ry, t, cell, WALL_DARK);
       }
     }
 
@@ -695,28 +755,36 @@ export class PacManScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const wells = this.hudWells;
+    const chrome = this.chrome;
 
-    for (const well of [wells.score, wells.dots, wells.lives, wells.fruit]) {
-      if (well.w <= 0) continue;
+    for (const well of [wells.level, wells.score, wells.dots, wells.lives, wells.fruit]) {
+      if (well.w < 8) continue;
       wellRect(g, well.x, well.y, well.w, well.h, WELL, {
-        light: CHROME_LIGHT,
-        dark: CHROME_DARK,
+        light: chrome.windowLight,
+        dark: chrome.windowDark,
         thickness: 2,
       });
     }
 
     const lives = wells.lives;
-    const count = Math.min(6, Math.max(0, this.session.pac.lives));
-    const radius = Math.max(3, Math.min(5, Math.floor((lives.h - 10) / 2)));
-    const step = radius * 2 + 3;
-    for (let i = 0; i < count; i += 1) {
-      const cx = lives.x + 5 + radius + i * step;
-      if (cx + radius > lives.x + lives.w - 3) break;
-      this.drawPac(g, cx, lives.y + Math.floor(lives.h / 2) + 1, radius, 0.55, 0);
+    const count = Math.max(0, this.session.pac.lives);
+    if (lives.w >= 12 && count > 0) {
+      const available = lives.w - 10;
+      let radius = Math.max(3, Math.min(5, Math.floor((lives.h - 10) / 2)));
+      let step = radius * 2 + 3;
+      if (count * step > available) {
+        step = Math.max(5, Math.floor(available / count));
+        radius = Math.max(2, Math.floor((step - 3) / 2));
+      }
+      for (let i = 0; i < count; i += 1) {
+        const cx = lives.x + 5 + radius + i * step;
+        if (cx + radius > lives.x + lives.w - 3) break;
+        this.drawPac(g, cx, lives.y + Math.floor(lives.h / 2) + 1, radius, 0.55, 0);
+      }
     }
 
     const fruit = wells.fruit;
-    if (fruit.w >= 14) {
+    if (fruit.w >= 18) {
       const scale = Math.max(
         1,
         Math.min(2, Math.floor((fruit.w - 6) / 8), Math.floor((fruit.h - 8) / 7)),
@@ -737,12 +805,12 @@ export class PacManScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const { left, top, cell } = this.metrics;
-    const size = cell >= 8 ? 2 : 1;
+    const size = Math.max(2, Math.min(5, Math.round(cell * 0.1)));
     for (let y = 0; y < ROWS; y += 1) {
       for (let x = 0; x < COLS; x += 1) {
         if (this.session.tiles[y]?.[x] !== ".") continue;
-        const cx = Math.round(left + (x + 0.5) * cell) - Math.floor(size / 2);
-        const cy = Math.round(top + (y + 0.5) * cell) - Math.floor(size / 2);
+        const cx = Math.round(left + (x + 0.5) * cell - size / 2);
+        const cy = Math.round(top + (y + 0.5) * cell - size / 2);
         pixelRect(g, cx, cy, size, size, DOT);
       }
     }
@@ -762,7 +830,7 @@ export class PacManScene extends Phaser.Scene {
       const pos = floatPos(ghost);
       const cx = Math.round(left + (pos.x + 0.5) * cell);
       let cy = Math.round(top + (pos.y + 0.5) * cell);
-      if (ghost.state === "house" && ghost.exitT > 0) {
+      if (ghost.state === "house" && ghost.exitT > 0 && !this.reduceMotion) {
         cy += Math.round(Math.sin((now / 1000) * 4 + ghost.i * 1.7) * cell * 0.08);
       }
       this.drawGhost(g, cx, cy, cell, ghost);
@@ -779,7 +847,7 @@ export class PacManScene extends Phaser.Scene {
       if (this.session.phase === "dead") {
         const progress = 1 - Math.max(0, this.session.deadT) / 1.35;
         radius = Math.max(0.001, radius * (1 - progress));
-        rotation += progress * 540;
+        if (!this.reduceMotion) rotation += progress * 540;
         mouth = 0.1 + progress * 2.9;
       } else if (this.session.phase === "playing") {
         mouth = 0.08 + 0.45 * Math.abs(Math.sin(this.chompPhase));
@@ -791,7 +859,8 @@ export class PacManScene extends Phaser.Scene {
   private drawPellets(g: Phaser.GameObjects.Graphics, now: number): void {
     const { left, top, cell } = this.metrics;
     const base = Math.max(4, Math.round(cell * 0.32));
-    const pulse = Math.sin(now / 180) > 0 ? Math.max(1, Math.round(cell * 0.08)) : 0;
+    const pulse =
+      !this.reduceMotion && Math.sin(now / 180) > 0 ? Math.max(1, Math.round(cell * 0.08)) : 0;
     const size = base + pulse;
     const half = Math.floor(size / 2);
     for (let y = 0; y < ROWS; y += 1) {
@@ -851,43 +920,47 @@ export class PacManScene extends Phaser.Scene {
     const flashing =
       fright && this.session.frightT < 2 && Math.floor(this.session.frightT * 6) % 2 === 0;
     const domeY = cy - Math.round(r * 0.35);
+    const skin = GHOST_SKINS[ghost.i % GHOST_SKINS.length] ?? {
+      base: VGA.red,
+      shade: VGA.maroon,
+    };
+    const body = fright ? (flashing ? FRIGHT_FLASH : FRIGHT) : skin.base;
+    const shade = fright ? MIX.deepNavy : skin.shade;
 
     if (!eyesOnly) {
-      const skin = GHOST_SKINS[ghost.i % GHOST_SKINS.length] ?? {
-        base: VGA.red,
-        shade: VGA.maroon,
-      };
-      const body = fright ? (flashing ? FRIGHT_FLASH : FRIGHT) : skin.base;
-      const shade = fright ? MIX.deepNavy : skin.shade;
-      const bodyW = r * 2;
-      const bodyH = Math.round(r * 1.35);
-
+      const bodyH = Math.round(r * 1.3);
+      // 1px rim in the shade colour reads as an outline at any cell size.
+      pixelEllipse(g, cx, domeY, r + 1, r + 1, shade);
+      pixelRect(g, cx - r - 1, domeY, (r + 1) * 2, bodyH + 1, shade);
       pixelEllipse(g, cx, domeY, r, r, body);
-      pixelRect(g, cx - r, domeY, bodyW, bodyH, body);
+      pixelRect(g, cx - r, domeY, r * 2, bodyH, body);
 
-      const gap = Math.max(1, Math.round(r * 0.25));
-      const footW = Math.max(2, Math.floor((bodyW - gap * 2) / 3));
-      const footH = Math.max(2, Math.round(r * 0.45));
-      const footY = domeY + bodyH;
-      for (let i = 0; i < 3; i += 1) {
-        pixelRect(g, cx - r + i * (footW + gap), footY, footW, footH, body);
+      const feet = r >= 4 ? 3 : 2;
+      const gap = Math.max(1, Math.round(r * 0.18));
+      const footW = Math.max(1, Math.floor((r * 2 - gap * (feet - 1)) / feet));
+      const footH = Math.max(2, Math.round(r * 0.4));
+      const phase = this.reduceMotion ? 0 : Math.floor(this.time.now / 200) % 2;
+      for (let i = 0; i < feet; i += 1) {
+        const h = footH + ((i + phase) % 2 === 0 ? 1 : 0);
+        const fx = cx - r + i * (footW + gap);
+        pixelRect(g, fx, domeY + bodyH, footW, h + 1, shade);
+        pixelRect(g, fx, domeY + bodyH, footW, h, body);
       }
-      const shadeW = Math.max(1, Math.round(r * 0.2));
-      pixelRect(g, cx + r - shadeW, domeY, shadeW, bodyH, shade);
     }
 
-    const eyeW = Math.max(2, Math.round(r * (eyesOnly ? 0.6 : 0.5)));
-    const eyeH = Math.max(2, Math.round(r * (eyesOnly ? 0.65 : 0.55)));
+    const eyeW = Math.max(2, Math.round(r * (eyesOnly ? 0.55 : 0.4)));
+    const eyeH = Math.max(3, Math.round(r * (eyesOnly ? 0.65 : 0.5)));
     const ex = Math.max(2, Math.round(r * 0.45));
-    const eyeCenterY = domeY - Math.round(r * 0.1);
+    const eyeCenterY = domeY - Math.round(r * 0.05);
 
     if (fright) {
       const ink = flashing ? FRIGHT : EYE_WHITE;
+      const eye = Math.max(2, Math.round(r * 0.22));
       for (const side of [-1, 1] as const) {
-        pixelRect(g, cx + side * ex - 1, eyeCenterY - 1, 2, 2, ink);
+        pixelRect(g, cx + side * ex - Math.floor(eye / 2), eyeCenterY - eye, eye, eye, ink);
       }
-      const zigW = Math.max(2, Math.round(r * 0.45));
-      const zigY = cy + Math.round(r * 0.15);
+      const zigW = Math.max(2, Math.round(r * 0.35));
+      const zigY = cy + Math.round(r * 0.2);
       const zigStart = cx - Math.round((zigW * 4) / 2);
       for (let i = 0; i < 4; i += 1) {
         pixelRect(
@@ -903,9 +976,9 @@ export class PacManScene extends Phaser.Scene {
     }
 
     const delta = DIRS[ghost.dir];
-    const pupil = Math.max(1, Math.round(eyeW * 0.5));
-    const ox = Math.round(delta[0] * eyeW * 0.25);
-    const oy = Math.round(delta[1] * eyeH * 0.25);
+    const pupil = Math.max(1, Math.round(eyeW * 0.45));
+    const ox = Math.round(delta[0] * eyeW * 0.3);
+    const oy = Math.round(delta[1] * eyeH * 0.3);
     for (const side of [-1, 1] as const) {
       const x = cx + side * ex - Math.floor(eyeW / 2);
       const y = eyeCenterY - Math.floor(eyeH / 2);
@@ -949,14 +1022,55 @@ export class PacManScene extends Phaser.Scene {
   }
 
   private updateStatus(): void {
-    if (this.toasting) return;
+    const label = this.statusLabel();
+    if (label !== this.lastAnnounced) {
+      this.lastAnnounced = label;
+      this.shell.announce(label);
+    }
+    if (this.toastT > 0) return;
     const text = this.statusText;
     if (!text) return;
-    const base = `${this.statusLabel()} \u00b7 ${this.session.level.name}`;
-    const shown = truncate(base, this.statusMaxChars);
-    if (shown === this.lastStatus) return;
-    this.lastStatus = shown;
-    text.setText(shown).setColor(hex(MIX.silverLight)).setAlpha(1);
+    const base = `${label} \u00b7 ${this.session.level.name}`;
+    if (base === this.lastStatus) return;
+    this.lastStatus = base;
+    text.setColor(hex(this.chrome.windowLight)).setAlpha(1);
+    this.fitText(text, base, this.statusMaxWidth);
+  }
+
+  /** Truncates by measured width, not by character count. */
+  private fitText(text: Phaser.GameObjects.Text, value: string, maxWidth: number): string {
+    let shown = value;
+    text.setText(shown);
+    while (text.width > maxWidth && shown.length > 3) {
+      shown = shown.slice(0, -1).replace(/[ .\u00b7]+$/, "");
+      text.setText(`${shown}..`);
+    }
+    return shown;
+  }
+
+  private drawStatusChrome(): void {
+    const g = this.statusG;
+    if (!g) return;
+    g.clear();
+    const box = this.statusBox;
+    if (box.w < 8) return;
+    wellRect(g, box.x, box.y, box.w, box.h, WELL, {
+      light: this.chrome.windowLight,
+      dark: this.chrome.windowDark,
+      thickness: 2,
+    });
+    if (this.toastT > 0) {
+      pixelRect(g, box.x + 2, box.y + 2, box.w - 4, box.h - 4, VGA.yellow);
+    }
+  }
+
+  private drawStatusText(): void {
+    if (this.toastT > 0) return;
+    const text = this.statusText;
+    if (!text) return;
+    this.lastStatus = `${this.statusLabel()} \u00b7 ${this.session.level.name}`;
+    text.setColor(hex(this.chrome.windowLight)).setAlpha(1);
+    this.fitText(text, this.lastStatus, this.statusMaxWidth);
   }
 
   private updateHud(): void {
@@ -969,7 +1083,9 @@ export class PacManScene extends Phaser.Scene {
     this.shell.setChip("mode", "Solo");
     this.shell.setChip("status", this.statusLabel());
 
-    this.levelText?.setText(`LV ${session.levelIndex}`);
+    this.levelValue?.setText(
+      this.hudWells.level.w >= 44 ? String(session.levelIndex) : `L${session.levelIndex}`,
+    );
     this.scoreValue?.setText(this.fitValue(String(session.pac.score), this.hudWells.score.w));
     this.dotsValue?.setText(this.fitValue(String(session.dotsLeft), this.hudWells.dots.w));
     this.drawHud();
@@ -977,7 +1093,7 @@ export class PacManScene extends Phaser.Scene {
   }
 
   private fitValue(value: string, width: number): string {
-    const budget = Math.max(1, Math.floor((width - 8) / 7));
+    const budget = Math.max(1, Math.floor((width - 8) / 8));
     if (value.length <= budget) return value;
     const thousands = Math.floor(Number(value) / 1000);
     if (thousands > 0) {
@@ -1025,30 +1141,12 @@ export class PacManScene extends Phaser.Scene {
   }
 
   private showToast(message: string): void {
+    this.toastT = 1.4;
+    this.lastStatus = "";
+    this.drawStatusChrome();
     const text = this.statusText;
     if (!text) return;
-    this.toasting = true;
-    this.lastStatus = "";
-    text
-      .setText(truncate(message, this.statusMaxChars))
-      .setColor(hex(VGA.yellow))
-      .setAlpha(1);
-    this.toastTween?.stop();
-    this.toastTween = this.tweens.add({
-      targets: text,
-      alpha: 0.15,
-      delay: 1400,
-      duration: 400,
-      ease: (t: number) => Math.floor(t * 4) / 4,
-      onComplete: () => {
-        this.toasting = false;
-        text.setAlpha(1);
-        this.updateStatus();
-      },
-    });
+    text.setColor(hex(VGA.black)).setAlpha(1);
+    this.fitText(text, message, this.statusMaxWidth);
   }
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, Math.max(1, max - 2))}..` : text;
 }

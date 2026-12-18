@@ -10,8 +10,10 @@ import {
   type TankLevel,
   type Terrain,
   EMPTY,
+  MAX_TIER,
   SPAWNS,
   connected,
+  decorateArena,
   genLevel,
   idx,
   levelPayloadProblems,
@@ -129,10 +131,29 @@ export function clampLevel(n: number): number {
   return Math.max(1, Math.floor(Number(n) || 1));
 }
 
-/** Resolves a level payload to its flat 17x13 tile array. */
+/**
+ * Enemy tiers for a level, in spawn order. Difficulty ramps every 12 levels
+ * and every tenth level ends with a boss (tier 7). Deterministic from the
+ * level number so a retry faces the same wave.
+ */
+export function waveFor(n: number): number[] {
+  const num = clampLevel(n);
+  const count = Math.min(12, 4 + Math.floor(num / 5));
+  const tier = Math.min(MAX_TIER, Math.floor((num - 1) / 5));
+  const tiers: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    tiers.push(Math.min(MAX_TIER, tier + (i % 4 === 3 && tier < MAX_TIER ? 1 : 0)));
+  }
+  if (num % 10 === 0 && tiers.length > 0) tiers[tiers.length - 1] = MAX_TIER;
+  return tiers;
+}
+
+/** Resolves a level payload to its flat 17x13 tile array, with bush/ice cover. */
 export function resolveCells(level: TankLevel): Terrain[] {
-  if (level.map) return parseLevelMap(level.map);
-  return genLevel(level.seed ?? levelSeed(level.id)).cells;
+  const cells = level.map
+    ? parseLevelMap(level.map)
+    : genLevel(level.seed ?? levelSeed(level.id)).cells;
+  return decorateArena(cells, level.id);
 }
 
 /** Builds level n: legacy handcrafted 1-100, deterministic endless 101+. */
@@ -147,6 +168,7 @@ export function buildLevel(n: number): BuiltLevel {
       endless: false,
       seed: levelSeed(num),
       cells: resolveCells(def),
+      wave: waveFor(num),
     };
   }
   const seed = levelSeed(num);
@@ -157,7 +179,8 @@ export function buildLevel(n: number): BuiltLevel {
     theme: generated.theme,
     endless: true,
     seed: generated.seed,
-    cells: generated.cells,
+    cells: decorateArena(generated.cells, num),
+    wave: waveFor(num),
   };
 }
 

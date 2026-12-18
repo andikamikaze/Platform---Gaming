@@ -51,6 +51,7 @@ vi.mock("phaser", () => {
 });
 
 import { GameShell } from "../../shell/GameShell";
+import { TANK_TYPES } from "./logic";
 import { tankBattleGame } from "./index";
 import type { TankBattleScene } from "./scene";
 
@@ -104,7 +105,7 @@ describe("tank-battle scene", () => {
     const state = scene.session.state;
     state.phase = "over";
     state.winner = 0;
-    scene.session.apply({ type: "end" }, 0);
+    scene.update(0, 16);
     expect(shell.isDialogOpen("result")).toBe(true);
 
     const retry = [...shell.root.querySelectorAll("button")].find(
@@ -122,8 +123,49 @@ describe("tank-battle scene", () => {
     expect(scene.session.hintOn).toBe(true);
     expect(scene.session.toggleCheat("god")).toBe(true);
     expect(scene.session.toggleCheat("god")).toBe(false);
-    scene.session.fireCurrent();
     tick(scene, 30);
+    shell.destroy();
+  });
+
+  it("selects one of the 22 tanks from the main menu", () => {
+    const { shell, scene } = mount();
+    const home = scene.menuData();
+    expect(home.actions.map((action) => action.id)).toContain("tank");
+
+    home.actions.find((action) => action.id === "tank")?.onSelect?.();
+    const selector = scene.menuData();
+    expect(selector.title).toBe("Pilih Tank");
+    expect(selector.actions.filter((action) => action.id.startsWith("tank-"))).toHaveLength(
+      TANK_TYPES.length,
+    );
+
+    selector.actions.find((action) => action.id === "tank-6")?.onSelect?.();
+    expect(scene.menuData().stats?.find((stat) => stat.label === "TANK")?.value).toBe("Laser");
+    expect(scene.session.state.tanks[0]?.kind).toBe(6);
+    shell.destroy();
+  });
+
+  it("freezes the battle while the main menu is open", () => {
+    const { shell, scene } = mount();
+    shell.showMainMenu(scene.menuData(), { onAction: () => undefined });
+    const before = scene.session.state.time;
+    tick(scene, 30);
+    expect(scene.session.state.time).toBe(before);
+    shell.hideMainMenu();
+    tick(scene, 10);
+    expect(scene.session.state.time).toBeGreaterThan(before);
+    shell.destroy();
+  });
+
+  it("opens the coin wheel and freezes the battle", () => {
+    const { shell, scene } = mount();
+    scene.toggleWheel();
+    const before = scene.session.state.time;
+    tick(scene, 10);
+    expect(scene.session.state.time).toBe(before);
+    scene.toggleWheel();
+    tick(scene, 10);
+    expect(scene.session.state.time).toBeGreaterThan(before);
     shell.destroy();
   });
 });

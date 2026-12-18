@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { CELL_COUNT } from "./logic";
 import { CrosswordMiniSession, PEEK_MS, type WinResult } from "./session";
 
+const KEY = "gamespace.v2.crossword";
+
 describe("crossword session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
   it("never emits HUD or win events while constructing", () => {
     let hud = 0;
     let win = 0;
@@ -90,5 +96,40 @@ describe("crossword session", () => {
     session.toggleDir();
     session.nextWord();
     expect(session.sel).toBeGreaterThanOrEqual(0);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 7,
+        completed: 6,
+        best: { "3": { score: 20, misses: 1 } },
+      }),
+    );
+    const session = new CrosswordMiniSession();
+    expect(session.levelIndex).toBe(7);
+    expect(session.unlocked).toBe(7);
+    session.revealLetter();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.completed).toBe(0);
+    expect(session.best).toBeNull();
+    expect(session.score).toBe(0);
+    expect(session.misses).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.filled.every((value) => value === "")).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      completed?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.completed).toBe(0);
+    expect(stored.best).toEqual({});
   });
 });

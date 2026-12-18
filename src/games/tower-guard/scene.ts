@@ -26,7 +26,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BOARD_H,
@@ -379,6 +379,20 @@ export class TowerGuardScene extends Phaser.Scene {
     this.afterLevelChange();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.online) {
+      this.toast("Not available in online rooms");
+      return;
+    }
+    this.shell.hideDialog("result");
+    this.resultShown = false;
+    this.botClock = 0;
+    this.shots = [];
+    this.session.newGame();
+    this.afterLevelChange();
+  }
+
   previousLevel(): void {
     if (this.session.online) {
       this.toast("Not available in online rooms");
@@ -390,6 +404,39 @@ export class TowerGuardScene extends Phaser.Scene {
     this.shots = [];
     this.session.previous();
     this.afterLevelChange();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    if (this.session.online) return;
+    this.shell.hideDialog("result");
+    this.resultShown = false;
+    this.botClock = 0;
+    this.shots = [];
+    this.session.cheatGoTo(index);
+    this.afterLevelChange();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.online) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   private afterLevelChange(): void {
@@ -477,9 +524,6 @@ export class TowerGuardScene extends Phaser.Scene {
             }),
           ]),
           cheatSection("campaign", "Campaign", [
-            cheatAction("prev", "Previous level", () => this.previousLevel()),
-            cheatAction("next", "Next level", () => this.nextLevel()),
-            cheatAction("pick", "Pick level...", () => this.openLevelPicker()),
             cheatAction("shuffle", "Shuffle map", () => {
               this.session.shuffle();
               this.drawMap();
@@ -496,44 +540,6 @@ export class TowerGuardScene extends Phaser.Scene {
     this.session.cheat(kind);
     this.updateHud();
     this.renderDynamic();
-  }
-
-  private openLevelPicker(): void {
-    this.shell.hideDialog("cheats");
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.session.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.shell.hideDialog("levels");
-      this.session.load(Math.floor(index));
-      this.resultShown = false;
-      this.afterLevelChange();
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          class: "shell-cheat-note",
-          text: `${CAMPAIGN_LEVELS} handcrafted levels, then a deterministic endless generator from 101+. Unlocked: ${this.session.unlocked}. Best clear: ${this.session.bestLevel}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.session.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
-      actions: [{ label: "Close" }],
-    });
   }
 
   private showResultForState(): void {

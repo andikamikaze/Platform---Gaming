@@ -66,6 +66,8 @@ export interface DuelResult {
   endless: boolean;
   campaignComplete: boolean;
   bestLevel: number;
+  /** True when the level was jumped to from the cheat menu. */
+  practice: boolean;
 }
 
 export interface CatVsDogEvents {
@@ -147,6 +149,7 @@ export class CatVsDogSession {
   private flightSim: ShotSim | null = null;
   private acc = 0;
   private tallied = false;
+  private practice = false;
 
   constructor(events: CatVsDogEvents = {}, deps: CatVsDogDeps = {}) {
     this.events = events;
@@ -237,10 +240,26 @@ export class CatVsDogSession {
     this.campaignResult = null;
     this.campaignReason = "";
     this.tallied = false;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the duel never saves progress or stats. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    for (const key of Object.keys(this.cheats) as CheatKey[]) this.cheats[key] = false;
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -478,16 +497,18 @@ export class CatVsDogSession {
     }
     this.campaignResult = cleared ? "clear" : "fail";
     this.campaignReason = reason;
-    if (won) this.progress.wins += 1;
-    else this.progress.losses += 1;
-    if (cleared) {
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.level = Math.max(
-        this.progress.level,
-        Math.min(MAX_LEVEL, this.levelIndex + 1),
-      );
+    if (!this.practice) {
+      if (won) this.progress.wins += 1;
+      else this.progress.losses += 1;
+      if (cleared) {
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.level = Math.max(
+          this.progress.level,
+          Math.min(MAX_LEVEL, this.levelIndex + 1),
+        );
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onResult?.({
       level: this.levelIndex,
@@ -501,6 +522,7 @@ export class CatVsDogSession {
       endless: this.endless,
       campaignComplete: cleared && this.levelIndex === CAMPAIGN_LEVELS,
       bestLevel: this.progress.bestLevel,
+      practice: this.practice,
     });
   }
 

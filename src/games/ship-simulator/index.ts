@@ -1,7 +1,8 @@
 /*
- * Ship Simulator - arcade sailing migrated from Gaming/ship-simulator.js.
- * Campaign progress is stored under gamespace.v2.ship-simulator; the legacy
- * shipSimulatorCampaignV1 / shipSimulatorBest keys are intentionally ignored.
+ * Ship Simulator - open-world cargo shipping in an archipelago. The player
+ * sails one working vessel between six harbours, hauling contracts, dodging
+ * reefs, reading the weather and berthing carefully. Progress (money, ship
+ * upgrades, active contract) is stored under gamespace.v2.ship-simulator.
  */
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
@@ -25,6 +26,10 @@ class ShipSimulatorGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -51,26 +56,37 @@ function helpBody(): HTMLElement {
   return h(
     "div",
     {},
-    section("Rules", [
-      "Steer your ship along the bottom of the sea and avoid the falling rocks - each hit costs one life.",
-      "Collect coins to add score; simply surviving a spawn also adds a point. The sea gets faster as the mission goes on.",
-      "Reach the target score before the time limit runs out. You lose when the clock expires or all lives are gone.",
-      "Campaign: 100 handcrafted missions. From level 101 the deterministic endless generator takes over.",
+    section("Tujuan", [
+      "Kamu kapten kapal kargo di dunia laut terbuka. Ambil kontrak di pelabuhan, antar kargonya ke pelabuhan tujuan, lalu terima bayaran.",
+      "Kargo yang rusak atau terlambat memotong bayaran. Kapal tenggelam berarti kontrak gagal dan reputasi turun.",
+      "Uangmu dipakai untuk bahan bakar, perbaikan, dan upgrade kapal di galangan pelabuhan.",
     ]),
-    section("Controls", [
-      "A/D or the left/right arrow keys steer. Hold the left or right half of the sea on touch screens.",
-      "H: help \u00b7 P: pause \u00b7 R: restart \u00b7 Enter: next/retry after a result \u00b7 Esc: close panels.",
-      "The touch pad mirrors the same controls: hold the arrows to steer and press Restart to replay.",
+    section("Kontrol", [
+      "W / panah atas: naikkan telegraph. S / panah bawah: turunkan (ada STOP dan astern).",
+      "A / D atau panah kiri/kanan: kemudi. Lepas tombol, kemudi kembali ke tengah.",
+      "F: radio / minta izin sandar. Space: ikat tali di dermaga, atau turunkan jangkar saat berlayar.",
+      "M: peta pelayaran. E: layanan pelabuhan saat sandar. H: bantuan. R: kembali ke pelabuhan terakhir.",
     ]),
-    section("Modifiers", [
-      "Gold coins: coins are worth more points.",
-      "Tailwind: the ship steers faster.",
-      "Heavy rocks: falling rocks have a larger collision radius.",
+    section("Menyandarkan kapal", [
+      "Dekati pelabuhan sampai muncul di radio, tekan F untuk minta sandar.",
+      "Ikuti kotak kuning di dermaga: masuk ke kotak dengan kecepatan di bawah 2,5 m/s dan sudut sejajar dermaga.",
+      "Kotak berubah hijau saat memenuhi syarat - tekan Space untuk mengikat tali.",
+      "Setelah sandar: papan kontrak, isi bahan bakar, perbaikan, dan upgrade ada di panel pelabuhan (E).",
     ]),
-    section("Levels", [
-      "Levels 1-100 are the handcrafted legacy campaign; 101+ is a deterministic endless generator.",
-      "Win a mission to unlock the next one. The best score is kept for the whole campaign.",
-      "Progress is stored under gamespace.v2.ship-simulator; old progress is intentionally reset.",
+    section("Navigasi", [
+      "Radar menunjukkan pulau terdekat, buoy navigasi, kapal lain, dan arah kontrak. Peta besar (M) menunjukkan seluruh kepulauan.",
+      "Buoy hijau di kiri dan merah di kanan menandai mulut pelabuhan. Mercusuar menyala saat malam.",
+      "Perhatikan kedalaman: makin dekat pantai makin dangkal - kapal bisa kandas dan lambungnya rusak.",
+    ]),
+    section("Cuaca & lingkungan", [
+      "Angin, gelombang, dan pandangan berubah mengikuti cuaca: cerah, berawan, kabut, hujan, badai.",
+      "Badai menambah gelombang dan membuat kapal sulit dikendalikan; kabut mengurangi jarak pandang.",
+      "Malam hari lampu navigasi kapal dan pelampung menyala - tetap hati-hati dengan haluan.",
+    ]),
+    section("Simulasi kapal", [
+      "Kapal punya massa: butuh waktu untuk berhenti, dan berbelok butuh kecepatan air. Kargo berat membuat kapal lebih lambat dan radius putar lebih lebar.",
+      "Telegraph bertingkat (Full/Half/Slow/Dead Slow, Stop, Astern) dan respon mesin tidak instan.",
+      "Tabrakan, kandas, dan mesin yang terlalu panas merusak lambung. Perbaiki di pelabuhan sebelum air masuk.",
     ]),
   );
 }
@@ -82,26 +98,31 @@ export const shipSimulatorGame: GameDefinition = {
     category: "arcade",
     catLabel: "Arcade",
     description:
-      "Steer a ship through falling reefs, grab coins and hit the target score across 100 handcrafted sea missions, then endless 101+.",
+      "Kemudikan kapal kargo di dunia laut terbuka: ambil kontrak di pelabuhan, antar kargo ke pulau lain, hadapi cuaca, arus dan karang, lalu kembangkan perusahaan pelayaranmu.",
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,
     hiddenInfo: false,
     pixelArt: true,
     hud: [
-      { key: "level", label: "LEVEL", initial: "Lv 1/100" },
-      { key: "score", label: "SCORE", initial: "0" },
-      { key: "target", label: "TARGET", initial: "40" },
-      { key: "time", label: "TIME", initial: "38" },
-      { key: "lives", label: "LIVES", initial: "3" },
-      { key: "best", label: "BEST", initial: "0" },
+      { key: "speed", label: "SPEED", initial: "0 kn" },
+      { key: "engine", label: "ENGINE", initial: "STOP" },
+      { key: "fuel", label: "FUEL", initial: "100%" },
+      { key: "hull", label: "HULL", initial: "100%" },
+      { key: "cargo", label: "CARGO", initial: "Kosong" },
+      { key: "money", label: "UANG", initial: "$25,000" },
+      { key: "clock", label: "JAM", initial: "Sen 06:00" },
     ],
     pad: {
       dpad: false,
       actions: [
         { id: "left", label: "\u25c0" },
         { id: "right", label: "\u25b6" },
-        { id: "restart", label: "Restart" },
+        { id: "up", label: "\u25b2" },
+        { id: "down", label: "\u25bc" },
+        { id: "moor", label: "Tali" },
+        { id: "radio", label: "Radio" },
+        { id: "map", label: "Peta" },
       ],
     },
   },

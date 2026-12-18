@@ -135,6 +135,14 @@ export class DiceRollerSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.setup(this.levelIndex + 1);
     this.events.onHud?.();
@@ -148,6 +156,12 @@ export class DiceRollerSession {
   load(index: number): void {
     this.setup(index);
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the round never changes saved progress. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.assisted = true;
   }
 
   private setup(index: number): void {

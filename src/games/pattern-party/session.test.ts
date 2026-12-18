@@ -107,4 +107,36 @@ describe("pattern-party session", () => {
     expect(session.score).toBe(1);
     expect(session.bestScore).toBe(1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    store.set(
+      "gamespace.v2.pattern-party",
+      JSON.stringify({ schema: 1, unlocked: 8, bestLevel: 7, bestScore: 40 }),
+    );
+    const session = new PatternPartySession();
+    expect(session.levelIndex).toBe(8);
+    expect(session.bestLevel).toBe(7);
+    expect(session.bestScore).toBe(40);
+    session.toggleCheat("hint");
+    session.pick(session.level.answerIdx);
+    expect(session.score).toBe(1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.score).toBe(0);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.cheats.hint).toBe(false);
+
+    const stored = JSON.parse(store.get("gamespace.v2.pattern-party") ?? "{}") as {
+      unlocked?: number;
+      bestLevel?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestLevel).toBe(0);
+    expect(stored.bestScore).toBe(0);
+  });
 });

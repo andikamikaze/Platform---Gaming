@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mulberry32 } from "./logic";
 import { HauntedSession, type WinResult } from "./session";
 
 describe("haunted-house session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("emits nothing from the constructor", () => {
     const onHud = vi.fn();
     const onWin = vi.fn();
@@ -94,6 +99,13 @@ describe("haunted-house session", () => {
     expect(session.player.inv).toBeGreaterThan(0);
   });
 
+  it("shows the onboarding guide only once", () => {
+    const session = new HauntedSession({}, mulberry32(17));
+    expect(session.helpSeen).toBe(false);
+    session.markHelpSeen();
+    expect(session.helpSeen).toBe(true);
+  });
+
   it("restarts a level with a fresh house and full resources", () => {
     const session = new HauntedSession({}, mulberry32(13));
     const item = session.level.items.find((entry) => entry.kind === "key");
@@ -104,5 +116,32 @@ describe("haunted-house session", () => {
     expect(session.player.battery).toBe(100);
     expect(session.timeLeft).toBeGreaterThan(30);
     expect(session.level.items.every((entry) => !entry.taken)).toBe(true);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.haunted-house",
+      JSON.stringify({ schema: 1, maxUnlocked: 5, bestTimes: { "5": 40 }, helpSeen: true }),
+    );
+    const session = new HauntedSession({}, mulberry32(21));
+    expect(session.unlocked).toBe(5);
+    expect(session.levelNum).toBe(5);
+    expect(session.bestTime).toBe(40);
+    expect(session.helpSeen).toBe(true);
+
+    session.newGame();
+    expect(session.levelNum).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestTime).toBeNull();
+    expect(session.helpSeen).toBe(false);
+    expect(session.phase).toBe("playing");
+    expect(session.foundCount()).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.haunted-house") ?? "{}") as {
+      maxUnlocked?: number;
+      bestTimes?: object;
+    };
+    expect(stored.maxUnlocked).toBe(1);
+    expect(stored.bestTimes).toEqual({});
   });
 });

@@ -5,7 +5,6 @@
  */
 import {
   AP_PER_TURN,
-  CARRIER_LABEL,
   CONTAINER_REQ,
   ITEM_IDS,
   ITEM_LABEL,
@@ -13,6 +12,7 @@ import {
   NAV_ORDER,
   OBJECT_LABEL,
   emptyItems,
+  isCarrier,
   isContainer,
   isFreeCarrier,
   isFreeSource,
@@ -25,9 +25,11 @@ import {
   type RoomObjectId,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
+import type { PuzzleDef } from "./puzzles";
+import { roomTheme } from "./rooms";
 
 const STORAGE_KEY = "gamespace.v2.escape-room";
-const SCHEMA = 1;
+const SCHEMA = 3;
 const MAX_LEVEL = CAMPAIGN_LEVELS + 9999;
 
 export interface StorageLike {
@@ -54,6 +56,7 @@ export type FeedbackKind =
   | "unlock"
   | "deny"
   | "uv"
+  | "puzzle"
   | "win"
   | "badcode"
   | "lose";
@@ -120,10 +123,12 @@ export class EscapeRoomSession {
   open: Record<ContainerId, boolean> = { desk: false, vent: false, safe: false };
   looted: Record<FreeSourceId, boolean> = { rug: false, sofa: false, bin: false };
   posterRevealed = false;
+  solvedPuzzles: Record<string, boolean> = {};
   cheated = false;
   paused = false;
 
   private progress: EscapeProgress;
+  private practice = false;
   private startedAt: number | null = null;
   private elapsedMs = 0;
   private pausedAt: number | null = null;
@@ -182,7 +187,12 @@ export class EscapeRoomSession {
 
   /** Legacy presentIds(): objects that exist in this room. */
   presentIds(): RoomObjectId[] {
+    const roles = roomTheme(this.levelIndex)?.objects
+      ?.map((object) => object.role)
+      .filter((role): role is RoomObjectId => Boolean(role));
     return NAV_ORDER.filter((id) => {
+      if (id === "door") return true;
+      if (roles) return roles.includes(id);
       if (id === "vent" || id === "safe") return this.level.containers.includes(id);
       if (id === "poster") return this.level.poster;
       return true;
@@ -191,6 +201,28 @@ export class EscapeRoomSession {
 
   ownedItems(): ItemId[] {
     return ITEM_IDS.filter((item) => this.items[item]);
+  }
+
+  /** Theme-aware label for a room object. */
+  objectLabel(id: RoomObjectId): string {
+    const theme = roomTheme(this.levelIndex);
+    const placed = theme?.objects?.find((object) => object.role === id);
+    return placed?.label ?? theme?.labels?.[id] ?? OBJECT_LABEL[id];
+  }
+
+  /** Bespoke puzzle gating an object's clue, if this room has one. */
+  puzzleFor(id: RoomObjectId): PuzzleDef | null {
+    const theme = roomTheme(this.levelIndex);
+    if (!theme?.puzzles || !isCarrier(id)) return null;
+    return theme.puzzles[id] ?? null;
+  }
+
+  /** Theme-aware clue sentence with the digit filled in. */
+  clueText(carrier: CarrierId): string {
+    const clue = this.level.clues[carrier];
+    if (!clue) return "";
+    const themed = roomTheme(this.levelIndex)?.clueText?.[carrier];
+    return themed ? themed.split("{d}").join(String(clue.digit)) : clue.text;
   }
 
   foundClueCount(): number {
@@ -210,8 +242,8 @@ export class EscapeRoomSession {
     this.selectLevel(this.levelIndex + direction);
   }
 
-  start(index: number = this.levelIndex): void {
-    this.levelIndex = Math.min(this.unlocked, clampLevel(index));
+  start(index: number = this.levelIndex, practice = false): void {
+    this.levelIndex = practice ? clampLevel(index) : Math.min(this.unlocked, clampLevel(index));
     this.level = levelConfig(this.levelIndex);
     this.phase = "play";
     this.winner = null;
@@ -224,7 +256,9 @@ export class EscapeRoomSession {
     this.open = { desk: false, vent: false, safe: false };
     this.looted = { rug: false, sofa: false, bin: false };
     this.posterRevealed = false;
-    this.cheated = false;
+    this.solvedPuzzles = {};
+    this.cheated = practice;
+    this.practice = practice;
     this.paused = false;
     this.pausedAt = null;
     this.elapsedMs = 0;
@@ -235,8 +269,20 @@ export class EscapeRoomSession {
     this.start(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.storage, this.progress);
+    this.start(1);
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; wins never save progress or bests. */
+  cheatGoTo(index: number): void {
+    this.start(index, true);
   }
 
   /* --------------------------------- clock -------------------------------- */
@@ -273,6 +319,31 @@ export class EscapeRoomSession {
     if (this.phase !== "play" || this.ap <= 0) return null;
     if (!NAV_ORDER.includes(id) || id === "door") return null;
     this.ap -= 1;
+    const puzzle = this.puzzleFor(id);
+    let feedback: EscapeFeedback | null =
+      puzzle && !this.solvedPuzzles[id]
+        ? { kind: "puzzle", target: id, message: puzzle.prompt }
+        : this.applyInspect(id);
+    if (!feedback) return null;
+    if (this.afterAction()) feedback = this.loseFeedback();
+    return feedback;
+  }
+
+  /** Resolve a bespoke puzzle without spending another AP. */
+  solvePuzzle(id: RoomObjectId): EscapeFeedback | null {
+    if (this.phase !== "play" || this.solvedPuzzles[id]) return null;
+    if (!this.puzzleFor(id)) return null;
+    this.solvedPuzzles[id] = true;
+    return (
+      this.applyInspect(id) ?? {
+        kind: "info",
+        target: id,
+        message: "Teka-teki terpecahkan, tetapi tidak ada yang berubah.",
+      }
+    );
+  }
+
+  private applyInspect(id: RoomObjectId): EscapeFeedback | null {
     let feedback: EscapeFeedback;
 
     if (isFreeSource(id)) {
@@ -283,11 +354,11 @@ export class EscapeRoomSession {
         feedback = {
           kind: "item",
           target: id,
-          message: `Kamu menemukan kunci kecil di ${OBJECT_LABEL[id]}!`,
+          message: `Kamu menemukan kunci kecil di ${this.objectLabel(id)}!`,
           detail: "Kunci kuningan masuk inventaris.",
         };
       } else {
-        feedback = { kind: "info", target: id, message: `Kamu memeriksa ${OBJECT_LABEL[id]} — kosong.` };
+        feedback = { kind: "info", target: id, message: `Kamu memeriksa ${this.objectLabel(id)} — kosong.` };
       }
     } else if (isFreeCarrier(id)) {
       if (this.level.carriers.includes(id)) {
@@ -295,11 +366,11 @@ export class EscapeRoomSession {
         feedback = {
           kind: "clue",
           target: id,
-          message: `Kamu mencatat sesuatu dari ${OBJECT_LABEL[id]}.`,
-          detail: this.level.clues[id]?.text ?? "",
+          message: `Kamu mencatat sesuatu dari ${this.objectLabel(id)}.`,
+          detail: this.clueText(id),
         };
       } else {
-        feedback = { kind: "info", target: id, message: `Tidak ada yang istimewa di ${OBJECT_LABEL[id]}.` };
+        feedback = { kind: "info", target: id, message: `Tidak ada yang istimewa di ${this.objectLabel(id)}.` };
       }
     } else if (isContainer(id)) {
       if (this.open[id]) {
@@ -307,11 +378,11 @@ export class EscapeRoomSession {
         feedback = {
           kind: "clue",
           target: id,
-          message: `Kamu membaca isi ${OBJECT_LABEL[id]}.`,
+          message: `Kamu membaca isi ${this.objectLabel(id)}.`,
           detail: detail || "Wadah itu kosong.",
         };
       } else {
-        feedback = { kind: "info", target: id, message: `${OBJECT_LABEL[id]} terkunci.` };
+        feedback = { kind: "info", target: id, message: `${this.objectLabel(id)} terkunci.` };
       }
     } else if (id === "poster" && this.level.poster) {
       if (this.posterRevealed) {
@@ -336,7 +407,6 @@ export class EscapeRoomSession {
       return null;
     }
 
-    if (this.afterAction()) feedback = this.loseFeedback();
     return feedback;
   }
 
@@ -364,14 +434,14 @@ export class EscapeRoomSession {
       feedback = {
         kind: "unlock",
         target: id,
-        message: `Kamu membuka ${OBJECT_LABEL[id]}${contents.item ? ` — ada ${ITEM_LABEL[contents.item]} di dalam!` : "!"}`,
+        message: `Kamu membuka ${this.objectLabel(id)}${contents.item ? ` — ada ${ITEM_LABEL[contents.item]} di dalam!` : "!"}`,
         detail: detail || (contents.item ? `${ITEM_LABEL[contents.item]} masuk inventaris.` : ""),
       };
     } else {
       feedback = {
         kind: "deny",
         target: id,
-        message: `${ITEM_LABEL[item]} tidak cocok dengan ${OBJECT_LABEL[id]}.`,
+        message: `${ITEM_LABEL[item]} tidak cocok dengan ${this.objectLabel(id)}.`,
       };
     }
 
@@ -409,7 +479,7 @@ export class EscapeRoomSession {
     const contents = this.level.contents[container];
     if (contents.clue) {
       this.known[container] = true;
-      bits.push(this.level.clues[container]?.text ?? "");
+      bits.push(this.clueText(container));
     }
     if (contents.order) {
       this.orderKnown = true;
@@ -441,6 +511,7 @@ export class EscapeRoomSession {
   }
 
   private recordWin(): void {
+    if (this.practice) return;
     if (!this.cheated) {
       if (this.levelIndex > this.progress.bestLevel) this.progress.bestLevel = this.levelIndex;
       if (!this.progress.bestTurns || this.turnsTaken < this.progress.bestTurns) {
@@ -483,6 +554,7 @@ export class EscapeRoomSession {
         this.winner = 0;
         this.phase = "over";
         this.finishClock();
+        this.recordWin();
         return { kind: "win", target: "door", message: "Cheat: pintu terbuka paksa." };
     }
   }
@@ -494,26 +566,32 @@ export class EscapeRoomSession {
     if (this.phase === "ready") return "Pilih level lalu tekan Mulai.";
     if (this.phase === "over") return this.isWin ? "Level selesai. Lanjut ke level berikutnya!" : "Coba ulangi level ini.";
 
-    if (!this.keyFound) return `Cari kunci di ${OBJECT_LABEL[this.level.keySource]}.`;
+    if (!this.keyFound) return `Cari kunci di ${this.objectLabel(this.level.keySource)}.`;
     for (const container of this.level.containers) {
       if (!this.open[container] && this.items[CONTAINER_REQ[container]]) {
-        return `Buka ${OBJECT_LABEL[container]} dengan ${ITEM_LABEL[CONTAINER_REQ[container]]}.`;
+        return `Buka ${this.objectLabel(container)} dengan ${ITEM_LABEL[CONTAINER_REQ[container]]}.`;
       }
     }
     if (this.level.poster && !this.posterRevealed && this.items.uv) {
       return "Gunakan Senter UV pada poster.";
     }
     if (!this.orderKnown) {
-      if (this.level.orderLoc === "painting") return "Periksa lukisan untuk menemukan urutan.";
-      if (this.open[this.level.orderLoc]) return `Baca isi ${OBJECT_LABEL[this.level.orderLoc]} untuk urutan.`;
-      return `Buka ${OBJECT_LABEL[this.level.orderLoc]} untuk menemukan urutan.`;
+      if (this.level.orderLoc === "painting") {
+        return `Periksa ${this.objectLabel("painting")} untuk menemukan urutan.`;
+      }
+      if (this.open[this.level.orderLoc]) return `Baca isi ${this.objectLabel(this.level.orderLoc)} untuk urutan.`;
+      return `Buka ${this.objectLabel(this.level.orderLoc)} untuk menemukan urutan.`;
     }
+    const gated = this.level.carriers.find(
+      (carrier) => this.puzzleFor(carrier) && !this.solvedPuzzles[carrier],
+    );
+    if (gated) return `Selesaikan teka-teki di ${this.objectLabel(gated)}.`;
     const unknown = this.level.carriers.find((carrier) => !this.known[carrier]);
     if (unknown) {
       if (isContainer(unknown) && !this.open[unknown]) {
-        return `Buka ${OBJECT_LABEL[unknown]} untuk petunjuk.`;
+        return `Buka ${this.objectLabel(unknown)} untuk petunjuk.`;
       }
-      return `Periksa ${OBJECT_LABEL[unknown]} untuk petunjuk.`;
+      return `Periksa ${this.objectLabel(unknown)} untuk petunjuk.`;
     }
     return "Semua petunjuk lengkap. Masukkan kode di pintu!";
   }
@@ -521,12 +599,15 @@ export class EscapeRoomSession {
   /** One-line clue list used by the notes dialog. */
   notes(): string[] {
     const rows: string[] = [];
+    const intro = roomTheme(this.levelIndex)?.intro;
+    if (intro) rows.push(intro);
     for (const carrier of ["clock", "books", "blooms", "desk", "vent", "safe", "poster"] as CarrierId[]) {
       if (!this.level.carriers.includes(carrier)) continue;
+      const gated = Boolean(this.puzzleFor(carrier)) && !this.solvedPuzzles[carrier];
       rows.push(
         this.known[carrier]
-          ? `${CARRIER_LABEL[carrier]} — ${this.level.clues[carrier]?.text ?? ""}`
-          : `${CARRIER_LABEL[carrier]} — belum ditemukan`,
+          ? `${this.objectLabel(carrier)}: ${this.clueText(carrier)}`
+          : `${this.objectLabel(carrier)}: ${gated ? "teka-teki belum dipecahkan" : "belum ditemukan"}`,
       );
     }
     rows.push(this.orderKnown ? orderText(this.level) : "Urutan: belum diketahui");

@@ -27,11 +27,13 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   CARDS,
   EVENTS,
   POTIONS,
   RELICS,
+  MAX_LEVEL,
   aliveEnemies,
   cardText,
   computeAttack,
@@ -434,6 +436,34 @@ export class SwordMasterScene extends Phaser.Scene {
     this.closeDialogs();
     this.session.restart();
     this.resetView();
+  }
+
+  /** Pause menu: wipes progress and starts a new run at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    const level = session.run?.level ?? 1;
+    return {
+      level,
+      max: MAX_LEVEL,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   cheatOn(key: CheatToggle): boolean {

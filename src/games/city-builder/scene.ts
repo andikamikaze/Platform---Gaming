@@ -25,6 +25,7 @@ import {
   wellRect,
   type PixelTextSize,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import {
   BUILDINGS,
@@ -38,6 +39,7 @@ import {
   type Grid,
   type ZoneKey,
 } from "./logic";
+import { CAMPAIGN_LEVELS } from "./levels";
 import { MiniCitySession, type CityResult } from "./session";
 
 const C = cartridge("city-builder");
@@ -331,6 +333,40 @@ export class MiniCityBuilderScene extends Phaser.Scene {
     this.session.next();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.hintCell = null;
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("cheats");
+    this.shell.hideDialog("help");
+    this.hintCell = null;
+    this.session.practice(index);
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} scenarios, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(id: Parameters<MiniCitySession["cheat"]>[0]): void {

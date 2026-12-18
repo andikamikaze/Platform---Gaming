@@ -58,6 +58,7 @@ export class SlidingPuzzleSession {
   private elapsedMs = 0;
   private pausedAt: number | null = null;
   private lastTimeSec = -1;
+  private practice = false;
   private readonly events: SlidingPuzzleEvents;
   private readonly now: () => number;
 
@@ -95,10 +96,24 @@ export class SlidingPuzzleSession {
     this.elapsedMs = 0;
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -179,9 +194,10 @@ export class SlidingPuzzleSession {
     this.over = true;
     const score = this.score;
     const previous = this.best;
-    const best = !cheated && (!previous || score > previous.score);
+    const cheatRun = cheated || this.practice;
+    const best = !cheatRun && (!previous || score > previous.score);
 
-    if (!cheated) {
+    if (!cheatRun) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       if (best) {
         this.progress.best[String(this.levelIndex)] = { moves: this.moves, timeSec: this.timeSec, score };
@@ -196,7 +212,7 @@ export class SlidingPuzzleSession {
       timeSec: this.timeSec,
       score,
       best,
-      cheated,
+      cheated: cheatRun,
     });
   }
 }

@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { MonopolySession, type MonopolyResult } from "./session";
 
+const KEY = "gamespace.v2.monopoly";
+
 describe("monopoly session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("emits no HUD or result events from the constructor", () => {
     let hudCalls = 0;
     let result: MonopolyResult | null = null;
@@ -50,5 +57,39 @@ describe("monopoly session", () => {
     const session = new MonopolySession();
     expect(session.hint().length).toBeGreaterThan(0);
     expect(session.bestLabel).toBe("\u2014");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 8,
+        completed: 7,
+        selected: 5,
+        bestByLevel: { "5": 1200 },
+      }),
+    );
+    const session = new MonopolySession();
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(8);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLabel).toBe("\u2014");
+    expect(session.over).toBe(false);
+    expect(session.state.tiles).toHaveLength(40);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      completed?: number;
+      selected?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.completed).toBe(0);
+    expect(stored.selected).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

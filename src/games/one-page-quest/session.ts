@@ -126,6 +126,7 @@ export class QuestSession {
 
   private progress: QuestProgress;
   private readonly events: QuestEvents;
+  private practice = false;
 
   // No HUD/run-end events in the constructor: the scene's session field is not
   // assigned yet, so emitting here would crash the play page.
@@ -133,7 +134,7 @@ export class QuestSession {
     this.events = events;
     this.progress = loadProgress();
     const saved = this.progress.run;
-    if (saved) this.newGame(saved.heroId, { resume: saved });
+    if (saved) this.beginRun(saved.heroId, { resume: saved });
   }
 
   /* ------------------------------- getters ------------------------------- */
@@ -157,7 +158,7 @@ export class QuestSession {
   /* ------------------------------- campaign ------------------------------ */
 
   start(heroId: string): void {
-    this.newGame(heroId);
+    this.beginRun(heroId);
     this.events.onHud?.();
   }
 
@@ -168,11 +169,25 @@ export class QuestSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts a fresh run at level 1. */
+  newGame(): void {
+    const heroId = this.state?.heroId ?? null;
+    this.progress = emptyProgress();
+    writeProgress(this.progress);
+    this.practice = false;
+    if (!heroId) {
+      this.state = null;
+      this.events.onHud?.();
+      return;
+    }
+    this.start(heroId);
+  }
+
   continueEndless(): void {
     const state = this.state;
     if (!state) return;
     const next = Math.max(101, (state.cleared || CAMPAIGN_LEVELS) + 1);
-    this.newGame(state.heroId, {
+    this.beginRun(state.heroId, {
       carry: {
         gold: Math.floor(state.gold / 2),
         levelNum: next,
@@ -189,8 +204,19 @@ export class QuestSession {
     this.events.onHud?.();
   }
 
+  /** Loads any campaign level as a practice run; progress is never saved. */
+  cheatJump(index: number): void {
+    const level = Math.max(1, Math.floor(index));
+    const state = this.state ?? newRun("adventurer", Date.now() >>> 0);
+    this.state = state;
+    this.practice = true;
+    state.levelNum = level;
+    startFightRules(state, this.enemyNow(), true);
+    this.events.onHud?.();
+  }
+
   /** Starts a fresh run (or resumes/carries one) without emitting HUD events. */
-  private newGame(
+  private beginRun(
     heroId: string,
     options: {
       resume?: SavedRun;
@@ -208,6 +234,7 @@ export class QuestSession {
       };
     } = {},
   ): void {
+    this.practice = false;
     const { resume, carry } = options;
     const hero = heroDef(heroId);
     const seed = resume
@@ -306,7 +333,7 @@ export class QuestSession {
       this.events.onHud?.();
       return;
     }
-    if (state.lastScore > this.progress.best) this.progress.best = state.lastScore;
+    if (!this.practice && state.lastScore > this.progress.best) this.progress.best = state.lastScore;
     if (outcome.defeatedRun) {
       this.handleRunEnd();
     } else {
@@ -395,7 +422,7 @@ export class QuestSession {
     const state = this.state;
     if (!state) return;
     runCheat(state, key, this.enemyNow());
-    if (state.lastScore > this.progress.best) this.progress.best = state.lastScore;
+    if (!this.practice && state.lastScore > this.progress.best) this.progress.best = state.lastScore;
     this.saveProgress();
     this.events.onHud?.();
   }
@@ -404,7 +431,7 @@ export class QuestSession {
 
   private saveProgress(): void {
     const state = this.state;
-    if (!state) return;
+    if (!state || this.practice) return;
     if (state.lastScore > this.progress.best) this.progress.best = state.lastScore;
     this.progress.run = state.phase === "end" ? null : this.serialize(state);
     writeProgress(this.progress);
@@ -434,8 +461,10 @@ export class QuestSession {
   private handleRunEnd(): void {
     const state = this.state;
     if (!state) return;
-    this.progress.run = null;
-    writeProgress(this.progress);
+    if (!this.practice) {
+      this.progress.run = null;
+      writeProgress(this.progress);
+    }
     this.events.onRunEnd?.({
       won: state.won,
       cleared: state.cleared,

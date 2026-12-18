@@ -88,4 +88,37 @@ describe("hill-climb session", () => {
     expect(session.upgradeLevel("engine")).toBe(1);
     expect(session.buyUpgrade("engine")).toBe(false);
   });
+
+  it("wipes saved progress, coins and upgrades on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.hill-climb",
+      JSON.stringify({
+        schema: 1,
+        unlocked: 6,
+        bank: 99,
+        upgrades: { engine: 2, tank: 1, armor: 1 },
+        bestTimes: { "3": 18.5 },
+        bestOverall: 17.2,
+      }),
+    );
+    const session = new HillClimbSession({}, { random: () => 0 });
+    expect(session.levelIndex).toBe(6);
+    expect(session.bank).toBe(99);
+    expect(session.bestForLevel(3)).toBe(18.5);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bank).toBe(0);
+    expect(session.upgrades.engine).toBe(0);
+    expect(session.bestForLevel(3)).toBeNull();
+    expect(session.bestOverall).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.hill-climb") ?? "{}") as {
+      unlocked?: number;
+      bank?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bank).toBe(0);
+  });
 });

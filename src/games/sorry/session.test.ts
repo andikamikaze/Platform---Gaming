@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "./logic";
 import { SorrySession, type SorryResult } from "./session";
+
+const KEY = "gamespace.v2.sorry";
 
 /**
  * Plays a whole level with the human driven by the hint and Blue by its AI.
@@ -48,6 +51,10 @@ function playLevel(index: number, seed: number, maxSteps = 40000) {
 }
 
 describe("sorry session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("plays a full game to a result", () => {
     const { session, results, steps } = playLevel(1, 7);
     expect(steps).toBeLessThan(40000);
@@ -83,5 +90,38 @@ describe("sorry session", () => {
     expect(session.draw()).toBe(true);
     expect(session.state.card).toEqual({ t: "n", v: 4 });
     expect(session.state.forcedCard).toBeNull();
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 6,
+        lastLevel: 4,
+        bestByLevel: { "1": 12, "4": 9 },
+      }),
+    );
+    const session = new SorrySession({}, mulberry32(1));
+    expect(session.levelIndex).toBe(4);
+    expect(session.unlocked).toBe(6);
+    expect(session.best).toBe(9);
+    session.state.scores[0] = 3;
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.state.scores).toEqual([0, 0, 0, 0]);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

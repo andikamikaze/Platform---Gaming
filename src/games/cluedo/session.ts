@@ -197,6 +197,12 @@ export class CluedoSession {
     this.setup(this.setupKind, this.seatCount, seed);
   }
 
+  /** Pause menu: deals a brand-new case with the current setup. */
+  newGame(): void {
+    this.cheated = false;
+    this.restart();
+  }
+
   /* -------------------------------- movement -------------------------------- */
 
   currentRoomId(): string | null {

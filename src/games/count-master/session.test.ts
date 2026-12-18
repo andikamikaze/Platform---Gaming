@@ -64,4 +64,27 @@ describe("count-master session", () => {
     expect(session.levelIndex).toBe(5);
     expect(session.bestScore).toBe(99);
   });
+
+  it("wipes saved progress and starts over at level 1", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ schema: 1, unlocked: 5, bestLevel: 4, bestScore: 99 }),
+    );
+    const session = new CountMasterSession();
+    expect(session.levelIndex).toBe(5);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+    expect(session.phase).not.toBe("done");
+
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(raw.unlocked).toBe(1);
+    expect(raw.bestScore).toBe(0);
+  });
 });

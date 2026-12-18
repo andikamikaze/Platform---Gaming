@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "./logic";
 import { type DominoEvents, DominoSession } from "./session";
 
@@ -7,6 +8,10 @@ function createSession(events: DominoEvents = {}): DominoSession {
 }
 
 describe("domino session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or round events while constructing", () => {
     let hud = 0;
     let rounds = 0;
@@ -111,5 +116,42 @@ describe("domino session", () => {
     expect(session.lastResult?.met).toBe(true);
     expect(session.lastResult?.best).toBe(false);
     expect(session.bestValue).toBeNull();
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.domino",
+      JSON.stringify({
+        schema: 1,
+        unlocked: 8,
+        bestLevel: 8,
+        best: { 8: 40 },
+        record: { wins: 5, losses: 2, draws: 1 },
+      }),
+    );
+    const session = createSession();
+    expect(session.levelIndex).toBe(8);
+    session.startFreePlay("fives");
+    session.toggleReveal();
+    expect(session.cheats.reveal).toBe(true);
+
+    session.newGame();
+    expect(session.mode).toBe("campaign");
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(1);
+    expect(session.record).toEqual({ wins: 0, losses: 0, draws: 0 });
+    expect(session.bestValue).toBeNull();
+    expect(session.cheats.reveal).toBe(false);
+    expect(session.over).toBe(false);
+
+    const saved = JSON.parse(localStorage.getItem("gamespace.v2.domino") ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+      record?: object;
+    };
+    expect(saved.unlocked).toBe(1);
+    expect(saved.best).toEqual({});
+    expect(saved.record).toEqual({ wins: 0, losses: 0, draws: 0 });
   });
 });

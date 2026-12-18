@@ -21,6 +21,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { cardLabel, feature } from "./logic";
@@ -297,6 +298,17 @@ export class TripleScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipe progress and start over at level 1. */
+  newGame(): void {
+    this.cancelResult();
+    this.cancelHintTimer();
+    this.cancelShake();
+    this.shell.hideDialog("result");
+    this.session.newGame();
+    this.renderCards();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.cancelResult();
     this.cancelHintTimer();
@@ -305,6 +317,29 @@ export class TripleScene extends Phaser.Scene {
     this.session.next();
     this.renderCards();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelResult();
+    this.cancelHintTimer();
+    this.cancelShake();
+    this.shell.hideDialog("result");
+    this.session.cheatGoTo(index);
+    this.renderCards();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheatTime(): void {

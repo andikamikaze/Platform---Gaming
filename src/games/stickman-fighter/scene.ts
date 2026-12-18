@@ -21,11 +21,14 @@ import {
   pixelTextStyle,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
+  FOCUS_COST,
   GROUND,
   HEROES,
   MOVES,
+  STYLES,
   VH,
   VW,
   type Fighter,
@@ -139,7 +142,7 @@ export class StickmanFighterScene extends Phaser.Scene {
   private readonly keys = new Set<string>();
   private attackHeld = false;
   private blockHeld = false;
-  private pending = { jump: false, special: false };
+  private pending = { jump: false, special: false, spare: false, finish: false };
 
   constructor(shell: GameShell, hooks: StickmanSceneHooks) {
     super("stickman-fighter");
@@ -148,6 +151,7 @@ export class StickmanFighterScene extends Phaser.Scene {
     this.session = new FighterSession({
       onMatchEnd: (result) => this.showResult(result),
       onHud: () => this.updateHud(),
+      onBout: () => this.resetView(),
     });
   }
 
@@ -193,7 +197,9 @@ export class StickmanFighterScene extends Phaser.Scene {
     this.resetView();
     this.bindInput();
     this.updateHud();
-    this.openMenu();
+    // The shared GAME.EXE menu already picked the fighter and started the
+    // match; only fall back to the in-game select when nothing started it.
+    if (this.session.state.phase === "menu") this.openMenu();
 
     this.scale.on("resize", this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -224,9 +230,11 @@ export class StickmanFighterScene extends Phaser.Scene {
       this.session.takeEvents();
       this.pending.jump = false;
       this.pending.special = false;
+      this.pending.spare = false;
+      this.pending.finish = false;
       // Drop pad presses accumulated while paused/dialog-blocked so they do
       // not fire a stale jump or special on resume.
-      for (const control of ["left", "right", "up", "down", "attack", "block", "special", "jump", "hint"]) {
+      for (const control of ["left", "right", "up", "down", "attack", "block", "special", "jump", "hint", "spare", "finish"]) {
         this.shell.consumePress(0, control);
       }
     }
@@ -253,6 +261,13 @@ export class StickmanFighterScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
@@ -267,7 +282,19 @@ export class StickmanFighterScene extends Phaser.Scene {
 
   loadLevel(index: number): void {
     this.closeDialogs();
-    if (this.session.goTo(index)) this.resetView();
+    if (this.session.cheatGoTo(index)) this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /** Opens the pre-match hero select for the current level. */
@@ -351,7 +378,7 @@ export class StickmanFighterScene extends Phaser.Scene {
         this.shell.isDialogOpen("help") || this.shell.isDialogOpen("cheats") || this.shell.isDialogOpen("levels");
       if (!blocked && phase === "menu") {
         event.preventDefault();
-        this.startMatch();
+        this.beginMatch();
         return;
       }
       if (!blocked && phase === "matchend") {
@@ -386,6 +413,14 @@ export class StickmanFighterScene extends Phaser.Scene {
         event.preventDefault();
         this.pending.special = true;
         break;
+      case "KeyG":
+        event.preventDefault();
+        this.pending.spare = true;
+        break;
+      case "KeyF":
+        event.preventDefault();
+        this.pending.finish = true;
+        break;
       default:
         break;
     }
@@ -399,8 +434,12 @@ export class StickmanFighterScene extends Phaser.Scene {
     const held = (code: string): boolean => this.keys.has(code);
     const jump = this.pending.jump || this.shell.consumePress(0, "jump") || this.shell.consumePress(0, "up");
     const special = this.pending.special || this.shell.consumePress(0, "special");
+    const spare = this.pending.spare || this.shell.consumePress(0, "spare");
+    const finish = this.pending.finish || this.shell.consumePress(0, "finish");
     this.pending.jump = false;
     this.pending.special = false;
+    this.pending.spare = false;
+    this.pending.finish = false;
     return {
       l: held("KeyA") || held("ArrowLeft") || this.shell.isControlDown(0, "left"),
       r: held("KeyD") || held("ArrowRight") || this.shell.isControlDown(0, "right"),
@@ -418,6 +457,8 @@ export class StickmanFighterScene extends Phaser.Scene {
         this.blockHeld ||
         this.shell.isControlDown(0, "block"),
       s: special,
+      spare,
+      finish,
     };
   }
 
@@ -461,6 +502,20 @@ export class StickmanFighterScene extends Phaser.Scene {
   private renderMenuDialog(): void {
     const session = this.session;
     const level = session.level;
+    const jalanan = session.mode === "jalanan";
+    const modeButtons = (["campaign", "jalanan"] as const).map((mode) => {
+      const button = h(
+        "button",
+        { class: `shell-button${session.mode === mode ? " primary" : ""}`, type: "button" },
+        mode === "campaign" ? "Campaign" : "Jalanan",
+      );
+      button.addEventListener("click", () => {
+        session.setMode(mode);
+        this.resetView();
+        this.renderMenuDialog();
+      });
+      return button;
+    });
     const heroButtons = HEROES.map((hero, index) => {
       const button = h(
         "button",
@@ -478,30 +533,58 @@ export class StickmanFighterScene extends Phaser.Scene {
       });
       return button;
     });
-    const info = [
-      `Level ${session.levelIndex}${session.endless ? " (endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${level.name}`,
-      `Lawan: ${level.enemy.name} (${level.enemy.hero}) \u00b7 ${level.rules.wins} ronde \u00b7 ${level.rules.time}s`,
-      "Arena baru tiap ronde; siapa dapat serangan pertama diundi.",
-    ];
+    const styleButtons = STYLES.map((style) => {
+      const button = h(
+        "button",
+        { class: `shell-button${session.style === style.id ? " primary" : ""}`, type: "button" },
+        style.name,
+      );
+      button.addEventListener("click", () => {
+        session.setStyle(style.id);
+        this.resetView();
+        this.renderMenuDialog();
+      });
+      return button;
+    });
+    const info = jalanan
+      ? [
+          `Jalanan \u00b7 ${session.jalananLabel} \u00b7 ${level.name}`,
+          `Lawan: ${level.enemy.name} (${level.enemy.hero}) \u00b7 ${level.rules.wins} ronde \u00b7 ${level.rules.time}s`,
+          "HP terbawa antar pertarungan, +35 HP tiap wilayah. Setelah K.O.: G sadarkan / F kalahkan.",
+        ]
+      : [
+          `Level ${session.levelIndex}${session.endless ? " (endless)" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${level.name}`,
+          `Lawan: ${level.enemy.name} (${level.enemy.hero}) \u00b7 ${level.rules.wins} ronde \u00b7 ${level.rules.time}s`,
+          "Arena baru tiap ronde; siapa dapat serangan pertama diundi.",
+        ];
     this.shell.showDialog("menu", {
-      title: "Pilih jagoanmu",
+      title: "Pilih jagoan & aliran",
       wide: true,
       body: h(
         "div",
         {},
         h("p", {
           class: "shell-cheat-note",
-          text: "Gerak + tahan SERANG (combo otomatis) + jurus. Pijakan bisa ditembus dari bawah.",
+          text: "Gerak + tahan SERANG (combo otomatis) + jurus. Serangan menguras stamina; fokus mengisi jurus. Pijakan bisa ditembus dari bawah.",
         }),
-        h("div", { class: "shell-cheats" }, ...heroButtons),
+        h("p", { class: "shell-cheat-note", text: "Mode:" }),
+        h("div", { class: "shell-cheats", "data-row": "mode" }, ...modeButtons),
+        h("p", { class: "shell-cheat-note", text: "Jagoan:" }),
+        h("div", { class: "shell-cheats", "data-row": "heroes" }, ...heroButtons),
+        h("p", { class: "shell-cheat-note", text: "Aliran:" }),
+        h("div", { class: "shell-cheats", "data-row": "styles" }, ...styleButtons),
         ...info.map((line) => h("p", { class: "shell-cheat-note", text: line })),
-        h("p", { class: "shell-cheat-note", text: `Rekor menang: ${session.bestScore} \u00b7 Level terbaik: ${session.bestLevel}` }),
+        h("p", {
+          class: "shell-cheat-note",
+          text: `Rekor menang: ${session.bestScore} \u00b7 Level terbaik: ${session.bestLevel} \u00b7 Rekor Jalanan: ${session.gauntletBest}`,
+        }),
       ),
-      actions: [{ label: "Mulai duel", variant: "primary", onClick: () => this.startMatch() }],
+      actions: [{ label: jalanan ? "Mulai jalanan" : "Mulai duel", variant: "primary", onClick: () => this.beginMatch() }],
     });
   }
 
-  private startMatch(): void {
+  /** Starts the loaded level or Jalanan bout (in-game select or shared menu). */
+  beginMatch(): void {
     this.shell.hideDialog("menu");
     this.session.start();
     this.resetView();
@@ -513,32 +596,45 @@ export class StickmanFighterScene extends Phaser.Scene {
     this.updateHud();
     const won = result.won;
     const actions: DialogAction[] = [{ label: "Main lagi", onClick: () => this.restartLevel() }];
-    if (won) {
-      actions.push({
-        label: result.level >= CAMPAIGN_LEVELS ? "Mulai endless" : "Level berikutnya",
-        variant: "primary",
-        onClick: () => this.nextLevel(),
-      });
-    } else {
+    if (!result.jalanan) {
+      if (won) {
+        actions.push({
+          label: result.level >= CAMPAIGN_LEVELS ? "Mulai endless" : "Level berikutnya",
+          variant: "primary",
+          onClick: () => this.nextLevel(),
+        });
+      } else {
+        actions.push({ label: "Coba lagi", variant: "primary", onClick: () => this.restartLevel() });
+      }
+    } else if (!won) {
       actions.push({ label: "Coba lagi", variant: "primary", onClick: () => this.restartLevel() });
     }
     actions.push({ label: "Ganti jagoan", onClick: () => this.openMenu() });
 
-    const lines = [
-      `Level ${result.level}${result.endless ? "" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}`,
-      won ? "Juara! Lawan tumbang." : "Kalah... coba strategi lain!",
-    ];
-    if (result.cheated) lines.push("Rekor tidak dicatat (cheat aktif).");
-    else if (result.newBest) lines.push(`Rekor baru: ${result.bestScore} kemenangan!`);
-    else lines.push(`Rekor: ${result.bestScore} kemenangan`);
-    if (result.campaignComplete) lines.push("Campaign selesai! Mode endless 101+ terbuka.");
+    const lines: string[] = [];
+    if (result.jalanan) {
+      lines.push(`Jalanan \u00b7 ${result.name} \u00b7 bout ${result.level}`);
+      lines.push(won ? "Semua wilayah bebas! Warga menghormatimu." : "Kamu tumbang di jalanan... coba lagi.");
+      if (result.cheated) lines.push("Rekor tidak dicatat (cheat aktif).");
+      else if (result.newBest) lines.push(`Rekor Jalanan baru: ${result.bestScore}!`);
+      else lines.push(`Rekor Jalanan: ${result.bestScore}`);
+      lines.push(`Skor: ${result.score} \u00b7 Reputasi: ${result.reputation}`);
+    } else {
+      lines.push(`Level ${result.level}${result.endless ? "" : `/${CAMPAIGN_LEVELS}`} \u00b7 ${result.name}`);
+      lines.push(won ? "Juara! Lawan tumbang." : "Kalah... coba strategi lain!");
+      if (result.cheated) lines.push("Rekor tidak dicatat (cheat aktif).");
+      else if (result.newBest) lines.push(`Rekor baru: ${result.bestScore} kemenangan!`);
+      else lines.push(`Rekor: ${result.bestScore} kemenangan`);
+      if (result.campaignComplete) lines.push("Campaign selesai! Mode endless 101+ terbuka.");
+      lines.push(`Reputasi akhir: ${result.reputation}`);
+    }
 
     const stats = h(
       "div",
       { class: "shell-stats" },
-      h("div", { class: "shell-stat" }, h("b", { text: "Ronde" }), h("span", { text: `${result.rounds[0]}-${result.rounds[1]}` })),
-      h("div", { class: "shell-stat" }, h("b", { text: "Best" }), h("span", { text: String(result.bestScore) })),
-      h("div", { class: "shell-stat" }, h("b", { text: "Level" }), h("span", { text: String(result.level) })),
+      h("div", { class: "shell-stat" }, h("b", { text: result.jalanan ? "Bout" : "Ronde" }), h("span", { text: `${result.rounds[0]}-${result.rounds[1]}` })),
+      h("div", { class: "shell-stat" }, h("b", { text: result.jalanan ? "Skor" : "Best" }), h("span", { text: result.jalanan ? String(result.score) : String(result.bestScore) })),
+      h("div", { class: "shell-stat" }, h("b", { text: result.jalanan ? "Rep" : "Level" }), h("span", { text: result.jalanan ? String(result.reputation) : String(result.level) })),
     );
 
     this.shell.showDialog("result", {
@@ -1006,15 +1102,32 @@ export class StickmanFighterScene extends Phaser.Scene {
       pixelRect(g, bx + i * (segW + gap), by, segW, bh, filled ? hpColor : MIX.deepGray);
     }
 
-    const spRatio = f.spMax > 0 ? clamp(1 - f.sp / f.spMax, 0, 1) : 1;
-    const spH = Math.max(2, Math.round(2 * s));
-    const spy = by + bh + Math.max(2, Math.round(2 * s));
-    const spSegs = 5;
-    const spW = Math.max(1, Math.floor((bw - gap * (spSegs - 1)) / spSegs));
-    pixelRect(g, bx - 1, spy - 1, bw + 2, spH + 2, VGA.black);
-    for (let i = 0; i < spSegs; i += 1) {
-      const filled = spRatio * spSegs > i + 0.001;
-      pixelRect(g, bx + i * (spW + gap), spy, spW, spH, filled ? (f.sp <= 0 ? VGA.yellow : VGA.cyan) : MIX.deepGray);
+    // Stamina bar: thin track right under HP.
+    const stH = Math.max(2, Math.round(2 * s));
+    const sty = by + bh + Math.max(2, Math.round(2 * s));
+    const stRatio = clamp(f.stam / f.stamMax, 0, 1);
+    pixelRect(g, bx - 1, sty - 1, bw + 2, stH + 2, VGA.black);
+    pixelRect(
+      g,
+      bx,
+      sty,
+      Math.max(0, Math.round(bw * stRatio)),
+      stH,
+      stRatio <= 0.25 ? VGA.red : stRatio <= 0.5 ? VGA.yellow : VGA.green,
+    );
+
+    // Focus/cooldown bar: five segments, dim while the hero cooldown runs.
+    const foH = Math.max(2, Math.round(2 * s));
+    const foy = sty + stH + Math.max(2, Math.round(2 * s));
+    const foRatio = f.focusMax > 0 ? clamp(f.focus / f.focusMax, 0, 1) : 0;
+    const foSegs = 5;
+    const foW = Math.max(1, Math.floor((bw - gap * (foSegs - 1)) / foSegs));
+    const specialReady = f.sp <= 0 && f.focus >= FOCUS_COST;
+    pixelRect(g, bx - 1, foy - 1, bw + 2, foH + 2, VGA.black);
+    for (let i = 0; i < foSegs; i += 1) {
+      const filled = foRatio * foSegs > i + 0.001;
+      const color = !filled ? MIX.deepGray : f.sp > 0 ? MIX.deepPurple : specialReady ? VGA.yellow : VGA.cyan;
+      pixelRect(g, bx + i * (foW + gap), foy, foW, foH, color);
     }
   }
 
@@ -1163,12 +1276,22 @@ export class StickmanFighterScene extends Phaser.Scene {
     const S = this.session.state;
     const me = S.f[0];
     const foe = S.f[1];
-    this.shell.setChip("level", this.session.endless ? `E${this.session.levelIndex}` : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`);
+    this.shell.setChip(
+      "level",
+      this.session.mode === "jalanan"
+        ? this.session.jalananLabel
+        : this.session.endless
+          ? `E${this.session.levelIndex}`
+          : `${this.session.levelIndex}/${CAMPAIGN_LEVELS}`,
+    );
     this.shell.setChip("timer", String(Math.max(0, Math.ceil(S.timer))));
     this.shell.setChip("round", `R${S.round}`);
     this.shell.setChip("wins", `${S.wins[0]}-${S.wins[1]}`);
     this.shell.setChip("hp", `${Math.max(0, Math.ceil(me.hp))}/${Math.max(0, Math.ceil(foe.hp))}`);
-    this.shell.setChip("best", String(this.session.bestScore));
+    this.shell.setChip("stam", String(Math.round(me.stam)));
+    this.shell.setChip("focus", String(Math.round(me.focus)));
+    this.shell.setChip("rep", String(Math.round(S.rep)));
+    this.shell.setChip("best", String(this.session.mode === "jalanan" ? this.session.jalananScore : this.session.bestScore));
     this.shell.setChip("status", this.statusText());
   }
 

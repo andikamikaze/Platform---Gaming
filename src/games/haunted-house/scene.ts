@@ -25,11 +25,14 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
+import { CAMPAIGN_LEVELS } from "./levels";
 import {
   HauntedSession,
   formatTime,
   levelLabel,
   type CheatKey,
+  type HauntedTarget,
 } from "./session";
 import {
   FLOOR_Y,
@@ -42,6 +45,7 @@ import {
   type HauntedRoom,
   type HauntedStair,
 } from "./logic";
+import { hauntedZoom } from "./view";
 
 const C = cartridge("haunted-house");
 
@@ -102,32 +106,105 @@ const ART = {
 
 const BOOK_COLORS = [VGA.maroon, VGA.navy, VGA.olive, VGA.purple, VGA.teal] as const;
 
-/** Classic sheet ghost, 20x15 cells stamped at 2x. */
-const GHOST_ROWS = [
-  "......GGGGGGGG......",
-  "....GGWWGGGGGGGG....",
-  "...GGWGGGGGGGGGGG...",
-  "..GGGGGGGGGGGGGGGG..",
-  ".GGGGGGGGGGGGGGGGGG.",
-  ".GGGGGGGGGGGGGGGGGG.",
-  ".GGEEGGGGGGGGGGEEGG.",
-  ".GGEEGGGGGGGGGGEEGG.",
-  ".GGGGGGGGGGGGGGGGGG.",
-  ".GGGGGGGGGGGGGGGGGG.",
-  ".GGGLLGGGGGGGGLLGGG.",
-  ".GGGGGGGGGGGGGGGGLL.",
-  ".GGGGGGGGGGGGGGGGGG.",
-  ".GG.GG.GG.GG.GG.GGG.",
-  "..G..G..G..G..G..G..",
+/*
+ * Character art is authored as character grids on the 2px chrome grid and
+ * stamped at 2x, so every edge lands on an even pixel:
+ * - hero: 16x24 cells (32x48 px) with three leg poses
+ * - specter: 16x17 cells (32x34 px) with a two-frame hem wave
+ */
+const PLAYER_PALETTE: Record<string, number> = {
+  H: MIX.brown,
+  U: VGA.white,
+  F: VGA.white,
+  S: ART.player,
+  T: MIX.brownLight,
+  l: VGA.white,
+  t: MIX.deepOlive,
+  B: VGA.black,
+};
+
+/** Chibi night watch: trapper hat, big scarf, short coat; eye and lantern are nodes. */
+const PLAYER_BODY = [
+  "................",
+  "....HHHHHHHH....",
+  "...HHHHHHHHHH...",
+  "..UUUUUUUUUUUU..",
+  "..HHHHHHHHHHHH..",
+  "...HFFFFFFFFH...",
+  "...HFFFFFFFFH...",
+  "...HFFFFFFFFH...",
+  "....FFFFFFFF....",
+  ".....FFFFFF.....",
+  "....SSSSSSSS....",
+  "...SSSSSSSSSS...",
+  "..SSTTTTTTTT....",
+  "..SSTTTTTTTTT...",
+  "..TTTTTTTTTTTT..",
+  "..TTlTTTTTTlTT..",
+  "..TTTTTTTTTTTT..",
+  "..TTTTTTTTTTTT..",
+  "...TTTTTTTTTT...",
+  "....TTTTTTTT....",
 ] as const;
+
+/** Idle, step left, step right. */
+const PLAYER_LEGS: readonly (readonly string[])[] = [
+  ["....tt....tt....", "....tt....tt....", "...BBB....BBB...", "................"],
+  ["....tt....tt....", "...tt......tt...", "..BBB......BBB..", "................"],
+  ["....tt....tt....", ".....tt....tt...", ".....BBB....BBB.", "................"],
+];
+
+const GHOST_PALETTE: Record<string, number> = {
+  G: VGA.silver,
+  K: VGA.black,
+  W: VGA.white,
+  L: ART.ghostShade,
+};
+
+/** Hooded specter: hollow face, silver cloak; the hem waves between frames. */
+const GHOST_BODY = [
+  "......GGGG......",
+  ".....GGGGGG.....",
+  "....GGGGGGGG....",
+  "...GGGGGGGGGG...",
+  "...GGGGGGGGGG...",
+  "..GGGGGGGGGGGG..",
+  "..GGKKKKKKKKGG..",
+  "..GGKWWKKWWKGG..",
+  "..GGKWWKKWWKGG..",
+  "..GGKKKKKKKKGG..",
+  "..GGGKKKKKKGGG..",
+  "..GGGGGGGGGGGG..",
+  ".GGGGGGGGGGGGGG.",
+  ".GGGGGGGGGGGGGG.",
+  ".GLLGGGGGGGGLLG.",
+] as const;
+
+const GHOST_FRAMES: readonly (readonly string[])[] = [
+  [...GHOST_BODY, ".GG.GGG..GGG.GG.", "..G....GG....G.."],
+  [...GHOST_BODY, "GG.GGG..GGG.GG..", ".G....GG....G..."],
+];
 
 const DEPTH_LABEL = 45;
 const DEPTH_ITEMS = 10;
-const DEPTH_ACTORS = 20;
+/* Actors sit above the dark layer so the night overlay never hides them;
+ * the additive torch glow still renders above (warmth without washout). */
+const DEPTH_ACTORS = 35;
 const DEPTH_DARK = 30;
 const DEPTH_LIGHT = 40;
+/** Interaction outline: above the dark layer so it stays white. */
+const DEPTH_FOCUS = 36;
 const DEPTH_MINIMAP = 100;
 const DEPTH_TOAST = 101;
+
+/** Interaction envelopes (world px) shared by pointer hit-test and focus UI. */
+const REACH = {
+  item: { halfW: 24, top: 50, bottom: 8, r: 54 },
+  switch: { halfW: 20, top: 96, bottom: 48, r: 54 },
+  door: { halfW: 20, top: 100, bottom: 8, r: 60 },
+  exit: { halfW: 34, top: 130, bottom: 8, r: 80 },
+  stair: { halfW: 34, top: 70, bottom: 10, r: 38 },
+} as const;
 
 export interface HauntedSceneHooks {
   onHelp: () => void;
@@ -164,8 +241,13 @@ export class HauntedHouseScene extends Phaser.Scene {
   private playerNode: Phaser.GameObjects.Container | null = null;
   private ghostNode: Phaser.GameObjects.Container | null = null;
   private playerEye: Phaser.GameObjects.Rectangle | null = null;
-  private playerTorch: Phaser.GameObjects.Rectangle | null = null;
+  private playerTorch: Phaser.GameObjects.Graphics | null = null;
   private playerMatch: Phaser.GameObjects.Rectangle | null = null;
+  private playerGfx: Phaser.GameObjects.Graphics | null = null;
+  private ghostGfx: Phaser.GameObjects.Graphics | null = null;
+  private playerFrame = -1;
+  private ghostFrame = -1;
+  private lastPlayerX = 0;
   private ghostZ: Phaser.GameObjects.Text | null = null;
   private darkGfx: Phaser.GameObjects.Graphics | null = null;
   private lightGfx: Phaser.GameObjects.Graphics | null = null;
@@ -174,6 +256,12 @@ export class HauntedHouseScene extends Phaser.Scene {
   private roomLabels: Phaser.GameObjects.Text[] = [];
   private toastText: Phaser.GameObjects.Text | null = null;
   private toastBox: Phaser.GameObjects.Graphics | null = null;
+  private focusGfx: Phaser.GameObjects.Graphics | null = null;
+  private actionGfx: Phaser.GameObjects.Graphics | null = null;
+  private actionText: Phaser.GameObjects.Text | null = null;
+  private actionRect: { x: number; y: number; w: number; h: number } | null = null;
+  private lastFocusKey = "";
+  private uiCamera: Phaser.Cameras.Scene2D.Camera | null = null;
 
   private cursors: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
   private wasd: HeldKeys | null = null;
@@ -201,6 +289,13 @@ export class HauntedHouseScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(MIX.night);
     this.worldGfx = this.add.graphics().setDepth(0);
     this.itemLayer = this.add.container(0, 0).setDepth(DEPTH_ITEMS);
+    this.focusGfx = this.add.graphics().setDepth(DEPTH_FOCUS);
+    this.actionGfx = this.add.graphics().setDepth(DEPTH_FOCUS + 1);
+    this.actionText = this.add
+      .text(0, 0, "", pixelTextStyle(12, hex(ART.ink), { bold: true }))
+      .setOrigin(0.5, 0.5)
+      .setDepth(DEPTH_FOCUS + 2)
+      .setVisible(false);
     this.ghostNode = this.buildGhost();
     this.playerNode = this.buildPlayer();
     this.darkGfx = this.add.graphics().setDepth(DEPTH_DARK);
@@ -209,8 +304,8 @@ export class HauntedHouseScene extends Phaser.Scene {
     this.minimapGfx = this.add.graphics().setScrollFactor(0).setDepth(DEPTH_MINIMAP);
     this.toastBox = this.add.graphics().setScrollFactor(0).setDepth(DEPTH_TOAST - 1);
     this.toastText = this.add
-      .text(0, 16, "", pixelTextStyle(12, hex(ART.ink), { bold: true }))
-      .setOrigin(0.5, 0)
+      .text(0, 0, "", pixelTextStyle(16, hex(ART.ink), { bold: true }))
+      .setOrigin(0.5, 0.5)
       .setScrollFactor(0)
       .setDepth(DEPTH_TOAST)
       .setAlpha(0);
@@ -225,6 +320,15 @@ export class HauntedHouseScene extends Phaser.Scene {
 
     this.cameras.main.setBounds(0, 0, this.session.level.worldW, WORLD_H);
     this.cameras.main.startFollow(this.playerNode, false, 0.12, 0.12);
+    /* Sit the player slightly below centre so the room above stays in view. */
+    this.cameras.main.setFollowOffset(0, 60);
+
+    /* Screen-space UI (minimap, toast) on its own 1x camera so gameplay zoom
+     * never scales or shifts it. */
+    this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    this.uiCamera.setZoom(1);
+    this.uiCamera.setScroll(0, 0);
+    this.syncCameras();
 
     this.bindInput();
     this.scale.on("resize", this.onResize, this);
@@ -234,10 +338,13 @@ export class HauntedHouseScene extends Phaser.Scene {
       this.input.removeAllListeners();
     });
 
-    this.positionToast();
+    this.layout();
     this.rebuild();
-    /* Legacy opens the guide on every entry; the game is frozen while it is open. */
-    this.hooks.onHelp();
+    /* Onboarding once per browser; H reopens the guide anytime. */
+    if (!this.session.helpSeen) {
+      this.session.markHelpSeen();
+      this.hooks.onHelp();
+    }
   }
 
   update(_time: number, delta: number): void {
@@ -268,6 +375,7 @@ export class HauntedHouseScene extends Phaser.Scene {
     }
 
     this.syncActors();
+    this.syncFocus();
     if (this.session.revision !== this.lastRevision) {
       this.redrawWorld();
       this.rebuildItems();
@@ -362,10 +470,36 @@ export class HauntedHouseScene extends Phaser.Scene {
     this.rebuild();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    for (const name of ["result", "help", "cheats", "journal", "keypad"]) this.shell.hideDialog(name);
+    this.session.newGame();
+    this.rebuild();
+  }
+
   nextLevel(): void {
     this.shell.hideDialog("result");
     this.session.next();
     this.rebuild();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.rebuild();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelNum,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelNum + 1),
+      prev: () => this.loadLevel(session.levelNum - 1),
+    };
   }
 
   setPaused(paused: boolean): void {
@@ -458,7 +592,20 @@ export class HauntedHouseScene extends Phaser.Scene {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     if (!this.canAct()) return;
-    const hit = this.hitTest(pointer.worldX, pointer.worldY);
+    /* Compute from the gameplay camera: pointer.worldX would use the UI camera. */
+    const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const action = this.actionRect;
+    if (
+      action &&
+      world.x >= action.x - 4 &&
+      world.x <= action.x + action.w + 4 &&
+      world.y >= action.y - 4 &&
+      world.y <= action.y + action.h + 4
+    ) {
+      this.interactKey();
+      return;
+    }
+    const hit = this.hitTest(world.x, world.y);
     if (!hit) return;
     const player = this.session.player;
     if (player.stair) {
@@ -484,49 +631,93 @@ export class HauntedHouseScene extends Phaser.Scene {
     const level = this.session.level;
     for (const item of level.items) {
       if (item.taken) continue;
-      const y = FLOOR_Y[item.f] ?? 110;
-      if (Math.abs(wx - item.x) < 20 && wy > y - 42 && wy < y + 6) {
-        return { kind: "item", id: item.id, x: item.x, f: item.f, r: 42 };
+      const y = FLOOR_Y[item.f] ?? FLOOR_Y[0];
+      const R = REACH.item;
+      if (Math.abs(wx - item.x) < R.halfW && wy > y - R.top && wy < y + R.bottom) {
+        return { kind: "item", id: item.id, x: item.x, f: item.f, r: R.r };
       }
     }
     for (const room of level.rooms) {
       if (!room.sw) continue;
-      const y = FLOOR_Y[room.f] ?? 110;
-      if (Math.abs(wx - room.sw.x) < 16 && wy > y - 82 && wy < y - 40) {
-        return { kind: "switch", id: room.id, x: room.sw.x, f: room.f, r: 42 };
+      const y = FLOOR_Y[room.f] ?? FLOOR_Y[0];
+      const R = REACH.switch;
+      if (Math.abs(wx - room.sw.x) < R.halfW && wy > y - R.top && wy < y - R.bottom) {
+        return { kind: "switch", id: room.id, x: room.sw.x, f: room.f, r: R.r };
       }
     }
     for (const door of level.doors) {
-      const y = FLOOR_Y[door.f] ?? 110;
-      if (Math.abs(wx - door.x) < 16 && wy > y - 80 && wy < y + 6) {
-        return { kind: "door", id: door.id, x: door.x, f: door.f, r: 46 };
+      const y = FLOOR_Y[door.f] ?? FLOOR_Y[0];
+      const R = REACH.door;
+      if (Math.abs(wx - door.x) < R.halfW && wy > y - R.top && wy < y + R.bottom) {
+        return { kind: "door", id: door.id, x: door.x, f: door.f, r: R.r };
       }
     }
     {
-      const y = FLOOR_Y[level.exit.f] ?? 110;
-      if (Math.abs(wx - level.exit.x) < 28 && wy > y - 104 && wy < y + 6) {
-        return { kind: "exit", id: "exit", x: level.exit.x, f: level.exit.f, r: 62 };
+      const y = FLOOR_Y[level.exit.f] ?? FLOOR_Y[0];
+      const R = REACH.exit;
+      if (Math.abs(wx - level.exit.x) < R.halfW && wy > y - R.top && wy < y + R.bottom) {
+        return { kind: "exit", id: "exit", x: level.exit.x, f: level.exit.f, r: R.r };
       }
     }
     for (const stair of level.stairs) {
-      const yB = FLOOR_Y[stair.fBot] ?? 110;
-      const yT = FLOOR_Y[stair.fTop] ?? 110;
-      if (Math.abs(wx - (stair.x - STAIR_HALF)) < 26 && wy > yB - 60 && wy < yB + 8) {
-        return { kind: "stair", id: stair.id, dir: "up", x: stair.x - STAIR_HALF, f: stair.fBot, r: 30 };
+      const yB = FLOOR_Y[stair.fBot] ?? FLOOR_Y[0];
+      const yT = FLOOR_Y[stair.fTop] ?? FLOOR_Y[0];
+      const R = REACH.stair;
+      if (Math.abs(wx - (stair.x - STAIR_HALF)) < R.halfW && wy > yB - R.top && wy < yB + R.bottom) {
+        return { kind: "stair", id: stair.id, dir: "up", x: stair.x - STAIR_HALF, f: stair.fBot, r: R.r };
       }
-      if (Math.abs(wx - (stair.x + STAIR_HALF)) < 26 && wy > yT - 60 && wy < yT + 8) {
-        return { kind: "stair", id: stair.id, dir: "down", x: stair.x + STAIR_HALF, f: stair.fTop, r: 30 };
+      if (Math.abs(wx - (stair.x + STAIR_HALF)) < R.halfW && wy > yT - R.top && wy < yT + R.bottom) {
+        return { kind: "stair", id: stair.id, dir: "down", x: stair.x + STAIR_HALF, f: stair.fTop, r: R.r };
       }
     }
     return null;
   }
 
   private onResize(): void {
+    this.layout();
+  }
+
+  /** Recompute the gameplay zoom and keep the UI camera at screen size. */
+  private layout(): void {
+    const { width, height } = this.scale;
+    this.cameras.main.setZoom(hauntedZoom(width, height));
+    this.uiCamera?.setSize(width, height);
     this.positionToast();
   }
 
+  /** World objects render on the main camera; HUD objects on the UI camera. */
+  private syncCameras(): void {
+    const ui = this.uiCamera;
+    if (!ui) return;
+    const objects = (
+      ...items: (Phaser.GameObjects.GameObject | null)[]
+    ): Phaser.GameObjects.GameObject[] =>
+      items.filter((item): item is Phaser.GameObjects.GameObject => item !== null);
+    this.cameras.main.ignore(
+      objects(this.minimapGfx, this.toastBox, this.toastText, ...this.minimapLetters),
+    );
+    ui.ignore(
+      objects(
+        this.worldGfx,
+        this.focusGfx,
+        this.actionGfx,
+        this.actionText,
+        this.itemLayer,
+        this.playerNode,
+        this.ghostNode,
+        this.darkGfx,
+        this.lightGfx,
+        ...this.roomLabels,
+      ),
+    );
+  }
+
   private positionToast(): void {
-    this.toastText?.setPosition(Math.round(this.cameras.main.width / 2), 16);
+    const text = this.toastText;
+    if (!text) return;
+    /* Long messages wrap instead of running off small screens. */
+    text.setWordWrapWidth(Math.max(160, this.scale.width - 64));
+    text.setPosition(Math.round(this.scale.width / 2), Math.round(this.scale.height / 2));
     this.drawToastBox();
   }
 
@@ -535,10 +726,10 @@ export class HauntedHouseScene extends Phaser.Scene {
     const text = this.toastText;
     if (!box || !text || !text.text) return;
     box.clear();
-    const width = Math.max(160, Math.round(text.width) + 24);
-    const height = 24;
-    const x = Math.round(this.cameras.main.width / 2 - width / 2);
-    const y = 12;
+    const width = Math.min(this.scale.width - 16, Math.max(200, Math.round(text.width) + 32));
+    const height = Math.max(32, Math.round(text.height) + 16);
+    const x = Math.round(this.scale.width / 2 - width / 2);
+    const y = Math.round(this.scale.height / 2 - height / 2);
     hardShadow(box, x, y, width, height, 2);
     bevelRect(box, x, y, width, height, {
       fill: ART.panel,
@@ -546,7 +737,7 @@ export class HauntedHouseScene extends Phaser.Scene {
       dark: ART.panelDark,
       thickness: 2,
     });
-    text.setPosition(Math.round(this.cameras.main.width / 2), y + 5);
+    text.setPosition(Math.round(this.scale.width / 2), Math.round(this.scale.height / 2));
   }
 
   private showToast(message: string): void {
@@ -560,7 +751,17 @@ export class HauntedHouseScene extends Phaser.Scene {
   private rebuild(): void {
     this.lastRevision = -1;
     this.lastHudKey = "";
+    this.lastFocusKey = "";
+    this.focusGfx?.clear();
+    this.actionGfx?.clear();
+    this.actionText?.setVisible(false);
+    this.actionRect = null;
     this.cameras.main.setBounds(0, 0, this.session.level.worldW, WORLD_H);
+    /* Jump straight to the player instead of lerping in from the last level. */
+    this.cameras.main.centerOn(
+      Math.round(this.session.player.x),
+      Math.round(this.session.playerY(this.session.player)),
+    );
     this.redrawWorld();
     this.rebuildItems();
     this.syncActors();
@@ -580,6 +781,7 @@ export class HauntedHouseScene extends Phaser.Scene {
 
     for (const room of level.rooms) this.drawRoom(g, room);
     for (const floor of level.floors) this.drawFloorSlab(g, floor);
+    this.drawFacade(g);
     for (const stair of level.stairs) this.drawStair(g, stair);
     for (const door of level.doors) this.drawDoor(g, door);
     this.drawExit(g);
@@ -587,20 +789,126 @@ export class HauntedHouseScene extends Phaser.Scene {
     this.rebuildLabels();
   }
 
-  /** Sparse star field; the house covers most of it, the margins keep the night. */
+  /** Crimson night with a blood moon; the house covers most of it. */
   private drawSky(g: Phaser.GameObjects.Graphics, worldW: number): void {
+    g.fillStyle(MIX.deepMaroon, 1);
+    g.fillRect(0, 0, worldW, WORLD_H);
+    ditherFill(g, 0, 0, worldW, Math.round(WORLD_H * 0.5), MIX.deepMaroon, MIX.night, DITHER.check50, 4);
+    // Stars; the blood moon lives on the additive layer (drawSkyGlow).
     for (let i = 0; i < Math.ceil(worldW / 110) + 1; i += 1) {
       const x = 12 + i * 110 + ((i * 37) % 47);
-      const y = 20 + ((i * 53) % 84);
+      const y = 8 + ((i * 53) % 60);
       const bright = i % 3 === 0;
       const color = bright ? ART.starBright : ART.star;
-      pixelRect(g, x - 1, y, 3, 1, color);
-      pixelRect(g, x, y - 1, 1, 3, color);
+      pixelRect(g, x, y, 1, 1, color);
       if (bright) {
-        pixelRect(g, x - 2, y + 2, 1, 1, ART.star);
-        pixelRect(g, x + 2, y + 2, 1, 1, ART.star);
+        pixelRect(g, x - 1, y, 3, 1, color);
+        pixelRect(g, x, y - 1, 1, 3, color);
       }
     }
+  }
+
+  /** Blood moon and bright stars on the additive layer, above the night overlay. */
+  private drawSkyGlow(light: Phaser.GameObjects.Graphics): void {
+    const worldW = this.session.level.worldW;
+    const mx = Math.round(worldW * 0.72);
+    const my = 30;
+    pixelEllipse(light, mx, my, 34, 30, 0x330000);
+    pixelEllipse(light, mx, my, 26, 22, 0x660000);
+    ditherFill(light, mx - 16, my - 12, 32, 24, 0x660000, 0xaa0000, DITHER.check25, 4);
+    pixelEllipse(light, mx, my, 10, 8, 0xaa0000);
+    pixelEllipse(light, mx - 8, my - 4, 5, 4, 0x220000);
+    pixelEllipse(light, mx + 9, my + 7, 4, 3, 0x220000);
+    for (let i = 0; i < 6; i += 1) {
+      const sx = 40 + i * Math.max(1, Math.round(worldW / 7));
+      const sy = 12 + ((i * 29) % 40);
+      pixelRect(light, sx, sy, 1, 1, 0x555555);
+    }
+  }
+
+  /** Brick facade, balcony rails and slate roof framing the cross-section. */
+  private drawFacade(g: Phaser.GameObjects.Graphics): void {
+    const level = this.session.level;
+    const worldW = level.worldW;
+    const mortar = ART.wallDark;
+    const brick = MIX.brown;
+
+    // Slate roof above the attic, chimneys breaking the ridge.
+    const roofTop = 44;
+    const roofBottom = FLOOR_Y[0] - ROOM_H;
+    if (roofBottom > roofTop + 8) {
+      pixelRect(g, 0, roofTop, worldW, roofBottom - roofTop, MIX.deepGray);
+      for (let row = roofTop + 6; row < roofBottom; row += 6) {
+        pixelRect(g, 0, row, worldW, 1, ART.wallDark);
+      }
+      pixelRect(g, 0, roofTop, worldW, 3, ART.wallTrim);
+      pixelRect(g, 0, roofBottom - 2, worldW, 2, ART.wallDark);
+      for (const cx of [Math.round(worldW * 0.18), Math.round(worldW * 0.62)]) {
+        this.drawBrick(g, cx - 9, roofTop - 20, 18, 22, mortar, brick);
+        pixelRect(g, cx - 11, roofTop - 22, 22, 3, ART.wallDark);
+      }
+    }
+
+    for (const floor of level.floors) {
+      const y = floor.y;
+      const top = y - ROOM_H;
+      const h = ROOM_H + 22;
+      // Continuous side columns plus per-floor balcony rails and lit windows.
+      this.drawBrick(g, 0, top, floor.x0 - 12, h, mortar, brick);
+      this.drawBrick(g, floor.x1 + 12, top, worldW - floor.x1 - 12, h, mortar, brick);
+      this.drawRail(g, 2, y - 2, floor.x0 - 14);
+      this.drawRail(g, floor.x1 + 14, y - 2, worldW - floor.x1 - 16);
+      this.drawFacadeWindow(g, Math.round((floor.x0 - 12) / 2), top + 54);
+      this.drawFacadeWindow(g, Math.round((floor.x1 + 12 + worldW) / 2), top + 54);
+    }
+
+    // Dark soil under the foundation.
+    const soilY = (FLOOR_Y[3] ?? FLOOR_Y[0]) + 50;
+    if (soilY < WORLD_H) {
+      pixelRect(g, 0, soilY, worldW, WORLD_H - soilY, MIX.deepGray);
+      ditherFill(g, 0, soilY, worldW, WORLD_H - soilY, MIX.deepGray, ART.wallDark, DITHER.check50, 2);
+    }
+  }
+
+  private drawBrick(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    mortar: number,
+    brick: number,
+  ): void {
+    if (w <= 0 || h <= 0) return;
+    pixelRect(g, x, y, w, h, brick);
+    for (let row = 0; row < h; row += 8) {
+      pixelRect(g, x, y + row, w, 1, mortar);
+      const offset = ((row / 8) % 2) * 7;
+      for (let col = offset; col < w; col += 14) {
+        pixelRect(g, x + col, y + row, 1, Math.min(8, h - row), mortar);
+      }
+    }
+  }
+
+  private drawRail(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number): void {
+    if (w < 8) return;
+    pixelRect(g, x, y - 16, w, 2, ART.metal);
+    pixelRect(g, x, y - 2, w, 2, ART.metal);
+    for (let px = x; px < x + w; px += 6) {
+      pixelRect(g, px, y - 16, 1, 16, ART.wallTrim);
+    }
+  }
+
+  private drawFacadeWindow(g: Phaser.GameObjects.Graphics, cx: number, top: number): void {
+    bevelRect(g, cx - 8, top - 2, 16, 24, {
+      fill: ART.wallTrim,
+      light: ART.panelLight,
+      dark: ART.wallDark,
+      thickness: 1,
+    });
+    wellRect(g, cx - 6, top, 12, 20, MIX.night, { light: ART.wallDark, dark: ART.panelLight });
+    ditherFill(g, cx - 5, top + 2, 10, 16, MIX.night, MIX.deepGreen, DITHER.check50, 2);
+    pixelRect(g, cx - 5, top + 9, 10, 1, ART.wallTrim);
   }
 
   private wallColors(room: HauntedRoom): { base: number; stripe: number; trim: number } {
@@ -613,45 +921,74 @@ export class HauntedHouseScene extends Phaser.Scene {
   }
 
   private drawRoom(g: Phaser.GameObjects.Graphics, room: HauntedRoom): void {
-    const y = FLOOR_Y[room.f] ?? 110;
+    const y = FLOOR_Y[room.f] ?? FLOOR_Y[0];
     const top = y - ROOM_H;
     const w = room.x1 - room.x0;
     const { base, stripe, trim } = this.wallColors(room);
 
     pixelRect(g, room.x0, top, w, ROOM_H, base);
     for (let x = room.x0 + 10; x < room.x1 - 6; x += 18) {
-      pixelRect(g, x, top + 6, 2, ROOM_H - 46, stripe);
+      pixelRect(g, x, top + 6, 2, ROOM_H - 70, stripe);
     }
     if (room.lampOn) {
-      ditherFill(g, room.x0 + 2, top + 2, w - 4, 26, base, ART.lampShade, DITHER.check25, 2);
+      ditherFill(g, room.x0 + 2, top + 2, w - 4, 34, base, ART.lampShade, DITHER.check25, 2);
     }
 
     // Ceiling trim, wainscot and baseboard.
     pixelRect(g, room.x0, top, w, 3, trim);
     pixelRect(g, room.x0, top + 3, w, 2, ART.wallDark);
-    const wainTop = y - 30;
-    pixelRect(g, room.x0, wainTop, w, 30, ART.wainscot);
+    const wainTop = y - 42;
+    pixelRect(g, room.x0, wainTop, w, 42, ART.wainscot);
     pixelRect(g, room.x0, wainTop, w, 2, ART.wainscotLight);
     pixelRect(g, room.x0, wainTop + 2, w, 2, ART.wainscotDark);
-    pixelRect(g, room.x0, y - 6, w, 6, ART.wainscotDark);
+    pixelRect(g, room.x0, y - 8, w, 8, ART.wainscotDark);
 
     if (room.i > 0) {
       pixelRect(g, room.x0 - 2, top, 4, ROOM_H, ART.wallDark);
       pixelRect(g, room.x0, top, 2, ROOM_H, trim);
     }
 
-    this.drawWindow(g, Math.round((room.x0 + room.x1) / 2), top + 26);
+    this.drawWallDecor(g, room, top);
+    this.drawWindow(g, Math.round((room.x0 + room.x1) / 2), top + 36);
     this.drawFurniture(g, room, y);
     this.drawSwitch(g, room, y);
     this.drawCeilingLamp(g, room, y);
   }
 
+  /** Sparse wall dressing: a framed picture and, in some rooms, a sconce. */
+  private drawWallDecor(g: Phaser.GameObjects.Graphics, room: HauntedRoom, top: number): void {
+    const w = room.x1 - room.x0;
+    if (w < 240) return;
+    const seed = room.f * 7 + room.i * 13;
+    const frameX = room.x0 + 22 + (seed % 3) * 12;
+    const frameY = top + 62 + (seed % 2) * 14;
+    const pw = 26;
+    const ph = 20;
+    bevelRect(g, frameX, frameY, pw + 6, ph + 6, {
+      fill: ART.furnitureDark,
+      light: ART.furnitureLight,
+      dark: ART.ink,
+      thickness: 2,
+    });
+    pixelRect(g, frameX + 3, frameY + 3, pw, ph, MIX.deepNavy);
+    const art = BOOK_COLORS[seed % BOOK_COLORS.length] ?? VGA.navy;
+    pixelRect(g, frameX + 6, frameY + 6, pw - 8, ph - 10, art);
+    pixelEllipse(g, frameX + 10, frameY + 12, 4, 5, VGA.white);
+    ditherFill(g, frameX + 8, frameY + 14, pw - 12, 6, art, VGA.black, DITHER.check50, 2);
+    // Sconce on the other side.
+    const sx = room.x1 - 30;
+    pixelRect(g, sx, frameY + 2, 4, 14, ART.metal);
+    pixelRect(g, sx - 3, frameY + 2, 10, 3, ART.metal);
+    pixelEllipse(g, sx + 2, frameY - 2, 3, 4, room.lampOn ? ART.lamp : ART.switchOff);
+    if (room.lampOn) pixelRect(g, sx + 1, frameY - 4, 2, 2, VGA.white);
+  }
+
   /** Back-wall window: the moon and stars live here, since the house fills the view. */
   private drawWindow(g: Phaser.GameObjects.Graphics, cx: number, top: number): void {
-    const w = 30;
-    const h = 22;
+    const w = 44;
+    const h = 32;
     const x = Math.round(cx - w / 2);
-    pixelRect(g, x - 3, top - 3, w + 6, h + 6, ART.wallDark);
+    pixelRect(g, x - 4, top - 4, w + 8, h + 8, ART.wallDark);
     bevelRect(g, x - 2, top - 2, w + 4, h + 4, {
       fill: ART.wallTrim,
       light: ART.panelLight,
@@ -659,11 +996,11 @@ export class HauntedHouseScene extends Phaser.Scene {
       thickness: 1,
     });
     wellRect(g, x, top, w, h, MIX.night, { light: ART.wallDark, dark: ART.panelLight });
-    pixelEllipse(g, x + 8, top + 7, 4, 4, ART.moon);
-    pixelEllipse(g, x + 10, top + 6, 3, 3, MIX.night);
-    pixelRect(g, x + 19, top + 5, 1, 1, ART.starBright);
-    pixelRect(g, x + 23, top + 12, 1, 1, ART.star);
-    pixelRect(g, x + 15, top + 15, 1, 1, ART.star);
+    pixelEllipse(g, x + 12, top + 10, 6, 6, ART.moon);
+    pixelEllipse(g, x + 15, top + 9, 5, 5, MIX.night);
+    pixelRect(g, x + 28, top + 7, 1, 1, ART.starBright);
+    pixelRect(g, x + 34, top + 17, 1, 1, ART.star);
+    pixelRect(g, x + 22, top + 22, 1, 1, ART.star);
     pixelRect(g, x + Math.floor(w / 2) - 1, top + 2, 2, h - 4, ART.wallTrim);
     pixelRect(g, x + 2, top + Math.floor(h / 2) - 1, w - 4, 2, ART.wallTrim);
   }
@@ -701,10 +1038,10 @@ export class HauntedHouseScene extends Phaser.Scene {
   }
 
   private drawStair(g: Phaser.GameObjects.Graphics, stair: HauntedStair): void {
-    const yT = FLOOR_Y[stair.fTop] ?? 110;
-    const yB = FLOOR_Y[stair.fBot] ?? 110;
+    const yT = FLOOR_Y[stair.fTop] ?? FLOOR_Y[0];
+    const yB = FLOOR_Y[stair.fBot] ?? FLOOR_Y[0];
     const x0 = stair.x - STAIR_HALF;
-    const steps = 6;
+    const steps = 8;
     const stepW = (STAIR_HALF * 2) / steps;
     const stepH = (yB - yT) / steps;
     for (let i = 0; i < steps; i += 1) {
@@ -741,72 +1078,72 @@ export class HauntedHouseScene extends Phaser.Scene {
   }
 
   private drawDoor(g: Phaser.GameObjects.Graphics, door: HauntedDoor): void {
-    const y = FLOOR_Y[door.f] ?? 110;
+    const y = FLOOR_Y[door.f] ?? FLOOR_Y[0];
     const x = Math.round(door.x);
     if (door.open) {
-      pixelRect(g, x - 8, y - 78, 3, 78, ART.doorTrim);
-      pixelRect(g, x + 5, y - 78, 3, 78, ART.doorTrim);
-      pixelRect(g, x - 8, y - 78, 16, 3, ART.doorTrim);
-      ditherFill(g, x - 5, y - 75, 10, 75, MIX.night, MIX.deepPurple, DITHER.check25, 2);
+      pixelRect(g, x - 10, y - 112, 4, 112, ART.doorTrim);
+      pixelRect(g, x + 6, y - 112, 4, 112, ART.doorTrim);
+      pixelRect(g, x - 10, y - 112, 20, 4, ART.doorTrim);
+      ditherFill(g, x - 6, y - 108, 12, 108, MIX.night, MIX.deepPurple, DITHER.check25, 2);
     } else {
-      bevelRect(g, x - 7, y - 76, 14, 76, {
+      bevelRect(g, x - 9, y - 110, 18, 110, {
         fill: ART.door,
         light: ART.doorTrim,
         dark: ART.doorDark,
         thickness: 2,
       });
-      bevelRect(g, x - 4, y - 68, 8, 24, {
+      bevelRect(g, x - 5, y - 100, 10, 38, {
         raised: false,
         fill: ART.doorDark,
         light: ART.panelLight,
         dark: ART.panelDark,
         thickness: 1,
       });
-      bevelRect(g, x - 4, y - 38, 8, 24, {
+      bevelRect(g, x - 5, y - 56, 10, 38, {
         raised: false,
         fill: ART.doorDark,
         light: ART.panelLight,
         dark: ART.panelDark,
         thickness: 1,
       });
-      pixelRect(g, x + 2, y - 36, 3, 3, ART.knob);
+      pixelRect(g, x + 3, y - 54, 3, 3, ART.knob);
     }
   }
 
   private drawExit(g: Phaser.GameObjects.Graphics): void {
     const exit = this.session.level.exit;
-    const y = FLOOR_Y[exit.f] ?? 110;
+    const y = FLOOR_Y[exit.f] ?? FLOOR_Y[0];
     const x = Math.round(exit.x);
     const won = this.session.phase === "won";
     const leaf = won ? MIX.deepGreen : ART.door;
     const leafLight = won ? VGA.lime : ART.furnitureLight;
     const leafDark = won ? MIX.deepGreen : ART.doorDark;
 
-    pixelRect(g, x - 30, y - 4, 60, 4, ART.floorDark);
-    bevelRect(g, x - 24, y - 100, 48, 100, {
+    pixelRect(g, x - 34, y - 4, 68, 4, ART.floorDark);
+    bevelRect(g, x - 28, y - 140, 56, 140, {
       fill: ART.doorTrim,
       light: ART.panelLight,
       dark: ART.panelDark,
       thickness: 3,
     });
-    bevelRect(g, x - 19, y - 95, 38, 95, {
+    bevelRect(g, x - 22, y - 134, 44, 134, {
       fill: leaf,
       light: leafLight,
       dark: leafDark,
       thickness: 2,
     });
     // Transom with the moon and a star.
-    wellRect(g, x - 13, y - 89, 26, 18, MIX.night, {
+    wellRect(g, x - 15, y - 126, 30, 22, MIX.night, {
       light: ART.panelDark,
       dark: ART.panelLight,
     });
-    pixelEllipse(g, x - 6, y - 82, 4, 4, ART.moon);
-    pixelEllipse(g, x - 4, y - 83, 3, 3, MIX.night);
-    pixelRect(g, x + 3, y - 84, 1, 1, ART.starBright);
-    pixelRect(g, x + 8, y - 76, 1, 1, ART.star);
+    pixelEllipse(g, x - 7, y - 117, 5, 5, ART.moon);
+    pixelEllipse(g, x - 5, y - 118, 4, 4, MIX.night);
+    pixelRect(g, x + 3, y - 120, 1, 1, ART.starBright);
+    pixelRect(g, x + 9, y - 110, 1, 1, ART.star);
     // Panels and knob.
-    for (const top of [y - 64, y - 32]) {
-      bevelRect(g, x - 13, top, 26, 24, {
+    for (const top of [y - 96, y - 56]) {
+      bevelRect(g, x - 15, top, 30, 34, {
         raised: false,
         fill: won ? MIX.deepGreen : ART.doorDark,
         light: ART.panelLight,
@@ -814,20 +1151,20 @@ export class HauntedHouseScene extends Phaser.Scene {
         thickness: 1,
       });
     }
-    pixelRect(g, x + 11, y - 52, 3, 3, ART.knob);
+    pixelRect(g, x + 13, y - 76, 3, 3, ART.knob);
     // Keypad beside the door.
-    bevelRect(g, x + 18, y - 60, 9, 15, {
+    bevelRect(g, x + 22, y - 92, 10, 18, {
       fill: ART.panel,
       light: ART.panelLight,
       dark: ART.panelDark,
       thickness: 1,
     });
-    pixelRect(g, x + 20, y - 57, 5, 2, won ? VGA.lime : VGA.red);
-    pixelRect(g, x + 20, y - 53, 5, 2, ART.switchOff);
-    pixelRect(g, x + 20, y - 49, 5, 2, ART.switchOff);
+    pixelRect(g, x + 24, y - 89, 6, 2, won ? VGA.lime : VGA.red);
+    pixelRect(g, x + 24, y - 85, 6, 2, ART.switchOff);
+    pixelRect(g, x + 24, y - 81, 6, 2, ART.switchOff);
     // Welcome mat.
-    pixelRect(g, x - 16, y - 3, 32, 3, ART.clothDark);
-    pixelRect(g, x - 12, y - 2, 24, 1, ART.cloth);
+    pixelRect(g, x - 18, y - 3, 36, 3, ART.clothDark);
+    pixelRect(g, x - 14, y - 2, 28, 1, ART.cloth);
   }
 
   private drawFurniture(g: Phaser.GameObjects.Graphics, room: HauntedRoom, y: number): void {
@@ -845,6 +1182,14 @@ export class HauntedHouseScene extends Phaser.Scene {
       pixelRect(g, x, top, w, h, dark);
       pixelRect(g, x, top, 2, h, light);
     };
+    // Worn runner rug against the baseboard.
+    const rugW = Math.min(150, room.x1 - room.x0 - 90);
+    if (rugW >= 60) {
+      const rx = cx - Math.round(rugW / 2);
+      pixelRect(g, rx, y - 5, rugW, 5, ART.clothDark);
+      pixelRect(g, rx + 3, y - 4, rugW - 6, 3, ART.cloth);
+      ditherFill(g, rx + 3, y - 4, rugW - 6, 3, ART.cloth, ART.wainscotLight, DITHER.check25, 2);
+    }
     switch (room.type) {
       case "Bedroom": {
         box(cx - 60, y - 26, 120, 26, wood);
@@ -977,14 +1322,14 @@ export class HauntedHouseScene extends Phaser.Scene {
     const sw = room.sw;
     if (!sw) return;
     const x = Math.round(sw.x);
-    bevelRect(g, x - 5, y - 66, 10, 16, {
+    bevelRect(g, x - 6, y - 106, 12, 18, {
       fill: ART.panel,
       light: ART.panelLight,
       dark: ART.panelDark,
       thickness: 1,
     });
-    pixelRect(g, x - 2, room.lampOn ? y - 62 : y - 58, 4, 6, room.lampOn ? ART.switchOn : ART.switchOff);
-    if (room.lampOn) pixelRect(g, x - 1, y - 61, 2, 2, VGA.white);
+    pixelRect(g, x - 2, room.lampOn ? y - 101 : y - 96, 4, 7, room.lampOn ? ART.switchOn : ART.switchOff);
+    if (room.lampOn) pixelRect(g, x - 1, y - 100, 2, 2, VGA.white);
   }
 
   private lampX(room: HauntedRoom): number {
@@ -994,19 +1339,19 @@ export class HauntedHouseScene extends Phaser.Scene {
   private drawCeilingLamp(g: Phaser.GameObjects.Graphics, room: HauntedRoom, y: number): void {
     const top = y - ROOM_H;
     const cx = this.lampX(room);
-    pixelRect(g, cx - 1, top, 2, 10, ART.wallDark);
-    pixelRect(g, cx - 3, top + 8, 6, 2, ART.wallTrim);
-    pixelRect(g, cx - 10, top + 10, 20, 3, ART.lampDark);
-    pixelRect(g, cx - 7, top + 13, 14, 3, room.lampOn ? ART.lampShade : ART.switchOff);
-    pixelEllipse(g, cx, top + 18, 3, 3, room.lampOn ? ART.lamp : ART.switchOff);
-    if (room.lampOn) pixelRect(g, cx - 1, top + 20, 2, 2, VGA.white);
+    pixelRect(g, cx - 1, top, 2, 14, ART.wallDark);
+    pixelRect(g, cx - 4, top + 12, 8, 2, ART.wallTrim);
+    pixelRect(g, cx - 14, top + 14, 28, 4, ART.lampDark);
+    pixelRect(g, cx - 10, top + 18, 20, 4, room.lampOn ? ART.lampShade : ART.switchOff);
+    pixelEllipse(g, cx, top + 25, 4, 4, room.lampOn ? ART.lamp : ART.switchOff);
+    if (room.lampOn) pixelRect(g, cx - 1, top + 27, 2, 2, VGA.white);
   }
 
   private rebuildLabels(): void {
     for (const label of this.roomLabels) label.destroy();
     this.roomLabels = [];
     for (const room of this.session.level.rooms) {
-      const y = FLOOR_Y[room.f] ?? 110;
+      const y = FLOOR_Y[room.f] ?? FLOOR_Y[0];
       this.roomLabels.push(
         this.add
           .text(room.x0 + 10, y - ROOM_H + 12, room.type.toUpperCase(), pixelTextStyle(
@@ -1019,7 +1364,7 @@ export class HauntedHouseScene extends Phaser.Scene {
       );
     }
     const exit = this.session.level.exit;
-    const exitY = FLOOR_Y[exit.f] ?? 110;
+    const exitY = FLOOR_Y[exit.f] ?? FLOOR_Y[0];
     this.roomLabels.push(
       this.add
         .text(exit.x, exitY - 102, "EXIT", pixelTextStyle(12, hex(ART.reward), { bold: true }))
@@ -1027,6 +1372,8 @@ export class HauntedHouseScene extends Phaser.Scene {
         .setDepth(DEPTH_LABEL)
         .setShadow(1, 1, "#000000", 0, true, true),
     );
+    /* Labels are rebuilt often; keep the UI camera from rendering them. */
+    this.syncCameras();
   }
 
   private rebuildItems(): void {
@@ -1036,7 +1383,7 @@ export class HauntedHouseScene extends Phaser.Scene {
     for (const item of this.session.level.items) {
       if (item.taken) continue;
       const icon = this.buildItem(item);
-      icon.setPosition(Math.round(item.x), Math.round((FLOOR_Y[item.f] ?? 110) - 16));
+      icon.setPosition(Math.round(item.x), Math.round((FLOOR_Y[item.f] ?? FLOOR_Y[0]) - 16));
       layer.add(icon);
     }
   }
@@ -1118,35 +1465,18 @@ export class HauntedHouseScene extends Phaser.Scene {
   }
 
   private buildPlayer(): Phaser.GameObjects.Container {
-    const g = this.add.graphics();
-    // Boots and legs.
-    pixelRect(g, -6, -10, 4, 8, ART.playerDark);
-    pixelRect(g, 2, -10, 4, 8, ART.playerDark);
-    pixelRect(g, -7, -3, 6, 3, ART.ink);
-    pixelRect(g, 1, -3, 6, 3, ART.ink);
-    // Coat with a bevel, scarf and arm.
-    bevelRect(g, -8, -30, 16, 22, {
-      fill: ART.player,
-      light: VGA.white,
-      dark: ART.playerDark,
-      thickness: 2,
-    });
-    pixelRect(g, -8, -31, 16, 3, ART.reward);
-    pixelRect(g, 7, -28, 4, 10, ART.playerDark);
-    // Head and hat.
-    pixelEllipse(g, 0, -38, 7, 7, ART.playerFace);
-    pixelRect(g, -8, -46, 16, 3, ART.playerHat);
-    pixelRect(g, -5, -51, 10, 5, ART.playerHat);
-    pixelRect(g, -5, -47, 2, 2, MIX.deepPurple);
-
-    this.playerEye = this.add.rectangle(2, -39, 3, 3, ART.ink);
-    this.playerTorch = this.add.rectangle(9, -24, 7, 5, ART.lamp).setVisible(false);
-    this.playerMatch = this.add.rectangle(-11, -26, 4, 6, ART.reward).setVisible(false);
+    this.playerGfx = this.add.graphics();
+    /* Face, eye and props sit as separate nodes so they can track facing. */
+    this.playerEye = this.add.rectangle(2, -34, 3, 3, ART.ink);
+    this.playerTorch = this.add.graphics().setVisible(false);
+    this.drawLantern(this.playerTorch);
+    this.playerTorch.setPosition(13, -18);
+    this.playerMatch = this.add.rectangle(-13, -18, 3, 7, ART.reward).setVisible(false);
     const label = this.add
-      .text(0, -54, "YOU", pixelTextStyle(12, hex(ART.player), { bold: true }))
+      .text(0, -50, "YOU", pixelTextStyle(12, hex(ART.player), { bold: true }))
       .setOrigin(0.5, 1);
     const node = this.add.container(0, 0, [
-      g,
+      this.playerGfx,
       this.playerEye,
       this.playerTorch,
       this.playerMatch,
@@ -1156,34 +1486,63 @@ export class HauntedHouseScene extends Phaser.Scene {
     return node;
   }
 
+  /** Palm lantern: metal frame and warm glass, toggled with the torch state. */
+  private drawLantern(g: Phaser.GameObjects.Graphics): void {
+    pixelRect(g, -1, -10, 2, 3, ART.metal);
+    bevelRect(g, -4, -7, 8, 11, {
+      fill: ART.panel,
+      light: ART.panelLight,
+      dark: ART.panelDark,
+      thickness: 1,
+    });
+    pixelRect(g, -2, -5, 4, 7, ART.lamp);
+    pixelRect(g, -1, -4, 2, 4, VGA.white);
+    pixelRect(g, -4, 4, 8, 1, ART.metal);
+  }
+
+  /** Stamps a hero pose; only redraws when the pose actually changes. */
+  private drawPlayerFrame(frame: number): void {
+    const g = this.playerGfx;
+    if (!g || frame === this.playerFrame) return;
+    this.playerFrame = frame;
+    g.clear();
+    stampSprite(g, PLAYER_BODY, PLAYER_PALETTE, 0, -28, 2);
+    stampSprite(g, PLAYER_LEGS[frame] ?? PLAYER_LEGS[0] ?? [], PLAYER_PALETTE, 0, -4, 2);
+  }
+
   private buildGhost(): Phaser.GameObjects.Container {
-    const g = this.add.graphics();
-    stampSprite(
-      g,
-      GHOST_ROWS,
-      { G: ART.ghost, L: ART.ghostShade, W: VGA.white, E: ART.ghostEye },
-      0,
-      -26,
-      2,
-    );
+    this.ghostGfx = this.add.graphics();
     this.ghostZ = this.add
-      .text(22, -44, "Z Z", pixelTextStyle(12, hex(ART.ghostShade), { bold: true }))
+      .text(22, -46, "Z Z", pixelTextStyle(12, hex(ART.ghostShade), { bold: true }))
       .setVisible(false);
-    const node = this.add.container(0, 0, [g, this.ghostZ]);
+    const node = this.add.container(0, 0, [this.ghostGfx, this.ghostZ]);
     node.setDepth(DEPTH_ACTORS);
     node.setAlpha(0.9);
     return node;
   }
 
+  /** Two-frame tail wave keeps the ghost drifting without an extra tween. */
+  private drawGhostFrame(frame: number): void {
+    const g = this.ghostGfx;
+    if (!g || frame === this.ghostFrame) return;
+    this.ghostFrame = frame;
+    g.clear();
+    stampSprite(g, GHOST_FRAMES[frame] ?? GHOST_FRAMES[0] ?? [], GHOST_PALETTE, 0, -30, 2);
+  }
+
   private syncActors(): void {
     const player = this.session.player;
+    const moving = !player.stair && Math.abs(player.x - this.lastPlayerX) > 0.01;
+    this.lastPlayerX = player.x;
+    const walkTick = Math.floor(this.time.now / 140) % 2;
+    this.drawPlayerFrame(moving ? 1 + walkTick : 0);
     this.playerNode?.setPosition(
       Math.round(player.x),
-      Math.round(this.session.playerY(player)),
+      Math.round(this.session.playerY(player)) - (moving ? walkTick : 0),
     );
     if (this.playerEye) this.playerEye.x = player.face * 2;
     if (this.playerTorch) {
-      this.playerTorch.x = player.face * 9;
+      this.playerTorch.x = player.face * 13;
       this.playerTorch.setVisible(
         player.flash && (player.battery > 0 || this.session.cheats.power),
       );
@@ -1195,12 +1554,121 @@ export class HauntedHouseScene extends Phaser.Scene {
 
     const ghost = this.session.ghost;
     const bob = Math.round(Math.sin((this.time.now / 1000) * 2.2) * 4);
+    this.drawGhostFrame(Math.floor(this.time.now / 420) % 2);
     this.ghostNode?.setPosition(
       Math.round(ghost.x),
       Math.round(this.session.ghostY(ghost)) + bob,
     );
     this.ghostNode?.setAlpha(ghost.dormT > 0 ? 0.35 : 0.9);
     this.ghostZ?.setVisible(ghost.dormT > 0);
+  }
+
+  /** White corner brackets plus an action button for the nearest interactable. */
+  private syncFocus(): void {
+    const g = this.focusGfx;
+    if (!g) return;
+    const target = this.canAct() ? this.session.nearestTarget() : null;
+    const label = target ? this.actionLabel(target) : "";
+    const key = target
+      ? `${target.kind}:${target.id}:${Math.round(target.x)}:${target.f}:${label}`
+      : "";
+    if (key === this.lastFocusKey) return;
+    this.lastFocusKey = key;
+    g.clear();
+    this.actionGfx?.clear();
+    this.actionText?.setVisible(false);
+    this.actionRect = null;
+    if (!target) return;
+    const box = this.focusBox(target);
+    this.drawFocusBox(g, box);
+    this.drawActionButton(label, box);
+  }
+
+  /** Short verb shown on the action button, reflecting the object's state. */
+  private actionLabel(t: HauntedTarget): string {
+    const level = this.session.level;
+    switch (t.kind) {
+      case "item":
+        return "TAKE";
+      case "switch": {
+        const room = level.rooms.find((entry) => entry.id === t.id);
+        return room?.lampOn ? "LIGHTS OFF" : "LIGHTS ON";
+      }
+      case "door": {
+        const door = level.doors.find((entry) => entry.id === t.id);
+        return door?.open ? "CLOSE" : "OPEN";
+      }
+      case "hatch":
+        return this.session.hasKey ? "UNLOCK" : "LOCKED";
+      case "exit":
+        return "ENTER CODE";
+      default:
+        return "USE";
+    }
+  }
+
+  /** OS-style bevel button above the target box; flips below when near the view top. */
+  private drawActionButton(
+    label: string,
+    box: { x: number; y: number; w: number; h: number },
+  ): void {
+    const g = this.actionGfx;
+    const text = this.actionText;
+    if (!g || !text || !label) return;
+    text.setText(label).setVisible(true);
+    const h = 22;
+    const w = Math.max(28, Math.round(text.width) + 16);
+    const view = this.cameras.main.worldView;
+    let y = Math.round(box.y - h - 6);
+    if (view.width > 0 && y < view.y + 4) y = Math.round(box.y + box.h + 6);
+    const x = Math.round(box.x + box.w / 2 - w / 2);
+    hardShadow(g, x, y, w, h, 2);
+    bevelRect(g, x, y, w, h, {
+      fill: ART.panel,
+      light: ART.panelLight,
+      dark: ART.panelDark,
+      thickness: 2,
+    });
+    text.setPosition(x + w / 2, y + h / 2);
+    this.actionRect = { x, y, w, h };
+  }
+
+  private focusBox(t: HauntedTarget): { x: number; y: number; w: number; h: number } {
+    const y = FLOOR_Y[t.f] ?? FLOOR_Y[0];
+    if (t.kind === "switch") {
+      const R = REACH.switch;
+      return { x: t.x - R.halfW, y: y - R.top, w: R.halfW * 2, h: R.top - R.bottom };
+    }
+    const R =
+      t.kind === "item"
+        ? REACH.item
+        : t.kind === "door"
+          ? REACH.door
+          : t.kind === "exit"
+            ? REACH.exit
+            : REACH.stair;
+    return { x: t.x - R.halfW, y: y - R.top, w: R.halfW * 2, h: R.top + R.bottom };
+  }
+
+  /** 2px white corner brackets snapped to the pixel grid. */
+  private drawFocusBox(
+    g: Phaser.GameObjects.Graphics,
+    box: { x: number; y: number; w: number; h: number },
+  ): void {
+    const t = 2;
+    const len = Math.max(6, Math.min(12, Math.floor(Math.min(box.w, box.h) / 2)));
+    const x0 = Math.round(box.x);
+    const y0 = Math.round(box.y);
+    const x1 = Math.round(box.x + box.w);
+    const y1 = Math.round(box.y + box.h);
+    pixelRect(g, x0, y0, len, t, VGA.white);
+    pixelRect(g, x0, y0, t, len, VGA.white);
+    pixelRect(g, x1 - len, y0, len, t, VGA.white);
+    pixelRect(g, x1 - t, y0, t, len, VGA.white);
+    pixelRect(g, x0, y1 - t, len, t, VGA.white);
+    pixelRect(g, x0, y1 - len, t, len, VGA.white);
+    pixelRect(g, x1 - len, y1 - t, len, t, VGA.white);
+    pixelRect(g, x1 - t, y1 - len, t, len, VGA.white);
   }
 
   private drawLighting(): void {
@@ -1211,19 +1679,21 @@ export class HauntedHouseScene extends Phaser.Scene {
     light.clear();
     if (this.session.cheats.light) return;
     const camera = this.cameras.main;
-    dark.fillStyle(ART.dark, 0.9);
-    dark.fillRect(
-      Math.round(camera.scrollX) - 10,
-      Math.round(camera.scrollY) - 10,
-      camera.width + 20,
-      camera.height + 20,
-    );
+    /* worldView is the visible world rect; scroll is not its top-left at zoom != 1. */
+    const view = camera.worldView;
+    const vx = Math.round(view.width > 0 ? view.x : camera.scrollX);
+    const vy = Math.round(view.width > 0 ? view.y : camera.scrollY);
+    const vw = Math.ceil(view.width > 0 ? view.width : camera.width);
+    const vh = Math.ceil(view.width > 0 ? view.height : camera.height);
+    dark.fillStyle(ART.dark, 0.82);
+    dark.fillRect(vx - 10, vy - 10, vw + 20, vh + 20);
+    this.drawSkyGlow(light);
 
     const level = this.session.level;
     for (const room of level.rooms) {
-      const y = FLOOR_Y[room.f] ?? 110;
+      const y = FLOOR_Y[room.f] ?? FLOOR_Y[0];
       // Moonlight through the back-wall window, even in unlit rooms.
-      ditherEllipse(light, Math.round((room.x0 + room.x1) / 2), y - ROOM_H + 37, 18, 14, 0x0c0c1a, {
+      ditherEllipse(light, Math.round((room.x0 + room.x1) / 2), y - ROOM_H + 54, 26, 20, 0x0c0c1a, {
         cellX: 6,
         cellY: 3,
       });
@@ -1232,8 +1702,8 @@ export class HauntedHouseScene extends Phaser.Scene {
       light.fillRect(room.x0, y - ROOM_H, room.x1 - room.x0, ROOM_H);
       // Stepped dither rings under the ceiling lamp.
       const cx = this.lampX(room);
-      ditherEllipse(light, cx, y - ROOM_H + 20, 26, 18, 0x241c0a, { cellX: 6, cellY: 3 });
-      ditherEllipse(light, cx, y - ROOM_H + 20, 14, 10, 0x302610, { cellX: 4, cellY: 2 });
+      ditherEllipse(light, cx, y - ROOM_H + 26, 36, 26, 0x241c0a, { cellX: 6, cellY: 3 });
+      ditherEllipse(light, cx, y - ROOM_H + 26, 20, 16, 0x302610, { cellX: 4, cellY: 2 });
     }
 
     const player = this.session.player;
@@ -1241,58 +1711,58 @@ export class HauntedHouseScene extends Phaser.Scene {
     const py = Math.round(this.session.playerY(player));
 
     // Torch halo as stepped dither rings.
-    ditherEllipse(light, px, py - 22, 64, 52, 0x120e06, { cellX: 8, cellY: 4 });
-    ditherEllipse(light, px, py - 22, 40, 32, 0x1e180a, { cellX: 6, cellY: 3 });
-    ditherEllipse(light, px, py - 22, 20, 16, 0x332a12, { cellX: 4, cellY: 2 });
-    pixelEllipse(light, px, py - 22, 9, 7, 0x4a3a16);
+    ditherEllipse(light, px, py - 22, 110, 90, 0x120e06, { cellX: 8, cellY: 4 });
+    ditherEllipse(light, px, py - 22, 70, 56, 0x1e180a, { cellX: 6, cellY: 3 });
+    ditherEllipse(light, px, py - 22, 34, 27, 0x2a2110, { cellX: 4, cellY: 2 });
+    pixelEllipse(light, px, py - 22, 12, 9, 0x3c2e12);
 
     if (player.flash && (player.battery > 0 || this.session.cheats.power)) {
-      const tipX = px + player.face * 235;
+      const tipX = px + player.face * 270;
       ditherPolygon(
         light,
         [
           [px, py - 24],
-          [tipX, py - 78],
-          [tipX, py + 26],
+          [tipX, py - 100],
+          [tipX, py + 30],
         ],
         0x2a220e,
         { rowStep: 6, period: 12, duty: 5 },
       );
-      ditherEllipse(light, px + player.face * 120, py - 26, 40, 30, 0x1a1408, {
+      ditherEllipse(light, px + player.face * 150, py - 26, 50, 38, 0x1a1408, {
         cellX: 8,
         cellY: 4,
       });
     }
     if (player.matchT > 0) {
       const flicker = Math.round(Math.sin(this.time.now / 180) * 4);
-      ditherEllipse(light, px, py - 24, 60 + flicker, 48 + flicker, 0x241408, {
+      ditherEllipse(light, px, py - 24, 80 + flicker, 64 + flicker, 0x241408, {
         cellX: 8,
         cellY: 4,
       });
-      ditherEllipse(light, px, py - 24, 32 + flicker, 24, 0x34200c, { cellX: 4, cellY: 2 });
-      pixelEllipse(light, px, py - 28, 4, 6, 0x503010);
+      ditherEllipse(light, px, py - 24, 42 + flicker, 32, 0x34200c, { cellX: 4, cellY: 2 });
+      pixelEllipse(light, px, py - 28, 6, 8, 0x503010);
     }
 
     const ghost = this.session.ghost;
     ditherEllipse(
       light,
       Math.round(ghost.x),
-      Math.round(this.session.ghostY(ghost)) - 26,
-      30,
-      24,
+      Math.round(this.session.ghostY(ghost)) - 30,
+      40,
+      32,
       0x101020,
       { cellX: 6, cellY: 3 },
     );
-    const exitY = FLOOR_Y[level.exit.f] ?? 110;
-    ditherEllipse(light, level.exit.x, exitY - 50, 28, 24, 0x201808, { cellX: 6, cellY: 3 });
+    const exitY = FLOOR_Y[level.exit.f] ?? FLOOR_Y[0];
+    ditherEllipse(light, level.exit.x, exitY - 70, 34, 30, 0x201808, { cellX: 6, cellY: 3 });
     for (const item of level.items) {
       if (item.taken) continue;
       pixelRect(
         light,
-        Math.round(item.x) - 1,
-        Math.round((FLOOR_Y[item.f] ?? 110) - 17),
-        3,
-        3,
+        Math.round(item.x) - 2,
+        Math.round((FLOOR_Y[item.f] ?? FLOOR_Y[0]) - 20),
+        4,
+        4,
         0x2a220e,
       );
     }
@@ -1303,10 +1773,9 @@ export class HauntedHouseScene extends Phaser.Scene {
     if (!g) return;
     g.clear();
     const level = this.session.level;
-    const camera = this.cameras.main;
     const width = 150;
     const row = 18;
-    const mx = camera.width - width - 32;
+    const mx = this.scale.width - width - 32;
     const my = 24;
     const scale = width / level.worldW;
     const height = 4 * row + 16;

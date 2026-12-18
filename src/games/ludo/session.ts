@@ -89,6 +89,7 @@ export class LudoSession {
   private onlineResultRound = 0;
   private progress: Progress;
   private assisted = false;
+  private practice = false;
   private settled = false;
   private readonly events: LudoEvents;
   private readonly random: RandomFn;
@@ -232,10 +233,27 @@ export class LudoSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.score = { wins: 0, losses: 0 };
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     const cleared = this.state.levelCleared;
     this.setup(this.levelIndex + (cleared ? 1 : 0));
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, true);
     this.events.onHud?.();
   }
 
@@ -387,18 +405,21 @@ export class LudoSession {
 
   /* -------------------------------- internals ------------------------------ */
 
-  private setup(index: number): void {
+  private setup(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.state = this.freshMatch();
     this.forceDice = null;
     this.hintPawnIndex = null;
     this.lastMove = null;
-    this.assisted = false;
+    this.assisted = practice;
+    this.practice = practice;
     this.settled = false;
     this.lastResult = null;
-    this.progress.lastLevel = this.levelIndex;
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.lastLevel = this.levelIndex;
+      saveProgress(this.progress);
+    }
   }
 
   private freshMatch(): LudoMatchState {
@@ -431,15 +452,15 @@ export class LudoSession {
     if (won) this.score.wins += 1;
     else this.score.losses += 1;
 
-    const nextUnlocked = cleared && this.levelIndex >= this.progress.unlocked;
-    if (cleared) {
+    const nextUnlocked = cleared && !this.practice && this.levelIndex >= this.progress.unlocked;
+    if (cleared && !this.practice) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       this.progress.lastLevel = Math.min(9999, this.levelIndex + 1);
       if (!this.assisted) {
         this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
       }
     }
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
 
     const result: LudoResult = {
       level: this.levelIndex,

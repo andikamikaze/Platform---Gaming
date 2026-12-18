@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FruitSliceSession } from "./session";
 import { DEFAULT_TARGET_SETTINGS } from "./target";
 
@@ -84,5 +85,49 @@ describe("fruit-slice progress", () => {
     expect(session.targetSettings.lives).toBe(DEFAULT_TARGET_SETTINGS.lives);
     expect(session.targetSettings.bladeColor).toBe(DEFAULT_TARGET_SETTINGS.bladeColor);
     expect(session.targetBestTime).toBeNull();
+  });
+});
+
+describe("fruit-slice new game", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("wipes saved progress and returns to level 1", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        schema: 2,
+        unlocked: 9,
+        lastLevel: 9,
+        bestScore: 700,
+        seenHelp: true,
+        target: {
+          bestScore: 1200,
+          bestTime: 33,
+          settings: { ...DEFAULT_TARGET_SETTINGS, target: 10000 },
+        },
+      }),
+    );
+    const session = new FruitSliceSession();
+    expect(session.levelIndex).toBe(9);
+    expect(session.bestScore).toBe(700);
+    expect(session.targetBestScore).toBe(1200);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.bestScore).toBe(0);
+    expect(session.targetBestScore).toBe(0);
+    expect(session.run.score).toBe(0);
+    expect(session.run.status).toBe("playing");
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      lastLevel?: number;
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

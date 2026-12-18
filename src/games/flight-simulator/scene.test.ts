@@ -66,7 +66,9 @@ describe("flight-simulator scene", () => {
     const { shell, scene } = mount();
     tick(scene, 30);
     expect(scene.session.levelIndex).toBeGreaterThanOrEqual(1);
-    expect(scene.session.state.planeY).toBeGreaterThanOrEqual(40);
+    expect(scene.session.state.onGround).toBe(true);
+    expect(scene.session.state.altitude).toBe(0);
+    expect(scene.session.state.posY).toBeLessThanOrEqual(0);
     expect(shell.root.querySelector("[data-shell-stage]")).not.toBeNull();
     shell.destroy();
   });

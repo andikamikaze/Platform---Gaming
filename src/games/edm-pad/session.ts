@@ -369,6 +369,33 @@ export class EdmPadSession {
     this.callbacks.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "battle";
+    this.lives = LIVES;
+    this.score = 0;
+    this.loopHits = [];
+    this.loopPlaying = false;
+    this.loopPosMs = 0;
+    this.loopLastAbs = -1;
+    this.cheated = Object.values(this.cheats).some(Boolean);
+    this.applyLevel(1);
+    this.callbacks.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): void {
+    if (this.online) return;
+    this.lives = LIVES;
+    this.score = 0;
+    this.applyLevel(Math.max(1, Math.floor(index)));
+    this.cheated = true;
+    this.callbacks.onHud?.();
+  }
+
   /* -------------------------------- online -------------------------------- */
 
   /** Switches the session to the shared jam; offline play is untouched. */

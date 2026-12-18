@@ -183,4 +183,51 @@ describe("road-crossing scene", () => {
     scene.update(4000, 16);
     shell.destroy();
   });
+
+  it("snaps the board to whole pixels and only shows side panels when they fit", () => {
+    const { shell, scene } = mount();
+    const scale = (scene as unknown as { scale: { width: number; height: number } }).scale;
+    const layout = (): void => (scene as unknown as { layout: () => void }).layout();
+    const metrics = (): { scale: number; boardW: number; panelL: unknown; panelR: unknown } =>
+      (scene as unknown as { metrics: { scale: number; boardW: number; panelL: unknown; panelR: unknown } })
+        .metrics;
+
+    // Phone: the board must fit the width, so a fraction below 1 is allowed.
+    scale.width = 390;
+    scale.height = 600;
+    layout();
+    expect(metrics().scale).toBeLessThan(1);
+    expect(metrics().boardW).toBeLessThanOrEqual(382);
+    expect(metrics().panelL).toBeNull();
+
+    // Short laptop stage: 1x still fits because the canvas no longer carries
+    // its own title bar, HUD and status row.
+    scale.width = 1000;
+    scale.height = 596;
+    layout();
+    expect(metrics().scale).toBe(1);
+
+    // Wide stage: integer scale stays at 1 and both side panels appear.
+    scale.width = 1440;
+    scale.height = 860;
+    layout();
+    expect(metrics().scale).toBe(1);
+    expect(metrics().panelL).not.toBeNull();
+    expect(metrics().panelR).not.toBeNull();
+
+    // Extra height buys a second pixel step instead of a stretched fraction.
+    scale.width = 1440;
+    scale.height = 1300;
+    layout();
+    expect(metrics().scale).toBe(2);
+
+    // Narrow stage drops the panels before the board shrinks.
+    scale.width = 800;
+    scale.height = 700;
+    layout();
+    expect(metrics().scale).toBe(1);
+    expect(metrics().panelL).toBeNull();
+
+    shell.destroy();
+  });
 });

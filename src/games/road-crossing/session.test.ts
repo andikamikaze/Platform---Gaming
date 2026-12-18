@@ -34,4 +34,27 @@ describe("road-crossing session resume", () => {
     session.restart();
     expect(session.levelIndex).toBe(level + 1);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    saveProgress(12, 321);
+    const session = new RoadCrossingSession();
+    expect(session.levelIndex).toBe(12);
+    expect(session.bestRow).toBe(321);
+    session.toggleCheat("god");
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestRow).toBe(0);
+    expect(session.cheats.god).toBe(false);
+    expect(session.run.cheats.god).toBe(false);
+    expect(session.run.cheatsUsed).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      unlocked?: number;
+      bestRow?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestRow).toBe(0);
+  });
 });

@@ -131,6 +131,7 @@ export class CarDrivingSession {
   private progress: CarProgress;
   private random: () => number;
   private acc = 0;
+  private practice = false;
   private readonly events: CarDrivingEvents;
 
   constructor(events: CarDrivingEvents = {}) {
@@ -162,6 +163,13 @@ export class CarDrivingSession {
     this.state = null;
     this.random = mulberry32(seedForLevel(this.level.id));
     this.acc = 0;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; the run never saves progress or a best. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   start(): boolean {
@@ -176,6 +184,14 @@ export class CarDrivingSession {
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -236,9 +252,11 @@ export class CarDrivingSession {
     if (this.phase !== "running") return;
     this.phase = won ? "won" : "lost";
     const score = this.state?.score ?? 0;
-    const update = updateProgress(this.progress, { level: this.levelIndex, score, won });
+    const update = this.practice
+      ? { progress: this.progress, best: false }
+      : updateProgress(this.progress, { level: this.levelIndex, score, won });
     this.progress = update.progress;
-    saveProgress(this.progress);
+    if (!this.practice) saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onResult?.({
       level: this.levelIndex,
@@ -251,7 +269,7 @@ export class CarDrivingSession {
       bestScore: this.progress.bestScore,
       best: update.best,
       endless: this.endless,
-      campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
+      campaignComplete: won && !this.practice && this.levelIndex === CAMPAIGN_LEVELS,
     });
   }
 }

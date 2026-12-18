@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CheatMenu, cheatCustom, type CheatMenuOptions } from "./CheatMenu";
+import { CheatMenu, cheatCustom, cheatLevelSection, type CheatMenuOptions } from "./CheatMenu";
 
 const menus: CheatMenu[] = [];
 
@@ -214,8 +214,7 @@ describe("CheatMenu", () => {
     expect(sliderChange).toHaveBeenCalledWith(7);
   });
 
-  it("applies text and select drafts", () => {
-    const text = vi.fn();
+  it("applies text and select drafts", () => {    const text = vi.fn();
     const select = vi.fn();
     const instance = menu({
       sections: [
@@ -254,5 +253,71 @@ describe("CheatMenu", () => {
     buttonByText(instance.el, "Apply")?.click();
     expect(text).toHaveBeenCalledWith("Maverick");
     expect(select).toHaveBeenCalledWith("2");
+  });
+
+  it("renders the shared level block with picker, previous and next", () => {
+    const select = vi.fn();
+    const next = vi.fn();
+    const prev = vi.fn();
+    let level = 4;
+    const instance = menu(() => ({
+      sections: [
+        cheatLevelSection({
+          level,
+          select: (value: number) => {
+            level = value;
+            select(value);
+          },
+          next: () => {
+            level += 1;
+            next();
+          },
+          prev: () => {
+            level -= 1;
+            prev();
+          },
+        }),
+      ],
+    }));
+
+    const section = instance.el.querySelector('[data-section="level"]');
+    expect(section?.querySelector(".cheat-section-title")?.textContent).toBe("Level");
+    const input = section?.querySelector<HTMLInputElement>(".cheat-number-input");
+    expect(input?.value).toBe("4");
+    expect(input?.min).toBe("1");
+    expect(input?.max).toBe("9999");
+
+    if (input) {
+      input.value = "42";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    // The row commit check applies just this control.
+    section?.querySelector<HTMLButtonElement>('[data-cheat-commit="level/select"]')?.click();
+    expect(select).toHaveBeenCalledWith(42);
+
+    buttonByText(section as HTMLElement, "Next level")?.click();
+    expect(next).toHaveBeenCalledOnce();
+    buttonByText(section as HTMLElement, "Previous level")?.click();
+    expect(prev).toHaveBeenCalledOnce();
+  });
+
+  it("disables the level block when the game has no levels", () => {
+    const instance = menu({
+      sections: [
+        cheatLevelSection({
+          level: 1,
+          disabled: true,
+          hint: "No levels in this game.",
+          select: vi.fn(),
+          next: vi.fn(),
+          prev: vi.fn(),
+        }),
+      ],
+    });
+
+    expect(instance.el.querySelector<HTMLInputElement>(".cheat-number-input")?.disabled).toBe(true);
+    expect(buttonByText(instance.el, "Next level")?.disabled).toBe(true);
+    expect(buttonByText(instance.el, "Previous level")?.disabled).toBe(true);
+    expect(instance.el.querySelector(".cheat-row-hint")?.textContent).toBe("No levels in this game.");
   });
 });

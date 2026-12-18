@@ -209,3 +209,90 @@ describe("pemimpin-nusantara resume", () => {
     expect(new PemimpinSession(storage).levelNum).toBe(57);
   });
 });
+
+describe("pemimpin-nusantara new game", () => {
+  it("wipes the saved career and restarts at level 1", () => {
+    const storage = new MemoryStorage();
+    const save = loadSave(storage);
+    save.best = 250;
+    save.rank = 40;
+    save.progress.unlockedLevel = 30;
+    save.progress.currentLevel = 30;
+    save.career.tier = 4;
+    saveSave(storage, save);
+    const session = new PemimpinSession(storage);
+    expect(session.levelNum).toBe(30);
+
+    session.resetCampaign();
+    expect(session.levelNum).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.rank).toBe(0);
+    expect(session.progress.unlockedLevel).toBe(1);
+    expect(session.progress.currentLevel).toBe(1);
+    expect(session.career.tier).toBe(0);
+
+    const stored = loadSave(storage);
+    expect(stored.best).toBe(0);
+    expect(stored.progress.unlockedLevel).toBe(1);
+    expect(stored.progress.currentLevel).toBe(1);
+  });
+});
+
+describe("pemimpin-nusantara presidential kenegaraan", () => {
+  function presidentSession(): PemimpinSession {
+    const session = new PemimpinSession(new MemoryStorage(), 87);
+    expect(session.state.lv.tier).toBe(6);
+    expect(session.state.phase).toBe("staff");
+    for (let i = 0; i < 4; i += 1) session.appointStaff(i);
+    session.announcePromises([0, 1, 2]);
+    session.setBudget([25, 25, 25, 25]);
+    expect(session.state.phase).toBe("play");
+    return session;
+  }
+
+  it("cabinet uses minister positions at the presidential tier", () => {
+    const session = presidentSession();
+    expect(session.state.p.staff.map((m) => m.pos)).toContain("Menteri Ekonomi");
+  });
+
+  it("APBN budget, subsidy and diplomacy mutate presidential state", () => {
+    const session = presidentSession();
+    expect(session.setPresidentialBudget([30, 20, 20, 15, 15])).toBe(true);
+    expect(session.state.pres.allocPres).toEqual([30, 20, 20, 15, 15]);
+    expect(session.setPresidentialBudget([50, 50, 50, 50, 50])).toBe(false);
+    session.toggleSubsidy();
+    expect(session.state.pres.subsidy).toBe(true);
+    expect(session.diplomacyAction("utara", "agreement")).toBe(true);
+    expect(session.state.pres.diplomacy["utara"]?.rel).toBeGreaterThan(50);
+    expect(session.state.pres.diplomacy["utara"]?.agreement).toBe(true);
+  });
+
+  it("field visit consumes sidak once per site", () => {
+    const session = presidentSession();
+    const before = session.state.p.sidak;
+    expect(session.visitField("ibukota")).toBe(true);
+    expect(session.state.p.sidak).toBe(before - 1);
+    expect(session.visitField("ibukota")).toBe(false);
+    expect(session.visitField("proyek-jalan")).toBe(true);
+  });
+
+  it("turns at the presidential tier run APBN and eventually spawn a crisis", () => {
+    const session = presidentSession();
+    let guard = 0;
+    while (session.state.round < 4 && !session.over && guard < 10) {
+      guard += 1;
+      session.chooseOption(0);
+    }
+    expect(session.state.pres.crisis).not.toBeNull();
+    expect(typeof session.state.p.ekonomi).toBe("number");
+    expect(session.state.log.some((l) => l.includes("APBN"))).toBe(true);
+  });
+
+  it("lower tiers expose no kenegaraan behaviour", () => {
+    const session = new PemimpinSession(new MemoryStorage(), 1);
+    session.announcePromises([0, 1, 2]);
+    session.setBudget([25, 25, 25, 25]);
+    expect(session.setPresidentialBudget([20, 20, 20, 20, 20])).toBe(false);
+    expect(session.visitField("ibukota")).toBe(false);
+  });
+});

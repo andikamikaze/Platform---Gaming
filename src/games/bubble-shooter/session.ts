@@ -98,8 +98,21 @@ export class BubbleShooterSession {
     this.load(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.cheated = true;
   }
 
   shoot(angle: number): ShotOutcome | null {

@@ -4,6 +4,7 @@ import {
   GROUND,
   SPAWN,
   STEP,
+  WEAPONS,
   type InputState,
   type MatchState,
   type ShooterCheats,
@@ -11,6 +12,7 @@ import {
   applyCheats,
   arenaForLevel,
   beginRound,
+  botThink,
   cheatHeal,
   createMatch,
   diffFor,
@@ -22,6 +24,8 @@ import {
   levelProblems,
   rng,
   sanitizeInput,
+  stanceArm,
+  stanceCenter,
   stepSim,
 } from "./logic";
 import { levelConfig } from "./levels";
@@ -282,6 +286,258 @@ describe("stickman-shooter match", () => {
   });
 });
 
+describe("stickman-shooter stances", () => {
+  function duelEnv(): SimEnv {
+    return { vsBot: false, cheats: freshCheats(), diff: diffFor(1, null) };
+  }
+
+  it("carries crouch and prone flags through sanitized input", () => {
+    expect(sanitizeInput({ c: true, p: 1 as unknown as boolean, l: true })).toEqual({
+      ...EMPTY_INPUT,
+      c: true,
+      p: true,
+      l: true,
+    });
+  });
+
+  it("derives the stance on the ground, prone over crouch", () => {
+    const crouched = playing(1);
+    stepSim(crouched, [{ ...EMPTY_INPUT, c: true }, IDLE], STEP, env());
+    expect(crouched.players[0].stance).toBe("crouch");
+
+    const prone = playing(1);
+    stepSim(prone, [{ ...EMPTY_INPUT, c: true, p: true }, IDLE], STEP, env());
+    expect(prone.players[0].stance).toBe("prone");
+  });
+
+  it("slows movement from stand to crouch to prone", () => {
+    const dx = (extra: Partial<InputState>): number => {
+      const state = playing(1);
+      state.arena.crates = [];
+      const start = state.players[0].x;
+      stepSim(state, [{ ...EMPTY_INPUT, r: true, ...extra }, IDLE], STEP, env());
+      return state.players[0].x - start;
+    };
+    const stand = dx({});
+    const crouch = dx({ c: true });
+    const prone = dx({ p: true });
+    expect(crouch).toBeGreaterThan(0);
+    expect(crouch).toBeLessThan(stand);
+    expect(prone).toBeGreaterThan(0);
+    expect(prone).toBeLessThan(crouch);
+  });
+
+  it("lowers the hitbox so head-height bullets miss a crouched or prone foe", () => {
+    const shotAt = (extra: Partial<InputState>): number => {
+      const state = playing(1);
+      state.arena.crates = [];
+      state.players[1].x = 500;
+      state.bullets = [{ id: 1, x: 500, y: GROUND - 52, vx: 0, vy: 0, o: 0, d: 12 }];
+      stepSim(state, [IDLE, { ...EMPTY_INPUT, ...extra }], STEP, duelEnv());
+      return state.players[1].hp;
+    };
+    expect(shotAt({})).toBeLessThan(100);
+    expect(shotAt({ c: true })).toBe(100);
+    expect(shotAt({ p: true })).toBe(100);
+  });
+
+  it("stands back up when jumping", () => {
+    const state = playing(1);
+    stepSim(state, [{ ...EMPTY_INPUT, j: true, p: true }, IDLE], STEP, env());
+    expect(state.players[0].onGround).toBe(false);
+    expect(state.players[0].stance).toBe("stand");
+  });
+
+  it("aims the bot at a crouched foe's actual body", () => {
+    const state = playing(1);
+    state.players[0].x = 400;
+    state.players[0].stance = "crouch";
+    state.players[1].x = 700;
+    state.bot.react = 0;
+    const input = botThink(state, STEP, diffFor(1, null));
+    const expected = Math.atan2(
+      state.players[1].y - stanceArm("stand") - (state.players[0].y - stanceCenter("crouch")),
+      state.players[0].x - state.players[1].x,
+    );
+    expect(input.aim).not.toBeNull();
+    expect(Math.abs((input.aim ?? 0) - expected)).toBeLessThan(0.3);
+  });
+});
+
+describe("stickman-shooter weapons and pickups", () => {
+  it("starts with a full pistol magazine and spends a round per shot", () => {
+    const state = playing(1);
+    state.arena.crates = [];
+    state.bot.react = 10;
+    state.players[0].x = 300;
+    state.players[1].x = 900;
+    expect(state.players[0].weapon).toBe("pistol");
+    expect(state.players[0].ammo).toBe(WEAPONS.pistol.mag);
+    stepSim(state, [FIRE, IDLE], STEP, env());
+    expect(state.players[0].ammo).toBe(WEAPONS.pistol.mag - 1);
+    expect(state.bullets).toHaveLength(1);
+  });
+
+  it("auto-reloads an empty magazine", () => {
+    const state = playing(1);
+    state.arena.crates = [];
+    state.bot.react = 10;
+    state.players[0].x = 300;
+    state.players[1].x = 900;
+    const me = state.players[0];
+    me.ammo = 1;
+    me.cd = 0;
+    stepSim(state, [FIRE, IDLE], STEP, env());
+    expect(me.ammo).toBe(0);
+    expect(me.reloadT).toBeGreaterThan(0);
+    for (let i = 0; i < Math.ceil(WEAPONS.pistol.reload / STEP) + 2; i += 1) {
+      stepSim(state, [IDLE, IDLE], STEP, env());
+    }
+    expect(me.ammo).toBe(WEAPONS.pistol.mag);
+  });
+
+  it("fires the shotgun as a spread of pellets", () => {
+    const state = playing(1);
+    state.arena.crates = [];
+    state.bot.react = 10;
+    state.players[0].x = 300;
+    state.players[1].x = 900;
+    state.players[0].weapon = "shotgun";
+    state.players[0].ammo = WEAPONS.shotgun.mag;
+    stepSim(state, [FIRE, IDLE], STEP, env());
+    expect(state.bullets).toHaveLength(WEAPONS.shotgun.pellets);
+    const angles = state.bullets.map((bullet) => Math.atan2(-bullet.vy, bullet.vx).toFixed(3));
+    expect(new Set(angles).size).toBe(WEAPONS.shotgun.pellets);
+  });
+
+  it("doubles damage on a headshot", () => {
+    const hpAfter = (hitY: number): number => {
+      const state = playing(1);
+      state.arena.crates = [];
+      state.players[1].x = 500;
+      state.bot.react = 10;
+      state.bullets = [{ id: 1, x: 500, y: hitY, vx: 0, vy: 0, o: 0, d: 10 }];
+      stepSim(state, [IDLE, IDLE], STEP, env());
+      return state.players[1].hp;
+    };
+    expect(hpAfter(GROUND - 52)).toBe(80);
+    expect(hpAfter(GROUND - 36)).toBe(90);
+  });
+
+  it("applies pickups: medkit, weapon swap and shield", () => {
+    const med = playing(1);
+    med.players[0].hp = 50;
+    med.pickups = [{ id: 1, kind: "med", x: med.players[0].x, y: GROUND, life: 10 }];
+    stepSim(med, [IDLE, IDLE], STEP, env());
+    expect(med.players[0].hp).toBe(75);
+    expect(med.pickups).toHaveLength(0);
+
+    const weapon = playing(1);
+    weapon.pickups = [{ id: 1, kind: "weapon", weapon: "shotgun", x: weapon.players[0].x, y: GROUND, life: 10 }];
+    stepSim(weapon, [IDLE, IDLE], STEP, env());
+    expect(weapon.players[0].weapon).toBe("shotgun");
+    expect(weapon.players[0].ammo).toBe(WEAPONS.shotgun.mag);
+
+    const shield = playing(1);
+    shield.players[0].shieldT = 3;
+    hurt(shield, 0, 25, 1, 0, 0, false);
+    expect(shield.players[0].hp).toBe(100);
+    expect(shield.ev.some((event) => event.k === "shield")).toBe(true);
+  });
+});
+
+describe("stickman-shooter grenades, dash and bosses", () => {
+  it("throws a limited grenade on the press edge", () => {
+    const state = playing(1);
+    state.players[0].nades = 2;
+    const press = { ...EMPTY_INPUT, g: true };
+    stepSim(state, [press, IDLE], STEP, env());
+    expect(state.grenades).toHaveLength(1);
+    expect(state.players[0].nades).toBe(1);
+    stepSim(state, [press, IDLE], STEP, env());
+    expect(state.grenades).toHaveLength(1);
+    expect(state.players[0].nades).toBe(1);
+  });
+
+  it("explodes a grenade: crate gone, nearby foe hurt", () => {
+    const state = playing(1);
+    const foe = state.players[1];
+    state.arena.crates = [{ x: foe.x - 20, w: 60, h: 44, hp: 10, max: 10 }];
+    state.grenades = [{ id: 1, x: foe.x, y: GROUND - 10, vx: 0, vy: 0, fuse: 0.01, o: 0 }];
+    stepSim(state, [IDLE, IDLE], STEP, env());
+    expect(state.grenades).toHaveLength(0);
+    expect(state.arena.crates).toHaveLength(0);
+    expect(foe.hp).toBeLessThan(100);
+    expect(state.ev.some((event) => event.k === "boom")).toBe(true);
+  });
+
+  it("dashes forward with a cooldown", () => {
+    const state = playing(1);
+    const me = state.players[0];
+    const start = me.x;
+    stepSim(state, [{ ...EMPTY_INPUT, d: true }, IDLE], STEP, env());
+    expect(me.x - start).toBeGreaterThan(10);
+    expect(me.dashCd).toBeGreaterThan(0);
+  });
+
+  it("makes every 10th campaign level a boss", () => {
+    expect(levelConfig(10).boss).toBe(true);
+    expect(levelConfig(10).enemyHp).toBe(180);
+    expect(levelConfig(11).boss).toBeUndefined();
+    expect(levelProblems(levelConfig(10))).toEqual([]);
+    const state = createMatch({ level: levelConfig(10), seed: 7 });
+    expect(state.players[1].hp).toBe(180);
+    expect(state.enemyHp).toBe(180);
+  });
+
+  it("crouches the bot behind low cover while it reloads", () => {
+    const state = playing(1);
+    state.players[1].x = 600;
+    state.arena.crates = [{ x: 570, w: 60, h: 44, hp: 10, max: 10 }];
+    state.players[1].reloadT = 0.5;
+    state.bot.react = 0;
+    const input = botThink(state, STEP, diffFor(1, null));
+    expect(input.c).toBe(true);
+  });
+});
+
+describe("stickman-shooter modifiers", () => {
+  it("doubles all damage with doubleDamage", () => {
+    const state = playing(1);
+    state.mods = ["doubleDamage"];
+    hurt(state, 0, 10, 1, 0, 0, false);
+    expect(state.players[0].hp).toBe(80);
+  });
+
+  it("accepts the new modifiers", () => {
+    const level = levelConfig(1);
+    expect(levelProblems({ ...level, mods: ["doubleDamage", "fastBot", "noPickups"] })).toEqual([]);
+  });
+
+  it("suppresses crate drops with noPickups", () => {
+    const breakCrate = (mods: MatchState["mods"], seed: number): MatchState => {
+      const state = playing(1);
+      state.rngState = seed;
+      state.mods = mods;
+      state.arena.crates = [{ x: 400, w: 60, h: 44, hp: 4, max: 4 }];
+      state.players[0].x = 300;
+      state.players[0].cd = 0;
+      state.bot.react = 10;
+      for (let i = 0; i < 30 && state.arena.crates.length > 0; i += 1) {
+        stepSim(state, [FIRE, IDLE], STEP, env());
+      }
+      return state;
+    };
+    let seed = 0;
+    for (let candidate = 1; candidate < 200 && seed === 0; candidate += 1) {
+      if (breakCrate([], candidate).pickups.length > 0) seed = candidate;
+    }
+    expect(seed).toBeGreaterThan(0);
+    expect(breakCrate([], seed).pickups.length).toBeGreaterThan(0);
+    expect(breakCrate(["noPickups"], seed).pickups).toHaveLength(0);
+  });
+});
+
 describe("stickman-shooter session", () => {
   it("runs a cheated round to the match result", () => {
     const results: ShooterResult[] = [];
@@ -325,6 +581,10 @@ describe("stickman-shooter session", () => {
         r: dir > 0 && dist > 140,
         j: false,
         f: dist < 500,
+        c: false,
+        p: false,
+        g: false,
+        d: false,
         aim: null,
       };
     };

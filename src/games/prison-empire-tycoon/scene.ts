@@ -31,6 +31,7 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   GRID_COLS,
@@ -196,6 +197,34 @@ export class PrisonEmpireScene extends Phaser.Scene {
     this.session.next();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${MAX_PREDEFINED} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(id: Parameters<PrisonSession["cheat"]>[0]): void {

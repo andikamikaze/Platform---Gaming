@@ -14,7 +14,10 @@ import {
   type SimEvent,
   type SimState,
   type StickmanLevel,
+  type StyleId,
   EMPTY_IN,
+  JALANAN_AREAS,
+  JALANAN_BOUTS,
   anyCheat,
   botInput,
   cheatHeal,
@@ -25,8 +28,12 @@ import {
   freshCheats,
   heroIndex,
   hintLine,
+  jalananArea,
+  jalananIsBoss,
+  jalananLevel,
   startMatch,
   stepSim,
+  styleAt,
   toggleCheat,
 } from "./logic";
 import { CAMPAIGN_LEVELS, levelConfig } from "./levels";
@@ -46,6 +53,8 @@ export interface FighterProgress {
   bestScore: number;
   wins: number;
   losses: number;
+  /** Best Jalanan gauntlet score. */
+  gauntletBest: number;
 }
 
 export interface FighterResult {
@@ -59,19 +68,37 @@ export interface FighterResult {
   campaignComplete: boolean;
   endless: boolean;
   cheated: boolean;
+  /** True when the result comes from the Jalanan gauntlet. */
+  jalanan: boolean;
+  /** Jalanan run score. */
+  score: number;
+  /** Final reputation 0-100. */
+  reputation: number;
 }
 
 export interface FighterSessionEvents {
   onMatchEnd?: (result: FighterResult) => void;
   onHud?: () => void;
+  /** A Jalanan bout chained into the next one; the view should reset. */
+  onBout?: () => void;
 }
 
 export interface FighterSessionDeps {
   random?: () => number;
 }
 
+export type FighterMode = "campaign" | "jalanan";
+
 function freshProgress(): FighterProgress {
-  return { schema: SCHEMA, level: 1, bestLevel: 0, bestScore: 0, wins: 0, losses: 0 };
+  return {
+    schema: SCHEMA,
+    level: 1,
+    bestLevel: 0,
+    bestScore: 0,
+    wins: 0,
+    losses: 0,
+    gauntletBest: 0,
+  };
 }
 
 function loadProgress(): FighterProgress {
@@ -85,6 +112,7 @@ function loadProgress(): FighterProgress {
       bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
       wins: Math.max(0, Math.floor(Number(raw.wins) || 0)),
       losses: Math.max(0, Math.floor(Number(raw.losses) || 0)),
+      gauntletBest: Math.max(0, Math.floor(Number(raw.gauntletBest) || 0)),
     };
   } catch {
     return freshProgress();
@@ -107,6 +135,14 @@ export class FighterSession {
   /** P1 hero pick (0 blaze, 1 frost, 2 volt). */
   hero = 0;
   cheats: CheatFlags = freshCheats();
+  /** Campaign or the Jalanan street gauntlet. */
+  mode: FighterMode = "campaign";
+  /** P1 aliran style. */
+  style: StyleId = "gesit";
+  /** Jalanan gauntlet position: area index, bout index and run score. */
+  jalananArea = 0;
+  jalananBout = 0;
+  jalananScore = 0;
 
   private progress: FighterProgress;
   private readonly events: FighterSessionEvents;
@@ -115,6 +151,9 @@ export class FighterSession {
   private eventsOut: SimEvent[] = [];
   private tallied = false;
   private cheatUsed = false;
+  private practice = false;
+  /** HP carried between Jalanan bouts. */
+  private jalananHp = 100;
 
   constructor(events: FighterSessionEvents = {}, deps: FighterSessionDeps = {}) {
     this.events = events;
@@ -156,6 +195,14 @@ export class FighterSession {
     return this.cheatUsed;
   }
 
+  get jalananLabel(): string {
+    return `${jalananArea(this.jalananArea).name} ${this.jalananBout + 1}/${JALANAN_BOUTS}`;
+  }
+
+  get gauntletBest(): number {
+    return this.progress.gauntletBest;
+  }
+
   /* ------------------------------ campaign ------------------------------- */
 
   private createState(): SimState {
@@ -169,6 +216,7 @@ export class FighterSession {
       hostSlot: 0,
       vsBot: true,
       levelDef: this.level,
+      style: this.style,
     });
   }
 
@@ -181,18 +229,72 @@ export class FighterSession {
     this.eventsOut = [];
     this.tallied = false;
     this.cheatUsed = false;
+    this.practice = false;
     this.cheats = freshCheats();
+  }
+
+  /** Loads the current Jalanan bout in the pre-match menu phase. */
+  private loadJalananBout(): void {
+    this.level = jalananLevel(this.jalananArea, this.jalananBout);
+    this.state = this.createState();
+    this.accumulator = 0;
+    this.eventsOut = [];
+    this.tallied = false;
+    this.cheatUsed = false;
+    this.practice = false;
+    this.cheats = freshCheats();
+  }
+
+  /** Switches between the campaign and the Jalanan gauntlet. */
+  setMode(mode: FighterMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    if (mode === "jalanan") {
+      this.jalananArea = 0;
+      this.jalananBout = 0;
+      this.jalananScore = 0;
+      this.jalananHp = 100;
+      this.loadJalananBout();
+    } else {
+      this.load(this.levelIndex);
+    }
+    this.events.onHud?.();
+  }
+
+  /** Changes the aliran style and rebuilds the pre-match board. */
+  setStyle(id: StyleId): void {
+    this.style = styleAt(id).id;
+    if (this.mode === "jalanan") this.loadJalananBout();
+    else this.load(this.levelIndex);
+    this.events.onHud?.();
   }
 
   /** Starts the loaded level. */
   start(): void {
     if (this.state.phase !== "menu") return;
     startMatch(this.state);
+    // HP carries between Jalanan bouts (the sim rebuilds fighters per round).
+    if (this.mode === "jalanan") this.state.f[0].hp = this.jalananHp;
     this.accumulator = 0;
   }
 
   restart(): void {
-    this.load(this.levelIndex);
+    if (this.mode === "jalanan") this.loadJalananBout();
+    else this.load(this.levelIndex);
+    this.start();
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "campaign";
+    this.jalananArea = 0;
+    this.jalananBout = 0;
+    this.jalananScore = 0;
+    this.jalananHp = 100;
+    this.load(1);
     this.start();
     this.events.onHud?.();
   }
@@ -211,21 +313,32 @@ export class FighterSession {
 
   goTo(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
+    this.mode = "campaign";
     this.load(index);
     this.start();
     this.events.onHud?.();
     return true;
   }
 
-  /** Returns to the hero-select menu for the current level. */
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): boolean {
+    if (!this.goTo(index)) return false;
+    this.practice = true;
+    this.cheatUsed = true;
+    return true;
+  }
+
+  /** Returns to the hero-select menu for the current level or bout. */
   openMenu(): void {
-    this.load(this.levelIndex);
+    if (this.mode === "jalanan") this.loadJalananBout();
+    else this.load(this.levelIndex);
     this.events.onHud?.();
   }
 
   setHero(index: number): number {
     this.hero = clamp(Math.trunc(index) || 0, 0, 2);
-    this.load(this.levelIndex);
+    if (this.mode === "jalanan") this.loadJalananBout();
+    else this.load(this.levelIndex);
     this.events.onHud?.();
     return this.hero;
   }
@@ -308,16 +421,22 @@ export class FighterSession {
     this.tallied = true;
     const S = this.state;
     const won = S.matchWinner === 0;
-    const previousBest = this.progress.bestScore;
-    if (won) {
-      this.progress.wins += 1;
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
-      if (!this.cheatUsed) this.progress.bestScore += 1;
-    } else {
-      this.progress.losses += 1;
+    if (this.mode === "jalanan") {
+      this.finishJalanan(won);
+      return;
     }
-    saveProgress(this.progress);
+    const previousBest = this.progress.bestScore;
+    if (!this.practice) {
+      if (won) {
+        this.progress.wins += 1;
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.level = Math.min(MAX_LEVEL, Math.max(this.progress.level, this.levelIndex + 1));
+        if (!this.cheatUsed) this.progress.bestScore += 1;
+      } else {
+        this.progress.losses += 1;
+      }
+      saveProgress(this.progress);
+    }
     const result: FighterResult = {
       level: this.levelIndex,
       name: this.level.name,
@@ -329,8 +448,72 @@ export class FighterSession {
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
       endless: this.endless,
       cheated: this.cheatUsed,
+      jalanan: false,
+      score: this.progress.bestScore,
+      reputation: Math.round(S.rep),
     };
     this.events.onHud?.();
     this.events.onMatchEnd?.(result);
+  }
+
+  /**
+   * Jalanan bout end: a win chains straight into the next bout without a
+   * result dialog until the gauntlet is complete; a loss ends the run.
+   */
+  private finishJalanan(won: boolean): void {
+    const S = this.state;
+    const previousBest = this.progress.gauntletBest;
+    this.jalananHp = Math.max(1, Math.ceil(S.f[0].hp));
+    if (won) {
+      this.jalananScore += 100 + Math.round(S.rep);
+      if (jalananIsBoss(this.jalananBout)) this.jalananScore += 100;
+      let nextBout = this.jalananBout + 1;
+      let nextArea = this.jalananArea;
+      if (nextBout >= JALANAN_BOUTS) {
+        nextBout = 0;
+        nextArea += 1;
+        this.jalananHp = Math.min(100, this.jalananHp + 35);
+      }
+      if (nextArea < JALANAN_AREAS.length) {
+        this.jalananArea = nextArea;
+        this.jalananBout = nextBout;
+        this.loadJalananBout();
+        this.start();
+        this.events.onBout?.();
+        this.events.onHud?.();
+        return;
+      }
+      this.recordGauntlet();
+      this.events.onHud?.();
+      this.events.onMatchEnd?.(this.jalananResult(true, S, previousBest));
+      return;
+    }
+    this.recordGauntlet();
+    this.events.onHud?.();
+    this.events.onMatchEnd?.(this.jalananResult(false, S, previousBest));
+  }
+
+  private jalananResult(won: boolean, S: SimState, previousBest: number): FighterResult {
+    return {
+      level: this.jalananArea * JALANAN_BOUTS + this.jalananBout + 1,
+      name: this.level.name,
+      won,
+      rounds: [S.wins[0], S.wins[1]],
+      round: S.round,
+      bestScore: this.progress.gauntletBest,
+      newBest: this.jalananScore > previousBest,
+      campaignComplete: false,
+      endless: false,
+      cheated: this.cheatUsed,
+      jalanan: true,
+      score: this.jalananScore,
+      reputation: Math.round(S.rep),
+    };
+  }
+
+  private recordGauntlet(): void {
+    if (this.jalananScore <= this.progress.gauntletBest) return;
+    this.progress.gauntletBest = this.jalananScore;
+    saveProgress(this.progress);
   }
 }

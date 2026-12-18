@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { BLINK_MS, FIND_MS, LIVES } from "./logic";
 import { DontBlinkSession } from "./session";
 
@@ -29,6 +30,10 @@ function wrongIndex(session: DontBlinkSession): number {
 }
 
 describe("dont-blink session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts on level 1 in the watch phase", () => {
     const session = new DontBlinkSession(fakeClock().now);
     expect(session.levelIndex).toBe(1);
@@ -202,5 +207,37 @@ describe("dont-blink session", () => {
     session.beginLevel(0);
     expect(session.levelIndex).toBe(1);
     expect(session.levelLabel).toBe("1");
+  });
+
+  it("wipes saved progress and starts a fresh match on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.dont-blink",
+      JSON.stringify({ schema: 1, unlocked: 8, bestLevel: 7, bestScore: 14 }),
+    );
+    const clock = fakeClock();
+    const session = new DontBlinkSession(clock.now);
+    expect(session.levelIndex).toBe(8);
+    expect(session.bestScore).toBe(14);
+    finishWatch(session, clock);
+    session.pick(session.round.target);
+    finishReveal(session, clock);
+    expect(session.levelIndex).toBe(9);
+    expect(session.score).toBe(1);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.score).toBe(0);
+    expect(session.lives).toBe(LIVES);
+    expect(session.phase).toBe("watch");
+    expect(session.unlocked).toBe(1);
+    expect(session.bestLevel).toBe(0);
+    expect(session.bestScore).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.dont-blink") ?? "{}") as {
+      unlocked?: number;
+      bestScore?: number;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestScore).toBe(0);
   });
 });

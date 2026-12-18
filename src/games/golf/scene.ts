@@ -25,6 +25,7 @@ import {
   stampSprite,
   wellRect,
 } from "../../engine/pixel";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import { BALL_R, VIEW_H_VISIBLE, VIEW_W, VIEW_Y, clamp, type Vec } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -215,6 +216,31 @@ export class GolfMiniScene extends Phaser.Scene {
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.session.newGame();
+    this.updateHud();
+  }
+
+  /** Loads a level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS}, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   get cheats(): Readonly<GolfSession["cheats"]> {

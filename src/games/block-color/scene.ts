@@ -23,6 +23,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { GRID, SHAPE_BY_ID, fitsAt, rotationCount, shapeSize } from "./logic";
 import {
   ColorBlockSession,
@@ -335,6 +336,40 @@ export class ColorBlockScene extends Phaser.Scene {
     this.session.next();
     this.renderAll();
     this.updateHud();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.selected = -1;
+    this.cursor = { x: 4, y: 4 };
+    this.session.newGame();
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.selected = -1;
+    this.cursor = { x: 4, y: 4 };
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.renderAll();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

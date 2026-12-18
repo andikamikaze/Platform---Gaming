@@ -138,4 +138,38 @@ describe("pesta-bintang session", () => {
     expect(session.revision).toBe(revision);
     expect(session.submit({ t: "roll" })).toBe(false);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const store = stubStorage();
+    store.set(
+      "gamespace.v2.pesta-bintang",
+      JSON.stringify({
+        schema: 1,
+        unlocked: 9,
+        lastLevel: 7,
+        wins: 4,
+        bestStars: 12,
+        bestWins: 3,
+      }),
+    );
+    const session = new PestaSession({ random: mulberry32(3) });
+    expect(session.levelNum).toBe(7);
+    expect(session.unlocked).toBe(9);
+    expect(session.campaignWins).toBe(4);
+
+    session.newGame();
+    expect(session.levelNum).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.campaignWins).toBe(0);
+    expect(session.bestLabel).toBe("\u2B500 \u00b7 0W");
+
+    const stored = JSON.parse(
+      store.get("gamespace.v2.pesta-bintang") ?? "{}",
+    ) as Record<string, number>;
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.wins).toBe(0);
+    expect(stored.bestStars).toBe(0);
+    expect(stored.bestWins).toBe(0);
+  });
 });

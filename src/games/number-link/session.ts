@@ -81,6 +81,7 @@ export class NumberLinkSession {
   dragging = false;
 
   private progress: Progress;
+  private practice = false;
   private history: RunSnapshot[] = [];
   private pending: RunSnapshot | null = null;
   private startedAt: number;
@@ -137,6 +138,7 @@ export class NumberLinkSession {
     this.startedAt = this.now();
     this.pausedAt = null;
     this.lastTimeSec = -1;
+    this.practice = false;
   }
 
   restart(): void {
@@ -145,6 +147,12 @@ export class NumberLinkSession {
 
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   tick(): void {
@@ -316,6 +324,12 @@ export class NumberLinkSession {
     this.load(1);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.resetProgress();
+    this.events.onHud?.();
+  }
+
   /* -------------------------------- helpers -------------------------------- */
 
   private snapshot(): RunSnapshot {
@@ -379,19 +393,22 @@ export class NumberLinkSession {
     this.won = true;
     const stars = this.starsForRun();
     const previous = this.best;
-    const best = stars > (previous?.stars ?? 0);
+    const practice = this.practice;
+    const best = !practice && stars > (previous?.stars ?? 0);
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    this.progress.levels[String(this.levelIndex)] = {
-      stars: Math.max(previous?.stars ?? 0, stars),
-      bestTimeSec: this.cheated
-        ? (previous?.bestTimeSec ?? null)
-        : Math.min(previous?.bestTimeSec ?? Number.POSITIVE_INFINITY, this.timeSec),
-      bestMoves: this.cheated
-        ? (previous?.bestMoves ?? null)
-        : Math.min(previous?.bestMoves ?? Number.POSITIVE_INFINITY, this.moves),
-    };
-    saveProgress(this.progress);
+    if (!practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      this.progress.levels[String(this.levelIndex)] = {
+        stars: Math.max(previous?.stars ?? 0, stars),
+        bestTimeSec: this.cheated
+          ? (previous?.bestTimeSec ?? null)
+          : Math.min(previous?.bestTimeSec ?? Number.POSITIVE_INFINITY, this.timeSec),
+        bestMoves: this.cheated
+          ? (previous?.bestMoves ?? null)
+          : Math.min(previous?.bestMoves ?? Number.POSITIVE_INFINITY, this.moves),
+      };
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({
@@ -400,7 +417,7 @@ export class NumberLinkSession {
       timeSec: this.timeSec,
       stars,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || practice,
       hintsUsed: this.hintsUsed,
     });
   }

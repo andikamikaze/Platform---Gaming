@@ -119,6 +119,7 @@ export class BowlingSession {
 
   private level = levelConfig(1);
   private progress: BowlingProgress;
+  private practice = false;
   private accumulator = 0;
   private advanceDelay = 0;
   private assisted = false;
@@ -132,7 +133,7 @@ export class BowlingSession {
     this.levelIndex = clampLevel(this.progress.unlocked);
     this.level = levelConfig(this.levelIndex);
     // start() must not emit HUD/end events: the scene is not assigned yet.
-    this.state = this.newGame();
+    this.state = this.createState();
   }
 
   get currentLevel() {
@@ -186,6 +187,14 @@ export class BowlingSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    this.saveProgress();
+    this.startLevel(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.startLevel(this.levelIndex + 1);
     this.events.onHud?.();
@@ -197,6 +206,13 @@ export class BowlingSession {
       this.progress.unlocked = this.levelIndex;
       this.saveProgress();
     }
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.startLevel(index);
+    this.practice = true;
     this.events.onHud?.();
   }
 
@@ -326,10 +342,11 @@ export class BowlingSession {
     this.advanceDelay = 0;
     this.steer = 0;
     this.assisted = false;
-    this.state = this.newGame();
+    this.practice = false;
+    this.state = this.createState();
   }
 
-  private newGame(): BowlingState {
+  private createState(): BowlingState {
     const first: Side = this.random() < 0.5 ? 0 : 1;
     return {
       names: ["You", "Bot"],
@@ -418,15 +435,18 @@ export class BowlingSession {
     const target = this.level.target;
     const won = score >= target;
     const previousBest = this.progress.bestScore;
-    const best = !this.assisted && score > previousBest;
-    if (!this.assisted) {
-      this.progress.bestScore = Math.max(previousBest, score);
-      if (won) this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+    const practice = this.practice;
+    const best = !practice && !this.assisted && score > previousBest;
+    if (!practice) {
+      if (!this.assisted) {
+        this.progress.bestScore = Math.max(previousBest, score);
+        if (won) this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+      }
+      if (won) {
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      }
+      this.saveProgress();
     }
-    if (won) {
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    }
-    this.saveProgress();
     this.events.onGameEnd?.({
       level: this.levelIndex,
       name: this.level.name,
@@ -436,7 +456,7 @@ export class BowlingSession {
       target,
       best,
       campaignComplete: won && this.levelIndex === CAMPAIGN_LEVELS,
-      assisted: this.assisted,
+      assisted: this.assisted || practice,
     });
   }
 

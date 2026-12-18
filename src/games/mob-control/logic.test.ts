@@ -150,6 +150,32 @@ describe("mob-control combat", () => {
     expect(sim.hp[1]).toBe(1394);
   });
 
+  it("aims turret bullets at the nearest enemy", () => {
+    const sim = createSim(0, testCfg({ turretEvery: 0.01 }), 1);
+    sim.phase = "battle";
+    sim.turretT = [0, 0];
+    spawnMob(sim, 1, false, 150, 400, 0, 0, true);
+    const enemy = sim.units[0];
+    if (!enemy) throw new Error("expected an enemy mob");
+    stepSim(sim, 0.02);
+    expect(sim.bullets.length).toBeGreaterThan(0);
+    for (const bullet of sim.bullets) {
+      const dx = enemy.x - bullet.x;
+      const dy = enemy.y - bullet.y;
+      expect(bullet.vx * dx + bullet.vy * dy).toBeGreaterThan(0);
+      // No sideways drift: the velocity points straight at the target.
+      expect(Math.abs(bullet.vx * dy - bullet.vy * dx)).toBeLessThan(1e-6 * Math.hypot(dx, dy));
+    }
+  });
+
+  it("holds turret fire when no enemy is on the field", () => {
+    const sim = createSim(0, testCfg({ turretEvery: 0.01 }), 1);
+    sim.phase = "battle";
+    sim.turretT = [0, 0];
+    stepSim(sim, 0.02);
+    expect(sim.bullets).toHaveLength(0);
+  });
+
   it("spends champion charges and respects the cooldown", () => {
     const sim = createSim(0, testCfg(), 1);
     sim.phase = "battle";
@@ -164,6 +190,29 @@ describe("mob-control combat", () => {
     sim.phase = "opening";
     expect(tryChamp(sim, 0)).toBe(false);
     expect(tryChamp(sim, 1)).toBe(true);
+  });
+
+  it("steers nearby opposing mobs into each other", () => {
+    const sim = createSim(0, testCfg({ turretEvery: 999, gates: [] }), 1);
+    sim.phase = "battle";
+    // Offset 20px in x: outside the 13px contact radius, so a straight pass
+    // would miss. Both are inside the aggro radius and ahead of each other.
+    spawnMob(sim, 0, false, 200, 340, 0, -1, true);
+    spawnMob(sim, 1, false, 220, 300, 0, 1, true);
+    for (let step = 0; step < 30; step += 1) stepSim(sim, 0.05, 0.05);
+    expect(sim.units).toHaveLength(0);
+  });
+
+  it("does not turn a mob around for an enemy behind it", () => {
+    const sim = createSim(0, testCfg({ turretEvery: 999 }), 1);
+    sim.phase = "battle";
+    spawnMob(sim, 0, false, 200, 300, 0, -1, true);
+    spawnMob(sim, 1, false, 200, 344, 0, 1, true);
+    const blue = sim.units[0];
+    stepSim(sim, 0.05, 0.05);
+    expect(blue?.dx).toBe(0);
+    expect(blue?.dy).toBe(-1);
+    expect(blue?.y).toBeLessThan(300);
   });
 
   it("ends the round when a base falls", () => {

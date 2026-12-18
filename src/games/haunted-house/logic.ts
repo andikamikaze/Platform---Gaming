@@ -6,10 +6,10 @@
 
 export const VIEW_W = 960;
 export const VIEW_H = 540;
-export const WORLD_H = 600;
+export const WORLD_H = 960;
 /** Attic, upper, ground, basement floor lines. */
-export const FLOOR_Y = [110, 250, 390, 530] as const;
-export const ROOM_H = 118;
+export const FLOOR_Y = [260, 470, 680, 890] as const;
+export const ROOM_H = 180;
 export const GAME_SECONDS = 240;
 export const NERVES = 3;
 export const PLAYER_SPEED = 175;
@@ -27,7 +27,7 @@ export const MATCH_S = 8;
 export const BATTERY_DRAIN = 2.4;
 export const CATCH_R = 26;
 /** Half horizontal run of one staircase. */
-export const STAIR_HALF = 35;
+export const STAIR_HALF = 45;
 
 export const CLUE_KINDS = ["books", "clock", "roses", "calendar"] as const;
 export type ClueKind = (typeof CLUE_KINDS)[number];
@@ -228,7 +228,7 @@ export function genLevel(cfg: HauntedLevelDef): HauntedHouse {
     const floorRooms: HauntedRoom[] = [];
     const ids: string[] = [];
     types.forEach((type, i) => {
-      const w = ri(200, 270);
+      const w = ri(320, 430);
       const room: HauntedRoom = {
         id: `${f}:${i}`,
         f,
@@ -318,8 +318,8 @@ export function genLevel(cfg: HauntedLevelDef): HauntedHouse {
     items.forEach((item) => {
       if (item.f === room.f) obstacles.push({ x: item.x, r: 34 });
     });
-    const lo = room.x0 + 42;
-    const hi = room.x1 - 42;
+    const lo = room.x0 + 56;
+    const hi = room.x1 - 56;
     let bestX = Math.round((lo + hi) / 2);
     let bestScore = -Infinity;
     for (let attempt = 0; attempt < 90; attempt += 1) {

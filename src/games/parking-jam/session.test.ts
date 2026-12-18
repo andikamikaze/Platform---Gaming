@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { solveInfo } from "./logic";
 import { ParkingJamSession } from "./session";
 
 describe("parking jam session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("solves level 1, records the best and unlocks level 2", () => {
     const session = new ParkingJamSession();
     expect(session.levelIndex).toBe(1);
@@ -58,5 +63,30 @@ describe("parking jam session", () => {
     expect(session.cars.map((car) => `${car.id}:${car.x},${car.y}`).join("|")).toBe(initial);
     expect(session.moves).toBe(0);
     expect(session.phase).toBe("playing");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      "gamespace.v2.parking-jam",
+      JSON.stringify({ schema: 1, unlocked: 9, bestByLevel: { 9: 4 } }),
+    );
+    const session = new ParkingJamSession();
+    expect(session.levelIndex).toBe(9);
+    expect(session.best).not.toBeNull();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.cleared).toBe(0);
+    expect(session.moves).toBe(0);
+    expect(session.phase).toBe("playing");
+    expect(session.best).toBeNull();
+
+    const stored = JSON.parse(localStorage.getItem("gamespace.v2.parking-jam") ?? "{}") as {
+      unlocked?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

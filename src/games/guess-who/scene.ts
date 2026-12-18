@@ -27,6 +27,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { LIVES, MAX_CLUES, type RoundState, revealedClues } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { GuessWhoSession, type LoseResult, type WinResult } from "./session";
@@ -276,6 +277,20 @@ export class GuessWhoScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.cancelTimer();
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cursor = 0;
+    this.eliminated.clear();
+    this.cluePulse = 0;
+    this.session.newGame();
+    this.refresh();
+    this.updateHud();
+  }
+
   nextLevel(): void {
     this.cancelTimer();
     this.shell.hideDialog("result");
@@ -285,6 +300,30 @@ export class GuessWhoScene extends Phaser.Scene {
     this.session.next();
     this.refresh();
     this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.cancelTimer();
+    this.shell.hideDialog("result");
+    this.cursor = 0;
+    this.eliminated.clear();
+    this.cluePulse = 0;
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.refresh();
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   /* --------------------------------- cheats -------------------------------- */

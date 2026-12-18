@@ -41,6 +41,24 @@ interface LevelCampaign<TData> {
 5. Add levels to the game's `levels.ts`; do not create a new file per level.
 6. Progress uses the `gamespace.v2.*` namespace; legacy keys are ignored.
 
+## Cheat level navigation
+
+Every game's cheat HUD gets a standard **Level** block (number picker 1-9999,
+Previous level, Next level). The shell injects it automatically; games only
+expose the navigation:
+
+- `GameInstance.cheatLevels?(): CheatLevelNav | null` (`src/engine/types.ts`).
+- The main scene returns `{ level, hint, select, next, prev, disabled? }`
+  (`CheatLevelNav` in `src/shell/CheatMenu.ts`), usually by delegating to a
+  public `loadLevel(index)` that clamps to an integer >= 1.
+- Jumping is **practice-only**: set the game's existing `cheated` flag after
+  loading, or keep a `practice` flag that the normal load path resets, and gate
+  the win/finish save path on it. Progress, best scores, stars and unlocks must
+  never be written by a jumped run.
+- Online/room modes return `disabled: true` with a hint.
+- Games without a level concept return a disabled nav; the shell still shows
+  the block.
+
 ## Puzzle category
 
 Shared shape (`PuzzleLevelData`):

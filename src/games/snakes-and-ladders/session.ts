@@ -251,9 +251,25 @@ export class SnakesSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.setup(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     if (this.online) return;
     this.setup(this.levelIndex + 1);
+    this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; the run never saves progress, bests or unlocks. */
+  cheatJump(index: number): void {
+    if (this.online) return;
+    this.setup(index, true);
     this.events.onHud?.();
   }
 
@@ -433,7 +449,7 @@ export class SnakesSession {
 
   /* -------------------------------- internals ------------------------------ */
 
-  private setup(index: number): void {
+  private setup(index: number, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index));
     this.level = levelConfig(this.levelIndex);
     this.positions = [START_SQUARE, START_SQUARE];
@@ -444,11 +460,12 @@ export class SnakesSession {
     this.lastMove = null;
     this.moveSeq = 0;
     this.tallied = false;
-    this.cheated = false;
+    this.cheated = practice;
     this.cheats = { nextRoll: null, shield: false };
     this.first = this.random() < 0.5 ? 0 : 1;
     this.turn = this.first;
     this.message = `Level ${this.levelIndex}: ${this.level.name}. ${seatName(this.first)} ${this.first === 0 ? "go" : "goes"} first.`;
+    if (practice) return;
     this.progress.lastLevel = this.levelIndex;
     saveProgress(this.progress);
   }

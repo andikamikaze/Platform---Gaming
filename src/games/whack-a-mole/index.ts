@@ -3,7 +3,7 @@ import { getFirebaseServices } from "../../core/firebase/client";
 import type { RoomContext } from "../../core/rooms/types";
 import { createRoomMesh } from "../../core/rooms/webrtc-room";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { DECOY_POINTS, HIT_POINTS } from "./logic";
 import { WhackAMoleOnline } from "./online";
@@ -47,6 +47,11 @@ class WhackAMoleGame implements GameInstance {
 
   restart(): void {
     this.scene.restartRun();
+  }
+
+  newGame(): void {
+    if (this.online) return;
+    this.scene.newGame();
   }
 
   help(): void {
@@ -100,6 +105,10 @@ class WhackAMoleGame implements GameInstance {
         ]),
       ],
     }));
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

@@ -102,6 +102,12 @@ export class RiskScene extends Phaser.Scene {
     this.maybeScheduleBot();
   }
 
+  /** Pause menu: abandon the current match and start a fresh default game. */
+  newGame(): void {
+    for (const name of ["result", "help", "cheats"]) this.shell.hideDialog(name);
+    this.setupGame("vsBot", 3);
+  }
+
   setupGame(kind: SetupKind, seatCount: number): void {
     this.cancelTimers();
     this.resetTransient();

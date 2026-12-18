@@ -27,6 +27,7 @@ import {
 } from "../../engine/pixel";
 import type { SeatIndex } from "../../shared/player";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BASE_Y,
   BOARD,
@@ -39,6 +40,7 @@ import {
   predictPath,
 } from "./logic";
 import { CarromSession, type CarromRoundResult, type CheatKey } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 const C = cartridge("carrom");
 
@@ -274,6 +276,43 @@ export class CarromScene extends Phaser.Scene {
     this.aimPower = 0.55;
     this.syncHud();
     this.scheduleAi();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.lastTurnId = -1;
+    this.aimAngle = -Math.PI / 2;
+    this.aimPower = 0.55;
+    this.syncHud();
+    this.scheduleAi();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.lastTurnId = -1;
+    this.aimAngle = -Math.PI / 2;
+    this.aimPower = 0.55;
+    this.syncHud();
+    this.scheduleAi();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      max: CAMPAIGN_LEVELS + 999,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

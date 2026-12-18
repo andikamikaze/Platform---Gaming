@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { BowlingScene } from "./scene";
 
@@ -8,9 +8,11 @@ class BowlingGame implements GameInstance {
   readonly scenes: GameInstance["scenes"];
   private readonly shell: GameShell;
   private readonly scene: BowlingScene;
+  private readonly inRoom: boolean;
 
-  constructor(shell: GameShell) {
+  constructor(shell: GameShell, inRoom = false) {
     this.shell = shell;
+    this.inRoom = inRoom;
     this.scene = new BowlingScene(shell, {
       onHelp: () => this.help(),
       onCheats: () => this.cheats(),
@@ -24,6 +26,11 @@ class BowlingGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.inRoom) return;
+    this.scene.newGame();
   }
 
   help(): void {
@@ -55,6 +62,20 @@ class BowlingGame implements GameInstance {
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (this.inRoom) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -123,7 +144,7 @@ export const bowlingGame: GameDefinition = {
       ],
     },
   },
-  create({ shell }) {
-    return new BowlingGame(shell);
+  create({ shell, room }) {
+    return new BowlingGame(shell, Boolean(room));
   },
 };

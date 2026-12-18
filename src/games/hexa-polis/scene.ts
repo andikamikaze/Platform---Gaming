@@ -33,7 +33,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
-import { cheatAction, cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   BUILDINGS,
@@ -87,7 +87,7 @@ import type {
   UnitOwner,
 } from "./logic";
 import { LEGACY_LEVEL_COUNT, levelFor } from "./levels";
-import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel } from "./session";
+import { bestFor, loadProgress, recordLoss, recordWin, rememberLevel, resetProgress } from "./session";
 import type { CampaignProgress } from "./session";
 
 const SQ3 = Math.sqrt(3);
@@ -246,6 +246,7 @@ export class HexaPolisScene extends Phaser.Scene {
 
   private state: HexaState;
   private levelIndex: number;
+  private practice = false;
   private selected: { type: "unit"; id: number } | { type: "city"; key: string } | null = null;
   private cursorKey: string | null = null;
   private hint: { q: number; r: number; attackId: number | null } | null = null;
@@ -376,12 +377,35 @@ export class HexaPolisScene extends Phaser.Scene {
     this.startLevel(this.levelIndex, null);
   }
 
+  /** Pause menu: wipes campaign progress and starts over at level 1. */
+  newGame(): void {
+    resetProgress(this.progress);
+    this.startLevel(1, null);
+  }
+
   nextLevel(): void {
     this.startLevel(this.levelIndex + 1, null);
   }
 
   previousLevel(): void {
     this.startLevel(Math.max(1, this.levelIndex - 1), null);
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.startLevel(index, null, true);
+    this.state.cheated = true;
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    return {
+      level: this.levelIndex,
+      hint: `Levels 1-${LEGACY_LEVEL_COUNT} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(this.levelIndex + 1),
+      prev: () => this.loadLevel(this.levelIndex - 1),
+    };
   }
 
   openHelp(): void {
@@ -414,9 +438,6 @@ export class HexaPolisScene extends Phaser.Scene {
           }),
         ]),
         cheatSection("navigation", "Navigation", [
-          cheatAction("prev", "Previous level", () => this.startLevel(this.levelIndex - 1, null)),
-          cheatAction("next", "Next level", () => this.startLevel(this.levelIndex + 1, null)),
-          cheatAction("pick", "Pick level...", () => this.openLevelPicker()),
           cheatAction("faction", "Change faction...", () => this.openFactionDialog(false)),
         ]),
       ],
@@ -439,8 +460,9 @@ export class HexaPolisScene extends Phaser.Scene {
     return mulberry32((this.state.seed ^ BOT_SALT) >>> 0);
   }
 
-  private startLevel(index: number, faction: FactionId | null): void {
+  private startLevel(index: number, faction: FactionId | null, practice = false): void {
     this.levelIndex = Math.max(1, Math.floor(index) || 1);
+    this.practice = practice;
     this.state = this.buildLevel(this.levelIndex, faction);
     this.selected = null;
     this.cursorKey = null;
@@ -449,7 +471,7 @@ export class HexaPolisScene extends Phaser.Scene {
     this.botClock = 0;
     this.botRng = this.makeBotRng();
     this.state.msg = `${FACTIONS[playerAt(this.state, this.state.firstSlot).faction].name} moves first.`;
-    rememberLevel(this.progress, this.levelIndex);
+    if (!practice) rememberLevel(this.progress, this.levelIndex);
     for (const name of ["result", "city", "levels", "faction", "help", "cheats"]) {
       this.shell.hideDialog(name);
     }
@@ -465,7 +487,7 @@ export class HexaPolisScene extends Phaser.Scene {
     const won = st.winner === me;
     if (won && !st.cheated) {
       recordWin(this.progress, this.levelIndex, scoreOf(st, me));
-    } else if (!won) {
+    } else if (!won && !this.practice) {
       recordLoss(this.progress, this.levelIndex);
     }
     const best = bestFor(this.progress, this.levelIndex);
@@ -743,41 +765,6 @@ export class HexaPolisScene extends Phaser.Scene {
       title: "Your city",
       wide: true,
       body,
-      actions: [{ label: "Close" }],
-    });
-  }
-
-  private openLevelPicker(): void {
-    const input = h("input", {
-      type: "number",
-      min: 1,
-      max: 9999,
-      value: String(this.levelIndex),
-      "aria-label": "Level number",
-    });
-    const load = (index: number): void => {
-      if (!Number.isFinite(index) || index < 1) return;
-      this.startLevel(Math.floor(index), null);
-    };
-    this.shell.showDialog("levels", {
-      title: "Campaign levels",
-      body: h(
-        "div",
-        {},
-        h("p", {
-          text:
-            `${LEGACY_LEVEL_COUNT} handcrafted levels, then a deterministic endless generator from 101+. ` +
-            `Unlocked: ${this.progress.unlocked}.`,
-        }),
-        h(
-          "div",
-          { class: "shell-cheats" },
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.levelIndex - 1) }, "Previous"),
-          h("button", { class: "shell-button", type: "button", onclick: () => load(this.levelIndex + 1) }, "Next"),
-          input,
-          h("button", { class: "shell-button", type: "button", onclick: () => load(Number(input.value)) }, "Load level"),
-        ),
-      ),
       actions: [{ label: "Close" }],
     });
   }

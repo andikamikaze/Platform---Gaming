@@ -19,7 +19,8 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
-import { CANVAS_HEIGHT, CANVAS_WIDTH, WATER_Y, type BridgeState } from "./logic";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
+import { CANVAS_HEIGHT, CANVAS_WIDTH, MAX_LEVEL, WATER_Y, type BridgeState } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { BridgeSession, formatTime, levelLabel, type BridgeResult } from "./session";
 
@@ -156,6 +157,35 @@ export class BridgeConstructionScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.session.next();
     this.afterLoad();
+  }
+
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.afterLoad();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.shell.hideDialog("result");
+    this.session.cheatLoad(Math.max(1, Math.floor(index)));
+    this.afterLoad();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      max: MAX_LEVEL,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

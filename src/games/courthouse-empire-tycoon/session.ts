@@ -163,18 +163,33 @@ export class CourthouseSession {
     return !this.paused && this.state.phase === "play";
   }
 
-  start(index: number): void {
+  start(index: number, practice = false): void {
     this.levelIndex = clampLevel(index);
     this.ended = false;
     this.paused = false;
     this.state = createCourthouseState(levelConfig(this.levelIndex), this.levelIndex);
-    this.progress.current = this.levelIndex;
-    saveProgress(this.progress);
+    if (practice) this.state.cheated = true;
+    if (!practice) {
+      this.progress.current = this.levelIndex;
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatGoTo(index: number): void {
+    this.start(index, true);
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {

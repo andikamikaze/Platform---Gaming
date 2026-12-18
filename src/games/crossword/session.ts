@@ -70,6 +70,7 @@ export class CrosswordMiniSession {
   private progress: Progress;
   private pauseOffset = 0;
   private pausedAt: number | null = null;
+  private practice = false;
   private readonly events: CrosswordEvents;
   private readonly now: () => number;
 
@@ -119,6 +120,7 @@ export class CrosswordMiniSession {
     this.misses = 0;
     this.over = false;
     this.cheated = false;
+    this.practice = false;
     this.peekUntil = 0;
     this.lastWrong = null;
     this.dir = "across";
@@ -131,8 +133,22 @@ export class CrosswordMiniSession {
     this.start(this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   next(): void {
     this.start(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; progress and bests are never saved. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   /* ------------------------------- clock -------------------------------- */
@@ -344,13 +360,16 @@ export class CrosswordMiniSession {
     const score = this.score;
     const previous = this.best;
     const best =
+      !this.practice &&
       !this.cheated &&
       (!previous || score > previous.score || (score === previous.score && this.misses < previous.misses));
 
-    this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
-    this.progress.completed = Math.max(this.progress.completed, this.levelIndex);
-    if (best) this.progress.best[String(this.levelIndex)] = { score, misses: this.misses };
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      this.progress.completed = Math.max(this.progress.completed, this.levelIndex);
+      if (best) this.progress.best[String(this.levelIndex)] = { score, misses: this.misses };
+      saveProgress(this.progress);
+    }
 
     this.events.onHud?.();
     this.events.onWin?.({
@@ -358,8 +377,8 @@ export class CrosswordMiniSession {
       score,
       misses: this.misses,
       best,
-      cheated: this.cheated,
-      campaignComplete: this.levelIndex === CAMPAIGN_LEVELS,
+      cheated: this.cheated || this.practice,
+      campaignComplete: !this.practice && this.levelIndex === CAMPAIGN_LEVELS,
     });
   }
 }

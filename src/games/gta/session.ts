@@ -120,6 +120,7 @@ export class MiniGtaSession {
 
   private progress: MiniGtaProgress;
   private accumulator = 0;
+  private practice = false;
 
   constructor(seed?: number) {
     this.progress = loadProgress();
@@ -162,13 +163,40 @@ export class MiniGtaSession {
     if (!Number.isFinite(level)) return false;
     const index = clampLevel(level);
     if (index > this.progress.unlocked) return false;
+    this.practice = false;
     const fresh = this.createState(index);
     Object.assign(this.state, fresh);
     return true;
   }
 
+  /** Loads any level for practice; clears never save progress or bests. */
+  cheatJump(level: number): void {
+    if (!Number.isFinite(level)) return;
+    const fresh = this.createState(clampLevel(level));
+    Object.assign(this.state, fresh);
+    this.practice = true;
+  }
+
   restart(): void {
+    if (this.practice) {
+      this.cheatJump(this.levelIndex);
+      return;
+    }
     this.loadLevel(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress, the quick save and starts at level 1. */
+  newGame(): void {
+    this.progress = emptyProgress();
+    saveProgress(this.progress);
+    const store = storage();
+    try {
+      store?.removeItem(SAVE_KEY);
+    } catch {
+      /* storage blocked: nothing to clear */
+    }
+    this.practice = false;
+    Object.assign(this.state, this.createState(1));
   }
 
   nextLevel(): void {
@@ -205,7 +233,7 @@ export class MiniGtaSession {
   }
 
   private record(event: GtaEvent): void {
-    if (event.type !== "mission-complete") return;
+    if (event.type !== "mission-complete" || this.practice) return;
     this.progress.unlocked = Math.max(
       this.progress.unlocked,
       clampLevel(event.level + 1),

@@ -100,6 +100,7 @@ export class StarCatcherSession {
   private reported = false;
   private accumulator = 0;
   private runCounter = 0;
+  private practice = false;
 
   constructor(events: StarSessionEvents = {}) {
     this.events = events;
@@ -135,12 +136,20 @@ export class StarCatcherSession {
 
   start(mode: StarMode, index = this.levelIndex): void {
     this.cheats = defaultCheats();
+    this.practice = false;
     this.state = this.createState(mode, index);
     this.events.onHud?.();
   }
 
   restart(): void {
     this.start(this.mode, this.levelIndex);
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start("solo", 1);
   }
 
   next(): void {
@@ -156,6 +165,14 @@ export class StarCatcherSession {
   load(index: number): boolean {
     if (index < 1 || index > MAX_LEVEL) return false;
     this.start(this.mode, index);
+    return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatGoTo(index: number): boolean {
+    if (!this.load(Math.max(1, Math.floor(index)))) return false;
+    this.practice = true;
+    this.state.cheated = true;
     return true;
   }
 
@@ -244,15 +261,17 @@ export class StarCatcherSession {
     const win = result.kind === "clear" || winner === 0;
     const draw = result.kind === "over" && winner === -1;
 
-    if (result.kind === "clear") {
-      this.progress.unlocked = Math.max(this.progress.unlocked, clampLevel(this.levelIndex + 1));
-      this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
-      this.progress.clears += 1;
-      if (!st.cheated) this.progress.bestScore = Math.max(this.progress.bestScore, st.score);
-    } else if (solo && !st.cheated) {
-      this.progress.bestScore = Math.max(this.progress.bestScore, st.score);
+    if (!this.practice) {
+      if (result.kind === "clear") {
+        this.progress.unlocked = Math.max(this.progress.unlocked, clampLevel(this.levelIndex + 1));
+        this.progress.bestLevel = Math.max(this.progress.bestLevel, this.levelIndex);
+        this.progress.clears += 1;
+        if (!st.cheated) this.progress.bestScore = Math.max(this.progress.bestScore, st.score);
+      } else if (solo && !st.cheated) {
+        this.progress.bestScore = Math.max(this.progress.bestScore, st.score);
+      }
+      saveProgress(this.progress);
     }
-    saveProgress(this.progress);
 
     this.events.onHud?.();
     this.events.onResult?.({

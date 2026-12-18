@@ -1,12 +1,19 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateBoard } from "./logic";
 import { SnakesSession, type SnakesResult } from "./session";
+
+const KEY = "gamespace.v2.snakes-and-ladders";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("snakes and ladders session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or result events while constructing", () => {
     let hud = 0;
     let results = 0;
@@ -133,5 +140,36 @@ describe("snakes and ladders session", () => {
     expect(saved).toBeDefined();
     expect(JSON.parse(saved ?? "{}")).toMatchObject({ schema: 1, unlocked: 1, lastLevel: 1 });
     expect(store.has("snlCampaignV2")).toBe(false);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 6,
+        lastLevel: 4,
+        bestByLevel: { "1": 9, "4": 12 },
+      }),
+    );
+    const session = new SnakesSession({}, () => 0);
+    expect(session.levelIndex).toBe(4);
+    expect(session.unlocked).toBe(6);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.best).toBe(0);
+    expect(session.over).toBe(false);
+    expect(session.positions).toEqual([1, 1]);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      bestByLevel?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.bestByLevel).toEqual({});
   });
 });

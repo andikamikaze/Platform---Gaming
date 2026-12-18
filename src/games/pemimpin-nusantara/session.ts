@@ -5,7 +5,10 @@
  */
 import {
   BADGES,
+  CRISES,
   INSTR,
+  MINISTER_POSITIONS,
+  NEIGHBORS,
   JANJI,
   NAMES,
   POS,
@@ -16,6 +19,9 @@ import {
   TIERS,
   allocVec,
   clamp,
+  computeApbn,
+  diplomacyOutcome,
+  domainEffects,
   failIndex,
   failMessage,
   gateMet,
@@ -25,8 +31,12 @@ import {
   promiseShort,
   scorePlayer,
   shuffleRng,
+  stepCrisis,
   teamVec,
+  visitSites,
+  type ActiveCrisis,
   type BuiltLevel,
+  type DiplomacyAction,
   type Instruction,
   type PlayerState,
   type StaffMember,
@@ -100,10 +110,20 @@ export interface OverState {
   nextLevel: number;
 }
 
+export interface PresidentialState {
+  allocPres: number[];
+  subsidy: boolean;
+  diplomacy: Record<string, { rel: number; agreement: boolean }>;
+  crisis: ActiveCrisis | null;
+  visitedSites: string[];
+  hiddenFound: boolean;
+}
+
 export interface GameState {
   lv: BuiltLevel;
   phase: Phase;
   sub: SubPhase;
+  pres: PresidentialState;
   staffOpts: StaffMember[];
   round: number;
   p: PlayerState;
@@ -203,6 +223,7 @@ export class PemimpinSession {
   private reportSeq = 0;
   private savedBest = false;
   private pausedFlag = false;
+  private practice = false;
 
   constructor(storage: StorageLike | null = defaultStorage(), levelNum?: number) {
     this.storage = storage;
@@ -270,20 +291,35 @@ export class PemimpinSession {
   }
 
   /** Starts (or restarts) a level. */
-  newGame(levelNum = this.levelNum): void {
+  newGame(levelNum = this.levelNum, practice = false): void {
     this.levelNum = clamp(levelNum, 1, 9999);
+    this.practice = practice;
     // Starting a level makes it the resume point: without this a jump or a
     // replay left save.progress.currentLevel on the previous level.
-    this.save.progress.currentLevel = this.levelNum;
+    if (!practice) {
+      this.save.progress.currentLevel = this.levelNum;
+    }
     this.rng = makeRng(this.levelNum * 88675123);
     this.reportSeq = 0;
     this.savedBest = false;
     this.state = this.newState();
-    this.persist();
+    if (!practice) this.persist();
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatJump(levelNum: number): void {
+    this.newGame(levelNum, true);
   }
 
   restart(): void {
     this.newGame(this.levelNum);
+  }
+
+  /** Pause menu: wipes the saved career and starts over at level 1. */
+  resetCampaign(): void {
+    this.save = defaultSave();
+    this.persist();
+    this.newGame(1);
   }
 
   /** After a win goes to the next level, otherwise retries the same one. */
@@ -307,7 +343,10 @@ export class PemimpinSession {
           d: template.d,
           info: template.info,
           n: names[slot % names.length] ?? `Staf ${slot + 1}`,
-          pos: POS[slot % POS.length] ?? POS[0],
+          pos:
+            lv.tier >= 6
+              ? MINISTER_POSITIONS[slot % MINISTER_POSITIONS.length] ?? MINISTER_POSITIONS[0]
+              : POS[slot % POS.length] ?? POS[0],
           kom: 3 + pickRng(rng, 7),
           loy:
             template.ty === "Penjilat" ? 8 + pickRng(rng, 3) : 3 + pickRng(rng, 7),
@@ -325,6 +364,14 @@ export class PemimpinSession {
       lv,
       phase: "staff",
       sub: "event",
+      pres: {
+        allocPres: [20, 20, 20, 20, 20],
+        subsidy: false,
+        diplomacy: Object.fromEntries(NEIGHBORS.map((n) => [n.id, { rel: 50, agreement: false }])),
+        crisis: null,
+        visitedSites: [],
+        hiddenFound: false,
+      },
       staffOpts,
       round: 0,
       p,
@@ -368,6 +415,7 @@ export class PemimpinSession {
       vehicle: null,
       cawapres: null,
       debt: 0,
+      ekonomi: 55,
     };
   }
 
@@ -399,6 +447,7 @@ export class PemimpinSession {
       q.s[0] = clamp((q.s[0] ?? 0) - 2, 0, 100);
       this.log(`Pelayanan ${q.name} melambat (loyalitas rendah).`);
     }
+    if (state.lv.tier >= 6) this.presidentialTurn();
     if (this.checkFail()) return;
     state.round += 1;
     if (state.round >= state.lv.gov) this.evaluateTerm();
@@ -442,34 +491,36 @@ export class PemimpinSession {
     state.over = { win, why, sc, levelNum, nextLevel: win ? levelNum + 1 : levelNum };
     state.phase = "end";
 
-    if (win && !this.savedBest) {
-      this.savedBest = true;
-      this.save.best = Math.max(this.save.best, sc);
-    }
+    if (!this.practice) {
+      if (win && !this.savedBest) {
+        this.savedBest = true;
+        this.save.best = Math.max(this.save.best, sc);
+      }
 
-    const career = this.save.career;
-    if (win && gateMet(p, state.lv.tier)) career.tier = Math.min(TIERS.length - 1, state.lv.tier + 1);
-    if (!win) career.cycle += 1;
-    career.sosial = p.assets.sosial;
-    career.jaringan = [...p.assets.jaringan];
-    career.logistik = p.assets.logistik;
-    career.prestasi = [...p.assets.prestasi];
-    career.skandal = [...p.assets.skandal];
-    for (const badge of BADGES) {
-      if (badge.c(p, win, state.lv) && !career.badge.includes(badge.id)) career.badge.push(badge.id);
-    }
+      const career = this.save.career;
+      if (win && gateMet(p, state.lv.tier)) career.tier = Math.min(TIERS.length - 1, state.lv.tier + 1);
+      if (!win) career.cycle += 1;
+      career.sosial = p.assets.sosial;
+      career.jaringan = [...p.assets.jaringan];
+      career.logistik = p.assets.logistik;
+      career.prestasi = [...p.assets.prestasi];
+      career.skandal = [...p.assets.skandal];
+      for (const badge of BADGES) {
+        if (badge.c(p, win, state.lv) && !career.badge.includes(badge.id)) career.badge.push(badge.id);
+      }
 
-    const progress = this.save.progress;
-    if (win) {
-      progress.unlockedLevel = Math.max(progress.unlockedLevel || 1, levelNum + 1);
-      progress.currentLevel = levelNum + 1;
-      progress.lastResult = { levelNum, win: true, score: sc };
-    } else {
-      progress.currentLevel = levelNum;
-      progress.lastResult = { levelNum, win: false, score: sc };
+      const progress = this.save.progress;
+      if (win) {
+        progress.unlockedLevel = Math.max(progress.unlockedLevel || 1, levelNum + 1);
+        progress.currentLevel = levelNum + 1;
+        progress.lastResult = { levelNum, win: true, score: sc };
+      } else {
+        progress.currentLevel = levelNum;
+        progress.lastResult = { levelNum, win: false, score: sc };
+      }
+      this.save.rank = Math.max(0, this.save.rank + (win ? 10 : -3));
+      this.persist();
     }
-    this.save.rank = Math.max(0, this.save.rank + (win ? 10 : -3));
-    this.persist();
   }
 
   /* ------------------------------ player actions ---------------------------- */
@@ -605,6 +656,114 @@ export class PemimpinSession {
     const report = this.state.reports.find((r) => r.p == null);
     if (!report) return;
     this.respond(report.id, 0);
+  }
+
+  /* --------------------------- presidential tier ---------------------------- */
+
+  private presidentialTurn(): void {
+    const state = this.state;
+    const p = state.p;
+    const pres = state.pres;
+    const ekonomi = p.ekonomi ?? 55;
+    const apbn = computeApbn(ekonomi, pres.subsidy);
+    p.s[1] = clamp((p.s[1] ?? 0) + Math.round((apbn.revenue - apbn.spending) / 6), 0, 100);
+    p.debt = Math.max(0, p.debt + (apbn.deficit > 0 ? apbn.deficit : Math.round(apbn.deficit / 2)));
+    const dom = domainEffects(pres.allocPres);
+    p.s = p.s.map((v, j) => clamp(v + (dom.indicators[j] ?? 0), 0, 100));
+    p.ekonomi = clamp(ekonomi + dom.ekonomi, 0, 100);
+    for (const n of NEIGHBORS) {
+      const d = pres.diplomacy[n.id];
+      if (d) d.rel = clamp(d.rel + (d.rel < 50 ? 1 : d.rel > 50 ? -1 : 0), 0, 100);
+    }
+    if (pres.crisis) {
+      const template = CRISES.find((c) => c.id === pres.crisis!.id);
+      const outcome = stepCrisis(pres.crisis, pres.allocPres, template?.reliefDomain ?? 0);
+      p.s = p.s.map((v, j) => clamp(v + (outcome.effects[j] ?? 0), 0, 100));
+      p.ekonomi = clamp((p.ekonomi ?? 55) + outcome.ekonomiDelta, 0, 100);
+      pres.crisis = outcome.crisis;
+      if (outcome.resolved) p.s[0] = clamp((p.s[0] ?? 0) + 4, 0, 100);
+      this.log(outcome.text);
+    } else if (state.round > 0 && state.round % 7 === 3) {
+      const template = CRISES[state.round % CRISES.length] ?? CRISES[0]!;
+      pres.crisis = { id: template.id, name: template.name, severity: template.severity, turnsLeft: 3 };
+      this.log(`Krisis baru: ${template.name}. Alokasi domain terkait akan membantunya mereda.`);
+    }
+    this.log(
+      `APBN: pendapatan ${apbn.revenue}, belanja ${apbn.spending}, utang ${p.debt}. Ekonomi ${p.ekonomi ?? 55}${pres.subsidy ? " (subsidi aktif)" : ""}.`,
+    );
+  }
+
+  setPresidentialBudget(values: readonly number[]): boolean {
+    const state = this.state;
+    if (state.phase !== "play" || state.over || state.lv.tier < 6) return false;
+    if (values.length !== 5 || !values.every((x) => Number.isInteger(x) && x >= 0)) return false;
+    if (values.reduce((a, b) => a + b, 0) !== 100) return false;
+    state.pres.allocPres = [...values];
+    this.log("APBN Presiden ditetapkan: " + values.join("/") + ".");
+    return true;
+  }
+
+  toggleSubsidy(): void {
+    const state = this.state;
+    if (state.phase !== "play" || state.lv.tier < 6) return;
+    state.pres.subsidy = !state.pres.subsidy;
+    this.log(state.pres.subsidy ? "Subsidi diaktifkan (+belanja, +kesejahteraan)." : "Subsidi dicabut (belanja turun).");
+    if (state.pres.subsidy) state.p.s[3] = clamp((state.p.s[3] ?? 0) + 3, 0, 100);
+  }
+
+  diplomacyAction(neighborId: string, action: DiplomacyAction): boolean {
+    const state = this.state;
+    const p = state.p;
+    if (state.phase !== "play" || state.over || state.lv.tier < 6) return false;
+    const entry = state.pres.diplomacy[neighborId];
+    const neighbor = NEIGHBORS.find((n) => n.id === neighborId);
+    if (!entry || !neighbor) return false;
+    const outcome = diplomacyOutcome(action, entry.rel);
+    entry.rel = clamp(entry.rel + outcome.relDelta, 0, 100);
+    if (outcome.agreement !== undefined) entry.agreement = outcome.agreement;
+    p.s = p.s.map((v, j) => clamp(v + (outcome.effects[j] ?? 0), 0, 100));
+    p.ekonomi = clamp((p.ekonomi ?? 55) + outcome.ekonomiDelta, 0, 100);
+    this.log(`${neighbor.name}: ${outcome.text}`);
+    this.checkFail();
+    return true;
+  }
+
+  /** President's field visit to a map site; consumes one sidak action. */
+  visitField(siteId: string): boolean {
+    const state = this.state;
+    const p = state.p;
+    if (state.phase !== "play" || state.over || state.lv.tier < 6) return false;
+    if (state.pres.visitedSites.includes(siteId)) return false;
+    const site = visitSites(state.pres.allocPres, state.pres.crisis?.id ?? null).find((s) => s.id === siteId);
+    if (!site) return false;
+    if (p.sidak < 1) {
+      this.log("Sidak habis untuk giliran ini.");
+      return false;
+    }
+    p.sidak -= 1;
+    state.pres.visitedSites.push(siteId);
+    if (site.kind === "project") {
+      p.s[0] = clamp((p.s[0] ?? 0) + 4, 0, 100);
+      p.s[2] = clamp((p.s[2] ?? 0) + 2, 0, 100);
+      p.s[3] = clamp((p.s[3] ?? 0) + 3, 0, 100);
+      this.log(`Meresmikan ${site.name}. Warga menyambut baik.`);
+    } else if (site.kind === "citizen") {
+      p.s[0] = clamp((p.s[0] ?? 0) + 3, 0, 100);
+      p.s[3] = clamp((p.s[3] ?? 0) + 2, 0, 100);
+      this.log(`Mendengar warga di ${site.name}.`);
+    } else if (site.kind === "hidden") {
+      state.pres.hiddenFound = true;
+      p.s[0] = clamp((p.s[0] ?? 0) + 2, 0, 100);
+      p.s[2] = clamp((p.s[2] ?? 0) + 1, 0, 100);
+      this.addReport();
+      this.log("Masalah tersembunyi ditemukan di lapangan (tidak ada di laporan awal).");
+    } else {
+      p.s[2] = clamp((p.s[2] ?? 0) + 4, 0, 100);
+      p.s[0] = clamp((p.s[0] ?? 0) + 3, 0, 100);
+      this.log(`Menangani langsung lokasi krisis: ${site.name}.`);
+    }
+    this.checkFail();
+    return true;
   }
 
   /* -------------------------------- reports -------------------------------- */

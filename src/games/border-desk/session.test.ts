@@ -121,4 +121,28 @@ describe("border-desk session", () => {
     expect(session.score).toBe(startScore);
     expect(session.mistakes).toBe(0);
   });
+
+  it("wipes saved progress and starts over at day 1 on new game", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      "gamespace.v2.border-desk",
+      JSON.stringify({ schema: 1, day: 6, money: 120, score: 300, best: 300 }),
+    );
+    const session = new BorderDeskSession(storage);
+    expect(session.day).toBe(6);
+    expect(session.best).toBe(300);
+
+    session.newGame();
+    expect(session.day).toBe(1);
+    expect(session.money).toBe(START_MONEY);
+    expect(session.score).toBe(0);
+    expect(session.best).toBe(0);
+    expect(session.phase).toBe("brief");
+
+    const saved = loadProgress(storage);
+    expect(saved.day).toBe(1);
+    expect(saved.money).toBe(START_MONEY);
+    expect(saved.score).toBe(0);
+    expect(saved.best).toBe(0);
+  });
 });

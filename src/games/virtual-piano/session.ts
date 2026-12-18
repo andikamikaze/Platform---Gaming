@@ -73,6 +73,7 @@ export class ChallengeSession {
 
   private campaign: VirtualPianoProgress;
   private readonly events: ChallengeEvents;
+  private practice = false;
 
   /*
    * The constructor only reads state. HUD/win callbacks fire from actions, so
@@ -123,6 +124,13 @@ export class ChallengeSession {
     this.mistakes = 0;
     this.over = false;
     this.won = false;
+    this.practice = false;
+  }
+
+  /** Loads any level for practice; wins never save progress or bests. */
+  cheatStart(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
@@ -178,6 +186,11 @@ export class ChallengeSession {
 
   /** Cheat: wipe the campaign and drop back to level 1. */
   resetProgress(): void {
+    this.newGame();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
     this.campaign = freshProgress();
     saveProgress(this.campaign);
     this.start(1);
@@ -189,10 +202,12 @@ export class ChallengeSession {
     this.won = true;
     const accuracy = this.accuracy;
     const cleared = this.levelIndex;
-    this.campaign.bestScore = Math.max(this.campaign.bestScore, accuracy);
-    this.campaign.bestLevel = Math.max(this.campaign.bestLevel, Math.min(MAX_LEVEL, cleared));
-    this.campaign.level = Math.max(this.campaign.level, Math.min(MAX_LEVEL, cleared + 1));
-    saveProgress(this.campaign);
+    if (!this.practice) {
+      this.campaign.bestScore = Math.max(this.campaign.bestScore, accuracy);
+      this.campaign.bestLevel = Math.max(this.campaign.bestLevel, Math.min(MAX_LEVEL, cleared));
+      this.campaign.level = Math.max(this.campaign.level, Math.min(MAX_LEVEL, cleared + 1));
+      saveProgress(this.campaign);
+    }
     this.events.onHud?.();
     this.events.onWin?.({
       level: cleared,

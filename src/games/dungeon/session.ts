@@ -184,13 +184,20 @@ export class DungeonSession {
   /* ------------------------------- campaign ------------------------------ */
 
   /** Loads a level and starts a fresh run. Emits nothing. */
-  load(index: number): void {
-    const max = Math.max(CAMPAIGN_LEVELS, this.progress.unlocked);
+  load(index: number, practice = false): void {
+    const max = practice ? UNLOCKED_CAP : Math.max(CAMPAIGN_LEVELS, this.progress.unlocked);
     this.levelIndex = Math.max(1, Math.min(max, Math.floor(index)));
     this.level = levelConfig(this.levelIndex);
     this.parsed = parsedLevel(this.levelIndex);
     this.state = newGame(this.parsed, this.levelIndex, this.nextSeed());
+    this.state.cheated = practice;
     this.overHandled = false;
+  }
+
+  /** Loads any level for practice; clears never save progress or bests. */
+  cheatGoTo(index: number): void {
+    this.load(index, true);
+    this.events.onHud?.();
   }
 
   canNavigate(index: number): boolean {
@@ -206,6 +213,14 @@ export class DungeonSession {
 
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 

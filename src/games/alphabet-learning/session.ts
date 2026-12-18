@@ -76,6 +76,8 @@ export class AlphabetLearningSession {
 
   private progress: Progress;
   private advanceInMs = 0;
+  /** True after a cheat jump; such runs never save progress or best level. */
+  private practice = false;
 
   constructor() {
     this.progress = loadProgress();
@@ -112,11 +114,25 @@ export class AlphabetLearningSession {
     this.last = null;
     this.learned = new Array(26).fill(false);
     this.advanceInMs = 0;
+    this.practice = false;
     this.question = this.buildQuestion();
+  }
+
+  /** Loads any level for practice; the run never saves progress or best level. */
+  cheatJump(index: number): void {
+    this.start(index);
+    this.practice = true;
   }
 
   restart(): void {
     this.start(this.levelIndex);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
   }
 
   next(): void {
@@ -226,6 +242,7 @@ export class AlphabetLearningSession {
   private clearLevel(): void {
     if (this.phase === "cleared") return;
     this.phase = "cleared";
+    if (this.practice) return;
     this.progress.best = Math.max(this.progress.best, this.levelIndex);
     this.progress.unlocked = Math.max(
       this.progress.unlocked,

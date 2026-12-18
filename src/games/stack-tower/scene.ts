@@ -20,6 +20,7 @@ import {
   wellRect,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import { BLOCK_H, VIEW_H, VIEW_W, VISIBLE_BLOCKS, clamp } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
 import { type CheatKey, type StackTowerResult, StackTowerSession } from "./session";
@@ -231,6 +232,17 @@ export class StackTowerScene extends Phaser.Scene {
     this.resetView();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelResult();
+    this.session.newGame();
+    this.resetView();
+  }
+
   nextLevel(): void {
     this.shell.setPaused(false);
     this.shell.hideDialog("result");
@@ -248,6 +260,27 @@ export class StackTowerScene extends Phaser.Scene {
     this.cancelResult();
     this.session.goTo(target);
     this.resetView();
+  }
+
+  /** Loads an arbitrary level for practice; the round never saves progress. */
+  loadLevel(index: number): void {
+    this.shell.setPaused(false);
+    this.shell.hideDialog("result");
+    this.cancelResult();
+    this.session.cheatGoTo(Math.max(1, Math.floor(index)));
+    this.resetView();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   setPaused(paused: boolean): void {

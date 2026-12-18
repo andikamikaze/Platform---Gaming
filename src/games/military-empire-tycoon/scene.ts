@@ -31,6 +31,8 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
+import { CAMPAIGN_LEVELS } from "./levels";
 import {
   BUILDING_KEYS,
   BUILDING_LABELS,
@@ -271,6 +273,34 @@ export class MilitaryEmpireScene extends Phaser.Scene {
     this.toastMessage = "";
     this.session.next();
     this.updateHud();
+  }
+
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    this.hideAllDialogs();
+    this.toastMessage = "";
+    this.session.newGame();
+    this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.hideAllDialogs();
+    this.toastMessage = "";
+    this.session.cheatJump(Math.max(1, Math.floor(index)));
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const level = this.session.levelIndex;
+    return {
+      level,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (value) => this.loadLevel(value),
+      next: () => this.loadLevel(level + 1),
+      prev: () => this.loadLevel(level - 1),
+    };
   }
 
   cheat(id: CheatId): void {

@@ -30,17 +30,46 @@ import {
   type PixelTextSize,
 } from "../../engine/pixel";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   ITEM_IDS,
   ITEM_LABEL,
   MAX_ROUNDS,
-  OBJECT_LABEL,
   formatTime,
   type CarrierId,
   type ItemId,
   type RoomObjectId,
 } from "./logic";
+import { roomTheme, type RoomObject } from "./rooms";
+import { drawRoomArt } from "./roomArt";
+import {
+  checkCipher,
+  checkCode,
+  checkCount,
+  checkGrid,
+  checkLogicSeat,
+  checkMemory,
+  checkMirror,
+  checkMorse,
+  checkMosaic,
+  checkOrder,
+  checkTimeline,
+  pairIsCorrect,
+  type CipherPuzzle,
+  type CodePuzzle,
+  type CountPuzzle,
+  type GridPuzzle,
+  type LogicSeatPuzzle,
+  type MatchPuzzle,
+  type MemoryPuzzle,
+  type MirrorPuzzle,
+  type MorsePuzzle,
+  type MosaicPuzzle,
+  type OrderPuzzle,
+  type TimelinePuzzle,
+} from "./puzzles";
 import { EscapeRoomSession, type CheatKey, type EscapeFeedback } from "./session";
+import { CAMPAIGN_LEVELS } from "./levels";
 
 const C = cartridge("escape-room");
 
@@ -314,6 +343,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       this.toastTimer?.remove(false);
       this.shell.hideDialog("keypad");
       this.shell.hideDialog("notes");
+      this.shell.hideDialog("puzzle");
     });
     this.build();
   }
@@ -341,6 +371,16 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.build();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.hideGameDialogs();
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.session.newGame();
+    this.armedItem = null;
+    this.build();
+  }
+
   nextLevel(): void {
     this.hideGameDialogs();
     this.session.next();
@@ -353,6 +393,26 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.session.start(this.session.levelIndex);
     this.armedItem = null;
     this.build();
+  }
+
+  /** Loads an arbitrary level for practice; progress is never saved. */
+  loadLevel(index: number): void {
+    this.hideGameDialogs();
+    this.session.cheatGoTo(index);
+    this.armedItem = null;
+    this.build();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   cheat(key: CheatKey | "autofill"): void {
@@ -376,6 +436,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.shell.hideDialog("result");
     this.shell.hideDialog("notes");
     this.shell.hideDialog("keypad");
+    this.shell.hideDialog("puzzle");
   }
 
   /* ------------------------------- rendering ----------------------------- */
@@ -572,7 +633,7 @@ export class EscapeRoomScene extends Phaser.Scene {
 
   private captionText(): string {
     const armed = this.armedItem ? ` · item: ${ITEM_LABEL[this.armedItem]}` : "";
-    return `> ${OBJECT_LABEL[this.selected]}${armed}`;
+    return `> ${this.session.objectLabel(this.selected)}${armed}`;
   }
 
   private updateCaption(): void {
@@ -627,21 +688,56 @@ export class EscapeRoomScene extends Phaser.Scene {
     room.add(g);
 
     this.drawDoor(room);
-    this.drawPainting(room);
-    if (this.session.level.poster) this.drawPoster(room);
-    this.drawClock(room);
-    this.drawBooks(room);
-    if (this.session.level.containers.includes("vent")) this.drawVent(room);
-    this.drawDesk(room);
-    if (this.session.level.containers.includes("safe")) this.drawSafe(room);
-    this.drawBlooms(room);
-    this.drawSofa(room);
-    this.drawRug(room);
-    this.drawBin(room);
+    const theme = roomTheme(this.session.levelIndex);
+    if (theme?.objects?.length) {
+      this.drawRoomObjects(room, theme.objects);
+    } else {
+      this.drawPainting(room);
+      if (this.session.level.poster) this.drawPoster(room);
+      this.drawClock(room);
+      this.drawBooks(room);
+      if (this.session.level.containers.includes("vent")) this.drawVent(room);
+      this.drawDesk(room);
+      if (this.session.level.containers.includes("safe")) this.drawSafe(room);
+      this.drawBlooms(room);
+      this.drawSofa(room);
+      this.drawRug(room);
+      this.drawBin(room);
+    }
 
     this.highlight = this.add.graphics();
     room.add(this.highlight);
     this.redrawHighlight();
+  }
+
+  /** Data-driven room: every object from the room definition, drawn where it stands. */
+  private drawRoomObjects(
+    room: Phaser.GameObjects.Container,
+    objects: readonly RoomObject[],
+  ): void {
+    const ordered = [...objects].sort((a, b) => Number(Boolean(a.role)) - Number(Boolean(b.role)));
+    for (const object of ordered) {
+      const g = this.objectGraphics(room);
+      drawRoomArt(g, object.art, {
+        x: object.x,
+        y: object.y,
+        w: object.w,
+        h: object.h,
+        color: object.color ?? VGA.silver,
+        accent: object.accent ?? VGA.white,
+      });
+      this.roomLabel(room, object.x + object.w / 2, object.y + object.h + 4, object.label, 12, VGA.white, {
+        bold: true,
+      });
+      if (object.role) {
+        this.objectHit(room, object.role, {
+          x: object.x,
+          y: object.y,
+          w: object.w,
+          h: object.h,
+        });
+      }
+    }
   }
 
   private objectGraphics(room: Phaser.GameObjects.Container): Phaser.GameObjects.Graphics {
@@ -742,7 +838,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     pixelEllipse(g, 685, 220, 3, 3, GOLD_DARK);
     pixelRect(g, 683, 217, 2, 2, PAPER);
 
-    this.objectLabel(room, 655, 368, "pintu");
+    this.objectLabel(room, 655, 368, this.session.objectLabel("door"));
     this.objectHit(room, "door", { x: 600, y: 80, w: 110, h: 280 });
   }
 
@@ -779,7 +875,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       });
     }
 
-    this.objectLabel(room, 128, 160, "lukisan");
+    this.objectLabel(room, 128, 160, this.session.objectLabel("painting"));
     this.objectHit(room, "painting", { x: 58, y: 58, w: 140, h: 98 });
   }
 
@@ -812,7 +908,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     }
 
     if (this.session.known.poster) this.clueDot(room, 284, 68);
-    this.objectLabel(room, 250, 174, "poster");
+    this.objectLabel(room, 250, 174, this.session.objectLabel("poster"));
     this.objectHit(room, "poster", { x: 210, y: 60, w: 80, h: 110 });
   }
 
@@ -867,7 +963,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       this.clueDot(room, 360, 84);
     }
 
-    this.objectLabel(room, 332, 172, "jam");
+    this.objectLabel(room, 332, 172, this.session.objectLabel("clock"));
     this.objectHit(room, "clock", { x: 288, y: 68, w: 88, h: 88 });
   }
 
@@ -916,7 +1012,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     });
 
     if (digit) this.clueDot(room, 606, 64);
-    this.objectLabel(room, 518, 190, "rak buku");
+    this.objectLabel(room, 518, 190, this.session.objectLabel("books"));
     this.objectHit(room, "books", { x: 424, y: 58, w: 188, h: 118 });
   }
 
@@ -949,7 +1045,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     }
     if (!open) this.lockIcon(g, 146, 184);
     if (this.session.known.vent) this.clueDot(room, 152, 200);
-    this.objectLabel(room, 108, 272, "ventilasi");
+    this.objectLabel(room, 108, 272, this.session.objectLabel("vent"));
     this.objectHit(room, "vent", { x: 58, y: 190, w: 100, h: 66 });
   }
 
@@ -1008,7 +1104,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     }
 
     if (this.session.known.desk) this.clueDot(room, 294, 236);
-    this.objectLabel(room, 245, 398, "meja & laci");
+    this.objectLabel(room, 245, 398, this.session.objectLabel("desk"));
     this.objectHit(room, "desk", { x: 150, y: 230, w: 190, h: 168 });
   }
 
@@ -1067,7 +1163,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     }
 
     if (this.session.known.safe) this.clueDot(room, 554, 298);
-    this.objectLabel(room, 510, 386, "brankas");
+    this.objectLabel(room, 510, 386, this.session.objectLabel("safe"));
     this.objectHit(room, "safe", { x: 462, y: 286, w: 96, h: 100 });
   }
 
@@ -1130,7 +1226,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     });
 
     if (digit) this.clueDot(room, 602, 232);
-    this.objectLabel(room, 560, 398, "tanaman");
+    this.objectLabel(room, 560, 398, this.session.objectLabel("blooms"));
     this.objectHit(room, "blooms", { x: 520, y: 220, w: 80, h: 178 });
   }
 
@@ -1201,7 +1297,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       pixelLine(g, 78, 352, 90, 336, SUCCESS, 2);
     }
 
-    this.objectLabel(room, 115, 396, "sofa");
+    this.objectLabel(room, 115, 396, this.session.objectLabel("sofa"));
     this.objectHit(room, "sofa", { x: 28, y: 308, w: 172, h: 74 });
   }
 
@@ -1237,7 +1333,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       pixelEllipse(g, 320, 405, 8, 8, DANGER);
       pixelEllipse(g, 320, 405, 4, 4, GOLD);
     }
-    this.objectLabel(room, 320, 426, "karpet");
+    this.objectLabel(room, 320, 426, this.session.objectLabel("rug"));
     this.objectHit(room, "rug", { x: 200, y: 383, w: 240, h: 54 });
   }
 
@@ -1269,7 +1365,7 @@ export class EscapeRoomScene extends Phaser.Scene {
         pixelLine(g, 402 + i * 6, 344, 404 + i * 6, 382, METAL_DARK, 1);
       }
     }
-    this.objectLabel(room, 418, 402, "sampah");
+    this.objectLabel(room, 418, 402, this.session.objectLabel("bin"));
     this.objectHit(room, "bin", { x: 395, y: 336, w: 46, h: 62 });
   }
 
@@ -1574,6 +1670,475 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.shell.showDialog("notes", { title: "Catatan", body: wrap });
   }
 
+  /* -------------------------------- puzzles ------------------------------- */
+
+  openPuzzle(id: RoomObjectId): void {
+    if (this.session.phase !== "play") return;
+    const puzzle = this.session.puzzleFor(id);
+    if (!puzzle || this.session.solvedPuzzles[id]) return;
+
+    const body = h("div", {});
+    const message = h("p", { text: " " });
+    message.setAttribute("role", "status");
+    message.style.cssText = `margin:10px 0 0;min-height:18px;text-align:center;font-size:13px;color:${hex(MUTED)}`;
+    const fail = (text: string): void => {
+      message.textContent = text;
+      message.style.color = hex(VGA.maroon);
+    };
+    const finish = (): void => {
+      const feedback = this.session.solvePuzzle(id);
+      this.shell.hideDialog("puzzle");
+      if (feedback) this.showToast(this.feedbackText(feedback));
+      this.build();
+      if (this.session.phase === "over") this.showResult();
+    };
+
+    const prompt = h("p", { text: puzzle.prompt });
+    prompt.style.cssText = "margin:0 0 8px;font-size:14px;line-height:1.5;text-align:center";
+    body.append(prompt);
+
+    if (puzzle.kind === "code") this.puzzleCode(body, puzzle, fail, finish);
+    else if (puzzle.kind === "count") this.puzzleCount(body, puzzle, fail, finish);
+    else if (puzzle.kind === "order") this.puzzleOrder(body, puzzle, fail, finish);
+    else if (puzzle.kind === "match") this.puzzleMatch(body, puzzle, fail, finish);
+    else if (puzzle.kind === "memory") this.puzzleMemory(body, puzzle, fail, finish);
+    else if (puzzle.kind === "cipher") this.puzzleCipher(body, puzzle, fail, finish);
+    else if (puzzle.kind === "logicSeat") this.puzzleLogicSeat(body, puzzle, fail, finish);
+    else if (puzzle.kind === "timeline") this.puzzleTimeline(body, puzzle, fail, finish);
+    else if (puzzle.kind === "mirror") this.puzzleMirror(body, puzzle, fail, finish);
+    else if (puzzle.kind === "morse") this.puzzleMorse(body, puzzle, fail, finish);
+    else if (puzzle.kind === "grid") this.puzzleGrid(body, puzzle, fail, finish);
+    else this.puzzleMosaic(body, puzzle, fail, finish);
+
+    body.append(message);
+    this.shell.showDialog("puzzle", { title: `Teka-teki: ${this.session.objectLabel(id)}`, body });
+  }
+
+  private puzzleButton(label: string, onClick: () => void): HTMLButtonElement {
+    const button = h("button", { class: "shell-button", type: "button" }, label);
+    button.style.cssText = "min-height:40px;font-size:13px;padding:4px 10px";
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  private puzzleInput(type: "text" | "number"): HTMLInputElement {
+    const input = h("input", {});
+    input.type = type;
+    input.setAttribute("aria-label", "Jawaban teka-teki");
+    input.style.cssText = [
+      "display:block",
+      "width:100%",
+      "max-width:240px",
+      "margin:0 auto 8px",
+      "padding:8px",
+      "font:inherit",
+      "text-align:center",
+      "border:2px solid #404040",
+      "border-radius:0",
+      "background:#ffffff",
+      `color:${hex(INK)}`,
+    ].join(";");
+    return input;
+  }
+
+  private puzzleText(
+    body: HTMLElement,
+    check: (value: string) => boolean,
+    failText: string,
+    fail: (text: string) => void,
+    finish: () => void,
+    options: { numeric?: boolean; maxLength?: number; uppercase?: boolean } = {},
+  ): void {
+    const input = this.puzzleInput(options.numeric ? "number" : "text");
+    if (options.maxLength) input.maxLength = options.maxLength;
+    if (options.uppercase) input.style.textTransform = "uppercase";
+    const submit = (): void => {
+      if (check(input.value)) finish();
+      else fail(failText);
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submit();
+      }
+    });
+    const row = h("div", {});
+    row.style.cssText = "display:flex;gap:8px;justify-content:center";
+    row.append(this.puzzleButton("Cek", submit));
+    body.append(input, row);
+    input.focus();
+  }
+
+  private puzzleCode(
+    body: HTMLElement,
+    puzzle: CodePuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    this.puzzleText(
+      body,
+      (value) => checkCode(puzzle, value),
+      "Kode belum tepat. Coba lagi.",
+      fail,
+      finish,
+      { maxLength: 12, uppercase: true },
+    );
+  }
+
+  private puzzleCount(
+    body: HTMLElement,
+    puzzle: CountPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    this.puzzleText(
+      body,
+      (value) => checkCount(puzzle, Number(value)),
+      `Belum tepat. Hitung lagi${puzzle.unit ? ` ${puzzle.unit}` : ""}.`,
+      fail,
+      finish,
+      { numeric: true },
+    );
+  }
+
+  private puzzleSequence(
+    body: HTMLElement,
+    labels: string[],
+    check: (picked: readonly number[]) => boolean,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const picked: number[] = [];
+    const line = h("p", { text: "Belum ada pilihan." });
+    line.style.cssText = "margin:8px 0;text-align:center;font-size:13px;min-height:18px";
+    const grid = h("div", {});
+    grid.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;justify-content:center";
+    const buttons = labels.map((label, index) => {
+      const button = this.puzzleButton(label, () => {
+        if (picked.includes(index)) return;
+        picked.push(index);
+        button.disabled = true;
+        line.textContent = picked.map((step) => labels[step] ?? "").join(" → ");
+      });
+      grid.append(button);
+      return button;
+    });
+    const reset = this.puzzleButton("Ulang", () => {
+      picked.length = 0;
+      for (const button of buttons) button.disabled = false;
+      line.textContent = "Belum ada pilihan.";
+    });
+    const checkButton = this.puzzleButton("Cek", () => {
+      if (check(picked)) finish();
+      else fail("Urutan belum tepat. Coba lagi.");
+    });
+    const row = h("div", {});
+    row.style.cssText = "display:flex;gap:8px;justify-content:center;margin-top:8px";
+    row.append(reset, checkButton);
+    body.append(line, grid, row);
+  }
+
+  private puzzleOrder(
+    body: HTMLElement,
+    puzzle: OrderPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    this.puzzleSequence(body, puzzle.items, (picked) => checkOrder(puzzle, picked), fail, finish);
+  }
+
+  private puzzleTimeline(
+    body: HTMLElement,
+    puzzle: TimelinePuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    this.puzzleSequence(body, puzzle.items, (picked) => checkTimeline(puzzle, picked), fail, finish);
+  }
+
+  private puzzleCipher(
+    body: HTMLElement,
+    puzzle: CipherPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const table = h("div", {});
+    table.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 8px";
+    for (const [symbol, letter] of puzzle.table) {
+      const cell = h("span", { text: `${symbol} = ${letter}` });
+      cell.style.cssText =
+        "padding:4px 8px;border:2px solid #404040;background:#ffffff;font-size:13px";
+      table.append(cell);
+    }
+    const encoded = h("p", { text: puzzle.encoded });
+    encoded.style.cssText = "margin:0 0 8px;text-align:center;font-size:24px;letter-spacing:6px";
+    body.append(table, encoded);
+    this.puzzleText(
+      body,
+      (value) => checkCipher(puzzle, value),
+      "Terjemahan belum tepat.",
+      fail,
+      finish,
+      { maxLength: 12, uppercase: true },
+    );
+  }
+
+  private puzzleMirror(
+    body: HTMLElement,
+    puzzle: MirrorPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const wrap = h("div", {});
+    wrap.style.cssText = "display:flex;justify-content:center;margin:0 0 10px";
+    const word = h("span", { text: puzzle.word });
+    word.style.cssText = `display:inline-block;transform:scaleX(-1);font-size:28px;letter-spacing:4px;font-weight:700;color:${hex(NAVY)}`;
+    wrap.append(word);
+    body.append(wrap);
+    this.puzzleText(
+      body,
+      (value) => checkMirror(puzzle, value),
+      "Kata belum tepat. Baca pantulannya.",
+      fail,
+      finish,
+      { maxLength: 12, uppercase: true },
+    );
+  }
+
+  private puzzleLogicSeat(
+    body: HTMLElement,
+    puzzle: LogicSeatPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const rules = h("ul", {});
+    rules.style.cssText = "margin:0 0 10px;padding-left:18px;line-height:1.6;font-size:13px";
+    for (const rule of puzzle.rules) rules.append(h("li", { text: rule }));
+    let picked: number | null = null;
+    const column = h("div", {});
+    column.style.cssText = "display:flex;flex-direction:column;gap:6px;max-width:360px;margin:0 auto";
+    const buttons = puzzle.options.map((option, index) => {
+      const button = this.puzzleButton(option, () => {
+        picked = index;
+        for (const [other, otherButton] of buttons.entries()) {
+          otherButton.style.outline = other === index ? `2px solid ${hex(GOLD)}` : "";
+        }
+      });
+      column.append(button);
+      return button;
+    });
+    const checkButton = this.puzzleButton("Cek", () => {
+      if (picked === null) {
+        fail("Pilih salah satu opsi dulu.");
+        return;
+      }
+      if (checkLogicSeat(puzzle, picked)) finish();
+      else fail("Kesimpulan itu belum tepat. Baca ulang aturannya.");
+    });
+    const row = h("div", {});
+    row.style.cssText = "display:flex;justify-content:center;margin-top:8px";
+    row.append(checkButton);
+    body.append(rules, column, row);
+  }
+
+  private puzzleMorse(
+    body: HTMLElement,
+    puzzle: MorsePuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const pattern = h("p", { text: puzzle.pattern.join("  ") });
+    pattern.style.cssText = `margin:0 0 8px;text-align:center;font-size:24px;letter-spacing:2px;color:${hex(NAVY)}`;
+    const table = h("div", {});
+    table.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 8px";
+    for (const [letter, code] of puzzle.table) {
+      const cell = h("span", { text: `${letter} = ${code}` });
+      cell.style.cssText =
+        "padding:4px 8px;border:2px solid #404040;background:#ffffff;font-size:13px";
+      table.append(cell);
+    }
+    body.append(pattern, table);
+    this.puzzleText(
+      body,
+      (value) => checkMorse(puzzle, value),
+      "Terjemahan belum tepat.",
+      fail,
+      finish,
+      { maxLength: 12, uppercase: true },
+    );
+  }
+
+  private puzzleGrid(
+    body: HTMLElement,
+    puzzle: GridPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const cells = Array.from({ length: puzzle.rows * puzzle.cols }, () => false);
+    const wrap = h("div", {});
+    wrap.style.cssText = "display:flex;justify-content:center;margin:0 0 8px";
+    const grid = h("div", {});
+    grid.style.cssText = `display:grid;grid-template-columns:repeat(${puzzle.cols + 1},auto);gap:4px;align-items:center`;
+    grid.append(h("span", {}));
+    for (const count of puzzle.colCounts) {
+      const label = h("span", { text: String(count) });
+      label.style.cssText = "text-align:center;font-size:13px;font-weight:700";
+      grid.append(label);
+    }
+    for (let row = 0; row < puzzle.rows; row += 1) {
+      const hint = h("span", { text: String(puzzle.rowCounts[row] ?? 0) });
+      hint.style.cssText = "padding-right:6px;font-size:13px;font-weight:700;text-align:right";
+      grid.append(hint);
+      for (let col = 0; col < puzzle.cols; col += 1) {
+        const index = row * puzzle.cols + col;
+        const button = h("button", { type: "button" });
+        button.setAttribute("aria-label", `Baris ${row + 1} kolom ${col + 1}`);
+        button.style.cssText =
+          "width:34px;height:34px;border:2px solid #404040;background:#ffffff;cursor:pointer;border-radius:0";
+        button.addEventListener("click", () => {
+          cells[index] = !cells[index];
+          button.style.background = cells[index] ? hex(GOLD) : "#ffffff";
+        });
+        grid.append(button);
+      }
+    }
+    wrap.append(grid);
+    const checkButton = this.puzzleButton("Cek", () => {
+      if (checkGrid(puzzle, cells)) finish();
+      else fail("Posisi bintang belum tepat.");
+    });
+    const actions = h("div", {});
+    actions.style.cssText = "display:flex;justify-content:center";
+    actions.append(checkButton);
+    body.append(wrap, actions);
+  }
+
+  private puzzleMosaic(
+    body: HTMLElement,
+    puzzle: MosaicPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const states = puzzle.tiles.map(() => 0);
+    const grid = h("div", {});
+    grid.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 8px";
+    puzzle.tiles.forEach((tile, index) => {
+      const render = (): void => {
+        const current = tile.options[states[index] ?? 0] ?? "?";
+        button.textContent = tile.label ? `${tile.label}: ${current}` : current;
+      };
+      const button = this.puzzleButton(tile.options[0] ?? "?", () => {
+        const next = ((states[index] ?? 0) + 1) % tile.options.length;
+        states[index] = next;
+        render();
+      });
+      button.style.fontSize = "18px";
+      render();
+      grid.append(button);
+    });
+    const checkButton = this.puzzleButton("Cek", () => {
+      if (checkMosaic(puzzle, states)) finish();
+      else fail("Susunan ubin belum tepat.");
+    });
+    const actions = h("div", {});
+    actions.style.cssText = "display:flex;justify-content:center";
+    actions.append(checkButton);
+    body.append(grid, actions);
+  }
+
+  private puzzleMatch(
+    body: HTMLElement,
+    puzzle: MatchPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const matched = new Set<number>();
+    let pickedLeft: number | null = null;
+    const columns = h("div", {});
+    columns.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:360px;margin:0 auto";
+    const leftCol = h("div", {});
+    leftCol.style.cssText = "display:flex;flex-direction:column;gap:6px";
+    const rightCol = h("div", {});
+    rightCol.style.cssText = "display:flex;flex-direction:column;gap:6px";
+
+    const leftButtons = puzzle.left.map((label, index) => {
+      const button = this.puzzleButton(label, () => {
+        if (matched.has(index)) return;
+        pickedLeft = index;
+        for (const [other, otherButton] of leftButtons.entries()) {
+          otherButton.style.outline = other === index ? `2px solid ${hex(GOLD)}` : "";
+        }
+      });
+      leftCol.append(button);
+      return button;
+    });
+    puzzle.right.forEach((label, index) => {
+      rightCol.append(
+        this.puzzleButton(label, () => {
+          if (pickedLeft === null) {
+            fail("Pilih item kiri dulu.");
+            return;
+          }
+          if (pairIsCorrect(puzzle, pickedLeft, index)) {
+            matched.add(pickedLeft);
+            const chosen = leftButtons[pickedLeft];
+            if (chosen) chosen.disabled = true;
+            for (const button of leftButtons) button.style.outline = "";
+            pickedLeft = null;
+            if (matched.size === puzzle.left.length) finish();
+          } else {
+            fail("Pasangan itu tidak cocok.");
+            pickedLeft = null;
+            for (const button of leftButtons) button.style.outline = "";
+          }
+        }),
+      );
+    });
+    columns.append(leftCol, rightCol);
+    body.append(columns);
+  }
+
+  private puzzleMemory(
+    body: HTMLElement,
+    puzzle: MemoryPuzzle,
+    fail: (text: string) => void,
+    finish: () => void,
+  ): void {
+    const pressed: number[] = [];
+    const line = h("p", { text: "" });
+    line.style.cssText = "margin:8px 0;text-align:center;font-size:13px;min-height:18px";
+    let ready = false;
+    const play = (): void => {
+      line.textContent = puzzle.sequence.map((step) => puzzle.symbols[step] ?? "").join(" · ");
+      window.setTimeout(() => {
+        line.textContent = "Sekarang ulangi urutannya.";
+        ready = true;
+      }, 1600);
+    };
+    const row = h("div", {});
+    row.style.cssText = "display:flex;gap:8px;justify-content:center;flex-wrap:wrap";
+    puzzle.symbols.forEach((symbol, index) => {
+      row.append(
+        this.puzzleButton(symbol, () => {
+          if (!ready) return;
+          pressed.push(index);
+          line.textContent = pressed.map((step) => puzzle.symbols[step] ?? "").join(" · ");
+          const position = pressed.length - 1;
+          if (pressed[position] !== puzzle.sequence[position]) {
+            pressed.length = 0;
+            ready = false;
+            fail("Salah. Perhatikan lagi.");
+            window.setTimeout(play, 900);
+            return;
+          }
+          if (checkMemory(puzzle, pressed)) finish();
+        }),
+      );
+    });
+    body.append(line, row);
+    play();
+  }
+
   private showResult(): void {
     const win = this.session.isWin;
     const level = this.session.levelIndex;
@@ -1760,6 +2325,7 @@ export class EscapeRoomScene extends Phaser.Scene {
       feedback = this.session.inspect(id);
     }
     this.afterAction(feedback);
+    if (feedback?.kind === "puzzle") this.openPuzzle(id);
   }
 
   private endTurn(): void {
@@ -1785,7 +2351,7 @@ export class EscapeRoomScene extends Phaser.Scene {
     const token = this.toastToken;
     this.toastTimer?.remove(false);
     this.buildToast();
-    this.toastTimer = this.time.delayedCall(3200, () => {
+    this.toastTimer = this.time.delayedCall(4000, () => {
       if (token !== this.toastToken) return;
       this.toastMessage = "";
       this.toastText?.destroy();
@@ -1802,32 +2368,33 @@ export class EscapeRoomScene extends Phaser.Scene {
     this.toastBox = null;
     if (!this.toastMessage || !this.root) return;
 
-    const maxWidth = Math.min(560, this.scale.width - 40);
+    const maxWidth = Math.min(680, this.scale.width - 48);
     const text = this.add
       .text(0, 0, this.toastMessage, {
-        ...pixelTextStyle(12, hex(INK), { bold: true }),
+        ...pixelTextStyle(16, hex(INK), { bold: true }),
         align: "center",
-        wordWrap: { width: maxWidth - 24 },
+        wordWrap: { width: maxWidth - 32 },
       })
       .setOrigin(0.5, 0.5);
     const textW = Number.isFinite(text.width) ? text.width : 0;
     const textH = Number.isFinite(text.height) ? text.height : 16;
-    const boxW = Math.min(maxWidth, Math.max(220, Math.round(textW) + 24));
-    const boxH = Math.max(26, Math.round(textH) + 12);
+    const boxW = Math.min(maxWidth, Math.max(240, Math.round(textW) + 32));
+    const boxH = Math.max(32, Math.round(textH) + 16);
     const boxX = Math.round((this.scale.width - boxW) / 2);
+    const boxY = Math.round((this.scale.height - boxH) / 2);
 
     const box = this.add.graphics();
-    hardShadow(box, boxX, 12, boxW, boxH, 2);
-    bevelRect(box, boxX, 12, boxW, boxH, {
+    hardShadow(box, boxX, boxY, boxW, boxH, 2);
+    bevelRect(box, boxX, boxY, boxW, boxH, {
       fill: CHROME,
       light: CHROME_LIGHT,
       dark: CHROME_DARK,
       thickness: 2,
     });
-    pixelRect(box, boxX + 2, 14, 4, boxH - 4, ACCENT);
+    pixelRect(box, boxX + 2, boxY + 2, 4, boxH - 4, ACCENT);
 
     text.x = Math.round(this.scale.width / 2);
-    text.y = 12 + Math.round(boxH / 2);
+    text.y = boxY + Math.round(boxH / 2);
 
     this.toastBox = box;
     this.toastText = text;
@@ -1840,6 +2407,7 @@ export class EscapeRoomScene extends Phaser.Scene {
   private updateHud(): void {
     const session = this.session;
     this.shell.setChip("level", String(session.levelIndex));
+    this.shell.setChip("room", session.levelName);
     this.shell.setChip("round", `${session.round}/${MAX_ROUNDS}`);
     this.shell.setChip("ap", session.phase === "play" ? String(session.ap) : "0");
     this.shell.setChip("best", session.bestTurns > 0 ? `${session.bestTurns} giliran` : "—");

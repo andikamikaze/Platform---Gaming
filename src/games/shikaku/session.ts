@@ -52,6 +52,7 @@ export class ShikakuSession {
   won = false;
 
   private progress: Progress;
+  private practice = false;
   private startedAt: number;
   private elapsedMs = 0;
   private pausedAt: number | null = null;
@@ -97,6 +98,7 @@ export class ShikakuSession {
     this.moves = 0;
     this.hintsUsed = 0;
     this.cheated = false;
+    this.practice = false;
     this.over = false;
     this.won = false;
     this.elapsedMs = 0;
@@ -109,8 +111,21 @@ export class ShikakuSession {
     this.load(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Loads any level for practice; results never change saved progress. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   /** Skip cheat: move on without unlocking or saving anything. */
@@ -269,9 +284,10 @@ export class ShikakuSession {
     this.won = true;
     const score = this.score;
     const previous = this.best;
-    const best = !this.cheated && (!previous || score > previous.score);
+    const cheatRun = this.cheated || this.practice;
+    const best = !cheatRun && (!previous || score > previous.score);
 
-    if (!this.cheated) {
+    if (!cheatRun) {
       this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       if (best) {
         this.progress.best[String(this.levelIndex)] = {
@@ -290,7 +306,7 @@ export class ShikakuSession {
       timeSec: this.timeSec,
       score,
       best,
-      cheated: this.cheated,
+      cheated: cheatRun,
       hintsUsed: this.hintsUsed,
     });
   }

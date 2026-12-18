@@ -26,6 +26,10 @@ class CatanGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   menu() {
     const setup = (seats: number, targetVp: number) => () => {
       this.scene.setupGame("vsBot", seats, targetVp);

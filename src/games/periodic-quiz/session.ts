@@ -164,6 +164,14 @@ export class PqSession {
     this.events.onHud?.();
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.start(1);
+    this.events.onHud?.();
+  }
+
   nextLevel(): void {
     this.start(this.levelIndex + 1);
     this.events.onHud?.();

@@ -304,12 +304,26 @@ export class SnakeSession {
     this.load(this.levelIndex);
   }
 
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.mode = "solo";
+    this.load(1);
+  }
+
   next(): void {
     this.load(this.levelIndex + 1);
   }
 
   previous(): void {
     this.load(Math.max(1, this.levelIndex - 1));
+  }
+
+  /** Main-menu shortcut: jump straight into the endless generator at 101. */
+  startEndless(): void {
+    this.load(CAMPAIGN_LEVELS + 1);
   }
 
   canNavigate(index: number): boolean {
@@ -322,6 +336,12 @@ export class SnakeSession {
     if (!this.canNavigate(index)) return false;
     this.load(index);
     return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress, bests or unlocks. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.cheated = true;
   }
 
   setMode(mode: MatchMode): void {
@@ -544,7 +564,12 @@ export class SnakeSession {
     let best = false;
 
     if (!this.cheated) {
-      if (won) {
+      // An endless shortcut run must not fast-forward the campaign unlocks:
+      // only extend progress for campaign wins, or once endless was reached
+      // through the campaign itself.
+      const endlessShortcut =
+        this.levelIndex > CAMPAIGN_LEVELS && this.progress.unlocked <= CAMPAIGN_LEVELS;
+      if (won && !endlessShortcut) {
         this.progress.unlocked = Math.max(
           this.progress.unlocked,
           Math.min(UNLOCKED_CAP, this.levelIndex + 1),

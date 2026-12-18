@@ -3,7 +3,7 @@ import type { RoomContext } from "../../core/rooms/types";
 import type { RaceQuizGame } from "../../core/rooms/race-quiz";
 import type { GameDefinition, GameInstance } from "../../engine/types";
 import { RaceQuizScene, mountRace } from "../../shell/RaceQuizScene";
-import { cheatAction, cheatSection } from "../../shell/CheatMenu";
+import { cheatAction, cheatSection, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { COIN5_INDEX, JACKPOT_INDEX, type CheatKey } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
@@ -48,6 +48,11 @@ class LuckyWheelGame implements GameInstance {
   restart(): void {
     if (this.race) this.race.rematch();
     else this.scene?.restartLevel();
+  }
+
+  newGame(): void {
+    if (this.race) return;
+    this.scene?.newGame();
   }
 
   help(): void {
@@ -107,6 +112,20 @@ class LuckyWheelGame implements GameInstance {
         ],
       };
     });
+  }
+
+  cheatLevels(): CheatLevelNav {
+    if (!this.scene) {
+      return {
+        level: 1,
+        disabled: true,
+        hint: "Level jumps are disabled in online rooms.",
+        select: () => {},
+        next: () => {},
+        prev: () => {},
+      };
+    }
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {

@@ -152,6 +152,19 @@ export class CluedoScene extends Phaser.Scene {
     this.maybeScheduleBot();
   }
 
+  /** Pause menu: start a brand-new case. */
+  newGame(): void {
+    this.shell.hideDialog("result");
+    this.shell.hideDialog("help");
+    this.shell.hideDialog("cheats");
+    this.cancelTimers();
+    this.resetTransient();
+    this.session.newGame();
+    this.layout();
+    this.refreshHud();
+    this.maybeScheduleBot();
+  }
+
   setupGame(kind: SetupKind, seatCount: number): void {
     this.cancelTimers();
     this.resetTransient();

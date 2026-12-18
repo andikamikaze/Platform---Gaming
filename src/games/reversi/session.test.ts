@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { BLACK, bestMove, legalMoves, mulberry32 } from "./logic";
 import { ReversiSession, type ReversiResult } from "./session";
 
+const KEY = "gamespace.v2.reversi";
+
 describe("reversi session", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("does not emit HUD or win events while constructing", () => {
     let hud = 0;
     let wins = 0;
@@ -103,5 +110,38 @@ describe("reversi session", () => {
     expect(session.moves).toBe(0);
     expect(session.over).toBe(false);
     expect(session.awaiting).toBe("player");
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 1,
+        unlocked: 6,
+        lastLevel: 5,
+        best: { "1": { margin: 10, moves: 30 }, "5": { margin: 20, moves: 40 } },
+      }),
+    );
+    const session = new ReversiSession({}, mulberry32(5));
+    expect(session.levelIndex).toBe(5);
+    expect(session.unlocked).toBe(6);
+    expect(session.bestMargin).toBe(20);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.bestMargin).toBeNull();
+    expect(session.bestLabel).toBe("\u2014");
+    expect(session.over).toBe(false);
+    expect(session.moves).toBe(0);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      unlocked?: number;
+      lastLevel?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.lastLevel).toBe(1);
+    expect(stored.best).toEqual({});
   });
 });

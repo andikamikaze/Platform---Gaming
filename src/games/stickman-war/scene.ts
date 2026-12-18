@@ -31,6 +31,7 @@ import {
 } from "../../engine/pixel";
 import { h } from "../../app/dom";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import {
   BASE_X,
   CAP,
@@ -50,7 +51,7 @@ import {
   rng,
 } from "./logic";
 import { CAMPAIGN_LEVELS } from "./levels";
-import { type StickmanResult, StickmanSession, hintLine } from "./session";
+import { type StickmanResult, MAX_LEVEL, StickmanSession, hintLine } from "./session";
 
 const HUD_INTERVAL_MS = 120;
 
@@ -342,6 +343,18 @@ export class StickmanWarScene extends Phaser.Scene {
     this.toastSide();
   }
 
+  /** Pause menu: wipe progress and start the campaign over. */
+  newGame(): void {
+    if (this.session.onlineMode) {
+      this.toastMsg("Room online: mulai ulang lewat room.");
+      return;
+    }
+    this.closeDialogs();
+    this.session.newGame();
+    this.resetView();
+    this.toastSide();
+  }
+
   nextLevel(): void {
     this.closeDialogs();
     this.session.next();
@@ -359,9 +372,34 @@ export class StickmanWarScene extends Phaser.Scene {
   loadLevel(index: number): void {
     this.closeDialogs();
     if (this.session.goTo(index)) {
+      // Practice run: a jumped level never saves progress, best or unlocks.
+      this.session.sim.cheated = true;
       this.resetView();
       this.toastSide();
     }
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    if (session.onlineMode) {
+      return {
+        level: session.levelIndex,
+        disabled: true,
+        hint: "Cheats are disabled in online rooms.",
+        select: () => undefined,
+        next: () => undefined,
+        prev: () => undefined,
+      };
+    }
+    return {
+      level: session.levelIndex,
+      max: MAX_LEVEL,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   toggleSpeed(): void {

@@ -1,6 +1,6 @@
 import { h } from "../../app/dom";
 import type { GameDefinition, GameInstance } from "../../engine/types";
-import { cheatSection, cheatToggle } from "../../shell/CheatMenu";
+import { cheatSection, cheatToggle, type CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { MotorcycleSimulatorScene } from "./scene";
 import { CHEAT_LIST } from "./session";
@@ -25,6 +25,10 @@ class MotorcycleSimulatorGame implements GameInstance {
 
   restart(): void {
     this.scene.restartLevel();
+  }
+
+  newGame(): void {
+    this.scene.newGame();
   }
 
   help(): void {
@@ -56,6 +60,10 @@ class MotorcycleSimulatorGame implements GameInstance {
     }));
   }
 
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
+  }
+
   destroy(): void {}
 }
 
@@ -70,10 +78,13 @@ function helpBody(): HTMLElement {
       "Ride down the road, dodge the traffic and collect yellow coins.",
       "Every mission has a score target and a time limit: reach the target before the clock runs out without crashing.",
       "Coins give +10 score; staying alive gives a steady trickle, and the bike gets faster as the score rises.",
+      "The bike carries momentum: it leans into a turn and keeps sliding when you let go, so start dodging early.",
+      "Throttle pays more score but closes gaps faster; braking slows traffic but also slows your score trickle.",
       "Clearing a mission unlocks the next one. Level 100 opens the endless 101+ generator.",
     ]),
     section("Controls", [
-      "Left / Right arrows or A / D steer the bike. Drag on the road or use the touch pad on mobile.",
+      "Left / Right arrows or A / D steer the bike.",
+      "Up / W throttles and Down / S brakes. Drag on the road or use the touch stick on mobile (stick up/down = throttle/brake).",
       "P or Esc pauses, R restarts, H opens help, C opens cheats, I toggles the hint, L opens missions.",
       "[ / ] jump to the previous / next unlocked mission.",
     ]),

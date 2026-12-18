@@ -133,6 +133,14 @@ export class CountMasterSession {
     this.load(this.levelIndex);
   }
 
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   retry(): void {
     this.load(this.levelIndex);
   }
@@ -160,6 +168,12 @@ export class CountMasterSession {
     if (!this.canNavigate(index)) return false;
     this.load(index);
     return true;
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(Math.max(1, Math.min(UNLOCKED_CAP, Math.floor(index) || 1)));
+    this.run.cheated = true;
   }
 
   setFrozen(frozen: boolean): void {

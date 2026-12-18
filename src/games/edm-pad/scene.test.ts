@@ -186,6 +186,7 @@ describe("edm-pad scene", () => {
 
     scene.hint();
     scene.restart();
+    scene.newGame();
     scene.setPaused(true);
     scene.setPaused(false);
     scene.update(0, 16);

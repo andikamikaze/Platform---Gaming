@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
 import { type Card, type Suit } from "./logic";
 import { SolitaireSession, type SolitaireResult } from "./session";
+
+const KEY = "gamespace.v2.solitaire";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 function card(s: Suit, r: number, up = true): Card {
   return { s, r, up };
@@ -130,5 +137,27 @@ describe("solitaire session", () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.won).toBe(true);
     expect(session.unlocked).toBe(2);
+  });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    localStorage.setItem(KEY, JSON.stringify({ schema: 1, level: 9, unlocked: 12 }));
+    const { session } = makeSession();
+    expect(session.levelIndex).toBe(9);
+    expect(session.unlocked).toBe(12);
+    session.drawOrRecycle();
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.unlocked).toBe(1);
+    expect(session.match.turn).toBe(0);
+    expect(session.canUndo).toBe(false);
+    expect(session.cheated).toBe(false);
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "{}") as {
+      level?: number;
+      unlocked?: number;
+    };
+    expect(stored.level).toBe(1);
+    expect(stored.unlocked).toBe(1);
   });
 });

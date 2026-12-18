@@ -6,6 +6,7 @@
  */
 import Phaser from "phaser";
 import { h } from "../../app/dom";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { DialogAction, GameShell } from "../../shell/GameShell";
 import {
   GATE_R,
@@ -205,9 +206,40 @@ export class CircuitSprintScene extends Phaser.Scene {
     this.updateHud();
   }
 
+  /** Pause menu: wipes progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.newGame();
+    this.updateHud();
+  }
+
   stepLevel(delta: number): void {
     if (this.frozen()) return;
     if (this.session.goTo(this.session.levelIndex + delta)) this.updateHud();
+  }
+
+  /** Loads an arbitrary level for practice; progress and bests are never saved. */
+  loadLevel(index: number): void {
+    this.closeDialogs();
+    this.cancelResult();
+    this.shell.setPaused(false);
+    this.session.start(Math.max(1, Math.floor(index)));
+    this.session.cheated = true;
+    this.updateHud();
+  }
+
+  /** Level block for the shared cheat menu. */
+  cheatLevels(): CheatLevelNav {
+    const session = this.session;
+    return {
+      level: session.levelIndex,
+      hint: `Levels 1-${CAMPAIGN_LEVELS} campaign, 101+ endless. Jumps are practice runs.`,
+      select: (level) => this.loadLevel(level),
+      next: () => this.loadLevel(session.levelIndex + 1),
+      prev: () => this.loadLevel(session.levelIndex - 1),
+    };
   }
 
   openLevels(): void {

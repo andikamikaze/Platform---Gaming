@@ -203,6 +203,7 @@ export class BadmintonSession {
   shotSel: ShotChoice = "auto";
 
   private progress: BadmintonProgress;
+  private practice = false;
   private readonly events: BadmintonEvents;
   private readonly random: () => number;
   private me = { x: 240, y: 640, tx: 240, ty: 640 };
@@ -285,12 +286,27 @@ export class BadmintonSession {
     this.state = this.createMatch();
     this.acc = 0;
     this.aiThink = 0;
+    this.practice = false;
     const player = this.state.players[0];
     this.me = { x: player.x, y: player.y, tx: player.x, ty: player.y };
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.practice = true;
+  }
+
   restart(): void {
     this.load(this.levelIndex);
+    this.events.onHud?.();
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
     this.events.onHud?.();
   }
 
@@ -630,12 +646,14 @@ export class BadmintonSession {
     let best = false;
     if (won) {
       const next = this.levelIndex + 1;
-      if (next > this.progress.best) {
-        this.progress.best = next;
-        best = true;
+      if (!this.practice) {
+        if (next > this.progress.best) {
+          this.progress.best = next;
+          best = true;
+        }
+        this.progress.level = Math.max(this.progress.level, next);
+        saveProgress(this.progress);
       }
-      this.progress.level = Math.max(this.progress.level, next);
-      saveProgress(this.progress);
       st.nextLevel = next;
       st.cleared = true;
     } else {

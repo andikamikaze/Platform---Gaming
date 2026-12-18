@@ -205,6 +205,22 @@ export class PongSession {
     return true;
   }
 
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatJump(index: number): void {
+    this.load(index);
+    this.state.cheated = true;
+  }
+
+  /** Wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    if (this.online) return;
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.cheats = freshCheats();
+    this.load(1);
+    this.events.onHud?.();
+  }
+
   /* ------------------------------ simulation ----------------------------- */
 
   /** Advances the match clock. Called once per frame by the scene. */

@@ -132,4 +132,29 @@ describe("shikaku session", () => {
     expect(session.levelIndex).toBe(3);
     expect(level.clues.length).toBeGreaterThan(0);
   });
+
+  it("wipes saved progress and returns to level 1 on new game", () => {
+    const store = useStorage();
+    const session = new ShikakuSession({}, now);
+    for (const rect of levelConfig(1).solution) expect(session.place(rect)).toBe(true);
+    expect(session.over).toBe(true);
+    session.next();
+    expect(session.levelIndex).toBe(2);
+
+    session.newGame();
+    expect(session.levelIndex).toBe(1);
+    expect(session.over).toBe(false);
+    expect(session.won).toBe(false);
+    expect(session.placed).toHaveLength(0);
+    expect(session.moves).toBe(0);
+    expect(session.hintsUsed).toBe(0);
+    expect(session.best).toBeNull();
+
+    const stored = JSON.parse(store.get("gamespace.v2.shikaku") ?? "{}") as {
+      unlocked?: number;
+      best?: object;
+    };
+    expect(stored.unlocked).toBe(1);
+    expect(stored.best).toEqual({});
+  });
 });

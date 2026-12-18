@@ -62,6 +62,7 @@ export class BlockPopSession {
   cheated = false;
 
   private progress: BlockPopProgress;
+  private practice = false;
   private readonly events: BlockPopEvents;
 
   constructor(events: BlockPopEvents = {}) {
@@ -101,6 +102,7 @@ export class BlockPopSession {
     this.over = false;
     this.won = false;
     this.cheated = false;
+    this.practice = false;
   }
 
   restart(): void {
@@ -109,6 +111,19 @@ export class BlockPopSession {
 
   next(): void {
     this.load(this.levelIndex + 1);
+  }
+
+  /** Pause menu: wipes saved progress and starts the campaign over at level 1. */
+  newGame(): void {
+    this.progress = freshProgress();
+    saveProgress(this.progress);
+    this.load(1);
+  }
+
+  /** Loads any level for practice; the run never saves progress or bests. */
+  cheatLoad(index: number): void {
+    this.load(index);
+    this.practice = true;
   }
 
   tap(index: number): TapOutcome {
@@ -145,8 +160,10 @@ export class BlockPopSession {
     this.cheated = true;
     if (this.over && !this.won) this.over = false;
     this.state.score += count;
-    this.progress.bestScore = Math.max(this.progress.bestScore, this.state.score);
-    saveProgress(this.progress);
+    if (!this.practice) {
+      this.progress.bestScore = Math.max(this.progress.bestScore, this.state.score);
+      saveProgress(this.progress);
+    }
     this.events.onHud?.();
     this.checkEnd();
   }
@@ -213,18 +230,21 @@ export class BlockPopSession {
     this.won = won;
     const stars = won ? starRating(this.level.goals, this.state) : 0;
     const previousBest = this.progress.bestScore;
-    this.progress.bestScore = Math.max(previousBest, this.state.score);
+    const practice = this.practice;
     let best = false;
-    if (won && !this.cheated) {
-      const key = String(this.levelIndex);
-      if (stars > (this.progress.stars[key] ?? 0)) {
-        this.progress.stars[key] = stars;
-        best = true;
+    if (!practice) {
+      this.progress.bestScore = Math.max(previousBest, this.state.score);
+      if (won && !this.cheated) {
+        const key = String(this.levelIndex);
+        if (stars > (this.progress.stars[key] ?? 0)) {
+          this.progress.stars[key] = stars;
+          best = true;
+        }
+        this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
       }
-      this.progress.unlocked = Math.max(this.progress.unlocked, this.levelIndex + 1);
+      if (this.progress.bestScore > previousBest && !this.cheated) best = true;
+      saveProgress(this.progress);
     }
-    if (this.progress.bestScore > previousBest && !this.cheated) best = true;
-    saveProgress(this.progress);
     this.events.onHud?.();
     this.events.onWin?.({
       level: this.levelIndex,
@@ -233,7 +253,7 @@ export class BlockPopSession {
       moves: this.state.moves,
       stars,
       best,
-      cheated: this.cheated,
+      cheated: this.cheated || practice,
     });
   }
 }

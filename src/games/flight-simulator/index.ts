@@ -1,4 +1,5 @@
 import type { GameDefinition, GameInstance } from "../../engine/types";
+import type { CheatLevelNav } from "../../shell/CheatMenu";
 import type { GameShell } from "../../shell/GameShell";
 import { FlightSimulatorScene } from "./scene";
 
@@ -19,12 +20,20 @@ class FlightSimulatorGame implements GameInstance {
     this.scene.restartLevel();
   }
 
+  newGame(): void {
+    this.scene.newGame();
+  }
+
   help(): void {
     this.scene.toggleHelp();
   }
 
   cheats(): void {
-    this.scene.toggleLevels();
+    this.scene.openCheats();
+  }
+
+  cheatLevels(): CheatLevelNav {
+    return this.scene.cheatLevels();
   }
 
   destroy(): void {}
@@ -37,7 +46,7 @@ export const flightSimulatorGame: GameDefinition = {
     category: "arcade",
     catLabel: "Arcade",
     description:
-      "Fly through clouds and birds, reach the target distance before time runs out. 100 handcrafted missions, then endless 101+.",
+      "Top-down flight with a full takeoff-to-landing cycle: roll off the runway, dodge birds and towers, then line up and land. 100 handcrafted missions, then endless 101+.",
     modes: ["solo"],
     layouts: ["single"],
     maxPlayers: 1,
@@ -53,10 +62,11 @@ export const flightSimulatorGame: GameDefinition = {
       { key: "time", label: "TIME", initial: "0s" },
     ],
     pad: {
-      dpad: false,
+      dpad: true,
       actions: [
-        { id: "up", label: "\u25b2" },
-        { id: "down", label: "\u25bc" },
+        { id: "flap", label: "FLAP" },
+        { id: "gear", label: "GEAR" },
+        { id: "brake", label: "BRAKE" },
       ],
     },
   },
